@@ -254,6 +254,25 @@ pub(super) struct FunctionAnalysis {
     /// The op is a state read handing its entry to the state's write
     /// (`entry_lending_reads`).
     pub(super) lends_its_entry: Vec<bool>,
+    /// Each lending read's chain to its state's write (`lending_chains`).
+    pub(super) lending_chains: Vec<LendingChain>,
+    /// The op is in a lending chain, between its read and its write: never
+    /// published, so never found in the store.
+    pub(super) between_lent_entry_and_write: Vec<bool>,
+}
+
+/// The ops on a path from a read lending its entry (`entry_lending_reads`) to
+/// its state's write: what a step makes of the lent entry - its buffer grown,
+/// then written by one pass after the other - each handed over to the next,
+/// so each writes it in place. Kept in the store, an output would be a second
+/// holder, and its reader would write a copy every step, for a key that moves
+/// with the state's every step anyway. A pull runs the ops of a chain only
+/// when its write lands (`276-State Entry Lending.md`).
+#[derive(Debug)]
+pub(super) struct LendingChain {
+    pub(super) write: OpIndex,
+    /// Between the read and the write, both left out, in index order.
+    pub(super) between: Vec<OpIndex>,
 }
 
 impl LoadedFunction {
@@ -622,15 +641,22 @@ impl FunctionAnalysis {
         let read_while_deciding =
             ops_read_while_deciding(function, &reachable, &pins_read_while_deciding);
         let lends_its_entry = entry_lending_reads(function);
+        let lending_chains = lending_chains(function, &lends_its_entry);
+        let mut between_lent_entry_and_write = vec![false; count];
+        for op in lending_chains.iter().flat_map(|chain| &chain.between) {
+            between_lent_entry_and_write[op.0] = true;
+        }
         let publishes = publishing_ops(
             function,
-            &reachable,
-            &is_root,
-            &consumers,
-            &op_leaves,
-            &read_while_deciding,
-            &lends_its_entry,
-            &between_lent_entry_and_write(function, &lends_its_entry),
+            &OpAnalyses {
+                reachable: &reachable,
+                is_root: &is_root,
+                consumers: &consumers,
+                op_leaves: &op_leaves,
+                read_while_deciding: &read_while_deciding,
+                lends_its_entry: &lends_its_entry,
+                between_lent_entry_and_write: &between_lent_entry_and_write,
+            },
         );
         let calls_at_load = callees
             .iter()
@@ -668,6 +694,8 @@ impl FunctionAnalysis {
             argument_pins,
             read_while_deciding,
             lends_its_entry,
+            lending_chains,
+            between_lent_entry_and_write,
         };
         (analysis, op_leaves, pins_read_while_deciding)
     }
@@ -734,57 +762,49 @@ fn ops_read_while_deciding(
     read
 }
 
+/// What `publishing_ops` combines, each computed once for every op.
+struct OpAnalyses<'a> {
+    reachable: &'a [bool],
+    is_root: &'a [bool],
+    consumers: &'a [Vec<OpIndex>],
+    op_leaves: &'a [HashSet<Leaf>],
+    read_while_deciding: &'a [bool],
+    lends_its_entry: &'a [bool],
+    between_lent_entry_and_write: &'a [bool],
+}
+
 /// `FunctionAnalysis::publishes`: a root's output, a job's - slow to compute
 /// again, and what stands in for the op while its next job runs is found
 /// there - one read while deciding another op, and one a consumer re-reads
 /// while it stays valid, its key moving with fewer leaves than the
-/// consumer's, unless it is between a lent entry and its state's write
-/// (`between_lent_entry_and_write`).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the analyses it combines, each computed once for every op"
-)]
-fn publishing_ops(
-    function: &Function,
-    reachable: &[bool],
-    is_root: &[bool],
-    consumers: &[Vec<OpIndex>],
-    op_leaves: &[HashSet<Leaf>],
-    read_while_deciding: &[bool],
-    lends_its_entry: &[bool],
-    between_lent_entry_and_write: &[bool],
-) -> Vec<bool> {
+/// consumer's, unless it is in a lending chain (`LendingChain`).
+fn publishing_ops(function: &Function, analyses: &OpAnalyses) -> Vec<bool> {
     function
         .operations
         .iter()
         .enumerate()
         .map(|(index, operation)| {
-            reachable[index]
+            analyses.reachable[index]
                 && !operation.is_sink()
                 && !operation.is_callee_output()
                 // What it lends is written in place by its reader, which it
                 // is handed over to.
-                && !lends_its_entry[index]
-                && (is_root[index]
+                && !analyses.lends_its_entry[index]
+                && (analyses.is_root[index]
                     || operation.is_job()
-                    || read_while_deciding[index]
-                    || (!between_lent_entry_and_write[index]
-                        && consumers[index]
-                            .iter()
-                            .any(|consumer| !op_leaves[consumer.0].is_subset(&op_leaves[index]))))
+                    || analyses.read_while_deciding[index]
+                    || (!analyses.between_lent_entry_and_write[index]
+                        && analyses.consumers[index].iter().any(|consumer| {
+                            !analyses.op_leaves[consumer.0].is_subset(&analyses.op_leaves[index])
+                        })))
         })
         .collect()
 }
 
-/// The ops on a path from a read lending its entry (`entry_lending_reads`) to
-/// its state's write: what a step makes of the lent entry - its buffer grown,
-/// then written by one pass after the other - each handed over to the next,
-/// so each writes it in place. Kept in the store, an output would be a second
-/// holder, and its reader would write a copy every step, for a key that moves
-/// with the state's every step anyway.
-fn between_lent_entry_and_write(function: &Function, lends_its_entry: &[bool]) -> Vec<bool> {
+/// `FunctionAnalysis::lending_chains`: one per read lending its entry.
+fn lending_chains(function: &Function, lends_its_entry: &[bool]) -> Vec<LendingChain> {
     let count = function.operations.len();
-    let mut between = vec![false; count];
+    let mut chains = Vec::new();
     for (read_index, operation) in function.operations.iter().enumerate() {
         let Operation::StateRead(read) = operation else {
             continue;
@@ -800,18 +820,29 @@ fn between_lent_entry_and_write(function: &Function, lends_its_entry: &[bool]) -
             from_the_read[index] = (function.operations[index].input_operations().iter())
                 .any(|operand| from_the_read[operand.0]);
         }
-        let writes: Vec<bool> = (function.operations.iter())
-            .map(|other| matches!(other, Operation::StateWrite(write) if write.id == read.id))
-            .collect();
-        let to_the_write = reachable_ops(function, &writes);
-        for index in 0..count {
-            between[index] |= index != read_index
-                && from_the_read[index]
-                && to_the_write[index]
-                && !writes[index];
-        }
+        // A lending read's state has one write (`entry_lending_reads`).
+        let Some(write) = (function.operations.iter())
+            .position(|other| matches!(other, Operation::StateWrite(write) if write.id == read.id))
+        else {
+            continue;
+        };
+        let mut is_write = vec![false; count];
+        is_write[write] = true;
+        let to_the_write = reachable_ops(function, &is_write);
+        chains.push(LendingChain {
+            write: OpIndex(write),
+            between: (0..count)
+                .filter(|&index| {
+                    index != read_index
+                        && index != write
+                        && from_the_read[index]
+                        && to_the_write[index]
+                })
+                .map(OpIndex)
+                .collect(),
+        });
     }
-    between
+    chains
 }
 
 /// `FunctionAnalysis::reads_files`.

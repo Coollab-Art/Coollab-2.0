@@ -6,10 +6,10 @@
 use super::*;
 use crate::operations::{
     BindGroupLayoutDesc, Binding, BindingAccess, BindingLocation, BindingResource,
-    OpBindGroupLayout, OpComputePass, OpComputePipeline, OpCountFromInteger, OpReadBack,
-    OpUninitializedImage, OpZeroedBuffer, uninitialized_image_spec,
+    OpBindGroupLayout, OpComputePass, OpComputePipeline, OpCountFromInteger, OpGrowBuffer,
+    OpReadBack, OpUninitializedImage, OpZeroedBuffer, uninitialized_image_spec,
 };
-use crate::{OpOutcome, OpProfiler, OperationKind};
+use crate::{Counter, OpOutcome, OpProfiler, OperationKind};
 use std::num::NonZeroUsize;
 
 const VALUE_COUNT: i64 = 4;
@@ -347,9 +347,15 @@ fn pipeline(shader: usize, layout: usize) -> Operation {
 
 /// `ADD_ONE_WGSL` (pipeline 2) over the first `count` of `values`.
 fn add_one(values: Operand, count: Operand) -> Operation {
+    add_one_with(output_of(2), values, count)
+}
+
+/// `ADD_ONE_WGSL`, whose pipeline is `pipeline`, over the first `count` of
+/// `values`.
+fn add_one_with(pipeline: Operand, values: Operand, count: Operand) -> Operation {
     Operation::ComputePass(Box::new(OpComputePass {
         label: None,
-        pipeline: InputPin::new(output_of(2)),
+        pipeline: InputPin::new(pipeline),
         bindings: vec![Binding {
             location: location(0),
             resource: BindingResource::StorageBuffer {
@@ -844,3 +850,166 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
 }
 ";
+
+/// A buffer state's lent entry grown - passed through, already big enough -
+/// then written by one pass, then the next, each in place, the store keeping
+/// none of them: no copy. A step failing after the first pass took the entry
+/// starts the call again, every state of it seeded anew, rather than leaving
+/// the buffer state reseeded and the witness, written that step, gone on.
+#[test]
+fn a_lent_entry_grown_then_passed_through_two_passes_is_written_in_place() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(lending_chain_module()).unwrap();
+    let mut frame = |runtime: &mut Runtime, invocations: i64| {
+        set_int(&mut simulation, "invocations", invocations);
+        let (counted, stepped) = counted(runtime, |runtime| {
+            runtime
+                .step::<Await>(&mut simulation, &roles_at(size()), None)
+                .and_then(|stepped| stepped.into_done())
+        });
+        stepped?;
+        let outputs = runtime
+            .render::<Await>(&simulation, &roles_at(size()), None)?
+            .into_done()?;
+        let [
+            Data::Buffer(values),
+            Data::Value(Value::Number(NumberValue(witness))),
+        ] = &outputs[..]
+        else {
+            panic!("not a buffer and a number: {outputs:?}");
+        };
+        Ok::<_, Error>((values.elements::<f32>()?.to_vec(), *witness, counted))
+    };
+    let (values, witness, _) = frame(&mut runtime, VALUE_COUNT).unwrap();
+    assert_eq!((values, witness), (vec![2.0; 4], 1.0));
+    let (values, witness, counted) = frame(&mut runtime, VALUE_COUNT).unwrap();
+    assert_eq!((values, witness), (vec![4.0; 4], 2.0));
+    assert_eq!(counted.get(Counter::BufferCopies), 0);
+    assert_eq!(counted.get(Counter::InPlaceWrites), 2);
+    // The second pass's count fails, after the first pass took the entry.
+    assert!(frame(&mut runtime, -1).is_err());
+    let (values, witness, _) = frame(&mut runtime, VALUE_COUNT).unwrap();
+    assert_eq!((values, witness), (vec![2.0; 4], 1.0));
+}
+
+/// A buffer state of `VALUE_COUNT` zeros read 1 step ago (op 6), grown to as
+/// many (op 8), plus one by `ADD_ONE_WGSL` (op 9), plus one again over the
+/// stored `invocations` of them (op 11) and written (op 12), read back 0 steps
+/// ago (op 14). A number state, the witness, counts the steps (ops 0 to 2),
+/// written before the passes run, shown 0 steps ago (op 15).
+fn lending_chain_module() -> Arc<Module> {
+    const VALUES: StateId = StateId(0);
+    const WITNESS: StateId = StateId(1);
+    let mut functions = ModuleBuilder::new();
+    let zeroed = {
+        let mut pool = Pool::default();
+        let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
+        functions
+            .add(Function {
+                operations: vec![
+                    count_of(length),
+                    Operation::ZeroedBuffer(OpZeroedBuffer {
+                        label: None,
+                        element: Encoding::Number(FloatWidth::F32),
+                        length: InputPin::new(output_of(0)),
+                    }),
+                ],
+                constants: pool.constants,
+                outputs: vec![FunctionOutput::untyped(output_of(1))],
+                ..Function::default()
+            })
+            .unwrap()
+    };
+    let zero = {
+        let mut pool = Pool::default();
+        let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
+        functions
+            .add(Function {
+                outputs: vec![FunctionOutput::untyped(zero)],
+                constants: pool.constants,
+                ..Function::default()
+            })
+            .unwrap()
+    };
+    let mut pool = Pool::default();
+    let read = |pool: &mut Pool, id: StateId, steps_ago: i64| {
+        Operation::StateRead(OpStateRead {
+            label: None,
+            id,
+            steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
+            seed_arguments: Vec::new(),
+            roles: ForwardedRoles::default(),
+        })
+    };
+    let write = |id: StateId, next: Operand| {
+        Operation::StateWrite(OpStateWrite {
+            label: None,
+            id,
+            next: UntypedInputPin { from: next },
+            seed_arguments: Vec::new(),
+        })
+    };
+    let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
+    let invocations = stored(&mut pool, "invocations", DataType::INTEGER);
+    let operations = vec![
+        read(&mut pool, WITNESS, 1), // 0
+        Operation::MathExpression(OpMathExpression {
+            label: None,
+            segments: bake_template("{x} + 1", &["x"]).unwrap(),
+            inputs: vec![InputPin::new(output_of(0))],
+        }), // 1
+        write(WITNESS, output_of(1)), // 2
+        compute_shader(ADD_ONE_WGSL), // 3
+        layout(vec![storage_buffer(false)]), // 4
+        pipeline(3, 4),              // 5
+        read(&mut pool, VALUES, 1),  // 6
+        count_of(value_count),       // 7
+        Operation::GrowBuffer(OpGrowBuffer {
+            label: None,
+            buffer: InputPin::new(output_of(6)),
+            capacity: InputPin::new(output_of(7)),
+        }), // 8
+        add_one_with(output_of(5), output_of(8), output_of(7)), // 9
+        count_of(invocations),       // 10
+        add_one_with(output_of(5), output_of(9), output_of(10)), // 11
+        write(VALUES, output_of(11)), // 12
+        read(&mut pool, VALUES, 0),  // 13
+        Operation::ReadBack(OpReadBack {
+            label: None,
+            data: vec![UntypedInputPin {
+                from: output_of(13),
+            }],
+            placeholders_while_pending: vec![ReadbackPlaceholder::EmptyBuffer(Encoding::Number(
+                FloatWidth::F32,
+            ))],
+        }), // 14
+        read(&mut pool, WITNESS, 0), // 15
+    ];
+    let mut entry = Function {
+        operations,
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        outputs: vec![
+            FunctionOutput::untyped(output_of(14)),
+            FunctionOutput::untyped(output_of(15)),
+        ],
+        ..Function::default()
+    };
+    entry.states.insert(
+        VALUES,
+        StateDeclaration {
+            data_type: DataType::NUMBER_BUFFER,
+            history_depth: NonZeroUsize::MIN,
+            seed: zeroed,
+        },
+    );
+    entry.states.insert(
+        WITNESS,
+        StateDeclaration {
+            data_type: DataType::NUMBER,
+            history_depth: NonZeroUsize::MIN,
+            seed: zero,
+        },
+    );
+    Arc::new(functions.finish(entry).unwrap())
+}

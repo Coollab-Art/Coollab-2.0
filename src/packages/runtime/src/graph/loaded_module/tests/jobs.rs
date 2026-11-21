@@ -779,3 +779,138 @@ fn a_job_in_flight_goes_on_in_the_simulation_taking_its_state() {
     }
     assert_eq!(pixel, RED);
 }
+
+/// A lending chain whose write waits on a job runs none of its ops, though a
+/// write landing this step reads one: the chain's first op would take the
+/// lent entry, which the write would never give back. The step finishing
+/// once the job is done goes on from where the state was.
+#[test]
+fn a_lending_chain_waiting_on_a_job_keeps_its_state() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("read.txt");
+    std::fs::write(&file, "read").unwrap();
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime
+        .instantiate(incremented_twice_through_a_file())
+        .unwrap();
+    let mut frame_with_path = |path: &Path| {
+        set(&mut simulation, "path", Value::Path(PathValue::new(path)));
+        let step = |runtime: &mut Runtime, simulation: &mut Simulation| {
+            runtime
+                .step::<Await>(simulation, &roles_at(size()), None)
+                .unwrap()
+        };
+        // Waiting on the file's read, the witness's write reading the
+        // chain's first op.
+        assert!(matches!(
+            step(&mut runtime, &mut simulation),
+            AwaitedEvaluation::Pending(_)
+        ));
+        spawner.release();
+        step(&mut runtime, &mut simulation).into_done().unwrap();
+        let shown = runtime
+            .render::<Await>(&simulation, &roles_at(size()), None)
+            .unwrap()
+            .into_done()
+            .unwrap();
+        only_number(shown)
+    };
+    assert_eq!(frame_with_path(Path::new("")), 2.0);
+    assert_eq!(frame_with_path(&file), 4.0);
+}
+
+/// A number state, seeded with 0, read 1 step ago (op 0), plus one (op 1),
+/// then plus one again by a call (op 3) also passed what the file at the
+/// stored `path` holds (op 2), written (op 4), and shown 0 steps ago (op 6).
+/// Another state, the witness, is written what op 1 gave (op 5).
+fn incremented_twice_through_a_file() -> Arc<Module> {
+    const STATE: StateId = StateId(0);
+    const WITNESS: StateId = StateId(1);
+    let mut functions = ModuleBuilder::new();
+    let zero = {
+        let mut pool = Pool::default();
+        let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
+        functions
+            .add(Function {
+                outputs: vec![FunctionOutput::untyped(zero)],
+                constants: pool.constants,
+                ..Function::default()
+            })
+            .unwrap()
+    };
+    let plus_one = |from: Operand| {
+        Operation::MathExpression(OpMathExpression {
+            label: None,
+            segments: bake_template("{x} + 1", &["x"]).unwrap(),
+            inputs: vec![InputPin::new(from)],
+        })
+    };
+    let incremented = functions
+        .add(Function {
+            operations: vec![plus_one(Operand::Parameter(0))],
+            parameters: BTreeMap::from([
+                (0, Parameter::new(DataType::NUMBER)),
+                (1, Parameter::new(DataType::BYTES.optional())),
+            ]),
+            outputs: vec![FunctionOutput::untyped(output_of(0))],
+            ..Function::default()
+        })
+        .unwrap();
+    let mut pool = Pool::default();
+    let read = |pool: &mut Pool, steps_ago: i64| {
+        Operation::StateRead(OpStateRead {
+            label: None,
+            id: STATE,
+            steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
+            seed_arguments: Vec::new(),
+            roles: ForwardedRoles::default(),
+        })
+    };
+    let path = stored(&mut pool, "path", DataType::PATH);
+    let operations = vec![
+        read(&mut pool, 1),
+        plus_one(output_of(0)),
+        load_file(path),
+        Operation::Call(OpCall {
+            label: None,
+            function: incremented,
+            arguments: vec![
+                UntypedInputPin { from: output_of(1) },
+                UntypedInputPin { from: output_of(2) },
+            ],
+            placed_by: None,
+            rate: CallRate::EveryFrame,
+        }),
+        Operation::StateWrite(OpStateWrite {
+            label: None,
+            id: STATE,
+            next: UntypedInputPin { from: output_of(3) },
+            seed_arguments: Vec::new(),
+        }),
+        Operation::StateWrite(OpStateWrite {
+            label: None,
+            id: WITNESS,
+            next: UntypedInputPin { from: output_of(1) },
+            seed_arguments: Vec::new(),
+        }),
+        read(&mut pool, 0),
+    ];
+    let mut entry = Function {
+        outputs: vec![FunctionOutput::untyped(output_of(6))],
+        operations,
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        ..Function::default()
+    };
+    for id in [STATE, WITNESS] {
+        entry.states.insert(
+            id,
+            StateDeclaration {
+                data_type: DataType::NUMBER,
+                history_depth: NonZeroUsize::MIN,
+                seed: zero,
+            },
+        );
+    }
+    Arc::new(functions.finish(entry).unwrap())
+}

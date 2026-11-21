@@ -22,6 +22,7 @@ use crate::gpu::frame_encoder::RunningOp;
 use crate::graph::keying::{KeyContext, op_key, planned_key};
 use crate::graph::pin_resolver::{CallArgument, kept_outputs};
 use crate::graph::plan::{CallHalf, CallPlan, PlanContext, Planned, PlannedArgument, PlannedCall};
+use crate::graph::state_store::LentReturn;
 use crate::jobs::{JobStatus, JobSuccession, ModeKind, Placeholder};
 use crate::op_profiler::{OpCallId, OpOutcome, OpSample};
 use crate::operations::prelude::OperationKind;
@@ -325,12 +326,21 @@ impl<'a> CallPull<'a> {
         if let StateAccess::Step(state) = state {
             // What a read lent and no update took: the step failed, or waits
             // on a job, before the update ran.
+            let mut lost = false;
             for op in 0..self.function.function.operations.len() {
                 if let Some(id) = self.lent_state(OpIndex(op))
                     && let Some(history) = state.states.history_mut(&self.path, id)
                 {
-                    history.return_lent();
+                    lost |= history.return_lent() == LentReturn::Lost;
                 }
+            }
+            // An entry its reader took, and the write never landed: what
+            // the step wrote of the call's other states no longer agrees
+            // with it - a pool's dead stack with its alive list - so the call
+            // starts again, as a restart would, rather than going on from
+            // states that disagree.
+            if lost {
+                state.states.forget_call(&self.path);
             }
             let Self {
                 path,
@@ -479,8 +489,38 @@ impl<'a> CallPull<'a> {
             }
         }
         shared.store.counters().add(Counter::OpsDecided, decided);
+        self.hold_back_chains_that_cannot_land();
         self.has_work_of_its_own = self.find_work_of_its_own(state.read(), shared);
         Ok(())
+    }
+
+    /// Makes pending every op of a lending chain whose write will not land
+    /// this pull, pending or failed: run, its first op would take the lent
+    /// entry, which the write would then never give back - and an op of the
+    /// chain another write reads, a pool's births feeding its counters, would
+    /// let that write land alone. Held back, the chain's read puts its entry
+    /// back at the end of the step (`put_back`), and every write reading the
+    /// chain waits with it. A failed write still fails the pull.
+    fn hold_back_chains_that_cannot_land(&mut self) {
+        for chain in &self.function.analysis.lending_chains {
+            let lands = match self.ops[chain.write.0].status {
+                OpStatus::Pending | OpStatus::Failed(_) => false,
+                OpStatus::Unkeyed
+                | OpStatus::Current(_)
+                | OpStatus::Previous(_)
+                | OpStatus::Placeholder(_) => true,
+            };
+            if lands {
+                continue;
+            }
+            for op in &chain.between {
+                let decision = &mut self.ops[op.0];
+                if !matches!(decision.status, OpStatus::Failed(_)) {
+                    decision.status = OpStatus::Pending;
+                    decision.job_to_start = None;
+                }
+            }
+        }
     }
 
     /// `decide`, or on failure the memory put back. Nothing to decide when
@@ -600,6 +640,18 @@ impl<'a> CallPull<'a> {
         let masks = Arc::clone(&self.masks);
         let wanted = |op: OpIndex| masks.wanted_roots[op.0];
         let needs = self.walk_needs(wanted, true, self.ops.len(), state.read(), shared);
+        // An op of a lending chain is never published: one the run needs
+        // without running it would be read from nowhere.
+        if let Some(op) = (0..needs.len()).find(|&index| {
+            needs[index] == Need::Needed
+                && self.ops[index].status.key().is_some()
+                && self.function.analysis.between_lent_entry_and_write[index]
+                && !self.transients.contains_key(&OpIndex(index))
+        }) {
+            return Err(internal_error!(
+                "the pull needs operation {op}, between a lent state entry and its write, without running it, but nothing keeps its output"
+            ));
+        }
         self.start_run(&needs, shared);
         for (decision, need) in self.ops.iter_mut().zip(needs) {
             decision.need = need;

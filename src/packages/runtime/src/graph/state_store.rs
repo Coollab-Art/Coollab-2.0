@@ -22,10 +22,33 @@ pub struct StateEntry {
 #[derive(Debug, Default)]
 pub struct StateHistory {
     entries: Vec<StateEntry>,
-    /// The entry a read lent to the state's write (`lend_state`), until the
-    /// write lands, or the reader takes it (`release_lent`), or the step ends
-    /// without either (`return_lent`).
-    lent: Option<StateEntry>,
+    /// What a read lent to the state's write this step (`lend_state`).
+    lent: Lent,
+}
+
+/// What became of the entry a read lent to its state's write.
+#[derive(Debug, Default)]
+enum Lent {
+    /// Nothing lent, or the write landed.
+    #[default]
+    Nothing,
+    /// Kept aside until the reader takes it (`release_lent`), the write lands,
+    /// or the step ends without either (`return_lent`).
+    Kept(StateEntry),
+    /// Taken by the reader, which holds it alone: lost if the write never
+    /// lands.
+    Released,
+}
+
+/// Whether the entry a read lent came back at the end of its step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LentReturn {
+    /// Nothing was lent, the write landed, or the entry is back in the
+    /// history.
+    Settled,
+    /// Its reader took it and the write never landed: the state lost its
+    /// newest entry.
+    Lost,
 }
 
 /// Which half of its function an op is in: the step half feeds what changes
@@ -114,7 +137,7 @@ pub(crate) fn lend_state(
         .drain(..=position)
         .next_back()
         .ok_or(StateMiss::NotWrittenYet)?;
-    history.lent = Some(lent.clone());
+    history.lent = Lent::Kept(lent.clone());
     Ok(lent)
 }
 
@@ -141,7 +164,7 @@ impl StateHistory {
     /// `steps_ago <= history_depth` lookup.
     fn write(&mut self, history_depth: NonZeroUsize, entry: StateEntry) {
         let step = entry.step;
-        self.lent = None;
+        self.lent = Lent::Nothing;
         self.entries.push(entry);
         self.trim_to_depth(history_depth, step);
     }
@@ -179,16 +202,24 @@ impl StateHistory {
     /// Forgets the entry it lent, which the update reading it now holds
     /// alone, to write it in place.
     pub(crate) fn release_lent(&mut self) {
-        self.lent = None;
+        if let Lent::Kept(_) = self.lent {
+            self.lent = Lent::Released;
+        }
     }
 
-    /// Puts back the entry it lent, still there at the end of a step: one
-    /// failing, or pending, before the update reading it ran.
-    pub(crate) fn return_lent(&mut self) {
-        // Nothing newer is left: it was the newest entry when lent, and a
-        // write of this step would have dropped it.
-        if let Some(lent) = self.lent.take() {
-            self.entries.push(lent);
+    /// At the end of a step, puts back the entry it lent, still there: the
+    /// step failed, or waits, before the update reading it ran. Says whether
+    /// it was lost instead: taken by its reader, never written.
+    pub(crate) fn return_lent(&mut self) -> LentReturn {
+        match std::mem::take(&mut self.lent) {
+            Lent::Nothing => LentReturn::Settled,
+            // Nothing newer is left: it was the newest entry when lent, and a
+            // write of this step would have dropped it.
+            Lent::Kept(lent) => {
+                self.entries.push(lent);
+                LentReturn::Settled
+            }
+            Lent::Released => LentReturn::Lost,
         }
     }
 
@@ -235,6 +266,12 @@ impl StateStore {
         id: StateId,
     ) -> Option<&mut StateHistory> {
         self.histories.get_mut(path)?.get_mut(&id)
+    }
+
+    /// Forgets every state of the call at `path`, as a restart would: each
+    /// is seeded again at its next read. The calls under it keep theirs.
+    pub(crate) fn forget_call(&mut self, path: &CallPath) {
+        self.histories.remove(path);
     }
 
     /// The histories of `previous` that `new_depth` gives a depth, each
