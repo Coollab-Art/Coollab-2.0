@@ -332,7 +332,7 @@ fn evolve() -> Out { var out = Out(vec4<f32>(gain()), 1.0); return out; }
 }
 
 #[test]
-fn a_hand_written_condition_wins() {
+fn a_hand_written_condition_is_anded_with_the_derived_one() {
     let wgsl = r"
 struct Out { color: vec4<f32>, opacity: f32 }
 fn evolve() -> Out { return Out(vec4<f32>(gain()), 1.0); }
@@ -342,7 +342,23 @@ fn evolve() -> Out { return Out(vec4<f32>(gain()), 1.0); }
     let rule = reflect(wgsl, &[gain], &[]).unwrap();
     assert_eq!(
         rule.inputs[0].contract.used_when,
-        Some(toggle("drive_opacity"))
+        Some(Condition::AllOf(vec![
+            toggle("drive_opacity"),
+            toggle("drive_color")
+        ]))
+    );
+
+    let reaching_kill = r"
+struct Out { opacity: f32 }
+fn evolve() -> Out { return Out(1.0); }
+struct KillIn { age: f32 }
+fn kill(p: KillIn) -> bool { return p.age > gain(); }
+";
+    let rule = reflect(reaching_kill, &[gain], &[]).unwrap();
+    assert_eq!(
+        rule.inputs[0].contract.used_when,
+        Some(toggle("drive_opacity")),
+        "a slot always used keeps its hand-written condition alone"
     );
 }
 

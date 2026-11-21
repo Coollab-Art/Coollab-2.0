@@ -175,12 +175,14 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         .iter()
         .map(|declaration| custom_attribute(declaration, &supported))
         .collect::<Result<_>>()?;
-    // A hand-written condition wins over the derived one.
+    // A hand-written condition is ANDed with the derived one: the derived one over-approximates
+    // where the slot is used, so it never makes the input look unused while it is used.
     let conditioned = (source.inputs.iter().zip(&first.slot_uses)).map(|(input, slot_use)| {
         let mut input = input.clone();
-        if input.contract.used_when.is_none() {
-            input.contract.used_when = slot_use.condition();
-        }
+        input.contract.used_when = match (input.contract.used_when.take(), slot_use.condition()) {
+            (Some(written), Some(derived)) => Some(Condition::AllOf(vec![written, derived])),
+            (written, derived) => written.or(derived),
+        };
         input
     });
     let interface = Interface {

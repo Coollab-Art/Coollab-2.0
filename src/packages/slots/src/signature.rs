@@ -1,4 +1,5 @@
 use crate::slot_type::{SlotTree, Split, for_each_leaf};
+use crate::value::Value;
 use crate::{
     Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, Bundle, ColorProduces, Domain,
     Encoding, InheritedRole, Member, MemberPath, OptionId, Produced, Produces, Role, Shape, Side,
@@ -181,6 +182,9 @@ pub enum Condition {
     /// Used when any of them holds: a particle rule's input feeding two roles is used while
     /// either is driven.
     AnyOf(Vec<Condition>),
+    /// Used when all of them hold: a particle rule's hand-written condition and the one derived
+    /// from its code.
+    AllOf(Vec<Condition>),
 }
 
 /// What a function takes and gives, in order. Its slots' ids are unique
@@ -617,10 +621,30 @@ impl Condition {
     pub fn controlling_slots(&self) -> Vec<&SlotId> {
         match self {
             Condition::IsTrue(slot) | Condition::IsOneOf { slot, .. } => vec![slot],
-            Condition::AnyOf(conditions) => conditions
+            Condition::AnyOf(conditions) | Condition::AllOf(conditions) => conditions
                 .iter()
                 .flat_map(Condition::controlling_slots)
                 .collect(),
+        }
+    }
+
+    /// Whether it holds, each controlling input's value read with `value_of`. An input whose
+    /// value is unknown - `None`: a wire feeds it - or of another kind than its condition reads
+    /// counts as holding, so an input is never shown unused while it may be used.
+    pub fn holds<'a>(&self, value_of: &impl Fn(&SlotId) -> Option<&'a Value>) -> bool {
+        match self {
+            Condition::IsTrue(slot) => match value_of(slot) {
+                Some(Value::Bool(value)) => value.0,
+                _ => true,
+            },
+            Condition::IsOneOf { slot, options } => match value_of(slot) {
+                Some(Value::Enum(value)) => value.as_str().is_none_or(|selected| {
+                    options.iter().any(|option| option.as_str() == selected)
+                }),
+                _ => true,
+            },
+            Condition::AnyOf(conditions) => conditions.iter().any(|part| part.holds(value_of)),
+            Condition::AllOf(conditions) => conditions.iter().all(|part| part.holds(value_of)),
         }
     }
 }
@@ -982,9 +1006,9 @@ impl Signature {
         let (controlling, options) = match condition {
             Condition::IsTrue(slot) => (slot, None),
             Condition::IsOneOf { slot, options } => (slot, Some(options)),
-            Condition::AnyOf(conditions) => {
+            Condition::AnyOf(conditions) | Condition::AllOf(conditions) => {
                 if conditions.is_empty() {
-                    return Err(user_error!("its `AnyOf` lists no condition")
+                    return Err(user_error!("its `AnyOf` or `AllOf` lists no condition")
                         .fix("list at least one condition, or remove `used_when`"));
                 }
                 return conditions
@@ -1190,6 +1214,8 @@ fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::val_bool::BoolValue;
+    use crate::val_enum::EnumValue;
     use crate::{
         AcceptedRange, BoolWidth, ClockRole, ColorAccepts, ColorParts, ColorSpace, ColorStorage,
         ElementRole, FloatWidth, IntWidth, NormalizedWidth, Part, RadianceToColor,
@@ -1443,6 +1469,66 @@ mod tests {
                 .is_err()
         );
         assert!(signature(vec![mode, on(vec![])]).verify().is_err());
+    }
+
+    #[test]
+    fn all_of_verifies_each_condition_and_lists_one_at_least() {
+        let all_of = |slots: &[&str]| InputSlotContract {
+            used_when: Some(Condition::AllOf(
+                slots
+                    .iter()
+                    .map(|slot| Condition::IsTrue(id(slot)))
+                    .collect(),
+            )),
+            ..number("strength")
+        };
+        let toggles = || vec![toggle("glow"), toggle("drive_color")];
+        let both = all_of(&["glow", "drive_color"]);
+        assert!(signature([toggles(), vec![both]].concat()).verify().is_ok());
+        let on_missing = all_of(&["glow", "missing"]);
+        assert!(
+            signature([toggles(), vec![on_missing]].concat())
+                .verify()
+                .is_err()
+        );
+        assert!(
+            signature([toggles(), vec![all_of(&[])]].concat())
+                .verify()
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_condition_holds_by_its_controlling_values_and_an_unknown_one_holds() {
+        let on = Value::Bool(BoolValue(true));
+        let off = Value::Bool(BoolValue(false));
+        let glow = Condition::IsTrue(id("glow"));
+        let color = Condition::IsTrue(id("drive_color"));
+        let holds = |condition: &Condition, glow: Option<&Value>, color: Option<&Value>| {
+            condition.holds(&|slot: &SlotId| match slot.as_str() {
+                "glow" => glow,
+                _ => color,
+            })
+        };
+        let both = Condition::AllOf(vec![glow.clone(), color.clone()]);
+        let either = Condition::AnyOf(vec![glow.clone(), color.clone()]);
+        assert!(holds(&both, Some(&on), Some(&on)));
+        assert!(!holds(&both, Some(&on), Some(&off)));
+        assert!(holds(&either, Some(&off), Some(&on)));
+        assert!(!holds(&either, Some(&off), Some(&off)));
+        assert!(holds(&glow, None, Some(&off)), "a wired toggle may be on");
+    }
+
+    #[test]
+    fn a_condition_on_an_enum_holds_for_its_options() {
+        let fast = Condition::IsOneOf {
+            slot: id("mode"),
+            options: vec![OptionId::new("fast").unwrap()],
+        };
+        let selected = |label: &str| Value::Enum(EnumValue::label_only(label));
+        let (fast_value, slow_value) = (selected("fast"), selected("slow"));
+        assert!(fast.holds(&|_| Some(&fast_value)));
+        assert!(!fast.holds(&|_| Some(&slow_value)));
     }
 
     #[test]
