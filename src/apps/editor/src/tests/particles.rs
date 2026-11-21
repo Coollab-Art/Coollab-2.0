@@ -5,10 +5,11 @@
 use super::is_shown;
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::AddNode;
-use crate::command::commands::{nodes_menu, scene};
-use crate::document::test_support::{SPRAY_SIZED, entry_id, rule_entry};
+use crate::command::commands::{nodes_menu, project, scene};
+use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
 use crate::document::{NewScene, NodeId, SceneId, UiNodeKind};
 use crate::node_graph::NodesMenuContext;
+use crate::project::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
@@ -132,4 +133,45 @@ fn an_edited_rule_file_updates_its_copy() {
         input_names(&editor, spray),
         ["speed", "size", "drive_velocity", "drive_radius"]
     );
+}
+
+/// Drops the rule file `spray.clbparticlerule` on the canvas of `scene`.
+fn drop_spray_file(editor: &mut TestEditor, scene: SceneId) {
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join(SPRAY);
+    std::fs::write(&path, SPRAY_TEXT).unwrap();
+    editor
+        .run_command(project::Import {
+            paths: vec![path],
+            large_files: None,
+            place_at: Some(PlaceAt {
+                scene,
+                at: Pos2::ZERO,
+            }),
+        })
+        .unwrap();
+    editor.settle();
+}
+
+/// A rule file dropped on the canvas of a particle scene is placed as a
+/// rule, its pins its inputs.
+#[test]
+fn a_rule_file_dropped_on_a_particle_scene_places_a_rule() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    drop_spray_file(&mut editor, particles);
+    let (rule, node) = editor.document().nodes().next().unwrap();
+    assert!(matches!(node.payload.kind(), UiNodeKind::Rule(_)));
+    assert_eq!(input_names(&editor, rule), ["speed", "drive_velocity"]);
+}
+
+/// Dropped on a node graph, which holds no rule, it is refused.
+#[test]
+fn a_rule_file_dropped_on_a_node_graph_is_refused() {
+    let mut editor = TestEditor::new();
+    let graph = editor.shown_scene();
+    drop_spray_file(&mut editor, graph);
+    let error = editor.take_error().unwrap();
+    assert_eq!(error.kind(), utils::ErrorKind::User);
+    assert!(editor.document().nodes().next().is_none());
 }

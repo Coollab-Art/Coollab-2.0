@@ -478,6 +478,7 @@ impl Edit {
             Edit::SetKind { id, kind } => {
                 let scene = scene_of(id, "editing")?;
                 document.verify_places_no_cycle(scene, &kind.scenes())?;
+                document.verify_may_hold(scene, &kind)?;
                 let placed = document.node(id).map(|node| &node.payload);
                 for (input, default) in document.defaults_copied_onto(&kind, placed) {
                     store::set_pin_value(loro, scene, id, input, Some(&default))?;

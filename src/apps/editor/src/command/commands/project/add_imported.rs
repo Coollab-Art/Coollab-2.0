@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NewVersion, PortableScene, SceneCall, SceneId, UiNodeKind};
+use crate::document::{Edit, NewVersion, PortableScene, SceneId};
 use crate::project::{Imported, ImportedContent, PlaceAt};
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui_noodle::Selection;
@@ -40,7 +40,7 @@ impl Command for AddImported {
                 ctx.apply(Edit::AddNode {
                     id,
                     scene: place_at.scene,
-                    kind: UiNodeKind::Scene(SceneCall::new(*scene)),
+                    kind: ctx.document.kind_placing(*scene)?,
                     pos: place_at.at + egui::vec2(index as f32 * SPACING, 0.0),
                 })?;
                 nodes.push(id);
