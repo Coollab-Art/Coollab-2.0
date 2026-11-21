@@ -1,5 +1,5 @@
 ```md
-Pulls every particle toward a direction, by the same force whatever its size: down, unless told otherwise.
+Pulls every particle in one direction, by the same force whatever its size: down, unless told otherwise.
 
 - **Strength**: how hard, in units per second per second (the image is 2 units tall).
 - **Direction**: where it pulls.

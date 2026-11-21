@@ -1,5 +1,5 @@
 ```md
-Gives every newborn particle its opacity, on top of its colour's.
+Gives every newborn particle its opacity, on top of its colour's alpha.
 
 - **Opacity**: their opacity, from 0 (invisible) to 1, and **Variation** how much fainter some are, from 0 (all alike) to 1 (some invisible).
 ```
