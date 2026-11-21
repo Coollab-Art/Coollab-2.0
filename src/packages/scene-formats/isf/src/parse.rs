@@ -5,7 +5,7 @@
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
-use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error, without_bom};
 
 /// An ISF's header and code, parsed from its fragment: derived, never stored.
 #[derive(Debug)]
@@ -19,9 +19,9 @@ pub struct ParsedIsf<'a> {
 
 /// Tolerates real-world quirks the official spec doesn't: lowercase keys, version
 /// numbers as JSON numbers, literal newlines inside DESCRIPTION strings, booleans
-/// as numbers/strings, the v1 `PERSISTENT_BUFFERS` layout.
+/// as numbers/strings, the v1 `PERSISTENT_BUFFERS` layout, a byte order mark.
 pub fn parse_isf(isf_text: &str) -> Result<ParsedIsf<'_>> {
-    let (meta, code) = split_isf(isf_text)?;
+    let (meta, code) = split_isf(without_bom(isf_text))?;
     let mut header = parse_header(meta)?;
     let version_warning = parse_isf_version(&header.ISFVSN);
     resolve_persistent_buffers(&mut header);
@@ -917,6 +917,12 @@ void main() {{}}"#
         ] {
             assert!(parse_isf_version(&parse_header(header).unwrap().ISFVSN).is_none());
         }
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_ignored() {
+        let isf = parse_isf("\u{feff}/*{\"ISFVSN\": \"2\"}*/\nvoid main() {}").unwrap();
+        assert!(isf.code.contains("void main"));
     }
 
     #[test]

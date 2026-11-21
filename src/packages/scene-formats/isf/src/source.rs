@@ -13,7 +13,7 @@ use slots::Interface;
 use std::collections::BTreeMap;
 use std::path::Path;
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result, ResultExt};
+use utils::{Error, OptionExt, Result, ResultExt, without_bom};
 
 /// An ISF's code - its fragment shader, and the vertex shader found beside
 /// it - and the images it IMPORTS, by the `PATH` it writes, each located as
@@ -75,7 +75,7 @@ impl IsfSource<FileOnDisk> {
         vertex_name.push(".vs");
         let vertex_path = folder.join(vertex_name);
         let vertex = match std::fs::read_to_string(&vertex_path) {
-            Ok(vertex) => Some(vertex),
+            Ok(vertex) => Some(without_bom(&vertex).to_owned()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => {
                 return Err(Error::from(error).context(format!(
