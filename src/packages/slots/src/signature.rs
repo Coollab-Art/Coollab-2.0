@@ -178,6 +178,9 @@ pub enum Condition {
         slot: SlotId,
         options: Vec<OptionId>,
     },
+    /// Used when any of them holds: a particle rule's input feeding two roles is used while
+    /// either is driven.
+    AnyOf(Vec<Condition>),
 }
 
 /// What a function takes and gives, in order. Its slots' ids are unique
@@ -603,10 +606,14 @@ impl<Slot: SlotContract> TryFrom<BundleContractParts<Slot>> for BundleContract<S
 }
 
 impl Condition {
-    /// The input whose value decides.
-    pub fn controlling_slot(&self) -> &SlotId {
+    /// The inputs whose values decide.
+    pub fn controlling_slots(&self) -> Vec<&SlotId> {
         match self {
-            Condition::IsTrue(slot) | Condition::IsOneOf { slot, .. } => slot,
+            Condition::IsTrue(slot) | Condition::IsOneOf { slot, .. } => vec![slot],
+            Condition::AnyOf(conditions) => conditions
+                .iter()
+                .flat_map(Condition::controlling_slots)
+                .collect(),
         }
     }
 }
@@ -956,21 +963,30 @@ impl Signature {
     }
 
     fn verify_condition(&self, input: &InputSlotContract, condition: &Condition) -> Result<()> {
-        let controlling = condition.controlling_slot();
-        let options = match condition {
-            Condition::IsTrue(_) => None,
-            Condition::IsOneOf { options, .. } => Some(options),
+        if self.controls_itself(input) {
+            return Err(user_error!("whether it is used depends on itself"));
+        }
+        self.verify_condition_part(condition)
+    }
+
+    fn verify_condition_part(&self, condition: &Condition) -> Result<()> {
+        let (controlling, options) = match condition {
+            Condition::IsTrue(slot) => (slot, None),
+            Condition::IsOneOf { slot, options } => (slot, Some(options)),
+            Condition::AnyOf(conditions) => {
+                if conditions.is_empty() {
+                    return Err(user_error!("it is used when any of no condition holds"));
+                }
+                return conditions
+                    .iter()
+                    .try_for_each(|condition| self.verify_condition_part(condition));
+            }
         };
         let Some(target) = self.input(controlling) else {
             return Err(user_error!(
                 "it is used depending on `{controlling}`, which is not an input"
             ));
         };
-        if self.controls_itself(input) {
-            return Err(user_error!(
-                "whether it is used depends, through `{controlling}`, on itself"
-            ));
-        }
         let target_kind = target.slot_type().single_kind().copied();
         match (target_kind, options) {
             (Some(TypeKind::Bool), None) => Ok(()),
@@ -998,18 +1014,18 @@ impl Signature {
     /// Following `used_when` from `input` leads back to it.
     fn controls_itself(&self, input: &InputSlotContract) -> bool {
         let mut visited = HashSet::new();
-        let mut current = input;
-        while let Some(condition) = &current.used_when {
-            let controlling = condition.controlling_slot();
-            if controlling == &input.id {
-                return true;
-            }
-            if !visited.insert(controlling) {
-                return false;
-            }
-            match self.input(controlling) {
-                Some(next) => current = next,
-                None => return false,
+        let mut to_visit: Vec<&InputSlotContract> = vec![input];
+        while let Some(current) = to_visit.pop() {
+            let Some(condition) = &current.used_when else {
+                continue;
+            };
+            for controlling in condition.controlling_slots() {
+                if controlling == &input.id {
+                    return true;
+                }
+                if visited.insert(controlling) {
+                    to_visit.extend(self.input(controlling));
+                }
             }
         }
         false
@@ -1345,6 +1361,53 @@ mod tests {
         let first = used_when(toggle("first"), "second");
         let second = used_when(toggle("second"), "first");
         assert!(signature(vec![first, second]).verify().is_err());
+    }
+
+    #[test]
+    fn any_of_conditions_verifies_each_and_loops_through_any() {
+        let any_of = |slots: &[&str]| {
+            Some(Condition::AnyOf(
+                slots
+                    .iter()
+                    .map(|slot| Condition::IsTrue(id(slot)))
+                    .collect(),
+            ))
+        };
+        let strength = InputSlotContract {
+            used_when: any_of(&["drive_color", "drive_opacity"]),
+            ..number("strength")
+        };
+        let toggles = || vec![toggle("drive_color"), toggle("drive_opacity")];
+        assert!(
+            signature([toggles(), vec![strength.clone()]].concat())
+                .verify()
+                .is_ok()
+        );
+
+        let on_missing = InputSlotContract {
+            used_when: any_of(&["drive_color", "missing"]),
+            ..number("strength")
+        };
+        assert!(
+            signature([toggles(), vec![on_missing]].concat())
+                .verify()
+                .is_err()
+        );
+        let on_nothing = InputSlotContract {
+            used_when: any_of(&[]),
+            ..number("strength")
+        };
+        assert!(signature(vec![on_nothing]).verify().is_err());
+
+        let looping = InputSlotContract {
+            used_when: any_of(&["drive_color", "glow"]),
+            ..toggle("glow")
+        };
+        assert!(
+            signature(vec![toggle("drive_color"), looping])
+                .verify()
+                .is_err()
+        );
     }
 
     #[test]
