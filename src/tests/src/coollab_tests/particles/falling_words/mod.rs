@@ -2,8 +2,9 @@
 //! word Table beside the test (`words.csv`, its `position` and `radius`
 //! columns playing their roles), wired into its "Particles from Table", its
 //! Gravity rule pulling them down at the strength the rule defaults to, and
-//! the sprite renderer drawing them, its Table the system's without a wire.
-//! The graph scene shows the particle scene's image. Frame 0 shows the words
+//! no renderer placed: the sprite renderer draws them at its defaults, as
+//! every particle scene with no renderer does. The graph scene shows the
+//! particle scene's image. Frame 0 shows the words
 //! where the Table puts them, frame 30 each half a second into its fall, all
 //! at the same height below where it started: the same picture as the graph
 //! test `particles/falling_words` without its drag, through the lowering of
@@ -17,7 +18,7 @@ use compiler::particles::Dimension;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene,
-    PopulationDeclaration, RuleCall, RuleId, SceneCall, UiNodeKind, built_in_scenes,
+    PopulationDeclaration, RuleCall, RuleId, SceneCall, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
@@ -26,13 +27,11 @@ use slots::{SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use utils::OptionExt;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const PARTICLES: SceneId = SceneId::from_raw(1);
 const WORDS: SceneId = SceneId::from_raw(2);
-const SPRITES: SceneId = SceneId::from_raw(3);
-const GRAVITY: RuleId = RuleId::from_raw(4);
+const GRAVITY: RuleId = RuleId::from_raw(3);
 
 pub fn test() -> Result<Project> {
     let particles = UiGraph {
@@ -45,7 +44,6 @@ pub fn test() -> Result<Project> {
                 UiNodeKind::Population(PopulationDeclaration {}),
             ),
             ui_node(3, "gravity", UiNodeKind::Rule(RuleCall { entry: GRAVITY })),
-            ui_node(4, "sprites", UiNodeKind::Scene(SceneCall::new(SPRITES))),
         ],
         connections: vec![wire(0, "table", 1, GRAPH_UI_NODE_PIN)?],
     };
@@ -74,20 +72,12 @@ pub fn test() -> Result<Project> {
 }
 
 /// The Table and the rule beside the test, as a project copies them from
-/// the library, the sprite renderer built in, and the particle scene using
-/// them.
+/// the library, and the particle scene using them.
 fn scenes(particles: UiGraph) -> Result<CallableScenes> {
     let mut scenes = CallableScenes::new();
     let words = SceneCopySource::read(&beside_the_test("words.csv"))?;
-    let sprites = built_in_scenes()
-        .iter()
-        .find(|scene| scene.id == "particles.sprites")
-        .context("no built-in sprite renderer")?;
-    let sprites = SceneCopySource::BuiltIn(sprites.source());
-    for (id, name, source) in [(WORDS, "words", words), (SPRITES, "sprites", sprites)] {
-        let hashes = SceneHashes::of_whole_source(source.version_hash());
-        scenes.insert_keeping_compiles(CallableScene::from_source(id, name, hashes, source));
-    }
+    let hashes = SceneHashes::of_whole_source(words.version_hash());
+    scenes.insert_keeping_compiles(CallableScene::from_source(WORDS, "words", hashes, words));
     let gravity = ParticleRuleText::read(&beside_the_test("gravity.clbparticlerule"))?;
     let rules = ParticleRules::from([(GRAVITY, Ok(Arc::new(gravity.reflect()?)))]);
     let particles = ParticleScene::new(particles, Dimension::Two, scenes.clone(), rules);

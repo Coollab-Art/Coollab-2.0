@@ -145,6 +145,12 @@ const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
 /// The input of a renderer's particles, playing `Role::Particles`.
 const PARTICLES_INPUT: &str = "particles";
 
+/// What draws a particle scene's particles when no renderer is placed in it,
+/// at all its defaults.
+pub(crate) fn default_particle_renderer() -> &'static BuiltInScene {
+    &PARTICLE_SPRITES
+}
+
 #[cfg(not(any(test, feature = "test-support")))]
 const BUILT_IN_SCENES: &[BuiltInScene] =
     &[KEEP_FIRST_ROWS, SORT, FILTER, ADD_COLUMNS, PARTICLE_SPRITES];
@@ -180,6 +186,11 @@ pub fn scene_for_quick_fix(fix: QuickFix) -> Option<&'static BuiltInScene> {
 impl BuiltInScene {
     pub fn interface(&self) -> Result<Interface> {
         (self.interface)()
+    }
+
+    /// Its DataNode, for what a placement binds (`data_node`).
+    pub(crate) fn data_node(&self, bound: &BoundSlots) -> Result<Box<dyn ErasedDataNode>> {
+        (self.data_node)(bound)
     }
 
     /// What a project stores of it.
@@ -220,7 +231,7 @@ impl SceneFormat for BuiltInSource {
         let interface = scene.interface()?;
         let mut graph = DataGraph::new();
         let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
-        let mut node = (scene.data_node)(bound)?;
+        let mut node = scene.data_node(bound)?;
         node.set_label(scene_name.to_owned());
         // An input playing an inherited role is no parameter: the DataNode
         // asks its graph for that role itself.

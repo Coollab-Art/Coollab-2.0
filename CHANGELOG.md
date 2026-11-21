@@ -61,13 +61,14 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Editing the graph no longer resets the feedback trails and persistent buffers of the nodes your edit left in place: they keep running through your changes, even when you rename or move the nodes around them
 - ✨ "Restart the preview" command (in the command palette): empties every feedback trail and restarts the time, without recompiling
 - 💥 Projects saved by an earlier alpha lose the ISF shaders and images imported into them: import them again (the project's own scenes keep working)
-- ✨ Particle scenes: a new kind of scene (pick it from the scene tabs' `+`), where particle rules from your library move the rows of a Table - one particle each, through "Particles from Table" - and a Sprites node draws them; place the scene in a node graph like any other
+- ✨ Particle scenes: a new kind of scene (pick it from the scene tabs' `+`), where particle rules from your library move the rows of a Table - one particle each, through "Particles from Table" - drawn as sprites; place the scene in a node graph like any other
 - ✨ Particle rules that conflict are sorted out for you: the most recent change wins - placing a rule, turning one of its "Drive" toggles back on, enabling it - and a notice says what it turned off; one undo brings everything back
 - ✨ Rules and "Particles from Table" can be disabled (in the Inspector, or the node's menu): a disabled one is left out of its particles, kept with its wires
 - ✨ A rule setting what a column of the particles' Table holds - their position, their colour - writes over it, and "Particles from Table" says which of its columns are overridden, and by which rule
 - 🤏 Hovering a particle rule in the node menu shows its documentation, what placing it would turn off, and which Table column it would override
 - 🤏 A particle scene's "Minimum rate" says the rate its particles actually step at, and whether its rules ask for more
 - 🤏 Particle scenes tell you when nothing sets where particles start, and when particles never die and keep piling up
+- 🤏 A particle scene shows its particles as soon as a rule makes some: they are drawn as sprites unless you place a renderer of your own
 - 🤏 A particle scene whose minimum rate asks for more steps than a frame can run warns that its particles lose accuracy, on the node placing it
 - 🟦 The library's Particles tab: rules to place in a particle scene, by kind - Spray and Spawn at Rate; Init Position (at a point, in a disk, in a box), Init Velocity (in a cone, at random), Init Color (one colour, or between two), Init Lifetime, Init Radius, Init Opacity and Never Die; Gravity, Drag, Attractor and Vortex; Wrap and Bounce in Bounds; Color, Opacity and Radius over Life; Kill outside Bounds - each documented when you hover it
 - ✨ Particle rules can draw random numbers (`random()`, a point in a disk or a box, a direction, a direction in a cone, a rate rounded at random): the same project draws the same particles every time, and each copy of a particle scene its own

@@ -4,7 +4,8 @@
 //! system; every other UiNode is an ordinary one, read by the rules, or a
 //! renderer, drawing the system's particles, its Table input implicit. It
 //! has no Output UiNode: it outputs its particle Table, and its renderer's
-//! image when it has one. Every particle scene takes its minimum rate, on
+//! image - with no renderer placed, the sprite renderer's at its defaults,
+//! which no UiNode places. Every particle scene takes its minimum rate, on
 //! top of the highest its rules ask for (`rules_min_rate`). See
 //! `particles.rs` in `ui_graph` for its lowering, and
 //! `279-Particle Scene.md`.

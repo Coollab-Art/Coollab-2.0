@@ -1,13 +1,16 @@
 //! A particle scene's UiGraph lowered (`ParticleScene`): its Rule UiNodes
 //! and its population into one `DtnParticleSystem`, every UiNode they read
-//! through the graph lowering, and its renderers fed the system's particle
-//! Table, their input playing `Role::Particles` wired implicitly.
+//! through the graph lowering, and its renderer fed the system's particle
+//! Table, its input playing `Role::Particles` wired implicitly - or with no
+//! renderer placed, the sprite renderer at its defaults, which no UiNode
+//! places.
 
 use super::place::bound_slots_of;
 use super::wiring::{
     NodeWires, Target, ancestors, connect_and_plug, converted_producer, wires_into,
 };
 use super::{InputsFrom, UiGraph, UiNode, UiNodeIndex, lower, node_at, upstream_of};
+use crate::built_in::default_particle_renderer;
 use crate::graph_scene::{inherited_roles, wired_type};
 use crate::particle_scene::ParticleRules;
 use crate::ui_node_kind::graph_ui_node_pin_id;
@@ -41,7 +44,9 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 // scene sets it.
 pub const MIN_RATE_INPUT: &str = "min_rate";
 
-/// The id of a particle scene's output of its renderer's image.
+/// The id of a particle scene's output of its renderer's image, which every
+/// particle scene gives: it costs nothing while unread, since a call runs
+/// only what the outputs read need.
 const IMAGE_OUTPUT: &str = "image";
 
 /// The id of a particle system's output of its particle Table.
@@ -140,6 +145,18 @@ impl ParticleSystemUiNodes {
         }
     }
 
+    /// What draws its particles: the renderer placed in it, else the sprite
+    /// renderer at its defaults.
+    // TODO(Particles) 7c: the renderers a pack brings with "include renderers" count as placed, and
+    // a pack's own implicit renderer never comes along into its host: the host draws with its
+    // default only when neither it nor any of its packs places a renderer.
+    fn renderer(&self) -> Renderer {
+        match self.renderers.first() {
+            Some(&index) => Renderer::Placed(index),
+            None => Renderer::Implicit,
+        }
+    }
+
     pub fn instances(&self) -> Vec<ParticleRuleInstance> {
         (self.rules.iter())
             .map(|(_, instance)| instance.clone())
@@ -158,6 +175,14 @@ impl ParticleSystemUiNodes {
             .chain(self.renderers.iter().copied())
             .collect()
     }
+}
+
+/// What draws a particle scene's particles (`ParticleSystemUiNodes::renderer`).
+enum Renderer {
+    /// The renderer UiNode at this index.
+    Placed(UiNodeIndex),
+    /// No UiNode: [`default_particle_renderer`] at all its defaults.
+    Implicit,
 }
 
 /// The instance of the rule `entry` that `node` places, with its toggles: a
@@ -336,10 +361,10 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
 /// What a particle scene takes and gives: an input per Input UiNode, in
 /// [`sort_in_interface_order`], then its minimum rate ([`MIN_RATE_INPUT`]),
 /// then the inherited roles its system and the UiNodes its rules, its
-/// population and its renderers read; its particle Table out (and for a
-/// pool, the event of its finishing), and its renderer's image when it has
-/// one. A user error on a scene whose system does not plan (rules in
-/// conflict, a pool with no spawner).
+/// population and its renderer read; its particle Table out (and for a
+/// pool, the event of its finishing), then its renderer's image. A user
+/// error on a scene whose system does not plan (rules in conflict, a pool
+/// with no spawner).
 pub(crate) fn particle_scene_interface(parts: ParticleSceneParts) -> Result<Interface> {
     let mut inputs: Vec<InputSlot> = Vec::new();
     for node in &parts.ui_graph.nodes {
@@ -356,16 +381,30 @@ pub(crate) fn particle_scene_interface(parts: ParticleSceneParts) -> Result<Inte
     let system = particle_system(parts, &system_nodes)?;
     inputs.push(min_rate_slot()?);
     let mut outputs = system.outputs().to_vec();
-    if let Some(&renderer) = system_nodes.renderers.first() {
-        outputs.push(renderer_image(parts, renderer)?);
-    }
     let mut roles = inherited_roles(parts.ui_graph, parts.scenes, &system_nodes.all())?;
+    // A placed renderer's roles are its UiNode's, among `roles`.
+    let renderer_roles: Vec<InheritedRole> = match system_nodes.renderer() {
+        Renderer::Placed(renderer) => {
+            outputs.push(renderer_image(parts, renderer)?);
+            Vec::new()
+        }
+        Renderer::Implicit => {
+            let interface = default_particle_renderer().interface()?;
+            let (_, image) =
+                image_output(&interface).internal_context("a renderer outputs no image")?;
+            outputs.push(renamed_image(image)?);
+            (interface.inputs.iter())
+                .filter_map(|input| input.contract.role.as_ref()?.inherited().cloned())
+                .collect()
+        }
+    };
     let system_roles: Vec<InheritedRole> = (system.input_pins().iter())
         .filter_map(|pin| pin.role()?.inherited().cloned())
         .collect();
     for role in system_roles
         .into_iter()
         .chain(rules_roles(parts, &system_nodes)?)
+        .chain(renderer_roles)
     {
         if !roles.contains(&role) {
             roles.push(role);
@@ -491,12 +530,22 @@ fn renderer_image(parts: ParticleSceneParts, index: UiNodeIndex) -> Result<Outpu
         .scene()
         .internal_context("a renderer places no scene")?;
     let interface = parts.scenes.get(scene)?.interface()?;
-    let mut image = (interface.outputs.iter())
-        .find(|output| output.contract.slot_type().is_image())
+    let (_, image) = image_output(interface)
         .with_context(|| format!("the renderer '{}' outputs no image", node.instance_label))
         .fix("draw the particles with a renderer outputting an image")
-        .map_err(|error| error.attach(node.id))?
-        .clone();
+        .map_err(|error| error.attach(node.id))?;
+    renamed_image(image)
+}
+
+/// A renderer's image output, and its index among its outputs.
+fn image_output(interface: &Interface) -> Option<(usize, &OutputSlot)> {
+    (interface.outputs.iter().enumerate())
+        .find(|(_, output)| output.contract.slot_type().is_image())
+}
+
+/// A renderer's image, as the particle scene's output ([`IMAGE_OUTPUT`]).
+fn renamed_image(image: &OutputSlot) -> Result<OutputSlot> {
+    let mut image = image.clone();
     image.contract.id = SlotId::new(IMAGE_OUTPUT)?;
     Ok(image)
 }
@@ -542,8 +591,7 @@ pub(crate) fn build_particle_scene_graph(
 }
 
 /// The `DataGraph` showing a particle scene on its own, its Input UiNodes
-/// and its minimum rate at their defaults: its renderer's image, or with
-/// none, its particle Table.
+/// and its minimum rate at their defaults: its renderer's image.
 pub fn build_particle_preview_graph(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
@@ -571,9 +619,8 @@ pub fn build_particle_preview_graph(
     let mut lowered = lower_particles(parts, graph, &InputsFrom::Defaults, min_rate)?;
     let shown = (lowered.outputs.iter())
         .find(|(id, _)| id.as_str() == IMAGE_OUTPUT)
-        .or_else(|| lowered.outputs.first())
         .map(|(_, producer)| producer.clone())
-        .internal_context("a particle system outputs its Table")?;
+        .internal_context("a particle scene outputs no image")?;
     lowered.graph.set_output(shown);
     Ok((lowered.graph, lowered.warnings))
 }
@@ -625,13 +672,18 @@ fn lower_particles(
     let mut outputs: Vec<(SlotId, OutputPin<TypedAtConstruction>)> = (system_outputs.iter())
         .map(|(name, producer)| Ok((SlotId::new(name)?, producer.clone())))
         .collect::<Result<_>>()?;
-    if let Some(&renderer) = system_nodes.renderers.first() {
-        let node = node_at(ui_graph, renderer)?;
-        let (image, warned) = place_renderer(parts, &mut graph, &producers, renderer, particles)
-            .map_err(at_node(node))?;
-        warnings.extend(warned.into_iter().map(at_node(node)));
-        outputs.push((SlotId::new(IMAGE_OUTPUT)?, image));
-    }
+    let image = match system_nodes.renderer() {
+        Renderer::Placed(renderer) => {
+            let node = node_at(ui_graph, renderer)?;
+            let (image, warned) =
+                place_renderer(parts, &mut graph, &producers, renderer, particles)
+                    .map_err(at_node(node))?;
+            warnings.extend(warned.into_iter().map(at_node(node)));
+            image
+        }
+        Renderer::Implicit => place_implicit_renderer(&mut graph, particles)?,
+    };
+    outputs.push((SlotId::new(IMAGE_OUTPUT)?, image));
     Ok(LoweredParticles {
         graph,
         outputs,
@@ -772,6 +824,30 @@ fn place_renderer(
     Ok((image, warnings))
 }
 
+/// [`default_particle_renderer`] into the graph at all its defaults, drawing
+/// `particles`: its image.
+fn place_implicit_renderer(
+    graph: &mut DataGraph,
+    particles: OutputPin<TypedAtConstruction>,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let renderer = default_particle_renderer();
+    let interface = renderer.interface()?;
+    let particles_id = &particles_input(&interface)
+        .internal_context("a renderer draws no particles")?
+        .contract
+        .id;
+    let particles_type = particles.data_type().as_slot().cloned();
+    let placement = interface.placement(|input| match input == particles_id {
+        true => particles_type.clone(),
+        false => None,
+    })?;
+    // Its render size, playing an inherited role, it asks its graph for.
+    let mut node = renderer.data_node(&BoundSlots::of_types(placement.bound_types))?;
+    node.input_pin(particles_id.as_str())?.connect(particles)?;
+    let (index, _) = image_output(&interface).internal_context("a renderer outputs no image")?;
+    graph.add_erased_node(node).at(index)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -882,8 +958,8 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         })
     }
 
-    /// A pool gives its Table and the event of its finishing, and takes its
-    /// minimum rate, by default asking for nothing more than its rules, whose
+    /// A pool gives its Table, the event of its finishing and its image, and
+    /// takes its minimum rate, by default asking for nothing more than its rules, whose
     /// rate is folded in apart.
     #[test]
     fn a_pool_takes_its_minimum_rate_on_top_of_its_rules() {
@@ -901,7 +977,37 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         let outputs: Vec<&str> = (interface.outputs.iter())
             .map(|output| output.contract.id.as_str())
             .collect();
-        assert_eq!(outputs, ["particles", "finished"]);
+        assert_eq!(outputs, ["particles", "finished", "image"]);
+    }
+
+    /// With no renderer placed, the sprite renderer draws the particles at
+    /// all its defaults: the scene gives an image, which its preview shows.
+    #[test]
+    fn a_scene_with_no_renderer_draws_its_particles_as_sprites() {
+        let ui_graph = graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })]);
+        let interface = interface(&ui_graph).unwrap();
+        let image =
+            (interface.outputs.iter()).find(|output| output.contract.id.as_str() == "image");
+        assert!(image.unwrap().contract.slot_type().is_image());
+        let (graph, warnings) =
+            build_particle_preview_graph(&ui_graph, &scenes(), &rules(), Dimension::Two).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let (_, shown) = &graph.outputs()[0];
+        assert!(shown.data_type().as_slot().is_some_and(SlotType::is_image));
+        compile(graph);
+    }
+
+    fn compile(graph: DataGraph) -> runtime::operations::Module {
+        let tasks = Tasks::new(Config {
+            worker_stack_size: Some(NAGA_STACK_SIZE),
+            ..Config::default()
+        })
+        .unwrap();
+        let compiled = tasks.run_and_wait("compile", |task| async move {
+            compiler::compile_root(Box::new(graph), &task).await
+        });
+        tasks.shutdown();
+        compiled.unwrap().0
     }
 
     /// A renderer inside draws the system's particles, wired by nobody, and
@@ -919,16 +1025,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         let (graph, warnings) =
             build_particle_preview_graph(&ui_graph, &scenes(), &rules(), Dimension::Two).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
-        let tasks = Tasks::new(Config {
-            worker_stack_size: Some(NAGA_STACK_SIZE),
-            ..Config::default()
-        })
-        .unwrap();
-        let compiled = tasks.run_and_wait("compile", |task| async move {
-            compiler::compile_root(Box::new(graph), &task).await
-        });
-        tasks.shutdown();
-        let (module, _) = compiled.unwrap();
+        let module = compile(graph);
         let read_from_the_rule = (module.stored_reads().unwrap().iter()).any(|read| {
             matches!(&read.key, ValueKey::UnwiredNodeInput { node, slot, .. }
                 if *node == NodeId::new(0, 1) && slot.to_string() == "speed")

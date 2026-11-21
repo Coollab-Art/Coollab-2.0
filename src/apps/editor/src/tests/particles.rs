@@ -1,12 +1,14 @@
 //! The particle scene: made from "new scene", holding the particle rules a
 //! node graph may not - from the menu or dropped as files - saved, reopened
 //! and exported, its rules' copies updated from the library, its renderer
-//! drawing its particles implicitly.
+//! drawing its particles unwired, and with no renderer placed, the sprites
+//! drawing them by default.
 
 use super::is_shown;
 use super::preview::export;
 use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
+use crate::command::commands::runtime::ReadCounters;
 use crate::command::commands::{Placing, SceneToRun, preview};
 use crate::command::commands::{canvas, nodes_menu, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
@@ -311,7 +313,7 @@ fn an_empty_particle_scene_compiles_nothing_and_errs_nothing() {
 /// and previewing the renderer on its own shows the whole scene, its spray
 /// animating, with no error.
 #[test]
-fn a_renderer_in_a_particle_scene_draws_its_particles_implicitly() {
+fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
@@ -661,10 +663,10 @@ enum Particles {
     FromTable,
 }
 
-/// A particle scene drawing its particles, placed in a graph scene, its
-/// image wired to the graph scene's output, renders with no error:
-/// previewed as that scene's output or through a scene placing it, and
-/// exported.
+/// A particle scene drawing its particles, with its renderer or the default
+/// one, placed in a graph scene, its image wired to the graph scene's output,
+/// renders with no error: previewed as that scene's output or through a scene
+/// placing it, and exported.
 #[test]
 fn a_particle_scene_wired_to_a_graph_output_renders() {
     let all = [
@@ -672,76 +674,172 @@ fn a_particle_scene_wired_to_a_graph_output_renders() {
         Particles::SprayOfAnInputSpeed,
         Particles::FromTable,
     ];
-    for particles_made in all {
-        for from_outside in [false, true] {
-            let case = format!("{particles_made:?}, previewed from outside: {from_outside}");
-            let mut editor = TestEditor::new();
-            let shown = editor.shown_scene();
-            let particles = add_particle_scene(&mut editor);
-            match particles_made {
-                Particles::Spray => {
-                    place_spray(&mut editor, particles);
-                }
-                Particles::SprayOfAnInputSpeed => {
-                    let spray = place_spray(&mut editor, particles);
-                    let speed = editor.node(AddNode {
-                        placing: Placing::OwnUiNode("input.number".to_owned()),
-                        scene: particles,
-                        pos: Pos2::ZERO,
-                    });
-                    editor
-                        .run_command(graph::Connect {
-                            from: OutPin {
-                                node: speed,
-                                output: output_id(GRAPH_UI_NODE_PIN),
-                            },
-                            to: InPin {
-                                node: spray,
-                                input: input_id("speed"),
-                            },
-                            quick_fix: None,
-                        })
-                        .unwrap();
-                }
-                Particles::FromTable => table_into_a_population(&mut editor, particles),
+    let cases = (all.into_iter()).flat_map(|particles_made| {
+        [false, true].into_iter().flat_map(move |with_renderer| {
+            [false, true].map(|from_outside| (particles_made, with_renderer, from_outside))
+        })
+    });
+    for (particles_made, with_renderer, from_outside) in cases {
+        let case = format!(
+            "{particles_made:?}, with a renderer: {with_renderer}, previewed from outside: {from_outside}"
+        );
+        let mut editor = TestEditor::new();
+        let shown = editor.shown_scene();
+        let particles = add_particle_scene(&mut editor);
+        match particles_made {
+            Particles::Spray => {
+                place_spray(&mut editor, particles);
             }
-            let sprites_scene = (built_in_scenes().iter())
-                .find(|scene| scene.id == "particles.sprites")
-                .unwrap();
-            editor.node(AddNode {
-                placing: LibraryEntryId::built_in(sprites_scene).into(),
-                scene: particles,
-                pos: Pos2::ZERO,
-            });
-            let graph = graph_scene_showing(&mut editor, particles);
-            if from_outside {
-                editor.run_command(scene::Show { scene: shown }).unwrap();
-                let outer = editor.node(AddNode {
-                    placing: Placing::Scene(SceneToRun::Scene(graph)),
-                    scene: shown,
+            Particles::SprayOfAnInputSpeed => {
+                let spray = place_spray(&mut editor, particles);
+                let speed = editor.node(AddNode {
+                    placing: Placing::OwnUiNode("input.number".to_owned()),
+                    scene: particles,
                     pos: Pos2::ZERO,
                 });
                 editor
-                    .run_command(preview::ShowNode { node: Some(outer) })
+                    .run_command(graph::Connect {
+                        from: OutPin {
+                            node: speed,
+                            output: output_id(GRAPH_UI_NODE_PIN),
+                        },
+                        to: InPin {
+                            node: spray,
+                            input: input_id("speed"),
+                        },
+                        quick_fix: None,
+                    })
                     .unwrap();
-            } else {
-                editor.run_command(preview::ShowOutput::default()).unwrap();
             }
-            for _ in 0..4 {
-                editor.step();
-            }
-            editor.settle();
-            assert_eq!(export(&mut editor, 8, 6).dimensions(), (8, 6), "{case}");
-            for key in [StatusKey::Render, StatusKey::Compile] {
-                let status = editor
-                    .errors
-                    .status(&key)
-                    .map(|report| report.error.to_string());
-                assert!(status.is_none(), "{case}: {status:?}");
-            }
-            assert!(editor.take_error().is_none(), "{case}");
+            Particles::FromTable => table_into_a_population(&mut editor, particles),
         }
+        if with_renderer {
+            place_sprites(&mut editor, particles);
+        }
+        let graph = graph_scene_showing(&mut editor, particles);
+        if from_outside {
+            editor.run_command(scene::Show { scene: shown }).unwrap();
+            let outer = editor.node(AddNode {
+                placing: Placing::Scene(SceneToRun::Scene(graph)),
+                scene: shown,
+                pos: Pos2::ZERO,
+            });
+            editor
+                .run_command(preview::ShowNode { node: Some(outer) })
+                .unwrap();
+        } else {
+            editor.run_command(preview::ShowOutput::default()).unwrap();
+        }
+        for _ in 0..4 {
+            editor.step();
+        }
+        editor.settle();
+        assert_eq!(export(&mut editor, 8, 6).dimensions(), (8, 6), "{case}");
+        for key in [StatusKey::Render, StatusKey::Compile] {
+            let status = editor
+                .errors
+                .status(&key)
+                .map(|report| report.error.to_string());
+            assert!(status.is_none(), "{case}: {status:?}");
+        }
+        assert!(editor.take_error().is_none(), "{case}");
     }
+}
+
+/// With no renderer placed, a particle scene draws its particles as sprites
+/// at their defaults: its preview shows them, with no error. Placing a
+/// renderer replaces that default, drawing once a frame as it did, never
+/// twice; and read only for its particles' Table, the scene draws nothing of
+/// its own, its image unread.
+#[test]
+fn a_particle_scene_with_no_renderer_draws_its_particles_as_sprites() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
+    let implicit_draws = render_passes_over_frames(&mut editor);
+    assert!(implicit_draws > 0);
+    let lit = export(&mut editor, 400, 300)
+        .pixels()
+        .any(|pixel| pixel.0[..3].iter().any(|channel| *channel > 0));
+    assert!(lit, "the preview shows no particle");
+
+    // The Table alone, drawn by a renderer outside the scene.
+    let answer = editor.run_command_json(scene::Add {
+        spec: AuthoredSceneSpec::Graph,
+    });
+    let graph: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
+    editor.run_command(scene::Show { scene: graph }).unwrap();
+    let placed = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(particles)),
+        scene: graph,
+        pos: Pos2::ZERO,
+    });
+    let sprites = place_sprites(&mut editor, graph);
+    let output = editor.node(AddNode {
+        placing: Placing::OwnUiNode("output.image".to_owned()),
+        scene: graph,
+        pos: Pos2::new(400.0, 0.0),
+    });
+    for (from, from_output, to, to_input) in [
+        (placed, "particles", sprites, "particles"),
+        (sprites, "image", output, GRAPH_UI_NODE_PIN),
+    ] {
+        editor
+            .run_command(graph::Connect {
+                from: OutPin {
+                    node: from,
+                    output: output_id(from_output),
+                },
+                to: InPin {
+                    node: to,
+                    input: input_id(to_input),
+                },
+                quick_fix: None,
+            })
+            .unwrap();
+    }
+    editor.run_command(preview::ShowOutput::default()).unwrap();
+    assert_eq!(render_passes_over_frames(&mut editor), implicit_draws);
+
+    editor
+        .run_command(scene::Show { scene: particles })
+        .unwrap();
+    place_sprites(&mut editor, particles);
+    editor.run_command(preview::ShowOutput::default()).unwrap();
+    assert_eq!(render_passes_over_frames(&mut editor), implicit_draws);
+    for key in [StatusKey::Render, StatusKey::Compile] {
+        let status = (editor.errors.status(&key)).map(|report| report.error.to_string());
+        assert!(status.is_none(), "{status:?}");
+    }
+}
+
+/// The sprite renderer, placed in `scene`.
+fn place_sprites(editor: &mut TestEditor, scene: SceneId) -> NodeId {
+    let sprites = (built_in_scenes().iter())
+        .find(|scene| scene.id == "particles.sprites")
+        .unwrap();
+    editor.node(AddNode {
+        placing: LibraryEntryId::built_in(sprites).into(),
+        scene,
+        pos: Pos2::ZERO,
+    })
+}
+
+/// The render passes the preview's runtime ran over a few frames, once what
+/// it shows has compiled.
+fn render_passes_over_frames(editor: &mut TestEditor) -> u64 {
+    let render_passes = |editor: &mut TestEditor| {
+        let counters = editor.run_command_json(ReadCounters);
+        counters["OpsExecuted"]["by_op_kind"]["Render Pass"]
+            .as_u64()
+            .unwrap_or(0)
+    };
+    editor.settle();
+    let before = render_passes(editor);
+    for _ in 0..4 {
+        editor.step();
+    }
+    render_passes(editor) - before
 }
 
 /// A new graph scene, shown, placing `particles` with its image wired to
