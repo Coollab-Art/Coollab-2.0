@@ -101,7 +101,8 @@ impl DtnParticleSystem {
         let attributes = attribute_columns(&plan, &roles)?;
         let output_table = output_table(&population.table, &roles, &attributes, dimension)?;
 
-        let (rule_slots, rule_input_owners) = rule_slots(&rules)?;
+        let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
+            rule_slots(&rules)?.into_iter().unzip();
         let population_input = InputSlotContract::bundle(
             SlotId::new("population")?,
             BundleContract::new(Vec::new(), true)?,
@@ -423,10 +424,9 @@ fn output_contract(
 }
 
 /// One input slot per value input of each rule, renamed `rule<index>_<slot>` apart from the other
-/// rules', and which rule and slot each is.
-fn rule_slots(rules: &[ParticleRuleInstance]) -> Result<(Vec<InputSlot>, Vec<(NodeId, SlotId)>)> {
+/// rules', with which rule and slot each is.
+fn rule_slots(rules: &[ParticleRuleInstance]) -> Result<Vec<(InputSlot, (NodeId, SlotId))>> {
     let mut slots = Vec::new();
-    let mut owners = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
         for input in &rule.rule.inputs {
             if input.contract.compile_time {
@@ -436,11 +436,10 @@ fn rule_slots(rules: &[ParticleRuleInstance]) -> Result<(Vec<InputSlot>, Vec<(No
             slot.contract.id = rule_slot_id(index, &input.contract.id)?;
             // Its condition names the rule's toggles, which are compiled in, not inputs.
             slot.contract.used_when = None;
-            slots.push(slot);
-            owners.push((rule.id, input.contract.id.clone()));
+            slots.push((slot, (rule.id, input.contract.id.clone())));
         }
     }
-    Ok((slots, owners))
+    Ok(slots)
 }
 
 fn rule_slot_id(rule_index: usize, slot: &SlotId) -> Result<SlotId> {
