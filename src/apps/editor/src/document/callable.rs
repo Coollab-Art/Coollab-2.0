@@ -498,7 +498,7 @@ mod tests {
             UiNodeKind::Input(InputDeclaration {
                 id: SlotId::new(label).unwrap(),
                 label: label.to_owned(),
-                slot_type: SlotType::IMAGE,
+                slot_type: SlotType::RADIANCE_IMAGE,
                 editing_spec: EditingSpec::default(),
             })
         }
@@ -507,7 +507,7 @@ mod tests {
             UiNodeKind::Output(OutputDeclaration {
                 id: SlotId::new(label).unwrap(),
                 label: label.to_owned(),
-                slot_type: SlotType::IMAGE,
+                slot_type: SlotType::RADIANCE_IMAGE,
             })
         }
 

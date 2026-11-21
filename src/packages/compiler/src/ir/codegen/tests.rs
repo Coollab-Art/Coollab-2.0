@@ -1728,11 +1728,11 @@ fn a_call_pins_of_its_own_never_share_a_name_with_its_arguments() {
     assert_eq!(names.len(), pin_count, "{names:?}");
 }
 
-/// An image carries its encoding: a callee returning a display colour image
-/// fits a call declaring light, as a graph's Output does - but not one
-/// declaring an optional image, which is held otherwise.
+/// A callee returning a `Color` image fits a call declaring one - but not
+/// one declaring `Radiance`, which its caller would show tonemapped, nor an
+/// optional image, which is held otherwise.
 #[test]
-fn a_callee_returning_an_image_of_a_subtype_fits_its_call() {
+fn a_callee_returning_an_image_fits_a_call_declaring_its_colour_kind() {
     let color_image = {
         let mut graph = DataGraph::new();
         let size = graph.render_size();
@@ -1762,8 +1762,9 @@ fn a_callee_returning_an_image_of_a_subtype_fits_its_call() {
         graph.set_output(call.output_pin().unwrap());
         codegen_blocking(&graph)
     };
-    assert!(codegen_call(DataType::RADIANCE_IMAGE).is_ok());
-    let optional = DataType::RADIANCE_IMAGE.optional();
+    assert!(codegen_call(DataType::COLOR_IMAGE).is_ok());
+    assert!(codegen_call(DataType::RADIANCE_IMAGE).is_err());
+    let optional = DataType::COLOR_IMAGE.optional();
     assert!(codegen_call(optional).is_err());
 }
 

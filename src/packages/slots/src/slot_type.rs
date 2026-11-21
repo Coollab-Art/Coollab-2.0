@@ -135,8 +135,8 @@ pub(crate) enum MemberMatch<'a> {
 }
 
 impl SlotType {
-    /// What an image is when nothing says more (`SimpleType::IMAGE`).
-    pub const IMAGE: SlotType = SlotType::Simple(SimpleType::IMAGE);
+    /// `Radiance` with alpha (`SimpleType::RADIANCE_IMAGE`).
+    pub const RADIANCE_IMAGE: SlotType = SlotType::Simple(SimpleType::RADIANCE_IMAGE);
 
     /// One value of `kind`, with no wrapper.
     pub const fn single(kind: TypeKind) -> Self {
@@ -729,9 +729,10 @@ impl fmt::Display for SlotType {
 }
 
 impl SimpleType {
-    /// What an image is when nothing says more: light with alpha, the widest
-    /// colour kind, which every colour image is a subtype of.
-    pub const IMAGE: SimpleType = SimpleType::image(TypeKind::Radiance).with_alpha();
+    /// `Radiance` with alpha, the widest colour kind, which every colour
+    /// image is a subtype of: what an image of any colour is declared until
+    /// a placement binds it.
+    pub const RADIANCE_IMAGE: SimpleType = SimpleType::image(TypeKind::Radiance).with_alpha();
     /// Display colours with alpha: what an ISF reads and shows.
     pub const COLOR_IMAGE: SimpleType = SimpleType::image(TypeKind::Color).with_alpha();
 
@@ -1352,7 +1353,7 @@ mod tests {
     }
 
     fn image_member(id: &str) -> Member {
-        member(id, SlotType::IMAGE, None)
+        member(id, SlotType::RADIANCE_IMAGE, None)
     }
 
     fn ids(path: &MemberPath) -> Vec<&str> {
@@ -1384,7 +1385,7 @@ mod tests {
         );
         assert_eq!(mesh.leaf_count(), 3);
         assert_eq!(leaves[0].0.to_string(), "vertices.position");
-        assert!(SlotType::IMAGE.leaves()[0].0.is_root());
+        assert!(SlotType::RADIANCE_IMAGE.leaves()[0].0.is_root());
     }
 
     /// Each leaf asked for is found in the producer, in the order asked,
@@ -1403,7 +1404,7 @@ mod tests {
         );
         assert_eq!(produced.matched_indices(&wanted), Some(vec![2, 0]));
         assert_eq!(wanted.matched_indices(&produced), None);
-        assert_eq!(produced.matched_indices(&SlotType::IMAGE), None);
+        assert_eq!(produced.matched_indices(&SlotType::RADIANCE_IMAGE), None);
     }
 
     #[test]
@@ -1417,19 +1418,25 @@ mod tests {
     fn two_members_never_play_one_archetype_part() {
         let output = Some(Role::Archetype(ArchetypePart::GeneratorOutput));
         let twice = vec![
-            member("a", SlotType::IMAGE, output.clone()),
-            member("b", SlotType::IMAGE, output),
+            member("a", SlotType::RADIANCE_IMAGE, output.clone()),
+            member("b", SlotType::RADIANCE_IMAGE, output),
         ];
         assert!(Bundle::new(twice, false).is_err());
     }
 
     #[test]
     fn members_sharing_an_extent_share_a_shape() {
-        let image = member("image", SlotType::IMAGE, None);
+        let image = member("image", SlotType::RADIANCE_IMAGE, None);
         let buffer = column("buffer", TypeKind::Number, None);
         assert!(Bundle::new(vec![image.clone(), buffer.clone()], true).is_err());
         assert!(Bundle::new(vec![image, buffer], false).is_ok());
-        assert!(table(vec![member("image", SlotType::IMAGE, None)], vec![]).is_err());
+        assert!(
+            table(
+                vec![member("image", SlotType::RADIANCE_IMAGE, None)],
+                vec![]
+            )
+            .is_err()
+        );
     }
 
     #[test]

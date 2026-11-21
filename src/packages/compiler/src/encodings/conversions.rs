@@ -69,17 +69,24 @@ pub(super) fn pending_conversion_of(
     let (Some(accepts), Some(from)) = (pin.root_accepts(), pin.from()) else {
         return Ok(None);
     };
-    let Some(simple) = pin
-        .data_type()
-        .as_slot()
-        .and_then(|slot_type| slot_type.as_simple().cloned())
-    else {
-        return Ok(None);
-    };
     let produced_kind = declared_kind(&output_spec(&graph.nodes, from)?.data_type);
-    let conversion = leaf_conversion(&simple, accepts, pin.name(), produced_kind, || {
-        produced_encoding(graph, known, from)
-    })?;
+    let conversion = match pin.data_type() {
+        // An image of the kind it declares: no pin reads any image but one
+        // being fed one.
+        DataType::AnyImage { .. } => {
+            let produced_kind = produced_kind.with_internal_context(|| {
+                format!("`{}` reads an image, but is fed none", pin.name())
+            })?;
+            let produced = produced_encoding(graph, known, from)?;
+            image_conversion(&produced_kind, accepts, pin.name(), produced.as_ref())?
+        }
+        DataType::Slot(SlotType::Simple(simple)) => {
+            leaf_conversion(&simple, accepts, pin.name(), produced_kind, || {
+                produced_encoding(graph, known, from)
+            })?
+        }
+        DataType::Slot(SlotType::Bundle { .. }) | DataType::Plumbing { .. } => return Ok(None),
+    };
     Ok(conversion.map(|conversion| PendingConversion { from, conversion }))
 }
 
@@ -94,8 +101,7 @@ pub(super) fn pending_conversion_to_leader(
     pin: &dyn InputPinView,
     leader: &dyn InputPinView,
 ) -> Result<Option<PendingConversion>> {
-    let is_image =
-        |pin: &dyn InputPinView| pin.data_type().as_slot().is_some_and(SlotType::is_image);
+    let is_image = |pin: &dyn InputPinView| pin.data_type().is_image();
     if !is_image(pin) || !is_image(leader) {
         return pending_conversion_of(graph, known, pin);
     }

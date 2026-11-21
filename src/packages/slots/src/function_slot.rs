@@ -300,7 +300,7 @@ mod tests {
         let mut image = predicate(&[]);
         image.inputs.push(InputSlot::new(InputSlotContract::new(
             id("image"),
-            SimpleType::IMAGE,
+            SimpleType::RADIANCE_IMAGE,
             Accepts::only(Encoding::SRGB_U8_STRAIGHT),
         )));
         assert!(on_row().verify_fit(&image, &unbound).is_err());
@@ -315,15 +315,19 @@ mod tests {
         let image_input = |name: &str| {
             InputSlot::new(InputSlotContract::new(
                 id(name),
-                SimpleType::IMAGE,
+                SimpleType::RADIANCE_IMAGE,
                 Accepts::only(Encoding::SRGB_U8_STRAIGHT),
             ))
         };
         let modifier = Interface {
             inputs: vec![part(image_input("from"), ArchetypePart::ModifierInput)],
             outputs: vec![OutputSlot::new(
-                OutputSlotContract::new(id("image"), SimpleType::IMAGE, Produces::AtRuntime)
-                    .with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
+                OutputSlotContract::new(
+                    id("image"),
+                    SimpleType::RADIANCE_IMAGE,
+                    Produces::AtRuntime,
+                )
+                .with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
             )],
             functions: Vec::new(),
         };
@@ -337,8 +341,12 @@ mod tests {
                 ),
             ],
             outputs: vec![OutputSlot::new(
-                OutputSlotContract::new(id("image"), SimpleType::IMAGE, Produces::AtRuntime)
-                    .with_role(Role::Archetype(ArchetypePart::TransitionOutput)),
+                OutputSlotContract::new(
+                    id("image"),
+                    SimpleType::RADIANCE_IMAGE,
+                    Produces::AtRuntime,
+                )
+                .with_role(Role::Archetype(ArchetypePart::TransitionOutput)),
             )],
             functions: Vec::new(),
         };

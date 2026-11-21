@@ -95,7 +95,7 @@ impl Default for DtnConvertImage {
             also_accepted: Vec::new(),
             losses: ColorLosses::default(),
             reading: BoundReading::default(),
-            output_type: SimpleType::IMAGE,
+            output_type: SimpleType::RADIANCE_IMAGE,
             fitted: None,
         })
     }

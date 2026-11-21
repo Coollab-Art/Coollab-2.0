@@ -1638,7 +1638,7 @@ mod scenes_of_numbers {
             let output = OutputDeclaration {
                 id: super::id("image"),
                 label: "image".to_owned(),
-                slot_type: SlotType::IMAGE,
+                slot_type: SlotType::RADIANCE_IMAGE,
             };
             ui_node_of(UiNodeKind::Output(output), "image output")
         }
@@ -1647,7 +1647,7 @@ mod scenes_of_numbers {
             let input = InputDeclaration {
                 id: super::id("source"),
                 label: "source".to_owned(),
-                slot_type: SlotType::IMAGE,
+                slot_type: SlotType::RADIANCE_IMAGE,
                 editing_spec: EditingSpec::default(),
             };
             ui_node_of(UiNodeKind::Input(input), "source input")
@@ -1907,7 +1907,7 @@ mod scenes_of_numbers {
                 let output = OutputDeclaration {
                     id: super::id("image"),
                     label: "image".to_owned(),
-                    slot_type: SlotType::IMAGE,
+                    slot_type: SlotType::RADIANCE_IMAGE,
                 };
                 ui_node_of(UiNodeKind::Output(output), "image output")
             };

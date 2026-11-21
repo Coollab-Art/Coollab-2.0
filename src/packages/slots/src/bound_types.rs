@@ -441,7 +441,8 @@ mod tests {
     /// A blur's interface: an image of any colour, and the same out.
     fn blurs() -> Interface {
         let image =
-            InputSlotContract::new(id("image"), SimpleType::IMAGE, srgb_any_width()).generic();
+            InputSlotContract::new(id("image"), SimpleType::RADIANCE_IMAGE, srgb_any_width())
+                .generic();
         let blurred = OutputSlotContract::same_as(id("blurred"), &image);
         Interface {
             inputs: vec![InputSlot::new(image)],
@@ -571,7 +572,7 @@ mod tests {
         ));
         assert!(
             !verifies(
-                SimpleType::IMAGE,
+                SimpleType::RADIANCE_IMAGE,
                 Accepts::only(Encoding::Radiance {
                     width: FloatWidth::F16,
                     unit: crate::RadianceUnit::Relative,
@@ -588,7 +589,7 @@ mod tests {
             }
         });
         assert!(
-            !verifies(SimpleType::IMAGE, no_radiance),
+            !verifies(SimpleType::RADIANCE_IMAGE, no_radiance),
             "it may be bound to `Radiance`"
         );
     }

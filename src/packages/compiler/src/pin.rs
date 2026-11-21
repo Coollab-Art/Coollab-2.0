@@ -257,17 +257,16 @@ fn connect_checked<K: PinKind>(
 }
 
 /// Whether a producer of `produced` may be connected to a pin of
-/// `expected`: one that plugs in as it is (`DataType::plugs_into`), a
-/// single value of a subtype, which `insert_conversions` converts
-/// (`is_subtype_conversion`), an image of any kind into a pin reading
-/// any (`is_image_into_any_image`), or an image of `Radiance` into one
-/// reading a `Color` (`is_radiance_image_into_color_image`). The compiler's
+/// `expected`: one that plugs in as it is (`DataType::plugs_into`: an image
+/// of any kind but depth into a pin reading any), a single value of a
+/// subtype, which `insert_conversions` converts (`is_subtype_conversion`),
+/// or an image of `Radiance` into one reading a `Color`
+/// (`is_radiance_image_into_color_image`). The compiler's
 /// half of `slots::plug`: what it connects without a conversion DataNode
 /// spelled out, an `Offer::is_implicit` choice.
 pub fn connects(produced: &DataType, expected: &DataType) -> bool {
     produced.plugs_into(expected)
         || is_subtype_conversion(produced, expected)
-        || is_image_into_any_image(produced, expected)
         || is_radiance_image_into_color_image(produced, expected)
 }
 
@@ -293,24 +292,6 @@ fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) 
 /// image of the kind its DataNode declares.
 pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<SlotType> {
     producer.data_type().as_slot().cloned()
-}
-
-/// Whether `produced` is an image of any kind but depth, never missing,
-/// going into a pin reading any image (`DtyAnyImage`): a resize, a
-/// conversion, an attachment. That pin is typed `DataType::ANY_IMAGE`, as an
-/// image of `Radiance` is, so a pin typed at construction as one reads any
-/// image too: what a user wires is refused by `slots::plug` before it gets
-/// here.
-// TODO(Slots) a type of its own for "an image of any kind" would keep a pin
-// of `Radiance` from reading directions.
-fn is_image_into_any_image(produced: &DataType, expected: &DataType) -> bool {
-    let Some(SlotType::Simple(produced)) = produced.as_slot() else {
-        return false;
-    };
-    *expected == DataType::ANY_IMAGE
-        && produced.shape() == Shape::Image
-        && *produced.kind() != TypeKind::Depth
-        && !produced.wrappers().optional
 }
 
 /// The type of the image `producer` outputs, which a DataNode passing it
@@ -668,7 +649,8 @@ mod tests {
     /// A pin reading any image (`DtyAnyImage`) takes an image of any kind but
     /// depth, never a missing one; an image of `Radiance` connects into a
     /// pin of `Color`, which shows it as one as its reader declares, but not
-    /// one of another kind.
+    /// one of another kind; a pin of `Radiance` takes a `Color`, never a
+    /// normal map.
     #[test]
     fn any_image_connects_into_a_pin_reading_any_and_radiance_into_color() {
         use slots::TypeKind;
@@ -707,6 +689,14 @@ mod tests {
         assert!(connects_into(
             DataType::RADIANCE_IMAGE,
             DataType::COLOR_IMAGE
+        ));
+        assert!(!connects_into(
+            DataType::RADIANCE_IMAGE,
+            image_of(TypeKind::Vector4)
+        ));
+        assert!(!connects_into(
+            DataType::RADIANCE_IMAGE,
+            DataType::ANY_IMAGE
         ));
     }
 

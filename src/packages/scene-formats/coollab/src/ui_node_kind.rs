@@ -581,7 +581,7 @@ fn build_own_ui_node_entries() -> Vec<OwnUiNodeEntry> {
         // "Date Input" is the inherited one: the date the scene is shown at.
         .filter(|(kind, _)| *kind != TypeKind::Date)
         .map(|(kind, slot_type)| (Some(*kind), slot_type.clone()))
-        .chain(std::iter::once((None, SlotType::IMAGE)));
+        .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
     for (kind, slot_type) in value_inputs {
         let (id, label) = type_id_and_label(kind);
         entries.push(OwnUiNodeEntry {
@@ -609,7 +609,7 @@ fn build_own_ui_node_entries() -> Vec<OwnUiNodeEntry> {
     let outputs = values
         .iter()
         .map(|(kind, slot_type)| (Some(*kind), slot_type.clone()))
-        .chain(std::iter::once((None, SlotType::IMAGE)));
+        .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
     for (kind, slot_type) in outputs {
         let (id, label) = type_id_and_label(kind);
         entries.push(OwnUiNodeEntry {

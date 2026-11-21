@@ -83,7 +83,7 @@ fn image_input() -> Result<InputDeclaration> {
     Ok(InputDeclaration {
         id: SlotId::new("source")?,
         label: "source".to_owned(),
-        slot_type: SlotType::IMAGE,
+        slot_type: SlotType::RADIANCE_IMAGE,
         editing_spec: EditingSpec::default(),
     })
 }
@@ -92,7 +92,7 @@ fn image_output() -> Result<OutputDeclaration> {
     Ok(OutputDeclaration {
         id: SlotId::new("image")?,
         label: "image".to_owned(),
-        slot_type: SlotType::IMAGE,
+        slot_type: SlotType::RADIANCE_IMAGE,
     })
 }
 

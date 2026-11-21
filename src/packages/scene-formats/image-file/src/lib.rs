@@ -130,7 +130,7 @@ mod tests {
     fn a_generic_colour_input_wired_to_an_image_file_is_bound_to_its_kind() {
         let image = InputSlotContract::new(
             SlotId::new("image").unwrap(),
-            SimpleType::IMAGE,
+            SimpleType::RADIANCE_IMAGE,
             Accepts::Color(ColorAccepts {
                 color: Some(ColorParts {
                     spaces: Part::List(vec![ColorSpace::Srgb]),

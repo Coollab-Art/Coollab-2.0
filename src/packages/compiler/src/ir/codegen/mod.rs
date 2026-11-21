@@ -290,7 +290,9 @@ pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
             .into_iter()
             .map(|simple| DataType::Slot(simple.into()))
             .collect(),
-        DataType::Slot(SlotType::Simple(_)) | DataType::Plumbing { .. } => {
+        DataType::Slot(SlotType::Simple(_))
+        | DataType::Plumbing { .. }
+        | DataType::AnyImage { .. } => {
             vec![data_type.clone()]
         }
     }
@@ -333,7 +335,7 @@ impl Codegen<'_> {
         }
         let roles = match data_type {
             DataType::Slot(slot_type) => slot_type.leaf_roles(role),
-            DataType::Plumbing { .. } => vec![role.cloned()],
+            DataType::Plumbing { .. } | DataType::AnyImage { .. } => vec![role.cloned()],
         };
         let parts = leaf_data_types(data_type)
             .iter()

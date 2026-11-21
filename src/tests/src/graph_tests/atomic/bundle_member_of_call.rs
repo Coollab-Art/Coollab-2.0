@@ -48,7 +48,7 @@ fn images() -> Result<BundleContract<OutputSlotContract>> {
     let image = |id: &str| -> Result<OutputSlotContract> {
         Ok(OutputSlotContract::new(
             SlotId::new(id)?,
-            SimpleType::IMAGE,
+            SimpleType::COLOR_IMAGE,
             Produces::Fixed(Encoding::SRGB_U8_STRAIGHT),
         ))
     };

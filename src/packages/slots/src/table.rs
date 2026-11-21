@@ -217,7 +217,7 @@ mod tests {
     fn only_columns_and_single_values_make_a_table() {
         let column = member("x", SlotType::column_of(TypeKind::Number));
         let single = member("rate", SlotType::single(TypeKind::Number));
-        let image = member("image", SlotType::IMAGE);
+        let image = member("image", SlotType::RADIANCE_IMAGE);
         assert!(Table::new(vec![column.clone()], vec![single.clone()]).is_ok());
         assert!(Table::new(vec![single.clone()], vec![]).is_err());
         assert!(Table::new(vec![column.clone()], vec![column.clone()]).is_err());

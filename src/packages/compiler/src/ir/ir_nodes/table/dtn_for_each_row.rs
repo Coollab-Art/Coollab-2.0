@@ -362,7 +362,7 @@ mod tests {
     fn an_image_output_is_refused() {
         let interface = Interface {
             inputs: vec![number_input("x")],
-            outputs: vec![output("image", SimpleType::IMAGE)],
+            outputs: vec![output("image", SimpleType::RADIANCE_IMAGE)],
             functions: Vec::new(),
         };
         let per_row = rows_read(&interface, &["x"]);

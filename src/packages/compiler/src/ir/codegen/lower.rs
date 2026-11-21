@@ -7,7 +7,7 @@ use crate::pin::InputPin as GraphInputPin;
 use runtime::Placeholder;
 use runtime::operations::wgpu;
 use runtime::operations::{CallRate, FixedRate, MinRate};
-use slots::{Narrowing, SlotType, Table};
+use slots::{Narrowing, SlotType, Table, TypeKind};
 use utils::unsupported_error;
 
 impl Lower for DtnRenderPass {
@@ -590,16 +590,25 @@ impl DtnCall {
             ));
         }
         for ((name, data_type), returned) in outputs.iter().zip(&entry.outputs) {
-            // A scene may declare its image more precisely than the runtime
-            // types the image it returns (an 8-bit render of display colours
-            // is returned as an image), or less: an image carries its
-            // encoding, so one of a subtype is one of the type declared (a
-            // graph's Output giving a display colour image as light).
+            // An image carries its encoding, so one of a subtype is one of
+            // the type declared - but no `Color` is declared `Radiance`,
+            // which its caller would show tonemapped.
             let is_optional =
                 |data_type: &DataType| data_type.as_slot().is_some_and(SlotType::is_optional);
+            let color_kind = |data_type: &DataType| {
+                data_type
+                    .as_slot()
+                    .and_then(SlotType::as_simple)
+                    .map(|simple| *simple.kind())
+                    .filter(TypeKind::is_color)
+            };
             let is_image_of_a_subtype = data_type.is_image()
                 && returned.data_type.plugs_into(data_type)
-                && is_optional(data_type) == is_optional(&returned.data_type);
+                && is_optional(data_type) == is_optional(&returned.data_type)
+                && !matches!(
+                    (color_kind(data_type), color_kind(&returned.data_type)),
+                    (Some(declared), Some(returned)) if declared != returned
+                );
             if !data_type.plugs_into(&returned.data_type) && !is_image_of_a_subtype {
                 return Err(internal_error!(
                     "the call '{}' outputs {data_type:?} in '{name}', but its function returns {:?} there",

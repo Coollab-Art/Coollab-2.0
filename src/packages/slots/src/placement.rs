@@ -185,7 +185,7 @@ mod tests {
         let mut interface = adding();
         interface.outputs = vec![OutputSlot::new(OutputSlotContract::new(
             id("image"),
-            SimpleType::IMAGE,
+            SimpleType::RADIANCE_IMAGE,
             Produces::AtRuntime,
         ))];
         let placement = interface

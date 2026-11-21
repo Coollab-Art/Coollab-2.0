@@ -696,7 +696,7 @@ mod tests {
         let accepts_both = Accepts::List(vec![linear_premultiplied(), Encoding::SRGB_U8_STRAIGHT]);
         let mut second = InputSlotContract::new(
             SlotId::new("second").unwrap(),
-            SimpleType::IMAGE,
+            SimpleType::RADIANCE_IMAGE,
             accepts_both.clone(),
         );
         if let Some(simple) = second.simple_mut() {
@@ -706,14 +706,14 @@ mod tests {
             inputs: vec![
                 InputSlot::new(InputSlotContract::new(
                     SlotId::new("first").unwrap(),
-                    SimpleType::IMAGE,
+                    SimpleType::RADIANCE_IMAGE,
                     accepts_both,
                 )),
                 InputSlot::new(second),
             ],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                SimpleType::IMAGE,
+                SimpleType::RADIANCE_IMAGE,
                 Produces::SameAs(SlotId::new("first").unwrap()),
             ))],
             functions: Vec::new(),

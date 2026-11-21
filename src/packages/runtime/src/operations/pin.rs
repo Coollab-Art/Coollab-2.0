@@ -1,5 +1,5 @@
 use slots::prelude::Value;
-use slots::{EditingSpec, SimpleType, SlotType, TypeKind};
+use slots::{EditingSpec, Shape, SimpleType, SlotType, TypeKind};
 use std::fmt;
 
 /// Index of an operation in `Function::operations` (topological order).
@@ -153,13 +153,20 @@ macro_rules! define_pin_data_types {
         }
 
         /// Runtime (non-phantom) view of a pin's data type, for the editor/UI
-        /// and connection validation: a slot type, or plumbing that never meets
+        /// and connection validation: a slot type, plumbing that never meets
         /// a user (a shader, a pipeline) and so has no role, encoding or editing
-        /// hint. See `248-Scenes Declare Slots.md`.
+        /// hint, or what a pin reading an image of any kind takes. See
+        /// `248-Scenes Declare Slots.md`.
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub enum DataType {
             Slot(SlotType),
             Plumbing { kind: Plumbing, optional: bool },
+            /// An image of any kind but depth (`DtyAnyImage`): only an input's
+            /// type, a DataNode reading whatever image arrives - a resize, a
+            /// conversion, an attachment, a texture binding. No slot type, so
+            /// an image of one kind is never typed as it: a pin of `Radiance`
+            /// takes no normal map.
+            AnyImage { optional: bool },
         }
 
         /// The data types that are not slot types.
@@ -182,14 +189,12 @@ macro_rules! define_pin_data_types {
         }
 
         impl DataType {
-            /// What a `DtyAnyImage` pin is typed: images of the widest colour
-            /// kind, which an image of any kind but depth connects into
-            /// (`compiler::pin::connects`).
-            pub const ANY_IMAGE: DataType = DataType::Slot(SlotType::IMAGE);
+            /// What a `DtyAnyImage` pin is typed.
+            pub const ANY_IMAGE: DataType = DataType::AnyImage { optional: false };
             /// `Color` with alpha.
             pub const COLOR_IMAGE: DataType = DataType::Slot(SlotType::Simple(SimpleType::COLOR_IMAGE));
             /// `Radiance` with alpha.
-            pub const RADIANCE_IMAGE: DataType = DataType::Slot(SlotType::Simple(SimpleType::image(TypeKind::Radiance).with_alpha()));
+            pub const RADIANCE_IMAGE: DataType = DataType::Slot(SlotType::RADIANCE_IMAGE);
             /// Numbers, one per pixel.
             pub const NUMBER_IMAGE: DataType = DataType::Slot(SlotType::image(TypeKind::Number));
             pub const DEPTH_IMAGE: DataType = DataType::Slot(SlotType::image(TypeKind::Depth));
@@ -224,25 +229,36 @@ macro_rules! define_pin_data_types {
             }
 
             /// Whether a producer of `self` feeds a pin of `target` with
-            /// nothing to convert (`SlotType::plugs_as_is`).
+            /// nothing to convert (`SlotType::plugs_as_is`): into a pin
+            /// reading any image, an image of any kind but depth, missing
+            /// only where the pin takes a missing one.
             pub fn plugs_into(&self, target: &DataType) -> bool {
                 match (self, target) {
                     (DataType::Slot(produced), DataType::Slot(expected)) => {
                         produced.plugs_as_is(expected)
+                    }
+                    (DataType::Slot(SlotType::Simple(produced)), DataType::AnyImage { optional }) => {
+                        produced.shape() == Shape::Image
+                            && *produced.kind() != TypeKind::Depth
+                            && produced.wrappers().optional == *optional
                     }
                     _ => self == target,
                 }
             }
 
             pub fn is_image(&self) -> bool {
-                self.as_slot().is_some_and(SlotType::is_image)
+                match self {
+                    DataType::Slot(slot_type) => slot_type.is_image(),
+                    DataType::AnyImage { .. } => true,
+                    DataType::Plumbing { .. } => false,
+                }
             }
 
-            /// `None` for plumbing.
+            /// `None` for plumbing, and for any image.
             pub fn as_slot(&self) -> Option<&SlotType> {
                 match self {
                     DataType::Slot(slot_type) => Some(slot_type),
-                    DataType::Plumbing { .. } => None,
+                    DataType::Plumbing { .. } | DataType::AnyImage { .. } => None,
                 }
             }
 
@@ -258,6 +274,7 @@ macro_rules! define_pin_data_types {
                 match self {
                     DataType::Slot(slot_type) => DataType::Slot(slot_type.optional()),
                     DataType::Plumbing { kind, .. } => DataType::Plumbing { kind, optional: true },
+                    DataType::AnyImage { .. } => DataType::AnyImage { optional: true },
                 }
             }
         }
@@ -504,6 +521,8 @@ impl fmt::Display for DataType {
                     write!(formatter, "{kind:?}")
                 }
             }
+            DataType::AnyImage { optional: false } => write!(formatter, "any image"),
+            DataType::AnyImage { optional: true } => write!(formatter, "optional any image"),
         }
     }
 }
