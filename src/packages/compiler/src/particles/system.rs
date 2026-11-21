@@ -9,7 +9,7 @@ use super::pool::{
     DEFAULT_INITIAL_CAPACITY, MIN_RATE, PoolParts, StepsRate, pool_callee_graph, pool_output_table,
     pool_outputs,
 };
-use super::roles::column_playing;
+use super::roles::{column_contract, column_playing};
 use super::{
     AttributeKey, Composition, Dimension, InitReach, Mode, ParticleSystemPlan, Population,
     ReflectedRule, RuleInstance, Storage, SystemSource, Writer, plan_particle_system,
@@ -314,8 +314,21 @@ impl DtnParticleSystem {
             .internal_context("a rule input without its pin")
     }
 
+    /// The rule placed by a UiNode, and which of its value inputs, the pin named `pin` is; `None`
+    /// for a pin of no rule's.
+    pub fn rule_of_input(&self, pin: &str) -> Option<(NodeId, &SlotId)> {
+        let index = (self.rule_inputs.iter()).position(|input| input.name == pin)?;
+        let (rule, slot) = self.rule_input_owners.get(index)?;
+        Some((*rule, slot))
+    }
+
     pub fn output_table(&self) -> &Table {
         &self.output_table
+    }
+
+    /// What it outputs: its particle Table, and for a pool, the event of its finishing.
+    pub fn outputs(&self) -> &[OutputSlot] {
+        &self.interface.outputs
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
@@ -587,7 +600,7 @@ fn output_contract(
                 Some((attribute, _)) => Produces::Fixed(attribute.encoding),
                 None => Produces::AtRuntime,
             };
-            let contract = OutputSlotContract::new(member.id.clone(), slot_type.clone(), produces);
+            let contract = column_contract(member.id.clone(), slot_type.clone(), produces);
             Ok(match &member.role {
                 Some(role) => contract.with_role(role.clone()),
                 None => contract,

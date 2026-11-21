@@ -14,6 +14,7 @@ use super::kernels::{
     NEXT_ALIVE, NEXT_ALIVE_COUNT, PUSH_SLOTS_WGSL, births_binding, counters_len, emit_kernel,
     gather_kernel, pool_update_kernel, spawn_kernel, spawner_births,
 };
+use super::roles::column_contract;
 use super::system::{BufferState, RuleValues, rule_value, seconds};
 use super::system_plan::sorted;
 use super::{AttributeKey, Dimension, ParticleSystemPlan, Storage, SystemSource};
@@ -87,7 +88,7 @@ fn particles_output(table: &Table, plan: &ParticleSystemPlan) -> Result<OutputSl
                 .slot_type
                 .as_simple()
                 .internal_context("a pool's column is no simple type")?;
-            Ok(OutputSlotContract::new(
+            Ok(column_contract(
                 member.id.clone(),
                 slot_type.clone(),
                 Produces::Fixed(encoding),
