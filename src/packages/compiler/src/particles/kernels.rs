@@ -336,6 +336,9 @@ impl Entry<'_> {
 
     /// The compute entry point running `body` once per particle, `index` being the particle's:
     /// the invocations past the last particle return at once.
+    // TODO(Particles) bound by the population's count, bound to read, once it is counted on the
+    // GPU: `arrayLength` is then the capacity, and the slots past the count are stale, which
+    // `OpComputePass` refuses to dispatch. Fine while the population is fixed, its count known.
     fn entry_point(&self, body: &str) -> Result<String> {
         let (_, count_binding) = (self.attribute_bindings.first())
             .internal_context("a particle system stores no attribute")?;

@@ -6,12 +6,10 @@ use std::sync::Mutex;
 use std::task::{Context, Poll, Waker};
 
 /// A readback not yet on the CPU: a `T` decoded from the bytes the GPU
-/// copied, then kept in the store under its key - as the `Data` its `twin`
-/// makes of it - for the next readback of that key, when that key was asked
-/// for in an earlier step too, as an upload is (`FrameContext::keep_twin`):
-/// what is read back once (an export's frames) is never read again. A
-/// future, so a task awaits it without holding a thread; `wait_and_read`
-/// blocks for a caller outside any lane. See `63-NDI Output.md`.
+/// copied, then kept in the store under its key when it is `KeptAs` one, for
+/// the next readback of that key. A future, so a task awaits it without
+/// holding a thread; `wait_and_read` blocks for a caller outside any lane.
+/// See `63-NDI Output.md`.
 pub struct PendingReadback<T>(ReadbackState<T>);
 
 /// Turns the mapped bytes into what was read back.
@@ -24,12 +22,33 @@ enum ReadbackState<T> {
     InFlight {
         read: ReadbackMapping,
         decode: Decode<T>,
+        kept_as: Option<KeptAs<T>>,
+    },
+}
+
+/// Where a readback is kept once read: in `store`, under `key`, as the
+/// `Data` its `twin` makes of it.
+pub(crate) struct KeptAs<T> {
+    twin: fn(&T) -> Data,
+    store: CacheStore,
+    key: Key,
+}
+
+impl<T> KeptAs<T> {
+    /// Kept only when `key` was `asked` for `Again`, as an upload is
+    /// (`FrameContext::find_twin_and_record_ask`): what is read back once
+    /// (an export's frames) is never read again.
+    pub(crate) fn when_asked_again(
+        asked: KeyAsked,
         twin: fn(&T) -> Data,
         store: CacheStore,
         key: Key,
-        /// Kept in `store` only when asked for `Again`.
-        asked: KeyAsked,
-    },
+    ) -> Option<Self> {
+        match asked {
+            KeyAsked::Again => Some(Self { twin, store, key }),
+            KeyAsked::FirstTime => None,
+        }
+    }
 }
 
 impl<T> PendingReadback<T> {
@@ -37,24 +56,16 @@ impl<T> PendingReadback<T> {
         Self(ReadbackState::Ready(Some(read_back)))
     }
 
-    /// `decode` of what `read` maps, kept in `store` under `key` as its
-    /// `twin` once read when `key` was `asked` for `Again`
-    /// (`FrameContext::find_twin_and_record_ask`).
+    /// `decode` of what `read` maps, kept as `kept_as` says once read.
     pub(crate) fn in_flight(
         read: ReadbackMapping,
         decode: impl FnOnce(&[u8]) -> Result<T> + Send + Sync + 'static,
-        twin: fn(&T) -> Data,
-        store: CacheStore,
-        key: Key,
-        asked: KeyAsked,
+        kept_as: Option<KeptAs<T>>,
     ) -> Self {
         Self(ReadbackState::InFlight {
             read,
             decode: Box::new(decode),
-            twin,
-            store,
-            key,
-            asked,
+            kept_as,
         })
     }
 
@@ -77,18 +88,14 @@ impl<T> PendingReadback<T> {
             ReadbackState::InFlight {
                 mut read,
                 decode,
-                twin,
-                store,
-                key,
-                asked,
+                kept_as,
             } => {
                 let read_back = read.read(decode)?;
-                match asked {
-                    KeyAsked::Again => store.publish(
+                if let Some(KeptAs { twin, store, key }) = kept_as {
+                    store.publish(
                         Arc::new(KeyedOutputs::single(key, twin(&read_back))),
                         Retention::UntilIdle,
-                    ),
-                    KeyAsked::FirstTime => {}
+                    );
                 }
                 Ok(read_back)
             }
@@ -115,9 +122,7 @@ impl<T> std::fmt::Debug for PendingReadback<T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.0 {
             ReadbackState::Ready(_) => formatter.write_str("PendingReadback(Ready)"),
-            ReadbackState::InFlight { key, .. } => {
-                write!(formatter, "PendingReadback(InFlight {key:?})")
-            }
+            ReadbackState::InFlight { .. } => formatter.write_str("PendingReadback(InFlight)"),
         }
     }
 }

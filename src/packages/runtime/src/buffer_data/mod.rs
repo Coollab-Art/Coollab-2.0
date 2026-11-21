@@ -8,9 +8,9 @@ mod values;
 pub use elements::*;
 pub use text_column::{TextColumn, TextColumnBuilder};
 
-use crate::count_data::{CountData, GpuCount, count_from_bytes};
+use crate::count_data::{COUNT_SIZE_IN_BYTES, CountData, GpuCount, count_from_bytes};
 use crate::counters::Counter;
-use crate::gpu::readback::{PendingReadback, ReadbackMapping, acquire_readback_buffer};
+use crate::gpu::readback::{KeptAs, PendingReadback, ReadbackMapping, acquire_readback_buffer};
 use crate::prelude::*;
 
 /// A `Buffer<T>` of any kind - a Table's column, an audio channel, the
@@ -44,18 +44,15 @@ enum BufferContent {
         /// them.
         buffer: PooledBuffer,
         size_in_bytes: u64,
-        length: Length,
+        /// How many elements its first `size_in_bytes` hold: what a shader
+        /// may index.
+        capacity: usize,
+        /// The count of its elements, when the GPU alone knows it - a pass
+        /// appended them through an atomic counter - otherwise its
+        /// capacity. A Table's columns share one: a pool's columns, one
+        /// count.
+        counted_on_gpu: Option<GpuCount>,
     },
-}
-
-/// How many elements a buffer holds: known on the CPU, or counted on the GPU
-/// (a pass appended them through an atomic counter) in a buffer of a
-/// `capacity`, what a shader may index. A Table's columns share one: a
-/// pool's columns, one count. Cheap to clone.
-#[derive(Clone, Debug)]
-pub enum Length {
-    Known(usize),
-    OnGpu { count: GpuCount, capacity: usize },
 }
 
 /// Leaves the elements out: a buffer reaches `{:?}` through pin-mismatch
@@ -66,11 +63,13 @@ impl std::fmt::Debug for BufferContent {
             BufferContent::Cpu(elements) => write!(formatter, "Cpu({} elements)", elements.len()),
             BufferContent::Text(texts) => write!(formatter, "Text({} texts)", texts.len()),
             BufferContent::Gpu {
-                length: Length::Known(len),
+                capacity,
+                counted_on_gpu: None,
                 ..
-            } => write!(formatter, "Gpu({len} elements)"),
+            } => write!(formatter, "Gpu({capacity} elements)"),
             BufferContent::Gpu {
-                length: Length::OnGpu { capacity, .. },
+                capacity,
+                counted_on_gpu: Some(_),
                 ..
             } => write!(formatter, "Gpu(counted on the GPU, at most {capacity})"),
         }
@@ -118,14 +117,15 @@ impl BufferData {
             content: BufferContent::Gpu {
                 buffer,
                 size_in_bytes,
-                length: Length::Known(capacity),
+                capacity,
+                counted_on_gpu: None,
             },
         })
     }
 
     /// The first `count` elements of `encoding` in `buffer`, whose first
     /// `size_in_bytes` hold its capacity: what a pass appended through the
-    /// atomic counter `count`.
+    /// atomic counter `count`, which counts at most that capacity.
     pub fn from_gpu_counted(
         key: Key,
         buffer: PooledBuffer,
@@ -140,7 +140,8 @@ impl BufferData {
             content: BufferContent::Gpu {
                 buffer,
                 size_in_bytes,
-                length: Length::OnGpu { count, capacity },
+                capacity,
+                counted_on_gpu: Some(count.counting(capacity)),
             },
         })
     }
@@ -153,40 +154,44 @@ impl BufferData {
         self.encoding
     }
 
-    pub fn length(&self) -> Length {
-        match &self.content {
-            BufferContent::Cpu(elements) => Length::Known(elements.len()),
-            BufferContent::Text(texts) => Length::Known(texts.len()),
-            BufferContent::Gpu { length, .. } => length.clone(),
-        }
-    }
-
     /// How many elements it holds, for a reader on the CPU: unsupported for
-    /// a buffer counted on the GPU, which a `ReadBack` brings to the CPU
-    /// with its count.
+    /// a buffer counted on the GPU, which a readback brings to the CPU with
+    /// its count.
     pub fn known_len(&self) -> Result<usize> {
-        match self.length() {
-            Length::Known(len) => Ok(len),
-            Length::OnGpu { .. } => Err(unsupported_error!(
+        match &self.content {
+            BufferContent::Gpu {
+                counted_on_gpu: Some(_),
+                ..
+            } => Err(unsupported_error!(
                 "reading on the CPU how many elements a buffer counted on the GPU holds"
-            )),
+            )
+            .fix("read the buffer back first")),
+            BufferContent::Cpu(_) | BufferContent::Text(_) | BufferContent::Gpu { .. } => {
+                Ok(self.capacity())
+            }
         }
     }
 
-    /// How many elements its storage holds, what a shader may index: its
-    /// length, unless it is counted on the GPU.
+    /// How many elements its storage holds, what a shader may index: as many
+    /// as it holds, unless it is counted on the GPU.
     pub fn capacity(&self) -> usize {
-        match self.length() {
-            Length::Known(len) => len,
-            Length::OnGpu { capacity, .. } => capacity,
+        match &self.content {
+            BufferContent::Cpu(elements) => elements.len(),
+            BufferContent::Text(texts) => texts.len(),
+            BufferContent::Gpu { capacity, .. } => *capacity,
         }
     }
 
     /// How many elements it holds, as a pass dispatches or draws them.
     pub fn count(&self) -> Result<CountData> {
-        match self.length() {
-            Length::Known(len) => CountData::of_len(len),
-            Length::OnGpu { count, .. } => Ok(CountData::OnGpu(count)),
+        match &self.content {
+            BufferContent::Gpu {
+                counted_on_gpu: Some(count),
+                ..
+            } => Ok(CountData::OnGpu(count.clone())),
+            BufferContent::Cpu(_) | BufferContent::Text(_) | BufferContent::Gpu { .. } => {
+                CountData::of_len(self.capacity())
+            }
         }
     }
 
@@ -247,7 +252,8 @@ impl BufferData {
             BufferContent::Gpu { buffer, .. } => BufferContent::Gpu {
                 buffer: buffer.clone(),
                 size_in_bytes: count as u64 * buffer_element_size_in_bytes(&self.encoding)?,
-                length: Length::Known(count),
+                capacity: count,
+                counted_on_gpu: None,
             },
         };
         Ok(BufferData {
@@ -370,9 +376,9 @@ impl BufferData {
             .encoder()
             .copy_buffer_to_buffer(&source, 0, &copy, 0, size_in_bytes);
         // A copy holds as many elements as what it copies.
-        match self.length() {
-            Length::Known(_) => BufferData::from_gpu(key, copy, size_in_bytes, element),
-            Length::OnGpu { count, .. } => {
+        match self.count()? {
+            CountData::Known(_) => BufferData::from_gpu(key, copy, size_in_bytes, element),
+            CountData::OnGpu(count) => {
                 BufferData::from_gpu_counted(key, copy, size_in_bytes, element, count)
             }
         }
@@ -403,21 +409,35 @@ impl BufferData {
 
     /// Itself on the CPU: at once when it is there or an earlier readback of
     /// its key was kept, otherwise the frame recorded so far submitted with
-    /// a readback, without waiting for it. What is read back is kept in the
-    /// store under its key, for the next readback of its key, once its key
-    /// is asked for in a second step (`PendingReadback`). A buffer counted
-    /// on the GPU is read back with its count, in the same copy: its
-    /// counted elements, of a length known on the CPU.
+    /// a readback, without waiting for it (`record_readback`).
     pub fn submit_readback(&self, ctx: &mut FrameContext<'_>) -> Result<PendingBufferReadback> {
-        let (buffer, size_in_bytes, length) = match &self.content {
+        let pending = self.record_readback(ctx)?;
+        ctx.frame.flush()?;
+        Ok(pending)
+    }
+
+    /// Itself on the CPU: at once when it is there or an earlier readback of
+    /// its key was kept, otherwise its copy into a readback recorded into the
+    /// frame, which reaches the GPU with the frame's next submit. What is
+    /// read back is kept in the store under its key, for the next readback
+    /// of its key, once its key is asked for in a second step
+    /// (`KeptAs::when_asked_again`). A buffer counted on the GPU is read
+    /// back with its count, in the same readback: its counted elements, of a
+    /// length known on the CPU.
+    pub(crate) fn record_readback(
+        &self,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<PendingBufferReadback> {
+        let (buffer, size_in_bytes, counted_on_gpu) = match &self.content {
             BufferContent::Cpu(_) | BufferContent::Text(_) => {
                 return Ok(PendingBufferReadback::ready(self.clone()));
             }
             BufferContent::Gpu {
                 buffer,
                 size_in_bytes,
-                length,
-            } => (buffer, *size_in_bytes, length),
+                counted_on_gpu,
+                ..
+            } => (buffer, *size_in_bytes, counted_on_gpu),
         };
         let readback_key = self.readback_key();
         let (read_before, asked) = ctx.find_twin_and_record_ask(readback_key);
@@ -433,25 +453,24 @@ impl BufferData {
         // The count first, in the first word, when it is on the GPU: a copy
         // offset is a multiple of 4 bytes, and the decode copies the
         // elements out of their unaligned bytes.
-        let count_size = match length {
-            Length::Known(_) => 0,
-            Length::OnGpu { .. } => size_of::<u32>() as u64,
+        let count_size = match counted_on_gpu {
+            None => 0,
+            Some(_) => COUNT_SIZE_IN_BYTES,
         };
         let readback_size = count_size + size_in_bytes;
         let readback = acquire_readback_buffer(ctx, readback_size)?;
-        if let Length::OnGpu { count, .. } = length {
+        if let Some(count) = counted_on_gpu {
             ctx.frame.encoder().copy_buffer_to_buffer(
                 count.buffer(),
                 0,
                 &readback,
                 0,
-                count.size_in_bytes(),
+                COUNT_SIZE_IN_BYTES,
             );
         }
         ctx.frame
             .encoder()
             .copy_buffer_to_buffer(buffer, 0, &readback, count_size, size_in_bytes);
-        ctx.frame.flush()?;
         let (key, encoding) = (self.key, self.encoding);
         let element_size = buffer_element_size_in_bytes(&encoding)?;
         Ok(PendingBufferReadback::in_flight(
@@ -473,10 +492,12 @@ impl BufferData {
                     content: BufferContent::Cpu(elements_from_bytes(&encoding, elements)?),
                 })
             },
-            |buffer| Data::Buffer(buffer.clone()),
-            ctx.store.clone(),
-            readback_key,
-            asked,
+            KeptAs::when_asked_again(
+                asked,
+                |buffer| Data::Buffer(buffer.clone()),
+                ctx.store.clone(),
+                readback_key,
+            ),
         ))
     }
 
@@ -505,14 +526,14 @@ impl BufferData {
         match &self.content {
             BufferContent::Gpu {
                 buffer,
-                length: Length::Known(_),
+                counted_on_gpu,
                 ..
-            } => buffer.bytes_held_alone(),
-            BufferContent::Gpu {
-                buffer,
-                length: Length::OnGpu { count, .. },
-                ..
-            } => buffer.bytes_held_alone() + count.bytes_held_alone(),
+            } => {
+                buffer.bytes_held_alone()
+                    + counted_on_gpu
+                        .as_ref()
+                        .map_or(0, GpuCount::bytes_held_alone)
+            }
             BufferContent::Cpu(_) | BufferContent::Text(_) => 0,
         }
     }
@@ -830,11 +851,41 @@ mod tests {
             .unwrap();
             assert!(counted.known_len().is_err());
             assert_eq!(counted.capacity(), 4);
-            assert!(counted.count().unwrap().known().is_none());
+            let CountData::OnGpu(count) = counted.count().unwrap() else {
+                panic!("a buffer counted on the GPU has a count known on the CPU");
+            };
+            assert_eq!(count.capacity(), 4);
             counted.to_cpu(ctx).unwrap()
         });
         assert_eq!(read.elements::<f32>().unwrap(), [1.0, 2.0, 3.0]);
         assert_eq!(read.known_len().unwrap(), 3);
+    }
+
+    /// A buffer counted on the GPU, written into a copy since something else
+    /// holds it, keeps its count: the copy holds as many elements.
+    #[test]
+    fn a_copy_of_a_buffer_counted_on_the_gpu_keeps_its_count() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let read = in_frame(&runtime, &store, 1, |ctx| {
+            let storage = BufferData::from_cpu(Key::of(&0u8), vec![1.0f32, 2.0, 3.0, 4.0])
+                .into_writable(Key::of(&1u8), Encoding::Number(FloatWidth::F32), ctx)
+                .unwrap();
+            let count = CountData::Known(2).into_writable(ctx).unwrap();
+            let counted = storage.counted_by(count).unwrap();
+            let kept = counted.clone();
+            let copy = counted
+                .into_writable(Key::of(&2u8), Encoding::Number(FloatWidth::F32), ctx)
+                .unwrap();
+            let (CountData::OnGpu(copy_count), CountData::OnGpu(kept_count)) =
+                (copy.count().unwrap(), kept.count().unwrap())
+            else {
+                panic!("a copy of a buffer counted on the GPU is not counted there");
+            };
+            assert_eq!(**copy_count.buffer(), **kept_count.buffer());
+            copy.to_cpu(ctx).unwrap()
+        });
+        assert_eq!(read.elements::<f32>().unwrap(), [1.0, 2.0]);
     }
 
     #[test]

@@ -16,8 +16,8 @@ pub struct DtnZeroedBuffer {
     /// What the shader reading it declares its array of: `Vector2(F32)` for
     /// `array<vec2f>`.
     pub element: Encoding,
-    /// How many elements, at least one: a count the CPU knows, since it
-    /// sizes the buffer.
+    /// How many elements, at least one. A count only the GPU knows sizes
+    /// the buffer by its capacity, and stays its length (`OpZeroedBuffer`).
     pub length: InputPin<DtyCount>,
 }
 

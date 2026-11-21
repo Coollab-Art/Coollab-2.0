@@ -289,6 +289,7 @@ fn pipeline_ops(depth_format: Option<wgpu::TextureFormat>, pins: &ChainPins) -> 
         Operation::CountFromInteger(OpCountFromInteger {
             label: None,
             integer: InputPin::new(integer),
+            fed_pin: "count".to_owned(),
         })
     };
     let shader = |code: &str, stage| {

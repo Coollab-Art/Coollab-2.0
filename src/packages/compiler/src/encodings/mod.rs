@@ -87,9 +87,11 @@ type ValueConversionKey = (OutputPinAddress, DataType);
 
 /// Feeds each input wired a single value of a subtype of its own type,
 /// which `connect` accepts (`is_subtype_conversion`: an integer into a
-/// number), through the `OpConvert` of that subtype, and each count wired
-/// an integer through a `DtnCountFromInteger`. The runtime then receives
-/// exactly what each op and call declares.
+/// number), through the `OpConvert` of that subtype, shared by every input
+/// converting one producer's output to one type, and each count wired an
+/// integer through a `DtnCountFromInteger` of its own, which names the pin
+/// in its user error. The runtime then receives exactly what each op and
+/// call declares.
 fn convert_subtypes(
     graph: &mut IrGraph,
     conversions: &mut SharedConversions<ValueConversionKey>,
@@ -106,20 +108,25 @@ fn convert_subtypes(
                 || is_integer_into_count(&produced, &expected)
             {
                 let producer = OutputPin::new_typed(from, produced);
-                to_convert.push((consumer, pin_index, producer, expected));
+                to_convert.push((
+                    consumer,
+                    pin_index,
+                    pin.name().to_owned(),
+                    producer,
+                    expected,
+                ));
             }
         }
     }
-    for (consumer, pin_index, producer, target) in to_convert {
-        let key = (producer.address, target.clone());
-        let converted = conversions.get_or_insert(key, || {
-            if is_integer_into_count(&producer.data_type(), &target) {
-                let mut count = DtnCountFromInteger::new();
-                count.integer.connect(producer.try_typed::<DtyInteger>()?);
-                return Ok(graph.add_node(count).into_output_pin());
-            }
-            convert_implicitly(graph, producer, target)
-        })?;
+    for (consumer, pin_index, pin_name, producer, target) in to_convert {
+        let converted = if is_integer_into_count(&producer.data_type(), &target) {
+            let mut count = DtnCountFromInteger::new(pin_name);
+            count.integer.connect(producer.try_typed::<DtyInteger>()?);
+            graph.add_node(count).into_output_pin()
+        } else {
+            let key = (producer.address, target.clone());
+            conversions.get_or_insert(key, || convert_implicitly(graph, producer, target))?
+        };
         let node = graph
             .nodes
             .get_mut(consumer)

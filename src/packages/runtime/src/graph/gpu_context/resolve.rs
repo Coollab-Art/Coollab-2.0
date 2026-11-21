@@ -80,15 +80,15 @@ impl GpuContext<'_> {
     }
 
     /// Resolves an integer pin the GPU takes as a `u32` (a draw's first
-    /// vertex or instance) to it. A negative or oversized value is a user error, and
-    /// names the pin, since a count pin is otherwise indistinguishable from its
-    /// siblings in the message.
+    /// vertex or instance, a count) to it. A negative or oversized value is a
+    /// user error, and names the pin, since a pin is otherwise
+    /// indistinguishable from its siblings in the message.
     #[track_caller]
-    pub fn resolve_count(&self, pin: &InputPin<DtyInteger>, pin_name: &str) -> Result<u32> {
+    pub fn resolve_u32(&self, pin: &InputPin<DtyInteger>, pin_name: &str) -> Result<u32> {
         let value = self.resolve(pin)?;
         u32::try_from(value.0).map_err(|_| {
             user_error!(
-                "{pin_name} is {}, but a count must be between 0 and {}",
+                "{pin_name} is {}, but it must be between 0 and {}",
                 value.0,
                 u32::MAX
             )
@@ -101,14 +101,14 @@ impl GpuContext<'_> {
 
     /// `None` for an absent pin - the caller supplies that pin's identity.
     #[track_caller]
-    pub fn resolve_optional_count(
+    pub fn resolve_optional_u32(
         &self,
         pin: &Option<InputPin<DtyInteger>>,
         pin_name: &str,
     ) -> Result<Option<u32>> {
         // A `match`, not `map`: a closure would end the `#[track_caller]` chain.
         match pin {
-            Some(pin) => self.resolve_count(pin, pin_name).map(Some),
+            Some(pin) => self.resolve_u32(pin, pin_name).map(Some),
             None => Ok(None),
         }
     }

@@ -7,7 +7,8 @@
 //! pull does then, and what it gives, is its [`EvaluationMode`]'s - [`Live`]
 //! or [`Await`], a type the caller names. See `228-Async Ops as Jobs.md`.
 
-use crate::buffer_data::BufferData;
+use crate::buffer_data::{BufferData, PendingBufferReadback, TextColumnBuilder};
+use crate::count_data::integer_of_count;
 use crate::gpu::readback::PendingReadback;
 use crate::graph::{Data, Key};
 use crate::image_data::ImageData;
@@ -40,13 +41,13 @@ pub struct Job {
 pub enum JobWork {
     /// Computes the op's outputs.
     Compute(Box<dyn FnOnce() -> Result<Vec<Data>> + Send>),
-    /// Awaits a readback the op submitted, then decodes it into the op's
-    /// outputs: a task awaits it without holding a thread.
-    ReadBack(Box<dyn ReadBackJob>),
+    /// Awaits readbacks the op submitted, then decodes them into the op's
+    /// outputs: a task awaits them without holding a thread.
+    Readback(Box<dyn ReadbackJob>),
 }
 
-/// A readback a job awaits: a future of the op's outputs.
-pub trait ReadBackJob: Send {
+/// Readbacks a job awaits: a future of the op's outputs.
+pub trait ReadbackJob: Send {
     fn poll_outputs(&mut self, context: &mut Context<'_>) -> Poll<Result<Vec<Data>>>;
 
     /// Blocks until the outputs are here. Native only: a browser cannot wait
@@ -55,22 +56,74 @@ pub trait ReadBackJob: Send {
     fn wait(self: Box<Self>) -> Result<Vec<Data>>;
 }
 
-/// A readback of a `T`, which `into_outputs` makes the op's outputs.
-pub(crate) struct ReadBackOutputs<T> {
-    pub(crate) pending: PendingReadback<T>,
-    pub(crate) into_outputs: fn(T) -> Vec<Data>,
+/// The readbacks of an op's outputs, one per output, all submitted at once.
+pub(crate) struct ReadbackOutputs(pub(crate) Vec<ReadbackOutput>);
+
+/// The readback of one output: a buffer, or a count read back as an
+/// `Integer`; its output once read.
+pub(crate) enum ReadbackOutput {
+    Buffer(PendingBufferReadback),
+    Count(PendingReadback<u32>),
+    Read(Data),
 }
 
-impl<T: Unpin + Send> ReadBackJob for ReadBackOutputs<T> {
+impl ReadbackOutput {
+    /// Its output, once read.
+    fn poll_read(&mut self, context: &mut Context<'_>) -> Poll<Result<()>> {
+        let read = match self {
+            ReadbackOutput::Buffer(pending) => match Pin::new(pending).poll(context) {
+                Poll::Ready(read) => read.map(Data::Buffer),
+                Poll::Pending => return Poll::Pending,
+            },
+            ReadbackOutput::Count(pending) => match Pin::new(pending).poll(context) {
+                Poll::Ready(read) => read.map(integer_of_count),
+                Poll::Pending => return Poll::Pending,
+            },
+            ReadbackOutput::Read(_) => return Poll::Ready(Ok(())),
+        };
+        Poll::Ready(read.map(|read| *self = ReadbackOutput::Read(read)))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn wait(self) -> Result<Data> {
+        match self {
+            ReadbackOutput::Buffer(pending) => pending.wait_and_read().map(Data::Buffer),
+            ReadbackOutput::Count(pending) => pending.wait_and_read().map(integer_of_count),
+            ReadbackOutput::Read(read) => Ok(read),
+        }
+    }
+}
+
+impl ReadbackJob for ReadbackOutputs {
     fn poll_outputs(&mut self, context: &mut Context<'_>) -> Poll<Result<Vec<Data>>> {
-        Pin::new(&mut self.pending)
-            .poll(context)
-            .map(|read| read.map(self.into_outputs))
+        // Polls them all, so each registers the waker.
+        let mut all_read = true;
+        for output in &mut self.0 {
+            match output.poll_read(context) {
+                Poll::Ready(Ok(())) => {}
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                Poll::Pending => all_read = false,
+            }
+        }
+        if !all_read {
+            return Poll::Pending;
+        }
+        Poll::Ready(
+            std::mem::take(&mut self.0)
+                .into_iter()
+                .map(|output| match output {
+                    ReadbackOutput::Read(read) => Ok(read),
+                    ReadbackOutput::Buffer(_) | ReadbackOutput::Count(_) => {
+                        Err(internal_error!("a readback polled read is not"))
+                    }
+                })
+                .collect(),
+        )
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn wait(self: Box<Self>) -> Result<Vec<Data>> {
-        Ok((self.into_outputs)(self.pending.wait_and_read()?))
+        self.0.into_iter().map(ReadbackOutput::wait).collect()
     }
 }
 
@@ -81,9 +134,9 @@ impl JobWork {
         match self {
             JobWork::Compute(compute) => compute(),
             #[cfg(not(target_arch = "wasm32"))]
-            JobWork::ReadBack(readback) => readback.wait(),
+            JobWork::Readback(readback) => readback.wait(),
             #[cfg(target_arch = "wasm32")]
-            JobWork::ReadBack(_) => {
+            JobWork::Readback(_) => {
                 Err(utils::unsupported_in_browser!("waiting on a GPU readback"))
             }
         }
@@ -93,7 +146,7 @@ impl JobWork {
     pub async fn run(self) -> Result<Vec<Data>> {
         match self {
             JobWork::Compute(compute) => compute(),
-            JobWork::ReadBack(mut readback) => {
+            JobWork::Readback(mut readback) => {
                 std::future::poll_fn(|context| readback.poll_outputs(context)).await
             }
         }
@@ -337,18 +390,23 @@ impl EvaluationMode for Await {
 /// it has none from before (`Operation::placeholder_while_pending`): keyed
 /// as a constant of its type, so what is computed from it is cached like
 /// anything else.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Placeholder {
     TransparentImage,
     /// One pixel storing zeros, in an encoding of a kind that is not a
     /// colour: what a decoder of normal maps shows meanwhile.
     BlankImage(Encoding),
     DefaultFont,
-    /// An empty buffer stored in an encoding: what a readback shows before
-    /// its first is done.
+    /// What a readback shows before its first is done, output by output.
+    Readback(Vec<ReadbackPlaceholder>),
+}
+
+/// What one output of a readback shows before its first is done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ReadbackPlaceholder {
+    /// An empty buffer stored in an encoding.
     EmptyBuffer(Encoding),
-    /// The integer 0: what the readback of a count shows before its first is
-    /// done.
+    /// The integer 0: a count read back.
     ZeroInteger,
 }
 
@@ -364,26 +422,27 @@ impl Placeholder {
         }
     }
 
-    pub(crate) fn key(self) -> Key {
+    pub(crate) fn key(&self) -> Key {
         Key::of(&("placeholder while pending", self))
     }
 
     /// Builds what is slow to build of it, so that no frame does: where a
     /// module that may need it is loaded.
-    pub(crate) fn build_ahead(self) {
+    pub(crate) fn build_ahead(&self) {
         match self {
             Placeholder::TransparentImage
             | Placeholder::BlankImage(_)
-            | Placeholder::EmptyBuffer(_)
-            | Placeholder::ZeroInteger => {}
+            | Placeholder::Readback(_) => {}
             Placeholder::DefaultFont => {
                 default_font_system();
             }
         }
     }
 
-    pub(crate) fn outputs(self) -> Vec<Data> {
-        match self {
+    /// Errs only on an empty buffer of an encoding no buffer stores, our
+    /// bug.
+    pub(crate) fn outputs(&self) -> Result<Vec<Data>> {
+        Ok(match self {
             Placeholder::TransparentImage => vec![Data::Image(ImageData::flat_color(
                 self.key().of_output(0),
                 0.,
@@ -394,27 +453,25 @@ impl Placeholder {
             ))],
             Placeholder::BlankImage(encoding) => vec![Data::Image(ImageData::blank(
                 self.key().of_output(0),
-                encoding,
+                *encoding,
                 ImageSize::ONE_PIXEL,
             ))],
             Placeholder::DefaultFont => vec![Data::FontSystem(default_font_system())],
-            Placeholder::EmptyBuffer(Encoding::Text) => vec![Data::Buffer(BufferData::from_texts(
-                self.key().of_output(0),
-                crate::buffer_data::TextColumnBuilder::new().build(),
-            ))],
-            // No element to be of another size than the encoding's: only an
-            // encoding of no element type, our bug, gives no output, which
-            // the pull reports.
-            Placeholder::EmptyBuffer(encoding) => {
-                BufferData::from_cpu_bytes(self.key().of_output(0), encoding, &[])
-                    .into_iter()
-                    .map(Data::Buffer)
-                    .collect()
-            }
-            Placeholder::ZeroInteger => vec![Data::Value(slots::prelude::Value::Integer(
-                slots::prelude::IntegerValue(0),
-            ))],
-        }
+            Placeholder::Readback(outputs) => (outputs.iter().enumerate())
+                .map(|(index, output)| {
+                    let key = self.key().of_output(index);
+                    Ok(match output {
+                        ReadbackPlaceholder::EmptyBuffer(Encoding::Text) => Data::Buffer(
+                            BufferData::from_texts(key, TextColumnBuilder::new().build()),
+                        ),
+                        ReadbackPlaceholder::EmptyBuffer(encoding) => {
+                            Data::Buffer(BufferData::from_cpu_bytes(key, *encoding, &[])?)
+                        }
+                        ReadbackPlaceholder::ZeroInteger => integer_of_count(0),
+                    })
+                })
+                .collect::<Result<_>>()?,
+        })
     }
 }
 
@@ -739,11 +796,10 @@ impl<'a> PullJobs<'a> {
         self.spawner.is_inline()
     }
 
-    /// Starts `job`, computing `key`'s outputs: for a later pull to find, or
-    /// this one under an inline spawner, which has run it by then. Its
-    /// status, from now on, is the started job's, a failure recorded as one
-    /// found by a later pull would be.
-    /// Starts `job`, the work of an op of `kind`.
+    /// Starts `job`, the work of an op of `kind` computing `key`'s outputs:
+    /// for a later pull to find, or this one under an inline spawner, which
+    /// has run it by then. Its status, from now on, is the started job's, a
+    /// failure recorded as one found by a later pull would be.
     pub fn start(&self, key: Key, kind: OperationKind, job: Job) {
         // Held until looked up: the table holds a job weakly.
         let _started = self.table.start(key, kind, job, self.spawner);

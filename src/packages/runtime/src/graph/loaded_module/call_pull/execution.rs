@@ -28,15 +28,16 @@ impl CallPull<'_> {
             OpStatus::Placeholder(placeholder) => {
                 let outputs = KeyedOutputs {
                     key: placeholder.key(),
-                    outputs: placeholder.outputs().into_iter().map(Some).collect(),
+                    outputs: placeholder.outputs()?.into_iter().map(Some).collect(),
                     warnings: Vec::new(),
                 };
                 self.keep_and_publish(op, outputs, state.read(), shared);
                 Ok(())
             }
             OpStatus::Failed(error) => Err(error.clone().context(failure_context(operation))),
-            // Kept, and published, as a job's outputs are: what stands in for
-            // it from here, a root's what its call shows.
+            // A done job standing in for the op: its outputs are kept for the
+            // pull and published, as a job's own are, so that its readers
+            // read them, and a root's call shows them.
             OpStatus::Previous(_) if self.ops[op.0].stands_in_with_a_done_job => {
                 if let Some(outputs) = self.ops[op.0].found.clone() {
                     self.keep_and_publish(op, Arc::unwrap_or_clone(outputs), state.read(), shared);

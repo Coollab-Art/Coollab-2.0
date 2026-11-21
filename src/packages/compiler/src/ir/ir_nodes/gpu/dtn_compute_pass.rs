@@ -3,6 +3,7 @@ use crate::ir::ir_nodes::gpu::BindingSlot;
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPinSpec, OutputPins};
 use runtime::operations::prelude::*;
+use utils::{Result, internal_error};
 
 /// Dispatches one compute shader. Every resource it binds arrives on a pin,
 /// and the runtime op builds its bind groups when it runs; codegen checks the
@@ -15,6 +16,7 @@ use runtime::operations::prelude::*;
 /// are authored on the slots. `DtnAllInOneComputePass` is the composite that
 /// reflects a compute shader and produces them.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(no_default)]
 pub struct DtnComputePass {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyComputePipeline>,
@@ -32,12 +34,23 @@ pub struct DtnComputePass {
     pub(crate) invocation_count_z: Option<InputPin<DtyCount>>,
     /// The shader's `@workgroup_size`, which a hand-assembled graph keeps in
     /// step with its pipeline's shader.
-    pub workgroup_size: [u32; 3],
+    pub(crate) workgroup_size: [u32; 3],
 }
 
 impl DtnComputePass {
-    pub fn new() -> Self {
-        Self::default()
+    /// Dispatching a shader of `workgroup_size`, its `@workgroup_size`: our
+    /// bug when a dimension is 0.
+    pub fn new(workgroup_size: [u32; 3]) -> Result<Self> {
+        if workgroup_size.contains(&0) {
+            return Err(internal_error!(
+                "a compute pass of workgroups of {workgroup_size:?}: a workgroup holds at least one invocation per dimension"
+            ));
+        }
+        Ok(dtn_compute_pass_with_pins!({
+            label: None,
+            bindings: Vec::new(),
+            workgroup_size,
+        }))
     }
 
     /// Bind resolved `slots` (`BindGroupLayouts::resolve_group_bindings`),

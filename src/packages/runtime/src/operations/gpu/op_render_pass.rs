@@ -1,5 +1,5 @@
-use crate::count_data::Draw;
 use crate::index_buffer_data::IndexBufferData;
+use crate::operations::gpu::indirect::Draw;
 use crate::operations::gpu::{create_bind_groups, writable_texture};
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
@@ -26,7 +26,7 @@ pub struct OpRenderPass {
     /// the index count when indices are bound, else the count the per-vertex
     /// buffers agree on. Connect it to draw a sub-range or to animate one.
     /// An end only known on the GPU - a Table's rows counted there - draws
-    /// indirectly (`CountData::draw`).
+    /// indirectly (`Draw::new`).
     pub vertex_end: Option<InputPin<DtyCount>>,
     pub instance_start: Option<InputPin<DtyInteger>>,
     pub instance_end: Option<InputPin<DtyCount>>,
@@ -112,19 +112,24 @@ impl OpRenderPass {
             for (group_index, bind_group) in &bind_groups {
                 render_pass.set_bind_group(*group_index, bind_group, &[]);
             }
-            // An empty range draws nothing, so skip the binds too - which is also
-            // what keeps a per-frame producer that wrote no geometry (text with no
-            // visible glyph) from tripping `wgpu::Buffer::slice`'s panic on an
-            // empty buffer. The pass itself still ran, so its attachments are
-            // cleared either way. An indirect draw's range is the GPU's.
-            let draws_something = match &draw {
-                Draw::Direct {
-                    vertices,
-                    instances,
-                } => !vertices.is_empty() && !instances.is_empty(),
-                Draw::Indirect(_) => true,
-            };
-            if draws_something {
+            // A known empty range, or an empty buffer, draws nothing, so skip the
+            // binds too - which is also what keeps a per-frame producer that wrote
+            // no geometry (text with no visible glyph) from tripping
+            // `wgpu::Buffer::slice`'s panic on an empty buffer. The pass itself
+            // still ran, so its attachments are cleared either way. An indirect
+            // draw's range is otherwise the GPU's.
+            let binds_an_empty_buffer = vertex_buffers_data
+                .iter()
+                .map(|vertex_buffer| vertex_buffer.buffer.size())
+                .chain(
+                    index_buffer_data
+                        .iter()
+                        .map(|indices| indices.buffer.size()),
+                )
+                .any(|size| size == 0);
+            if let Some(draw) = draw
+                && !binds_an_empty_buffer
+            {
                 for (index, vertex_buffer) in vertex_buffers_data.iter().enumerate() {
                     render_pass.set_vertex_buffer(index as u32, vertex_buffer.buffer.slice(..));
                 }
@@ -235,7 +240,7 @@ impl OpRenderPass {
         vertex_buffers: &[VertexBufferData],
         index_buffer: Option<&IndexBufferData>,
         ctx: &mut GpuContext,
-    ) -> Result<Draw> {
+    ) -> Result<Option<Draw>> {
         let step_modes = &pipeline_data.vertex_step_modes;
         let vertex_end = match &self.vertex_end {
             Some(pin) => ctx.resolve(pin)?,
@@ -250,10 +255,10 @@ impl OpRenderPass {
             }),
         };
         let vertex_start = ctx
-            .resolve_optional_count(&self.vertex_start, "vertex_start")?
+            .resolve_optional_u32(&self.vertex_start, "vertex_start")?
             .unwrap_or(0);
         let instance_start = ctx
-            .resolve_optional_count(&self.instance_start, "instance_start")?
+            .resolve_optional_u32(&self.instance_start, "instance_start")?
             .unwrap_or(0);
         // No pin and no per-instance buffer = the identity range: a single,
         // non-instanced draw. With such a buffer, its length is the count.
@@ -269,7 +274,7 @@ impl OpRenderPass {
             }
             None => CountData::Known(1),
         };
-        CountData::draw(
+        Draw::new(
             (vertex_start, &vertex_end),
             (instance_start, &instance_end),
             index_buffer.is_some(),

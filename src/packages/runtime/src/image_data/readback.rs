@@ -1,7 +1,7 @@
 use super::ImageContent;
 use crate::counters::Counter;
 use crate::gpu::frame_encoder::padded_bytes_per_row;
-use crate::gpu::readback::{PendingReadback, ReadbackMapping, acquire_readback_buffer};
+use crate::gpu::readback::{KeptAs, PendingReadback, ReadbackMapping, acquire_readback_buffer};
 use crate::prelude::*;
 
 impl ImageData {
@@ -54,10 +54,12 @@ impl ImageData {
                     size,
                 })
             },
-            |read_back| Data::Bytes(BytesData(read_back.pixels.clone())),
-            ctx.store.clone(),
-            readback_key,
-            asked,
+            KeptAs::when_asked_again(
+                asked,
+                |read_back| Data::Bytes(BytesData(read_back.pixels.clone())),
+                ctx.store.clone(),
+                readback_key,
+            ),
         ))
     }
 

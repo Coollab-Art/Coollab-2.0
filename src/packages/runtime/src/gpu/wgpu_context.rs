@@ -131,8 +131,10 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'_> {
         memory_hints: MemoryHints::Performance,
         required_features: wgpu::Features::FLOAT32_FILTERABLE // ISF buffers might want Rgba32f
             | wgpu::Features::POLYGON_MODE_LINE // TODO(3D) remove (used for 3D tests using wireframe renderer)
-            // Pass timestamps, for the op profiler, where the adapter has them.
-            | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY),
+            // Pass timestamps, for the op profiler, and an indirect draw from
+            // another instance than the first, where the adapter has them.
+            | (adapter.features()
+                & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::INDIRECT_FIRST_INSTANCE)),
         required_limits: adapter.limits(),
         trace: Trace::Off,
     }

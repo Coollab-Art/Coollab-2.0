@@ -781,8 +781,7 @@ impl<'a> CallPull<'a> {
         let RunsAs::Job(job_op) = self.function.function.operations[op.0].runs_as() else {
             return JobInFlight::None;
         };
-        if shared.jobs.mode != ModeKind::Live || job_op.succession() != JobSuccession::OneInFlight
-        {
+        if shared.jobs.mode != ModeKind::Live || job_op.succession() != JobSuccession::OneInFlight {
             return JobInFlight::None;
         }
         match self.memory.last_started_jobs[op.0].map(|started| shared.jobs.status(started)) {

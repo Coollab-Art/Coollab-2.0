@@ -1,7 +1,9 @@
 use super::loaded_function::FunctionAnalysis;
 use super::*;
 use crate::graph::pin_resolver::CallArgument;
-use crate::jobs::{Await, InlineSpawn, JobTable, ModeKind, Placeholder, PullJobs};
+use crate::jobs::{
+    Await, InlineSpawn, JobTable, ModeKind, Placeholder, PullJobs, ReadbackPlaceholder,
+};
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
     CallRate, OpAudioVolume, OpCall, OpConvert, OpDecodeImage, OpFlatColorImage, OpImageSize,

@@ -32,7 +32,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
 /// The rows of `points`, a Table of type `table`, whose `position` is within 0.6 of the centre,
 /// in the order the GPU appends them: a Table of the same type, its rows counted on the GPU.
-fn kept_in_a_circle(
+pub(super) fn kept_in_a_circle(
     graph: &mut DataGraph,
     points: OutputPin<TypedAtConstruction>,
     table: &Table,
@@ -84,7 +84,7 @@ const COLUMNS: [(&str, Encoding); 3] = [
 ];
 
 /// `CSV` parsed into a Table, its columns playing the roles they are named after, and its type.
-fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+pub(super) fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |role: ElementRole, kind| -> Result<Member> {
         Ok(Member {
             id: role.slot_id(),

@@ -63,7 +63,7 @@ impl OpTraits for OpMatchOption {
         callee_output: true,
         warmable: true,
         reads_files: false,
-        placeholder_while_pending: |op| op.placeholder_while_pending,
+        placeholder_while_pending: |op| op.placeholder_while_pending.clone(),
         config_key: |op, _| Ok(Key::of(op)),
         keying: Keying::Plan(Planner {
             // `SOME_CALLEE` then `NONE_CALLEE`.

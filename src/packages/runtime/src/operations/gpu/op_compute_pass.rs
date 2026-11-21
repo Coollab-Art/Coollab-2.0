@@ -1,4 +1,5 @@
-use crate::count_data::Dispatch;
+use crate::count_data::GpuCount;
+use crate::operations::gpu::indirect::Dispatch;
 use crate::operations::gpu::{BoundResource, create_bind_groups, writable_texture};
 use crate::prelude::*;
 
@@ -21,8 +22,9 @@ pub struct OpComputePass {
     /// How many invocations to run, not workgroups: the pass divides by
     /// `workgroup_size`. A count only known on the GPU dispatches
     /// indirectly, its workgroups written there by a one-invocation kernel
-    /// (`CountData::dispatch`): the shader bounds its invocations by that
-    /// count, which it binds.
+    /// (`Dispatch::new`): the dispatch rounds up to whole workgroups, so the
+    /// shader must bound its invocations by that count, which it binds to
+    /// read - never by `arrayLength`, a capacity.
     pub invocation_count_x: InputPin<DtyCount>,
     /// Absent = 1, the identity for a 1D or 2D dispatch.
     pub invocation_count_y: Option<InputPin<DtyCount>>,
@@ -58,6 +60,9 @@ impl Execute for OpComputePass {
 
         let one = CountData::Known(1);
         let invocation_count_x = ctx.resolve(&self.invocation_count_x)?;
+        if let CountData::OnGpu(count) = &invocation_count_x {
+            self.verify_bounded_by(count, ctx)?;
+        }
         let invocation_count_y = match &self.invocation_count_y {
             Some(pin) => ctx.resolve(pin)?,
             None => one.clone(),
@@ -66,7 +71,7 @@ impl Execute for OpComputePass {
             Some(pin) => ctx.resolve(pin)?,
             None => one,
         };
-        let dispatch = CountData::dispatch(
+        let dispatch = Dispatch::new(
             [
                 &invocation_count_x,
                 &invocation_count_y,
@@ -97,7 +102,8 @@ impl Execute for OpComputePass {
 impl OpComputePass {
     /// The written bindings, each taken and made writable: the pass's outputs
     /// in binding order, and what each binds. A buffer counted by a written
-    /// count is given that count as its length.
+    /// count is given that count as its length, and the count counts at most
+    /// what that buffer holds.
     #[expect(
         clippy::type_complexity,
         reason = "the outputs and the bound resources, returned together and read once"
@@ -106,12 +112,8 @@ impl OpComputePass {
         &self,
         ctx: &mut GpuContext,
     ) -> Result<(Vec<Data>, Vec<(BindingLocation, BoundResource)>)> {
-        let mut outputs = Vec::new();
+        let mut written = Vec::new();
         let mut bound_resources = Vec::with_capacity(self.bindings.len());
-        // The written buffers counted by a written count: their output's
-        // index, and where the count is bound.
-        let mut counted = Vec::new();
-        let mut written_counts = Vec::new();
         for binding in &self.bindings {
             let BindingAccess::Write(mode) = binding.access() else {
                 continue;
@@ -124,11 +126,11 @@ impl OpComputePass {
                         mode,
                         wgpu::TextureUsages::STORAGE_BINDING,
                         *format,
-                        outputs.len(),
+                        written.len(),
                         || binding.binding_doing(),
                         ctx,
                     )?;
-                    outputs.push(Data::Image(image));
+                    written.push(Written::Image(image));
                     BoundResource::storage(texture)
                 }
                 BindingResource::StorageBuffer {
@@ -137,17 +139,14 @@ impl OpComputePass {
                     counted_by,
                     ..
                 } => {
-                    let key = ctx.output_key(outputs.len());
+                    let key = ctx.output_key(written.len());
                     let buffer = ctx
                         .take(buffer)?
                         .into_writable(key, *element, &mut ctx.frame_context())
                         .with_context(|| binding.binding_doing())?;
                     let (bound_buffer, size_in_bytes) =
                         buffer.to_gpu_buffer(*element, &mut ctx.frame_context())?;
-                    if let Some(location) = counted_by {
-                        counted.push((outputs.len(), *location));
-                    }
-                    outputs.push(Data::Buffer(buffer));
+                    written.push(Written::Buffer(buffer, *counted_by));
                     BoundResource::StorageBuffer {
                         buffer: bound_buffer,
                         size_in_bytes,
@@ -160,10 +159,9 @@ impl OpComputePass {
                         .with_context(|| binding.binding_doing())?;
                     let bound = BoundResource::StorageBuffer {
                         buffer: count.buffer().clone(),
-                        size_in_bytes: count.size_in_bytes(),
+                        size_in_bytes: size_of::<u32>() as u64,
                     };
-                    written_counts.push((binding.location, count.clone()));
-                    outputs.push(Data::Count(CountData::OnGpu(count)));
+                    written.push(Written::Count(binding.location, count));
                     bound
                 }
                 BindingResource::UniformBuffer(_)
@@ -178,28 +176,88 @@ impl OpComputePass {
             };
             bound_resources.push((binding.location, bound));
         }
-        for (output_index, location) in counted {
-            let count = written_counts
-                .iter()
-                .find(|(written, _)| *written == location)
-                .map(|(_, count)| count.clone())
-                .with_internal_context(|| {
-                    format!(
-                        "a written buffer is counted by group {}, binding {}, where the pass writes no count",
-                        location.group_index, location.binding_index
-                    )
-                })?;
-            let output = outputs
-                .get_mut(output_index)
-                .internal_context("a counted buffer out of the pass's outputs")?;
-            let Data::Buffer(buffer) = std::mem::replace(output, Data::Count(CountData::Known(0)))
-            else {
-                return Err(internal_error!("a counted output is not a buffer"));
-            };
-            *output = Data::Buffer(buffer.counted_by(count)?);
-        }
-        Ok((outputs, bound_resources))
+        Ok((outputs_of(written)?, bound_resources))
     }
+
+    /// Errs unless a binding the shader reads binds `count`, the count of
+    /// invocations it is dispatched by on the GPU: the dispatch rounds up to
+    /// whole workgroups, and only that count tells the shader where the
+    /// invocations past it start.
+    fn verify_bounded_by(&self, count: &GpuCount, ctx: &GpuContext) -> Result<()> {
+        for binding in &self.bindings {
+            if let BindingResource::Count {
+                count: bound,
+                access: BindingAccess::Read,
+            } = &binding.resource
+                && let CountData::OnGpu(bound) = ctx.resolve(bound)?
+                && **bound.buffer() == **count.buffer()
+            {
+                return Ok(());
+            }
+        }
+        Err(internal_error!(
+            "a compute pass is dispatched by a count only known on the GPU, which none of its bindings reads: its invocations past the count would run"
+        ))
+    }
+}
+
+/// What a written binding outputs, before a written count bounds the
+/// buffers it counts.
+enum Written {
+    Image(ImageData),
+    /// A buffer, counted by the written count at that location, if any.
+    Buffer(BufferData, Option<BindingLocation>),
+    Count(BindingLocation, GpuCount),
+}
+
+/// The pass's outputs, from what its written bindings output: each written
+/// count counts the buffers counted by it, which hold at most the least of
+/// their capacities - a count counting none bounds nothing.
+fn outputs_of(written: Vec<Written>) -> Result<Vec<Data>> {
+    let counts: Vec<(BindingLocation, GpuCount)> = (written.iter())
+        .filter_map(|written| match written {
+            Written::Count(location, count) => Some((*location, count.clone())),
+            Written::Image(_) | Written::Buffer(..) => None,
+        })
+        .map(|(location, count)| {
+            let capacity = (written.iter())
+                .filter_map(|written| match written {
+                    Written::Buffer(buffer, Some(counted_by)) if *counted_by == location => {
+                        Some(buffer.capacity())
+                    }
+                    Written::Image(_) | Written::Buffer(..) | Written::Count(..) => None,
+                })
+                .min();
+            let count = match capacity {
+                Some(capacity) => count.unbounded().counting(capacity),
+                None => count.unbounded(),
+            };
+            (location, count)
+        })
+        .collect();
+    let count_at = |location: BindingLocation| {
+        (counts.iter())
+            .find(|(written, _)| *written == location)
+            .map(|(_, count)| count.clone())
+            .with_internal_context(|| {
+                format!(
+                    "a written buffer is counted by group {}, binding {}, where the pass writes no count",
+                    location.group_index, location.binding_index
+                )
+            })
+    };
+    (written.into_iter())
+        .map(|written| {
+            Ok(match written {
+                Written::Image(image) => Data::Image(image),
+                Written::Buffer(buffer, None) => Data::Buffer(buffer),
+                Written::Buffer(buffer, Some(counted_by)) => {
+                    Data::Buffer(buffer.counted_by(count_at(counted_by)?)?)
+                }
+                Written::Count(location, _) => Data::Count(CountData::OnGpu(count_at(location)?)),
+            })
+        })
+        .collect()
 }
 
 impl OpTraits for OpComputePass {

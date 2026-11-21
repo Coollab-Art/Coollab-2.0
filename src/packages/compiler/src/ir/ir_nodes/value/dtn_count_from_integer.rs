@@ -12,11 +12,17 @@ use runtime::operations::prelude::*;
 pub struct DtnCountFromInteger {
     pub label: Option<String>,
     pub integer: InputPin<DtyInteger>,
+    /// The name of the pin the count feeds, which a user error names.
+    pub fed_pin: String,
 }
 
 impl DtnCountFromInteger {
-    pub fn new() -> Self {
-        Self::default()
+    /// Feeding the pin named `fed_pin`.
+    pub fn new(fed_pin: impl Into<String>) -> Self {
+        Self {
+            fed_pin: fed_pin.into(),
+            ..Self::default()
+        }
     }
 }
 

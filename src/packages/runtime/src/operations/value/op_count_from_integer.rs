@@ -1,20 +1,20 @@
 use crate::prelude::*;
-use slots::prelude::IntegerValue;
 
 /// An integer as a count a pass dispatches or draws, known on the CPU: the
 /// conversion the compiler inserts wherever an `Integer` reaches a `Count`
-/// pin. A user error on a negative integer, or one past what a count holds.
+/// pin. A user error on a negative integer, or one past what a count holds,
+/// naming the pin it feeds.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpCountFromInteger {
     pub label: Option<String>,
     pub integer: InputPin<DtyInteger>,
+    /// The name of the pin the count feeds, for the user error.
+    pub fed_pin: String,
 }
 
 impl Execute for OpCountFromInteger {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let IntegerValue(integer) = ctx.resolve(&self.integer)?;
-        let count = u32::try_from(integer)
-            .map_err(|_| user_error!("{integer} is no count: a count is from 0 to {}", u32::MAX))?;
+        let count = ctx.resolve_u32(&self.integer, &self.fed_pin)?;
         Ok(ExecuteOutcome::Ready(vec![Data::Count(CountData::Known(
             count,
         ))]))

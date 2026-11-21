@@ -13,6 +13,7 @@ fn read_back_zeros() -> Arc<Module> {
             Operation::CountFromInteger(OpCountFromInteger {
                 label: None,
                 integer: InputPin::new(length),
+                fed_pin: "count".to_owned(),
             }),
             Operation::ZeroedBuffer(OpZeroedBuffer {
                 label: None,
@@ -21,10 +22,10 @@ fn read_back_zeros() -> Arc<Module> {
             }),
             Operation::ReadBack(OpReadBack {
                 label: None,
-                data: UntypedInputPin { from: output_of(1) },
-                placeholder_while_pending: Placeholder::EmptyBuffer(Encoding::Number(
-                    FloatWidth::F32,
-                )),
+                data: vec![UntypedInputPin { from: output_of(1) }],
+                placeholders_while_pending: vec![ReadbackPlaceholder::EmptyBuffer(
+                    Encoding::Number(FloatWidth::F32),
+                )],
             }),
         ],
         constants: pool.constants,

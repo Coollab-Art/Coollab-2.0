@@ -1183,7 +1183,7 @@ fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Mo
         graph.add_node(image)
     };
     let compute_pass = {
-        let mut pass = DtnComputePass::new();
+        let mut pass = DtnComputePass::new([1, 1, 1]).unwrap();
         pass.pipeline.connect(pipeline);
         pass.invocation_count_x
             .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));

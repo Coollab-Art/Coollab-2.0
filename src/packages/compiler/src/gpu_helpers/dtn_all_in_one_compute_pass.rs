@@ -67,9 +67,17 @@ pub struct DtnAllInOneComputePass {
     compute_wgsl: String,
     workgroup_size: [u32; 3],
     interface: ShaderInterface,
-    /// Each written buffer whose length is a written count, by their names
+    /// The written buffers whose length is a written count
     /// (`count_written_by`).
-    counted: Vec<(String, String)>,
+    counted: Vec<CountedBuffer>,
+}
+
+/// A written buffer whose elements the shader appends through a written
+/// count, by their binding names.
+#[derive(Debug, Clone)]
+struct CountedBuffer {
+    buffer: String,
+    count: String,
 }
 
 impl DtnAllInOneComputePass {
@@ -116,7 +124,7 @@ impl DtnAllInOneComputePass {
     /// `buffer` through the written count `count`: the buffer it outputs
     /// holds that count's elements, counted on the GPU, its capacity the
     /// buffer wired in. Errs on a name no written buffer, or no written
-    /// count, has.
+    /// count, has, and on a buffer already counted.
     pub fn count_written_by(&mut self, buffer: &str, count: &str) -> Result<()> {
         let kind_of = |name: &str| {
             self.interface
@@ -133,7 +141,15 @@ impl DtnAllInOneComputePass {
                 ));
             }
         }
-        self.counted.push((buffer.to_owned(), count.to_owned()));
+        if self.counted.iter().any(|counted| counted.buffer == buffer) {
+            return Err(internal_error!(
+                "the written buffer '{buffer}' is declared counted twice"
+            ));
+        }
+        self.counted.push(CountedBuffer {
+            buffer: buffer.to_owned(),
+            count: count.to_owned(),
+        });
         Ok(())
     }
 
@@ -188,7 +204,7 @@ impl TypedDataNode for DtnAllInOneComputePass {
                 binding.resource = binding.resource.clone().typed_as(written_type.clone());
             }
         }
-        for (buffer, count) in &self.counted {
+        for CountedBuffer { buffer, count } in &self.counted {
             let location = bindings
                 .iter()
                 .find(|binding| binding.name == *count)
@@ -215,11 +231,10 @@ impl TypedDataNode for DtnAllInOneComputePass {
         };
 
         let compute_pass = {
-            let mut pass = DtnComputePass::new();
+            let mut pass = DtnComputePass::new(self.workgroup_size)?;
             pass.label = self.label;
             pass.pipeline.connect(pipeline);
             pass.add_bindings(bindings);
-            pass.workgroup_size = self.workgroup_size;
             pass.invocation_count_x
                 .connect(self.invocation_count_x.require_producer()?);
             if let Some(pin) = &self.invocation_count_y {

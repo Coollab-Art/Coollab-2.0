@@ -871,12 +871,15 @@ impl Lower for DtnReadBack {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let data = codegen
+            .resolve_input_parts(&self.data)?
+            .into_iter()
+            .map(|from| UntypedInputPin { from })
+            .collect();
         let operation = OpReadBack {
             label: self.label.clone(),
-            data: UntypedInputPin {
-                from: codegen.lower_untyped_pin(&self.data)?.from,
-            },
-            placeholder_while_pending: self.placeholder()?,
+            data,
+            placeholders_while_pending: self.placeholders()?,
         };
         Ok(codegen.add_operation(Operation::ReadBack(operation)))
     }
