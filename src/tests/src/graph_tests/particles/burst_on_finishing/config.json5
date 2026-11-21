@@ -1,0 +1,7 @@
+[
+  {
+    // Frame 7 is before the other system finishes, frame 8 the burst, frame
+    // 20 its particles thrown apart.
+    clock: { frames: [7, 8, 20] },
+  },
+]
