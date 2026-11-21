@@ -135,14 +135,14 @@ impl PortableNodes {
             .flat_map(|scene| scene.stored_wires.iter().copied())
             .filter(|wire| nodes.contains(&wire.from.node) && nodes.contains(&wire.to.node))
             .collect();
-        // TODO(Editor) a graph scene a UiNode places travels with nothing of
+        // TODO(Editor) an authored scene a UiNode places travels with nothing of
         // it: pasted into another project, the UiNode places a scene that
         // project lacks.
         let scenes: BTreeSet<SceneId> = portable
             .iter()
             .flat_map(|node| node.kind.entries())
             .collect();
-        let format_scenes = scenes
+        let copies = scenes
             .iter()
             .filter_map(|id| {
                 let scene = document.scene(*id)?;
@@ -182,7 +182,7 @@ impl PortableNodes {
         Self {
             nodes: portable,
             wires,
-            scenes: format_scenes,
+            scenes: copies,
             tables,
             assets,
         }

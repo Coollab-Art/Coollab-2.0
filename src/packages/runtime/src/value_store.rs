@@ -25,7 +25,7 @@ use web_time::Instant;
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 pub enum ValueKey {
-    /// The value of the input `slot` of the UiNode `node` of the graph scene
+    /// The value of the input `slot` of the UiNode `node` of the authored scene
     /// `scene` while nothing is wired into it: one per placement, which a
     /// recompile, a save, a move or a rename keep, and a copy changes (a new
     /// `node`). Two placements of `scene` elsewhere share it: it belongs to

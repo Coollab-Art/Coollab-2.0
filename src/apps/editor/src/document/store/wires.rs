@@ -94,7 +94,7 @@ pub(in crate::document) fn remove_wire(
         .internal_context("could not remove a wire from the document")
 }
 
-/// The wire into `to` of the graph scene `scene`, and the conversion chosen
+/// The wire into `to` of the authored scene `scene`, and the conversion chosen
 /// on it; `None` once it is not there.
 pub(in crate::document) fn wire_read(
     doc: &LoroDoc,

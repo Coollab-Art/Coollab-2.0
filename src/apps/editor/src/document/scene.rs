@@ -94,7 +94,7 @@ pub struct GraphSource {
     pub(super) plugs: BTreeMap<InPin<NodeId>, ProjectedPlug>,
 }
 
-/// A format scene, as it travels: what an edit adds, what the clipboard
+/// A copy, as it travels: what an edit adds, what the clipboard
 /// carries.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -206,7 +206,7 @@ impl<G> EntryInProject<G> {
             .unwrap_or_default()
     }
 
-    /// Whether the Project lists it: a scene UiNodes place - a format scene
+    /// Whether the Project lists it: a scene UiNodes place - a copy
     /// or an authored table - not placed from a library.
     pub fn is_listed_in_project(&self) -> bool {
         self.graph_source().is_none() && !matches!(self.origin, Some(Origin::Library { .. }))

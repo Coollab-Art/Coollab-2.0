@@ -1,4 +1,4 @@
-//! What compilation reads of the document: a graph scene, in the form
+//! What compilation reads of the document: an authored scene, in the form
 //! `coollab-formats` compiles, and the key that tells whether it changed.
 
 use super::{Document, NodeId, SceneId, UiNodeKind};
@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use utils::{OptionExt, Result};
 
 impl Document {
-    /// What compiling the graph scene `scene` reads, as a key: its
+    /// What compiling the authored scene `scene` reads, as a key: its
     /// `CallableScene`'s compile hash, which the projection keeps current -
     /// its name, its UiGraph and the compile hash of each scene it runs. Not
     /// a pin's value, a Value's value, an editing spec or a UiNode's
@@ -19,7 +19,7 @@ impl Document {
         Ok(self.entries.scenes.get(scene)?.compile_hash())
     }
 
-    /// The graph scene `scene`, in the UI-agnostic form `coollab-formats`
+    /// The authored scene `scene`, in the UI-agnostic form `coollab-formats`
     /// compiles.
     pub fn to_ui_graph(&self, scene: SceneId) -> Result<UiGraph> {
         let source = self

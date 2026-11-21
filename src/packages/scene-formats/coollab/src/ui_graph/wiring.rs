@@ -158,7 +158,7 @@ fn connect_inputs(
 /// by the input or member they plug into, and the inputs and members
 /// composed from their members.
 pub(super) struct NodeWires<'a> {
-    /// The graph scene and the UiNode: what keys the values of its inputs
+    /// The authored scene and the UiNode: what keys the values of its inputs
     /// and members left unwired.
     pub(super) scene: SceneId,
     pub(super) node: NodeId,

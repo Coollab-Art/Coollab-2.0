@@ -121,7 +121,7 @@ pub struct Unused {
 }
 
 /// What a projection changed: the UiNodes whose state or wires changed, and the
-/// graph scenes added, removed, renamed or reordered.
+/// authored scenes added, removed, renamed or reordered.
 #[derive(Default)]
 pub struct Changes {
     pub nodes: BTreeSet<NodeId>,
@@ -200,7 +200,7 @@ impl Document {
             assets: Vec::new(),
         };
         let mut used_assets = BTreeSet::new();
-        for (id, scene) in self.called_scenes() {
+        for (id, scene) in self.copies_and_tables() {
             if used_scenes.contains(&id) {
                 used_assets.extend(scene.assets());
             } else if scene.is_listed_in_project() {
@@ -284,9 +284,9 @@ impl Document {
             .find(|person| person.machine_id == machine_id)
     }
 
-    /// The scenes UiNodes run but the graphs: read from files, built in, and
-    /// authored tables.
-    pub fn called_scenes(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
+    /// The entries UiNodes place but the authored scenes: the copies - of a
+    /// file, a built-in scene, a particle rule - and the authored tables.
+    pub fn copies_and_tables(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
         self.scenes
             .iter()
             .filter(|(_, scene)| scene.graph_source().is_none())
@@ -310,7 +310,7 @@ impl Document {
     /// placed from a library: what the Project lists, sorted by name.
     pub fn imported_scenes(&self) -> Vec<(SceneId, &EntryInProject)> {
         let mut imported: Vec<_> = self
-            .called_scenes()
+            .copies_and_tables()
             .filter(|(id, scene)| scene.is_listed_in_project() && self.interface(*id).is_some())
             .collect();
         imported.sort_by_key(|(_, scene)| scene.name());
@@ -467,7 +467,7 @@ impl Document {
         self.scenes.contains_key(&id)
     }
 
-    /// The graph of `scene`; `None` for a format scene or an authored table,
+    /// The graph of `scene`; `None` for a copy or an authored table,
     /// or one that is not there.
     pub fn scene_graph(&self, scene: SceneId) -> Option<&Graph<UiNode, NodeId>> {
         Some(self.scenes.get(&scene)?.graph_source()?.graph())
@@ -476,23 +476,23 @@ impl Document {
     /// The ISF scenes, for a test.
     #[cfg(test)]
     pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
-        self.called_scenes()
+        self.copies_and_tables()
             .filter(|(_, scene)| matches!(scene.copy_source(), Some(CopySource::Scene(SceneCopySource::Isf(_)))))
     }
 
     /// The image scenes, for a test.
     #[cfg(test)]
     pub fn images(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
-        self.called_scenes()
+        self.copies_and_tables()
             .filter(|(_, scene)| matches!(scene.copy_source(), Some(CopySource::Scene(SceneCopySource::Image(_)))))
     }
 
-    /// The graph of the document's one graph scene, for a test that made one.
+    /// The graph of the document's one authored scene, for a test that made one.
     #[cfg(test)]
     pub fn graph(&self) -> &Graph<UiNode, NodeId> {
         let mut graphs = self.authored_scenes();
-        let (_, _, graph) = graphs.next().expect("the test expects one graph scene");
-        assert!(graphs.next().is_none(), "the test expects one graph scene");
+        let (_, _, graph) = graphs.next().expect("the test expects one authored scene");
+        assert!(graphs.next().is_none(), "the test expects one authored scene");
         graph.graph()
     }
 
@@ -512,7 +512,7 @@ impl Document {
 
     /// The values to set on the inputs of a UiNode becoming one of `kind`,
     /// by input - `placed` being the UiNode before, `None` for a new one:
-    /// the default set on each Input of the graph scene it places, copied so
+    /// the default set on each Input of the authored scene it places, copied so
     /// that a later change of that default leaves the UiNode rendering as
     /// before. None for an input of `placed` holding a value already, nor
     /// when `placed` placed that scene already, nor for a UiNode placing a
@@ -882,7 +882,7 @@ mod tests {
         .apply(&mut document)
         .unwrap();
         let image = new_scene_id().unwrap();
-        Edit::AddFormatScene {
+        Edit::AddCopy {
             id: image,
             scene: PortableScene {
                 name: "sunset.png".to_owned(),

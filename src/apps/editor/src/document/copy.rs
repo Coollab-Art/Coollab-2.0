@@ -156,14 +156,14 @@ impl Document {
     pub fn add_edits(&self, name: &str, version: NewVersion) -> Result<(SceneId, Vec<Edit>)> {
         let (scene, mut edits) = self.scene_from(name, version, None)?;
         let id = new_scene_id()?;
-        edits.push(Edit::AddFormatScene { id, scene });
+        edits.push(Edit::AddCopy { id, scene });
         Ok((id, edits))
     }
 
     /// The scene of this origin the project already holds, to share it rather
     /// than copy again.
     pub fn existing_copy(&self, origin: &Origin) -> Option<SceneId> {
-        self.called_scenes()
+        self.copies_and_tables()
             .find(|(_, scene)| scene.origin() == Some(origin))
             .map(|(id, _)| id)
     }
@@ -188,7 +188,7 @@ impl Document {
             .name()
             .to_owned();
         let (updated, mut edits) = self.scene_from(&name, version, Some(scene))?;
-        edits.push(Edit::UpdateFormatScene {
+        edits.push(Edit::UpdateCopy {
             id: scene,
             origin: updated.origin,
             source: updated.source,

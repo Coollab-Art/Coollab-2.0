@@ -597,7 +597,7 @@ impl OutputDeclaration {
     }
 }
 
-/// The entry of the value store the graph scene `scene` reads the value of
+/// The entry of the value store the authored scene `scene` reads the value of
 /// its Value UiNode `node` through, or the default of its Input UiNode
 /// `node` while shown on its own: its input [`VALUE_INPUT`], an unwired
 /// input like any other.

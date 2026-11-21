@@ -226,7 +226,7 @@ impl EditorState {
             };
             let users: Vec<SceneId> = self
                 .document
-                .called_scenes()
+                .copies_and_tables()
                 .filter(|(_, scene)| scene.assets().contains(asset))
                 .map(|(id, _)| id)
                 .collect();

@@ -19,7 +19,7 @@ use utils::{OptionExt, Result, internal_error};
 
 impl Document {
     /// Projects what the Loro events since the last projection touched: the
-    /// UiNodes and wires of graph scenes one by one, and the document whole
+    /// UiNodes and wires of authored scenes one by one, and the document whole
     /// for what reaches across it - a scene added, removed or changed
     /// itself, an asset (what scenes read from files are derived from), or
     /// what this version doesn't place.
@@ -47,7 +47,7 @@ impl Document {
         Ok(changes)
     }
 
-    /// The touched UiNodes and wires of graph scenes, the sessions and the
+    /// The touched UiNodes and wires of authored scenes, the sessions and the
     /// missing files brought in line.
     fn project_nodes_and_wires(&mut self, touched: &Touched) -> Result<Changes> {
         let mut changes = Changes::default();
@@ -112,7 +112,7 @@ impl Document {
         Ok(changes)
     }
 
-    /// The UiNode `id` of the graph scene `scene` brought in line: added,
+    /// The UiNode `id` of the authored scene `scene` brought in line: added,
     /// changed, moved from another scene, or removed. Returns what of the
     /// scene that changed.
     fn project_node(
@@ -196,7 +196,7 @@ impl Document {
 
     /// Brings the scenes in line with the Loro document read whole, changing
     /// only what differs so the graphs' revisions only move for a real
-    /// change. A format scene whose source or assets changed is
+    /// change. A copy whose source or assets changed is
     /// derived again, and the UiNodes placing it read their pins anew; then
     /// each authored scene, from its graph (`Self::refresh_authored_scenes`).
     pub(super) fn project(&mut self) -> Result<Changes> {
@@ -373,7 +373,7 @@ impl Document {
     }
 }
 
-/// A graph scene's wires, shown and stored, and their conversions, for a
+/// An authored scene's wires, shown and stored, and their conversions, for a
 /// test to compare.
 #[cfg(test)]
 type SceneWires = (
@@ -383,7 +383,7 @@ type SceneWires = (
     BTreeMap<InPin<NodeId>, slots::Conversion>,
 );
 
-/// A graph scene's UiNodes as shown, for a test to compare: their position,
+/// An authored scene's UiNodes as shown, for a test to compare: their position,
 /// what they place, their pin values and split pins, whether their pins are
 /// known.
 #[cfg(test)]
@@ -484,7 +484,7 @@ impl Document {
     }
 }
 
-/// What of a graph scene a UiNode the projection set changed.
+/// What of an authored scene a UiNode the projection set changed.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NodeChange {
     /// Its pins, so the wires the scene shows: rewired, then derived again.

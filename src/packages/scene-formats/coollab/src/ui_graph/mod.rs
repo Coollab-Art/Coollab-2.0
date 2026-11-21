@@ -14,7 +14,7 @@
 //! Size Input UiNodes read the graph's inherited inputs, its role
 //! parameters; its Value UiNodes an entry of the simulation's value store
 //! each, which the app writes, so editing one never recompiles. An input
-//! left unwired reads an entry of its own too, keyed by the graph scene,
+//! left unwired reads an entry of its own too, keyed by the authored scene,
 //! the UiNode and the input (`ValueKey::UnwiredNodeInput`): two placements
 //! of one scene keep separate values, and a rename keeps them.
 //!
@@ -153,7 +153,7 @@ pub struct UiConnection {
 
 #[derive(Debug, Clone)]
 pub struct UiGraph {
-    /// The graph scene it is: what keys the values of its UiNodes' inputs
+    /// The authored scene it is: what keys the values of its UiNodes' inputs
     /// left unwired, with each UiNode's id.
     pub scene: SceneId,
     pub nodes: Vec<UiNode>,
@@ -304,7 +304,7 @@ fn verify_shows_its_declared_kind(
     }
 }
 
-/// Errs, as our bug, when lowering a graph scene read an inherited role its
+/// Errs, as our bug, when lowering an authored scene read an inherited role its
 /// `interface` does not list (`graph_interface`'s prediction missed it): the
 /// calls placing it would pass one argument fewer than its function takes.
 fn verify_reads_only_declared_roles(graph: &DataGraph, interface: &Interface) -> Result<()> {

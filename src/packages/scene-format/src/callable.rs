@@ -51,7 +51,7 @@ const KEPT_CALLEES: usize = 16;
 type NewCallee = dyn Fn(&BoundSlots) -> Callee + Send + Sync;
 
 /// What a [`CallableScene`] is derived from, as its holder hashes it, and
-/// the part of that its compile depends on: less for a graph scene, whose
+/// the part of that its compile depends on: less for an authored scene, whose
 /// editing specs and Input defaults only its interface reads. Compared
 /// within a session only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -39,16 +39,16 @@ pub enum Edit {
         id: SceneId,
         name: String,
     },
-    /// A format scene: a library entry's copy, a file imported, a built-in
+    /// A copy: of a library entry, of a file imported, of a built-in
     /// scene. The assets it reads must be there: what it runs is derived from
     /// them - with no file read, so it is cheap.
-    AddFormatScene {
+    AddCopy {
         id: SceneId,
         scene: PortableScene,
     },
     /// What the scene holds and where it came from replaced, its name and
     /// tags kept: the newer version of its origin.
-    UpdateFormatScene {
+    UpdateCopy {
         id: SceneId,
         origin: Option<Origin>,
         source: CopySource<AssetId>,
@@ -244,12 +244,12 @@ impl Edit {
                 verify_scene(id, "renaming")?;
                 store::rename_scene(loro, id, &name)?;
             }
-            Edit::AddFormatScene { id, scene } => {
+            Edit::AddCopy { id, scene } => {
                 if document.contains_scene(id) {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
                 verify_assets(&scene.source, "adding")?;
-                store::insert_format_scene(
+                store::insert_copy(
                     loro,
                     id,
                     &scene.name,
@@ -257,14 +257,14 @@ impl Edit {
                     &scene.source,
                 )?;
             }
-            Edit::UpdateFormatScene { id, origin, source } => {
+            Edit::UpdateCopy { id, origin, source } => {
                 if verify_scene(id, "updating")?.graph_source().is_some() {
                     return Err(internal_error!(
-                        "updating scene {id}, which is no format scene"
+                        "updating scene {id}, which is no copy"
                     ));
                 }
                 verify_assets(&source, "updating")?;
-                store::update_format_scene(loro, id, origin.as_ref(), &source)?;
+                store::update_copy(loro, id, origin.as_ref(), &source)?;
             }
             Edit::AddAsset { id, asset } => {
                 if document.assets.contains_key(&id) {
@@ -801,12 +801,12 @@ mod tests {
     }
 
     /// Only a table read from a CSV becomes an authored one: a built-in
-    /// scene, though a format scene, has no rows to author.
+    /// scene, though a copy, has no rows to author.
     #[test]
     fn only_a_csv_table_is_made_an_authored_table() {
         let mut document = Document::new();
         let id = new_scene_id().unwrap();
-        Edit::AddFormatScene {
+        Edit::AddCopy {
             id,
             scene: PortableScene {
                 name: "Sort".to_owned(),

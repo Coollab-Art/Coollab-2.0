@@ -53,8 +53,9 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
             })
         })
         .collect();
-    let format_scenes: Vec<serde_json::Value> = document
-        .called_scenes()
+    // The copies and the authored tables: what the authored scenes place.
+    let entries: Vec<serde_json::Value> = document
+        .copies_and_tables()
         .map(|(id, scene)| {
             json!({
                 "id": id,
@@ -67,7 +68,7 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
         .collect();
     json!({
         "scenes": scenes,
-        "format_scenes": format_scenes,
+        "entries": entries,
         "shown_scene": node_graph.shown_scene(document),
         "previewed_ui_node": node_graph.previewed_ui_node(document),
         "previewed_node": node_graph.previewed().node,

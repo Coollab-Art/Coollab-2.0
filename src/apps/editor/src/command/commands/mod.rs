@@ -298,9 +298,9 @@ fn ensure_copy(ctx: &mut CommandContext, entry_id: &LibraryEntryId) -> Result<Sc
 }
 
 /// Adds `scene`, answering its new id.
-fn add_format_scene(ctx: &mut CommandContext, scene: PortableScene) -> Result<SceneId> {
+fn add_copy(ctx: &mut CommandContext, scene: PortableScene) -> Result<SceneId> {
     let id = new_scene_id()?;
-    ctx.apply(Edit::AddFormatScene { id, scene })?;
+    ctx.apply(Edit::AddCopy { id, scene })?;
     Ok(id)
 }
 
@@ -360,7 +360,7 @@ fn add_portable_nodes(
         let kept = match (same_here, shared) {
             (true, _) => id,
             (false, Some(shared)) => shared,
-            (false, None) => add_format_scene(ctx, portable)?,
+            (false, None) => add_copy(ctx, portable)?,
         };
         scenes.insert(id, kept);
     }

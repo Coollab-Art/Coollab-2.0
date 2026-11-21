@@ -115,7 +115,7 @@ pub fn scenes_fitting(
         .map(|scene| document.authored_scenes_placeable_in(scene))
         .unwrap_or_default();
     let mut in_project: Vec<(String, SceneToRun)> = document
-        .called_scenes()
+        .copies_and_tables()
         .chain(graphs)
         .filter(|(id, _)| document.interface(*id).is_some_and(fits))
         .map(|(id, scene)| (scene.name().to_owned(), SceneToRun::Scene(id)))

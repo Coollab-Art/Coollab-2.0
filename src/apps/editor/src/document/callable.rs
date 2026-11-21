@@ -237,12 +237,12 @@ pub fn derive_entries(loro: &loro::LoroDoc) -> Result<DerivedEntries> {
     Ok(derived)
 }
 
-/// Which graph scenes the UiNodes of each graph scene run, by the graph
+/// Which authored scenes the UiNodes of each authored scene run, by the scene
 /// holding them.
 pub(super) type Placements = BTreeMap<SceneId, Vec<SceneId>>;
 
 impl Document {
-    /// Brings the `CallableScene` of each graph scene in line with what it
+    /// Brings the `CallableScene` of each authored scene in line with what it
     /// holds, the scenes it places first: one whose UiNodes or wires
     /// changed - those of `touched`, or every one for `None` - or that
     /// places one derived again here, is derived again when what it is
@@ -300,7 +300,7 @@ impl Document {
         Ok(changed_nodes)
     }
 
-    /// The UiNodes of the graph scene `graph` running one of `placing`,
+    /// The UiNodes of the authored scene `graph` running one of `placing`,
     /// their pins read anew, and then its wires and bindings: the UiNodes
     /// whose pins or wires changed.
     fn refresh_ui_nodes_of(
@@ -339,7 +339,7 @@ impl Document {
         Ok(refreshed)
     }
 
-    /// The graph scenes the UiNodes of each graph scene run, read once for
+    /// The authored scenes the UiNodes of each authored scene run, read once for
     /// a walk across them.
     pub(super) fn placements(&self) -> Placements {
         self.authored_scenes()
@@ -442,7 +442,7 @@ impl Document {
         }))
     }
 
-    /// Why the graph scene `id`, in `cycle` ([`placement_path`] from `id`
+    /// Why the authored scene `id`, in `cycle` ([`placement_path`] from `id`
     /// back to it), does not load.
     fn cycle_error(&self, id: SceneId, cycle: &[SceneId]) -> Error {
         user_error!(
@@ -453,7 +453,7 @@ impl Document {
         .fix("remove one of the nodes placing a scene of the cycle")
     }
 
-    /// Errs, as the user's, when a UiNode of the graph scene `scene` running
+    /// Errs, as the user's, when a UiNode of the authored scene `scene` running
     /// `runs` would place `scene` itself, directly or through other graph
     /// scenes: no scene can run inside itself.
     pub(super) fn verify_places_no_cycle(&self, scene: SceneId, runs: &[SceneId]) -> Result<()> {
@@ -502,7 +502,7 @@ impl Document {
     }
 }
 
-/// The shortest chain of graph scenes from `from` to `to`, each placing the
+/// The shortest chain of authored scenes from `from` to `to`, each placing the
 /// next, both included - `[id, .., id]` for a cycle through `id`; `None`
 /// when `from` places `to` through none.
 pub(super) fn placement_path(
@@ -540,7 +540,7 @@ mod tests {
                 id: "table.from_the_future".to_owned(),
             })),
         };
-        Edit::AddFormatScene { id, scene }
+        Edit::AddCopy { id, scene }
             .apply(&mut document)
             .unwrap();
         let scene = document.callable_scenes().get(id).unwrap();

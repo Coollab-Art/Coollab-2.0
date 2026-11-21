@@ -104,7 +104,7 @@ pub(in crate::document) fn set_split(
     .internal_context("could not write whether a pin is split")
 }
 
-/// The UiNode `node` of the graph scene `scene`, as `scenes` reads it: `None`
+/// The UiNode `node` of the authored scene `scene`, as `scenes` reads it: `None`
 /// once it is not there.
 pub(in crate::document) fn node_read(
     doc: &LoroDoc,

@@ -79,7 +79,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 - Deriving one builds the whole `UiGraph` of the scene to hash it, at every commit rewiring it (`TODO(Editor)` in `projection.rs`).
 - A `GraphScene` holds a clone of every `CallableScene` of the project, to build against: it needs only those its UiNodes place.
 
-- An Input or Output declares a stored, minted id: pasting one beside itself mints another (`Document::with_slot_id_free_in`); a UiNode placing a graph scene carries no copy of it to another project (`PortableNodes` holds format scenes and tables only).
+- An Input or Output declares a stored, minted id: pasting one beside itself mints another (`Document::with_slot_id_free_in`); a UiNode placing a graph scene carries no copy of it to another project (`PortableNodes` holds copies and tables only).
 
 ## Building a scene: deferred UX, from step 10b of the slots plan
 
@@ -99,6 +99,5 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 ## Design friction, from step 7a of the particle plan (entries, the particle scene)
 
-- A particle rule is no scene, yet its copy is a `CopySource` that implements `SceneFormat` (its interface the pins of a Rule UiNode, its `build_graph` an internal error), so the editor derives a `CallableScene` for it and a Rule UiNode reads its pins off it like a UiNode placing a scene. Telling the copies of scenes from the rules' at the type level (a `SceneFormat` only scenes implement) would let the rules leave `CallableScenes` - then the rules' pins need a home of their own beside it (`TODO(Particles)` in `coollab-scenes`' `source.rs`). The rule is reflected twice meanwhile: for its pins, and into `ParticleRules`.
-- A project's entries share one id, the runtime's `SceneId`: a Rule UiNode names its rule's entry by a `SceneId`, which is not one. An `EntryId` in the editor, of which `SceneId` is the scene case?
+- A project's entries share one id, the runtime's `SceneId`: a Rule UiNode names its rule by a `RuleId`, typed apart but converted from and to the entry's `SceneId` (`RuleId::of_entry`, `RuleId::entry`), and `UiNodeKind::entries` turns it back into one. An `EntryId` in the editor, of which `SceneId` and `RuleId` are the two cases?
 - A particle scene's minimum rate is an input of its interface (`MIN_RATE_INPUT`), not an Input UiNode inside it: overridden on the UiNode placing it, never inside the scene; and since no `Value` says "none", its default when no rule asks is 1 Hz, once a frame under the 1/20 s frame-delta cap. An Optional Frequency, or an Input UiNode whose default the format derives until the user sets one?

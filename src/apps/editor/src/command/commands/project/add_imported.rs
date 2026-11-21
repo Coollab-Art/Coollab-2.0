@@ -1,4 +1,4 @@
-use crate::command::commands::{add_format_scene, require_scene};
+use crate::command::commands::{add_copy, require_scene};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -97,7 +97,7 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
                 origin: None,
                 source: CopySource::Scene(SceneCopySource::Image(ImageSource { image: id })),
             };
-            add_format_scene(ctx, scene)?
+            add_copy(ctx, scene)?
         }
     };
     if !tags.is_empty() {

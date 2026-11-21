@@ -72,7 +72,7 @@ const GRAPH: &str = "graph";
 /// The kind of a particle scene.
 const PARTICLES: &str = "particles";
 const DIMENSION: &str = "dimension";
-/// The kind of a format scene, stored as `file`, which documents already
+/// The kind of a copy, stored as `file`, which documents already
 /// hold.
 const FILE_SCENE: &str = "file";
 const SOURCE: &str = "source";
@@ -206,8 +206,8 @@ pub(super) fn insert_scene(
     Ok(())
 }
 
-/// A format scene: its UiNodes name it.
-pub(super) fn insert_format_scene(
+/// A copy: its UiNodes name it.
+pub(super) fn insert_copy(
     doc: &LoroDoc,
     id: SceneId,
     name: &str,
@@ -218,7 +218,7 @@ pub(super) fn insert_format_scene(
     scene
         .insert(KIND, FILE_SCENE)
         .internal_context("could not write a scene")?;
-    write_format_scene(&scene, origin, source)
+    write_copy(&scene, origin, source)
 }
 
 /// A scene, its tags made with it, so two peers' first tags on it can't
@@ -260,9 +260,9 @@ pub(super) fn set_tags(doc: &LoroDoc, id: SceneId, tags: &BTreeSet<String>) -> R
 }
 
 /// What the scene at `id` holds and where it came from replaced: the newer
-/// version of its origin. An authored table it was becomes a format scene
+/// version of its origin. An authored table it was becomes a copy
 /// again, its cells gone with its edits.
-pub(super) fn update_format_scene(
+pub(super) fn update_copy(
     doc: &LoroDoc,
     id: SceneId,
     origin: Option<&Origin>,
@@ -277,10 +277,10 @@ pub(super) fn update_format_scene(
             .delete(table_part)
             .internal_context("could not write a scene")?;
     }
-    write_format_scene(&scene, origin, source)
+    write_copy(&scene, origin, source)
 }
 
-fn write_format_scene(
+fn write_copy(
     scene: &LoroMap,
     origin: Option<&Origin>,
     source: &CopySource<AssetId>,

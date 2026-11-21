@@ -61,7 +61,7 @@ impl Origins {
         }
         self.computed_at = Some(now);
         self.updates = document
-            .called_scenes()
+            .copies_and_tables()
             .filter_map(|(id, _)| Some((id, document.library_update(id, library)?)))
             .chain(
                 self.file_updates
@@ -138,7 +138,7 @@ pub fn files_to_watch(
     read: &[(PathBuf, SystemTime)],
 ) -> BTreeSet<PathBuf> {
     let origins = document
-        .called_scenes()
+        .copies_and_tables()
         .filter_map(|(_, scene)| match scene.origin()? {
             Origin::File { path, .. } => Some(path.clone()),
             // The library watcher's.
@@ -213,7 +213,7 @@ pub fn gather(
     changed: &BTreeSet<PathBuf>,
 ) -> Check {
     let watched_origins = document
-        .called_scenes()
+        .copies_and_tables()
         .filter_map(|(id, scene)| {
             let Some(Origin::File { path, version_hash }) = scene.origin() else {
                 return None;

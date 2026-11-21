@@ -29,7 +29,7 @@ use utils::{Error, OptionExt, Result, ResultExt, user_error};
 pub struct UiNode {
     pub(super) kind: UiNodeKind,
     /// The values set on the UiNode's value inputs, keyed by input: where
-    /// the user set one, and where placing a graph scene copied the default
+    /// the user set one, and where placing an authored scene copied the default
     /// of each of its Inputs (`Document::defaults_copied_onto`), so a later
     /// change of that default leaves the UiNode as it was. A Value's value
     /// and an Input's default are among them, set on their input no wire
