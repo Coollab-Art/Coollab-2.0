@@ -3,9 +3,12 @@
     // Frame 7's third substep kills the last particle, its fourth counts it
     // gone: the event fires on frame 7 alone.
     clock: { frames: [6, 7, 8] },
-    // Four substeps, one readback of the pool's counters.
+    // Four substeps, one readback of the pool's counters. The one copy is
+    // the first substep's alive count, which the frame before's particle
+    // Table still holds; each next substep's births append to the count the
+    // last one wrote in place, the alive list it counted letting go of it.
     counters: {
-      "7": { Readbacks: 1 },
+      "7": { Readbacks: 1, BufferCopies: 1 },
     },
   },
 ]
