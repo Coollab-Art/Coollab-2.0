@@ -141,9 +141,20 @@ fn kill() -> bool { return true; }
 #[test]
 fn a_spawner_may_end() {
     let spawner = "fn emit_count() -> u32 { return 1u; }\n";
-    let rule = reflect(&format!("{spawner}fn ended() -> bool {{ return true; }}"), &[], &[]);
+    let rule = reflect(
+        &format!("{spawner}fn ended() -> bool {{ return true; }}"),
+        &[],
+        &[],
+    );
     assert!(rule.unwrap().stage(StageKind::Ended).is_some());
-    assert!(reflect(&format!("{spawner}fn ended() -> u32 {{ return 1u; }}"), &[], &[]).is_err());
+    assert!(
+        reflect(
+            &format!("{spawner}fn ended() -> u32 {{ return 1u; }}"),
+            &[],
+            &[]
+        )
+        .is_err()
+    );
     assert!(reflect("fn ended() -> bool { return true; }", &[], &[]).is_err());
 }
 

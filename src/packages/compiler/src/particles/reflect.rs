@@ -312,8 +312,10 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
                 .fix("rename it: its generated function would clash with the stage's"));
         }
         if BUILT_IN_FUNCTIONS.contains(&id) {
-            return Err(user_error!("the input `{id}` is named like a built-in function")
-                .fix("rename it: a rule calls the built-in through that name"));
+            return Err(
+                user_error!("the input `{id}` is named like a built-in function")
+                    .fix("rename it: a rule calls the built-in through that name"),
+            );
         }
         if RESERVED_SET.contains(id) || BUILTIN_IDENTIFIER_SET.contains(id) {
             return Err(user_error!("the input `{id}` is named like a word of WGSL")
