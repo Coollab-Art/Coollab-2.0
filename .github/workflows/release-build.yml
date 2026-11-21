@@ -6,7 +6,8 @@ name: Release build
 # creates a *draft* GitHub release with the packages attached, which you review and
 # publish by hand. A failure publishes nothing: fix it, then move the tag to the fixed
 # commit and push it again. A manual run (workflow_dispatch) builds the packages
-# without releasing them, to try the packaging. No schedule: the macOS 10x
+# without releasing them, even on a tag, to try the packaging or send a build to a
+# tester; `platforms` limits it to one OS's packages. No schedule: the macOS 10x
 # minute-multiplier would burn quota on a private repo.
 # Design: post-mortems/201-Cross-Platform Release Builds.md.
 #
@@ -21,7 +22,7 @@ name: Release build
 # APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD, KEYCHAIN_PASSWORD, APPLE_ID_USERNAME,
 # APPLE_ID_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID), the same ones Coollab v1 uses.
 
-run-name: Release build${{ inputs.skip_tests && ' (tests skipped)' || '' }}
+run-name: Release build${{ inputs.platforms && inputs.platforms != 'all' && format(' ({0} only)', inputs.platforms) || '' }}${{ inputs.skip_tests && ' (tests skipped)' || '' }}
 
 on:
   push:
@@ -32,6 +33,11 @@ on:
         description: Build without running the test suite first (when this commit has no green run yet) - to try the packaging. The run's name then says so, and its packages are untested. A tag push always runs the tests.
         type: boolean
         default: false
+      platforms:
+        description: The packages to build. A tag push always builds them all.
+        type: choice
+        options: [all, windows, macos, linux]
+        default: all
 
 permissions:
   contents: read
@@ -98,7 +104,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # A release's tag names its version, so it must be the one the code carries.
       - name: The tag matches the version
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -128,8 +134,10 @@ jobs:
           name: licenses
           path: licenses-out/
 
+  # `inputs.platforms` is empty on a tag push, which builds everything.
   windows:
     needs: licenses
+    if: ${{ (inputs.platforms || 'all') == 'all' || inputs.platforms == 'windows' }}
     runs-on: windows-latest
     defaults:
       run:
@@ -170,6 +178,7 @@ jobs:
   # so there is no Intel runner to pay for and a single download for users.
   macos:
     needs: licenses
+    if: ${{ (inputs.platforms || 'all') == 'all' || inputs.platforms == 'macos' }}
     runs-on: macos-latest
     env:
       # Matches LSMinimumSystemVersion in Info.plist; also read by asset-importer-sys for assimp.
@@ -243,6 +252,7 @@ jobs:
   # Flatpak use as is - the editor finds its files in ../share/coollab/res.
   linux:
     needs: licenses
+    if: ${{ (inputs.platforms || 'all') == 'all' || inputs.platforms == 'linux' }}
     runs-on: ubuntu-22.04
     env:
       VERSION: ${{ needs.licenses.outputs.version }}
@@ -324,7 +334,8 @@ jobs:
 
   # The verdict: green only when every package built, and the commit is tested (an
   # earlier green run the gate found, or `tests` above) - unless `skip_tests` was
-  # ticked, in which case it says the packages are untested instead of failing.
+  # ticked, in which case it says the packages are untested instead of failing. A
+  # package `platforms` left out is skipped, not failed.
   release:
     needs: [gate, tests, licenses, windows, macos, linux, flatpak]
     if: always()
@@ -350,9 +361,10 @@ jobs:
           EARLIER_GREEN_RUN: ${{ needs.gate.outputs.tested }}
           TESTS: ${{ needs.tests.result }}
           SKIP_TESTS: ${{ inputs.skip_tests }}
-          BUILDS: ${{ needs.windows.result }} ${{ needs.macos.result }} ${{ needs.linux.result }} ${{ needs.flatpak.result }}
+          PLATFORMS: ${{ inputs.platforms || 'all' }}
+          BUILDS: windows=${{ needs.windows.result }} macos=${{ needs.macos.result }} linux=${{ needs.linux.result }} flatpak=${{ needs.flatpak.result }}
         run: |
-          echo "gate: $GATE, tests: $TESTS, builds (windows macos linux flatpak): $BUILDS"
+          echo "gate: $GATE, tests: $TESTS, platforms: $PLATFORMS, builds: $BUILDS"
           if [ "$GATE" != success ]; then
             echo "::error::The gate failed, so whether this commit is tested is unknown."
             exit 1
@@ -369,27 +381,35 @@ jobs:
               exit 1
             fi
           fi
-          for result in $BUILDS; do
+          for build in $BUILDS; do
+            package=${build%%=*}
+            result=${build#*=}
+            platform=$package
+            [ "$package" = flatpak ] && platform=linux
+            if [ "$PLATFORMS" != all ] && [ "$PLATFORMS" != "$platform" ]; then
+              continue
+            fi
             if [ "$result" != success ]; then
-              echo "::error::A package failed to build."
+              echo "::error::The $package package failed to build."
               exit 1
             fi
           done
-      # Only for a tag, and only once everything above is green.
+      # Only for a pushed tag, and only once everything above is green: a manual run
+      # on a tag may have skipped the tests or some packages.
       - uses: actions/checkout@v7
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
           submodules: false
           sparse-checkout: CHANGELOG.md
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v8
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
           pattern: Coollab-*
           path: packages
           merge-multiple: true
       - name: Draft the GitHub release
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
