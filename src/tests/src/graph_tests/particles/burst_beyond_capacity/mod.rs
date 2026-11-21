@@ -163,7 +163,7 @@ fn empty(table: Table) -> Result<DataGraph> {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: NodeId::new(0, counter),
-        rule: reflect_rule(&read_particle_rule(text)?.source)?,
+        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
     })
 }

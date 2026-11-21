@@ -154,7 +154,8 @@ pub enum ConflictAt {
 /// Two writes the system cannot compose, for the editor to resolve (the most recent change wins).
 #[derive(Clone, PartialEq, Debug)]
 pub enum Conflict {
-    /// Two Sets of one attribute for the same particles.
+    /// Two rules' Sets of one attribute for the same particles. A column of the population's
+    /// Table is none: it is the attribute's starting value, which a rule's Set writes over.
     TwoSets {
         attribute: AttributeKey,
         at: ConflictAt,
@@ -215,9 +216,10 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
     conflicts
 }
 
-/// A conflict left is an internal error: the editor resolves every one before compiling. A user
-/// error on a rule that does not work in the system's dimension, and on a pool with no spawner,
-/// in which nothing would ever live.
+/// A conflict left is an internal error: its author asks for them first
+/// (`DtnParticleSystem::conflicts`) - the editor resolves each change's, and reports as the user's
+/// error what it does not: what two sessions' edits merge into. A user error on a rule that does not work in the system's
+/// dimension, and on a pool with no spawner, in which nothing would ever live.
 pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan> {
     let mode = match source.populations.is_empty() {
         true => Mode::Pool,
@@ -388,6 +390,10 @@ fn custom_attribute<'a>(
 /// One attribute's writers in one stage, before conflicts are known.
 #[derive(Default)]
 struct PendingComposition {
+    /// The population seeding it: its starting value, which a rule's Set writes over and its
+    /// Multiply and Add compose on - never in conflict with one.
+    starting_value: Option<Writer>,
+    /// The rules' Sets: two are a conflict.
     set_writers: Vec<Writer>,
     multiply: Vec<NodeId>,
     add: Vec<NodeId>,
@@ -396,7 +402,7 @@ struct PendingComposition {
 impl PendingComposition {
     fn into_composition(self) -> Composition {
         Composition {
-            set: self.set_writers.first().copied(),
+            set: self.set_writers.first().copied().or(self.starting_value),
             multiply: self.multiply,
             add: self.add,
         }
@@ -413,9 +419,8 @@ fn births(source: &SystemSource) -> Vec<PendingBirth> {
     let populations = (source.populations.iter()).map(|population| {
         let mut compositions: BTreeMap<AttributeKey, PendingComposition> = BTreeMap::new();
         for role in &population.roles {
-            (compositions.entry(AttributeKey::Role(*role)).or_default())
-                .set_writers
-                .push(Writer::Population(population.id));
+            (compositions.entry(AttributeKey::Role(*role)).or_default()).starting_value =
+                Some(Writer::Population(population.id));
         }
         (SpawnSource::Population(population.id), compositions)
     });

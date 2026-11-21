@@ -18,6 +18,7 @@ use slots::SlotId;
 use slots::prelude::*;
 use std::collections::HashSet;
 use std::num::NonZeroU32;
+use std::sync::Arc;
 
 pub fn test_from_eight_slots() -> Result<Box<dyn ErasedDataNode>> {
     spray(8)
@@ -83,7 +84,7 @@ fn spray(initial_capacity: u32) -> Result<Box<dyn ErasedDataNode>> {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: NodeId::new(0, counter),
-        rule: reflect_rule(&read_particle_rule(text)?.source)?,
+        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
     })
 }

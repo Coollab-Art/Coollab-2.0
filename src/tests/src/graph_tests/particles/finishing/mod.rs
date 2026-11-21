@@ -19,6 +19,7 @@ use runtime::operations::prelude::Comparison;
 use slots::prelude::*;
 use slots::{ClockRole, InheritedRole, SlotId};
 use std::collections::HashSet;
+use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     stopping_spray(None)
@@ -39,7 +40,7 @@ pub(super) fn stopping_spray(min_rate: Option<FrequencyValue>) -> Result<Box<dyn
         graph.add_node(after_frame_0)
     };
     let mut kill_old = rule(3, include_str!("../rules/kill_old.clbparticlerule"))?;
-    kill_old.rule.min_rate = min_rate;
+    Arc::make_mut(&mut kill_old.rule).min_rate = min_rate;
     let mut system = DtnParticleSystem::new(
         Dimension::Two,
         vec![
@@ -78,7 +79,7 @@ pub(super) fn stopping_spray(min_rate: Option<FrequencyValue>) -> Result<Box<dyn
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: NodeId::new(0, counter),
-        rule: reflect_rule(&read_particle_rule(text)?.source)?,
+        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
     })
 }

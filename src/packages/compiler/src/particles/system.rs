@@ -36,6 +36,7 @@ use slots::{
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
+use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
@@ -44,7 +45,8 @@ use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 #[derive(Clone, Debug)]
 pub struct ParticleRuleInstance {
     pub id: NodeId,
-    pub rule: ReflectedRule,
+    /// Shared with its reflection, which the editor keeps.
+    pub rule: Arc<ReflectedRule>,
     pub undriven: HashSet<ElementRole>,
 }
 
@@ -180,6 +182,27 @@ impl DtnParticleSystem {
         plan_particle_system(&system_source(dimension, rules, population, &roles))
     }
 
+    /// The columns of `population`'s Table a rule's Set writes over at birth, each with that rule:
+    /// a column is its attribute's starting value, which its author is told is overridden, never
+    /// silently. Errors as [`Self::plan_of`] does.
+    pub fn overridden_columns(
+        dimension: Dimension,
+        rules: &[ParticleRuleInstance],
+        population: &ParticlePopulation,
+    ) -> Result<Vec<(SlotId, NodeId)>> {
+        let plan = Self::plan_of(dimension, rules, Some(population))?;
+        let birth = population_birth(&plan)?;
+        let roles = population_roles(&population.table, dimension)?;
+        Ok((roles.into_iter())
+            .filter_map(|(role, column)| {
+                match birth.compositions.get(&AttributeKey::Role(role))?.set {
+                    Some(Writer::Rule(rule, _)) => Some((column, rule)),
+                    Some(Writer::Population(_)) | None => None,
+                }
+            })
+            .collect())
+    }
+
     /// Plans the system (`plan_particle_system`): a fixed population when it has a `population`,
     /// a pool otherwise, stepping at least as often as `min_rate_from` says. A user error on a
     /// population column whose type is not its role's, on a rule that does not work in
@@ -205,7 +228,7 @@ impl DtnParticleSystem {
         let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
             rule_slots(&rules, dimension)?.into_iter().unzip();
         let rule_inputs = rule_slots.iter().map(argument_pin).collect();
-        let min_rate = highest_min_rate(rules.iter().map(|rule| &rule.rule));
+        let min_rate = highest_min_rate(rules.iter().map(|rule| rule.rule.as_ref()));
         // What the rate reads - the call's for a fixed population, its steps' for a pool - and the
         // frame delta its kernels read for `dt`.
         let mut clock_roles = match (min_rate_from, &min_rate) {
@@ -1085,6 +1108,50 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
         );
     }
 
+    const INIT_POSITION: &str = r"
+struct InitOut { position: Vec }
+fn init() -> InitOut { var at = Vec(); at.x = offset(); return InitOut(at); }
+";
+
+    /// An Init rule setting what a column of the population seeds writes over it: the system
+    /// compiles, and says which column the rule overrides.
+    #[test]
+    fn an_init_rule_overrides_a_population_column_and_says_so() {
+        let table = words();
+        let population = ParticlePopulation {
+            id: NodeId::new(0, 3),
+            table: table.clone(),
+        };
+        let rules = vec![instance(1, INIT_POSITION, "offset", None)];
+        assert_eq!(
+            DtnParticleSystem::overridden_columns(Dimension::Two, &rules, &population).unwrap(),
+            [(SlotId::new("position").unwrap(), NodeId::new(0, 1))]
+        );
+        let untouched = vec![instance(1, GRAVITY, "strength", None)];
+        assert_eq!(
+            DtnParticleSystem::overridden_columns(Dimension::Two, &untouched, &population).unwrap(),
+            []
+        );
+
+        let mut graph = DataGraph::new();
+        let parameter = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
+        let mut system =
+            DtnParticleSystem::new(Dimension::Two, rules, Some(population), MinRateFrom::Rules)
+                .unwrap();
+        system.population().unwrap().connect(parameter).unwrap();
+        system
+            .rule_input(NodeId::new(0, 1), &SlotId::new("offset").unwrap())
+            .unwrap()
+            .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+            .unwrap();
+        let particles = graph
+            .add_node(system)
+            .output_pin_named("particles")
+            .unwrap();
+        graph.set_output(particles);
+        compile_blocking(Box::new(graph)).unwrap();
+    }
+
     const SPRAY: &str = r"
 struct SpawnIn { element_id: u32 }
 struct SpawnOut { velocity: Vec }
@@ -1155,7 +1222,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             Dimension::Two,
             vec![ParticleRuleInstance {
                 id: NodeId::new(0, 1),
-                rule,
+                rule: Arc::new(rule),
                 undriven: HashSet::new(),
             }],
             None,
@@ -1363,7 +1430,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         .unwrap();
         ParticleRuleInstance {
             id: NodeId::new(0, counter),
-            rule,
+            rule: Arc::new(rule),
             undriven: HashSet::new(),
         }
     }

@@ -324,17 +324,50 @@ fn init() -> InitOut { return InitOut(vec4<f32>(1.0)); }
     assert_eq!(plan.births[0].init_order, vec![id(4), id(3), id(5)]);
 }
 
+/// A column of the population's Table is the attribute's starting value, not a writer: an Init
+/// rule setting the attribute writes over it, no conflict.
 #[test]
-fn an_init_reaching_the_population_conflicts_with_its_seeding() {
+fn an_init_setting_what_the_population_seeds_overrides_its_column() {
     let init = rule(INIT_POSITION);
     let seeded = system(vec![instance(1, &init)], vec![population(9)]);
-    assert!(matches!(
-        find_conflicts(&seeded).as_slice(),
-        [Conflict::TwoSets {
-            at: ConflictAt::Birth(SpawnSource::Population(_)),
-            ..
-        }]
-    ));
+    assert_eq!(find_conflicts(&seeded), []);
+    let plan = plan_particle_system(&seeded).unwrap();
+    let position = &plan.births[0].compositions[&AttributeKey::Role(ElementRole::Position)];
+    assert_eq!(position.set, Some(Writer::Rule(id(1), StageKind::Init)));
+}
+
+/// Two Init rules setting what the population seeds still conflict with each other.
+#[test]
+fn two_inits_setting_what_the_population_seeds_conflict_with_each_other_alone() {
+    let init = rule(INIT_POSITION);
+    let seeded = system(
+        vec![instance(1, &init), instance(2, &init)],
+        vec![population(9)],
+    );
+    let conflicts = find_conflicts(&seeded);
+    let [Conflict::TwoSets { writers, .. }] = conflicts.as_slice() else {
+        panic!("one conflict: {conflicts:?}");
+    };
+    assert_eq!(
+        *writers,
+        [
+            Writer::Rule(id(1), StageKind::Init),
+            Writer::Rule(id(2), StageKind::Init)
+        ]
+    );
+}
+
+/// A rule multiplying what the population seeds composes on its column, which stays the Set.
+#[test]
+fn a_multiply_composes_on_the_population_s_column() {
+    let scale = rule_with(INIT_POSITION, |source| {
+        source.multiply = vec![slots::SlotId::new("position").unwrap()];
+    });
+    let plan =
+        plan_particle_system(&system(vec![instance(1, &scale)], vec![population(9)])).unwrap();
+    let position = &plan.births[0].compositions[&AttributeKey::Role(ElementRole::Position)];
+    assert_eq!(position.set, Some(Writer::Population(id(9))));
+    assert_eq!(position.multiply, [id(1)]);
 }
 
 #[test]

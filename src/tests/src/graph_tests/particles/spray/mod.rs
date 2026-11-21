@@ -18,6 +18,7 @@ use runtime::NodeId;
 use slots::SlotId;
 use slots::prelude::*;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
     spray()
@@ -83,7 +84,7 @@ fn spray() -> Result<Box<dyn ErasedDataNode>> {
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
         id: NodeId::new(0, counter),
-        rule: reflect_rule(&read_particle_rule(text)?.source)?,
+        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
     })
 }
