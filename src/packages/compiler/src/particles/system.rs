@@ -62,7 +62,7 @@ pub struct DtnParticleSystem {
     pub label: Option<String>,
     /// The population's Table.
     pub population: InputPin<TypedAtConstruction>,
-    /// The rules' value inputs, each named `<rule><index>_<slot>` (`rule_input`).
+    /// The rules' value inputs, each named `rule<index>_<slot>` (`rule_input`).
     rule_inputs: Vec<InputPin<TypedAtConstruction>>,
     /// The parts of its caller's clock its call reads, each playing its role.
     clock: Vec<InputPin<TypedAtConstruction>>,
@@ -188,7 +188,6 @@ impl DtnParticleSystem {
             .internal_context("a rule input without its pin")
     }
 
-    /// What it outputs.
     pub fn output_table(&self) -> &Table {
         &self.output_table
     }
@@ -504,7 +503,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         graph.add_node(count)
     };
 
-    // The seed arguments every seeding kernel shares: they keying alike, the states re-seed
+    // The seed arguments every seeding kernel shares: keyed alike, the states re-seed
     // together.
     let seed_kernels = (parts.attributes.iter())
         .filter(|(_, column)| !matches!(column, AttributeColumn::Population(_)))

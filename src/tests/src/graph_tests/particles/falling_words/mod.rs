@@ -1,7 +1,7 @@
 //! A particle system over a Table of words: each row a particle, at its `position` (the CSV's
 //! `position_x` and `position_y` columns) with its `radius`, pulled down by gravity and slowed
 //! by drag, drawn as sprites. Frame 0 shows the words where the Table puts them - its one step
-//! lasts no time - frame 1 one step later, nearly there, and frame 30 every word half a second
+//! lasts no time - frame 1 one step later, barely moved from there, and frame 30 every word half a second
 //! into its fall, all at the same height below where it started, since gravity pulls each the
 //! same: a state carried from step to step, as a system seeded again every frame would show the
 //! Table's layout forever.

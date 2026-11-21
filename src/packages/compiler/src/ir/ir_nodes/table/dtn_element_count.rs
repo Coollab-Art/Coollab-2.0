@@ -14,7 +14,7 @@ pub struct DtnElementCount {
 }
 
 impl DtnElementCount {
-    /// Of a buffer of `buffer_type`. Errs on another type.
+    /// An internal error when `buffer_type` is no buffer.
     pub fn new(buffer_type: DataType) -> Result<Self> {
         if buffer_type
             .as_slot()

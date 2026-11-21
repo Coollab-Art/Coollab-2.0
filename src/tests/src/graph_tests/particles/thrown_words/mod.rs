@@ -1,8 +1,8 @@
 //! An Init rule giving each particle its first velocity, at seeding: the words of a Table, each
 //! thrown sideways as it is born, then pulled down by a weak gravity. Frame 30 shows each word half
-//! a second along a parabola, as far to the right of where it started as below it - which only a
-//! velocity the seeding kernel gave can do, since nothing else pushes sideways: without the Init
-//! rule, the words would fall straight down.
+//! a second along a parabola, about 0.3 to the right of where it started and a quarter below it -
+//! which only a velocity the seeding kernel gave can do, since nothing else pushes sideways:
+//! without the Init rule, the words would fall straight down.
 
 use crate::Result;
 use compiler::data_graph::*;
