@@ -145,7 +145,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
         graph.declare_parameters(&parts.interface.inputs, parts.bound_types)?;
     let states = FrameStates::new(parts.initial_capacity);
     let steps = {
-        let step_interface = step_interface(parts.interface, parts.plan, parts.source.dimension)?;
+        let step_interface = step_interface(&parts, parts.source.dimension)?;
         let mut positional = positional.into_iter();
         let rule_values: Vec<_> = positional
             .by_ref()
@@ -218,19 +218,17 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
 
 /// The inner callee's interface: the rules' value inputs, the capacity, and the frame delta its
 /// `dt` reads; its particle Table and its counters out.
-fn step_interface(
-    interface: &Interface,
-    plan: &ParticleSystemPlan,
-    dimension: Dimension,
-) -> Result<Interface> {
+fn step_interface(parts: &PoolParts, dimension: Dimension) -> Result<Interface> {
+    let plan = parts.plan;
     let capacity = InputSlot::new(InputSlotContract::new(
         SlotId::new(CAPACITY)?,
         SimpleType::single(TypeKind::Integer),
         Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
     ));
     Ok(Interface {
-        inputs: (interface.positional_inputs())
-            .filter(|input| input.contract.id.as_str() != MIN_RATE)
+        // The rules' value inputs come first, the outer callee's minimum rate after them.
+        inputs: (parts.interface.positional_inputs())
+            .take(parts.rule_input_owners.len())
             .cloned()
             .chain([
                 capacity,

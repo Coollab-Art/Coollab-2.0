@@ -7,7 +7,7 @@ use super::place::bound_slots_of;
 use super::wiring::{
     NodeWires, Target, ancestors, connect_and_plug, converted_producer, wires_into,
 };
-use super::{InputsFrom, UiGraph, UiNodeIndex, lower, node_at};
+use super::{InputsFrom, UiGraph, UiNode, UiNodeIndex, lower, node_at, upstream_of};
 use crate::graph_scene::{inherited_roles, wired_type};
 use crate::particle_scene::ParticleRules;
 use crate::ui_node_kind::graph_ui_node_pin_id;
@@ -17,7 +17,8 @@ use compiler::data_graph::{DataGraph, DataNode};
 use compiler::image::flat_color_image;
 use compiler::ir::DtnConstant;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+    ParticleRuleInstance, Writer,
 };
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction, produced_slot_type};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_stored_reads};
@@ -26,14 +27,28 @@ use runtime::{NodeId, ValueKey};
 use scene_format::CallableScenes;
 use slots::prelude::{ColorValue, FrequencyValue, Value};
 use slots::{
-    Accepts, EditingSpec, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface,
-    OutputSlot, Role, SimpleType, SlotId, SlotPath, SlotType, Table, TypeKind,
+    Accepts, Bound, Domain, EditingSpec, Encoding, FloatWidth, InheritedRole, InputSlot,
+    InputSlotContract, Interface, OutputSlot, Role, SimpleType, SlotId, SlotPath, SlotType, Table,
+    TypeKind,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use utils::{Error, OptionExt, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// The id of every particle scene's input of its minimum rate.
+// TODO(Particles) its value overridden in the particle scene's own preview, and mapped to MIDI
+// there: an implicit input has no Input UiNode to set or map it on, so only a graph placing the
+// scene sets it.
 pub const MIN_RATE_INPUT: &str = "min_rate";
+
+/// A particle scene's minimum rate when none of its rules asks for one: once a frame, the frame
+/// delta being capped at a twentieth of a second.
+const DEFAULT_MIN_RATE: FrequencyValue = FrequencyValue(1.0);
+
+/// The id of a particle scene's output of its renderer's image.
+const IMAGE_OUTPUT: &str = "image";
+
+/// The id of a particle system's output of its particle Table.
+const PARTICLES_OUTPUT: &str = "particles";
 
 /// A particle scene, as its lowering reads it.
 #[derive(Clone, Copy)]
@@ -44,38 +59,30 @@ pub(crate) struct ParticleSceneParts<'a> {
     pub dimension: Dimension,
 }
 
-/// Its UiNodes that make its particles: its rules, its population, its
-/// renderers.
-struct Makers {
+/// Its UiNodes that make its particles and draw them: its rules, its
+/// populations, its renderers.
+struct SystemUiNodes {
     rules: Vec<UiNodeIndex>,
-    population: Option<UiNodeIndex>,
+    /// At most one plans: two are a conflict (`Conflict::TwoPopulations`).
+    populations: Vec<UiNodeIndex>,
     renderers: Vec<UiNodeIndex>,
 }
 
-impl Makers {
+impl SystemUiNodes {
     fn of(parts: ParticleSceneParts) -> Result<Self> {
-        let mut makers = Makers {
+        let mut system = SystemUiNodes {
             rules: Vec::new(),
-            population: None,
+            populations: Vec::new(),
             renderers: Vec::new(),
         };
         for (index, node) in parts.ui_graph.nodes.iter().enumerate() {
             let index = UiNodeIndex(index);
             match &node.kind {
-                UiNodeKind::Rule(_) => makers.rules.push(index),
-                UiNodeKind::Population(_) => {
-                    if makers.population.replace(index).is_some() {
-                        return Err(user_error!(
-                            "the particle scene has two 'Particles from Table' nodes"
-                        )
-                        .fix("delete one: its particles are the rows of one Table"));
-                    }
-                }
+                UiNodeKind::Rule(_) => system.rules.push(index),
+                UiNodeKind::Population(_) => system.populations.push(index),
                 UiNodeKind::Scene(call) => {
-                    let draws_particles = (parts.scenes.interface(call.scene))
-                        .is_some_and(|interface| particles_input(interface).is_some());
-                    if draws_particles {
-                        makers.renderers.push(index);
+                    if draws_particles(parts.scenes, call.scene) {
+                        system.renderers.push(index);
                     }
                 }
                 UiNodeKind::Input(_)
@@ -86,51 +93,93 @@ impl Makers {
         }
         // TODO(Particles) several renderers, their images composed (additively,
         // then with weighted blended OIT, step 10).
-        if makers.renderers.len() > 1 {
+        if let [_, second, ..] = system.renderers[..] {
+            let node = node_at(parts.ui_graph, second)?;
             return Err(
                 user_error!("the particle scene draws with several renderers")
-                    .fix("keep one: a particle scene draws with one renderer for now"),
+                    .fix("keep one: a particle scene draws with one renderer for now")
+                    .attach(node.id),
             );
         }
-        Ok(makers)
+        Ok(system)
     }
 
     fn all(&self) -> Vec<UiNodeIndex> {
-        (self
-            .rules
-            .iter()
-            .chain(&self.population)
-            .chain(&self.renderers))
-        .copied()
-        .collect()
+        (self.rules.iter())
+            .chain(&self.populations)
+            .chain(&self.renderers)
+            .copied()
+            .collect()
     }
 }
 
-/// The input of a renderer's particles, playing `Role::Particles`.
-fn particles_input(interface: &Interface) -> Option<&InputSlot> {
+/// Whether a UiNode running `scene` draws a particle scene's particles: a
+/// renderer, taking a Table playing `Role::Particles`.
+fn draws_particles(scenes: &CallableScenes, scene: scene_format::SceneId) -> bool {
+    (scenes.interface(scene)).is_some_and(|interface| particles_input(interface).is_some())
+}
+
+/// The input of a renderer's particles, playing `Role::Particles`: implicit
+/// inside a particle scene, which feeds it its particles.
+pub fn particles_input(interface: &Interface) -> Option<&InputSlot> {
     (interface.inputs.iter()).find(|input| input.contract.role == Some(Role::Particles))
 }
 
-/// Its system, its population's Table `population`, unwired. A user error naming the UiNode of a
-/// rule that does not load.
-fn system(
+/// Whether the UiNode at `index` of a particle scene's `ui_graph` shows only
+/// with the whole scene: a rule or a population, which have no output, a
+/// renderer, drawing the system's particles, or a UiNode reading one.
+pub fn shows_only_with_its_particle_scene(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
+    index: UiNodeIndex,
+) -> bool {
+    let Ok(upstream) = upstream_of(ui_graph, &[index]) else {
+        return false; // A cycle, which the preview of the UiNode reports.
+    };
+    (upstream.iter().filter_map(|index| ui_graph.nodes.get(index.0))).any(|node| match &node.kind {
+        UiNodeKind::Rule(_) | UiNodeKind::Population(_) => true,
+        UiNodeKind::Scene(call) => draws_particles(scenes, call.scene),
+        UiNodeKind::Input(_)
+        | UiNodeKind::InheritedInput(_)
+        | UiNodeKind::Output(_)
+        | UiNodeKind::Value(_) => false,
+    })
+}
+
+/// Whether a particle scene's `ui_graph` makes no particles yet: no rule and
+/// no population, a scene being built, which gives nothing to show.
+pub fn makes_no_particles(ui_graph: &UiGraph) -> bool {
+    !(ui_graph.nodes.iter())
+        .any(|node| matches!(node.kind, UiNodeKind::Rule(_) | UiNodeKind::Population(_)))
+}
+
+/// What adds the UiNode to an error: its label, and its id, which locates it.
+fn at_node(node: &UiNode) -> impl Fn(Error) -> Error + '_ {
+    move |error: Error| {
+        error
+            .context(format!("the node '{}'", node.instance_label))
+            .attach(node.id)
+    }
+}
+
+/// Its system, its populations' Tables `populations`, unwired. A user error
+/// naming the UiNode of a rule that does not load, and on rules in conflict
+/// (`DtnParticleSystem::conflicts`), naming theirs.
+fn particle_system(
     parts: ParticleSceneParts,
-    makers: &Makers,
-    population: Option<Table>,
+    system_nodes: &SystemUiNodes,
+    populations: Vec<ParticlePopulation>,
 ) -> Result<DtnParticleSystem> {
     let mut rules = Vec::new();
-    for &index in &makers.rules {
+    for &index in &system_nodes.rules {
         let node = node_at(parts.ui_graph, index)?;
         let rule = (node.kind.rule())
             .and_then(|entry| parts.rules.get(&entry))
             .with_context(|| format!("the rule of the node '{}' is gone", node.instance_label))
-            .fix("delete the node")?
+            .fix("delete the node")
+            .map_err(|error| error.attach(node.id))?
             .clone()
-            .map_err(|error| {
-                error
-                    .context(format!("the node '{}'", node.instance_label))
-                    .attach(node.id)
-            })?;
+            .map_err(at_node(node))?;
         rules.push(ParticleRuleInstance {
             id: node.id,
             rule: (*rule).clone(),
@@ -139,17 +188,70 @@ fn system(
             undriven: HashSet::new(),
         });
     }
-    let population = match (makers.population, population) {
-        (Some(index), Some(table)) => Some(ParticlePopulation {
-            id: node_at(parts.ui_graph, index)?.id,
-            table,
-        }),
-        (None, _) | (_, None) => None,
-    };
-    let mut system =
-        DtnParticleSystem::new(parts.dimension, rules, population, MinRateFrom::Input)?;
-    system.label = Some("particles".to_owned());
+    let conflicts = DtnParticleSystem::conflicts(parts.dimension, &rules, &populations)?;
+    if let Some(conflict) = conflicts.first() {
+        return Err(conflict_error(parts.ui_graph, conflict));
+    }
+    let mut system = DtnParticleSystem::new(
+        parts.dimension,
+        rules,
+        populations.into_iter().next(),
+        MinRateFrom::Input,
+    )?;
+    system.label = Some(PARTICLES_OUTPUT.to_owned());
     Ok(system)
+}
+
+/// The user's error `conflict` is, naming the UiNodes in it, each attached.
+// TODO(Particles) a Set conflict resolved as the most recent change wins, turning the other
+// rules' `drive_<role>` toggles off (step 7b); only the conflicts of a population stay errors.
+fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
+    let label = |id: NodeId| {
+        (ui_graph.nodes.iter())
+            .find(|node| node.id == id)
+            .map_or_else(|| "?".to_owned(), |node| format!("'{}'", node.instance_label))
+    };
+    let (error, nodes) = match conflict {
+        Conflict::TwoPopulations(populations) => (
+            user_error!("the particle scene has several 'Particles from Table' nodes")
+                .fix("delete all but one: its particles are the rows of one Table"),
+            populations.clone(),
+        ),
+        Conflict::WithPopulation { population, rule } => (
+            user_error!(
+                "the rule of the node {} creates or kills particles, which the rows of the Table into {} keep fixed",
+                label(*rule),
+                label(*population)
+            )
+            .fix("delete the rule, or delete 'Particles from Table' to let spawners create the particles"),
+            vec![*population, *rule],
+        ),
+        Conflict::TwoSets {
+            attribute,
+            writers,
+            ..
+        } => {
+            let ids: Vec<NodeId> = (writers.iter())
+                .map(|writer| match writer {
+                    Writer::Population(id) | Writer::Rule(id, _) => *id,
+                })
+                .collect();
+            let names: Vec<String> = ids.iter().map(|id| label(*id)).collect();
+            let attribute = match attribute {
+                AttributeKey::Role(role) => role.label().to_owned(),
+                AttributeKey::Custom(_, id) => id.to_string(),
+            };
+            (
+                user_error!(
+                    "the nodes {} each set the {attribute} of the same particles",
+                    names.join(" and ")
+                )
+                .fix("delete all but one of them"),
+                ids,
+            )
+        }
+    };
+    (nodes.into_iter()).fold(error, |error, node| error.attach(node))
 }
 
 /// What a particle scene takes and gives: an input per Input UiNode, in
@@ -166,29 +268,34 @@ pub(crate) fn particle_scene_interface(parts: ParticleSceneParts) -> Result<Inte
             inputs.push(
                 input
                     .interface_slot(node.input_default.as_ref())
-                    .with_context(|| format!("the node '{}'", node.instance_label))?,
+                    .map_err(at_node(node))?,
             );
         }
     }
     sort_in_interface_order(&mut inputs, |input| (input.label(), &input.contract.id));
-    let makers = Makers::of(parts)?;
-    let population = match makers.population {
-        Some(index) => Some(population_table(wired_type(
-            parts.ui_graph,
-            parts.scenes,
-            index,
-            &|_: &SlotId| TypeKind::Color,
-        ))?),
-        None => None,
-    };
-    let system = system(parts, &makers, population)?;
+    let system_nodes = SystemUiNodes::of(parts)?;
+    let mut populations = Vec::new();
+    for &index in &system_nodes.populations {
+        let node = node_at(parts.ui_graph, index)?;
+        let wired = wired_type(parts.ui_graph, parts.scenes, index, &|_: &SlotId| {
+            TypeKind::Color
+        });
+        populations.push(ParticlePopulation {
+            id: node.id,
+            table: population_table(wired).map_err(at_node(node))?,
+        });
+    }
+    let system = particle_system(parts, &system_nodes, populations)?;
     inputs.push(min_rate_slot(&system)?);
     let mut outputs = system.outputs().to_vec();
-    if let Some(&renderer) = makers.renderers.first() {
+    if let Some(&renderer) = system_nodes.renderers.first() {
         outputs.push(renderer_image(parts, renderer)?);
     }
-    let mut roles = inherited_roles(parts.ui_graph, parts.scenes, &makers.all())?;
-    for role in (system.input_pins().iter()).filter_map(|pin| pin.role()?.inherited().cloned()) {
+    let mut roles = inherited_roles(parts.ui_graph, parts.scenes, &system_nodes.all())?;
+    let system_roles: Vec<InheritedRole> = (system.input_pins().iter())
+        .filter_map(|pin| pin.role()?.inherited().cloned())
+        .collect();
+    for role in system_roles.into_iter().chain(rules_roles(parts, &system_nodes)?) {
         if !roles.contains(&role) {
             roles.push(role);
         }
@@ -206,6 +313,29 @@ pub(crate) fn particle_scene_interface(parts: ParticleSceneParts) -> Result<Inte
     Ok(interface)
 }
 
+/// The inherited roles the rules read themselves: the render size, of an
+/// image input nothing is wired into, which the lowering plugs with an image
+/// of that size.
+// TODO(Particles) covered by no test until a rule declares an image input.
+fn rules_roles(parts: ParticleSceneParts, system_nodes: &SystemUiNodes) -> Result<Vec<InheritedRole>> {
+    for &index in &system_nodes.rules {
+        let node = node_at(parts.ui_graph, index)?;
+        let Some(Ok(rule)) = node.kind.rule().and_then(|entry| parts.rules.get(&entry)) else {
+            continue;
+        };
+        let unwired_image = (rule.inputs.iter()).any(|input| {
+            let wired = (parts.ui_graph.connections.iter()).any(|wire| {
+                wire.to == index && wire.to_input.slot == input.contract.id
+            });
+            input.contract.slot_type().is_image() && !wired
+        });
+        if unwired_image {
+            return Ok(vec![InheritedRole::render_size()]);
+        }
+    }
+    Ok(Vec::new())
+}
+
 /// The Table `wired` is, of what is wired into a population. A user error on
 /// nothing wired, or no Table.
 fn population_table(wired: Option<SlotType>) -> Result<Table> {
@@ -219,17 +349,20 @@ fn population_table(wired: Option<SlotType>) -> Result<Table> {
     })
 }
 
-/// Its minimum rate: at least the highest its rules ask for, by default; with
-/// none asking, 1 Hz, which is once a frame (the frame delta is capped at a
-/// twentieth of a second).
+/// Its minimum rate: at least the highest its rules ask for, by default,
+/// else [`DEFAULT_MIN_RATE`]. Never zero, which would never step.
 fn min_rate_slot(system: &DtnParticleSystem) -> Result<InputSlot> {
-    let default = (system.rules_min_rate().cloned()).unwrap_or(FrequencyValue(1.0));
-    let mut slot = InputSlot::new(InputSlotContract::new(
+    let default = (system.rules_min_rate().cloned()).unwrap_or(DEFAULT_MIN_RATE);
+    let mut contract = InputSlotContract::new(
         SlotId::new(MIN_RATE_INPUT)?,
         SimpleType::single(TypeKind::Frequency),
         Accepts::List(vec![Encoding::Frequency(FloatWidth::F64)]),
-    ))
-    .with_default(Value::Frequency(default), EditingSpec::default());
+    );
+    if let Some(simple) = contract.simple_mut() {
+        simple.domain = Some(Domain::new(Bound::exclusive(0.0), Bound::Unbounded)?);
+    }
+    let editing_spec = EditingSpec::of_soft_range(1.0, 240.0);
+    let mut slot = InputSlot::new(contract).with_default(Value::Frequency(default), editing_spec);
     slot.label = Some("Minimum rate".to_owned());
     slot.description = Some(
         "How often its particles step at least: each frame steps them as many times as it takes."
@@ -249,9 +382,10 @@ fn renderer_image(parts: ParticleSceneParts, index: UiNodeIndex) -> Result<Outpu
     let mut image = (interface.outputs.iter())
         .find(|output| output.contract.slot_type().is_image())
         .with_context(|| format!("the renderer '{}' outputs no image", node.instance_label))
-        .fix("draw the particles with a renderer outputting an image")?
+        .fix("draw the particles with a renderer outputting an image")
+        .map_err(|error| error.attach(node.id))?
         .clone();
-    image.contract.id = SlotId::new("image")?;
+    image.contract.id = SlotId::new(IMAGE_OUTPUT)?;
     Ok(image)
 }
 
@@ -316,7 +450,7 @@ pub fn build_particle_preview_graph(
         .and_then(|input| input.default.clone())
         .internal_context("a particle scene's minimum rate has a default")?;
     let Value::Frequency(min_rate) = min_rate else {
-        return Err(utils::internal_error!(
+        return Err(internal_error!(
             "a particle scene's minimum rate is no frequency"
         ));
     };
@@ -324,7 +458,7 @@ pub fn build_particle_preview_graph(
     let min_rate = graph.add_node(DtnConstant::new(min_rate));
     let mut lowered = lower_particles(parts, graph, &InputsFrom::Defaults, min_rate)?;
     let shown = (lowered.outputs.iter())
-        .find(|(id, _)| id.as_str() == "image")
+        .find(|(id, _)| id.as_str() == IMAGE_OUTPUT)
         .or_else(|| lowered.outputs.first())
         .map(|(_, producer)| producer.clone())
         .internal_context("a particle system outputs its Table")?;
@@ -341,10 +475,10 @@ fn lower_particles(
     min_rate: OutputPin<DtyFrequency>,
 ) -> Result<LoweredParticles> {
     let ui_graph = parts.ui_graph;
-    let makers = Makers::of(parts)?;
-    let makers_of_particles = makers.all();
+    let system_nodes = SystemUiNodes::of(parts)?;
+    let in_system = system_nodes.all();
     let wanted: Vec<UiNodeIndex> = (ui_graph.connections.iter())
-        .filter(|wire| makers_of_particles.contains(&wire.to))
+        .filter(|wire| in_system.contains(&wire.to))
         .map(|wire| wire.from)
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -354,58 +488,70 @@ fn lower_particles(
         producers,
         mut warnings,
     } = lower(ui_graph, parts.scenes, &wanted, graph, inputs)?;
-    let at_node = |index: UiNodeIndex| {
-        move |error: Error| match node_at(ui_graph, index) {
-            Ok(node) => error
-                .context(format!("the node '{}'", node.instance_label))
-                .attach(node.id),
-            Err(_) => error.context("the node '?'"),
-        }
-    };
 
-    let population = match makers.population {
-        Some(index) => {
-            let wires = wires_into(ui_graph, parts.scenes, &mut graph, &producers, index)
-                .map_err(at_node(index))?;
-            let wire = wires.get(&SlotPath::of_slot(graph_ui_node_pin_id()));
-            let producer = wire.map(|wire| wire.producer.clone());
-            let table = population_table(producer.as_ref().and_then(produced_slot_type))
-                .map_err(at_node(index))?;
-            Some((producer, table))
-        }
-        None => None,
-    };
-    let mut system = system(
-        parts,
-        &makers,
-        population.as_ref().map(|(_, table)| table.clone()),
-    )?;
-    if let Some((Some(producer), _)) = population {
+    let mut populations = Vec::new();
+    let mut population_producer = None;
+    for &index in &system_nodes.populations {
+        let node = node_at(ui_graph, index)?;
+        let wires = wires_into(ui_graph, parts.scenes, &mut graph, &producers, index)
+            .map_err(at_node(node))?;
+        let producer = (wires.get(&SlotPath::of_slot(graph_ui_node_pin_id())))
+            .map(|wire| wire.producer.clone());
+        let table = population_table(producer.as_ref().and_then(produced_slot_type))
+            .map_err(at_node(node))?;
+        populations.push(ParticlePopulation { id: node.id, table });
+        population_producer = population_producer.or(producer);
+    }
+    let mut system = particle_system(parts, &system_nodes, populations)?;
+    if let Some(producer) = population_producer {
         system.population()?.connect(producer)?;
     }
     system.min_rate_input()?.connect(min_rate);
-    for &index in &makers.rules {
+    for &index in &system_nodes.rules {
+        let node = node_at(ui_graph, index)?;
         let warned = connect_rule_inputs(parts, &mut graph, &producers, &mut system, index)
-            .map_err(at_node(index))?;
-        warnings.extend(warned.into_iter().map(at_node(index)));
+            .map_err(at_node(node))?;
+        warnings.extend(warned.into_iter().map(at_node(node)));
     }
-    // Each value input of a rule nothing is wired into reads the entry of
-    // the value store its UiNode's input is keyed by, as any UiNode's.
-    let pin_names: Vec<String> = (system.input_pins().iter())
-        .map(|pin| pin.name().to_owned())
-        .collect();
-    let owners: HashMap<String, (NodeId, SlotId)> = (pin_names.into_iter())
-        .filter_map(|name| {
-            let (rule, slot) = system.rule_of_input(&name)?;
-            let owner = (rule, slot.clone());
-            Some((name, owner))
+    plug_unwired_rule_inputs(ui_graph, &mut graph, &mut system)?;
+    let system_outputs = graph.add_node(system);
+    let particles = system_outputs.output_pin_named(PARTICLES_OUTPUT)?;
+    let mut outputs: Vec<(SlotId, OutputPin<TypedAtConstruction>)> = (system_outputs.iter())
+        .map(|(name, producer)| Ok((SlotId::new(name)?, producer.clone())))
+        .collect::<Result<_>>()?;
+    if let Some(&renderer) = system_nodes.renderers.first() {
+        let node = node_at(ui_graph, renderer)?;
+        let (image, warned) = place_renderer(parts, &mut graph, &producers, renderer, particles)
+            .map_err(at_node(node))?;
+        warnings.extend(warned.into_iter().map(at_node(node)));
+        outputs.push((SlotId::new(IMAGE_OUTPUT)?, image));
+    }
+    Ok(LoweredParticles {
+        graph,
+        outputs,
+        warnings,
+    })
+}
+
+/// Plugs each input of `system`'s rules nothing is wired into: an image with
+/// black at the render size, a value with the entry of the value store its
+/// UiNode's input is keyed by, as any UiNode's.
+fn plug_unwired_rule_inputs(
+    ui_graph: &UiGraph,
+    graph: &mut DataGraph,
+    system: &mut DtnParticleSystem,
+) -> Result<()> {
+    let owners: HashMap<String, (NodeId, SlotId)> = (system.input_pins().iter())
+        .filter_map(|pin| {
+            let (rule, slot) = system.rule_of_input(pin.name())?;
+            Some((pin.name().to_owned(), (rule, slot.clone())))
         })
         .collect();
-    plug_unwired_image_inputs_with(&mut graph, &mut system, |graph, _| {
+    plug_unwired_image_inputs_with(graph, system, |graph, _| {
         let size = graph.render_size();
         flat_color_image(graph, size, ColorValue::BLACK)
     })?;
-    plug_unwired_value_inputs_with_stored_reads(&mut graph, &mut system, |pin| {
+    plug_unwired_value_inputs_with_stored_reads(graph, system, |pin| {
         let (node, slot) = owners.get(pin).with_internal_context(|| {
             format!("the particle system's input '{pin}' is no rule's")
         })?;
@@ -414,22 +560,6 @@ fn lower_particles(
             node: *node,
             slot: SlotPath::of_slot(slot.clone()),
         })
-    })?;
-    let system_outputs = graph.add_node(system);
-    let particles = system_outputs.output_pin_named("particles")?;
-    let mut outputs: Vec<(SlotId, OutputPin<TypedAtConstruction>)> = (system_outputs.iter())
-        .map(|(name, producer)| Ok((SlotId::new(name)?, producer.clone())))
-        .collect::<Result<_>>()?;
-    if let Some(&renderer) = makers.renderers.first() {
-        let (image, warned) = place_renderer(parts, &mut graph, &producers, renderer, particles)
-            .map_err(at_node(renderer))?;
-        warnings.extend(warned.into_iter().map(at_node(renderer)));
-        outputs.push((SlotId::new("image")?, image));
-    }
-    Ok(LoweredParticles {
-        graph,
-        outputs,
-        warnings,
     })
 }
 
@@ -538,16 +668,19 @@ fn place_renderer(
 mod tests {
     use super::*;
     use crate::{BuiltInScene, ParticleRuleText, PopulationDeclaration, RuleCall, RuleId, SceneCall};
-    use crate::{built_in_scenes, ui_graph::UiNode};
+    use crate::built_in_scenes;
+    use crate::ui_graph::{UiConnection, UiNode};
     use compiler::ir::UpdateRate;
     use glsl_utils::NAGA_STACK_SIZE;
-    use scene_format::{CallableScene, SceneHashes, SceneId};
+    use scene_format::{CallableScene, FileOnDisk, SceneHashes, SceneId};
+    use table::{ColumnDeclaration, RowsLocation, TableSource};
     use std::sync::Arc;
     use tasks::{Config, Tasks};
 
     const SCENE: SceneId = SceneId::from_raw(10);
     const SPRAY: RuleId = RuleId::from_raw(11);
     const SPRITES: SceneId = SceneId::from_raw(12);
+    const WORDS: SceneId = SceneId::from_raw(13);
 
     /// A spawner asking for at least 60 steps a second.
     const SPRAY_RULE: &str = r#"
@@ -584,6 +717,21 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
             SceneHashes::of_whole_source(0),
             sprites.source(),
         ));
+        let words = TableSource {
+            columns: vec![ColumnDeclaration {
+                id: SlotId::new("text").unwrap(),
+                kind: TypeKind::Text,
+                alpha: None,
+                role: None,
+                label: None,
+            }],
+            rows: RowsLocation::Csv(FileOnDisk {
+                path: "words.csv".into(),
+                content_hash: None,
+            }),
+        };
+        let hashes = SceneHashes::of_whole_source(1);
+        scenes.insert_keeping_compiles(CallableScene::from_source(WORDS, "words", hashes, words));
         scenes
     }
 
@@ -662,10 +810,50 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         assert!(read_from_the_rule);
     }
 
-    /// Its particles are the rows of one Table.
+    /// `nodes` after a Table of words, wired into each population among
+    /// them.
+    fn graph_of_words(nodes: Vec<UiNodeKind>) -> UiGraph {
+        let mut kinds = vec![UiNodeKind::Scene(SceneCall::new(WORDS))];
+        kinds.extend(nodes);
+        let mut ui_graph = graph(kinds);
+        ui_graph.connections = (ui_graph.nodes.iter().enumerate())
+            .filter(|(_, node)| matches!(node.kind, UiNodeKind::Population(_)))
+            .map(|(index, _)| UiConnection {
+                from: UiNodeIndex(0),
+                from_output: SlotPath::of_slot(SlotId::new("table").unwrap()),
+                to: UiNodeIndex(index),
+                to_input: SlotPath::of_slot(graph_ui_node_pin_id()),
+                conversion: None,
+            })
+            .collect();
+        ui_graph
+    }
+
+    fn population() -> UiNodeKind {
+        UiNodeKind::Population(PopulationDeclaration {})
+    }
+
+    /// Its particles are the rows of one Table: the user's error, pointing
+    /// at the populations.
     #[test]
     fn two_populations_are_refused() {
-        let population = || UiNodeKind::Population(PopulationDeclaration {});
-        assert!(interface(&graph(vec![population(), population()])).is_err());
+        let error = interface(&graph_of_words(vec![population(), population()])).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+        assert!(error.find::<NodeId>().is_some());
+    }
+
+    /// A population keeps its particles: a spawner beside it is the user's
+    /// error, pointing at the spawner, never ours.
+    #[test]
+    fn a_spawner_beside_a_population_is_refused() {
+        let ui_graph = graph_of_words(vec![
+            population(),
+            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+        ]);
+        let error = interface(&ui_graph).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+        // The outermost UiNode attached, which the editor locates the error at.
+        let located = error.find_all::<NodeId>().last().copied();
+        assert_eq!(located, Some(&NodeId::new(0, 3)));
     }
 }

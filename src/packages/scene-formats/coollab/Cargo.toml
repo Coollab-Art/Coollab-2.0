@@ -27,6 +27,7 @@ strum = {workspace = true}
 glsl-utils = {path = "../../glsl-utils"}
 image-file = {path = "../image-file"}
 isf = {path = "../isf"}
+table = {path = "../table"}
 
 [lints]
 workspace = true

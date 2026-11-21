@@ -11,8 +11,8 @@ use super::pool::{
 };
 use super::roles::{column_contract, column_playing};
 use super::{
-    AttributeKey, Composition, Dimension, InitReach, Mode, ParticleSystemPlan, Population,
-    ReflectedRule, RuleInstance, Storage, SystemSource, Writer, plan_particle_system,
+    AttributeKey, Composition, Conflict, Dimension, InitReach, Mode, ParticleSystemPlan, Population,
+    ReflectedRule, RuleInstance, Storage, SystemSource, Writer, find_conflicts, plan_particle_system,
 };
 use crate::Callee;
 use crate::connect_role_inputs;
@@ -133,6 +133,24 @@ impl DtnParticleSystem {
     /// a pool otherwise, stepping at least as often as `min_rate_from` says. A user error on a
     /// population column whose type is not its role's, on a rule that does not work in
     /// `dimension`, and on a pool with no spawner; an internal one on rules still in conflict.
+    /// What keeps a system of `rules` and `populations` from planning (`find_conflicts`), for its
+    /// author to resolve before [`Self::new`], which refuses a system with any as our bug.
+    pub fn conflicts(
+        dimension: Dimension,
+        rules: &[ParticleRuleInstance],
+        populations: &[ParticlePopulation],
+    ) -> Result<Vec<Conflict>> {
+        let mut source = system_source(dimension, rules, None, &[]);
+        for population in populations {
+            let roles = population_roles(&population.table, dimension)?;
+            source.populations.push(Population {
+                id: population.id,
+                roles: roles.iter().map(|(role, _)| *role).collect(),
+            });
+        }
+        Ok(find_conflicts(&source))
+    }
+
     pub fn new(
         dimension: Dimension,
         rules: Vec<ParticleRuleInstance>,

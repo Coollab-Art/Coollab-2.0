@@ -55,7 +55,10 @@ mod place;
 mod tests;
 mod wiring;
 
-pub use particles::{MIN_RATE_INPUT, build_particle_preview_graph};
+pub use particles::{
+    MIN_RATE_INPUT, build_particle_preview_graph, makes_no_particles, particles_input,
+    shows_only_with_its_particle_scene,
+};
 pub(crate) use particles::{
     ParticleSceneParts, build_particle_scene_graph, particle_scene_interface,
 };
