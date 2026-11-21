@@ -179,13 +179,22 @@ pub enum Edit {
         kind: UiNodeKind,
     },
     /// The value of one of the UiNode's pins; `None` puts it back to its
-    /// default. Recompiles nothing: a pin value is not part of what the UiNode
-    /// compiles to. Whether the value fits the pin is the command's to
-    /// check - after a reload the pin may be gone while the value stays.
+    /// default. Recompiles nothing - a pin value is not part of what the
+    /// UiNode compiles to - but on a compile-time input (a rule's
+    /// `drive_<role>` toggle), whose value is. Whether the value fits the pin
+    /// is the command's to check - after a reload the pin may be gone while
+    /// the value stays.
     SetPinValue {
         id: NodeId,
         input: InputId,
         value: Option<Value>,
+    },
+    /// Whether the UiNode takes part in its scene: a disabled rule or
+    /// population is left out of its particle system, kept with its wiring.
+    /// Recompiles.
+    SetEnabled {
+        id: NodeId,
+        enabled: bool,
     },
     /// Whether one of the UiNode's Bundle pins is split into its members'
     /// pins. The wires into or out of its members are separate edits.
@@ -480,6 +489,9 @@ impl Edit {
             Edit::SetPinValue { id, input, value } => {
                 let scene = scene_of(id, "setting a pin value on")?;
                 store::set_pin_value(loro, scene, id, input, value.as_ref())?;
+            }
+            Edit::SetEnabled { id, enabled } => {
+                store::set_enabled(loro, scene_of(id, "enabling")?, id, enabled)?;
             }
             Edit::SetSplit { id, pin, split } => {
                 store::set_split(loro, scene_of(id, "splitting a pin of")?, id, &pin, split)?;

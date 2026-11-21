@@ -421,6 +421,7 @@ impl EditorState {
                 server.map(Server::info),
                 tasks,
                 errors,
+                toasts,
                 log,
                 scope_recordings,
                 resource_monitor,
@@ -462,6 +463,7 @@ impl EditorState {
             server.map(Server::info),
             tasks,
             errors,
+            toasts,
             log,
             scope_recordings,
             resource_monitor,
@@ -479,7 +481,7 @@ impl EditorState {
                 // Kept for its error, which nobody else would read.
                 Ok(CommandCompletion::Pending(handle)) => ui_answers.push(handle),
                 Ok(CommandCompletion::Unavailable { reason }) => {
-                    toasts.notice(format!("Not run: {reason}"));
+                    ctx.toasts.notice(format!("Not run: {reason}"));
                 }
                 Err(error) => ctx.errors.report(error, None),
             }

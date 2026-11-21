@@ -59,6 +59,9 @@ pub struct TestEditor {
     user_data: Option<TempDir>,
     /// What the editor surfaced that no test claimed yet.
     surfaced_errors: Vec<Error>,
+    /// What tells an error the test expects whenever it comes: taken as it
+    /// surfaces ([`Self::expect_errors_carrying`]).
+    expected: Vec<fn(&Error) -> bool>,
     /// How far [`Self::advance`] moved the task system's clock past the
     /// system's.
     clock_offset: Arc<Mutex<Duration>>,
@@ -136,6 +139,7 @@ impl TestEditor {
             textures_delta,
             user_data: Some(user_data),
             surfaced_errors: Vec::new(),
+            expected: Vec::new(),
             clock_offset,
             _one_at_a_time: one_at_a_time,
             log,
@@ -151,8 +155,11 @@ impl TestEditor {
             .unwrap();
         self.step_until("the editor may exit", |editor| editor.may_exit());
         let user_data = self.user_data.take().unwrap();
+        let expected = std::mem::take(&mut self.expected);
         drop(self);
-        Self::with_user_data(user_data)
+        let mut restarted = Self::with_user_data(user_data);
+        restarted.expected = expected;
+        restarted
     }
 
     /// Moves the task system's clock on by `by`, as if that much time had
@@ -390,6 +397,13 @@ impl TestEditor {
         (!self.surfaced_errors.is_empty()).then(|| self.surfaced_errors.remove(0))
     }
 
+    /// Takes every error the editor surfaces carrying a `T`, from now on: a
+    /// kind the test expects whenever it comes, about something else than
+    /// what it tests.
+    pub fn expect_errors_carrying<T: std::any::Any + Send + Sync>(&mut self) {
+        self.expected.push(|error| error.find::<T>().is_some());
+    }
+
     /// What the editor logged so far, as its log file would hold it.
     pub fn log(&self) -> String {
         self.log.text()
@@ -399,12 +413,14 @@ impl TestEditor {
         let Some(editor) = self.harness.state_mut().as_mut() else {
             return;
         };
+        let expected = &self.expected;
         self.surfaced_errors.extend(
             editor
                 .errors
                 .take_unclaimed()
                 .into_iter()
-                .map(|report| report.error),
+                .map(|report| report.error)
+                .filter(|error| !expected.iter().any(|is_expected| is_expected(error))),
         );
     }
 }

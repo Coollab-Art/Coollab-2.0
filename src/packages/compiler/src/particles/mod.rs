@@ -20,7 +20,8 @@ mod tests;
 
 pub use dimension::{Dimension, PerDimension};
 pub use reflect::{
-    CustomAttribute, Field, ReflectedRule, Stage, StageKind, StageStruct, WriteMode, reflect_rule,
+    CustomAttribute, Field, ReflectedRule, Stage, StageKind, StageStruct, WriteMode, drive_toggle_id,
+    reflect_rule,
 };
 pub use roles::{
     attribute_encoding_of, attribute_wgsl_type, force_encoding, role_default_wgsl, role_encoding,

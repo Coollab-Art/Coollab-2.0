@@ -12,6 +12,7 @@ use crate::node_graph::GraphContent;
 use egui::{Pos2, Rect};
 use egui_noodle::Wire;
 use schemars::JsonSchema;
+use std::collections::BTreeSet;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result};
@@ -98,6 +99,7 @@ impl Command for InsertNodeIntoWire {
             kind,
             pos: rect.min,
         })?;
+        ctx.resolve_particle_conflicts(&BTreeSet::from([id]))?;
         for edit in splice_edits(ctx.document, self.wire, id, image_input, image_output) {
             ctx.apply(edit)?;
         }

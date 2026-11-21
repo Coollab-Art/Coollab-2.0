@@ -20,7 +20,7 @@ use crate::project::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
-use coollab_formats::ui_graph::MIN_RATE_INPUT;
+use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint};
 use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, built_in_scenes};
 use coollab_scenes::LibraryEntryId;
 use egui::{Key, Pos2};
@@ -30,7 +30,9 @@ use slots::{EditingSpec, SlotId, SlotType, TypeKind};
 
 const SPRAY: &str = "spray.clbparticlerule";
 
+/// A particle scene shown, its hints expected whenever they come.
 fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
+    editor.expect_errors_carrying::<ParticleHint>();
     editor
         .run_command(scene::Add {
             spec: AuthoredSceneSpec::Particles {

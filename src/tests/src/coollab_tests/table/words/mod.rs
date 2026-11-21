@@ -62,6 +62,8 @@ fn placing_words() -> UiGraph {
             kind: UiNodeKind::Scene(SceneCall::new(WORDS)),
             update_rate: UpdateRate::EveryFrame,
             split_inputs: BTreeSet::new(),
+            enabled: true,
+            compile_time_values: Default::default(),
         }],
         connections: Vec::new(),
     }

@@ -24,6 +24,7 @@ pub use widget::{highlight_nodes, show_error_body, show_location_link, take_high
 pub use window::{show_errors_menu, show_errors_window};
 
 use crate::document::{AssetId, NodeId, SceneId};
+use coollab_formats::ui_graph::ParticleHint;
 use coollab_scenes::LibraryEntryId;
 use std::collections::{BTreeMap, VecDeque};
 use utils::{Error, ErrorKind, session_hash};
@@ -67,6 +68,9 @@ pub enum StatusKey {
     /// The UiNode's scene loaded or compiled degraded: an ISF of an unsupported
     /// version read as V2, a pass reading a buffer no pass wrote yet.
     SceneWarning(NodeId),
+    /// What the rules of the particle scene shown leave to defaults that
+    /// may hide a mistake.
+    ParticleHint(ParticleHint),
     /// A file of the project is nowhere: one status per file, on every UiNode
     /// using it.
     MissingFile(AssetId),

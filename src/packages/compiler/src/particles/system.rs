@@ -148,10 +148,6 @@ enum SystemMode {
 }
 
 impl DtnParticleSystem {
-    /// Plans the system (`plan_particle_system`): a fixed population when it has a `population`,
-    /// a pool otherwise, stepping at least as often as `min_rate_from` says. A user error on a
-    /// population column whose type is not its role's, on a rule that does not work in
-    /// `dimension`, and on a pool with no spawner; an internal one on rules still in conflict.
     /// What keeps a system of `rules` and `populations` from planning (`find_conflicts`), for its
     /// author to resolve before [`Self::new`], which refuses a system with any as our bug.
     pub fn conflicts(
@@ -170,6 +166,24 @@ impl DtnParticleSystem {
         Ok(find_conflicts(&source))
     }
 
+    /// The plan of a system of `rules` and `population` (`plan_particle_system`), without
+    /// building its kernels: what its author is told about it. Errors as [`Self::new`] does.
+    pub fn plan_of(
+        dimension: Dimension,
+        rules: &[ParticleRuleInstance],
+        population: Option<&ParticlePopulation>,
+    ) -> Result<ParticleSystemPlan> {
+        let roles = match population {
+            Some(population) => population_roles(&population.table, dimension)?,
+            None => Vec::new(),
+        };
+        plan_particle_system(&system_source(dimension, rules, population, &roles))
+    }
+
+    /// Plans the system (`plan_particle_system`): a fixed population when it has a `population`,
+    /// a pool otherwise, stepping at least as often as `min_rate_from` says. A user error on a
+    /// population column whose type is not its role's, on a rule that does not work in
+    /// `dimension`, and on a pool with no spawner; an internal one on rules still in conflict.
     pub fn new(
         dimension: Dimension,
         rules: Vec<ParticleRuleInstance>,

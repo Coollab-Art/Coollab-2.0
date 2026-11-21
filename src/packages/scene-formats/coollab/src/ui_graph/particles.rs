@@ -3,6 +3,7 @@
 //! through the graph lowering, and its renderers fed the system's particle
 //! Table, their input playing `Role::Particles` wired implicitly.
 
+use super::particle_resolution::undriven_roles;
 use super::place::bound_slots_of;
 use super::wiring::{
     NodeWires, Target, ancestors, connect_and_plug, converted_producer, wires_into,
@@ -31,7 +32,7 @@ use slots::{
     InputSlotContract, Interface, OutputSlot, Role, SimpleType, SlotId, SlotPath, SlotType, Table,
     TypeKind, refused_wire_into_value_only,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// The id of every particle scene's input of its minimum rate.
@@ -74,6 +75,8 @@ impl SystemUiNodes {
         for (index, node) in parts.ui_graph.nodes.iter().enumerate() {
             let index = UiNodeIndex(index);
             match &node.kind {
+                // Left out, kept with its wiring.
+                UiNodeKind::Rule(_) | UiNodeKind::Population(_) if !node.enabled => {}
                 UiNodeKind::Rule(_) => system.rules.push(index),
                 UiNodeKind::Population(_) => system.populations.push(index),
                 UiNodeKind::Scene(call) => {
@@ -181,9 +184,7 @@ fn particle_system(
         rules.push(ParticleRuleInstance {
             id: node.id,
             rule: (*rule).clone(),
-            // TODO(Particles) the `drive_<role>` toggles set off, once a compile-time input's
-            // value reaches the lowering (step 7b).
-            undriven: HashSet::new(),
+            undriven: undriven_roles(&rule, node, parts.dimension),
         });
     }
     let conflicts = DtnParticleSystem::conflicts(parts.dimension, &rules, &populations)?;
@@ -201,8 +202,9 @@ fn particle_system(
 }
 
 /// The user's error `conflict` is, naming the UiNodes in it, each attached.
-// TODO(Particles) a Set conflict resolved as the most recent change wins, turning the other
-// rules' `drive_<role>` toggles off (step 7b); only the conflicts of a population stay errors.
+/// The editor resolves conflicts as they arise (`resolve_particle_conflicts`),
+/// so what reaches here is what it cannot: a rule setting what a column of
+/// the population's Table seeds, and what two sessions merged.
 fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
     let label = |id: NodeId| {
         (ui_graph.nodes.iter())
@@ -215,7 +217,7 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
     let (error, nodes) = match conflict {
         Conflict::TwoPopulations(populations) => (
             user_error!("the particle scene has several 'Particles from Table' nodes")
-                .fix("delete all but one: its particles are the rows of one Table"),
+                .fix("disable all but one: its particles are the rows of one Table"),
             populations.clone(),
         ),
         Conflict::WithPopulation { population, rule } => (
@@ -224,7 +226,7 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
                 label(*rule),
                 label(*population)
             )
-            .fix("delete the rule, or delete 'Particles from Table' to let spawners create the particles"),
+            .fix("disable the rule, or disable 'Particles from Table' to let spawners create the particles"),
             vec![*population, *rule],
         ),
         Conflict::TwoSets {
@@ -247,7 +249,7 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
                     "the nodes {} each set the {attribute} of the same particles",
                     names.join(" and ")
                 )
-                .fix("delete all but one of them"),
+                .fix(format!("turn 'Drive {attribute}' off on all but one of them")),
                 ids,
             )
         }
@@ -364,7 +366,7 @@ fn rule_inputs<'a>(
 
 /// The Table `wired` is, of what is wired into a population. A user error on
 /// nothing wired, or no Table.
-fn population_table(wired: Option<SlotType>) -> Result<Table> {
+pub(super) fn population_table(wired: Option<SlotType>) -> Result<Table> {
     let wired = wired.ok_or_else(|| {
         user_error!("nothing is wired into 'Particles from Table'")
             .fix("wire a Table into it: its rows are the particles")
@@ -407,6 +409,7 @@ pub fn particle_rules_min_rate(
     rules: &ParticleRules,
 ) -> Option<FrequencyValue> {
     let placed = (ui_graph.nodes.iter())
+        .filter(|node| node.enabled)
         .filter_map(|node| rules.get(&node.kind.rule()?)?.as_ref().ok())
         .map(|rule| rule.as_ref());
     highest_min_rate(placed)
@@ -791,6 +794,8 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
                     update_rate: UpdateRate::EveryFrame,
                     split_inputs: BTreeSet::new(),
                     input_default: None,
+                    enabled: true,
+                    compile_time_values: Default::default(),
                 })
                 .collect(),
             connections: Vec::new(),
@@ -905,5 +910,18 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         // The outermost UiNode attached, which the editor locates the error at.
         let located = error.find_all::<NodeId>().last().copied();
         assert_eq!(located, Some(&NodeId::new(0, 3)));
+    }
+
+    /// A disabled population is left out, kept with its wiring: its spawner
+    /// makes a pool, which gives the event of its finishing.
+    #[test]
+    fn a_disabled_population_is_left_out() {
+        let mut ui_graph = graph_of_words(vec![
+            population(),
+            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+        ]);
+        ui_graph.nodes[1].enabled = false;
+        let interface = interface(&ui_graph).unwrap();
+        assert!((interface.outputs.iter()).any(|output| output.contract.id.as_str() == "finished"));
     }
 }

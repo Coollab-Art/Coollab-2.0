@@ -185,7 +185,9 @@ impl EditorState {
     /// running. The preview keeps the simulation it has until the new one
     /// lands, so it goes on showing the last good frame meanwhile.
     pub(super) fn start_compile(&mut self) {
-        if let Some(scene) = self.shown_particle_scene() {
+        let particle_scene = self.shown_particle_scene();
+        self.show_particle_hints(particle_scene);
+        if let Some(scene) = particle_scene {
             return self.start_particle_scene_compile(scene);
         }
         let previewed = self.node_graph.previewed_ui_node(&self.document);
@@ -289,6 +291,24 @@ impl EditorState {
             Ok(handle) => self.compiling = Some(Compiling { handle, node_ids }),
             Err(error) => self.fail_to_start_compile(error, None),
         }
+    }
+
+    /// The hints about the particle scene shown whole, as statuses: what its
+    /// rules leave to defaults that may hide a mistake. None for anything
+    /// else shown.
+    fn show_particle_hints(&mut self, scene: Option<SceneId>) {
+        let hints = match scene.map(|scene| self.document.particle_hints(scene)) {
+            Some(Ok(hints)) => hints,
+            Some(Err(error)) => {
+                self.errors.report(error, None);
+                Vec::new()
+            }
+            None => Vec::new(),
+        };
+        let statuses = (hints.into_iter())
+            .map(|hint| (StatusKey::ParticleHint(hint), hint.error(), None));
+        self.errors
+            .replace_statuses(|key| matches!(key, StatusKey::ParticleHint(_)), statuses);
     }
 
     fn fail_to_start_compile(&mut self, error: Error, location: Option<Location>) {
@@ -670,10 +690,17 @@ impl EditorState {
     /// it, so a drag does not recompile.
     pub(super) fn compile_key(&self) -> CompileKey {
         let previewed_ui_node = self.node_graph.previewed_ui_node(&self.document);
+        // A particle scene with no UiNode inspected is shown whole: its own
+        // edits recompile it.
+        let shown_particle_scene = (self.node_graph.shown_scene(&self.document)).filter(|scene| {
+            (self.document.scene(*scene))
+                .is_some_and(|shown| shown.authored_kind() == Some(AuthoredSceneKind::Particles))
+        });
         // A scene not derived keys nothing: the compile it starts reports
         // why.
         let scene_key = previewed_ui_node
             .and_then(|node| self.document.scene_of(node))
+            .or(shown_particle_scene)
             .and_then(|scene| self.document.compiled_scene_key(scene).ok());
         CompileKey {
             scene_key,

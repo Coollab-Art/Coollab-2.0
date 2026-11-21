@@ -408,6 +408,9 @@ fn add_portable_nodes(
                 value: Some(value),
             })?;
         }
+        if !node.enabled {
+            ctx.apply(Edit::SetEnabled { id, enabled: false })?;
+        }
         for pin in node.split_pins {
             ctx.apply(Edit::SetSplit {
                 id,
@@ -431,6 +434,7 @@ fn add_portable_nodes(
             },
         }))?;
     }
+    ctx.resolve_particle_conflicts(&added.values().copied().collect())?;
     Ok(added)
 }
 

@@ -42,6 +42,7 @@ use crate::quit::Quit;
 use crate::resource_monitor::ResourceMonitor;
 use crate::scope_recordings::ScopeRecordings;
 use crate::settings::Settings;
+use crate::toasts::Toasts;
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
 use coollab_scenes::SceneLibrary;
 use egui_noodle::InPin;
@@ -446,6 +447,10 @@ pub struct CommandContext<'a> {
     /// reads, so a client driving the editor sees the same failures the
     /// user does.
     pub errors: &'a mut Errors,
+    /// What the user is told in passing: a command tells them what it did
+    /// beyond what was asked with a notice, which neither undo nor redo
+    /// shows again.
+    pub toasts: &'a mut Toasts,
     /// Where this session logs, for the `log.*` commands. `None` when it
     /// only logs to the console.
     pub log: Option<&'a LogSession>,
@@ -505,6 +510,7 @@ impl<'a> CommandContext<'a> {
         server: Option<ServerInfo>,
         tasks: &'a tasks::Tasks,
         errors: &'a mut Errors,
+        toasts: &'a mut Toasts,
         log: Option<&'a LogSession>,
         scope_recordings: &'a mut ScopeRecordings,
         resource_monitor: &'a ResourceMonitor,
@@ -531,6 +537,7 @@ impl<'a> CommandContext<'a> {
             server,
             tasks,
             errors,
+            toasts,
             log,
             scope_recordings,
             resource_monitor,
@@ -553,6 +560,22 @@ impl<'a> CommandContext<'a> {
     /// The only way a command changes the document.
     pub fn apply(&mut self, edit: Edit) -> Result<()> {
         edit.apply(self.document)
+    }
+
+    /// Resolves the conflicts of the particle scenes holding `winners`, the
+    /// UiNodes this command placed, enabled, turned a toggle on or changed
+    /// the rule of, which win: the others' toggles turned off, or the
+    /// others disabled, in this command's undo entry, and a notice listing
+    /// each (`Document::particle_conflict_resolution`).
+    pub fn resolve_particle_conflicts(&mut self, winners: &BTreeSet<NodeId>) -> Result<()> {
+        let resolution = self.document.particle_conflict_resolution(winners)?;
+        for edit in resolution.edits {
+            self.apply(edit)?;
+        }
+        if let Some(notice) = resolution.notice {
+            self.toasts.notice(notice);
+        }
+        Ok(())
     }
 
     /// Runs another command as part of this one, so its edits land in the

@@ -8,6 +8,7 @@ use crate::document::{Edit, SceneId};
 use egui::Pos2;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use utils::Result;
 
 /// Place a node - from the library, or a scene of the project - unwired,
@@ -32,6 +33,7 @@ impl Command for AddNode {
             kind,
             pos: self.pos,
         })?;
+        ctx.resolve_particle_conflicts(&BTreeSet::from([id]))?;
         // What the user just made is what they want to set in the Inspector.
         ctx.node_graph.select_only(id);
         Ok(CommandOutput::Node(id).into())

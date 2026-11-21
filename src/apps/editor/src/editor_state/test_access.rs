@@ -161,6 +161,11 @@ impl EditorState {
         &self.projects
     }
 
+    /// The notices the toasts show, oldest first.
+    pub fn notices(&self) -> Vec<&str> {
+        self.toasts.notices()
+    }
+
     /// What the last check of the project's files found.
     pub fn origins(&self) -> &crate::project::Origins {
         &self.origins

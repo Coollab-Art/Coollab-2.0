@@ -124,6 +124,8 @@ fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
         kind,
         update_rate: UpdateRate::EveryFrame,
         split_inputs: BTreeSet::new(),
+        enabled: true,
+        compile_time_values: Default::default(),
     }
 }
 

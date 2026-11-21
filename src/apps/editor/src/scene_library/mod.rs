@@ -379,6 +379,8 @@ void main() { gl_FragColor = vec4(1.0); }
                             update_rate: UpdateRate::EveryFrame,
                             split_inputs: Default::default(),
                             input_default: None,
+                            enabled: true,
+                            compile_time_values: Default::default(),
                         }],
                         connections: vec![],
                     };

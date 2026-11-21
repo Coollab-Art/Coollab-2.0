@@ -169,6 +169,65 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
 ```
 "#;
 
+/// [`SPRAY`] setting where its particles start too, at the origin.
+pub const SPRAY_POSITIONED: &str = r#"
+```json5
+{
+    inputs: [{id: "speed", type: {kind: "Number"}, default: 1.5}],
+}
+```
+
+```wgsl
+struct SpawnIn { element_id: u32 }
+struct SpawnOut { position: Vec, velocity: Vec }
+fn emit_count() -> u32 { return 2u; }
+fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnOut(Vec(), up); }
+```
+"#;
+
+/// A spawner giving birth where the user clicks, here at the origin: the
+/// library's `click.clbparticlerule`.
+pub const CLICK: &str = r#"
+```json5
+{}
+```
+
+```wgsl
+struct SpawnOut { position: Vec }
+fn emit_count() -> u32 { return 1u; }
+fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
+```
+"#;
+
+/// Sets where every newborn starts: the library's
+/// `sphere.clbparticlerule`.
+pub const SPHERE: &str = r#"
+```json5
+{
+    inputs: [{id: "radius", type: {kind: "Number"}, default: 0.5}],
+}
+```
+
+```wgsl
+struct InitIn { element_id: u32 }
+struct InitOut { position: Vec }
+fn init(p: InitIn) -> InitOut { var at = Vec(); at.x = radius(); return InitOut(at); }
+```
+"#;
+
+/// Kills the particles older than a second: the library's
+/// `kill_old.clbparticlerule`.
+pub const KILL_OLD: &str = r#"
+```json5
+{}
+```
+
+```wgsl
+struct KillIn { age: f32 }
+fn kill(p: KillIn) -> bool { return p.age > 1.0; }
+```
+"#;
+
 /// The library entry of the particle rule `text`, named `name`.
 pub fn rule_entry(name: &str, text: &str) -> (LibraryEntry, Vec<Error>) {
     LibraryEntry::of_particle_rule(&entry_id(name), text).unwrap()
@@ -206,6 +265,9 @@ pub fn library() -> SceneLibrary {
         .add_or_replace_isf(&entry_id("modes.fs"), MODES.into())
         .unwrap();
     library.add_or_replace_entry(rule_entry("spray.clbparticlerule", SPRAY).0);
+    library.add_or_replace_entry(rule_entry("click.clbparticlerule", CLICK).0);
+    library.add_or_replace_entry(rule_entry("sphere.clbparticlerule", SPHERE).0);
+    library.add_or_replace_entry(rule_entry("kill_old.clbparticlerule", KILL_OLD).0);
     library
 }
 

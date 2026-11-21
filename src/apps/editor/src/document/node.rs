@@ -34,7 +34,8 @@ pub struct UiNode {
     /// change of that default leaves the UiNode as it was. A Value's value
     /// and an Input's default are among them, set on their input no wire
     /// feeds. Beside `kind` rather than in it: setting one changes nothing
-    /// the UiNode compiles to, so it never recompiles. The preview's value
+    /// the UiNode compiles to, so it never recompiles - but on a
+    /// compile-time input ([`Self::compile_time_values`]). The preview's value
     /// store is written from these, see `210-Authored and Live Values.md`. A
     /// value whose pin is gone after a reload stays, like a wire into a
     /// missing input.
@@ -44,6 +45,11 @@ pub struct UiNode {
     /// two people splitting two pins both keep theirs. A split whose pin is
     /// gone after a reload stays, like a wire into a missing input.
     pub(super) split_pins: BTreeSet<PinAddress>,
+    /// Whether it takes part in its scene: a disabled rule or population is
+    /// left out of its particle system, kept with its wiring and shown
+    /// disabled. Beside `kind`, since it is meant for every UiNode, which
+    /// a graph scene will bypass. Recompiles when it changes.
+    pub(super) enabled: bool,
     /// The slots of the scene it places, of the rule it places, or an
     /// Input's or Output's own (`UiNodeKind::own_interface`). Derived, never
     /// edited: taken from the same `CallableScene` compilation places - the
@@ -158,7 +164,7 @@ impl UiNode {
         id: NodeId,
         placed_in: AuthoredSceneSpec,
     ) -> Self {
-        let mut node = Self::without_interface(kind, BTreeMap::new(), BTreeSet::new());
+        let mut node = Self::without_interface(kind, BTreeMap::new(), BTreeSet::new(), true);
         node.refresh_from_entries(entries, id, placed_in);
         node
     }
@@ -168,11 +174,13 @@ impl UiNode {
         kind: UiNodeKind,
         pin_values: BTreeMap<InputId, Value>,
         split_pins: BTreeSet<PinAddress>,
+        enabled: bool,
     ) -> Self {
         Self {
             kind,
             pin_values,
             split_pins,
+            enabled,
             interface: None,
             placement: Placement::default(),
             instance_label: String::new(),
@@ -262,6 +270,29 @@ impl UiNode {
 
     pub fn split_pins(&self) -> &BTreeSet<PinAddress> {
         &self.split_pins
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Whether it may be disabled: a rule or a population, for now.
+    pub fn may_be_disabled(&self) -> bool {
+        matches!(self.kind, UiNodeKind::Rule(_) | UiNodeKind::Population(_))
+    }
+
+    /// The values its compile-time inputs take where one is set on them
+    /// (a rule's `drive_<role>` toggles), by slot: what the compile reads
+    /// of its pin values. One whose pin is gone, or no longer fits, is left
+    /// out: the compile takes the default, as the pin does.
+    pub fn compile_time_values(&self) -> BTreeMap<SlotId, Value> {
+        (self.scene_inputs())
+            .filter(|slot| slot.contract.compile_time)
+            .filter_map(|slot| {
+                let value = self.pin_value(input_id(slot.contract.id.as_str()))?;
+                pin_takes(slot, value).then(|| (slot.contract.id.clone(), value.clone()))
+            })
+            .collect()
     }
 
     /// The value `pin` takes: the one set on it, or its default; `None` for

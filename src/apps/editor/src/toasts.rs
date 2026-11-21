@@ -58,6 +58,17 @@ impl Toasts {
         });
     }
 
+    /// The notices shown, oldest first.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn notices(&self) -> Vec<&str> {
+        (self.toasts.iter())
+            .filter_map(|toast| match toast {
+                Toast::Notice { text, .. } => Some(text.as_str()),
+                Toast::Error { .. } | Toast::Crash { .. } => None,
+            })
+            .collect()
+    }
+
     /// An error the sink recorded: shown until dismissed.
     pub fn error(&mut self, report: Report) {
         self.push(Toast::error(report));

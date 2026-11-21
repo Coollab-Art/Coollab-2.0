@@ -650,7 +650,8 @@ impl StageReader<'_> {
     }
 }
 
-fn drive_toggle_id(role: ElementRole) -> SlotId {
+/// The id of the compile-time toggle turning a rule's writes of `role` on and off.
+pub fn drive_toggle_id(role: ElementRole) -> SlotId {
     SlotId::normalized_from(&format!("drive_{}", role.slot_id()))
 }
 

@@ -76,6 +76,7 @@ pub struct PortableNode {
     pub pos: Pos2,
     pub pin_values: BTreeMap<InputId, Value>,
     pub split_pins: BTreeSet<PinAddress>,
+    pub enabled: bool,
 }
 
 impl SceneFile {
@@ -115,6 +116,7 @@ impl PortableNodes {
                     pos: node.pos,
                     pin_values: node.payload.pin_values.clone(),
                     split_pins: node.payload.split_pins.clone(),
+                    enabled: node.payload.enabled,
                 })
             })
             .collect();

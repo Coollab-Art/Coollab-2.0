@@ -37,7 +37,7 @@ mod wires;
 pub(super) use assets::{assets, insert_asset, missing, remove_asset, set_missing, update_asset};
 pub(super) use nodes::{
     StoredNode, insert_node, kind_with_field, node_read, parse_node, remove_node, set_kind,
-    set_pin_value, set_pos, set_split,
+    set_enabled, set_pin_value, set_pos, set_split,
 };
 pub(super) use tables::{
     add_column, convert_to_authored_table, insert_row, insert_table_scene, read_table,
@@ -87,6 +87,7 @@ const KIND_VARIANT: &str = "kind";
 const POS: &str = "pos";
 const PIN_VALUES: &str = "pin_values";
 const SPLIT_PINS: &str = "split_pins";
+const ENABLED: &str = "enabled";
 const ASSETS: &str = "assets";
 const SESSIONS: &str = "sessions";
 const MISSING: &str = "missing";

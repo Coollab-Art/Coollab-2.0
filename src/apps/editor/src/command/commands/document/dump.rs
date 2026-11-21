@@ -120,6 +120,7 @@ fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
         "payload": payload,
         "pin_values": pin_values,
         "split_pins": node.payload.split_pins(),
+        "enabled": node.payload.enabled(),
     })
 }
 

@@ -437,8 +437,11 @@ impl Document {
                         .map(|(node, shown)| {
                             let payload = &shown.payload;
                             let pin_values_and_split_pins = format!(
-                                "{:?} {:?} {:?}",
-                                payload.pin_values, payload.split_pins, payload.placement
+                                "{:?} {:?} {:?} {}",
+                                payload.pin_values,
+                                payload.split_pins,
+                                payload.placement,
+                                payload.enabled
                             );
                             let has_interface = payload.interface.is_some();
                             (
@@ -528,9 +531,20 @@ impl GraphSource {
                     != node
                         .kind
                         .interface_only_hash(node.pin_values.get(&own_value_input()));
+                // What its compile-time inputs take is compiled: read through
+                // the pins it has now, which change only with `Pins`.
+                let compile_time_changed = {
+                    let before = existing.payload.compile_time_values();
+                    let mut after = existing.payload.clone();
+                    after.pin_values = node.pin_values.clone();
+                    before != after.compile_time_values()
+                };
                 let change = match (
                     pins_changed || existing.payload.split_pins != split_pins,
-                    compiled_changed || interface_changed,
+                    compiled_changed
+                        || interface_changed
+                        || compile_time_changed
+                        || existing.payload.enabled != node.enabled,
                 ) {
                     (true, _) => NodeChange::Pins,
                     (false, true) => NodeChange::Graph,
@@ -542,13 +556,15 @@ impl GraphSource {
                 existing.payload.kind = node.kind;
                 existing.payload.split_pins = split_pins;
                 existing.payload.pin_values = node.pin_values;
+                existing.payload.enabled = node.enabled;
                 if existing.pos != node.pos {
                     self.graph.set_pos(id, node.pos);
                 }
                 change
             }
             None => {
-                let payload = UiNode::without_interface(node.kind, node.pin_values, split_pins);
+                let payload =
+                    UiNode::without_interface(node.kind, node.pin_values, split_pins, node.enabled);
                 self.graph
                     .add_node(id, payload, node.pos)
                     .map_err(|_| internal_error!("node {id} was projected twice"))?;

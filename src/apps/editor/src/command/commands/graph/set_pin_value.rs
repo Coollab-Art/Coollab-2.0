@@ -6,14 +6,17 @@ use crate::document::{Edit, NodeId, input_id, pin_takes};
 use runtime::operations::prelude::DataType;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::prelude::Value;
+use slots::prelude::{BoolValue, Value};
+use std::collections::BTreeSet;
 use utils::Result;
 
 /// Set the value of one of a UiNode's value inputs nothing is wired into -
 /// what a widget in the Inspector sends - a Value UiNode's value and an Input
 /// UiNode's default among them (their input `own_value`), which recompiles
-/// nothing. Consecutive values on the same pin merge into one undo entry,
-/// which `EndEntry` with the same key closes.
+/// nothing, but on a rule's `drive_<role>` toggle, which does: turning one
+/// on turns the other rules' toggles of that attribute off, and says so.
+/// Consecutive values on the same pin merge into one undo entry, which
+/// `EndEntry` with the same key closes.
 #[derive(Deserialize, JsonSchema)]
 pub struct SetPinValue {
     pub node: NodeId,
@@ -36,11 +39,20 @@ impl SetPinValue {
 
 impl Command for SetPinValue {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        let input = input_id(&self.pin);
+        let turned_on = (ctx.document.node(self.node))
+            .and_then(|node| node.payload.scene_input(input))
+            .is_some_and(|pin| pin.contract.compile_time)
+            && self.value != Some(Value::Bool(BoolValue(false)));
         ctx.apply(Edit::SetPinValue {
             id: self.node,
-            input: input_id(&self.pin),
+            input,
             value: self.value,
         })?;
+        // A toggle turned on is the most recent change: it wins.
+        if turned_on {
+            ctx.resolve_particle_conflicts(&BTreeSet::from([self.node]))?;
+        }
         Ok(CommandOutput::Nothing.into())
     }
 

@@ -49,12 +49,16 @@
 //! conversion DataNode here. A wire `plug` refuses is an error naming the
 //! UiNodes that could bridge it.
 
+mod particle_resolution;
 mod particles;
 mod place;
 #[cfg(test)]
 mod tests;
 mod wiring;
 
+pub use particle_resolution::{
+    ParticleHint, TurnOff, particle_hints, resolve_particle_conflicts, turn_off_in,
+};
 pub use particles::{
     MIN_RATE_INPUT, build_particle_preview_graph, makes_no_particles, particle_rules_min_rate,
     particles_input, shows_only_with_its_particle_scene,
@@ -112,6 +116,15 @@ pub struct UiNode {
     /// the UiNodes placing it; `None` for any other, and for an Input
     /// whose type no value sets.
     pub input_default: Option<Value>,
+    /// Whether it takes part: a disabled rule or population is left out of
+    /// its particle system, kept with its wiring. Every other UiNode is
+    /// enabled.
+    // TODO(Editor) a disabled UiNode of a graph scene bypassed.
+    pub enabled: bool,
+    /// The values set on its compile-time inputs (a rule's `drive_<role>`
+    /// toggles), by slot: compiled into what it compiles to, so changing one
+    /// recompiles. One not set takes its slot's default.
+    pub compile_time_values: BTreeMap<SlotId, Value>,
 }
 
 impl UiNode {
@@ -125,8 +138,15 @@ impl UiNode {
             update_rate,
             split_inputs,
             input_default,
+            enabled,
+            compile_time_values,
         } = self;
         (instance_label, id, update_rate.map(|_| ()), split_inputs).hash(compiled);
+        enabled.hash(compiled);
+        for (slot, value) in compile_time_values {
+            slot.hash(compiled);
+            hash_value(value, compiled);
+        }
         if let Some(rate) = update_rate.rate() {
             hash_value(ValueRef::Frequency(rate), compiled);
         }

@@ -18,6 +18,7 @@ mod inspector;
 mod keymap;
 mod library_copies;
 mod palette;
+mod particle_conflicts;
 mod particles;
 mod picked_scenes;
 mod pin_values;

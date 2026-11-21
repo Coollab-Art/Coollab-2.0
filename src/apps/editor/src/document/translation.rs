@@ -11,10 +11,11 @@ use utils::{OptionExt, Result};
 impl Document {
     /// What compiling the authored scene `scene` reads, as a key: its
     /// `CallableScene`'s compile hash, which the projection keeps current -
-    /// its name, its UiGraph and the compile hash of each scene it runs. Not
-    /// a pin's value, a Value's value, an editing spec or a UiNode's
-    /// position, which the runtime or only the UI reads, or nothing does:
-    /// changing one recompiles nothing. Within a session only.
+    /// its name, its UiGraph (the values of compile-time inputs and whether
+    /// each UiNode is enabled among it) and the compile hash of each scene it
+    /// runs. Not any other pin's value, a Value's value, an editing spec or a
+    /// UiNode's position, which the runtime or only the UI reads, or nothing
+    /// does: changing one recompiles nothing. Within a session only.
     pub fn compiled_scene_key(&self, scene: SceneId) -> Result<u64> {
         Ok(self.entries.scenes.get(scene)?.compile_hash())
     }
@@ -70,6 +71,8 @@ impl Document {
                     | UiNodeKind::Rule(_)
                     | UiNodeKind::Population(_) => None,
                 },
+                enabled: node.payload.enabled(),
+                compile_time_values: node.payload.compile_time_values(),
             })
             .collect();
 

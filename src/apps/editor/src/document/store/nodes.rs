@@ -1,6 +1,6 @@
 use super::{
-    KIND_VARIANT, NODE_KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, child_map, from_loro, scene_child,
-    to_loro,
+    ENABLED, KIND_VARIANT, NODE_KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, child_map, from_loro,
+    scene_child, to_loro,
 };
 use crate::document::{NodeId, PinAddress, SceneId, UiNodeKind};
 use egui::Pos2;
@@ -20,6 +20,7 @@ pub(in crate::document) struct StoredNode {
     pub pin_values: BTreeMap<InputId, Value>,
     /// By `PinAddress::key`: read with [`Self::split_pins`].
     split_pins: BTreeMap<String, bool>,
+    pub enabled: bool,
 }
 
 impl StoredNode {
@@ -47,7 +48,16 @@ pub(in crate::document) fn insert_node(
         .internal_context("could not write a node's pin values")?;
     node.insert_container(SPLIT_PINS, LoroMap::new())
         .internal_context("could not write a node's split pins")?;
-    Ok(())
+    write_enabled(&node, true)
+}
+
+pub(in crate::document) fn set_enabled(
+    doc: &LoroDoc,
+    scene: SceneId,
+    id: NodeId,
+    enabled: bool,
+) -> Result<()> {
+    write_enabled(&node(doc, scene, id)?, enabled)
 }
 
 pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<()> {
@@ -221,6 +231,11 @@ pub(in crate::document) fn kind_with_field(
     };
     kind_from_stored(serde_json::Value::Object(fields))
         .internal_context("a node's kind in the document is malformed")
+}
+
+fn write_enabled(node: &LoroMap, enabled: bool) -> Result<()> {
+    node.insert(ENABLED, enabled)
+        .internal_context("could not write whether a node is enabled")
 }
 
 fn write_pos(node: &LoroMap, pos: Pos2) -> Result<()> {

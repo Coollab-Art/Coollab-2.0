@@ -16,6 +16,7 @@ mod edit;
 mod events;
 mod node;
 mod node_id;
+mod particles;
 mod person;
 mod plugging;
 mod projection;
@@ -42,6 +43,7 @@ pub use copy::AssetPlan;
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId, new_scene_id};
+
 pub use person::{Person, session_name};
 pub use plugging::{ProjectedPlug, WirePlug};
 pub use scene::*;

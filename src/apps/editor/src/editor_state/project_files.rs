@@ -178,6 +178,9 @@ impl EditorState {
     /// Updates each scene that follows its origin to the newer version on
     /// offer, off the undo history: undo never steps through each save of
     /// an image being painted. One that fails is reported once per version.
+    /// A rule changed is the most recent change: what conflicts with its
+    /// UiNodes is turned off too, and the user told - the project then
+    /// saved as modified, at its opening too.
     fn follow_origins(&mut self) {
         let following: Vec<(SceneId, NewVersion)> = self
             .origins
@@ -198,7 +201,17 @@ impl EditorState {
             let applied = self
                 .document
                 .update_edits(scene, version)
-                .and_then(|edits| self.document.apply_unrecorded(edits));
+                .and_then(|edits| self.document.apply_unrecorded(edits))
+                .and_then(|()| {
+                    let placing = self.document.nodes_placing(&[scene]);
+                    let resolution = (self.document)
+                        .particle_conflict_resolution(&placing.into_iter().collect())?;
+                    self.document.apply_unrecorded(resolution.edits)?;
+                    if let Some(notice) = resolution.notice {
+                        self.toasts.notice(notice);
+                    }
+                    Ok(())
+                });
             if let Err(error) = applied {
                 self.failed_follows.insert((scene, version_hash));
                 let name = self
