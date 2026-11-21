@@ -1,4 +1,4 @@
-# `cargo about generate`, run by `release-build.yml` to write the
+# `cargo about generate`, run by `.github/scripts/collect-licenses.sh` to write the
 # THIRD_PARTY_LICENSES.html every release ships. Keep `accepted` in step with
 # the allowlist in deny.toml.
 accepted = [
