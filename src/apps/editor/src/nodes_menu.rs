@@ -1,10 +1,9 @@
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, EntryInProject, SceneId, UiNodeKind};
+use crate::document::{Document, EntryInProject, PlacingRule, SceneId, UiNodeKind};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use compiler::particles::ReflectedRule;
-use coollab_formats::RuleId;
-use coollab_formats::{AuthoredSceneKind, OwnUiNodeEntry, own_ui_node_entries};
+use coollab_formats::{AuthoredSceneKind, OwnUiNodeEntry, RuleId, own_ui_node_entries};
 use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use std::sync::{Arc, Mutex};
@@ -90,21 +89,30 @@ fn nodes_menu(
     }
 }
 
-/// On hover of a rule's tile, its doc block, rendered as markdown, and what
-/// placing it in the particle scene `into` would turn off - never greyed
-/// out, as the most recent change wins. `rule` is told from its entry's
-/// version, `version`, which keys what is worked out once per change of
-/// `into`.
+/// On hover of a rule's tile, its doc block (`doc`), rendered as markdown,
+/// and what placing it in the particle scene `into` would turn off or write
+/// over - never greyed out, as the most recent change wins. `rule` is told
+/// from `version`, its entry's, which keys its doc, read once, and what is
+/// worked out once per change of `into`.
 fn show_rule_hover(
     response: egui::Response,
     document: &Document,
     into: SceneId,
     (rule, version): (&Arc<ReflectedRule>, u64),
-    doc: Option<&str>,
+    doc: impl FnOnce() -> Option<String>,
 ) {
     response.on_hover_ui(|ui| {
         ui.set_max_width(420.0);
-        if let Some(doc) = doc {
+        let doc_id = egui::Id::new(("nodes_menu_rule_doc_text", version));
+        let doc = match ui.data(|data| data.get_temp::<Option<String>>(doc_id)) {
+            Some(doc) => doc,
+            None => {
+                let doc = doc();
+                ui.data_mut(|data| data.insert_temp(doc_id, doc.clone()));
+                doc
+            }
+        };
+        if let Some(doc) = &doc {
             let cache_id = egui::Id::new("nodes_menu_rule_doc");
             let cache = ui.data_mut(|data| {
                 data.get_temp_mut_or_insert_with(cache_id, || {
@@ -115,32 +123,39 @@ fn show_rule_hover(
             CommonMarkViewer::new().show(ui, &mut utils::lock(&cache), doc);
         }
         let key = (version, document.compiled_scene_key(into).ok());
-        let turns_off_id = egui::Id::new(("nodes_menu_rule_turns_off", version));
-        let cached: Option<(TurnsOffKey, Vec<String>)> =
-            ui.data(|data| data.get_temp(turns_off_id));
-        let turns_off = match cached {
-            Some((cached_key, turns_off)) if cached_key == key => turns_off,
+        let placing_id = egui::Id::new(("nodes_menu_rule_placing", version));
+        let cached: Option<(PlacingKey, PlacingRule)> = ui.data(|data| data.get_temp(placing_id));
+        let placing = match cached {
+            Some((cached_key, placing)) if cached_key == key => placing,
             _ => {
-                let turns_off = document
-                    .placing_rule_turns_off(into, rule)
-                    .unwrap_or_default();
-                ui.data_mut(|data| data.insert_temp(turns_off_id, (key, turns_off.clone())));
-                turns_off
+                // Nothing to say when the scene does not project, which its
+                // compile reports.
+                let placing = document.placing_rule(into, rule).unwrap_or_default();
+                ui.data_mut(|data| data.insert_temp(placing_id, (key, placing.clone())));
+                placing
             }
         };
-        if !turns_off.is_empty() {
+        if !placing.turns_off.is_empty() || !placing.overrides.is_empty() {
             ui.separator();
+        }
+        if !placing.turns_off.is_empty() {
             ui.colored_label(
                 ui.visuals().warn_fg_color,
-                format!("Placing it turns off: {}", turns_off.join(", ")),
+                format!("Placing it turns off: {}", placing.turns_off.join(", ")),
+            );
+        }
+        if !placing.overrides.is_empty() {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!("It overrides {}", placing.overrides.join(", ")),
             );
         }
     });
 }
 
-/// What the turned-off list of a rule's hover was worked out against: its
-/// entry's version, and its scene's compile key.
-type TurnsOffKey = (u64, Option<u64>);
+/// What a rule's hover was worked out against: its entry's version, and its
+/// scene's compile key.
+type PlacingKey = (u64, Option<u64>);
 
 /// The UiNodes a scene of `kind` holds of its own, by what they are: its
 /// values, its inputs, its outputs, its population. Buttons rather than
@@ -250,8 +265,9 @@ fn project_menu(
                 && let Some(Ok(rule)) = (document.entries().rules.get(&RuleId::of_entry(id)))
                     .map(|rule| rule.reflected.as_ref())
             {
-                let doc = text.doc().ok().flatten();
-                let version = utils::stable_hash(&text.text);
+                // Changes with the document: worked out again only then.
+                let version = egui::Id::new((id, document.revision())).value();
+                let doc = || text.doc().ok().flatten().map(str::to_owned);
                 show_rule_hover(response, document, into, (rule, version), doc);
             }
             picked.or(clicked)
@@ -332,8 +348,10 @@ fn library_menu(
                         && let Some(entry) = library.find(&entry)
                         && let Some(rule) = entry.rule()
                     {
-                        let doc = match entry.source() {
-                            CopySource::ParticleRule(text) => text.doc().ok().flatten(),
+                        let doc = || match entry.source() {
+                            CopySource::ParticleRule(text) => {
+                                text.doc().ok().flatten().map(str::to_owned)
+                            }
                             CopySource::Scene(_) => None,
                         };
                         let rule = (rule, entry.version_hash());

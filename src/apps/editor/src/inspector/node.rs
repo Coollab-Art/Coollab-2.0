@@ -40,10 +40,11 @@ pub(super) fn show_node(
     match node.kind() {
         UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => {}
         UiNodeKind::Population(_) => {
-            return hint(
+            hint(
                 ui,
                 "The particles of the scene: one per row of the Table wired into it.",
             );
+            return overridden_columns(ui, document, id);
         }
         UiNodeKind::Value(value) => {
             label_editor(ui, id, &value.label, commands);
@@ -128,7 +129,8 @@ fn value_grid(
                 .and_then(|scene| scene.dimension())
                 .is_some()
         })
-        .map(|scene| document.particle_rules_min_rate(scene));
+        // Unknown when its graph does not project, which its compile reports.
+        .map(|scene| document.particle_rules_min_rate(scene).ok().flatten());
     egui::Grid::new(("inspector_values", id))
         .num_columns(2)
         .show(ui, |ui| {
@@ -182,15 +184,50 @@ fn value_grid(
     shown
 }
 
+/// Each column of the Table into the population `id` a rule writes over,
+/// and that rule: a column is where its attribute starts, never silently
+/// replaced.
+fn overridden_columns(ui: &mut Ui, document: &Document, id: NodeId) {
+    let Some(scene) = document.scene_of(id) else {
+        return;
+    };
+    // Unknown when its graph does not project, which its compile reports.
+    let overridden = document.overridden_columns(scene).unwrap_or_default();
+    for column in overridden.iter().filter(|column| column.population == id) {
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            format!(
+                "Its column `{}` is overridden by '{}'",
+                column.column,
+                document.label_of(column.rule)
+            ),
+        )
+        .on_hover_text("The rule sets that attribute at birth, over the column's value.");
+    }
+}
+
 /// The minimum rate a particle scene steps at, of its input at `input_hz`
-/// (0: none) and the highest its rules ask for, `rules_hz`, and why.
+/// (0: none) and the highest its rules ask for, `rules_hz`, and why; a rate
+/// below 0 Hz, which its running refuses, said invalid.
 fn min_rate_readout(input_hz: f64, rules_hz: Option<f64>) -> String {
+    if input_hz.is_nan() || input_hz < 0.0 {
+        return "invalid: a minimum rate is 0 Hz or more".to_owned();
+    }
     match (input_hz > 0.0, rules_hz) {
         (false, None) => "none".to_owned(),
-        (false, Some(rules)) => format!("none (rules: {rules} Hz)"),
-        (true, Some(rules)) if rules > input_hz => format!("{input_hz} Hz -> {rules} Hz (rules)"),
-        (true, _) => format!("{input_hz} Hz"),
+        (false, Some(rules)) => format!("none (rules: {})", hertz(rules)),
+        (true, Some(rules)) if rules > input_hz => {
+            format!("{} -> {} (rules)", hertz(input_hz), hertz(rules))
+        }
+        (true, _) => hertz(input_hz),
     }
+}
+
+/// `rate_hz` in hertz, to the hundredth at most: `29.97 Hz`, `60 Hz`.
+fn hertz(rate_hz: f64) -> String {
+    let rounded = format!("{rate_hz:.2}");
+    let trimmed = rounded.trim_end_matches('0').trim_end_matches('.');
+    format!("{trimmed} Hz")
 }
 
 /// The label of an Input, Output or Value UiNode, renamed with
@@ -322,10 +359,26 @@ mod tests {
     /// rules' only above the input's.
     #[test]
     fn the_minimum_rate_readout_says_which_rate_applies() {
-        assert_eq!(min_rate_readout(0.0, None), "none");
-        assert_eq!(min_rate_readout(0.0, Some(60.0)), "none (rules: 60 Hz)");
-        assert_eq!(min_rate_readout(30.0, Some(60.0)), "30 Hz -> 60 Hz (rules)");
-        assert_eq!(min_rate_readout(90.0, Some(60.0)), "90 Hz");
-        assert_eq!(min_rate_readout(30.0, None), "30 Hz");
+        let none = min_rate_readout(0.0, None);
+        assert!(none.contains("none") && !none.contains("Hz"));
+        let rules_alone = min_rate_readout(0.0, Some(60.0));
+        assert!(rules_alone.contains("none") && rules_alone.contains("60 Hz"));
+        let raised = min_rate_readout(30.0, Some(60.0));
+        assert!(raised.contains("30 Hz") && raised.contains("60 Hz") && raised.contains("rules"));
+        let above = min_rate_readout(90.0, Some(60.0));
+        assert!(above.contains("90 Hz") && !above.contains("60"));
+        assert!(min_rate_readout(30.0, None).contains("30 Hz"));
+    }
+
+    /// A rate is rounded to the hundredth, and one below 0 Hz, which the
+    /// runtime refuses, never reads as none.
+    #[test]
+    fn the_minimum_rate_readout_rounds_and_says_a_negative_rate_is_invalid() {
+        assert!(min_rate_readout(1.0 / 3.0, None).contains("0.33 Hz"));
+        assert!(min_rate_readout(29.97, None).contains("29.97 Hz"));
+        for invalid in [-1.0, f64::NAN] {
+            let readout = min_rate_readout(invalid, Some(60.0));
+            assert!(readout.contains("invalid") && !readout.contains("none"));
+        }
     }
 }
