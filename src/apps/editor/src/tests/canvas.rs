@@ -78,7 +78,7 @@ fn a_wire_dropped_on_empty_canvas_is_completed_by_the_node_picked() {
         Modifiers::NONE,
     );
 
-    click_label(&mut editor, "post.fs");
+    click_label(&mut editor, "post");
 
     let added = nodes(&editor)
         .into_iter()
@@ -98,7 +98,7 @@ fn a_node_inserted_by_double_clicking_a_wire_goes_with_one_undo() {
 
     let on_wire = wire_on_screen(&editor, wire_before);
     double_click_at(&mut editor, on_wire);
-    click_label(&mut editor, "float_then_image.fs");
+    click_label(&mut editor, "float_then_image");
     assert_eq!(nodes(&editor).len(), 3);
     assert!(!wires(&editor).contains(&wire_before));
 
@@ -189,7 +189,7 @@ fn a_right_click_on_empty_canvas_places_the_node_picked() {
     let mut editor = TestEditor::new();
     let at = on_screen(&editor, Pos2::ZERO);
     click_at(&mut editor, at, PointerButton::Secondary);
-    click_label(&mut editor, "generator.fs");
+    click_label(&mut editor, "generator");
     assert_eq!(nodes(&editor).len(), 1);
 }
 

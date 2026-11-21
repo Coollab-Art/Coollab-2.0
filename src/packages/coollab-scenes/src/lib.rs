@@ -230,6 +230,18 @@ impl LibraryEntryId {
         }
     }
 
+    /// What a menu lists it as: its file's name without the extension, a
+    /// built-in scene's label as it is.
+    pub fn display_name(&self) -> &str {
+        match self.library {
+            Library::BuiltIn => &self.name,
+            Library::Shipped | Library::User => Path::new(&self.name)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or(&self.name),
+        }
+    }
+
     /// Whether `other` sits at the same tab, category and name, whichever
     /// library: one of the two shadows the other.
     fn same_place(&self, other: &LibraryEntryId) -> bool {

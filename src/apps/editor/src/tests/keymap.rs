@@ -6,7 +6,7 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::{NodeT, Queryable};
 
 /// The nodes menu lists the library's scenes by name.
-const A_NODE_IN_THE_MENU: &str = "generator.fs";
+const A_NODE_IN_THE_MENU: &str = "generator";
 
 #[test]
 fn a_opens_the_nodes_menu() {

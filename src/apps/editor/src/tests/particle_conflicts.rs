@@ -300,7 +300,7 @@ fn hovering_a_rule_in_the_nodes_menu_shows_its_doc_and_what_it_turns_off() {
         style.interaction.show_tooltips_only_when_still = false;
     });
     // In the first row, in view.
-    editor.ui().get_by_label("click.clbparticlerule").hover();
+    editor.ui().get_by_label("click").hover();
     editor.settle();
     assert!(editor.ui().query_by_label_contains("clicks").is_some());
     assert!(editor.ui().query_by_label_contains("turns off").is_some());

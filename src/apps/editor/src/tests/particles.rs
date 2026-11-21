@@ -100,17 +100,18 @@ fn the_nodes_menu_offers_rules_only_in_a_particle_scene() {
         editor.settle();
     };
     open(&mut editor);
-    assert!(is_shown(&editor, "generator.fs"));
-    assert!(!is_shown(&editor, SPRAY));
+    assert!(is_shown(&editor, "generator"));
+    assert!(!is_shown(&editor, "spray"));
     editor.ui().key_press(Key::Escape);
     editor.settle();
 
     add_particle_scene(&mut editor);
     open(&mut editor);
-    assert!(is_shown(&editor, SPRAY));
+    assert!(is_shown(&editor, "spray"));
 }
 
-/// Every rule we ship is offered in a particle scene's nodes menu.
+/// Every rule we ship is offered in a particle scene's nodes menu, by its file's name without
+/// the extension.
 #[test]
 fn the_nodes_menu_offers_the_shipped_rules_in_a_particle_scene() {
     let mut editor = TestEditor::new();
@@ -125,11 +126,11 @@ fn the_nodes_menu_offers_the_shipped_rules_in_a_particle_scene() {
                 library: Library::Shipped,
                 tab: "Particles".to_owned(),
                 category: category.clone(),
-                name: name.clone(),
+                name,
             };
             let (entry, warnings) = LibraryEntry::read(&root, &id).unwrap();
             changes.push(LibraryFileChange::Upsert { entry, warnings });
-            names.push(name);
+            names.push(id.display_name().to_owned());
         }
     }
     assert!(names.len() >= 20, "{names:?}");

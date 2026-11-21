@@ -131,6 +131,9 @@ pub fn scenes_fitting(
             };
             document.existing_copy(&origin).is_none()
         })
-        .map(|entry| (entry.id.name.clone(), SceneToRun::Library(entry.id.clone())));
+        .map(|entry| {
+            let name = entry.id.display_name().to_owned();
+            (name, SceneToRun::Library(entry.id.clone()))
+        });
     in_project.into_iter().chain(in_library).collect()
 }

@@ -338,7 +338,7 @@ fn library_menu(
                     ui.colored_label(egui::Color32::RED, category_name);
                     let nodes = (category.entries.iter())
                         .filter(offered)
-                        .map(|node| (node.id.name.as_str(), Placing::from(node.id.clone())));
+                        .map(|node| (node.id.display_name(), Placing::from(node.id.clone())));
                     let id = egui::Id::new(("nodes_menu_grid", &tab.name, category_name));
                     let (clicked, hovered) = node_grid(ui, id, nodes);
                     if picked.is_none() {
