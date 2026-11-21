@@ -27,7 +27,7 @@ pub mod server;
 pub use history::History;
 pub use palette::{Palette, PaletteRow};
 
-use crate::document::{Changes, Document, Edit, NodeId, NodeIdMinter, SceneId};
+use crate::document::{Changes, Document, Edit, NodeId, NodeIdMinter, ParticleChanges, SceneId};
 use crate::errors::Errors;
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -488,6 +488,9 @@ pub struct CommandContext<'a> {
     /// What the OS file picker is modal to. `None` without a window.
     pub dialog_parent: Option<&'a Window>,
     history: &'a mut History,
+    /// What the edits of the command being executed may change of the
+    /// particle scenes' systems: resolved once they are all made.
+    particle_changes: ParticleChanges,
 }
 
 impl<'a> CommandContext<'a> {
@@ -553,24 +556,27 @@ impl<'a> CommandContext<'a> {
             origins,
             dialog_parent,
             history,
+            particle_changes: ParticleChanges::default(),
         }
     }
 
     /// Applies an edit to the document, as part of the entry being built.
     /// The only way a command changes the document.
     pub fn apply(&mut self, edit: Edit) -> Result<()> {
+        (self.document).note_particle_change(&edit, &mut self.particle_changes);
         edit.apply(self.document)
     }
 
-    /// Resolves the conflicts of the particle scenes holding `winners`, the
-    /// UiNodes this command placed, enabled, turned a toggle on or changed
-    /// the rule of, which win: the others' toggles turned off, or the
-    /// others disabled, in this command's undo entry, and a notice listing
-    /// each (`Document::particle_conflict_resolution`).
-    pub fn resolve_particle_conflicts(&mut self, winners: &BTreeSet<NodeId>) -> Result<()> {
-        let resolution = self.document.particle_conflict_resolution(winners)?;
+    /// Resolves the particle conflicts the command's edits may have made,
+    /// once they are all made: the UiNodes it placed, enabled, turned a
+    /// toggle on or changed the rule of win, the others' toggles turned off
+    /// or the others disabled, in its undo entry, and a notice listing each
+    /// (`Document::particle_conflict_resolution`).
+    fn resolve_particle_conflicts(&mut self) -> Result<()> {
+        let changes = std::mem::take(&mut self.particle_changes);
+        let resolution = self.document.particle_conflict_resolution(&changes)?;
         for edit in resolution.edits {
-            self.apply(edit)?;
+            edit.apply(self.document)?;
         }
         if let Some(notice) = resolution.notice {
             self.toasts.notice(notice);
@@ -715,7 +721,16 @@ pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<Co
     let coalesce = command.coalesce();
     let now = ctx.now_in_seconds();
     ctx.history.begin_entry(ctx.document, coalesce, now)?;
-    match ctx.execute_in_current_history_entry(command) {
+    ctx.particle_changes = ParticleChanges::default();
+    // A change of a particle scene's system ends with its conflicts
+    // resolved, whichever command made it.
+    let executed = ctx
+        .execute_in_current_history_entry(command)
+        .and_then(|outcome| {
+            ctx.resolve_particle_conflicts()?;
+            Ok(outcome)
+        });
+    match executed {
         Ok(outcome) => {
             ctx.history.commit_entry(ctx.document)?;
             Ok(outcome)

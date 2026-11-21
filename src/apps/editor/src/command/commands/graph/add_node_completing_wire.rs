@@ -11,7 +11,6 @@ use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::collections::BTreeSet;
 use utils::{OptionExt, Result};
 
 /// Place a node on the loose end of a wire dropped in empty space, and wire
@@ -48,7 +47,6 @@ impl Command for AddNodeCompletingWire {
             kind,
             pos: self.pos,
         })?;
-        ctx.resolve_particle_conflicts(&BTreeSet::from([id]))?;
         // A UiNode completing a wire into an existing UiNode's input is
         // upstream of it, so what is being previewed should not change. A
         // UiNode fed by a dropped output is what the user just made, and wants

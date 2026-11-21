@@ -14,7 +14,6 @@ use egui_noodle::Wire;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use std::collections::BTreeSet;
 use utils::{OptionExt, Result};
 
 /// Place a new node in the middle of a wire: the wire's source feeds its
@@ -99,7 +98,6 @@ impl Command for InsertNodeIntoWire {
             kind,
             pos: rect.min,
         })?;
-        ctx.resolve_particle_conflicts(&BTreeSet::from([id]))?;
         for edit in splice_edits(ctx.document, self.wire, id, image_input, image_output) {
             ctx.apply(edit)?;
         }

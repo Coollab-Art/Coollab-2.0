@@ -5,7 +5,6 @@ use crate::command::{
 use crate::document::{Edit, NodeId};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::collections::BTreeSet;
 use utils::Result;
 
 /// Enable or disable a rule or a "Particles from Table" node: a disabled one
@@ -25,10 +24,6 @@ impl Command for SetEnabled {
             id: self.node,
             enabled: self.enabled,
         })?;
-        // Enabling it is the most recent change: it wins.
-        if self.enabled {
-            ctx.resolve_particle_conflicts(&BTreeSet::from([self.node]))?;
-        }
         Ok(CommandOutput::Nothing.into())
     }
 

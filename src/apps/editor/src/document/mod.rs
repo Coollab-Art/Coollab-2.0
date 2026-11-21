@@ -43,7 +43,7 @@ pub use copy::AssetPlan;
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId, new_scene_id};
-
+pub use particles::{ParticleChanges, PlacingRule};
 pub use person::{Person, session_name};
 pub use plugging::{ProjectedPlug, WirePlug};
 pub use scene::*;

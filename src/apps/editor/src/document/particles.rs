@@ -1,12 +1,15 @@
 //! What the document says about its particle scenes' systems: their
-//! conflicts, resolved as the most recent change wins, what placing a rule
-//! would turn off, and the hints about what their rules leave to defaults.
+//! conflicts, resolved as the most recent change wins once a change's
+//! edits are made, what placing a rule would turn off or override, the
+//! columns of a population its rules override, and the hints about what
+//! their rules leave to defaults.
 
 use super::{Document, Edit, NodeId, SceneId, input_id};
 use compiler::ir::UpdateRate;
-use compiler::particles::{Dimension, ReflectedRule, drive_toggle_id, highest_min_rate};
+use compiler::particles::{Dimension, ReflectedRule, drive_toggle_id};
 use coollab_formats::ui_graph::{
-    self, ParticleHint, TurnOff, UiGraph, particle_hints, resolve_particle_conflicts,
+    self, ColumnOverride, ParticleHint, TurnOff, UiGraph, overridden_columns, particle_hints,
+    particle_rules_min_rate, resolve_particle_conflicts,
 };
 use coollab_formats::{ParticleRules, RuleCall, RuleId, UiNodeKind};
 use slots::prelude::{BoolValue, FrequencyValue, Value};
@@ -14,7 +17,23 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use utils::Result;
 
-/// What resolving a document's particle conflicts does: its edits, and what
+/// What a change's edits may change of the particle scenes' systems: the
+/// UiNodes they make win - placed, enabled, a toggle turned on, their rule
+/// changed - and the scenes their other edits may put in conflict. Noted
+/// as each edit is made ([`Document::note_particle_change`]), and resolved
+/// once all of them are ([`Document::particle_conflict_resolution`]), so no
+/// way of making a change can skip it.
+#[derive(Default)]
+pub struct ParticleChanges {
+    winners: BTreeSet<NodeId>,
+    scenes: BTreeSet<SceneId>,
+    /// An edit of what a particle scene may place - a table's columns, a
+    /// copy replaced, a scene removed - which reaches its particle scenes
+    /// through any number of graphs: every one of them.
+    every_scene: bool,
+}
+
+/// What resolving a change's particle conflicts does: its edits, and what
 /// to tell the user of them; `None` when nothing conflicted.
 #[derive(Default)]
 pub struct ConflictResolution {
@@ -22,8 +41,18 @@ pub struct ConflictResolution {
     pub notice: Option<String>,
 }
 
-/// The id of the rule [`Document::placing_rule_turns_off`] imagines placed:
-/// no entry of a project takes it, as no UiNode takes [`imagined_node`].
+/// What placing a rule would do, each said as the user is told of it: what
+/// the nodes menu tells on hover.
+#[derive(Clone, Default)]
+pub struct PlacingRule {
+    /// What it would turn off, as the notice would say it.
+    pub turns_off: Vec<String>,
+    /// The columns of the population's Table it would write over.
+    pub overrides: Vec<String>,
+}
+
+/// The id of the rule [`Document::placing_rule`] imagines placed: no entry
+/// of a project takes it, as no UiNode takes [`imagined_node`].
 const IMAGINED_RULE: RuleId = RuleId::from_raw(u64::MAX);
 
 fn imagined_node() -> NodeId {
@@ -31,26 +60,116 @@ fn imagined_node() -> NodeId {
 }
 
 impl Document {
-    /// What resolves the conflicts of the particle scenes holding UiNodes of
-    /// `winners` - those the change being made placed, enabled, turned a
-    /// toggle on or changed the rule of - which win: the edits turning the
-    /// others' toggles off or disabling them
+    /// Notes in `changes` what `edit`, about to be made, may change of the
+    /// particle scenes' systems. Read before the edit is made: a UiNode it
+    /// removes is in no scene after.
+    pub fn note_particle_change(&self, edit: &Edit, changes: &mut ParticleChanges) {
+        let scene_of = |node: NodeId| self.scene_of(node);
+        match edit {
+            Edit::AddNode {
+                id, scene, kind, ..
+            } => match kind {
+                UiNodeKind::Rule(_) | UiNodeKind::Population(_) => {
+                    changes.winners.insert(*id);
+                }
+                UiNodeKind::Scene(_)
+                | UiNodeKind::Input(_)
+                | UiNodeKind::InheritedInput(_)
+                | UiNodeKind::Output(_)
+                | UiNodeKind::Value(_) => {
+                    changes.scenes.insert(*scene);
+                }
+            },
+            Edit::SetEnabled { id, enabled: true } => {
+                changes.winners.insert(*id);
+            }
+            Edit::SetPinValue { id, input, value } => {
+                let Some(slot) = (self.node(*id))
+                    .and_then(|node| node.payload.scene_input(*input))
+                    .filter(|slot| slot.contract.compile_time)
+                else {
+                    return; // A plain value: compiled into nothing.
+                };
+                let turned_on = matches!(
+                    value.as_ref().or(slot.default.as_ref()),
+                    Some(Value::Bool(BoolValue(true)))
+                );
+                match turned_on {
+                    true => {
+                        changes.winners.insert(*id);
+                    }
+                    false => changes.scenes.extend(scene_of(*id)),
+                }
+            }
+            Edit::SetEnabled { id, enabled: false }
+            | Edit::RemoveNode(id)
+            | Edit::SetKind { id, .. }
+            | Edit::SetSplit { id, .. } => changes.scenes.extend(scene_of(*id)),
+            Edit::AddWire(wire) | Edit::RemoveWire(wire) | Edit::Rewire(wire) => {
+                changes.scenes.extend(scene_of(wire.to.node));
+            }
+            Edit::SetWireConversion { to, .. } => changes.scenes.extend(scene_of(to.node)),
+            // A rule changed is the most recent change: its UiNodes win.
+            Edit::UpdateCopy { id, .. } => {
+                let rules: Vec<NodeId> = (self.nodes_placing(&[*id]).into_iter())
+                    .filter(|node| {
+                        (self.node(*node))
+                            .is_some_and(|node| matches!(node.payload.kind(), UiNodeKind::Rule(_)))
+                    })
+                    .collect();
+                match rules.is_empty() {
+                    true => changes.every_scene = true,
+                    false => changes.winners.extend(rules),
+                }
+            }
+            Edit::RemoveScene(_)
+            | Edit::MakeTable { .. }
+            | Edit::AddColumn { .. }
+            | Edit::SetColumn { .. }
+            | Edit::RemoveColumn { .. } => changes.every_scene = true,
+            // Nothing a system plans from: a position, a name, a cell, what
+            // nothing places yet.
+            Edit::AddScene { .. }
+            | Edit::RenameScene { .. }
+            | Edit::AddCopy { .. }
+            | Edit::AddAsset { .. }
+            | Edit::UpdateAsset { .. }
+            | Edit::RemoveAsset(_)
+            | Edit::AddTable { .. }
+            | Edit::AddRow { .. }
+            | Edit::RemoveRow { .. }
+            | Edit::SetCell { .. }
+            | Edit::RecordSession { .. }
+            | Edit::SetMissing { .. }
+            | Edit::SetTags { .. }
+            | Edit::SetFollowsOrigin { .. }
+            | Edit::MoveNode { .. } => {}
+        }
+    }
+
+    /// What resolves the conflicts `changes` may have made, once their
+    /// edits are made, in each particle scene they reach: their winners
+    /// win, the others' toggles are turned off or the others disabled
     /// (`coollab_formats::ui_graph::resolve_particle_conflicts`), and the
-    /// notice listing each.
+    /// notice lists each.
     pub fn particle_conflict_resolution(
         &self,
-        winners: &BTreeSet<NodeId>,
+        changes: &ParticleChanges,
     ) -> Result<ConflictResolution> {
-        let scenes: BTreeSet<SceneId> = (winners.iter())
+        let mut scenes: BTreeSet<SceneId> = (changes.winners.iter())
             .filter_map(|winner| self.scene_of(*winner))
+            .chain(changes.scenes.iter().copied())
             .collect();
+        if changes.every_scene {
+            scenes.extend(self.authored_scenes().map(|(id, _, _)| id));
+        }
         let mut edits = Vec::new();
         let mut turned_off = Vec::new();
         for scene in scenes {
             let Some(parts) = self.particle_scene_parts(scene)? else {
                 continue;
             };
-            for turn_off in parts.resolve(self, winners) {
+            for turn_off in parts.resolve(self, &changes.winners) {
                 turned_off.push(self.describe(&turn_off));
                 edits.push(match turn_off {
                     TurnOff::Drive { node, role } => Edit::SetPinValue {
@@ -75,14 +194,10 @@ impl Document {
     }
 
     /// What placing `rule` in the particle scene `scene` would turn off,
-    /// each said as the notice would: what the nodes menu tells on hover.
-    pub fn placing_rule_turns_off(
-        &self,
-        scene: SceneId,
-        rule: &Arc<ReflectedRule>,
-    ) -> Result<Vec<String>> {
+    /// and which columns of its population's Table it would write over.
+    pub fn placing_rule(&self, scene: SceneId, rule: &Arc<ReflectedRule>) -> Result<PlacingRule> {
         let Some(mut parts) = self.particle_scene_parts(scene)? else {
-            return Ok(Vec::new());
+            return Ok(PlacingRule::default());
         };
         parts.ui_graph.nodes.push(ui_graph::UiNode {
             instance_label: String::new(),
@@ -98,10 +213,28 @@ impl Document {
         });
         parts.rules.insert(IMAGINED_RULE, Ok(rule.clone()));
         let turned_off = parts.resolve(self, &BTreeSet::from([imagined_node()]));
-        Ok(turned_off
-            .iter()
-            .map(|turn_off| self.describe(turn_off))
-            .collect())
+        for turn_off in &turned_off {
+            ui_graph::turn_off_in(&mut parts.ui_graph, turn_off);
+        }
+        let overrides = (parts.overridden_columns(self).into_iter())
+            .filter(|overridden| overridden.rule == imagined_node())
+            .map(|overridden| format!("the Table's `{}` column", overridden.column))
+            .collect();
+        Ok(PlacingRule {
+            turns_off: (turned_off.iter())
+                .map(|turn_off| self.describe(turn_off))
+                .collect(),
+            overrides,
+        })
+    }
+
+    /// The columns of the population's Table the rules of the particle
+    /// scene `scene` write over; none for a scene of another kind.
+    pub fn overridden_columns(&self, scene: SceneId) -> Result<Vec<ColumnOverride>> {
+        let Some(parts) = self.particle_scene_parts(scene)? else {
+            return Ok(Vec::new());
+        };
+        Ok(parts.overridden_columns(self))
     }
 
     /// The hints about the particle scene `scene`'s system; none for a scene
@@ -118,18 +251,20 @@ impl Document {
         ))
     }
 
-    /// The highest minimum rate the enabled rules of the particle scene
-    /// `scene` ask for, which it steps at least at, whatever its minimum
-    /// rate input says; `None` when none asks.
-    pub fn particle_rules_min_rate(&self, scene: SceneId) -> Option<FrequencyValue> {
-        let graph = self.scene(scene)?.graph_source()?.graph();
-        let rules = (graph.nodes())
-            .filter(|(_, node)| node.payload.enabled())
-            .filter_map(|(_, node)| {
-                let rule = self.entries().rules.get(&node.payload.kind().rule()?)?;
-                rule.reflected.as_deref().ok()
-            });
-        highest_min_rate(rules)
+    /// The highest minimum rate the rules of the particle scene `scene`'s
+    /// system ask for, which it steps at least at, whatever its minimum
+    /// rate input says; `None` when none asks, or for a scene of another
+    /// kind.
+    pub fn particle_rules_min_rate(&self, scene: SceneId) -> Result<Option<FrequencyValue>> {
+        let Some(parts) = self.particle_scene_parts(scene)? else {
+            return Ok(None);
+        };
+        Ok(particle_rules_min_rate(
+            &parts.ui_graph,
+            self.callable_scenes(),
+            &parts.rules,
+            parts.dimension,
+        ))
     }
 
     /// The particle scene `scene` as its system is told from; `None` for a
@@ -148,19 +283,21 @@ impl Document {
         }))
     }
 
+    /// The label of `node`, or its id once it is gone.
+    pub fn label_of(&self, node: NodeId) -> String {
+        self.node(node).map_or_else(
+            || node.to_string(),
+            |node| node.payload.instance_label().to_owned(),
+        )
+    }
+
     /// `turn_off` as the user is told of it.
     fn describe(&self, turn_off: &TurnOff) -> String {
-        let label_of = |node: NodeId| {
-            self.node(node).map_or_else(
-                || node.to_string(),
-                |node| node.payload.instance_label().to_owned(),
-            )
-        };
         match turn_off {
             TurnOff::Drive { node, role } => {
-                format!("Drive {} on '{}'", role.label(), label_of(*node))
+                format!("Drive {} on '{}'", role.label(), self.label_of(*node))
             }
-            TurnOff::Disable(node) => format!("'{}'", label_of(*node)),
+            TurnOff::Disable(node) => format!("'{}'", self.label_of(*node)),
         }
     }
 }
@@ -179,6 +316,15 @@ impl ParticleSceneParts {
             &self.rules,
             self.dimension,
             winners,
+        )
+    }
+
+    fn overridden_columns(&self, document: &Document) -> Vec<ColumnOverride> {
+        overridden_columns(
+            &self.ui_graph,
+            document.callable_scenes(),
+            &self.rules,
+            self.dimension,
         )
     }
 }

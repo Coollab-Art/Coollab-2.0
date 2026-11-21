@@ -5,7 +5,7 @@
 
 use super::EditorState;
 use super::WatchLookedForAt;
-use crate::document::{AssetFile, AssetId, EntryInProject, NewVersion, SceneId};
+use crate::document::{AssetFile, AssetId, EntryInProject, NewVersion, ParticleChanges, SceneId};
 use crate::errors::{Location, StatusKey};
 use crate::project::{
     BringInAssetFiles, Check, CheckProjectFiles, Found, StartWatchingProjectFiles,
@@ -198,30 +198,48 @@ impl EditorState {
             .collect();
         for (scene, version) in following {
             let version_hash = version.origin.version_hash();
+            let mut changes = ParticleChanges::default();
             let applied = self
                 .document
                 .update_edits(scene, version)
-                .and_then(|edits| self.document.apply_unrecorded(edits))
-                .and_then(|()| {
-                    let placing = self.document.nodes_placing(&[scene]);
-                    let resolution = (self.document)
-                        .particle_conflict_resolution(&placing.into_iter().collect())?;
-                    self.document.apply_unrecorded(resolution.edits)?;
-                    if let Some(notice) = resolution.notice {
-                        self.toasts.notice(notice);
+                .and_then(|edits| {
+                    for edit in &edits {
+                        self.document.note_particle_change(edit, &mut changes);
                     }
-                    Ok(())
+                    self.document.apply_unrecorded(edits)
                 });
+            let name = self
+                .document
+                .scene(scene)
+                .map_or_else(String::new, |scene| scene.name().to_owned());
             if let Err(error) = applied {
                 self.failed_follows.insert((scene, version_hash));
-                let name = self
-                    .document
-                    .scene(scene)
-                    .map_or_else(String::new, |scene| scene.name().to_owned());
                 self.errors.report(
                     error.context(format!("could not follow the newer version of '{name}'")),
                     None,
                 );
+                continue;
+            }
+            // Landed: what fails from here is resolving what it conflicts
+            // with, as a command's edits end.
+            let resolved = (self.document)
+                .particle_conflict_resolution(&changes)
+                .and_then(|resolution| {
+                    self.document.apply_unrecorded(resolution.edits)?;
+                    Ok(resolution.notice)
+                });
+            match resolved {
+                Ok(notice) => {
+                    if let Some(notice) = notice {
+                        self.toasts.notice(notice);
+                    }
+                }
+                Err(error) => self.errors.report(
+                    error.context(format!(
+                        "could not turn off what conflicts with the newer version of '{name}'"
+                    )),
+                    None,
+                ),
             }
         }
     }

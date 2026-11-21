@@ -41,7 +41,5 @@ fn update_from_origin(ctx: &mut CommandContext, scene: SceneId) -> Result<()> {
     for edit in ctx.document.update_edits(scene, version)? {
         ctx.apply(edit)?;
     }
-    // The rule changed is the most recent change: its UiNodes win.
-    let placing = ctx.document.nodes_placing(&[scene]);
-    ctx.resolve_particle_conflicts(&placing.into_iter().collect())
+    Ok(())
 }

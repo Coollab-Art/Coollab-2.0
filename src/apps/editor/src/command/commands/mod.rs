@@ -434,7 +434,6 @@ fn add_portable_nodes(
             },
         }))?;
     }
-    ctx.resolve_particle_conflicts(&added.values().copied().collect())?;
     Ok(added)
 }
 
