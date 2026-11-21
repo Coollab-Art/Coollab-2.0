@@ -18,6 +18,7 @@ use slots::prelude::Value;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpForEachRow {
     pub label: Option<String>,
+    #[callee]
     pub body: FunctionId,
     /// What each parameter of `body` gets, in its order.
     #[input_pins]

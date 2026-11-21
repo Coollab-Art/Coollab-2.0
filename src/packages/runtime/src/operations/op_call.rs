@@ -15,6 +15,7 @@ use std::time::Duration;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpCall {
     pub label: Option<String>,
+    #[callee]
     pub function: FunctionId,
     /// One per parameter of `function`, in its order.
     pub arguments: Vec<UntypedInputPin>,

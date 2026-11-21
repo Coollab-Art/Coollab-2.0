@@ -13,7 +13,9 @@ pub struct OpMatchOption {
     /// Bundle's, each holding a value or all none together (a Table read
     /// back, every column of one readback).
     pub option: Vec<UntypedInputPin>,
+    #[callee]
     pub some: FunctionId,
+    #[callee]
     pub none: FunctionId,
     /// What a `Live` pull shows while the option is pending, before either
     /// case runs: the one of its output's type (`Placeholder::of_data_type`).

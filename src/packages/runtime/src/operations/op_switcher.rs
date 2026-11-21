@@ -11,6 +11,7 @@ pub struct OpSwitcher {
     pub label: Option<String>,
     pub active_scene: InputPin<DtyInteger>,
     /// Never empty: a switcher with no scene expands to a flat color.
+    #[callee]
     pub scenes: Vec<FunctionId>,
     /// `None` cuts.
     #[input_pins]
@@ -26,6 +27,7 @@ pub struct OpSwitcher {
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct Transition {
     /// `(outgoing image, incoming image, progress) -> image`.
+    #[callee]
     pub function: FunctionId,
     /// The time progress is measured against: the switcher's current time.
     pub current_time: InputPin<DtyTimePoint>,

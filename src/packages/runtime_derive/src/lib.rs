@@ -64,13 +64,17 @@ pub fn derive_enum_data_type(input: TokenStream) -> TokenStream {
 /// an `Option` or a `Vec`), and every field marked `#[input_pins]`, a type
 /// holding pins of its own (which derives `InputPins` too). Its
 /// configuration, what keys it beside its inputs' keys: every other field
-/// but those saying where it sits - its `label`, the functions it calls (a
-/// field whose type names a `FunctionId`: their output keys say what they
-/// computed) and the fields marked `#[not_keyed]` - and of its pins, their
-/// shape alone, never what they are plugged into. A field whose type has no
-/// `Hash` names the function hashing it, `#[keyed_by(hash_floats)]`. On an
-/// enum, the fields of the variant it holds.
-#[proc_macro_derive(InputPins, attributes(input_pins, not_keyed, keyed_by))]
+/// but those saying where it sits - its `label`, the functions it calls,
+/// marked `#[callee]` (their output keys say what they computed), and the
+/// fields marked `#[not_keyed]` - and of its pins, their shape alone, never
+/// what they are plugged into. A field whose type has no `Hash` names the
+/// function hashing it, `#[keyed_by(hash_floats)]`. On an enum, the fields of
+/// the variant it holds.
+///
+/// A callee is a `FunctionId`, bare or in an `Option` or a `Vec`: a field
+/// naming one otherwise is refused, as is one not marked, so nothing it holds
+/// beside it is dropped from the configuration, nor a callee keyed by its id.
+#[proc_macro_derive(InputPins, attributes(input_pins, not_keyed, keyed_by, callee))]
 pub fn derive_input_pins(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let name = &input.ident;
@@ -92,7 +96,7 @@ pub fn derive_input_pins(input: TokenStream) -> TokenStream {
                 });
             let hashes = data.fields.iter().enumerate().map(|(index, field)| {
                 let member = member(index, field);
-                hash_field(field, quote!(&#member))
+                hash_field(field, quote!(&#member)).unwrap_or_else(syn::Error::into_compile_error)
             });
             (quote! { #(#pushes)* }, quote! { #(#hashes)* })
         }
@@ -129,6 +133,7 @@ pub fn derive_input_pins(input: TokenStream) -> TokenStream {
                 let hashes = variant.fields.iter().enumerate().map(|(index, field)| {
                     let binding = format_ident!("field_{index}");
                     hash_field(field, quote!(#binding))
+                        .unwrap_or_else(syn::Error::into_compile_error)
                 });
                 quote! { #[allow(unused_variables)] Self::#variant_name #pattern => { #(#hashes)* } }
             });
@@ -167,24 +172,68 @@ fn is_pins(field: &syn::Field) -> bool {
 }
 
 /// What hashes the field, `value`, into its op's configuration: nothing for
-/// where the op sits, the shape of pins, the field itself otherwise.
-fn hash_field(field: &syn::Field, value: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
+/// where the op sits, the shape of pins, the field itself otherwise. Refuses
+/// a callee not marked `#[callee]`, and a field so marked holding more than
+/// callees.
+fn hash_field(
+    field: &syn::Field,
+    value: proc_macro2::TokenStream,
+) -> syn::Result<proc_macro2::TokenStream> {
     let ty = &field.ty;
+    let refused = |message| Err(syn::Error::new_spanned(field, message));
+    match (
+        has_attribute(field, "callee"),
+        names_any(quote!(#ty), &["FunctionId"]),
+    ) {
+        (true, _) if is_callee_type(ty) => return Ok(quote! {}),
+        (true, _) => {
+            return refused(
+                "a `#[callee]` field holds a `FunctionId`, bare or in an `Option` or a `Vec`",
+            );
+        }
+        (false, true) => {
+            return refused(
+                "a field naming a `FunctionId` is a callee: mark it `#[callee]`, and hold the `FunctionId` alone (bare, or in an `Option` or a `Vec`)",
+            );
+        }
+        (false, false) => {}
+    }
     let is_label = field.ident.as_ref().is_some_and(|ident| ident == "label");
-    if is_label || has_attribute(field, "not_keyed") || names_any(quote!(#ty), &["FunctionId"]) {
+    Ok(if is_label || has_attribute(field, "not_keyed") {
         quote! {}
     } else if is_pins(field) {
         quote! { ::runtime::operations::prelude::InputPins::hash_configuration(#value, hasher); }
     } else if let Some(attribute) =
         (field.attrs.iter()).find(|attribute| attribute.path().is_ident("keyed_by"))
     {
-        match attribute.parse_args::<syn::Path>() {
-            Ok(function) => quote! { #function(#value, hasher); },
-            Err(error) => error.to_compile_error(),
-        }
+        let function = attribute.parse_args::<syn::Path>()?;
+        quote! { #function(#value, hasher); }
     } else {
         quote! { ::std::hash::Hash::hash(#value, hasher); }
+    })
+}
+
+/// Whether `ty` is a `FunctionId`, bare or in an `Option` or a `Vec`.
+fn is_callee_type(ty: &syn::Type) -> bool {
+    let last_segment = |ty: &syn::Type| match ty {
+        syn::Type::Path(path) if path.qself.is_none() => path.path.segments.last().cloned(),
+        _ => None,
+    };
+    let Some(segment) = last_segment(ty) else {
+        return false;
+    };
+    if segment.ident == "FunctionId" {
+        return segment.arguments.is_none();
     }
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return false;
+    };
+    let [syn::GenericArgument::Type(inner)] = Vec::from_iter(&arguments.args)[..] else {
+        return false;
+    };
+    (segment.ident == "Option" || segment.ident == "Vec")
+        && last_segment(inner)
+            .is_some_and(|inner| inner.ident == "FunctionId" && inner.arguments.is_none())
 }
 
 fn has_attribute(field: &syn::Field, name: &str) -> bool {
@@ -197,4 +246,36 @@ fn names_any(tokens: proc_macro2::TokenStream, names: &[&str]) -> bool {
         TokenTree::Group(group) => names_any(group.stream(), names),
         TokenTree::Punct(_) | TokenTree::Literal(_) => false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn is_callee(ty: &str) -> bool {
+        is_callee_type(&syn::parse_str(ty).unwrap())
+    }
+
+    /// A callee field holds its functions alone: anything beside them would
+    /// be dropped from the configuration with them.
+    #[test]
+    fn a_callee_is_a_function_id_bare_or_in_an_option_or_a_vec() {
+        for callee in [
+            "FunctionId",
+            "Option<FunctionId>",
+            "Vec<FunctionId>",
+            "crate::FunctionId",
+        ] {
+            assert!(is_callee(callee), "{callee}");
+        }
+        for other in [
+            "Vec<(FunctionId, Encoding)>",
+            "Option<Vec<FunctionId>>",
+            "HashMap<FunctionId, Encoding>",
+            "StateDeclaration",
+            "Encoding",
+        ] {
+            assert!(!is_callee(other), "{other}");
+        }
+    }
 }
