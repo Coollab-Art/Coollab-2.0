@@ -39,7 +39,7 @@ use crate::document::{
     PortableScene, SceneCall, SceneId, UiNodeKind, new_scene_id,
 };
 use coollab_formats::own_ui_node;
-use coollab_scenes::SceneInLibraryId;
+use coollab_scenes::LibraryEntryId;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
 use schemars::JsonSchema;
@@ -153,7 +153,7 @@ fn require_scene(ctx: &CommandContext, scene: SceneId) -> Availability {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SceneToRun {
-    Library(SceneInLibraryId),
+    Library(LibraryEntryId),
     Scene(SceneId),
 }
 
@@ -168,14 +168,14 @@ pub enum Placing {
     Scene(SceneToRun),
 }
 
-impl From<SceneInLibraryId> for SceneToRun {
-    fn from(entry: SceneInLibraryId) -> Self {
+impl From<LibraryEntryId> for SceneToRun {
+    fn from(entry: LibraryEntryId) -> Self {
         SceneToRun::Library(entry)
     }
 }
 
-impl From<SceneInLibraryId> for Placing {
-    fn from(entry: SceneInLibraryId) -> Self {
+impl From<LibraryEntryId> for Placing {
+    fn from(entry: LibraryEntryId) -> Self {
         Placing::Scene(SceneToRun::Library(entry))
     }
 }
@@ -260,7 +260,7 @@ impl Placing {
 }
 
 /// What every command that names a library entry answers when it is not there.
-fn missing_library_entry(entry_id: &SceneInLibraryId) -> Availability {
+fn missing_library_entry(entry_id: &LibraryEntryId) -> Availability {
     Availability::Unavailable {
         reason: format!(
             "no node named {} in the library - check the file exists under res/Library",
@@ -272,7 +272,7 @@ fn missing_library_entry(entry_id: &SceneInLibraryId) -> Availability {
 /// The project's copy of the library entry at `entry_id`, copied now unless
 /// the project already holds one of the same content: a project runs its own
 /// copies, never the library's files (`211-Scenes and Library Copies.md`).
-fn ensure_copy(ctx: &mut CommandContext, entry_id: &SceneInLibraryId) -> Result<SceneId> {
+fn ensure_copy(ctx: &mut CommandContext, entry_id: &LibraryEntryId) -> Result<SceneId> {
     let entry = ctx
         .library
         .find(entry_id)
@@ -339,7 +339,7 @@ fn add_portable_nodes(
         let same_here = ctx
             .document
             .scene(id)
-            .is_some_and(|here| here.format_source() == Some(&portable.source));
+            .is_some_and(|here| here.copy_source() == Some(&portable.source));
         let shared = portable
             .origin
             .as_ref()

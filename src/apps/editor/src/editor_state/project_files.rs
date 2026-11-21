@@ -5,7 +5,7 @@
 
 use super::EditorState;
 use super::WatchLookedForAt;
-use crate::document::{AssetFile, AssetId, NewVersion, SceneId, SceneInProject};
+use crate::document::{AssetFile, AssetId, EntryInProject, NewVersion, SceneId};
 use crate::errors::{Location, StatusKey};
 use crate::project::{
     BringInAssetFiles, Check, CheckProjectFiles, Found, StartWatchingProjectFiles,
@@ -186,7 +186,7 @@ impl EditorState {
             .filter(|(scene, version)| {
                 self.document
                     .scene(**scene)
-                    .is_some_and(SceneInProject::follows_origin)
+                    .is_some_and(EntryInProject::follows_origin)
                     && !self
                         .failed_follows
                         .contains(&(**scene, version.origin.version_hash()))

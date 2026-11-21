@@ -146,7 +146,7 @@ fn wire_key(to: InPin<NodeId>) -> String {
 mod tests {
     use super::super::{insert_scene, scenes};
     use super::*;
-    use crate::document::SceneSource;
+    use crate::document::EntrySource;
 
     /// Each part is written on its own: one no longer chosen goes, the
     /// others stay.
@@ -168,8 +168,8 @@ mod tests {
         add_wire(&doc, scene, wire).unwrap();
         let conversion_of =
             |doc: &LoroDoc| match scenes(doc).unwrap().remove(&scene).unwrap().source {
-                SceneSource::Graph(graph) => graph.conversions.get(&wire.to).copied(),
-                SceneSource::Format(_) | SceneSource::AuthoredTable(_) => panic!("a graph"),
+                EntrySource::Graph(graph) => graph.conversions.get(&wire.to).copied(),
+                EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => panic!("a graph"),
             };
         let rounded_and_wrapped = Conversion {
             kind: Some(slots::WireReading::NumberToInteger(slots::Rounding::Ceil)),

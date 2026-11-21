@@ -16,7 +16,7 @@ use coollab_formats::{
     GRAPH_UI_NODE_PIN, GraphScene, InheritedInputDeclaration, OutputDeclaration, SceneCall,
     UiNodeKind,
 };
-use coollab_scenes::FormatSource;
+use coollab_scenes::CopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::{ClockRole, InheritedRole, SlotId, SlotPath, SlotType};
@@ -67,7 +67,7 @@ pub fn test() -> Result<Project> {
 fn scenes(child: UiGraph) -> Result<CallableScenes> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/graph/time_from_the_placing_graph/moving_disc.fs");
-    let source = FormatSource::read(&path)?;
+    let source = CopySource::read(&path)?;
     let mut scenes = CallableScenes::new();
     scenes.insert_keeping_compiles(CallableScene::from_source(
         MOVING_DISC,

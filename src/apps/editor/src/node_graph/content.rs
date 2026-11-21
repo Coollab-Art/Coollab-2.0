@@ -10,7 +10,7 @@
 
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    Document, NewVersion, NodeId, PinKind, SceneId, SceneInProject, UiNode, UiNodeKind,
+    Document, EntryInProject, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind,
 };
 use crate::preview_profile::PreviewProfile;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
@@ -101,7 +101,7 @@ impl<'a> GraphContent<'a> {
         let named = scenes.len() > 1;
         for &scene in scenes {
             let in_project = self.document.scene(scene);
-            let mut follows = in_project.is_some_and(SceneInProject::follows_origin);
+            let mut follows = in_project.is_some_and(EntryInProject::follows_origin);
             let label = match (named, in_project) {
                 (true, Some(in_project)) => format!("Follow what {} came from", in_project.name()),
                 (true, None) | (false, _) => "Follow what it came from".to_owned(),

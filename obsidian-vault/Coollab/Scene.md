@@ -61,7 +61,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 ## Design friction, from [224-Scenes as Called Functions](../../post-mortems/224-Scenes%20as%20Called%20Functions.md)
 
 - An ISF's signature is computed twice per compile: `IsfSource::compile` parses the header for the signature, then the ISF's nodes parse it again; `SceneFormat::build_graph` gets no `&Signature`, so the parameter slots match the call's pins only because both sides call the same `signature()` - `DtnCall`'s codegen check is the backstop. Pass the signature to `compile`?
-- A library entry holds its source twice: `SceneInLibrary::source` (what a project copies) and a clone captured by its `CallableScene`'s compile closure.
+- A library entry holds its source twice: `LibraryEntry::source` (what a project copies) and a clone captured by its `CallableScene`'s compile closure.
 - A source does two jobs: what the scene is (its identity, what an update compares) and where its files are. `content_hash` has to map the files to their hashes to hash only the first; moving a library must not change a scene's version.
 - Matching an asset by name forced a name on an image scene's one file (a private `"image"`): a zip of two versions of the same source shape would need no names.
 - `CallableScene::unloadable` exists for a scene that fails before it has a source on disk (an asset missing): a second constructor beside `of`.

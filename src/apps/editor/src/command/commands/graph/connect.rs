@@ -7,7 +7,7 @@ use crate::command::{
 };
 use crate::document::{Edit, NodeId, WirePlug, input_id, output_id};
 use coollab_formats::scene_for_quick_fix;
-use coollab_scenes::SceneInLibraryId;
+use coollab_scenes::LibraryEntryId;
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -152,7 +152,7 @@ fn place_quick_fix(
             .map(|(a, b)| a.lerp(b, 0.5))
             .internal_context("bridging nodes that are gone, which availability refuses")?
     };
-    let placing = Placing::from(SceneInLibraryId::built_in(inserted));
+    let placing = Placing::from(LibraryEntryId::built_in(inserted));
     let kind = placed_kind(ctx, &placing, scene)?;
     let id = ctx.node_ids.mint();
     ctx.apply(Edit::AddNode {

@@ -17,7 +17,7 @@ use coollab_formats::{
     BuiltInSource, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, SceneCall,
     UiNodeKind, ValueDeclaration, own_ui_node_value_key,
 };
-use coollab_scenes::FormatSource;
+use coollab_scenes::CopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{NumberValue, Value};
@@ -81,8 +81,8 @@ pub fn test() -> Result<Project> {
 fn scenes(predicate: UiGraph) -> Result<CallableScenes> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/built_in/filter_by_graph_scene/rows.csv");
-    let rows = FormatSource::read(&path)?;
-    let built_in = |id: &str| FormatSource::BuiltIn(BuiltInSource { id: id.to_owned() });
+    let rows = CopySource::read(&path)?;
+    let built_in = |id: &str| CopySource::BuiltIn(BuiltInSource { id: id.to_owned() });
     let mut scenes = CallableScenes::new();
     for (id, name, source) in [
         (ROWS, "rows", rows),

@@ -9,7 +9,7 @@ use crate::document::NodeId;
 use crate::document::test_support::{POST_PROCESS_REORDERED, entry_id};
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
-use coollab_scenes::SceneInLibrary;
+use coollab_scenes::LibraryEntry;
 use egui::Pos2;
 
 fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
@@ -114,7 +114,7 @@ fn an_image_of_the_library_is_placed_as_a_node() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
     red_image(library.path(), "logo.png");
-    let entry = SceneInLibrary::read(library.path(), &entry_id("logo.png"))
+    let entry = LibraryEntry::read(library.path(), &entry_id("logo.png"))
         .unwrap()
         .0;
     editor.apply_library_reload(
@@ -143,7 +143,7 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
     let load = |editor: &mut TestEditor| {
-        let entry = SceneInLibrary::read(library.path(), &entry_id("logo.png"))
+        let entry = LibraryEntry::read(library.path(), &entry_id("logo.png"))
             .unwrap()
             .0;
         editor.apply_library_reload(
@@ -192,7 +192,7 @@ fn an_imported_image_is_copied_into_the_project() {
     let library = tempfile::tempdir().unwrap();
     let id = entry_id("textured.fs");
     red_image(library.path(), "noise.png");
-    let (entry, warnings) = SceneInLibrary::read_isf_beside(library.path(), &id, TEXTURED).unwrap();
+    let (entry, warnings) = LibraryEntry::read_isf_beside(library.path(), &id, TEXTURED).unwrap();
     editor.apply_library_reload(vec![LibraryFileChange::Upsert { entry, warnings }], None);
 
     let node = place(&mut editor, "textured.fs", Pos2::ZERO);

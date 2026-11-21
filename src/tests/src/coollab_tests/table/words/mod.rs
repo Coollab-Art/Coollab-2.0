@@ -12,7 +12,7 @@ use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{SceneCall, UiNodeKind};
-use coollab_scenes::FormatSource;
+use coollab_scenes::CopySource;
 use runtime::{AuthoredTables, ColumnId, NodeId, TableId};
 use scene_format::{CallableScene, CallableScenes, FileFormat, FileOnDisk, SceneHashes, SceneId};
 use slots::{ElementRole, Role, TypeKind};
@@ -28,7 +28,7 @@ pub fn test_authored() -> Result<Project> {
     let authored = words();
     let mut tables = AuthoredTables::new();
     tables.set(WORDS_TABLE, authored.cells()?);
-    let source = FormatSource::Table(authored.source::<FileOnDisk>(WORDS_TABLE));
+    let source = CopySource::Table(authored.source::<FileOnDisk>(WORDS_TABLE));
     Ok(Project {
         graph: placing_words(),
         shown: UiNodeIndex(0),
@@ -46,7 +46,7 @@ pub fn test_csv() -> Result<Project> {
     Ok(Project {
         graph: placing_words(),
         shown: UiNodeIndex(0),
-        scenes: scenes(FormatSource::read(&path)?),
+        scenes: scenes(CopySource::read(&path)?),
         authored: Authored::default(),
     })
 }
@@ -67,7 +67,7 @@ fn placing_words() -> UiGraph {
     }
 }
 
-fn scenes(words: FormatSource<FileOnDisk>) -> CallableScenes {
+fn scenes(words: CopySource<FileOnDisk>) -> CallableScenes {
     let mut scenes = CallableScenes::new();
     let hashes = SceneHashes::of_whole_source(words.version_hash());
     scenes.insert_keeping_compiles(CallableScene::from_source(WORDS, "words", hashes, words));

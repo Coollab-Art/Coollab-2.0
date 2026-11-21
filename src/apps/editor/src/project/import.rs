@@ -6,7 +6,7 @@
 
 use crate::command::schema;
 use crate::document::{Asset, AssetFile, AssetId, SceneId};
-use coollab_scenes::{Format, FormatSource};
+use coollab_scenes::{CopySource, Format};
 use egui::Pos2;
 use scene_format::{FileFormat, FileOnDisk};
 use schemars::JsonSchema;
@@ -57,7 +57,7 @@ pub enum ImportedContent {
     /// its updates.
     Copied {
         path: PathBuf,
-        source: FormatSource<FileOnDisk>,
+        source: CopySource<FileOnDisk>,
     },
     /// An image already where the project reads it: moved into its assets,
     /// or linked. Nothing to update it from.
@@ -93,7 +93,7 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf
         // Named after the folders from the one picked down, that one included.
         let base = picked.parent().unwrap_or(picked);
         for path in files {
-            let Some(format) = FormatSource::<FileOnDisk>::format_of(&path) else {
+            let Some(format) = CopySource::<FileOnDisk>::format_of(&path) else {
                 skipped.push(path);
                 continue;
             };
@@ -186,7 +186,7 @@ fn import_content(
         (Format::Isf | Format::Table, _) | (Format::Image, ImportMode::Copy) => {
             return Ok(ImportedContent::Copied {
                 path: path.clone(),
-                source: FormatSource::read(path)?,
+                source: CopySource::read(path)?,
             });
         }
         (Format::Image, ImportMode::Link) => AssetFile::linked(path, folder, machine_id)?,

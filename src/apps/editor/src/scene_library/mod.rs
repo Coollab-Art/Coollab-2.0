@@ -5,7 +5,7 @@ mod watch;
 
 pub use watch::{StartWatchingLibraryFiles, keep_watching_library_files};
 
-use coollab_scenes::{Library, SceneInLibrary, SceneInLibraryId, SceneLibrary};
+use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
 use isf::IsfSource;
 use runtime::operations::image_file_extensions;
 use scene_format::{FileFormat, FileOnDisk};
@@ -91,14 +91,14 @@ fn load_scene_library() -> SceneLibrary {
 pub enum LibraryFileChange {
     /// With what loaded differently from what the file asked for.
     Upsert {
-        entry: SceneInLibrary,
+        entry: LibraryEntry,
         warnings: Vec<Error>,
     },
-    Remove(SceneInLibraryId),
+    Remove(LibraryEntryId),
     /// The file could not be read or parsed: the library keeps its last
     /// good version, and the editor shows the error on the UiNode.
     Invalid {
-        id: SceneInLibraryId,
+        id: LibraryEntryId,
         error: Error,
     },
 }
@@ -127,17 +127,14 @@ pub fn read_library_file_changes(
             .filter(|(_, root)| path.starts_with(root))
             .max_by_key(|(_, root)| root.components().count())
             .and_then(|(library, root)| {
-                Some((
-                    SceneInLibraryId::from_path(&path, *library, root).ok()?,
-                    root,
-                ))
+                Some((LibraryEntryId::from_path(&path, *library, root).ok()?, root))
             })
         else {
             continue;
         };
         match event {
             foldwatch::Event::Added | foldwatch::Event::Changed => {
-                match SceneInLibrary::read(root, &id) {
+                match LibraryEntry::read(root, &id) {
                     Ok((entry, warnings)) => {
                         changes.push(LibraryFileChange::Upsert { entry, warnings });
                     }
@@ -240,7 +237,7 @@ mod tests {
     use compiler::ir::UpdateRate;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
     use coollab_formats::{Audience, SceneCall, UiNodeKind};
-    use coollab_scenes::FormatSource;
+    use coollab_scenes::CopySource;
     use runtime::NodeId;
 
     const GENERATOR: &str = r#"/*
@@ -297,7 +294,7 @@ void main() { gl_FragColor = vec4(1.0); }
     /// places it: a project runs its own copies, never the library's files
     /// (`211-Scenes and Library Copies.md`). Each entry's copy in the project,
     /// with the project to compile against.
-    fn placed_in_a_project(library: &SceneLibrary) -> (Document, Vec<(SceneInLibraryId, SceneId)>) {
+    fn placed_in_a_project(library: &SceneLibrary) -> (Document, Vec<(LibraryEntryId, SceneId)>) {
         let mut document = Document::new();
         let mut placed = Vec::new();
         for entry in library.entries() {
@@ -320,13 +317,11 @@ void main() { gl_FragColor = vec4(1.0); }
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
-        let for_tests: Vec<SceneInLibraryId> = scene_library
+        let for_tests: Vec<LibraryEntryId> = scene_library
             .entries()
             .filter(|entry| match entry.source() {
-                FormatSource::BuiltIn(source) => {
-                    source.scene().unwrap().audience == Audience::Tests
-                }
-                FormatSource::Isf(_) | FormatSource::Image(_) | FormatSource::Table(_) => false,
+                CopySource::BuiltIn(source) => source.scene().unwrap().audience == Audience::Tests,
+                CopySource::Isf(_) | CopySource::Image(_) | CopySource::Table(_) => false,
             })
             .map(|entry| entry.id.clone())
             .collect();

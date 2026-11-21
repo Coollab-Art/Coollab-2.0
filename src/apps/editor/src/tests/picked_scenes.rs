@@ -13,19 +13,19 @@ use crate::document::test_support::input;
 use crate::document::{NodeId, SceneId, output_id};
 use crate::test_harness::TestEditor;
 use coollab_formats::built_in_scenes;
-use coollab_scenes::SceneInLibraryId;
+use coollab_scenes::LibraryEntryId;
 use egui::Pos2;
 use runtime::Data;
 use slots::prelude::{NumberValue, Value};
 use utils::ErrorKind;
 
 /// Where the library lists the built-in scene `id`.
-fn built_in(id: &str) -> SceneInLibraryId {
+fn built_in(id: &str) -> LibraryEntryId {
     let scene = built_in_scenes()
         .iter()
         .find(|scene| scene.id == id)
         .unwrap();
-    SceneInLibraryId::built_in(scene)
+    LibraryEntryId::built_in(scene)
 }
 
 /// Places Call on each row, built in, and answers it; with `wired`, after a

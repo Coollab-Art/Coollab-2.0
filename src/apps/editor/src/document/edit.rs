@@ -7,7 +7,7 @@ use super::{
     Asset, AssetId, Document, NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
     UiNodeKind, store,
 };
-use coollab_scenes::FormatSource;
+use coollab_scenes::CopySource;
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, Wire};
 use runtime::ColumnId;
@@ -50,7 +50,7 @@ pub enum Edit {
     UpdateFormatScene {
         id: SceneId,
         origin: Option<Origin>,
-        source: FormatSource<AssetId>,
+        source: CopySource<AssetId>,
     },
     /// Its file must already be where `asset` says: an edit never touches a
     /// file, so undoing one leaves the files as they are.
@@ -218,7 +218,7 @@ impl Edit {
                 .table()
                 .with_internal_context(|| format!("{doing} scene {id}, which is not a table"))
         };
-        let verify_assets = |source: &FormatSource<AssetId>, doing: &str| match source
+        let verify_assets = |source: &CopySource<AssetId>, doing: &str| match source
             .files_by_name()
             .map(|(_, asset)| asset)
             .find(|asset| !document.assets.contains_key(asset))
@@ -296,8 +296,8 @@ impl Edit {
             }
             Edit::MakeTable { id, table } => {
                 let reads_a_csv = matches!(
-                    verify_scene(id, "making a table of")?.format_source(),
-                    Some(FormatSource::Table(TableSource {
+                    verify_scene(id, "making a table of")?.copy_source(),
+                    Some(CopySource::Table(TableSource {
                         rows: RowsLocation::Csv(_),
                         ..
                     }))
@@ -807,7 +807,7 @@ mod tests {
             scene: PortableScene {
                 name: "Sort".to_owned(),
                 origin: None,
-                source: FormatSource::BuiltIn(coollab_formats::BuiltInSource {
+                source: CopySource::BuiltIn(coollab_formats::BuiltInSource {
                     id: "table.sort".to_owned(),
                 }),
             },

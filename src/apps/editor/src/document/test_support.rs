@@ -2,7 +2,7 @@
 //! command tests.
 
 use super::*;
-use coollab_scenes::{Library, SceneInLibrary, SceneInLibraryId, SceneLibrary};
+use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
 use egui::Pos2;
 use egui_noodle::Wire;
 use utils::Error;
@@ -124,8 +124,8 @@ pub const BROKEN: &str = r#"/*
 void main() { gl_FragColor = not_declared_anywhere; }
 "#;
 
-pub fn entry_id(name: &str) -> SceneInLibraryId {
-    SceneInLibraryId {
+pub fn entry_id(name: &str) -> LibraryEntryId {
+    LibraryEntryId {
         library: Library::Shipped,
         tab: "2D".into(),
         category: "Test".into(),
@@ -134,8 +134,8 @@ pub fn entry_id(name: &str) -> SceneInLibraryId {
 }
 
 /// The library file `name` holding the ISF `source`, and its warnings.
-pub fn isf_entry(name: &str, source: &str) -> (SceneInLibrary, Vec<Error>) {
-    SceneInLibrary::read_isf_beside(std::path::Path::new("nodes"), &entry_id(name), source).unwrap()
+pub fn isf_entry(name: &str, source: &str) -> (LibraryEntry, Vec<Error>) {
+    LibraryEntry::read_isf_beside(std::path::Path::new("nodes"), &entry_id(name), source).unwrap()
 }
 
 pub fn library() -> SceneLibrary {

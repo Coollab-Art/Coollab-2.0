@@ -13,7 +13,7 @@ use crate::document::{
 };
 use crate::test_harness::TestEditor;
 use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, VALUE_INPUT, built_in_scenes};
-use coollab_scenes::SceneInLibraryId;
+use coollab_scenes::LibraryEntryId;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
@@ -22,12 +22,12 @@ use slots::prelude::{NumberValue, TimePointValue, Value};
 use slots::{EditingSpec, SlotId, SlotType, TypeKind};
 
 /// Where the library lists the built-in scene `id`.
-fn built_in(id: &str) -> SceneInLibraryId {
+fn built_in(id: &str) -> LibraryEntryId {
     let scene = built_in_scenes()
         .iter()
         .find(|scene| scene.id == id)
         .unwrap();
-    SceneInLibraryId::built_in(scene)
+    LibraryEntryId::built_in(scene)
 }
 
 /// Pastes a UiNode of `kind` into `scene`.

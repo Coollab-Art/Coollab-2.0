@@ -8,9 +8,9 @@
 //! places is derived again, after the projection.
 
 use super::store::StoredScene;
-use super::{Asset, AssetId, Document, NodeId, SceneId, SceneSource};
+use super::{Asset, AssetId, Document, EntrySource, NodeId, SceneId};
 use coollab_formats::GraphScene;
-use coollab_scenes::FormatSource;
+use coollab_scenes::CopySource;
 use runtime::TableId;
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes};
 use std::borrow::Cow;
@@ -23,11 +23,7 @@ use utils::{Error, OptionExt, Result, internal_error, session_hash_with, user_er
 /// is, its bytes' hash and its revision, bumped by a new file or a relink.
 /// Not where the file is copied in from, nor who refreshed it: finishing a
 /// copy changes neither what the scene reads nor its compile.
-fn source_hash(
-    name: &str,
-    source: &FormatSource<AssetId>,
-    assets: &BTreeMap<AssetId, Asset>,
-) -> u64 {
+fn source_hash(name: &str, source: &CopySource<AssetId>, assets: &BTreeMap<AssetId, Asset>) -> u64 {
     session_hash_with(|hasher| {
         name.hash(hasher);
         source.hash(hasher);
@@ -47,7 +43,7 @@ fn source_hash(
 fn derive_scene(
     id: SceneId,
     name: &str,
-    source: &FormatSource<AssetId>,
+    source: &CopySource<AssetId>,
     assets: &BTreeMap<AssetId, Asset>,
     source_hash: u64,
 ) -> CallableScene {
@@ -72,9 +68,9 @@ fn derive_scene(
 /// `source`, each of its files located at the project's asset.
 fn locate_on_disk(
     name: &str,
-    source: &FormatSource<AssetId>,
+    source: &CopySource<AssetId>,
     assets: &BTreeMap<AssetId, Asset>,
-) -> Result<FormatSource<FileOnDisk>> {
+) -> Result<CopySource<FileOnDisk>> {
     source.try_map_files(|file_name, id| {
         let asset = assets.get(id).ok_or_else(|| {
             internal_error!("the file '{file_name}' of '{name}' is not in the project")
@@ -98,11 +94,11 @@ pub(super) fn refresh_callable_scenes(
     let mut changed = remove_gone_scenes(callable_scenes, stored);
     for (id, scene) in stored {
         let source = match &scene.source {
-            SceneSource::Format(source) => Cow::Borrowed(source),
-            SceneSource::AuthoredTable(table) => {
-                Cow::Owned(FormatSource::Table(table.source(table_id(*id))))
+            EntrySource::Copy(source) => Cow::Borrowed(source),
+            EntrySource::AuthoredTable(table) => {
+                Cow::Owned(CopySource::Table(table.source(table_id(*id))))
             }
-            SceneSource::Graph(_) => continue,
+            EntrySource::Graph(_) => continue,
         };
         let source = source.as_ref();
         let source_hash = source_hash(&scene.name, source, assets);
@@ -228,7 +224,7 @@ impl Document {
             return Ok(BTreeSet::new());
         }
         let callable_scenes = &self.callable_scenes;
-        let Some(SceneSource::Graph(source)) =
+        let Some(EntrySource::Graph(source)) =
             self.scenes.get_mut(&graph).map(|scene| &mut scene.source)
         else {
             return Err(internal_error!("scene {graph} is not a graph"));
@@ -427,7 +423,7 @@ pub fn table_id(scene: SceneId) -> TableId {
 mod tests {
     use super::super::{Document, Edit, PortableScene, new_scene_id};
     use coollab_formats::BuiltInSource;
-    use coollab_scenes::FormatSource;
+    use coollab_scenes::CopySource;
 
     /// A project saved by a newer build names a built-in scene this one
     /// lacks: it still opens, the scene does not load, and says so on the
@@ -439,7 +435,7 @@ mod tests {
         let scene = PortableScene {
             name: "From the future".to_owned(),
             origin: None,
-            source: FormatSource::BuiltIn(BuiltInSource {
+            source: CopySource::BuiltIn(BuiltInSource {
                 id: "table.from_the_future".to_owned(),
             }),
         };

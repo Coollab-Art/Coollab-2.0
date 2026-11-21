@@ -9,7 +9,7 @@ use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BuiltInSource, SceneCall, UiNodeKind};
-use coollab_scenes::FormatSource;
+use coollab_scenes::CopySource;
 use runtime::{NodeId, ValueKey};
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{IntegerValue, Value};
@@ -51,8 +51,8 @@ pub fn test() -> Result<Project> {
 fn scenes() -> Result<CallableScenes> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/built_in/keep_first_rows/words.csv");
-    let words = FormatSource::read(&path)?;
-    let keep_first_rows = FormatSource::BuiltIn(BuiltInSource {
+    let words = CopySource::read(&path)?;
+    let keep_first_rows = CopySource::BuiltIn(BuiltInSource {
         id: "table.keep_first_rows".to_owned(),
     });
     let mut scenes = CallableScenes::new();

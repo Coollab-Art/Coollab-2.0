@@ -241,7 +241,7 @@ which the kind builds as the editor's preview does (`build_preview_graph`).
    - `shown`, the UiNode the preview shows: an Output, or any other, as
      `preview.show_node` does - the only way to show a Table;
    - `scenes`, what the UiNodes run, each from the source a project copies:
-     an ISF or a CSV beside the test, read with `FormatSource::read`; a built-in
+     an ISF or a CSV beside the test, read with `CopySource::read`; a built-in
      scene by its id (with the ones only tests place, `test.*`); an
      `AuthoredTable`'s `source`; another `GraphScene`;
    - `authored`, what the editor writes into the simulation from its

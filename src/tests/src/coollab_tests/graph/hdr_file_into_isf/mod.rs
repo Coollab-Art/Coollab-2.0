@@ -11,7 +11,7 @@ use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, SceneCall, UiNodeKind};
-use coollab_scenes::FormatSource;
+use coollab_scenes::CopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::{SlotId, SlotPath, SlotType};
@@ -63,7 +63,7 @@ fn scenes() -> Result<CallableScenes> {
             tests.join("coollab_tests/graph/hdr_file_into_isf/pass_through.fs"),
         ),
     ] {
-        let source = FormatSource::read(&path)?;
+        let source = CopySource::read(&path)?;
         scenes.insert_keeping_compiles(CallableScene::from_source(
             id,
             name,

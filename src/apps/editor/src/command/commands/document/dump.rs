@@ -60,7 +60,7 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
                 "id": id,
                 "name": scene.name(),
                 "origin": scene.origin(),
-                "source": scene.format_source(),
+                "source": scene.copy_source(),
                 "table": scene.table(),
             })
         })

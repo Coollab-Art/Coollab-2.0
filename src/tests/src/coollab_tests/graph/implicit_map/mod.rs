@@ -17,7 +17,7 @@ use coollab_formats::{
     BuiltInSource, GRAPH_UI_NODE_PIN, SceneCall, UiNodeKind, ValueDeclaration,
     own_ui_node_value_key,
 };
-use coollab_scenes::FormatSource;
+use coollab_scenes::CopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{NumberValue, Value};
@@ -68,10 +68,10 @@ pub fn test() -> Result<Project> {
 fn scenes() -> Result<CallableScenes> {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/coollab_tests/graph/implicit_map/rows.csv");
-    let built_in = |id: &str| FormatSource::BuiltIn(BuiltInSource { id: id.to_owned() });
+    let built_in = |id: &str| CopySource::BuiltIn(BuiltInSource { id: id.to_owned() });
     let mut scenes = CallableScenes::new();
     for (id, name, source) in [
-        (ROWS, "rows", FormatSource::read(&path)?),
+        (ROWS, "rows", CopySource::read(&path)?),
         (DOUBLE_X, "Double x", built_in("test.double_x")),
         (
             X_GREATER_THAN_Y,

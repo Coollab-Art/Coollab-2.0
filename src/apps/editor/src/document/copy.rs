@@ -132,7 +132,7 @@ impl Document {
     ) -> Result<(PortableScene, Vec<Edit>)> {
         let previous_files = previous_scene
             .and_then(|scene| self.scenes.get(&scene))
-            .and_then(|scene| scene.format_source())
+            .and_then(|scene| scene.copy_source())
             .map(|source| source.files_by_name().collect::<Vec<_>>())
             .unwrap_or_default();
         let mut plan = AssetPlan::new();
@@ -219,7 +219,7 @@ impl Document {
 mod tests {
     use super::*;
     use crate::document::test_support::entry_id;
-    use coollab_scenes::{FormatSource, SceneInLibrary};
+    use coollab_scenes::{CopySource, LibraryEntry};
     use std::path::Path;
 
     const TEXTURED: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" } } }*/
@@ -231,20 +231,18 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
 
     /// The library's `name`, of ISF `source`, beside each `(file, bytes)` of
     /// `images`.
-    fn entry(root: &Path, name: &str, source: &str, images: &[(&str, &str)]) -> SceneInLibrary {
+    fn entry(root: &Path, name: &str, source: &str, images: &[(&str, &str)]) -> LibraryEntry {
         let id = entry_id(name);
         let folder = root.join(&id.tab).join(&id.category);
         std::fs::create_dir_all(&folder).unwrap();
         for (file, bytes) in images {
             std::fs::write(folder.join(file), bytes).unwrap();
         }
-        SceneInLibrary::read_isf_beside(root, &id, source)
-            .unwrap()
-            .0
+        LibraryEntry::read_isf_beside(root, &id, source).unwrap().0
     }
 
     /// Adds the copy of `entry`, or updates the one at `previous` to it.
-    fn copy(document: &mut Document, entry: &SceneInLibrary, previous: Option<SceneId>) -> SceneId {
+    fn copy(document: &mut Document, entry: &LibraryEntry, previous: Option<SceneId>) -> SceneId {
         let version = NewVersion::of_entry(entry);
         let (id, edits) = match previous {
             Some(scene) => (scene, document.update_edits(scene, version).unwrap()),
@@ -257,7 +255,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     }
 
     fn imported(document: &Document, scene: SceneId, path: &str) -> AssetId {
-        let Some(FormatSource::Isf(isf)) = document.scene(scene).unwrap().format_source() else {
+        let Some(CopySource::Isf(isf)) = document.scene(scene).unwrap().copy_source() else {
             panic!("no ISF");
         };
         isf.files[path]

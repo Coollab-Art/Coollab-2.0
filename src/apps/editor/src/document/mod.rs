@@ -48,7 +48,7 @@ pub use scene::*;
 pub use scene_file::*;
 
 #[cfg(test)]
-use coollab_scenes::FormatSource;
+use coollab_scenes::CopySource;
 use egui_noodle::{Graph, InputId, Node};
 use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
@@ -70,7 +70,7 @@ const UNRECORDED: &str = "not-undoable:unrecorded";
 /// the form the canvas draws and compilation reads, with each UiNode's pins.
 pub struct Document {
     loro: LoroDoc,
-    scenes: BTreeMap<SceneId, SceneInProject>,
+    scenes: BTreeMap<SceneId, EntryInProject>,
     /// The scene each UiNode is in.
     scene_of: BTreeMap<NodeId, SceneId>,
     /// Each UiNode as it was last projected, to project only what changed.
@@ -214,7 +214,7 @@ impl Document {
     pub fn assets_of(&self, scene: SceneId) -> Vec<AssetId> {
         self.scenes
             .get(&scene)
-            .map(SceneInProject::assets)
+            .map(EntryInProject::assets)
             .unwrap_or_default()
     }
 
@@ -278,7 +278,7 @@ impl Document {
 
     /// The scenes UiNodes run but the graphs: read from files, built in, and
     /// authored tables.
-    pub fn called_scenes(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
+    pub fn called_scenes(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
         self.scenes
             .iter()
             .filter(|(_, scene)| scene.graph_source().is_none())
@@ -300,7 +300,7 @@ impl Document {
 
     /// The scenes the user brought into the project and that load, not those
     /// placed from a library: what the Project lists, sorted by name.
-    pub fn imported_scenes(&self) -> Vec<(SceneId, &SceneInProject)> {
+    pub fn imported_scenes(&self) -> Vec<(SceneId, &EntryInProject)> {
         let mut imported: Vec<_> = self
             .called_scenes()
             .filter(|(id, scene)| scene.is_listed_in_project() && self.interface(*id).is_some())
@@ -312,7 +312,7 @@ impl Document {
     /// The graphs a UiNode of the graph scene `into` may place, and that
     /// load: every other, but those placing `into`, directly or through
     /// others. Sorted by name.
-    pub fn graphs_placeable_in(&self, into: SceneId) -> Vec<(SceneId, &SceneInProject)> {
+    pub fn graphs_placeable_in(&self, into: SceneId) -> Vec<(SceneId, &EntryInProject)> {
         // As `verify_places_no_cycle` refuses: `into` itself, and the
         // graphs placing it.
         let placements = self.placements();
@@ -378,7 +378,7 @@ impl Document {
     }
 
     /// The node graphs, in their order.
-    pub fn graph_scenes(&self) -> impl Iterator<Item = (SceneId, &SceneInProject, &GraphSource)> {
+    pub fn graph_scenes(&self) -> impl Iterator<Item = (SceneId, &EntryInProject, &GraphSource)> {
         let mut scenes: Vec<_> = self
             .scenes
             .iter()
@@ -389,7 +389,7 @@ impl Document {
     }
 
     /// A scene of any kind.
-    pub fn scene(&self, id: SceneId) -> Option<&SceneInProject> {
+    pub fn scene(&self, id: SceneId) -> Option<&EntryInProject> {
         self.scenes.get(&id)
     }
 
@@ -405,16 +405,16 @@ impl Document {
 
     /// The ISF scenes, for a test.
     #[cfg(test)]
-    pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
+    pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
         self.called_scenes()
-            .filter(|(_, scene)| matches!(scene.format_source(), Some(FormatSource::Isf(_))))
+            .filter(|(_, scene)| matches!(scene.copy_source(), Some(CopySource::Isf(_))))
     }
 
     /// The image scenes, for a test.
     #[cfg(test)]
-    pub fn images(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
+    pub fn images(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
         self.called_scenes()
-            .filter(|(_, scene)| matches!(scene.format_source(), Some(FormatSource::Image(_))))
+            .filter(|(_, scene)| matches!(scene.copy_source(), Some(CopySource::Image(_))))
     }
 
     /// The graph of the document's one graph scene, for a test that made one.
@@ -483,7 +483,7 @@ impl Document {
     pub fn nodes(&self) -> impl Iterator<Item = (NodeId, &Node<UiNode>)> {
         self.scenes
             .values()
-            .filter_map(SceneInProject::graph_source)
+            .filter_map(EntryInProject::graph_source)
             .flat_map(|scene| scene.graph.nodes())
     }
 
@@ -806,7 +806,7 @@ mod tests {
             scene: PortableScene {
                 name: "sunset.png".to_owned(),
                 origin: None,
-                source: FormatSource::Image(image_file::ImageSource { image: asset_id }),
+                source: CopySource::Image(image_file::ImageSource { image: asset_id }),
             },
         }
         .apply(&mut document)

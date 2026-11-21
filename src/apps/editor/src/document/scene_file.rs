@@ -138,7 +138,7 @@ impl PortableNodes {
                 let portable = PortableScene {
                     name: scene.name.clone(),
                     origin: scene.origin.clone(),
-                    source: scene.format_source()?.clone(),
+                    source: scene.copy_source()?.clone(),
                 };
                 Some((*id, portable))
             })

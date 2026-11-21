@@ -49,9 +49,9 @@ pub(super) use wires::{
 };
 
 use super::{
-    AssetId, Field, NodeId, Origin, Person, PinAddress, SceneId, SceneInProject, SceneSource,
+    AssetId, EntryInProject, EntrySource, Field, NodeId, Origin, Person, PinAddress, SceneId,
 };
-use coollab_scenes::FormatSource;
+use coollab_scenes::CopySource;
 use egui_noodle::{InPin, InputId, Wire};
 use loro::{Container, Index, LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
 use serde::de::DeserializeOwned;
@@ -107,7 +107,7 @@ const CONVERSION: &str = "conversion";
 /// A scene as the document holds it, a graph's UiNodes unparsed: comparing one
 /// with what was projected last tells whether it changed, without parsing
 /// it.
-pub(super) type StoredScene = SceneInProject<StoredGraph>;
+pub(super) type StoredScene = EntryInProject<StoredGraph>;
 
 pub(super) struct StoredGraph {
     /// Where it sits among the graphs: they are listed by increasing order.
@@ -146,7 +146,7 @@ enum SourceFields {
         wires: BTreeMap<String, WireFields>,
     },
     File {
-        source: FormatSource<AssetId>,
+        source: CopySource<AssetId>,
     },
     Table {
         #[serde(default)]
@@ -184,7 +184,7 @@ pub(super) fn insert_format_scene(
     id: SceneId,
     name: &str,
     origin: Option<&Origin>,
-    source: &FormatSource<AssetId>,
+    source: &CopySource<AssetId>,
 ) -> Result<()> {
     let scene = new_scene(doc, id, name)?;
     scene
@@ -238,7 +238,7 @@ pub(super) fn update_format_scene(
     doc: &LoroDoc,
     id: SceneId,
     origin: Option<&Origin>,
-    source: &FormatSource<AssetId>,
+    source: &CopySource<AssetId>,
 ) -> Result<()> {
     let scene = scene(doc, id)?;
     scene
@@ -255,7 +255,7 @@ pub(super) fn update_format_scene(
 fn write_format_scene(
     scene: &LoroMap,
     origin: Option<&Origin>,
-    source: &FormatSource<AssetId>,
+    source: &CopySource<AssetId>,
 ) -> Result<()> {
     scene
         .insert(ORIGIN, to_loro(&origin)?)
@@ -371,7 +371,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                     stored_wires.insert(wire);
                     conversions.extend(conversion.map(|conversion| (wire.to, conversion)));
                 }
-                SceneSource::Graph(StoredGraph {
+                EntrySource::Graph(StoredGraph {
                     order,
                     nodes: nodes
                         .into_iter()
@@ -381,13 +381,13 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                     conversions,
                 })
             }
-            SourceFields::File { source } => SceneSource::Format(source),
+            SourceFields::File { source } => EntrySource::Copy(source),
             SourceFields::Table {
                 columns,
                 column_order,
                 rows,
                 row_order,
-            } => SceneSource::AuthoredTable(authored_table(
+            } => EntrySource::AuthoredTable(authored_table(
                 columns,
                 &column_order,
                 rows,
@@ -401,7 +401,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 .fix("open the project with the version of Coollab that saved it, remove the scene there, and add it again here"));
             }
         };
-        let scene = SceneInProject {
+        let scene = EntryInProject {
             name: fields.name,
             tags: fields.tags.into_keys().collect(),
             follows_origin: fields.follows_origin,

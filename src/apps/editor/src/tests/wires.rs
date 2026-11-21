@@ -14,7 +14,7 @@ use crate::document::test_support::{image_output, input};
 use crate::document::{NodeId, WirePlug, output_id};
 use crate::test_harness::TestEditor;
 use coollab_formats::built_in_scenes;
-use coollab_scenes::SceneInLibraryId;
+use coollab_scenes::LibraryEntryId;
 use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
@@ -38,7 +38,7 @@ fn place_built_in(editor: &mut TestEditor, id: &str, pos: Pos2) -> NodeId {
         .unwrap();
     let in_scene = editor.shown_scene();
     let node = editor.node(AddNode {
-        placing: SceneInLibraryId::built_in(scene).into(),
+        placing: LibraryEntryId::built_in(scene).into(),
         scene: in_scene,
         pos,
     });

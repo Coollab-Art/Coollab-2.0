@@ -7,7 +7,7 @@ use super::events::Touched;
 use super::input_id;
 use super::store::{StoredGraph, StoredNode};
 use super::{
-    Changes, Document, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, UiNode,
+    Changes, Document, EntryInProject, EntrySource, GraphSource, NodeId, SceneId, UiNode,
     UiNodeKind, own_value_input, store,
 };
 use egui_noodle::{InPin, Wire};
@@ -144,7 +144,7 @@ impl Document {
         self.projected.insert(id, raw);
         self.scene_of.insert(id, scene);
         let callable_scenes = &self.callable_scenes;
-        let Some(SceneSource::Graph(graph)) =
+        let Some(EntrySource::Graph(graph)) =
             self.scenes.get_mut(&scene).map(|scene| &mut scene.source)
         else {
             return Err(internal_error!("node {id} is in {scene}, not a graph"));
@@ -172,7 +172,7 @@ impl Document {
         };
         self.note_table(scene, &table);
         if let Some(projected) = self.scenes.get_mut(&scene) {
-            projected.source = SceneSource::AuthoredTable(table);
+            projected.source = EntrySource::AuthoredTable(table);
         }
         Ok(())
     }
@@ -186,7 +186,7 @@ impl Document {
 
     fn graph_source_mut(&mut self, scene: SceneId) -> Result<&mut GraphSource> {
         match self.scenes.get_mut(&scene).map(|scene| &mut scene.source) {
-            Some(SceneSource::Graph(graph)) => Ok(graph),
+            Some(EntrySource::Graph(graph)) => Ok(graph),
             _ => Err(internal_error!(
                 "scene {scene} is not a graph the document projected"
             )),
@@ -232,7 +232,7 @@ impl Document {
                 if let Some(previous) = self.scene_of(*node)
                     && previous != *scene_id
                 {
-                    if let Some(SceneSource::Graph(previous_scene)) = self
+                    if let Some(EntrySource::Graph(previous_scene)) = self
                         .scenes
                         .get_mut(&previous)
                         .map(|scene| &mut scene.source)
@@ -245,7 +245,7 @@ impl Document {
         }
 
         for (id, stored_scene) in stored {
-            let SceneInProject {
+            let EntryInProject {
                 name,
                 tags,
                 follows_origin,
@@ -257,22 +257,22 @@ impl Document {
                 .get(&id)
                 .is_some_and(|previous| previous.name != name);
             let source = match source {
-                SceneSource::Format(source) => SceneSource::Format(source),
-                SceneSource::AuthoredTable(table) => {
+                EntrySource::Copy(source) => EntrySource::Copy(source),
+                EntrySource::AuthoredTable(table) => {
                     self.note_table(id, &table);
-                    SceneSource::AuthoredTable(table)
+                    EntrySource::AuthoredTable(table)
                 }
-                SceneSource::Graph(graph) => {
+                EntrySource::Graph(graph) => {
                     let projected = self.project_graph(id, graph, &mut changes, &changed_scenes)?;
-                    SceneSource::Graph(projected)
+                    EntrySource::Graph(projected)
                 }
             };
-            if renamed && matches!(source, SceneSource::Graph(_)) {
+            if renamed && matches!(source, EntrySource::Graph(_)) {
                 changes.scenes.insert(id);
             }
             self.scenes.insert(
                 id,
-                SceneInProject {
+                EntryInProject {
                     name,
                     tags,
                     follows_origin,
@@ -295,7 +295,7 @@ impl Document {
         changed_scenes: &BTreeSet<SceneId>,
     ) -> Result<GraphSource> {
         let mut scene = match self.scenes.remove(&id).map(|scene| scene.source) {
-            Some(SceneSource::Graph(scene)) => scene,
+            Some(EntrySource::Graph(scene)) => scene,
             _ => {
                 changes.scenes.insert(id);
                 GraphSource::new(stored.order)
@@ -348,7 +348,7 @@ impl Document {
     }
 
     /// Forgets the UiNodes of `scene`, gone, if it was a graph.
-    fn forget_graph(&mut self, id: SceneId, scene: &SceneInProject) {
+    fn forget_graph(&mut self, id: SceneId, scene: &EntryInProject) {
         if let Some(graph) = scene.graph_source() {
             for (node, _) in graph.graph.nodes() {
                 self.forget_node(node, id);

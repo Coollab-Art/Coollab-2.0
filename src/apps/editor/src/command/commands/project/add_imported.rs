@@ -5,7 +5,7 @@ use crate::command::{
 };
 use crate::document::{Edit, NewVersion, PortableScene, SceneCall, SceneId, UiNodeKind};
 use crate::project::{Imported, ImportedContent, PlaceAt};
-use coollab_scenes::FormatSource;
+use coollab_scenes::CopySource;
 use egui_noodle::Selection;
 use image_file::ImageSource;
 use schemars::JsonSchema;
@@ -95,7 +95,7 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
             let scene = PortableScene {
                 name,
                 origin: None,
-                source: FormatSource::Image(ImageSource { image: id }),
+                source: CopySource::Image(ImageSource { image: id }),
             };
             add_format_scene(ctx, scene)?
         }
