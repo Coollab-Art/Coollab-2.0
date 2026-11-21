@@ -8,8 +8,8 @@ mod import;
 #[cfg(test)]
 mod tests;
 
-pub use import::Item;
-use import::{PreludeItems, import_part};
+use glsl_utils::{naga_module_to_wgsl, validator};
+use import::{Item, PreludeItems, import_part};
 use naga::compact::{KeepUnused, compact};
 use naga::front::wgsl::parse_str;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
@@ -17,8 +17,6 @@ use naga::proc::{CaseInsensitiveKeywordSet, NameKey, Namer};
 use naga::{FastHashMap, Module, TypeInner};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
-
-use glsl_utils::{naga_module_to_wgsl, validator};
 
 pub struct WgslComposer {
     prelude_wgsl: String,
@@ -37,20 +35,15 @@ impl WgslComposer {
                 error.emit_to_string(prelude_wgsl)
             )
         })?;
+        // naga's module keeps no `enable` directive to look for.
         if parse_str(&format!("fn before_the_prelude() {{}}\n{prelude_wgsl}")).is_err() {
             return Err(internal_error!(
                 "the prelude declares a directive, which no part could come before"
             ));
         }
-        let prelude_items = PreludeItems::of(&composed);
-        if let Some(name) = prelude_items.names().find(|name| is_part_prefixed(name)) {
-            return Err(internal_error!(
-                "the prelude's `{name}` could collide with a part's renamed item"
-            ));
-        }
         Ok(Self {
             prelude_wgsl: prelude_wgsl.to_owned(),
-            prelude_items,
+            prelude_items: PreludeItems::of(&composed),
             composed,
             part_count: 0,
         })
@@ -61,18 +54,12 @@ impl WgslComposer {
     /// name its own lines: the prelude is parsed after it.
     pub fn add_part(&mut self, part_wgsl: &str) -> Result<PartNames> {
         let source = format!("{part_wgsl}\n{}", self.prelude_wgsl);
-        let part = parse_str(&source).map_err(|error| {
-            user_error!(
-                "the part does not compile:\n{}",
-                error.emit_to_string(&source)
-            )
-        })?;
-        validator().validate(&part).map_err(|error| {
-            user_error!(
-                "the part does not compile:\n{}",
-                error.emit_to_string(&source)
-            )
-        })?;
+        let does_not_compile = |report: String| user_error!("the part does not compile:\n{report}");
+        let part =
+            parse_str(&source).map_err(|error| does_not_compile(error.emit_to_string(&source)))?;
+        validator()
+            .validate(&part)
+            .map_err(|error| does_not_compile(error.emit_to_string(&source)))?;
         verify_declares_no_interface(&part, &self.prelude_items)?;
 
         let prefix = format!("p{}_", self.part_count);
@@ -96,16 +83,21 @@ impl WgslComposer {
             )
         })?;
         compact(&mut module, KeepUnused::No);
-        let composed_wgsl =
-            naga_module_to_wgsl(&module).internal_context("writing the composed shader")?;
-        verify_bindings_keep_their_names(&module, &composed_wgsl)?;
-        Ok(composed_wgsl)
+        verify_bindings_keep_their_names(&module)?;
+        naga_module_to_wgsl(&module).internal_context("writing the composed shader")
     }
 }
 
 /// A part's own items, by the name the part wrote.
 pub struct PartNames {
     items: HashMap<String, Item>,
+}
+
+impl PartNames {
+    fn item(&self, name: &str) -> Result<Item> {
+        (self.items.get(name).copied())
+            .with_internal_context(|| format!("the part declares no `{name}`"))
+    }
 }
 
 /// The names a composed module's items are written with: naga's writer renames some (a trailing
@@ -118,69 +110,45 @@ pub struct WrittenNames<'a> {
 
 impl<'a> WrittenNames<'a> {
     fn of(module: &'a Module, prelude_items: &'a PreludeItems) -> Self {
-        // The arguments naga's WGSL writer resets its namer with (`back/wgsl/writer.rs`), so the
-        // names are the ones it writes. A drift fails `finish`, where the entry is parsed.
-        let mut names = FastHashMap::default();
-        Namer::default().reset(
-            module,
-            &RESERVED_SET,
-            &BUILTIN_IDENTIFIER_SET,
-            CaseInsensitiveKeywordSet::empty(),
-            &["__", "_naga"],
-            &mut names,
-        );
         Self {
             module,
             prelude_items,
-            names,
+            names: names_written(module),
         }
     }
 
-    /// The written name of the item `name` the part declares.
     pub fn part_item(&self, part: &PartNames, name: &str) -> Result<&str> {
-        let item = part
-            .items
-            .get(name)
-            .with_internal_context(|| format!("the part declares no `{name}`"))?;
-        self.item(*item)
+        self.written(part.item(name)?.name_key())
     }
 
     pub fn prelude_item(&self, name: &str) -> Result<&str> {
-        let item = self
-            .prelude_items
-            .item(name)
-            .with_internal_context(|| format!("the prelude declares no `{name}`"))?;
-        self.item(item)
+        self.written(self.prelude_item_named(name)?.name_key())
     }
 
     /// The written name of the member `member` of the struct `struct_name` the part declares.
     pub fn part_member(&self, part: &PartNames, struct_name: &str, member: &str) -> Result<&str> {
-        let item = part
-            .items
-            .get(struct_name)
-            .with_internal_context(|| format!("the part declares no `{struct_name}`"))?;
-        self.member(*item, struct_name, member)
+        self.member(part.item(struct_name)?, struct_name, member)
     }
 
     pub fn prelude_member(&self, struct_name: &str, member: &str) -> Result<&str> {
-        let item = self
-            .prelude_items
-            .item(struct_name)
-            .with_internal_context(|| format!("the prelude declares no `{struct_name}`"))?;
-        self.member(item, struct_name, member)
+        self.member(self.prelude_item_named(struct_name)?, struct_name, member)
     }
 
-    fn item(&self, item: Item) -> Result<&str> {
-        self.written(item.name_key())
+    fn prelude_item_named(&self, name: &str) -> Result<Item> {
+        (self.prelude_items.item(name))
+            .with_internal_context(|| format!("the prelude declares no `{name}`"))
     }
 
     fn member(&self, item: Item, struct_name: &str, member: &str) -> Result<&str> {
-        let Item::Type(ty) = item else {
-            return Err(internal_error!("`{struct_name}` is not a struct"));
+        let members = match item {
+            Item::Type(ty) => match &self.module.types[ty].inner {
+                TypeInner::Struct { members, .. } => Some((ty, members)),
+                _ => None,
+            },
+            _ => None,
         };
-        let TypeInner::Struct { members, .. } = &self.module.types[ty].inner else {
-            return Err(internal_error!("`{struct_name}` is not a struct"));
-        };
+        let (ty, members) =
+            members.with_internal_context(|| format!("`{struct_name}` is not a struct"))?;
         let index = members
             .iter()
             .position(|candidate| candidate.name.as_deref() == Some(member))
@@ -195,6 +163,22 @@ impl<'a> WrittenNames<'a> {
             .map(String::as_str)
             .with_internal_context(|| format!("naga's namer named no {key:?}"))
     }
+}
+
+/// The names naga's WGSL writer writes `module`'s items with: its namer, reset with the arguments
+/// the writer resets it with (`back/wgsl/writer.rs`). A drift fails `finish`, where the entry
+/// point is parsed with the parts.
+fn names_written(module: &Module) -> FastHashMap<NameKey, String> {
+    let mut names = FastHashMap::default();
+    Namer::default().reset(
+        module,
+        &RESERVED_SET,
+        &BUILTIN_IDENTIFIER_SET,
+        CaseInsensitiveKeywordSet::empty(),
+        &["__", "_naga"],
+        &mut names,
+    );
+    names
 }
 
 fn verify_declares_no_interface(part: &Module, prelude_items: &PreludeItems) -> Result<()> {
@@ -231,30 +215,17 @@ fn verify_declares_no_interface(part: &Module, prelude_items: &PreludeItems) -> 
 
 /// A binding is a pass's pin, named after it: naga's writer renaming one (a function's argument
 /// or local took its name first) would rename the pin.
-fn verify_bindings_keep_their_names(module: &Module, composed_wgsl: &str) -> Result<()> {
-    let written = parse_str(composed_wgsl).internal_context("reading the composed shader back")?;
-    for (_, global) in module.global_variables.iter() {
+fn verify_bindings_keep_their_names(module: &Module) -> Result<()> {
+    let names = names_written(module);
+    for (handle, global) in module.global_variables.iter() {
         let (Some(_), Some(name)) = (&global.binding, &global.name) else {
             continue;
         };
-        let kept = written
-            .global_variables
-            .iter()
-            .any(|(_, written)| written.name.as_ref() == Some(name));
-        if !kept {
+        if names.get(&NameKey::GlobalVariable(handle)) != Some(name) {
             return Err(internal_error!(
-                "the binding `{name}` was renamed when the composed shader was written"
+                "the binding `{name}` would be renamed when the composed shader is written"
             ));
         }
     }
     Ok(())
-}
-
-/// The prefix parts are renamed with, `p<index>_`.
-fn is_part_prefixed(name: &str) -> bool {
-    name.strip_prefix('p')
-        .and_then(|rest| rest.split_once('_'))
-        .is_some_and(|(index, _)| {
-            !index.is_empty() && index.chars().all(|character| character.is_ascii_digit())
-        })
 }

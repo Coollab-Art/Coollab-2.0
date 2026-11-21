@@ -11,14 +11,14 @@ use naga::proc::NameKey;
 use naga::{
     Arena, ArraySize, Block, Constant, CooperativeData, Expression, Function, FunctionArgument,
     FunctionResult, GlobalVariable, Handle, ImageQuery, LocalVariable, Module, Override,
-    SampleLevel, SpecialTypes, Statement, StructMember, Type, TypeInner,
+    PredeclaredType, SampleLevel, SpecialTypes, Statement, StructMember, Type, TypeInner,
 };
 use std::collections::HashMap;
-use utils::{Result, unsupported_error};
+use utils::{Error, Result, unsupported_error};
 
 /// A named item of a composed module.
-#[derive(Clone, Copy, Debug)]
-pub enum Item {
+#[derive(Clone, Copy)]
+pub(super) enum Item {
     Type(Handle<Type>),
     Constant(Handle<Constant>),
     Override(Handle<Override>),
@@ -39,72 +39,40 @@ impl Item {
 }
 
 /// The prelude's named items, by name, with their handles in the composed module: the prelude is
-/// the composed module's start, and importing only appends to it.
-pub(super) struct PreludeItems {
-    types: HashMap<String, Handle<Type>>,
-    constants: HashMap<String, Handle<Constant>>,
-    overrides: HashMap<String, Handle<Override>>,
-    globals: HashMap<String, Handle<GlobalVariable>>,
-    functions: HashMap<String, Handle<Function>>,
-}
+/// the composed module's start, and importing only appends to it. One map holds every kind, since
+/// WGSL declares no two module-scope items of one name.
+pub(super) struct PreludeItems(HashMap<String, Item>);
 
 impl PreludeItems {
     pub(super) fn of(prelude: &Module) -> Self {
-        Self {
-            types: by_name(
-                prelude
-                    .types
-                    .iter()
-                    .map(|(handle, item)| (handle, &item.name)),
-            ),
-            constants: by_name(
-                prelude
-                    .constants
-                    .iter()
-                    .map(|(handle, item)| (handle, &item.name)),
-            ),
-            overrides: by_name(
-                prelude
-                    .overrides
-                    .iter()
-                    .map(|(handle, item)| (handle, &item.name)),
-            ),
-            globals: by_name(
-                (prelude.global_variables.iter()).map(|(handle, item)| (handle, &item.name)),
-            ),
-            functions: by_name(
-                prelude
-                    .functions
-                    .iter()
-                    .map(|(handle, item)| (handle, &item.name)),
-            ),
-        }
+        let named = |name: &Option<String>, item: Item| Some((name.clone()?, item));
+        let types =
+            (prelude.types.iter()).filter_map(|(handle, ty)| named(&ty.name, Item::Type(handle)));
+        let constants = (prelude.constants.iter())
+            .filter_map(|(handle, constant)| named(&constant.name, Item::Constant(handle)));
+        let overrides = (prelude.overrides.iter())
+            .filter_map(|(handle, item)| named(&item.name, Item::Override(handle)));
+        let globals = (prelude.global_variables.iter())
+            .filter_map(|(handle, global)| named(&global.name, Item::Global(handle)));
+        let functions = (prelude.functions.iter())
+            .filter_map(|(handle, function)| named(&function.name, Item::Function(handle)));
+        Self(
+            types
+                .chain(constants)
+                .chain(overrides)
+                .chain(globals)
+                .chain(functions)
+                .collect(),
+        )
     }
 
     pub(super) fn item(&self, name: &str) -> Option<Item> {
-        (self.types.get(name).copied().map(Item::Type))
-            .or_else(|| self.constants.get(name).copied().map(Item::Constant))
-            .or_else(|| self.overrides.get(name).copied().map(Item::Override))
-            .or_else(|| self.globals.get(name).copied().map(Item::Global))
-            .or_else(|| self.functions.get(name).copied().map(Item::Function))
+        self.0.get(name).copied()
     }
 
-    pub(super) fn names(&self) -> impl Iterator<Item = &String> {
-        self.types
-            .keys()
-            .chain(self.constants.keys())
-            .chain(self.overrides.keys())
-            .chain(self.globals.keys())
-            .chain(self.functions.keys())
+    fn item_named(&self, name: &Option<String>) -> Option<Item> {
+        self.item(name.as_deref()?)
     }
-}
-
-fn by_name<'a, T: 'a>(
-    items: impl Iterator<Item = (Handle<T>, &'a Option<String>)>,
-) -> HashMap<String, Handle<T>> {
-    items
-        .filter_map(|(handle, name)| Some((name.clone()?, handle)))
-        .collect()
 }
 
 /// Imports every item `part` declares beyond the prelude, named `<prefix><name>`, its functions'
@@ -136,61 +104,42 @@ pub(super) fn import_part(
     }
 
     // Only named items are the part's to name; an unnamed one (an array type) is imported by
-    // what refers to it.
+    // what refers to it. A named item the prelude declares is the prelude's: the part was parsed
+    // with the prelude after it.
     let mut own_items = HashMap::new();
-    for (handle, item) in part.types.iter() {
-        if let Some(name) = own_name(&item.name, &prelude.types)
-            && !importer.is_predeclared(handle)
+    let own = |name: &Option<String>| {
+        name.as_ref()
+            .filter(|name| prelude.item(name).is_none())
+            .cloned()
+    };
+    for (handle, ty) in part.types.iter() {
+        if let Some(name) = own(&ty.name)
+            && importer.predeclared_key(handle).is_none()
         {
-            own_items.insert(name.clone(), Item::Type(importer.import_type(handle)?));
+            own_items.insert(name, Item::Type(importer.import_type(handle)?));
         }
     }
-    for (handle, item) in part.constants.iter() {
-        if let Some(name) = own_name(&item.name, &prelude.constants) {
-            own_items.insert(
-                name.clone(),
-                Item::Constant(importer.import_constant(handle)?),
-            );
+    for (handle, constant) in part.constants.iter() {
+        if let Some(name) = own(&constant.name) {
+            own_items.insert(name, Item::Constant(importer.import_constant(handle)?));
         }
     }
     for (handle, item) in part.overrides.iter() {
-        if let Some(name) = own_name(&item.name, &prelude.overrides) {
-            own_items.insert(
-                name.clone(),
-                Item::Override(importer.import_override(handle)?),
-            );
+        if let Some(name) = own(&item.name) {
+            own_items.insert(name, Item::Override(importer.import_override(handle)?));
         }
     }
-    for (handle, item) in part.global_variables.iter() {
-        if let Some(name) = own_name(&item.name, &prelude.globals) {
-            own_items.insert(name.clone(), Item::Global(importer.import_global(handle)?));
+    for (handle, global) in part.global_variables.iter() {
+        if let Some(name) = own(&global.name) {
+            own_items.insert(name, Item::Global(importer.import_global(handle)?));
         }
     }
-    for (handle, item) in part.functions.iter() {
-        if let Some(name) = own_name(&item.name, &prelude.functions) {
-            own_items.insert(
-                name.clone(),
-                Item::Function(importer.import_function(handle)?),
-            );
+    for (handle, function) in part.functions.iter() {
+        if let Some(name) = own(&function.name) {
+            own_items.insert(name, Item::Function(importer.import_function(handle)?));
         }
     }
     Ok(own_items)
-}
-
-/// `name`, unless the prelude declares it: the part was parsed with the prelude after it.
-fn own_name<'a, T>(
-    name: &'a Option<String>,
-    prelude_items: &HashMap<String, Handle<T>>,
-) -> Option<&'a String> {
-    name.as_ref()
-        .filter(|name| !prelude_items.contains_key(*name))
-}
-
-fn prelude_handle<T>(
-    items: &HashMap<String, Handle<T>>,
-    name: &Option<String>,
-) -> Option<Handle<T>> {
-    items.get(name.as_ref()?).copied()
 }
 
 /// Imports a part's items into the composed module, each once, and returns its handle there.
@@ -216,21 +165,16 @@ enum Scope {
     Function,
 }
 
-impl Importer<'_> {
+impl<'a> Importer<'a> {
     fn import_type(&mut self, handle: Handle<Type>) -> Result<Handle<Type>> {
         if let Some(&imported) = self.types.get(&handle) {
             return Ok(imported);
         }
         let part = self.part;
         let Type { name, inner } = &part.types[handle];
-        let imported = if let Some(prelude) = prelude_handle(&self.prelude.types, name) {
+        let imported = if let Some(Item::Type(prelude)) = self.prelude.item_named(name) {
             prelude
-        } else if let Some((key, _)) = part
-            .special_types
-            .predeclared_types
-            .iter()
-            .find(|(_, predeclared)| **predeclared == handle)
-        {
+        } else if let Some(key) = self.predeclared_key(handle) {
             // A predeclared type (`modf`'s result) keeps its name: the composed module has one per
             // key, shared by the parts.
             match self.composed.special_types.predeclared_types.get(key) {
@@ -352,9 +296,9 @@ impl Importer<'_> {
         }
         let part = self.part;
         let Constant { name, ty, init } = &part.constants[handle];
-        let imported = match prelude_handle(&self.prelude.constants, name) {
-            Some(prelude) => prelude,
-            None => {
+        let imported = match self.prelude.item_named(name) {
+            Some(Item::Constant(prelude)) => prelude,
+            Some(_) | None => {
                 let constant = Constant {
                     name: self.renamed(name),
                     ty: self.import_type(*ty)?,
@@ -375,9 +319,9 @@ impl Importer<'_> {
         }
         let part = self.part;
         let Override { name, id, ty, init } = &part.overrides[handle];
-        let imported = match prelude_handle(&self.prelude.overrides, name) {
-            Some(prelude) => prelude,
-            None => {
+        let imported = match self.prelude.item_named(name) {
+            Some(Item::Override(prelude)) => prelude,
+            Some(_) | None => {
                 let item = Override {
                     name: self.renamed(name),
                     id: *id,
@@ -408,9 +352,9 @@ impl Importer<'_> {
             init,
             memory_decorations,
         } = &part.global_variables[handle];
-        let imported = match prelude_handle(&self.prelude.globals, name) {
-            Some(prelude) => prelude,
-            None => {
+        let imported = match self.prelude.item_named(name) {
+            Some(Item::Global(prelude)) => prelude,
+            Some(_) | None => {
                 let global = GlobalVariable {
                     name: self.renamed(name),
                     space: *space,
@@ -462,7 +406,7 @@ impl Importer<'_> {
             body,
             diagnostic_filter_leaf,
         } = &part.functions[handle];
-        if let Some(prelude) = prelude_handle(&self.prelude.functions, name) {
+        if let Some(Item::Function(prelude)) = self.prelude.item_named(name) {
             self.functions.insert(handle, prelude);
             return Ok(prelude);
         }
@@ -477,13 +421,15 @@ impl Importer<'_> {
                 })
             })
             .collect::<Result<_>>()?;
-        let result = match result {
-            Some(FunctionResult { ty, binding }) => Some(FunctionResult {
-                ty: self.import_type(*ty)?,
-                binding: binding.clone(),
-            }),
-            None => None,
-        };
+        let result = result
+            .as_ref()
+            .map(|FunctionResult { ty, binding }| {
+                Ok::<_, Error>(FunctionResult {
+                    ty: self.import_type(*ty)?,
+                    binding: binding.clone(),
+                })
+            })
+            .transpose()?;
         let mut imported_locals = Arena::new();
         for (local, LocalVariable { name, ty, init }) in local_variables.iter() {
             let local_variable = LocalVariable {
@@ -509,7 +455,7 @@ impl Importer<'_> {
             expressions: imported_expressions,
             named_expressions: named_expressions
                 .iter()
-                .map(|(expression, name)| (*expression, format!("{}{name}", self.prefix)))
+                .map(|(expression, name)| (*expression, self.prefixed(name)))
                 .collect(),
             body,
             diagnostic_filter_leaf: diagnostic_filter_leaf
@@ -773,11 +719,16 @@ impl Importer<'_> {
     }
 
     fn renamed(&self, name: &Option<String>) -> Option<String> {
-        name.as_ref().map(|name| format!("{}{name}", self.prefix))
+        name.as_deref().map(|name| self.prefixed(name))
     }
 
-    fn is_predeclared(&self, handle: Handle<Type>) -> bool {
-        (self.part.special_types.predeclared_types.values())
-            .any(|predeclared| *predeclared == handle)
+    fn prefixed(&self, name: &str) -> String {
+        format!("{}{name}", self.prefix)
+    }
+
+    fn predeclared_key(&self, handle: Handle<Type>) -> Option<&'a PredeclaredType> {
+        let part = self.part;
+        (part.special_types.predeclared_types.iter())
+            .find_map(|(key, predeclared)| (*predeclared == handle).then_some(key))
     }
 }
