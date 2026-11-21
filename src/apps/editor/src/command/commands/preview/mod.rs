@@ -1,4 +1,5 @@
-//! The `preview.*` group: what the Preview tab shows. Rendering the graph's
+//! The `preview.*` group: what the Preview tab shows, and its simulation's
+//! running: restarting it, triggering an Event it reads. Rendering the graph's
 //! output at a size, into a file or not, is `render.*`.
 
 pub(in crate::command) mod recompile;
@@ -6,12 +7,14 @@ pub(in crate::command) mod restart;
 pub(in crate::command) mod screenshot;
 pub(in crate::command) mod show_node;
 pub(in crate::command) mod show_output;
+pub(in crate::command) mod trigger_event;
 
 pub use recompile::Recompile;
 pub use restart::Restart;
 pub use screenshot::Screenshot;
 pub use show_node::ShowNode;
 pub use show_output::ShowOutput;
+pub use trigger_event::TriggerEvent;
 
 use crate::command::{Availability, CommandContext};
 

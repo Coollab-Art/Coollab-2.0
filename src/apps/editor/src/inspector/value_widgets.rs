@@ -4,10 +4,11 @@ use slots::{ColorSpace, EditingSpec, ValueRange};
 
 /// A widget editing `value` as `spec` says, what it holds once edited, and
 /// whether the gesture ended (a drag released, a click, the picker closed);
-/// `None` for a type no widget edits yet. `id` keys the state a widget
+/// `None` for a type no widget edits yet. An Event is no value to edit: its
+/// trigger button is the Inspector's (`value_grid`). `id` keys the state a widget
 /// keeps between frames (a dropdown's).
 // TODO(Slots) widgets for the types left (a matrix, a date, a path, a rich
-// text, an image size, an encoding, a time, an event).
+// text, an image size, an encoding, a time).
 pub(super) fn value_widget(
     ui: &mut Ui,
     id: egui::Id,

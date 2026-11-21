@@ -192,6 +192,9 @@ pub trait PreviewSource {
     fn has_preview(&self) -> bool;
     /// Whether a compile has landed: what restarting the preview needs.
     fn has_simulation(&self) -> bool;
+    /// Whether the preview's simulation reads the value `key`: what
+    /// triggering an Event needs.
+    fn reads_value(&self, key: &runtime::ValueKey) -> bool;
     /// The task that hands back a PNG of the last rendered frame, whose
     /// readback is submitted now.
     fn last_frame(&mut self) -> Result<GraphPng>;
@@ -468,6 +471,9 @@ pub struct CommandContext<'a> {
     pub recompile_requested: bool,
     /// Restart the preview once this frame's commands have run.
     pub restart_requested: bool,
+    /// The Events of the preview's simulation to trigger once this frame's
+    /// commands have run, for its next step.
+    pub events_to_trigger: Vec<runtime::ValueKey>,
     /// `window.screenshot`s waiting for this frame to be painted.
     window_captures: Vec<WindowCaptureSender>,
     /// `window.ui_tree`s and `window.click`s waiting for the next frame's
@@ -548,6 +554,7 @@ impl<'a> CommandContext<'a> {
             frame_times,
             recompile_requested: false,
             restart_requested: false,
+            events_to_trigger: Vec::new(),
             window_captures: Vec::new(),
             ui_tree_requests: Vec::new(),
             capture_requests: Vec::new(),

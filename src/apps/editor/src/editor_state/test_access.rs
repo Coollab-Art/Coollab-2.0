@@ -6,9 +6,9 @@ use crate::node_graph::NodeGraphState;
 use crate::performance_report::PerformanceBundle;
 use crate::quit::Quit;
 use coollab_scenes::SceneLibrary;
-use runtime::{Simulation, ValueKey};
+use runtime::Simulation;
+use slots::SlotId;
 use slots::prelude::Value;
-use slots::{SlotId, SlotPath};
 
 /// What `test_harness` reads and does, which the editor itself never needs.
 #[cfg(any(test, feature = "test-support"))]
@@ -29,11 +29,7 @@ impl EditorState {
     /// through, as its last step read it. `None` while that pin is not
     /// compiled.
     pub fn pin_value_read(&self, node: NodeId, pin: &str) -> Option<Value> {
-        let key = ValueKey::UnwiredNodeInput {
-            scene: self.document.scene_of(node)?,
-            node,
-            slot: SlotPath::of_slot(SlotId::new(pin).ok()?),
-        };
+        let key = (self.document).unwired_input_key(node, &SlotId::new(pin).ok()?)?;
         let simulation = self.gpu_lane.simulation.as_ref()?;
         simulation.values().value(&key).cloned()
     }

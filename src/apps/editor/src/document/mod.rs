@@ -56,9 +56,10 @@ use coollab_scenes::{CopySource, SceneCopySource};
 use egui_noodle::{Graph, InputId, Node};
 use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
+use runtime::ValueKey;
 use scene_format::CallableScenes;
 use slots::prelude::Value;
-use slots::{Interface, SlotId};
+use slots::{Interface, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
@@ -547,6 +548,16 @@ impl Document {
     /// The scene the UiNode `node` is in.
     pub fn scene_of(&self, node: NodeId) -> Option<SceneId> {
         self.scene_of.get(&node).copied()
+    }
+
+    /// The entry of a simulation's value store the input `pin` of the UiNode
+    /// `node` is read through while nothing is wired into it.
+    pub fn unwired_input_key(&self, node: NodeId, pin: &SlotId) -> Option<ValueKey> {
+        Some(ValueKey::UnwiredNodeInput {
+            scene: self.scene_of(node)?,
+            node,
+            slot: SlotPath::of_slot(pin.clone()),
+        })
     }
 
     /// The graph the UiNode `node` is in.

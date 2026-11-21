@@ -24,10 +24,12 @@ use coollab_formats::{AuthoredSceneKind, ParticleRules};
 use runtime::DeviceLost;
 use runtime::{
     Clock, Data, EntryParameter, ImageData, Live, LiveEvaluation, Runtime, RuntimeHandle,
-    SetOutcome, Simulation, ValueKey, WriteOrigin, roles_only,
+    SetOutcome, Simulation, ValueKey, ValueStore, WriteOrigin, roles_only,
 };
 use scene_format::CallableScenes;
-use slots::prelude::{DateValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value};
+use slots::prelude::{
+    DateValue, EventValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value,
+};
 use slots::{Encoding, InheritedRole};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -720,6 +722,20 @@ impl GpuLane {
         simulation.restart();
         self.clock = PreviewClock::default();
     }
+
+    /// Triggers the Event `key` of the preview's simulation for its next
+    /// step alone: a moment, not a value, so nothing of the document. What a
+    /// button, and later a MIDI or OSC mapping, calls.
+    pub(super) fn trigger_event(&mut self, key: ValueKey, origin: WriteOrigin) -> Result<()> {
+        let simulation = (self.simulation.as_mut())
+            .with_internal_context(|| format!("triggering {key} with nothing compiled"))?;
+        let trigger = Value::Event(EventValue::triggered_if(true));
+        match simulation.values_mut().set(key, trigger, origin)? {
+            // Its input stopped taking an Event since: the compile under way
+            // drops it.
+            SetOutcome::Queued | SetOutcome::TypeChanged => Ok(()),
+        }
+    }
 }
 
 /// The clock the preview runs on: its last frame's, and when it was
@@ -765,7 +781,8 @@ const PREVIEW_FRAME_RATE_IN_HERTZ: f64 = 60.0;
 pub(super) struct RuntimePreview<'a> {
     pub runtime: &'a mut Runtime,
     pub preview_texture: Option<&'a PreviewTexture>,
-    pub has_simulation: bool,
+    /// The values its simulation reads; `None` until a compile lands.
+    pub values: Option<&'a ValueStore>,
 }
 
 impl PreviewSource for RuntimePreview<'_> {
@@ -774,7 +791,11 @@ impl PreviewSource for RuntimePreview<'_> {
     }
 
     fn has_simulation(&self) -> bool {
-        self.has_simulation
+        self.values.is_some()
+    }
+
+    fn reads_value(&self, key: &ValueKey) -> bool {
+        (self.values).is_some_and(|values| values.declaration(key).is_some())
     }
 
     fn last_frame(&mut self) -> Result<GraphPng> {

@@ -13,6 +13,7 @@ use crate::project::Origins;
 use crate::project_tab::show_project_tab;
 use crate::table_tab::show_table_tab;
 use coollab_scenes::SceneLibrary;
+use runtime::ValueStore;
 
 pub enum Tab {
     Preview,
@@ -28,6 +29,9 @@ pub struct TabViewerImpl<'a> {
     /// What the Inspector's function slot dropdowns list, with the
     /// project's scenes.
     pub library: &'a SceneLibrary,
+    /// What the preview's simulation reads: which Events the Inspector may
+    /// trigger.
+    pub preview_values: Option<&'a ValueStore>,
     /// Where every tab puts what the user asked for. Read-only document,
     /// write-only commands: no tab changes anything directly.
     pub commands: &'a mut CommandQueue,
@@ -85,6 +89,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 self.document,
                 self.node_graph,
                 self.library,
+                self.preview_values,
                 self.commands,
             ),
             Tab::Project => show_project_tab(ui, self.document, self.origins, self.commands),

@@ -32,7 +32,7 @@ use crate::toasts::show_toasts;
 use crate::whos_here::show_whos_here;
 use crate::widgets::{self, Enabled};
 use egui::{Button, Key, Modifiers};
-use runtime::Simulation;
+use runtime::{Simulation, WriteOrigin};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -247,9 +247,9 @@ impl EditorState {
         let mut preview_source = RuntimePreview {
             runtime: &mut self.gpu_lane.runtime,
             preview_texture,
-            has_simulation: self.gpu_lane.simulation.is_some(),
+            values: self.gpu_lane.simulation.as_ref().map(Simulation::values),
         };
-        let preview_values = self.gpu_lane.simulation.as_ref().map(Simulation::values);
+        let preview_values = preview_source.values;
         let preview_size = &mut self.preview_size;
         let errors = &mut self.errors;
         let toasts = &mut self.toasts;
@@ -356,6 +356,7 @@ impl EditorState {
             node_graph,
             document,
             library: scene_library,
+            preview_values,
             commands,
             preview_texture,
             preview_size,
@@ -522,8 +523,14 @@ impl EditorState {
         if ctx.recompile_requested {
             *last_compiled = None;
         }
+        let events_to_trigger = std::mem::take(&mut ctx.events_to_trigger);
         if ctx.restart_requested {
             self.gpu_lane.restart_preview();
+        }
+        for key in events_to_trigger {
+            if let Err(error) = self.gpu_lane.trigger_event(key, WriteOrigin::Ui) {
+                self.errors.report(error, None);
+            }
         }
     }
 

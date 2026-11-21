@@ -150,6 +150,7 @@ registry! {
     entry!(preview::restart::Restart),
     entry!(preview::show_node::ShowNode),
     entry!(preview::show_output::ShowOutput),
+    entry!(preview::trigger_event::TriggerEvent),
     entry!(render::image::Image),
     entry!(render::export_image::ExportImage),
     entry!(render::export_image_and_overwrite::ExportImageAndOverwrite),
