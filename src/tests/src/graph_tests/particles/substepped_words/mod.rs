@@ -1,8 +1,10 @@
 //! A rule declaring the minimum rate it needs (`min_rate_hz: 60`), stepped at 30 frames per
 //! second: each frame runs two substeps of 1/60 s, two dispatches of the update kernel, each
 //! writing the attributes in place. The words of a Table oscillate on a spring pulling them to the
-//! centre of the image, half a period a second (a stiffness of pi squared); frame 30, one second
-//! in, shows each word mirrored through the centre from where it started.
+//! centre of the image, so stiff that a step of 1/30 s is unstable (the stiffness times the step
+//! squared is above 4) and would throw them out of the image, while each step of 1/60 s turns a
+//! word's oscillation by 75 degrees. Frame 30, one second in, is 60 substeps, twelve turns and a
+//! half: it shows each word mirrored through the centre from where it started.
 
 use crate::Result;
 use compiler::data_graph::*;
@@ -33,7 +35,9 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             },
         )?;
         system.population.connect(words)?;
-        let stiffness = graph.add_node(DtnConstant::new(NumberValue(9.87)));
+        // The semi-implicit Euler step turns the oscillation by `acos(1 - stiffness dt^2 / 2)`.
+        let stiffness = 7200.0 * (1.0 - 75_f64.to_radians().cos());
+        let stiffness = graph.add_node(DtnConstant::new(NumberValue(stiffness)));
         system
             .rule_input(NodeId::new(0, 1), &SlotId::new("stiffness")?)?
             .connect(stiffness)?;
