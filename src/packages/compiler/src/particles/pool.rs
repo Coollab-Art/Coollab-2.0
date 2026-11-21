@@ -333,6 +333,9 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
         graph.add_node(bundle)
     };
     graph.add_output("particles", particles);
+    // TODO(Particles) a pool finishing in a substep before a frame's last fires nothing: the last
+    // substep's event, which the output half shows, is untriggered. An event shown by a frame
+    // wants the substeps' events merged.
     let finished = read(&mut graph, &states.just_finished, 0);
     graph.add_output("finished", finished);
     Ok(graph)
