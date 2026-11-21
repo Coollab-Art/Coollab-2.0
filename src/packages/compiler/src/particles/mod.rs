@@ -1,6 +1,6 @@
 //! Particle systems: rules written as WGSL functions over one particle, reflected and analysed
 //! here, the system compiler to come. The compiler never sees a rule file: a format reads one into
-//! a [`ParticleRuleSource`].
+//! a [`ParticleRuleSource`]. See `274-Particle Rule Files.md`.
 
 mod generated;
 mod reflect;
