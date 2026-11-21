@@ -53,9 +53,7 @@ pub fn create_parent_folder(path: &Path) -> crate::Result<&Path> {
         Some(folder) if !folder.as_os_str().is_empty() => folder,
         _ => Path::new("."),
     };
-    create_folder(folder)
-        .with_context(|| format!("Failed to create the folder '{}'", folder.display()))
-        .fix("choose another folder")?;
+    create_folder(folder).fix("choose another folder")?;
     Ok(folder)
 }
 
@@ -65,10 +63,12 @@ pub fn create_parent_folder(path: &Path) -> crate::Result<&Path> {
 /// `AlreadyExists`, so it fails on a folder that is there (a macOS app run
 /// from its download is on such a volume).
 #[expect(clippy::disallowed_methods, reason = "the one wrapper of it")]
-pub fn create_folder(path: &Path) -> std::io::Result<()> {
+pub fn create_folder(path: &Path) -> crate::Result<()> {
     match std::fs::create_dir_all(path) {
         Err(_) if path.is_dir() => Ok(()),
-        result => result,
+        result => {
+            result.with_context(|| format!("could not create the folder '{}'", path.display()))
+        }
     }
 }
 

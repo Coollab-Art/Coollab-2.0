@@ -190,11 +190,7 @@ pub(super) fn save_reference(
     output: TestOutput,
     verbose: bool,
 ) -> Result<()> {
-    if let Some(reference_folder) = reference_path.parent() {
-        utils::create_folder(reference_folder).with_context(|| {
-            format!("Failed to create folders '{}'", reference_folder.display())
-        })?;
-    }
+    utils::create_parent_folder(reference_path)?;
     produced
         .write_to(reference_path)
         .context("saving the reference")?;

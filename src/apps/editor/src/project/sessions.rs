@@ -165,8 +165,7 @@ impl Task for StartWatchingSessions {
                     folder::session_folder(&folder, &session),
                 );
                 move || {
-                    utils::create_folder(&own)
-                        .with_context(|| format!("could not create '{}'", own.display()))?;
+                    utils::create_folder(&own)?;
                     foldwatch::Watcher::new_excluding([&coollab], ProjectFile::EXTENSIONS, [own])
                         .context("could not watch the project's other sessions")
                 }

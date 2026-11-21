@@ -203,8 +203,7 @@ pub fn bring_assets(from: &Path, to: &Path, moving: bool) -> Result<()> {
     if !source.is_dir() || (moving && std::fs::rename(&source, &target).is_ok()) {
         return Ok(());
     }
-    utils::create_folder(&target)
-        .with_context(|| format!("could not create '{}'", target.display()))?;
+    utils::create_folder(&target)?;
     for file in utils::dir_entries(&source)? {
         let name = file
             .file_name()

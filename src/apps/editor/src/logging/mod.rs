@@ -339,8 +339,7 @@ fn file_layer<S>(
 where
     S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
 {
-    utils::create_folder(directory)
-        .with_context(|| format!("could not create the log folder '{}'", directory.display()))?;
+    utils::create_folder(directory).context("could not create the log folder")?;
     let previous = crash::survey_previous_sessions(directory);
     let exempt: Vec<PathBuf> = previous
         .running

@@ -209,7 +209,7 @@ fn an_imported_file_is_named_without_its_extension() {
 }
 
 fn solid_png(path: &Path, rgba: [u8; 4]) {
-    utils::create_folder(path.parent().unwrap()).unwrap();
+    utils::create_parent_folder(path).unwrap();
     image::RgbaImage::from_pixel(2, 2, image::Rgba(rgba))
         .save(path)
         .unwrap();

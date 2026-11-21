@@ -57,12 +57,7 @@ impl SessionFile {
     }
 
     fn write_in(directory: &Path, record: &SessionRecord) -> Result<Self> {
-        utils::create_folder(directory).with_context(|| {
-            format!(
-                "could not create the session directory {}",
-                directory.display()
-            )
-        })?;
+        utils::create_folder(directory).context("could not create the session directory")?;
         sweep_dead_sessions(directory);
         // Locked before the record exists, so no reader ever finds a record
         // whose lock is not held yet.

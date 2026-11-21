@@ -63,7 +63,7 @@ fn packaged_resources_folder() -> Result<PathBuf> {
 pub fn watch_library_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldwatch::Watcher> {
     if let Some(root) = roots.get(&Library::User) {
         utils::create_folder(root)
-            .with_context(|| format!("could not create the library folder {}", root.display()))
+            .context("could not create the library folder")
             .fix("check where it goes is writable")?;
     }
     let mut extensions = CopySource::<FileOnDisk>::extensions();

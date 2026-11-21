@@ -63,14 +63,7 @@ mod native {
 
     /// Creates the missing folders first.
     pub fn open(path: &Path, options: &OpenOptions) -> Result<File> {
-        if let Some(folder) = path
-            .parent()
-            .filter(|folder| !folder.as_os_str().is_empty())
-        {
-            utils::create_folder(folder)
-                .with_context(|| format!("Failed to create the folder '{}'", folder.display()))
-                .fix("choose another folder")?;
-        }
+        utils::create_parent_folder(path)?;
         options.open(path).map_err(|error| match error.kind() {
             ErrorKind::AlreadyExists => user_error!("'{}' already exists", path.display())
                 .fix("choose another path, or replace it")
