@@ -184,7 +184,7 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
 
 /// One function per value input, reading its field of a kernel's `parameters` uniform, which
 /// `field_name` names - or returning its default, for an input no stage the kernel calls reads,
-/// which has no field. A Bool is stored as a `u32`, which a uniform can hold.
+/// which has no field. A Bool and an Event are stored as a `u32`, which a uniform can hold.
 pub(super) fn slot_parameter_functions_wgsl(
     inputs: &[&InputSlot],
     field_name: impl Fn(&InputSlot) -> Option<String>,
@@ -218,8 +218,8 @@ pub(super) fn parameter_wgsl_type(input: &InputSlot) -> Result<&'static str> {
 }
 
 /// What a uniform field holding `input` stores, when its WGSL type alone does not say it: a
-/// Bool's `u32`, a Normalized's `f32`, a Color's `vec4<f32>` - each value's kind, which a pin
-/// typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s Number) would refuse.
+/// Bool's and an Event's `u32`, a Normalized's `f32`, a Color's `vec4<f32>` - each value's kind,
+/// which a pin typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s Number) would refuse.
 // TODO(Particles) an Enum input's `u32`, once a uniform field declares a value kind apart from
 // its encoding's: its pin is an Integer's until then, which an Enum cannot plug.
 pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>> {
@@ -228,6 +228,7 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>>
         .with_internal_context(|| format!("the input `{id}` has no default"))?;
     Ok(match default {
         Value::Bool(_) => Some(Encoding::Bool(BoolWidth::U32)),
+        Value::Event(_) => Some(Encoding::Event(BoolWidth::U32)),
         Value::Normalized(_) => Some(Encoding::Normalized(NormalizedWidth::F32)),
         // Its channels as they are, as `typed_literal` writes them.
         Value::Color(_) => Some(ColorValue::ENCODING),
@@ -265,6 +266,9 @@ fn typed_literal(value: &Value) -> Result<(&'static str, String)> {
             ("i32", format!("{narrowed}i"))
         }
         Value::Bool(boolean) => ("bool", boolean.0.to_string()),
+        // Whether it fired in this step: in a frame cut into substeps, the first only, which its
+        // call gives an untriggered event in the others (`OpCall`).
+        Value::Event(event) => ("bool", event.triggered().to_string()),
         // A position, a direction, a displacement: a vector a shader holds as it is.
         Value::Vector2(_)
         | Value::Position2D(_)
