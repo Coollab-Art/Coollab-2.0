@@ -1,5 +1,5 @@
 //! A Table's points kept inside a circle by a compute pass appending each one it keeps through an
-//! atomic count (`DtnAllInOneComputePass::count_written_by`): a Table whose rows only the GPU
+//! atomic count (`DtnAllInOneComputePass::buffer_counted_by`): a Table whose rows only the GPU
 //! counts, drawn as sprites by an indirect draw of that count. Four of the eight points are kept,
 //! the four within 0.6 of the centre. The kept columns are as long as the Table, their slots past
 //! the count at the centre, with the radii of the Table's last rows: a draw of every slot would
@@ -62,7 +62,7 @@ pub(super) fn kept_in_a_circle(
                 }
             };
             pass.input_pin(&format!("kept_{column}"))?.connect(kept)?;
-            pass.count_written_by(&format!("kept_{column}"), "kept_count")?;
+            pass.buffer_counted_by(&format!("kept_{column}"), "kept_count")?;
         }
         pass.input_pin("kept_count")?
             .connect(graph.add_node(DtnConstant::new(IntegerValue(0))))?;

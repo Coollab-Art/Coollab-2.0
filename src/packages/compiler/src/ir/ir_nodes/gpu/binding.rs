@@ -19,11 +19,11 @@ pub struct BindingSlot {
     pub storage: Option<StorageContent>,
     /// Where the count of a written buffer's elements is: a `Count` binding
     /// of the same pass, written - the shader appending through it - or read
-    /// (`DtnAllInOneComputePass::count_written_by`). `None` keeps the
+    /// (`DtnAllInOneComputePass::buffer_counted_by`). `None` keeps the
     /// buffer's length.
     pub counted_by: Option<BindingLocation>,
     /// For a written count, the storage buffer binding of the same pass whose
-    /// capacity bounds it (`DtnAllInOneComputePass::bound_count_by`).
+    /// capacity bounds it (`DtnAllInOneComputePass::count_bounded_by`).
     pub bounded_by: Option<BindingLocation>,
 }
 

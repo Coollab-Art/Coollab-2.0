@@ -39,9 +39,9 @@ use utils::{Result, internal_error};
 ///
 /// A storage `u32` is a count (`var<storage, read> count: u32`), its pin and
 /// output a `Count`; an `atomic<u32>` the shader appends elements through is
-/// one it writes, which `count_written_by` makes the length of the buffer
+/// one it writes, which `buffer_counted_by` makes the length of the buffer
 /// it appends into - a Table whose rows the GPU alone counts - and a count it
-/// writes counting no buffer is bounded by one through `bound_count_by`.
+/// writes counting no buffer is bounded by one through `count_bounded_by`.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnAllInOneComputePass {
@@ -69,9 +69,9 @@ pub struct DtnAllInOneComputePass {
     compute_wgsl: String,
     workgroup_size: [u32; 3],
     interface: ShaderInterface,
-    /// The written buffers whose length is a count (`count_written_by`).
+    /// The written buffers whose length is a count (`buffer_counted_by`).
     counted: Vec<CountedBuffer>,
-    /// The written counts a buffer bounds (`bound_count_by`).
+    /// The written counts a buffer bounds (`count_bounded_by`).
     bounded: Vec<BoundedCount>,
 }
 
@@ -147,7 +147,7 @@ impl DtnAllInOneComputePass {
     /// buffer it outputs holds that count's elements, its capacity the buffer
     /// wired in. Errs on a name no written buffer, or no count, has, and on a
     /// buffer already counted.
-    pub fn count_written_by(&mut self, buffer: &str, count: &str) -> Result<()> {
+    pub fn buffer_counted_by(&mut self, buffer: &str, count: &str) -> Result<()> {
         let written_type = (self.interface.written_bindings().iter())
             .find(|written| written.name == buffer)
             .map(|written| written.data_type.clone());
@@ -177,7 +177,7 @@ impl DtnAllInOneComputePass {
     /// buffer `buffer`, read or written, holds: a count the shader writes
     /// counting no buffer, which a dispatch by it needs bounded. Errs on a
     /// name no written count, or no buffer, has.
-    pub fn bound_count_by(&mut self, count: &str, buffer: &str) -> Result<()> {
+    pub fn count_bounded_by(&mut self, count: &str, buffer: &str) -> Result<()> {
         let is_written_count = (self.interface.written_bindings().iter())
             .any(|written| written.name == count && written.data_type == DataType::COUNT);
         let is_buffer = (self.inputs.iter()).any(|pin| {
@@ -711,8 +711,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     fn a_buffer_appended_through_a_count_is_counted_by_it() {
         let mut graph = IrGraph::new();
         let mut pass = DtnAllInOneComputePass::new(APPENDING, TextureReads::NONE).unwrap();
-        assert!(pass.count_written_by("kept_count", "kept").is_err());
-        pass.count_written_by("kept", "kept_count").unwrap();
+        assert!(pass.buffer_counted_by("kept_count", "kept").is_err());
+        pass.buffer_counted_by("kept", "kept_count").unwrap();
         let count = graph.add_node(DtnConstant::new(IntegerValue(4)));
         pass.invocation_count_x.connect(count);
         let buffer = zeroed_buffer(&mut graph);
