@@ -70,8 +70,7 @@ pub use image_data::{
 };
 pub use jobs::{
     Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane,
-    JobSuccession, JobWork, Live, LiveEvaluation, PendingJobs, Placeholder, ReadbackJob,
-    ReadbackPlaceholder, Spawn,
+    JobSuccession, JobWork, Live, LiveEvaluation, PendingJobs, Placeholder, ReadbackJob, Spawn,
 };
 pub use node_id::NodeId;
 pub use op_profiler::{

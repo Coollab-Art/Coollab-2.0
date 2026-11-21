@@ -17,11 +17,10 @@ use std::num::NonZeroU32;
 pub struct OpPoolSnapshot {
     pub label: Option<String>,
     /// Its counters read back, at the indices `PoolCounter` names, then
-    /// whatever else. Empty before the first readback is done - the
-    /// placeholder `OpReadBack` shows, which no read back counters are, since
-    /// they always hold every `PoolCounter` - which decides its initial
-    /// capacity, unfinished.
-    pub counters: InputPin<DtyBuffer<DtyInteger>>,
+    /// whatever else; none before the first readback landed, which neither
+    /// grows it nor finishes it: its initial capacity, what it holds at
+    /// least, unfinished.
+    pub counters: InputPin<DtyOption<DtyBuffer<DtyInteger>>>,
     /// Whether it had finished at the frame before.
     pub was_finished: InputPin<DtyBool>,
     /// What it holds before it needs more.
@@ -62,22 +61,24 @@ impl Execute for OpPoolSnapshot {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let counters = ctx.resolve(&self.counters)?;
         let was_finished = ctx.resolve(&self.was_finished)?.0;
-        let counter = |counter: PoolCounter| -> Result<u64> {
-            match counters.element_value(counter.index())? {
-                Value::Integer(IntegerValue(value)) => u64::try_from(value)
-                    .ok()
-                    .internal_context("a pool's counter is negative"),
-                other => Err(internal_error!("a pool's counter is a {other:?}")),
+        let read_back = match counters {
+            None => None,
+            Some(counters) => {
+                let counter = |counter: PoolCounter| -> Result<u64> {
+                    match counters.element_value(counter.index())? {
+                        Value::Integer(IntegerValue(value)) => u64::try_from(value)
+                            .ok()
+                            .internal_context("a pool's counter is negative"),
+                        other => Err(internal_error!("a pool's counter is a {other:?}")),
+                    }
+                };
+                Some(ReadBack {
+                    capacity: counter(PoolCounter::Capacity)?,
+                    in_use: counter(PoolCounter::InUse)?,
+                    waiting: counter(PoolCounter::Waiting)?,
+                    finished: counter(PoolCounter::Finished)? != 0,
+                })
             }
-        };
-        let read_back = match counters.known_len()? {
-            0 => None,
-            _ => Some(ReadBack {
-                capacity: counter(PoolCounter::Capacity)?,
-                in_use: counter(PoolCounter::InUse)?,
-                waiting: counter(PoolCounter::Waiting)?,
-                finished: counter(PoolCounter::Finished)? != 0,
-            }),
         };
         let wanted = decide(self.initial_capacity, read_back.as_ref());
         let capacity = wanted.min(MAX_SLOTS);
@@ -169,9 +170,8 @@ mod tests {
         }
     }
 
-    /// Before its first readback - the placeholder, an empty buffer - and
-    /// on counters of a pool holding nothing yet, a pool takes its initial
-    /// capacity.
+    /// Before its first readback landed, and on counters of a pool holding
+    /// nothing yet, a pool takes its initial capacity.
     #[test]
     fn a_pool_holding_nothing_yet_takes_its_initial_capacity() {
         assert_eq!(decide(initial(16), None), 16);

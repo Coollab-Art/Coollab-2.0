@@ -3,14 +3,16 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 
 /// Calls `some` with the value `option` holds, or `none` with nothing when
-/// it holds none: what a missing value (a file not picked yet) does is code
-/// of the graph, not a convention of the ops reading it. Its output is the
-/// callee's, which the callee keeps.
+/// it holds none: what a missing value (a file not picked yet, nothing read
+/// back yet) does is code of the graph, not a convention of the ops reading
+/// it. Its output is the callee's, which the callee keeps.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMatchOption {
     pub label: Option<String>,
-    /// A `DtyOption` of `some`'s one parameter.
-    pub option: UntypedInputPin,
+    /// A `DtyOption` of `some`'s one parameter, by its parts: one, or a
+    /// Bundle's, each holding a value or all none together (a Table read
+    /// back, every column of one readback).
+    pub option: Vec<UntypedInputPin>,
     pub some: FunctionId,
     pub none: FunctionId,
     /// What a `Live` pull shows while the option is pending, before either
@@ -28,21 +30,31 @@ impl OpMatchOption {
 impl OpMatchOption {
     /// The case the option takes: `some` with the value it holds, or `none`.
     fn plan(&self, ctx: &PlanContext<'_>) -> Result<CallPlan> {
-        let (callee, arguments) = match ctx.resolve_data(self.option.from)? {
-            Data::Option(Some(value)) => {
+        let mut values = Vec::with_capacity(self.option.len());
+        for part in &self.option {
+            match ctx.resolve_data(part.from)? {
                 // Keyed by the option holding it, which holds nothing else.
-                let argument = KeyedData {
-                    key: ctx.input_key(self.option.from)?,
+                Data::Option(Some(value)) => values.push(KeyedData {
+                    key: ctx.input_key(part.from)?,
                     data: *value,
-                };
-                (Self::SOME_CALLEE, vec![PlannedArgument::Data(argument)])
+                }),
+                Data::Option(None) => {}
+                other => {
+                    return Err(internal_error!(
+                        "a match on an option was fed {other:?} (compiler bug)"
+                    ));
+                }
             }
-            Data::Option(None) => (Self::NONE_CALLEE, Vec::new()),
-            other => {
-                return Err(internal_error!(
-                    "a match on an option was fed {other:?} (compiler bug)"
-                ));
-            }
+        }
+        let (callee, arguments) = if values.is_empty() {
+            (Self::NONE_CALLEE, Vec::new())
+        } else if values.len() == self.option.len() {
+            let arguments = values.into_iter().map(PlannedArgument::Data).collect();
+            (Self::SOME_CALLEE, arguments)
+        } else {
+            return Err(internal_error!(
+                "a match on an option of a Bundle was fed parts of it alone (compiler bug)"
+            ));
         };
         Ok(CallPlan::calls(
             Key::of(&callee),

@@ -11,9 +11,9 @@ use std::num::NonZeroU32;
 #[data_node(op = OpPoolSnapshot, no_default)]
 pub struct DtnPoolSnapshot {
     pub label: Option<String>,
-    /// Its counters read back, at the indices `PoolCounter` names: empty
-    /// before the first readback.
-    pub counters: InputPin<DtyBuffer<DtyInteger>>,
+    /// Its counters read back, at the indices `PoolCounter` names: none
+    /// before the first readback landed.
+    pub counters: InputPin<DtyOption<DtyBuffer<DtyInteger>>>,
     /// Whether it had finished at the frame before.
     pub was_finished: InputPin<DtyBool>,
     pub initial_capacity: NonZeroU32,

@@ -524,8 +524,11 @@ fn a_dispatch_counted_on_the_gpu_runs_its_counted_invocations() {
         let counts: Vec<i64> = outputs
             .into_iter()
             .map(|output| match output {
-                Data::Value(Value::Integer(IntegerValue(count))) => count,
-                other => panic!("not a count read back: {other:?}"),
+                Data::Option(Some(count)) => match *count {
+                    Data::Value(Value::Integer(IntegerValue(count))) => count,
+                    other => panic!("not a count read back: {other:?}"),
+                },
+                other => panic!("nothing read back: {other:?}"),
             })
             .collect();
         assert_eq!(counts, [appended, launched], "{appended} appended");
@@ -684,7 +687,6 @@ fn read_back(count: Operand) -> Operation {
     Operation::ReadBack(OpReadBack {
         label: None,
         data: vec![UntypedInputPin { from: count }],
-        placeholders_while_pending: vec![ReadbackPlaceholder::ZeroInteger],
     })
 }
 
@@ -782,9 +784,6 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
             data: vec![UntypedInputPin {
                 from: output_of(11),
             }],
-            placeholders_while_pending: vec![ReadbackPlaceholder::EmptyBuffer(Encoding::Number(
-                FloatWidth::F32,
-            ))],
         }), // 12
     ];
     let module = module_of(Function {
@@ -803,8 +802,11 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
         .unwrap()
         .into_done()
         .unwrap();
-    let [Data::Buffer(values)] = &outputs[..] else {
-        panic!("not a buffer read back: {outputs:?}");
+    let [Data::Option(Some(values))] = &outputs[..] else {
+        panic!("nothing read back: {outputs:?}");
+    };
+    let Data::Buffer(values) = &**values else {
+        panic!("not a buffer read back: {values:?}");
     };
     assert_eq!(values.elements::<f32>().unwrap(), [1.0; 5]);
 }
@@ -872,11 +874,14 @@ fn a_lent_entry_grown_then_passed_through_two_passes_is_written_in_place() {
             .render::<Await>(&simulation, &roles_at(size()), None)?
             .into_done()?;
         let [
-            Data::Buffer(values),
+            Data::Option(Some(values)),
             Data::Value(Value::Number(NumberValue(witness))),
         ] = &outputs[..]
         else {
-            panic!("not a buffer and a number: {outputs:?}");
+            panic!("not a buffer read back and a number: {outputs:?}");
+        };
+        let Data::Buffer(values) = &**values else {
+            panic!("not a buffer read back: {values:?}");
         };
         Ok::<_, Error>((values.elements::<f32>()?.to_vec(), *witness, counted))
     };
@@ -979,9 +984,6 @@ fn lending_chain_module() -> Arc<Module> {
             data: vec![UntypedInputPin {
                 from: output_of(13),
             }],
-            placeholders_while_pending: vec![ReadbackPlaceholder::EmptyBuffer(Encoding::Number(
-                FloatWidth::F32,
-            ))],
         }), // 14
         read(&mut pool, WITNESS, 0), // 15
     ];

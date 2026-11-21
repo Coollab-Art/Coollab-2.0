@@ -1,29 +1,25 @@
 use crate::jobs::{
     Job, JobLane, JobSuccession, JobWork, Placeholder, ReadbackOutput, ReadbackOutputs,
-    ReadbackPlaceholder,
 };
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 
 /// What the GPU computed, on the CPU: buffers - their counted elements, when
-/// the GPU counted them - and counts, as `Integer`s, one output per input.
+/// the GPU counted them - and counts, as `Integer`s, one output per input,
+/// each an option, holding nothing before the first readback landed.
 /// Its readbacks are one job, all copied in one submit, so every output is of
 /// one step: a Table's columns read back together keep one length. The job is
 /// awaited off the pull, so the evaluation mode decides: a `Live` pull never
 /// waits, showing the latest readback done - one in flight at a time - and
-/// its placeholder before the first; an `Await` pull (an export, a test)
-/// waits for this step's. See `228-Async Ops as Jobs.md` and
+/// nothing read back before the first (`Placeholder::NothingReadBack`), never
+/// data standing for it; an `Await` pull (an export, a test) waits for this
+/// step's. See `228-Async Ops as Jobs.md` and
 /// `277-GPU Counts and Readback Jobs.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpReadBack {
     pub label: Option<String>,
     /// Each a buffer or a count.
     pub data: Vec<UntypedInputPin>,
-    /// What a `Live` pull shows for each input before the first readback is
-    /// done: an empty buffer, or a count of 0. For a buffer no readback
-    /// brings back empty, the empty one is how its reader tells "nothing
-    /// read back yet" (`OpPoolSnapshot`'s counters).
-    pub placeholders_while_pending: Vec<ReadbackPlaceholder>,
 }
 
 impl ExecuteJob for OpReadBack {
@@ -69,7 +65,9 @@ impl OpTraits for OpReadBack {
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |op| {
-            Some(Placeholder::Readback(op.placeholders_while_pending.clone()))
+            Some(Placeholder::NothingReadBack {
+                parts: op.data.len(),
+            })
         },
         keying: Keying::Kind(|_| KeyKind::Pure),
         audio_input_duration: |_| None,

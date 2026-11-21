@@ -752,7 +752,11 @@ impl Lower for DtnMatchOption {
         let none = codegen.link_body(self.none())?;
         let operation = OpMatchOption {
             label: self.label.clone(),
-            option: codegen.lower_untyped_pin(&self.option)?,
+            option: codegen
+                .resolve_input_parts(&self.option)?
+                .into_iter()
+                .map(|from| UntypedInputPin { from })
+                .collect(),
             some,
             none,
             placeholder_while_pending: Placeholder::of_data_type(&self.data_type()),
@@ -907,7 +911,6 @@ impl Lower for DtnReadBack {
         let operation = OpReadBack {
             label: self.label.clone(),
             data,
-            placeholders_while_pending: self.placeholders()?,
         };
         Ok(codegen.add_operation(Operation::ReadBack(operation)))
     }

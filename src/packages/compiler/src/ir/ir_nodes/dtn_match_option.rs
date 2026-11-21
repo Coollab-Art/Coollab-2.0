@@ -5,9 +5,10 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::roles::forwarded_role_inputs;
 use runtime::operations::prelude::*;
 
-/// What a missing value (a file not picked yet) does: `some` runs with the
-/// value `option` holds, `none` with nothing when it holds none. Each is its
-/// own compilation unit, and both return its output.
+/// What a missing value (a file not picked yet, nothing read back yet) does:
+/// `some` runs with the value `option` holds, `none` with nothing when it
+/// holds none - an option of a Bundle (a Table read back) by all its parts
+/// at once. Each is its own compilation unit, and both return its output.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnMatchOption {

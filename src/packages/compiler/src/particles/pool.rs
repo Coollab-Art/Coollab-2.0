@@ -199,7 +199,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
             DtnPoolSnapshot::new(parts.initial_capacity, slot_size_in_bytes(parts.plan)?);
         snapshot
             .counters
-            .connect(read_back.try_typed::<DtyBuffer<DtyInteger>>()?);
+            .connect(read_back.try_typed::<DtyOption<DtyBuffer<DtyInteger>>>()?);
         snapshot
             .was_finished
             .connect(states.finished.read(&mut graph, 1));

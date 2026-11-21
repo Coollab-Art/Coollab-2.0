@@ -2,8 +2,9 @@
 //! pool of four slots. The four slots take the first four births; the sixteen others wait, never
 //! dropped, and the pool, finding births waiting in its counters read back, grows before the next
 //! step gives birth to them, though the spray then throws nothing more. The pool's Table is read
-//! back (`DtnReadBack`) and sorted by `element_id` - the GPU appends the slots of its living
-//! particles in no fixed order - its `element_id` and `age` columns written as a CSV: frame 0 holds
+//! back (`DtnReadBack`, awaited, so never nothing read back yet) and sorted by `element_id` - the
+//! GPU appends the slots of its living particles in no fixed order - its `element_id` and `age`
+//! columns written as a CSV: frame 0 holds
 //! the particles 0 to 3, frame 2 all twenty, each two steps old, the sixteen born a step late aged
 //! as much, since a particle is updated in the step it is born.
 
@@ -17,11 +18,12 @@ use compiler::table::DtnSortRows;
 use coollab_formats::read_particle_rule;
 use glam::DVec2;
 use runtime::NodeId;
-use runtime::operations::prelude::Comparison;
+use runtime::operations::prelude::{Comparison, DataType};
 use slots::prelude::*;
 use slots::{ClockRole, ElementRole, InheritedRole, SlotId, Table};
 use std::collections::HashSet;
 use std::num::NonZeroU32;
+use std::sync::Arc;
 
 pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
     burst()
@@ -77,8 +79,9 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
+    let particles_type = particles.data_type();
     let read_back = {
-        let mut read_back = DtnReadBack::new(particles.data_type())?;
+        let mut read_back = DtnReadBack::new(particles_type.clone())?;
         read_back.data.connect(particles)?;
         graph.add_node(read_back)
     };
@@ -88,13 +91,39 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
         .map(|role| particle_table.column_with_role(role).cloned())
         .collect::<Option<_>>()
         .expect("the pool stores an id and an age");
-    let identified = Table::new(columns.clone(), Vec::new())?;
+    let sorted = {
+        let identified = Table::new(columns, Vec::new())?;
+        let mut sorted = DtnMatchOption::new(
+            particles_type.clone(),
+            DataType::Slot(identified.slot_type()),
+            Box::new(sorted_ids_and_ages(
+                &particle_table,
+                particles_type,
+                &identified,
+            )?),
+            Box::new(empty(identified)?),
+        );
+        sorted.option.connect(read_back)?;
+        graph.add_node(sorted)
+    };
+    graph.set_output(sorted);
+    Ok(Box::new(graph))
+}
+
+/// The `identified` columns of the particle Table it is called with, sorted by `element_id`.
+fn sorted_ids_and_ages(
+    particle_table: &Table,
+    particles_type: DataType,
+    identified: &Table,
+) -> Result<DataGraph> {
+    let mut graph = DataGraph::new();
+    let particles = graph.add_parameter_dyn("particles", particles_type);
     let ids_and_ages = {
-        let mut table = DtnBundle::new(slots::Bundle::clone(&identified));
-        for column in &columns {
+        let mut table = DtnBundle::new(slots::Bundle::clone(identified));
+        for column in identified.columns() {
             let mut member =
-                DtnBundleMember::new(slots::Bundle::clone(&particle_table), &column.id)?;
-            member.bundle.connect(read_back.clone())?;
+                DtnBundleMember::new(slots::Bundle::clone(particle_table), &column.id)?;
+            member.bundle.connect(particles.clone())?;
             table
                 .input_pin(column.id.as_str())?
                 .connect(graph.add_node(member))?;
@@ -102,7 +131,7 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(table)
     };
     let sorted = {
-        let mut sorted = DtnSortRows::new(identified);
+        let mut sorted = DtnSortRows::new(identified.clone());
         sorted.table.connect(ids_and_ages)?;
         sorted
             .key
@@ -113,7 +142,21 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(sorted)
     };
     graph.set_output(sorted);
-    Ok(Box::new(graph))
+    Ok(graph)
+}
+
+/// `table` with no row: a CSV of its header alone.
+fn empty(table: Table) -> Result<DataGraph> {
+    let mut graph = DataGraph::new();
+    let header: Vec<&str> = (table.columns()).map(|column| column.id.as_str()).collect();
+    let bytes = Arc::new(header.join(",").into_bytes());
+    let mut parse = DtnParseCsv::new(table)?;
+    parse
+        .bytes
+        .connect(graph.add_node(DtnEmbeddedFile::new(bytes)));
+    let empty = graph.add_node(parse);
+    graph.set_output(empty);
+    Ok(graph)
 }
 
 /// The rule file `text`, placed by the UiNode `counter`.

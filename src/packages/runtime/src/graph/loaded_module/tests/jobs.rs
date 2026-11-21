@@ -306,7 +306,7 @@ fn decoding_a_matched_file() -> Arc<Module> {
             Operation::MatchOption(OpMatchOption {
                 roles: ForwardedRoles::default(),
                 label: None,
-                option: UntypedInputPin { from: output_of(0) },
+                option: vec![UntypedInputPin { from: output_of(0) }],
                 some: as_they_are,
                 none: no_bytes,
                 placeholder_while_pending: None,

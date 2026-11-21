@@ -7,7 +7,7 @@
 //! pull does then, and what it gives, is its [`EvaluationMode`]'s - [`Live`]
 //! or [`Await`], a type the caller names. See `228-Async Ops as Jobs.md`.
 
-use crate::buffer_data::{BufferData, PendingBufferReadback, TextColumnBuilder};
+use crate::buffer_data::PendingBufferReadback;
 use crate::count_data::integer_of_count;
 use crate::gpu::readback::PendingReadback;
 use crate::graph::{Data, Key};
@@ -60,7 +60,7 @@ pub trait ReadbackJob: Send {
 pub(crate) struct ReadbackOutputs(pub(crate) Vec<ReadbackOutput>);
 
 /// The readback of one output: a buffer, or a count read back as an
-/// `Integer`; its output once read.
+/// `Integer`; its output once read, an option holding it (`landed`).
 pub(crate) enum ReadbackOutput {
     Buffer(PendingBufferReadback),
     Count(PendingReadback<u32>),
@@ -81,17 +81,27 @@ impl ReadbackOutput {
             },
             ReadbackOutput::Read(_) => return Poll::Ready(Ok(())),
         };
-        Poll::Ready(read.map(|read| *self = ReadbackOutput::Read(read)))
+        Poll::Ready(read.map(|read| *self = ReadbackOutput::Read(landed(read))))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn wait(self) -> Result<Data> {
         match self {
-            ReadbackOutput::Buffer(pending) => pending.wait_and_read().map(Data::Buffer),
-            ReadbackOutput::Count(pending) => pending.wait_and_read().map(integer_of_count),
+            ReadbackOutput::Buffer(pending) => pending
+                .wait_and_read()
+                .map(|read| landed(Data::Buffer(read))),
+            ReadbackOutput::Count(pending) => pending
+                .wait_and_read()
+                .map(|read| landed(integer_of_count(read))),
             ReadbackOutput::Read(read) => Ok(read),
         }
     }
+}
+
+/// What a readback outputs once `read` landed: an option holding it, which
+/// its placeholder holds nothing of (`Placeholder::NothingReadBack`).
+fn landed(read: Data) -> Data {
+    Data::Option(Some(Box::new(read)))
 }
 
 impl ReadbackJob for ReadbackOutputs {
@@ -397,17 +407,12 @@ pub enum Placeholder {
     /// colour: what a decoder of normal maps shows meanwhile.
     BlankImage(Encoding),
     DefaultFont,
-    /// What a readback shows before its first is done, output by output.
-    Readback(Vec<ReadbackPlaceholder>),
-}
-
-/// What one output of a readback shows before its first is done.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ReadbackPlaceholder {
-    /// An empty buffer stored in an encoding.
-    EmptyBuffer(Encoding),
-    /// The integer 0: a count read back.
-    ZeroInteger,
+    /// What a readback of these many parts shows before its first is done:
+    /// an option holding nothing, for each part. Explicit, so every reader
+    /// handles it: an empty buffer or a 0 count would read as data.
+    NothingReadBack {
+        parts: usize,
+    },
 }
 
 impl Placeholder {
@@ -432,17 +437,15 @@ impl Placeholder {
         match self {
             Placeholder::TransparentImage
             | Placeholder::BlankImage(_)
-            | Placeholder::Readback(_) => {}
+            | Placeholder::NothingReadBack { .. } => {}
             Placeholder::DefaultFont => {
                 default_font_system();
             }
         }
     }
 
-    /// Errs only on an empty buffer of an encoding no buffer stores, our
-    /// bug.
-    pub(crate) fn outputs(&self) -> Result<Vec<Data>> {
-        Ok(match self {
+    pub(crate) fn outputs(&self) -> Vec<Data> {
+        match self {
             Placeholder::TransparentImage => vec![Data::Image(ImageData::flat_color(
                 self.key().of_output(0),
                 0.,
@@ -457,21 +460,8 @@ impl Placeholder {
                 ImageSize::ONE_PIXEL,
             ))],
             Placeholder::DefaultFont => vec![Data::FontSystem(default_font_system())],
-            Placeholder::Readback(outputs) => (outputs.iter().enumerate())
-                .map(|(index, output)| {
-                    let key = self.key().of_output(index);
-                    Ok(match output {
-                        ReadbackPlaceholder::EmptyBuffer(Encoding::Text) => Data::Buffer(
-                            BufferData::from_texts(key, TextColumnBuilder::new().build()),
-                        ),
-                        ReadbackPlaceholder::EmptyBuffer(encoding) => {
-                            Data::Buffer(BufferData::from_cpu_bytes(key, *encoding, &[])?)
-                        }
-                        ReadbackPlaceholder::ZeroInteger => integer_of_count(0),
-                    })
-                })
-                .collect::<Result<_>>()?,
-        })
+            Placeholder::NothingReadBack { parts } => vec![Data::Option(None); *parts],
+        }
     }
 }
 

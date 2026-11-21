@@ -1,9 +1,7 @@
 use super::loaded_function::FunctionAnalysis;
 use super::*;
 use crate::graph::pin_resolver::CallArgument;
-use crate::jobs::{
-    Await, InlineSpawn, JobTable, ModeKind, Placeholder, PullJobs, ReadbackPlaceholder,
-};
+use crate::jobs::{Await, InlineSpawn, JobTable, ModeKind, Placeholder, PullJobs};
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
     CallRate, OpAudioVolume, OpCall, OpConvert, OpDecodeImage, OpFlatColorImage, OpImageSize,
@@ -417,7 +415,7 @@ fn load_image(
         Operation::MatchOption(OpMatchOption {
             roles: ForwardedRoles::default(),
             label: None,
-            option: UntypedInputPin { from: output_of(0) },
+            option: vec![UntypedInputPin { from: output_of(0) }],
             some: decode,
             none: nothing,
             placeholder_while_pending: Some(Placeholder::TransparentImage),

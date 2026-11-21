@@ -28,7 +28,7 @@ impl CallPull<'_> {
             OpStatus::Placeholder(placeholder) => {
                 let outputs = KeyedOutputs {
                     key: placeholder.key(),
-                    outputs: placeholder.outputs()?.into_iter().map(Some).collect(),
+                    outputs: placeholder.outputs().into_iter().map(Some).collect(),
                     warnings: Vec::new(),
                 };
                 self.keep_and_publish(op, outputs, state.read(), shared);
