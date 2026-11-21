@@ -53,10 +53,23 @@ pub fn create_parent_folder(path: &Path) -> crate::Result<&Path> {
         Some(folder) if !folder.as_os_str().is_empty() => folder,
         _ => Path::new("."),
     };
-    std::fs::create_dir_all(folder)
+    create_folder(folder)
         .with_context(|| format!("Failed to create the folder '{}'", folder.display()))
         .fix("choose another folder")?;
     Ok(folder)
+}
+
+/// `std::fs::create_dir_all`, but a folder that already exists is a success
+/// whatever the error: on a read-only volume macOS refuses to make an existing
+/// folder with `EROFS`, which `create_dir_all` only forgives as
+/// `AlreadyExists`, so it fails on a folder that is there (a macOS app run
+/// from its download is on such a volume).
+#[expect(clippy::disallowed_methods, reason = "the one wrapper of it")]
+pub fn create_folder(path: &Path) -> std::io::Result<()> {
+    match std::fs::create_dir_all(path) {
+        Err(_) if path.is_dir() => Ok(()),
+        result => result,
+    }
 }
 
 /// The bytes of the file at `path`; `None` when there is none. Tries again

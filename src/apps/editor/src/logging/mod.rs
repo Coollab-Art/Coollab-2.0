@@ -339,7 +339,7 @@ fn file_layer<S>(
 where
     S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
 {
-    std::fs::create_dir_all(directory)
+    utils::create_folder(directory)
         .with_context(|| format!("could not create the log folder '{}'", directory.display()))?;
     let previous = crash::survey_previous_sessions(directory);
     let exempt: Vec<PathBuf> = previous

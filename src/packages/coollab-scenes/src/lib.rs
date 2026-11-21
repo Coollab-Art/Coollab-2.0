@@ -779,7 +779,7 @@ void main() { gl_FragColor = vec4(0.0); }
     fn a_particle_rule_file_is_an_entry() {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("Particles").join("Forces");
-        std::fs::create_dir_all(&folder).unwrap();
+        utils::create_folder(&folder).unwrap();
         let rule = r#"
 ```json5
 { inputs: [{id: "strength", type: {kind: "Number"}, default: 1}] }
@@ -810,7 +810,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.velocity * strength());
     fn the_version_hash_covers_the_vertex_shader() {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("2D").join("Test");
-        std::fs::create_dir_all(&folder).unwrap();
+        utils::create_folder(&folder).unwrap();
         let id = entry_id("2D", "Test", "a.fs");
         let hash = || {
             let (entry, _) =

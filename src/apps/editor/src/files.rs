@@ -67,7 +67,7 @@ mod native {
             .parent()
             .filter(|folder| !folder.as_os_str().is_empty())
         {
-            std::fs::create_dir_all(folder)
+            utils::create_folder(folder)
                 .with_context(|| format!("Failed to create the folder '{}'", folder.display()))
                 .fix("choose another folder")?;
         }

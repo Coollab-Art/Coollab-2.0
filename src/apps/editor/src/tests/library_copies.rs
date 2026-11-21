@@ -142,7 +142,7 @@ pub(super) fn render(editor: &mut TestEditor, node: NodeId) -> image::RgbaImage 
 fn red_image(root: &std::path::Path, name: &str) {
     let id = entry_id(name);
     let folder = root.join(&id.tab).join(&id.category);
-    std::fs::create_dir_all(&folder).unwrap();
+    utils::create_folder(&folder).unwrap();
     image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
         .save(folder.join(name))
         .unwrap();

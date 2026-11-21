@@ -191,7 +191,7 @@ pub(super) fn save_reference(
     verbose: bool,
 ) -> Result<()> {
     if let Some(reference_folder) = reference_path.parent() {
-        std::fs::create_dir_all(reference_folder).with_context(|| {
+        utils::create_folder(reference_folder).with_context(|| {
             format!("Failed to create folders '{}'", reference_folder.display())
         })?;
     }

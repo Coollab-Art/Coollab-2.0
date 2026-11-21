@@ -55,16 +55,14 @@ fn packaged_resources_folder() -> Result<PathBuf> {
     })
 }
 
-/// Watches the libraries' folders for their files, making the user's first
-/// when it is missing, empty, so they can find where to put theirs.
+/// Watches the libraries' folders for their files. Creates the user's
+/// folder, empty, when it is missing, so they can find where to put theirs;
+/// never the shipped one, which we never write to.
 /// Its first batch of events is every file there, so taking it loads the
 /// whole library. Walks every folder: off the UI thread.
 pub fn watch_library_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldwatch::Watcher> {
-    // Never the shipped one, which `shipped_library_folder` found: it can sit
-    // on a read-only volume (a macOS app run from its download), where
-    // `create_dir_all` fails even on a folder that exists.
     if let Some(root) = roots.get(&Library::User) {
-        std::fs::create_dir_all(root)
+        utils::create_folder(root)
             .with_context(|| format!("could not create the library folder {}", root.display()))
             .fix("check where it goes is writable")?;
     }
@@ -273,8 +271,6 @@ mod tests {
 void main() { gl_FragColor = vec4(1.0); }
 "#;
 
-    /// Only the user's library folder is made: ours is read-only, and on a
-    /// read-only volume making it fails even when it exists (macOS).
     #[test]
     fn watching_makes_the_users_library_folder_but_never_the_shipped_one() {
         let parent = tempfile::tempdir().unwrap();
@@ -284,6 +280,7 @@ void main() { gl_FragColor = vec4(1.0); }
             (Library::Shipped, shipped.clone()),
             (Library::User, user.clone()),
         ]);
+        // Fails to watch the missing shipped folder: only what it made matters.
         let _ = watch_library_folders(&roots);
         assert!(user.is_dir());
         assert!(!shipped.exists());
@@ -303,7 +300,7 @@ void main() { gl_FragColor = vec4(1.0); }
             (user_root.as_path(), "mine.fs"),
         ] {
             let folder = root.join("2D").join("Test");
-            std::fs::create_dir_all(&folder).unwrap();
+            utils::create_folder(&folder).unwrap();
             std::fs::write(folder.join(name), GENERATOR).unwrap();
         }
         let roots = BTreeMap::from([
@@ -616,7 +613,7 @@ void main() { gl_FragColor = vec4(1.0); }
     fn a_changed_sibling_file_reloads_the_nodes_reading_it() {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("2D").join("Test");
-        std::fs::create_dir_all(&folder).unwrap();
+        utils::create_folder(&folder).unwrap();
         for name in ["a.fs", "a.vs", "b.fs"] {
             std::fs::write(folder.join(name), GENERATOR).unwrap();
         }

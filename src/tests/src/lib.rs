@@ -143,7 +143,7 @@ fn run() -> Result<ExitCode> {
     let reference_dir = crate_dir.join("refs");
     let tmp_dir = crate_dir.join("tmp");
 
-    std::fs::create_dir_all(&tmp_dir).context("Failed to create tmp directory")?;
+    utils::create_folder(&tmp_dir).context("Failed to create tmp directory")?;
 
     // Orphan detection needs every test, so it runs before filtering. Only in
     // Compare mode: the write modes are how you *repair* a reference set, so

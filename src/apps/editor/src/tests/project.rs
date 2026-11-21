@@ -248,7 +248,7 @@ fn saving_an_untitled_project_as_brings_its_files() {
     let mut editor = TestEditor::new();
     let untitled = folder(&editor);
     let assets = untitled.join(ASSETS_FOLDER);
-    std::fs::create_dir_all(&assets).unwrap();
+    utils::create_folder(&assets).unwrap();
     std::fs::write(assets.join("0.png"), "image").unwrap();
     let target = tempfile::tempdir().unwrap();
     let saved = target.path().join("My project");

@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn a_damaged_reference_is_not_usable() {
         let dir = std::env::temp_dir().join(format!("coollab-refs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        utils::create_folder(&dir).unwrap();
 
         let absent = dir.join("absent.png");
         assert!(!reference_is_usable(&absent, TestOutput::Image));

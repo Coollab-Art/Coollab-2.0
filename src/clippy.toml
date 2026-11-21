@@ -29,6 +29,7 @@ disallowed-methods = [
     { path = "wgpu::Device::start_graphics_debugger_capture", reason = "capture through `GpuDevice::start_capture`, which pairs the stop and refuses a second" },
     { path = "wgpu::Device::stop_graphics_debugger_capture", reason = "end the capture by ending its `GpuCapture`" },
     { path = "std::sync::Mutex::lock", reason = "use `utils::lock`: a poisoned lock only means another thread panicked, its data stays usable" },
+    { path = "std::fs::create_dir_all", reason = "it fails on an existing folder of a read-only volume on macOS: use `utils::create_folder`" },
     { path = "std::thread::spawn", reason = "name the thread, for the profiler's statistics and traces: `std::thread::Builder::new().name(..).spawn(..)`" },
 ]
 

@@ -235,7 +235,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     fn entry(root: &Path, name: &str, source: &str, images: &[(&str, &str)]) -> LibraryEntry {
         let id = entry_id(name);
         let folder = root.join(&id.tab).join(&id.category);
-        std::fs::create_dir_all(&folder).unwrap();
+        utils::create_folder(&folder).unwrap();
         for (file, bytes) in images {
             std::fs::write(folder.join(file), bytes).unwrap();
         }

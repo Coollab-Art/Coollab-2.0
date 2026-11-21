@@ -57,7 +57,7 @@ impl SessionFile {
     }
 
     fn write_in(directory: &Path, record: &SessionRecord) -> Result<Self> {
-        std::fs::create_dir_all(directory).with_context(|| {
+        utils::create_folder(directory).with_context(|| {
             format!(
                 "could not create the session directory {}",
                 directory.display()
