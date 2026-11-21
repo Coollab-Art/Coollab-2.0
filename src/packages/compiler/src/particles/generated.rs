@@ -15,7 +15,7 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
         let default = (input.default.as_ref())
             .with_internal_context(|| format!("the input `{id}` has no default"))?;
         let (ty, literal) = typed_literal(default).with_context(|| format!("in input `{id}`"))?;
-        wgsl +=&format!("fn {id}() -> {ty} {{ return {literal}; }}\n");
+        wgsl += &format!("fn {id}() -> {ty} {{ return {literal}; }}\n");
     }
     Ok(wgsl)
 }
