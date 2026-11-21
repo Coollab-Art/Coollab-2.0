@@ -462,7 +462,7 @@ fn add_stage_writers(
 }
 
 /// `rules` by instance id: what decides an order wherever nothing else does.
-fn sorted<'a, 'b>(rules: &'b [RuleInstance<'a>]) -> Vec<&'b RuleInstance<'a>> {
+pub(super) fn sorted<'a, 'b>(rules: &'b [RuleInstance<'a>]) -> Vec<&'b RuleInstance<'a>> {
     let mut sorted: Vec<_> = rules.iter().collect();
     sorted.sort_by_key(|rule| rule.id);
     sorted
@@ -520,7 +520,10 @@ fn stage_writes(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
 }
 
 /// What `rule` writes in its stage `kind`, its undriven roles dropped; `force` is no attribute.
-fn stage_written_fields(rule: &RuleInstance, kind: StageKind) -> Vec<(AttributeKey, Field)> {
+pub(super) fn stage_written_fields(
+    rule: &RuleInstance,
+    kind: StageKind,
+) -> Vec<(AttributeKey, Field)> {
     let Some(output) = rule
         .rule
         .stage(kind)
@@ -546,7 +549,7 @@ fn stage_reads(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
         .collect()
 }
 
-fn attribute_key(rule: &RuleInstance, field: &Field) -> Option<AttributeKey> {
+pub(super) fn attribute_key(rule: &RuleInstance, field: &Field) -> Option<AttributeKey> {
     match field {
         Field::Role(role) => Some(AttributeKey::Role(*role)),
         Field::Custom(id) => Some(AttributeKey::Custom(rule.id, id.clone())),

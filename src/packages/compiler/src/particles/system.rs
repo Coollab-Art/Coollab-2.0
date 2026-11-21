@@ -1,8 +1,10 @@
 //! A particle system as a DataNode: its rules and its population in, its particle Table out.
 
 use super::kernels::{
-    Kernel, ParameterField, population_birth, population_columns, seed_kernel, update_kernel,
+    Kernel, ParameterField, population_birth, population_columns, rule_input_name, seed_kernel,
+    update_kernel,
 };
+use super::roles::column_playing;
 use super::{
     AttributeKey, Composition, Dimension, InitReach, ParticleSystemPlan, Population, ReflectedRule,
     RuleInstance, Storage, SystemSource, Writer, plan_particle_system,
@@ -15,18 +17,19 @@ use crate::ir::*;
 use crate::pin::{
     InputPin, IntoOutputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction,
 };
+use crate::table::DtnRowCount;
 use runtime::NodeId;
 use runtime::operations::prelude::*;
 use slots::prelude::{FrequencyValue, IntegerValue};
 use slots::{
     BoundConversion, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
     InheritedRole, InputSlot, InputSlotContract, Interface, Member, OutputSlot, OutputSlotContract,
-    Produces, Role, SimpleType, SlotId, SlotType, Table, TimeUnit, TypeKind, WireReading,
+    Produces, Role, SlotId, SlotType, Table, TimeUnit, TypeKind, WireReading,
 };
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 use strum::IntoEnumIterator;
-use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
+use utils::{OptionExt, Result, ResultExt, unsupported_error};
 
 /// A rule placed in a system: by the UiNode placing it, with the roles whose `drive_<role>`
 /// toggle is off.
@@ -96,6 +99,7 @@ impl DtnParticleSystem {
 
         let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
             rule_slots(&rules)?.into_iter().unzip();
+        let rule_inputs = rule_slots.iter().map(argument_pin).collect();
         let population_input = InputSlotContract::bundle(
             SlotId::new("population")?,
             BundleContract::new(Vec::new(), true)?,
@@ -125,6 +129,7 @@ impl DtnParticleSystem {
             output_table: &output_table,
             interface: &interface,
             bound_types: &bound_types,
+            rule_input_owners: &rule_input_owners,
         })?;
         let min_rate = (rules.iter())
             .filter_map(|rule| rule.rule.min_rate.clone())
@@ -133,11 +138,6 @@ impl DtnParticleSystem {
                 false => highest,
             });
 
-        let rule_inputs = (interface.inputs.iter())
-            .filter(|slot| !slot.contract.is_inherited())
-            .skip(1)
-            .map(argument_pin)
-            .collect();
         // What the call's rate reads, and the frame delta its callee reads for `dt`.
         let mut clock_roles = match min_rate {
             Some(_) => UpdateRate::min_with_default_cap(()),
@@ -256,21 +256,9 @@ fn argument_pin(slot: &InputSlot) -> InputPin<TypedAtConstruction> {
 fn population_roles(table: &Table, dimension: Dimension) -> Result<Vec<(ElementRole, SlotId)>> {
     let mut roles = Vec::new();
     for role in ElementRole::iter() {
-        let Some(column) = table.column_with_role(role) else {
-            continue;
-        };
-        let wanted = super::role_encoding(role, dimension).kind();
-        let held = column.slot_type.column_type().map(SimpleType::kind);
-        if held != Some(&wanted) {
-            return Err(user_error!(
-                "the column `{}` plays the particles' {}, but holds {}",
-                column.id,
-                role.slot_id(),
-                column.slot_type
-            )
-            .fix(format!("give it a column of {}", wanted.label())));
+        if let Some(column) = column_playing(table, role, dimension)? {
+            roles.push((role, column.id.clone()));
         }
-        roles.push((role, column.id.clone()));
     }
     Ok(roles)
 }
@@ -446,7 +434,7 @@ fn rule_slots(rules: &[ParticleRuleInstance]) -> Result<Vec<(InputSlot, (NodeId,
 }
 
 fn rule_slot_id(rule_index: usize, slot: &SlotId) -> Result<SlotId> {
-    SlotId::new(format!("rule{rule_index}_{slot}"))
+    SlotId::new(rule_input_name(rule_index, slot))
 }
 
 struct CalleeParts<'a> {
@@ -458,6 +446,8 @@ struct CalleeParts<'a> {
     output_table: &'a Table,
     interface: &'a Interface,
     bound_types: &'a BoundTypes,
+    /// Which rule each value input is of, in the interface's order.
+    rule_input_owners: &'a [(NodeId, SlotId)],
 }
 
 /// The callee: its step half reads each attribute's state 1 step ago, updates it with the update
@@ -470,11 +460,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     let population = positional
         .next()
         .internal_context("a particle system's callee takes its population first")?;
-    let rule_values: BTreeMap<SlotId, OutputPin<TypedAtConstruction>> = (parts.interface.inputs)
-        .iter()
-        .filter(|slot| !slot.contract.is_inherited())
-        .skip(1)
-        .map(|slot| slot.contract.id.clone())
+    let rule_values: RuleValues = (parts.rule_input_owners.iter().cloned())
         .zip(positional)
         .collect();
     let frame_delta = roles
@@ -487,19 +473,17 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         Ok(graph.add_node(member))
     };
     let birth = population_birth(parts.plan)?;
-    let columns = population_columns(parts.source, birth);
+    let columns = population_columns(parts.source, birth)?;
     let mut column_producers = Vec::new();
-    for role in &columns {
+    for role in columns {
         let (_, id) = (parts.roles.iter())
             .find(|(played, _)| played == role)
             .internal_context("a population role without its column")?;
         column_producers.push((*role, member(&mut graph, id)?));
     }
     let row_count = {
-        let first = (parts.population.columns().next())
-            .internal_context("a population Table with no column")?;
-        let mut count = DtnElementCount::new(DataType::Slot(first.slot_type.clone()))?;
-        count.buffer.connect(member(&mut graph, &first.id)?)?;
+        let mut count = DtnRowCount::new(parts.population.clone())?;
+        count.table.connect(population.clone())?;
         graph.add_node(count)
     };
 
@@ -624,17 +608,22 @@ fn binding_of<'a>(kernel: &'a Kernel, key: &AttributeKey) -> Result<&'a str> {
         .with_internal_context(|| format!("the kernel binds no buffer of {key:?}"))
 }
 
+/// The call's argument for each rule's value input, by the rule and the input's slot.
+type RuleValues = HashMap<(NodeId, SlotId), OutputPin<TypedAtConstruction>>;
+
 /// What feeds `parameter`: the call's argument for its rule's input.
 fn rule_value(
-    rule_values: &BTreeMap<SlotId, OutputPin<TypedAtConstruction>>,
+    rule_values: &RuleValues,
     parameter: &ParameterField,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    // The kernel names a rule's input as its slot is renamed (`rule_slots`).
-    let id = SlotId::new(&parameter.name)?;
-    rule_values
-        .get(&id)
+    (rule_values.get(&(parameter.rule, parameter.slot.clone())))
         .cloned()
-        .with_internal_context(|| format!("no argument for the rule input `{id}`"))
+        .with_internal_context(|| {
+            format!(
+                "no argument for the input `{}` of the rule {}",
+                parameter.slot, parameter.rule
+            )
+        })
 }
 
 /// A duration as a number of seconds, what a kernel's `dt` holds.

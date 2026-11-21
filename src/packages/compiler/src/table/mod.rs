@@ -1,5 +1,6 @@
-//! Composites over Tables: loading one from a CSV, running work on each of
-//! a Table's columns, calling a picked function on each row, and the table
+//! Composites over Tables: loading one from a CSV, counting its rows,
+//! running work on each of a Table's columns, calling a picked function on
+//! each row, and the table
 //! operations - keeping a Table's first rows, sorting, filtering, adding
 //! another's columns - each built against whatever Table it is placed on. A
 //! Table's schema is static per compilation, so what runs per column is
@@ -13,6 +14,7 @@ mod dtn_filter_rows;
 mod dtn_for_each_column;
 mod dtn_keep_first_rows;
 mod dtn_load_csv;
+mod dtn_row_count;
 mod dtn_sort_rows;
 #[cfg(test)]
 mod test_helpers;
@@ -23,6 +25,7 @@ pub use dtn_filter_rows::*;
 pub use dtn_for_each_column::*;
 pub use dtn_keep_first_rows::*;
 pub use dtn_load_csv::*;
+pub use dtn_row_count::*;
 pub use dtn_sort_rows::*;
 
 use crate::data_graph::DataNode;

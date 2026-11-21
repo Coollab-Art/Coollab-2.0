@@ -1,15 +1,17 @@
 //! A minimal sprite renderer: a soft disc per row of any Table.
 
+use super::roles::column_playing;
 use super::{Dimension, attribute_wgsl_type, role_default_wgsl, role_encoding};
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass, TextureReads};
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::table::DtnRowCount;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use slots::prelude::{ColorValue, IntegerValue};
-use slots::{Bundle, ElementRole, Encoding, InheritedRole, Role, SimpleType, Table};
-use utils::{OptionExt, Result, user_error};
+use slots::{Bundle, ElementRole, Encoding, InheritedRole, Role, Table};
+use utils::{Result, user_error};
 
 /// The roles a sprite reads, each from the column playing it, else its default
 /// (`role_default_wgsl`).
@@ -47,7 +49,7 @@ impl DtnParticleSprites {
                 .fix("give it a `position` column"));
         }
         for role in READ_ROLES {
-            column_of(&table, role)?;
+            column_playing(&table, role, Dimension::Two)?;
         }
         // By hand: `particles`, typed by the Table, has no initializer the derive could inject.
         Ok(Self {
@@ -77,16 +79,14 @@ impl TypedDataNode for DtnParticleSprites {
         };
         let mut read = Vec::new();
         for role in READ_ROLES {
-            if let Some(column) = column_of(&self.table, role)? {
+            if let Some(column) = column_playing(&self.table, role, Dimension::Two)? {
                 read.push((role, column.id.clone()));
             }
         }
         let rows = {
-            let first =
-                (self.table.columns().next()).internal_context("a Table to draw with no column")?;
-            let mut count = DtnElementCount::new(DataType::Slot(first.slot_type.clone()))?;
-            count.buffer.connect(member(graph, &first.id)?)?;
-            graph.add_node(count)
+            let mut count = DtnRowCount::new(self.table.clone())?;
+            count.table.connect(particles.clone())?;
+            graph.add_node(count)?
         };
         let size = {
             let mut split = DtnSplitImageSize::new();
@@ -126,25 +126,6 @@ impl TypedDataNode for DtnParticleSprites {
         };
         mesh_pass.output_pin_named("color")?.try_typed()
     }
-}
-
-/// The column of `table` playing `role`, if any. A user error when it holds what the role is
-/// not stored as.
-fn column_of(table: &Table, role: ElementRole) -> Result<Option<&slots::Member>> {
-    let Some(column) = table.column_with_role(role) else {
-        return Ok(None);
-    };
-    let wanted = role_encoding(role, Dimension::Two).kind();
-    if column.slot_type.column_type().map(SimpleType::kind) != Some(&wanted) {
-        return Err(user_error!(
-            "the column `{}` plays the sprites' {}, but holds {}",
-            column.id,
-            role.slot_id(),
-            column.slot_type
-        )
-        .fix(format!("give it a column of {}", wanted.label())));
-    }
-    Ok(Some(column))
 }
 
 /// Each source pixel added onto what is there: discs overlapping brighten.

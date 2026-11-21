@@ -4,10 +4,11 @@
 //! one particle per invocation.
 
 use super::generated::{parameter_wgsl_type, slot_parameter_functions_wgsl};
+use super::system_plan::{attribute_key, sorted, stage_written_fields};
 use super::{
-    AttributeKey, Birth, Composition, Dimension, Field, ParticleSystemPlan, RuleInstance,
-    SpawnSource, StageKind, StageStruct, Storage, SystemSource, WriteMode, Writer,
-    attribute_wgsl_type, force_encoding, role_default_wgsl, role_encoding,
+    AttributeKey, Birth, Composition, Dimension, ParticleSystemPlan, RuleInstance, SpawnSource,
+    StageKind, StageStruct, Storage, SystemSource, WriteMode, Writer, attribute_wgsl_type,
+    force_encoding, role_default_wgsl, role_encoding,
 };
 use crate::wgsl_composer::{PartNames, WgslComposer, WrittenNames};
 use runtime::NodeId;
@@ -27,6 +28,7 @@ pub struct Kernel {
     pub column_bindings: Vec<(ElementRole, String)>,
 }
 
+/// A field of the `parameters` uniform: the value input `slot` of the rule placed by `rule`.
 #[derive(Clone, PartialEq, Debug)]
 pub struct ParameterField {
     pub name: String,
@@ -57,7 +59,7 @@ pub fn seed_kernel(
     attribute: &AttributeKey,
 ) -> Result<Kernel> {
     let birth = population_birth(plan)?;
-    let columns = population_columns(source, birth);
+    let columns = population_columns(source, birth)?;
     let called: HashSet<NodeId> = birth.init_order.iter().copied().collect();
     compose_kernel(
         source,
@@ -73,11 +75,14 @@ pub fn seed_kernel(
 
 /// The roles of the population's columns a seeding kernel reads, in order: its
 /// `column_bindings`.
-pub fn population_columns(source: &SystemSource, birth: &Birth) -> Vec<ElementRole> {
+pub fn population_columns<'a>(
+    source: &'a SystemSource,
+    birth: &Birth,
+) -> Result<&'a [ElementRole]> {
     (source.populations.iter())
         .find(|population| SpawnSource::Population(population.id) == birth.source)
-        .map(|population| population.roles.clone())
-        .unwrap_or_default()
+        .map(|population| population.roles.as_slice())
+        .internal_context("seeding the particles of a population the system does not have")
 }
 
 /// The births of a fixed population's particles.
@@ -87,8 +92,15 @@ pub fn population_birth(plan: &ParticleSystemPlan) -> Result<&Birth> {
         .internal_context("seeding a particle system with no population")
 }
 
-/// Every rule is named in the kernel - a custom attribute's local by its rule's index - but only
-/// the rules in `called` are composed into it, with their inputs in its parameters.
+/// How the kernels name the value input `slot` of the rule of index `rule_index` among the
+/// system's rules sorted by id: apart from the other rules' inputs.
+pub(super) fn rule_input_name(rule_index: usize, slot: &SlotId) -> String {
+    format!("rule{rule_index}_{slot}")
+}
+
+/// The kernel of `purpose`, whose entry point `entry_wgsl` writes. It composes only the rules in
+/// `called`, with only their inputs in its parameters, but each rule keeps its index among all
+/// the system's rules, so its inputs and custom attributes are named alike in every kernel.
 fn compose_kernel(
     source: &SystemSource,
     plan: &ParticleSystemPlan,
@@ -96,16 +108,16 @@ fn compose_kernel(
     called: &HashSet<NodeId>,
     entry_wgsl: impl FnOnce(&Entry) -> Result<String>,
 ) -> Result<Kernel> {
-    let rules = sorted_rules(source);
-    let bindings = bindings(source, plan, &rules, called, purpose)?;
-    let mut composer = WgslComposer::new(&bindings.prelude)?;
+    let rules = sorted(&source.rules);
+    let interface = kernel_interface(source, plan, &rules, called, purpose)?;
+    let mut composer = WgslComposer::new(&interface.prelude)?;
     let mut parts = HashMap::new();
     for (index, rule) in rules.iter().enumerate() {
         if !called.contains(&rule.id) {
             continue;
         }
         let slot_functions = slot_parameter_functions_wgsl(&value_inputs(rule), |input| {
-            field_name(index, &input.contract.id)
+            rule_input_name(index, &input.contract.id)
         })?;
         let part = composer.add_part(&format!("{}\n{slot_functions}", rule.rule.wgsl))?;
         parts.insert(rule.id, (index, part));
@@ -117,22 +129,16 @@ fn compose_kernel(
             rules: &rules,
             parts: &parts,
             written,
-            attribute_bindings: &bindings.attribute_bindings,
-            column_bindings: &bindings.column_bindings,
+            attribute_bindings: &interface.attribute_bindings,
+            column_bindings: &interface.column_bindings,
         })
     })?;
     Ok(Kernel {
         wgsl,
-        parameters: bindings.parameters,
-        attribute_bindings: bindings.attribute_bindings,
-        column_bindings: bindings.column_bindings,
+        parameters: interface.parameters,
+        attribute_bindings: interface.attribute_bindings,
+        column_bindings: interface.column_bindings,
     })
-}
-
-fn sorted_rules<'a, 'b>(source: &'b SystemSource<'a>) -> Vec<&'b RuleInstance<'a>> {
-    let mut rules: Vec<_> = source.rules.iter().collect();
-    rules.sort_by_key(|rule| rule.id);
-    rules
 }
 
 /// The inputs a rule reads at run time: its compile-time toggles shape the code instead.
@@ -142,18 +148,14 @@ fn value_inputs<'a>(rule: &'a RuleInstance) -> Vec<&'a InputSlot> {
         .collect()
 }
 
-fn field_name(rule_index: usize, slot: &SlotId) -> String {
-    format!("rule{rule_index}_{slot}")
-}
-
 /// The prelude, its parameter fields and its storage bindings.
-fn bindings(
+fn kernel_interface(
     source: &SystemSource,
     plan: &ParticleSystemPlan,
     rules: &[&RuleInstance],
     called: &HashSet<NodeId>,
     purpose: Purpose,
-) -> Result<Bindings> {
+) -> Result<KernelInterface> {
     let mut wgsl = source.dimension.aliases_wgsl().to_owned();
     let mut parameters = Vec::new();
     // A seeding kernel runs once, outside any step.
@@ -166,7 +168,7 @@ fn bindings(
             continue;
         }
         for input in value_inputs(rule) {
-            let name = field_name(index, &input.contract.id);
+            let name = rule_input_name(index, &input.contract.id);
             fields += &format!("    {name}: {},\n", parameter_wgsl_type(input)?);
             parameters.push(ParameterField {
                 name,
@@ -219,7 +221,7 @@ fn bindings(
             column_bindings.push((*role, name));
         }
     }
-    Ok(Bindings {
+    Ok(KernelInterface {
         prelude: wgsl,
         parameters,
         attribute_bindings,
@@ -239,21 +241,22 @@ enum Purpose<'a> {
     },
 }
 
-struct Bindings {
+struct KernelInterface {
     prelude: String,
     parameters: Vec<ParameterField>,
     attribute_bindings: Vec<(AttributeKey, String)>,
     column_bindings: Vec<(ElementRole, String)>,
 }
 
-/// The entry point's local holding `key` while a particle is updated.
+/// The entry point's local holding `key` while a particle is updated: a custom attribute's is
+/// named by its rule's index, apart from the stage results (`Entry::call`).
 fn local_name(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
     Ok(match key {
         AttributeKey::Role(role) => role.slot_id().to_string(),
         AttributeKey::Custom(id, attribute) => {
             let index = (rules.iter().position(|rule| rule.id == *id))
                 .with_internal_context(|| format!("no rule {id} in the system"))?;
-            format!("rule{index}_{attribute}")
+            format!("custom{index}_{attribute}")
         }
     })
 }
@@ -270,14 +273,7 @@ struct Entry<'a> {
 
 impl Entry<'_> {
     fn update_wgsl(&self) -> Result<String> {
-        let mut body = String::new();
-        let count_binding = (self.attribute_bindings.first())
-            .map(|(_, name)| name.as_str())
-            .internal_context("a particle system stores no attribute")?;
-        body += &format!(
-            "    let index = id.x;\n    if index >= arrayLength(&{count_binding}) {{ return; }}\n"
-        );
-        body += &self.loads()?;
+        let mut body = self.loads()?;
 
         // The aliases are gone from the written parts: naga resolves them.
         let vec = attribute_wgsl_type(force_encoding(self.dimension))?;
@@ -309,21 +305,14 @@ impl Entry<'_> {
         }
         body += &self.evolve()?;
         body += &self.stores()?;
-        Ok(format!(
-            "@compute @workgroup_size(64)\nfn main(@builtin(global_invocation_id) id: vec3u) {{\n{body}}}\n"
-        ))
+        self.entry_point(&body)
     }
 
     /// Each particle's first value of `seeded`: from its population's columns, the row's index as
     /// its id when the population has none, each other attribute's default, then the Init rules
     /// reaching it.
     fn seed_wgsl(&self, birth: &Birth, seeded: &AttributeKey) -> Result<String> {
-        let count_binding = (self.attribute_bindings.first())
-            .map(|(_, name)| name.as_str())
-            .internal_context("a particle system stores no attribute")?;
-        let mut body = format!(
-            "    let index = id.x;\n    if index >= arrayLength(&{count_binding}) {{ return; }}\n"
-        );
+        let mut body = String::new();
         for attribute in &self.plan.attributes {
             let local = local_name(&attribute.key, self.rules)?;
             let column = match &attribute.key {
@@ -345,8 +334,21 @@ impl Entry<'_> {
             self.binding(seeded)?,
             local_name(seeded, self.rules)?
         );
+        self.entry_point(&body)
+    }
+
+    /// The compute entry point running `body` once per particle, `index` being the particle's:
+    /// the invocations past the last particle return at once.
+    fn entry_point(&self, body: &str) -> Result<String> {
+        let (_, count_binding) = (self.attribute_bindings.first())
+            .internal_context("a particle system stores no attribute")?;
         Ok(format!(
-            "@compute @workgroup_size(64)\nfn main(@builtin(global_invocation_id) id: vec3u) {{\n{body}}}\n"
+            "@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {{
+    let index = id.x;
+    if index >= arrayLength(&{count_binding}) {{ return; }}
+{body}}}
+"
         ))
     }
 
@@ -474,23 +476,12 @@ impl Entry<'_> {
     /// A constraint's writes, each composed in sequence onto the previous constraints'.
     fn assign_outputs(&self, id: NodeId, kind: StageKind, output: &str) -> Result<String> {
         let rule = self.rule(id)?;
-        let Some(fields) = (rule.rule.stage(kind)).and_then(|stage| stage.output.as_ref()) else {
-            return Ok(String::new());
-        };
         let mut body = String::new();
-        for field in &fields.fields {
-            let Some(key) = attribute_key(rule, field) else {
-                continue;
-            };
-            if !self
-                .plan
-                .attributes
-                .iter()
-                .any(|attribute| attribute.key == key)
-            {
+        for (key, field) in stage_written_fields(rule, kind) {
+            if !(self.plan.attributes.iter()).any(|attribute| attribute.key == key) {
                 continue;
             }
-            let operator = match rule.rule.write_mode(field) {
+            let operator = match rule.rule.write_mode(&field) {
                 WriteMode::Set => "=",
                 WriteMode::Multiply => "*=",
                 WriteMode::Add => "+=",
@@ -521,7 +512,7 @@ impl Entry<'_> {
             ),
             None => String::new(),
         };
-        let output = format!("rule{index}_{}_out", kind.function_name());
+        let output = format!("result{index}_{}", kind.function_name());
         body.push_str(&format!(
             "    let {output} = {}({arguments});\n",
             self.written.part_item(part, kind.function_name())?
@@ -586,19 +577,12 @@ fn field_label(key: &AttributeKey) -> String {
     }
 }
 
-fn attribute_key(rule: &RuleInstance, field: &Field) -> Option<AttributeKey> {
-    match field {
-        Field::Role(role) => Some(AttributeKey::Role(*role)),
-        Field::Custom(id) => Some(AttributeKey::Custom(rule.id, id.clone())),
-        Field::Force => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::particles::{
-        InitReach, ParticleRuleSource, ReflectedRule, plan_particle_system, reflect_rule,
+        InitReach, ParticleRuleSource, Population, ReflectedRule, plan_particle_system,
+        reflect_rule,
     };
     use slots::{DeclaredInput, declared_input_slots};
     use std::collections::HashSet;
@@ -621,6 +605,14 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(0.99); }
 struct InitOut { velocity: Vec }
 fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOut(sideways); }
 ";
+    /// Halves the opacity and keeps the position in a box.
+    const BOX: &str = r"
+struct ConstrainIn { opacity: f32, position: Vec }
+struct ConstrainOut { opacity: f32, position: Vec }
+fn constrain(p: ConstrainIn) -> ConstrainOut {
+    return ConstrainOut(0.5 * p.opacity, clamp(p.position, Vec(-size()), Vec(size())));
+}
+";
 
     /// Each attribute is seeded by a kernel of its own, binding its buffer and the population's
     /// columns; only the Init rules reach it, and only they have parameters in it.
@@ -631,7 +623,7 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
         let source = SystemSource {
             dimension: Dimension::Two,
             rules: vec![instance(1, &gravity), instance(2, &init_velocity)],
-            populations: vec![crate::particles::Population {
+            populations: vec![Population {
                 id: NodeId::new(0, 9),
                 roles: vec![ElementRole::Position],
             }],
@@ -640,11 +632,7 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
         let plan = plan_particle_system(&source).unwrap();
         let velocity = AttributeKey::Role(ElementRole::Velocity);
         let kernel = seed_kernel(&source, &plan, &velocity).unwrap();
-        assert!(
-            naga::front::wgsl::parse_str(&kernel.wgsl).is_ok(),
-            "{}",
-            kernel.wgsl
-        );
+        verify_valid(&kernel);
         assert_eq!(
             (kernel.attribute_bindings.iter())
                 .map(|(key, _)| key)
@@ -671,36 +659,158 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
         let gravity = rule(GRAVITY, "strength");
         let drag = rule(DRAG, "amount");
         let fade = rule(FADE, "unused");
+        let kernel = update_kernel_of(vec![
+            instance(1, &gravity),
+            instance(2, &drag),
+            instance(3, &fade),
+        ]);
+        assert_eq!(kernel.parameters.len(), 3);
+        assert!(
+            (kernel.attribute_bindings.iter())
+                .any(|(key, _)| *key == AttributeKey::Role(ElementRole::Position))
+        );
+    }
+
+    /// An attribute is composed once its last writer ran - the Set, then the Multiply, then the
+    /// Add - before the rules reading it are called.
+    #[test]
+    fn evolve_writes_that_multiply_and_add_compose_after_their_writers() {
+        let fade = rule(FADE, "unused");
+        let flicker = rule_with(
+            r"
+struct EvolveIn { opacity: f32 }
+struct EvolveOut { opacity: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount()); }
+",
+            "amount",
+            |source| source.multiply = vec![SlotId::new("opacity").unwrap()],
+        );
+        let glow = rule_with(
+            r"
+struct EvolveOut { opacity: f32 }
+fn evolve() -> EvolveOut { return EvolveOut(amount()); }
+",
+            "amount",
+            |source| source.add = vec![SlotId::new("opacity").unwrap()],
+        );
+        let size_by_opacity = rule(
+            r"
+struct EvolveIn { opacity: f32 }
+struct EvolveOut { radius: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.opacity * amount()); }
+",
+            "amount",
+        );
+        let kernel = update_kernel_of(vec![
+            instance(1, &glow),
+            instance(2, &flicker),
+            instance(3, &fade),
+            instance(4, &size_by_opacity),
+        ]);
+        let lines: Vec<&str> = kernel.wgsl.lines().collect();
+        let writes = writes_of(&kernel, "opacity");
+        let [set, multiply, add] = writes[..] else {
+            panic!("{writes:?} in\n{}", kernel.wgsl);
+        };
+        assert!(set < multiply && multiply < add, "{}", kernel.wgsl);
+        assert!(lines[multiply].contains(" * ") && lines[add].contains(" + "));
+        // The reader is the fourth part composed.
+        let reader_call = (lines.iter())
+            .position(|line| line.contains("= p3_evolve("))
+            .unwrap();
+        assert!(add < reader_call, "{}", kernel.wgsl);
+    }
+
+    /// The second constraint reads what the first wrote, each write assigned as it returns.
+    #[test]
+    fn two_constraints_compose_in_sequence() {
+        let soft = rule(BOX, "size");
+        let hard = rule_with(BOX, "size", |source| source.hard = true);
+        let kernel = update_kernel_of(vec![instance(1, &hard), instance(2, &soft)]);
+        assert_eq!(writes_of(&kernel, "position").len(), 2, "{}", kernel.wgsl);
+    }
+
+    /// A constraint's role whose `drive_<role>` toggle is off keeps the value it had.
+    #[test]
+    fn an_undriven_role_of_a_constraint_is_not_assigned() {
+        let bounds = rule(BOX, "size");
+        let mut constraint = instance(1, &bounds);
+        constraint.undriven = HashSet::from([ElementRole::Opacity]);
+        let kernel = update_kernel_of(vec![constraint]);
+        assert!(writes_of(&kernel, "opacity").is_empty(), "{}", kernel.wgsl);
+        assert_eq!(writes_of(&kernel, "position").len(), 1, "{}", kernel.wgsl);
+    }
+
+    /// A custom attribute named like a stage's result still has a local of its own.
+    #[test]
+    fn a_custom_attribute_named_like_a_stage_result_does_not_clash_with_it() {
+        let phase = rule_with(
+            r"
+struct EvolveIn { evolve_out: f32 }
+struct EvolveOut { evolve_out: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.evolve_out + amount()); }
+",
+            "amount",
+            |source| {
+                source.attributes = vec![crate::particles::DeclaredAttribute {
+                    id: SlotId::new("evolve_out").unwrap(),
+                    public: false,
+                }];
+            },
+        );
+        update_kernel_of(vec![instance(1, &phase)]);
+    }
+
+    /// The update kernel of a system of `rules` with no population, validated.
+    fn update_kernel_of(rules: Vec<RuleInstance>) -> Kernel {
         let source = SystemSource {
             dimension: Dimension::Two,
-            rules: vec![
-                instance(1, &gravity),
-                instance(2, &drag),
-                instance(3, &fade),
-            ],
+            rules,
             populations: Vec::new(),
             external_reads: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
         let kernel = update_kernel(&source, &plan).unwrap();
-        assert!(
-            naga::front::wgsl::parse_str(&kernel.wgsl).is_ok(),
-            "{}",
-            kernel.wgsl
-        );
-        assert_eq!(kernel.parameters.len(), 3);
-        assert!(
-            (kernel.attribute_bindings.iter())
-                .any(|(key, _)| *key == AttributeKey::Role(slots::ElementRole::Position))
-        );
+        verify_valid(&kernel);
+        kernel
+    }
+
+    /// The lines of `kernel` writing a stage's result to `attribute`'s local, as naga writes the
+    /// kernel back: `opacity = _e24.opacity;`, `opacity = (_e26 * _e21.opacity);`.
+    fn writes_of(kernel: &Kernel, attribute: &str) -> Vec<usize> {
+        (kernel.wgsl.lines().enumerate())
+            .filter(|(_, line)| {
+                line.trim_start().starts_with(&format!("{attribute} = "))
+                    && line.contains(&format!(".{attribute}"))
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// Panics, showing the WGSL, unless naga parses and validates it.
+    fn verify_valid(kernel: &Kernel) {
+        let module = naga::front::wgsl::parse_str(&kernel.wgsl)
+            .unwrap_or_else(|error| panic!("{error}\n{}", kernel.wgsl));
+        glsl_utils::validator()
+            .validate(&module)
+            .unwrap_or_else(|error| panic!("{error:?}\n{}", kernel.wgsl));
     }
 
     fn rule(wgsl: &str, input: &str) -> ReflectedRule {
+        rule_with(wgsl, input, |_| {})
+    }
+
+    /// The rule `wgsl` reading the Number input `input`, its source edited by `edit` first.
+    fn rule_with(
+        wgsl: &str,
+        input: &str,
+        edit: impl FnOnce(&mut ParticleRuleSource),
+    ) -> ReflectedRule {
         let declared: Vec<DeclaredInput> = serde_json::from_str(&format!(
             r#"[{{"id": "{input}", "type": {{"kind": "Number"}}, "default": 1.0}}]"#
         ))
         .unwrap();
-        reflect_rule(&ParticleRuleSource {
+        let mut source = ParticleRuleSource {
             wgsl: wgsl.to_owned(),
             inputs: declared_input_slots(&declared).unwrap(),
             attributes: Vec::new(),
@@ -708,8 +818,9 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
             add: Vec::new(),
             hard: false,
             min_rate: None,
-        })
-        .unwrap()
+        };
+        edit(&mut source);
+        reflect_rule(&source).unwrap()
     }
 
     fn instance(counter: u64, rule: &ReflectedRule) -> RuleInstance<'_> {

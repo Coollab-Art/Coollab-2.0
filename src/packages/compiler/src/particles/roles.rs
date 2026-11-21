@@ -1,10 +1,10 @@
 //! What a particle attribute is on the GPU: the encoding each canonical role is stored in, in each
-//! dimension, and its default, written once for every reader.
+//! dimension, its default, and which Table columns can play it, written once for every reader.
 
 use crate::shader_interface::encoding_of_value_type;
 use naga::TypeInner;
-use slots::{ElementRole, Encoding, FloatWidth, IntWidth};
-use utils::{Result, unsupported_error};
+use slots::{ElementRole, Encoding, FloatWidth, IntWidth, Member, SimpleType, Table};
+use utils::{Result, unsupported_error, user_error};
 
 /// The space a particle system lives in. Rules are written against the aliases `Vec` and
 /// `Rotation`, which each dimension binds.
@@ -114,4 +114,27 @@ pub fn role_default_wgsl(role: ElementRole, dimension: Dimension) -> Result<Stri
         // `bitcast` of +inf: WGSL has no infinite literal.
         ElementRole::Lifetime => format!("bitcast<{ty}>(0x7f800000u)"),
     })
+}
+
+/// The column of `table` playing `role`, if any. A user error when it holds something else than
+/// what the role is stored as in `dimension`.
+pub(super) fn column_playing(
+    table: &Table,
+    role: ElementRole,
+    dimension: Dimension,
+) -> Result<Option<&Member>> {
+    let Some(column) = table.column_with_role(role) else {
+        return Ok(None);
+    };
+    let wanted = role_encoding(role, dimension).kind();
+    if column.slot_type.column_type().map(SimpleType::kind) != Some(&wanted) {
+        return Err(user_error!(
+            "the column `{}` plays the {} role, but holds {}",
+            column.id,
+            role.slot_id(),
+            column.slot_type
+        )
+        .fix(format!("give it a column of {}", wanted.label())));
+    }
+    Ok(Some(column))
 }
