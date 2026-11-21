@@ -467,7 +467,7 @@ impl Operation {
 
     /// The key of the op's configuration (`InputPins::configuration_key`),
     /// its kind included: two kinds of op with alike fields key apart.
-    pub(crate) fn config_key(&self) -> Key {
+    pub(crate) fn kind_and_configuration_key(&self) -> Key {
         let own = for_each_operation!(self, op => op.configuration_key());
         Key::of(&(std::mem::discriminant(self), own))
     }

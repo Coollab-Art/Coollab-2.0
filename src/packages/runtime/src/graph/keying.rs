@@ -14,7 +14,7 @@ use std::hash::Hash;
 /// operand's, since operands come first.
 pub(crate) struct KeyContext<'a> {
     pub inputs: PinResolver<'a>,
-    pub config_keys: &'a [Key],
+    pub kind_and_configuration_keys: &'a [Key],
     /// What feeds each op's input pins, in order (`Operation::inputs`).
     pub input_pins: &'a [Vec<Operand>],
     /// How many steps the call ran (`SimulationState::steps_of`).
@@ -124,7 +124,7 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
     let kind = operation
         .key_kind()
         .internal_context("an op making calls was keyed as one making none")?;
-    let pure = pure_key(config_key(op, ctx)?, op, ctx)?;
+    let pure = pure_key(kind_and_configuration_key(op, ctx)?, op, ctx)?;
     Ok(match kind {
         KeyKind::Pure => pure,
         KeyKind::AudioCapture => Key::of(&(pure, ctx.leaf_key(&ExternalLeaf::AudioCapture)?)),
@@ -156,11 +156,15 @@ pub(crate) fn planned_key(
     choice: Key,
     callee_output_keys: &[Key],
 ) -> Result<Key> {
-    Ok(Key::of(&(config_key(op, ctx)?, choice, callee_output_keys)))
+    Ok(Key::of(&(
+        kind_and_configuration_key(op, ctx)?,
+        choice,
+        callee_output_keys,
+    )))
 }
 
-fn config_key(op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
-    ctx.config_keys
+fn kind_and_configuration_key(op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
+    ctx.kind_and_configuration_keys
         .get(op.0)
         .copied()
         .with_internal_context(|| format!("{op:?} has no configuration key"))

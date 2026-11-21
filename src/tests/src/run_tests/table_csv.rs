@@ -32,7 +32,8 @@ pub(super) fn table_csv(header: &[String], outputs: Vec<Data>) -> Result<String>
             header.len()
         ));
     }
-    // A column counted on the GPU is read back with a `DtnReadBack` first.
+    // A column counted on the GPU is read back first: a `DtnReadBack`, whose
+    // option a `DtnMatchOption` opens.
     let lengths = columns
         .iter()
         .map(BufferData::known_len)

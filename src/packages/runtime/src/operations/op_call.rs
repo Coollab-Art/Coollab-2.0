@@ -546,7 +546,10 @@ mod tests {
                 rate: CallRate::EveryFrame,
             })
         };
-        assert_eq!(placed_by(1).config_key(), placed_by(2).config_key());
+        assert_eq!(
+            placed_by(1).kind_and_configuration_key(),
+            placed_by(2).kind_and_configuration_key()
+        );
         let placing = |node| Function {
             operations: vec![placed_by(node)],
             ..Function::default()

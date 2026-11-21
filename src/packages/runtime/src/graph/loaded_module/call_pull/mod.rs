@@ -1281,7 +1281,7 @@ impl<'a> CallPull<'a> {
     fn key_context<'b, 's: 'b>(&'b self, shared: &SharedContext<'s>) -> KeyContext<'b> {
         KeyContext {
             inputs: self.inputs(shared),
-            config_keys: &self.function.config_keys,
+            kind_and_configuration_keys: &self.function.kind_and_configuration_keys,
             input_pins: &self.function.analysis.input_pins,
             steps_of_call: self.steps_of_call,
             audio_capture: shared.audio_capture,

@@ -18,8 +18,9 @@ use utils::lock;
 pub(super) struct LoadedFunction {
     pub(super) id: FunctionId,
     pub(super) function: Arc<Function>,
-    /// Each op's configuration key, computed once.
-    pub(super) config_keys: Vec<Key>,
+    /// Each op's kind and configuration key
+    /// (`Operation::kind_and_configuration_key`), computed once.
+    pub(super) kind_and_configuration_keys: Vec<Key>,
     /// Each of `Function::constants`' key, computed once.
     pub(super) constant_keys: Vec<Key>,
     pub(super) analysis: FunctionAnalysis,
@@ -290,10 +291,10 @@ impl LoadedFunction {
                 placeholder.build_ahead();
             }
         }
-        let config_keys = function
+        let kind_and_configuration_keys = function
             .operations
             .iter()
-            .map(Operation::config_key)
+            .map(Operation::kind_and_configuration_key)
             .collect();
         let constant_keys = function.constants.iter().map(Key::of).collect();
         // The functions each op calls.
@@ -346,7 +347,7 @@ impl LoadedFunction {
             runs_at_load,
             retentions,
             function,
-            config_keys,
+            kind_and_configuration_keys,
             constant_keys,
         })
     }

@@ -54,8 +54,12 @@ impl OpMatchOption {
             let arguments = values.into_iter().map(PlannedArgument::Data).collect();
             (Self::SOME_CALLEE, arguments)
         } else {
-            return Err(internal_error!(
-                "a match on an option of a Bundle was fed parts of it alone (compiler bug)"
+            // One readback fills every part at once; parts read back by
+            // several could land apart.
+            return Err(unsupported_error!(
+                "matching an option of a Bundle whose parts did not all land together ({} of its {} hold a value): its parts are matched as one readback fills them, all at once",
+                values.len(),
+                self.option.len()
             ));
         };
         Ok(CallPlan::calls(
