@@ -199,6 +199,12 @@ impl StateHistory {
             .find(|entry| entry.step <= target)
     }
 
+    /// Whether a read with `seeded_with` seeds it again: it holds entries,
+    /// the newest written under other seed arguments.
+    pub(crate) fn is_seeded_otherwise(&self, seeded_with: Key) -> bool {
+        (self.entries.last()).is_some_and(|entry| entry.seeded_with != seeded_with)
+    }
+
     /// Forgets the entry it lent, which the update reading it now holds
     /// alone, to write it in place.
     pub(crate) fn release_lent(&mut self) {

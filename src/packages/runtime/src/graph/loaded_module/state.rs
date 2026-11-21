@@ -70,6 +70,19 @@ impl CallPath {
         Ok((function_id, self.child(function, op, callee)))
     }
 
+    /// Whether it is the call `op`, one of the ops of `function`, which runs
+    /// at `caller`, makes, or a call under it.
+    pub(crate) fn is_made_by(&self, caller: &CallPath, function: &Function, op: OpIndex) -> bool {
+        let mut path = self;
+        while let Some(link) = path.last_link() {
+            if link.caller == *caller {
+                return link.site == CallSite::of(function, op);
+            }
+            path = &link.caller;
+        }
+        false
+    }
+
     /// `None` at the entry.
     pub(crate) fn last_link(&self) -> Option<&CallLink> {
         self.last.as_deref()
@@ -205,6 +218,10 @@ pub(crate) struct SimulationState {
     // TODO(Runtime) A debug window listing them is the viewer `Debug Option.md`
     // wants for the executor, built the first time someone needs to see it.
     pub(super) executed: Mutex<Vec<(CallPath, OpIndex)>>,
+    /// The calls whose states this step seeded again or forgot: what their
+    /// callers stood in with, downstream of them, is another run's, which
+    /// they forget (`CallPull::forget_stand_ins_downstream_of`).
+    pub(super) restarted_calls: Vec<CallPath>,
 }
 
 impl SimulationState {
@@ -221,6 +238,7 @@ impl SimulationState {
             working_set: Mutex::default(),
             jobs: Mutex::default(),
             executed: Mutex::default(),
+            restarted_calls: Vec::new(),
         }
     }
 
@@ -254,6 +272,7 @@ impl SimulationState {
         self.step_generation = self.begin_generation();
         ignore_poison(self.executed.get_mut()).clear();
         ignore_poison(self.working_set.get_mut()).clear();
+        self.restarted_calls.clear();
     }
 
     /// Counts a step of the call at `path`, once per generation.

@@ -70,7 +70,13 @@ impl OpStateRead {
                 )
                 .fix(format!("read it {depth} steps ago or less")),
             ),
-            StateMiss::NotWrittenYet => {}
+            StateMiss::NotWrittenYet => {
+                if (ctx.state_history(self.id))
+                    .is_some_and(|history| history.is_seeded_otherwise(sample.seeded_with))
+                {
+                    ctx.note_seeded_again();
+                }
+            }
         }
         let arguments = (0..self.seed_arguments.len())
             .map(PlannedArgument::Pin)

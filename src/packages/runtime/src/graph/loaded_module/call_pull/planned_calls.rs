@@ -304,7 +304,7 @@ impl<'a> CallPull<'a> {
         }
         let lends_its_entry =
             self.function.analysis.lends_its_entry[op.0] && self.scope != PullScope::Render;
-        let (plan, warnings) = {
+        let (plan, warnings, seeded_again) = {
             let mut ctx = PlanContext {
                 inputs: self.inputs(shared),
                 // The output half of a call at a rate of its own renders:
@@ -322,9 +322,10 @@ impl<'a> CallPull<'a> {
                 module,
                 mode: shared.jobs.mode,
                 warnings: Vec::new(),
+                seeded_again: false,
             };
             let plan = operation.plan(&mut ctx);
-            (plan, ctx.warnings)
+            (plan, ctx.warnings, ctx.seeded_again)
         };
         let CallPlan {
             choice,
@@ -337,6 +338,10 @@ impl<'a> CallPull<'a> {
         self.ops[op.0].plan_warnings = warnings;
         if lends_its_entry && let Operation::StateRead(read) = operation {
             self.forget_reads_of_state(read.id);
+        }
+        if seeded_again && self.scope != PullScope::Render {
+            self.forget_stand_ins_downstream_of([op]);
+            state.changeable()?.restarted_calls.push(self.path.clone());
         }
         if let Err(error) =
             self.run_callee_steps(module, op, callee_steps, state.reborrow(), shared)
@@ -357,6 +362,7 @@ impl<'a> CallPull<'a> {
                 Err(status) => return Ok((status, None)),
             };
         self.ops[op.0].calls.output = output;
+        self.forget_stand_ins_of_restarted_calls(op, state.read());
         let key = planned_key(op, &self.key_context(shared), choice, &output_keys)?;
         Ok((OpStatus::Current(key), None))
     }

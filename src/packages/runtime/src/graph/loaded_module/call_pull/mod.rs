@@ -86,6 +86,9 @@ pub(super) struct CallPull<'a> {
     /// Its run failed, or computed from what stands in for a pending op: it
     /// settles nothing (`record_step`).
     settles_nothing: bool,
+    /// The calls under it seeded again or forgotten whose stand-ins it
+    /// forgot already (`forget_stand_ins_of_restarted_calls`).
+    restarts_handled: Vec<CallPath>,
 }
 
 /// Who reads what among the ops a run runs (`run_readers`).
@@ -305,6 +308,7 @@ impl<'a> CallPull<'a> {
             moved_leaves: None,
             reused: false,
             settles_nothing: false,
+            restarts_handled: Vec::new(),
         }
     }
 
@@ -341,6 +345,17 @@ impl<'a> CallPull<'a> {
             // states that disagree.
             if lost {
                 state.states.forget_call(&self.path);
+                let reads = (self.function.function.operations.iter().enumerate())
+                    .filter(|(_, operation)| matches!(operation, Operation::StateRead(_)))
+                    .map(|(index, _)| OpIndex(index));
+                self.forget_stand_ins_downstream_of(reads);
+                state.restarted_calls.push(self.path.clone());
+            }
+            // A call made as the run ran forgot its states after the pull
+            // decided what reads it: the steps after don't stand in with
+            // what came before.
+            for op in 0..self.function.function.operations.len() {
+                self.forget_stand_ins_of_restarted_calls(OpIndex(op), state);
             }
             let Self {
                 path,
@@ -887,6 +902,64 @@ impl<'a> CallPull<'a> {
         match self.function.function.operations[op.0].placeholder_while_pending() {
             Some(placeholder) => OpStatus::Placeholder(placeholder),
             None => OpStatus::Pending,
+        }
+    }
+
+    /// Forgets what stands in for `ops` and every op reading them, directly
+    /// or not, while pending (`stand_in`): their outputs from before, which
+    /// another run of a state seeded again or forgotten made. Not the rest
+    /// of the call's memory: an unrelated job in the call (a video, another
+    /// readback) keeps showing its last result while its next one runs.
+    pub(super) fn forget_stand_ins_downstream_of(
+        &mut self,
+        ops: impl IntoIterator<Item = OpIndex>,
+    ) {
+        let count = self.function.function.operations.len();
+        let mut downstream = vec![false; count];
+        for op in ops {
+            downstream[op.0] = true;
+        }
+        // In index order: an op's operands come before it.
+        for index in 0..count {
+            downstream[index] |= (self.function.analysis.operands[index].iter())
+                .any(|operand| downstream[operand.0]);
+        }
+        let remembers = |memory: &CallMemory, index: usize| {
+            memory.root_outputs[index].is_some()
+                || memory.last_output_keys[index].is_some()
+                || memory.last_started_jobs[index].is_some()
+                || memory.last_done_jobs[index].is_some()
+        };
+        for index in (0..count).filter(|&index| downstream[index]) {
+            if remembers(&self.memory, index) {
+                let memory = Arc::make_mut(&mut self.memory);
+                memory.root_outputs[index] = None;
+                memory.last_output_keys[index] = None;
+                memory.last_started_jobs[index] = None;
+                memory.last_done_jobs[index] = None;
+            }
+        }
+    }
+
+    /// In a step, forgets what stands in downstream of `op` when a call it
+    /// makes, or one under it, seeded its states again or forgot them this
+    /// step (`SimulationState::restarted_calls`): once per such call.
+    pub(super) fn forget_stand_ins_of_restarted_calls(
+        &mut self,
+        op: OpIndex,
+        state: &SimulationState,
+    ) {
+        if self.scope == PullScope::Render {
+            return;
+        }
+        let restarted: Vec<CallPath> = (state.restarted_calls.iter())
+            .filter(|path| !self.restarts_handled.contains(path))
+            .filter(|path| path.is_made_by(&self.path, &self.function.function, op))
+            .cloned()
+            .collect();
+        if !restarted.is_empty() {
+            self.forget_stand_ins_downstream_of([op]);
+            self.restarts_handled.extend(restarted);
         }
     }
 
