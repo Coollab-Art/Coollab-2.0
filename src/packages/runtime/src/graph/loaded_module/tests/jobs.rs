@@ -54,6 +54,14 @@ impl HeldSpawn {
         }
     }
 
+    /// Fails every job held, as a device lost mid-readback would.
+    fn fail(&self) {
+        let held = std::mem::take(&mut *lock(&self.held));
+        for HeldJob(_, completer) in held {
+            completer.complete(Err(utils::internal_error!("the job failed")));
+        }
+    }
+
     fn spawned(&self) -> usize {
         *lock(&self.spawned)
     }

@@ -71,6 +71,25 @@ fn a_live_readback_shows_the_latest_one_done_with_one_in_flight() {
     assert_eq!(live_zeros(&mut runtime, &mut simulation, 3), (3, false));
 }
 
+/// A `Live` readback that failed is reported, though the step that started
+/// it is past and the next one asks for another key; the pull after starts
+/// the next readback.
+#[test]
+fn a_failed_live_readback_is_reported() {
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime.instantiate(read_back_zeros()).unwrap();
+    assert_eq!(live_zeros(&mut runtime, &mut simulation, 1), (0, true));
+    spawner.fail();
+    set_int(&mut simulation, "length", 2);
+    assert!(
+        runtime
+            .step::<Live>(&mut simulation, &roles_at(size()), None)
+            .is_err()
+    );
+    assert_eq!(live_zeros(&mut runtime, &mut simulation, 3), (0, true));
+    assert_eq!(spawner.spawned(), 2);
+}
+
 /// An `Await` readback waits for this step's.
 #[test]
 fn an_awaited_readback_gives_this_steps() {

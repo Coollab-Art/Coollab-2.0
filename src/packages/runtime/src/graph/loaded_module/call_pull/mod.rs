@@ -757,31 +757,39 @@ impl<'a> CallPull<'a> {
             JobStatus::Done(_) => OpStatus::Current(key),
             JobStatus::Failed(error) => OpStatus::Failed(error),
             JobStatus::Running => self.stand_in(op, state, shared),
-            JobStatus::NotStarted if self.waits_for_its_running_job(op, shared) => {
-                self.stand_in(op, state, shared)
-            }
-            JobStatus::NotStarted => {
-                self.ops[op.0].job_to_start = Some(key);
-                if shared.jobs.runs_jobs_at_once() {
-                    OpStatus::Current(key)
-                } else {
-                    self.stand_in(op, state, shared)
+            JobStatus::NotStarted => match self.job_in_flight(op, shared) {
+                JobInFlight::Running => self.stand_in(op, state, shared),
+                JobInFlight::Failed(error) => OpStatus::Failed(error),
+                JobInFlight::None => {
+                    self.ops[op.0].job_to_start = Some(key);
+                    if shared.jobs.runs_jobs_at_once() {
+                        OpStatus::Current(key)
+                    } else {
+                        self.stand_in(op, state, shared)
+                    }
                 }
-            }
+            },
         }
     }
 
-    /// Whether `op`, a job op that keeps one job in flight
-    /// (`JobSuccession::OneInFlight`), waits in a `Live` pull for the last
-    /// job it started, still running, before it starts another.
-    fn waits_for_its_running_job(&self, op: OpIndex, shared: &SharedContext<'_>) -> bool {
+    /// Where the last job `op` started is, when `op` keeps one job in flight
+    /// (`JobSuccession::OneInFlight`) and the pull is `Live`: still running,
+    /// `op` waits for it before it starts another; failed, `op` reports its
+    /// failure, which no later pull would otherwise see, its key having moved
+    /// on - the job table then retries it in its time.
+    fn job_in_flight(&self, op: OpIndex, shared: &SharedContext<'_>) -> JobInFlight {
         let RunsAs::Job(job_op) = self.function.function.operations[op.0].runs_as() else {
-            return false;
+            return JobInFlight::None;
         };
-        shared.jobs.mode == ModeKind::Live
-            && job_op.succession() == JobSuccession::OneInFlight
-            && self.memory.last_started_jobs[op.0]
-                .is_some_and(|started| matches!(shared.jobs.status(started), JobStatus::Running))
+        if shared.jobs.mode != ModeKind::Live || job_op.succession() != JobSuccession::OneInFlight
+        {
+            return JobInFlight::None;
+        }
+        match self.memory.last_started_jobs[op.0].map(|started| shared.jobs.status(started)) {
+            Some(JobStatus::Running) => JobInFlight::Running,
+            Some(JobStatus::Failed(error)) => JobInFlight::Failed(error),
+            Some(JobStatus::Done(_) | JobStatus::NotStarted) | None => JobInFlight::None,
+        }
     }
 
     /// What stands in for `op`'s outputs while it is pending, and its key:
@@ -1168,6 +1176,15 @@ impl<'a> CallPull<'a> {
             }
         })
     }
+}
+
+/// Where the last job of a job op keeping one in flight is, for a `Live`
+/// pull deciding whether to start the next (`CallPull::job_in_flight`).
+enum JobInFlight {
+    Running,
+    Failed(Error),
+    /// Done, or no job to wait for: the next one starts.
+    None,
 }
 
 /// How an op reads its operands in a run.
