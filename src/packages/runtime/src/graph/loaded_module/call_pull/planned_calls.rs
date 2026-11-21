@@ -337,7 +337,7 @@ impl<'a> CallPull<'a> {
             callee_steps,
         } = match plan {
             Ok(plan) => plan,
-            Err(error) => return Ok((OpStatus::Failed(error), None)),
+            Err(error) => return Ok((OpStatus::Failed(located(operation, error)), None)),
         };
         self.ops[op.0].plan_warnings = warnings;
         if lends_its_entry && let Operation::StateRead(read) = operation {
@@ -346,7 +346,7 @@ impl<'a> CallPull<'a> {
         if let Err(error) =
             self.run_callee_steps(module, op, callee_steps, state.reborrow(), shared)
         {
-            return Ok((OpStatus::Failed(error), None));
+            return Ok((OpStatus::Failed(located(operation, error)), None));
         }
         let (calls, output) = match planned {
             Planned::Outputs(outputs) => {
@@ -367,6 +367,10 @@ impl<'a> CallPull<'a> {
             shared,
         ) {
             Ok(output_keys) => output_keys,
+            // A callee's failure, crossing the call as it is decided.
+            Err(OpStatus::Failed(error)) => {
+                return Ok((OpStatus::Failed(located(operation, error)), None));
+            }
             Err(status) => return Ok((status, None)),
         };
         self.ops[op.0].calls.output = output;

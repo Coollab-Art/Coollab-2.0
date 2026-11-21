@@ -339,6 +339,17 @@ impl StateStore {
         self.histories.get_mut(path)?.get_mut(&id)
     }
 
+    /// The run each state's newest entries were written in, sorted: a
+    /// seeding again changes its state's.
+    pub(crate) fn runs(&self) -> Vec<Key> {
+        let mut runs: Vec<Key> = (self.histories.values())
+            .flat_map(HashMap::values)
+            .map(|history| history.run)
+            .collect();
+        runs.sort();
+        runs
+    }
+
     /// Forgets every state of the call at `path`, as a restart would: each
     /// is seeded again at its next read, in another run. The calls under it
     /// keep theirs.

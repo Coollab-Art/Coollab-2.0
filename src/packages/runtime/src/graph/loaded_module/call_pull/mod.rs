@@ -16,6 +16,7 @@ pub(crate) use planned_calls::{DecidedCall, DecidedCalls, make_call};
 use super::loaded_function::{CallsAtLoad, LoadedFunction, OutputReader, PullMasks, WantedOutputs};
 use super::state::{CallMemory, CallPath, KeyInLineage, SimulationState, StateAccess};
 use super::{CallScope, LoadedModule, Pulled, PulledOutput};
+use crate::NodeId;
 use crate::counters::Counter;
 use crate::gpu::cache_store::KeyAsked;
 use crate::gpu::frame_encoder::RunningOp;
@@ -1438,21 +1439,25 @@ pub(super) fn op_failure(
         OpDoing::Deciding => format!("deciding operation \"{label}\""),
         OpDoing::Running => format!("Operation \"{label}\" failed"),
     });
-    match operation.call_site() {
-        Some(node) => error.attach(node),
-        None => error,
-    }
+    located(operation, error)
 }
 
 /// `warnings`, which `operation` raised or its callees did, located as
-/// `op_failure` locates an error: on the UiNode that placed it when it is a
-/// call, each call on the route adding its own.
+/// `op_failure` locates an error.
 pub(super) fn op_warnings(operation: &Operation, warnings: Vec<Error>) -> Vec<Error> {
+    (warnings.into_iter())
+        .map(|warning| located(operation, warning))
+        .collect()
+}
+
+/// `error`, which `operation` or a function it calls failed or warned
+/// with, located on the UiNode that placed it when it is a call - once,
+/// whether it crosses the call deciding it or running it - so the caller
+/// finds every UiNode it went through, the outermost last.
+pub(super) fn located(operation: &Operation, error: Error) -> Error {
     match operation.call_site() {
-        Some(node) => (warnings.into_iter())
-            .map(|warning| warning.attach(node))
-            .collect(),
-        None => warnings,
+        Some(node) if error.find_all::<NodeId>().last() != Some(&&node) => error.attach(node),
+        Some(_) | None => error,
     }
 }
 

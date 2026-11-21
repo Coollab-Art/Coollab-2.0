@@ -146,6 +146,13 @@ impl Simulation {
         self.warnings.clone()
     }
 
+    /// The run each of its states is in, sorted: a readout of whether an
+    /// edit seeded them again (`275-State Seeds.md`), equal across a
+    /// recompile that kept them.
+    pub fn state_runs(&self) -> Vec<Key> {
+        self.state.states.runs()
+    }
+
     /// The authored tables its module reads.
     pub fn tables(&self) -> &AuthoredTables {
         &self.tables
