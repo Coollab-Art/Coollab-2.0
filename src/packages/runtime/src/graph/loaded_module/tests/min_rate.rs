@@ -209,3 +209,19 @@ fn a_min_rate_substeps_at_the_higher_of_its_rate_and_its_floor() {
         );
     }
 }
+
+/// A negative or NaN rate is an error, though its floor is higher: the
+/// floor never hides it.
+#[test]
+fn a_rate_below_zero_or_nan_is_an_error_whatever_its_floor() {
+    for rate in [-5.0, f64::NAN] {
+        let mut runtime = Runtime::new_headless().unwrap();
+        let mut simulation = runtime
+            .instantiate(calling_a_state_at_a_floored_min_rate(rate, Some(100.0), 0))
+            .unwrap();
+        assert!(
+            step_and_render_frame(&mut runtime, &mut simulation, 0).is_err(),
+            "{rate} Hz"
+        );
+    }
+}

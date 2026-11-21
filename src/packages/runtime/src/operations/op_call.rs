@@ -308,6 +308,19 @@ fn live_cap(max_steps_per_frame: Option<NonZeroU32>, mode: ModeKind) -> Option<N
 /// One over a rate a call reads from a pin, in whole nanoseconds as `round`
 /// rounds them: a user error unless the rate is between 1 nHz and 1 GHz, so
 /// the period is never zero nor longer than a time holds.
+/// A user error on a minimum rate below 0 Hz, infinite or not a number:
+/// checked before the higher of a rate and its floor is taken, which would
+/// hide it.
+fn verify_min_rate(&FrequencyValue(rate_in_hertz): &FrequencyValue) -> Result<()> {
+    if rate_in_hertz.is_finite() && rate_in_hertz >= 0.0 {
+        return Ok(());
+    }
+    Err(
+        user_error!("a minimum rate of {rate_in_hertz} Hz is not supported")
+            .fix("give a rate of 0 Hz or more"),
+    )
+}
+
 fn period_in_nanoseconds(
     &FrequencyValue(rate_in_hertz): &FrequencyValue,
     round: fn(f64) -> f64,
@@ -378,10 +391,14 @@ impl OpCall {
             return Ok((Vec::new(), pins));
         }
         let rate = ctx.resolve(&min_rate.rate)?;
+        verify_min_rate(&rate).with_context(|| self.rate_error_context())?;
         let floor = match &min_rate.floor {
             Some(floor) => Some(ctx.resolve(floor)?),
             None => None,
         };
+        if let Some(floor) = &floor {
+            verify_min_rate(floor).with_context(|| self.rate_error_context())?;
+        }
         let highest = match floor {
             Some(floor) if floor.0 > rate.0 => floor,
             _ => rate,

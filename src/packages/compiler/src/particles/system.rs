@@ -114,8 +114,9 @@ pub struct DtnParticleSystem {
     pub initial_capacity: NonZeroU32,
     interface: Interface,
     bound_types: BoundTypes,
-    /// The highest `min_rate` of its rules: how often its step half runs at least, at least, and
-    /// once a frame when none asks for a rate and it has no `min_rate_input`.
+    /// The highest `min_rate` of its rules: how often its step half runs at least - a floor
+    /// under `min_rate_input` when it has one - and once a frame when none asks for a rate and
+    /// it has no `min_rate_input`.
     min_rate: Option<FrequencyValue>,
     output_table: Table,
     /// Which rule each value input is of, in `rule_inputs`' order.
