@@ -85,6 +85,7 @@ pub enum IrNode {
     ReadTable(Box<DtnReadTable>),
     KeepFirstElements(DtnKeepFirstElements),
     ElementCount(DtnElementCount),
+    PoolSnapshot(DtnPoolSnapshot),
     ReadBack(DtnReadBack),
     GatherElements(DtnGatherElements),
     // Boxed: it holds the Table it sorts, any number of columns.
@@ -180,6 +181,7 @@ macro_rules! with_node {
             IrNode::ReadTable($node) => $body,
             IrNode::KeepFirstElements($node) => $body,
             IrNode::ElementCount($node) => $body,
+            IrNode::PoolSnapshot($node) => $body,
             IrNode::ReadBack($node) => $body,
             IrNode::GatherElements($node) => $body,
             IrNode::SortOrder($node) => $body,
@@ -271,6 +273,7 @@ impl IrNode {
             | IrNode::ReadTable(_)
             | IrNode::KeepFirstElements(_)
             | IrNode::ElementCount(_)
+            | IrNode::PoolSnapshot(_)
             | IrNode::ReadBack(_)
             | IrNode::GatherElements(_)
             | IrNode::SortOrder(_)

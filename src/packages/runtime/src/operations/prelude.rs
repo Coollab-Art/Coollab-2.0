@@ -30,7 +30,7 @@ pub use crate::operations::operation::*;
 pub use crate::operations::pin::*;
 pub use crate::operations::state::{OpStateRead, OpStateWrite, StateDeclaration, StateId};
 pub use crate::operations::table::{
-    CsvColumn, NamedColumn, OpElementCount, OpForEachRow, OpGatherElements, OpIndicesOfTrue,
+    CsvColumn, NamedColumn, OpElementCount, OpForEachRow, OpGatherElements, OpIndicesOfTrue, OpPoolSnapshot, PoolCounter,
     OpKeepFirstElements, OpPairRows, OpParseCsv, OpReadTable, OpSortOrder, RowArgument, RowTable,
     TableColumn,
 };
