@@ -168,7 +168,8 @@ impl SimpleType {
             | TypeKind::Normalized
             | TypeKind::TimePoint
             | TypeKind::Duration
-            | TypeKind::Date) => Err(unsupported_error!("a Table's column of {kind:?}")),
+            | TypeKind::Date
+            | TypeKind::Event) => Err(unsupported_error!("a Table's column of {kind:?}")),
             _ => self
                 .value_encoding()
                 .with_context(|| format!("a Table's column of {:?}", self.kind())),
@@ -192,6 +193,7 @@ impl SimpleType {
             TypeKind::Text => Encoding::Text,
             TypeKind::Enum => Encoding::Enum,
             TypeKind::Bool => Encoding::Bool(BoolWidth::Native),
+            TypeKind::Event => Encoding::Event(BoolWidth::Native),
             TypeKind::Vector2 => Encoding::Vector2(FloatWidth::F64),
             TypeKind::Vector3 => Encoding::Vector3(FloatWidth::F64),
             TypeKind::Vector4 => Encoding::Vector4(FloatWidth::F64),
