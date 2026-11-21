@@ -477,17 +477,15 @@ impl StageReader<'_> {
         let returns = |scalar: Scalar| {
             result.is_some_and(|ty| self.module.types[ty].inner == TypeInner::Scalar(scalar))
         };
+        // A spawner's question: no input, no struct out.
+        let no_argument_returning = |returned: Scalar| match argument.is_none() && returns(returned)
+        {
+            true => Ok((None, None)),
+            false => Err(wrong_signature()),
+        };
         let (input, output) = match kind {
-            StageKind::EmitCount | StageKind::Ended => {
-                let returned = match kind {
-                    StageKind::Ended => Scalar::BOOL,
-                    _ => Scalar::U32,
-                };
-                if argument.is_some() || !returns(returned) {
-                    return Err(wrong_signature());
-                }
-                (None, None)
-            }
+            StageKind::EmitCount => no_argument_returning(Scalar::U32)?,
+            StageKind::Ended => no_argument_returning(Scalar::BOOL)?,
             StageKind::Kill => {
                 let (Some(argument), true) = (argument, returns(Scalar::BOOL)) else {
                     return Err(wrong_signature());
