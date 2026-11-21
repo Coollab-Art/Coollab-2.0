@@ -630,7 +630,7 @@ impl Condition {
 
     /// Whether it holds, each controlling input's value read with `value_of`. An input whose
     /// value is unknown - `None`: a wire feeds it - or of another kind than its condition reads
-    /// counts as holding, so an input is never shown unused while it may be used.
+    /// counts as holding: the input it conditions counts as used while it may be.
     pub fn holds<'a>(&self, value_of: &impl Fn(&SlotId) -> Option<&'a Value>) -> bool {
         match self {
             Condition::IsTrue(slot) => match value_of(slot) {
