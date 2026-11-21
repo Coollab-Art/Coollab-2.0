@@ -1,8 +1,8 @@
 //! A scene placed at 10 Hz in the tests' 60 frames per second: it steps once
 //! every 6 frames, on the tick's clock. Each tick writes into its state a
-//! colour of the tick's frame index, and the scene shows its state one step
-//! back - magenta, its initial value, until two ticks ran - so a frame shows
-//! the tick before the last, whatever frame it falls on.
+//! colour of the tick's frame index, and the scene's output half shows its
+//! state as the last tick left it, 0 steps back - so a frame shows the last
+//! tick, whatever frame it falls on, and never the magenta seed.
 
 use crate::Result;
 use compiler::Callee;
@@ -51,7 +51,7 @@ fn interface() -> Result<Interface> {
 }
 
 /// Writes a colour of its frame index into its state, and shows the state
-/// one step back.
+/// as that write left it.
 fn scene() -> DataGraph {
     let mut scene = DataGraph::new();
     let state = StateSpec::<DtyColorImage>::new(
@@ -70,7 +70,7 @@ fn scene() -> DataGraph {
     scene.add_node(write);
     let mut read = DtnStateRead::new(&state);
     read.steps_ago
-        .connect(scene.add_node(DtnConstant::new(IntegerValue(1))));
+        .connect(scene.add_node(DtnConstant::new(IntegerValue(0))));
     let read = scene.add_node(read);
     scene.set_output(read);
     scene

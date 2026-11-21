@@ -1,8 +1,7 @@
 [
   {
     // Ticks fall on frames 0, 6, 12 and 18 (every 100 ms). Frames 0 and 5
-    // show the initial magenta; 6 and 11 tick 0's colour; 12 tick 1's; 18
-    // tick 2's.
+    // show tick 0's colour; 6 and 11 tick 1's; 12 tick 2's; 18 tick 3's.
     clock: { frames: [0, 5, 6, 11, 12, 18] },
   },
 ]

@@ -4,8 +4,8 @@
 //! step of 1/100 s: at 240 Hz the spring has nearly settled after a second,
 //! the same at 30 and at 60 frames per second, since both cut it into
 //! substeps of 1/240 s; at 30 Hz - one substep per frame at 30 frames per
-//! second - it has grown instead. The scene shows its position one substep
-//! back: a state is read in the past.
+//! second - it has grown instead. The scene's output half shows its position
+//! as the last substep left it, read 0 steps back.
 
 use crate::Result;
 use compiler::Callee;
@@ -75,8 +75,8 @@ fn spring() -> DataGraph {
     };
     let position_state = number_state(StateId(0), 1.0);
     let velocity_state = number_state(StateId(1), 0.0);
-    let position = last_step(&mut spring, &position_state);
-    let velocity = last_step(&mut spring, &velocity_state);
+    let position = read(&mut spring, &position_state, 1);
+    let velocity = read(&mut spring, &velocity_state, 1);
     let mut step = |expression: &str| -> Result<OutputPin<DtyNumber>> {
         let mut expression = DtnMathExpression::new(expression);
         expression.input_pin("x")?.connect(position)?;
@@ -89,22 +89,27 @@ fn spring() -> DataGraph {
         step("{v} - (400 * {x} + 4 * {v}) * {dt}").expect("the expression is valid");
     write(&mut spring, &position_state, next_position);
     write(&mut spring, &velocity_state, next_velocity);
-    spring.set_output(position);
+    let shown = read(&mut spring, &position_state, 0);
+    spring.set_output(shown);
     spring
 }
 
-fn number_state(id: StateId, initial: f64) -> StateSpec<DtyNumber> {
+fn number_state(id: StateId, seed: f64) -> StateSpec<DtyNumber> {
     let mut graph = DataGraph::new();
-    let initial = graph.add_node(DtnConstant::new(NumberValue(initial)));
-    graph.set_output(initial);
+    let seed = graph.add_node(DtnConstant::new(NumberValue(seed)));
+    graph.set_output(seed);
     StateSpec::new(id, NonZeroUsize::MIN, graph)
 }
 
-/// What `state` was written in the step before.
-fn last_step(graph: &mut DataGraph, state: &StateSpec<DtyNumber>) -> OutputPin<DtyNumber> {
+/// What `state` was written `steps_ago` steps back.
+fn read(
+    graph: &mut DataGraph,
+    state: &StateSpec<DtyNumber>,
+    steps_ago: i64,
+) -> OutputPin<DtyNumber> {
     let mut read = DtnStateRead::new(state);
     read.steps_ago
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+        .connect(graph.add_node(DtnConstant::new(IntegerValue(steps_ago))));
     graph.add_node(read)
 }
 
