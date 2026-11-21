@@ -23,6 +23,8 @@ impl Document {
     /// The authored scene `scene`, in the UI-agnostic form `coollab-formats`
     /// compiles.
     pub fn to_ui_graph(&self, scene: SceneId) -> Result<UiGraph> {
+        #[cfg(any(test, feature = "test-support"))]
+        (self.ui_graphs_built).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let source = self
             .scene(scene)
             .and_then(|scene| scene.graph_source())

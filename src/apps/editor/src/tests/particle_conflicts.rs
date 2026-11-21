@@ -9,7 +9,7 @@ use crate::command::commands::Placing;
 use crate::command::commands::graph::{
     AddNode, AddNodeCompletingWire, Connect, MoveNodes, SetEnabled, SetLabel, SetPinValue,
 };
-use crate::command::commands::{history, nodes_menu, project, scene, table};
+use crate::command::commands::{canvas, history, nodes_menu, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{
     CLICK, SPHERE_FARTHER, SPRAY_POSITIONED, entry_id, rule_entry,
@@ -29,6 +29,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use egui_noodle::{InPin, NodeMove, OutPin};
 use slots::prelude::{BoolValue, NumberValue, Value};
 use slots::{ElementRole, SlotId, TypeKind};
+use std::collections::BTreeSet;
 
 /// A particle scene shown, its hints expected whenever they come.
 fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
@@ -499,6 +500,45 @@ fn an_init_rule_overrides_the_table_s_column_and_says_so() {
     assert_eq!(overridden[0].population, population);
     assert_eq!(overridden[0].rule, sphere);
     assert!(editor.errors.status(&StatusKey::Compile).is_none());
+    drain_errors(&mut editor);
+}
+
+/// The population's Inspector says which column a rule overrides, working
+/// it out again only once the scene changed: a frame where nothing did
+/// builds no graph of it.
+#[test]
+fn the_inspector_says_an_override_without_projecting_the_scene_every_frame() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let population = positioned_table_into_a_population(&mut editor, particles);
+    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    editor
+        .run_command(canvas::Select {
+            nodes: BTreeSet::from([population]),
+            wires: BTreeSet::new(),
+        })
+        .unwrap();
+    editor.settle();
+    let says_it = |editor: &TestEditor| {
+        (editor.ui())
+            .query_by_label_contains("is overridden by")
+            .is_some()
+    };
+    assert!(says_it(&editor));
+    let built = editor.document().ui_graphs_built();
+    for _ in 0..5 {
+        editor.step();
+    }
+    assert_eq!(editor.document().ui_graphs_built(), built);
+
+    editor
+        .run_command(SetEnabled {
+            node: sphere,
+            enabled: false,
+        })
+        .unwrap();
+    editor.settle();
+    assert!(!says_it(&editor));
     drain_errors(&mut editor);
 }
 

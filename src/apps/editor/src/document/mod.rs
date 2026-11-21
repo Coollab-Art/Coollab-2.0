@@ -105,6 +105,10 @@ pub struct Document {
     /// What each commit, import, undo and rollback touched, for the
     /// projection to follow.
     change_events: ChangeEvents,
+    /// How many times `to_ui_graph` ran: what a test of what a frame costs
+    /// reads.
+    #[cfg(any(test, feature = "test-support"))]
+    ui_graphs_built: std::sync::atomic::AtomicU64,
 }
 
 /// What runs right before a command's first commit.
@@ -164,7 +168,15 @@ impl Document {
             revision: 0,
             before_first_commit: None,
             edit_origin: None,
+            #[cfg(any(test, feature = "test-support"))]
+            ui_graphs_built: std::sync::atomic::AtomicU64::new(0),
         }
+    }
+
+    /// How many times `to_ui_graph` ran this session.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn ui_graphs_built(&self) -> u64 {
+        (self.ui_graphs_built).load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Moves whenever the document might have changed.

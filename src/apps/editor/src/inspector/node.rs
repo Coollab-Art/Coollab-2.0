@@ -3,7 +3,7 @@ use super::value_widgets::{is_edited_by_drags, range_drags, value_widget};
 use crate::command::commands::graph::scenes_fitting;
 use crate::command::commands::{SceneToRun, graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
-use crate::document::{Document, NodeId, UiNode, UiNodeKind, input_id};
+use crate::document::{Document, NodeId, SceneId, UiNode, UiNodeKind, input_id};
 use crate::widgets::{self, Enabled};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_scenes::SceneLibrary;
@@ -130,7 +130,11 @@ fn value_grid(
                 .is_some()
         })
         // Unknown when its graph does not project, which its compile reports.
-        .map(|scene| document.particle_rules_min_rate(scene).ok().flatten());
+        .map(|scene| {
+            per_compile(ui, document, scene, "rules_min_rate", || {
+                document.particle_rules_min_rate(scene).ok().flatten()
+            })
+        });
     egui::Grid::new(("inspector_values", id))
         .num_columns(2)
         .show(ui, |ui| {
@@ -192,7 +196,9 @@ fn overridden_columns(ui: &mut Ui, document: &Document, id: NodeId) {
         return;
     };
     // Unknown when its graph does not project, which its compile reports.
-    let overridden = document.overridden_columns(scene).unwrap_or_default();
+    let overridden = per_compile(ui, document, scene, "overridden_columns", || {
+        document.overridden_columns(scene).unwrap_or_default()
+    });
     for column in overridden.iter().filter(|column| column.population == id) {
         ui.colored_label(
             ui.visuals().warn_fg_color,
@@ -204,6 +210,31 @@ fn overridden_columns(ui: &mut Ui, document: &Document, id: NodeId) {
         )
         .on_hover_text("The rule sets that attribute at birth, over the column's value.");
     }
+}
+
+/// What `compute` tells of the particle scene `scene`, worked out once per
+/// change of its compile key, which covers everything it reads: it projects
+/// the scene's graph, too slow for every frame the Inspector is drawn.
+/// `what` names it among the others kept so.
+fn per_compile<T: Clone + Send + Sync + 'static>(
+    ui: &Ui,
+    document: &Document,
+    scene: SceneId,
+    what: &'static str,
+    compute: impl FnOnce() -> T,
+) -> T {
+    let Ok(key) = document.compiled_scene_key(scene) else {
+        return compute();
+    };
+    let id = egui::Id::new(("inspector_per_compile", what, scene));
+    if let Some((cached_key, cached)) = ui.data(|data| data.get_temp::<(u64, T)>(id))
+        && cached_key == key
+    {
+        return cached;
+    }
+    let computed = compute();
+    ui.data_mut(|data| data.insert_temp(id, (key, computed.clone())));
+    computed
 }
 
 /// The minimum rate a particle scene steps at, of its input at `input_hz`

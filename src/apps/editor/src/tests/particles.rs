@@ -8,7 +8,7 @@ use super::preview::export;
 use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::{Placing, SceneToRun, preview};
-use crate::command::commands::{nodes_menu, project, scene};
+use crate::command::commands::{canvas, nodes_menu, project, scene};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
 use crate::document::{
@@ -24,10 +24,12 @@ use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint};
 use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, built_in_scenes};
 use coollab_scenes::LibraryEntryId;
 use egui::{Key, Pos2};
+use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{EditingSpec, SlotId, SlotType, TypeKind};
+use std::collections::BTreeSet;
 
 const SPRAY: &str = "spray.clbparticlerule";
 
@@ -433,6 +435,31 @@ fn a_render_warning_is_located_on_its_node() {
         .expect("a render warning");
     assert_eq!(status.nodes(), [placed]);
     while editor.take_error().is_some() {}
+}
+
+/// The Inspector of a placed particle scene says the minimum rate it
+/// applies without building its scene's graph on a frame where nothing
+/// changed.
+#[test]
+fn the_applied_minimum_rate_costs_no_projection_on_an_idle_frame() {
+    let mut editor = TestEditor::new();
+    let graph = editor.shown_scene();
+    let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
+    let placed = place_particles_previewed(&mut editor, graph, particles, 30.0);
+    editor
+        .run_command(canvas::Select {
+            nodes: BTreeSet::from([placed]),
+            wires: BTreeSet::new(),
+        })
+        .unwrap();
+    editor.settle();
+    assert!(editor.ui().query_by_label_contains("Applied:").is_some());
+    let built = editor.document().ui_graphs_built();
+    for _ in 0..5 {
+        editor.step();
+    }
+    assert_eq!(editor.document().ui_graphs_built(), built);
 }
 
 /// A graph of the particle scene `particles` placed in `graph`, previewed,
