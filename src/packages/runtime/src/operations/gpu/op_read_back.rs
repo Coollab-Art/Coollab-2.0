@@ -72,7 +72,6 @@ impl OpTraits for OpReadBack {
             Some(Placeholder::Readback(op.placeholders_while_pending.clone()))
         },
         keying: Keying::Kind(|_| KeyKind::Pure),
-        config_key: |op, _| Ok(Key::of(op)),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

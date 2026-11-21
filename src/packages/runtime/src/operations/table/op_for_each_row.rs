@@ -29,7 +29,9 @@ pub struct OpForEachRow {
     /// this encoding, a Table's (`SimpleType::column_encoding`).
     pub columns: Vec<Encoding>,
     /// The UiNode applied to every row, if one is: what each row's state is
-    /// kept under, across a recompile, as a call's.
+    /// kept under, across a recompile, as a call's; not keyed, as a call's
+    /// (`OpCall::placed_by`).
+    #[not_keyed]
     pub placed_by: Option<NodeId>,
 }
 
@@ -46,19 +48,6 @@ pub enum RowArgument {
 }
 
 impl OpForEachRow {
-    /// Not the UiNode placing it, as a call's (`OpCall::config_key`).
-    fn config_key(&self) -> Key {
-        let OpForEachRow {
-            label,
-            body,
-            arguments,
-            tables,
-            columns,
-            placed_by: _,
-        } = self;
-        Key::of(&(label, body, arguments, tables, columns))
-    }
-
     /// The arguments every row's call reads from a pin, each with its
     /// position among `arguments`. Their order is `argument_pins`', which a
     /// planned call's `PlannedArgument::Pin` indexes.
@@ -192,7 +181,6 @@ impl OpTraits for OpForEachRow {
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        config_key: |op, _| Ok(op.config_key()),
         keying: Keying::Plan(Planner {
             callees: |op, _| Ok(Callees::Repeated(op.body)),
             argument_pins: |op| op.shared_pins(),

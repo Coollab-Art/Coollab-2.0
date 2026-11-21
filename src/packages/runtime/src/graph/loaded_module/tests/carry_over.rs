@@ -257,3 +257,156 @@ fn a_recompile_keeps_the_values() {
     let shown = step_and_render(&mut runtime, &mut simulation);
     assert_eq!(first_pixel(&mut runtime, &shown), [0, 255, 0, 255]);
 }
+
+/// The entry's state 7, seeded with a red image `seed_label` names, then
+/// written green each step, and shown 1 step ago, after
+/// `unrelated_ops_before` flat colors nothing reads.
+fn seeded_by_a_labelled_op(seed_label: &str, unrelated_ops_before: usize) -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
+    let mut pool = Pool::default();
+    let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
+    let [red, green] = [red(), green()].map(|color| constant(&mut pool, color));
+    let mut operations: Vec<Operation> = (0..unrelated_ops_before)
+        .map(|_| flat_color(green, size))
+        .collect();
+    let seed_color = operations.len();
+    operations.push(Operation::FlatColorImage(OpFlatColorImage {
+        label: Some(seed_label.to_owned()),
+        color: InputPin::new(red),
+        size: InputPin::new(size),
+    }));
+    let seed_arguments = vec![UntypedInputPin {
+        from: output_of(seed_color),
+    }];
+    operations.push(flat_color(green, size));
+    operations.push(Operation::StateWrite(OpStateWrite {
+        label: None,
+        id: STATE,
+        next: UntypedInputPin {
+            from: output_of(seed_color + 1),
+        },
+        seed_arguments: seed_arguments.clone(),
+    }));
+    let one_step_ago = constant(&mut pool, Value::Integer(IntegerValue(1)));
+    operations.push(Operation::StateRead(OpStateRead {
+        label: None,
+        id: STATE,
+        steps_ago: InputPin::new(one_step_ago),
+        seed_arguments,
+        roles: ForwardedRoles::default(),
+    }));
+    // The image it is called with, as it is.
+    let seed = functions
+        .add(Function {
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::COLOR_IMAGE))]),
+            outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
+            ..Function::default()
+        })
+        .unwrap();
+    let mut entry = Function {
+        outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
+        operations,
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        parameters: BTreeMap::new(),
+        ..Function::default()
+    };
+    entry.states.insert(
+        STATE,
+        StateDeclaration {
+            data_type: DataType::COLOR_IMAGE,
+            history_depth: NonZeroUsize::MIN,
+            seed,
+        },
+    );
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+/// A seed's arguments are matched by their keys, which say what was
+/// computed, not where: a recompile that only relabels and moves what feeds
+/// them does not seed the state again.
+#[test]
+fn a_recompile_moving_and_relabelling_what_feeds_a_seed_keeps_the_state() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut previous = runtime
+        .instantiate(seeded_by_a_labelled_op("seed", 0))
+        .unwrap();
+    assert_eq!(
+        pixel_of_a_frame(&mut runtime, &mut previous),
+        [255, 0, 0, 255]
+    );
+    assert_eq!(
+        pixel_of_a_frame(&mut runtime, &mut previous),
+        [0, 255, 0, 255]
+    );
+    let mut simulation = runtime
+        .instantiate(seeded_by_a_labelled_op("renamed", 2))
+        .unwrap();
+    simulation.take_state_from(previous).unwrap();
+    assert_eq!(
+        pixel_of_a_frame(&mut runtime, &mut simulation),
+        [0, 255, 0, 255]
+    );
+}
+
+/// The entry places a scene drawing a red image `label` names, after
+/// `unrelated_ops_before` flat colors nothing reads.
+fn placing_a_labelled_scene(label: &str, unrelated_ops_before: usize) -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
+    let mut pool = Pool::default();
+    let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
+    let red = constant(&mut pool, red());
+    let scene = functions
+        .add(Function {
+            operations: vec![Operation::FlatColorImage(OpFlatColorImage {
+                label: Some(label.to_owned()),
+                color: InputPin::new(red),
+                size: InputPin::new(size),
+            })],
+            constants: pool.constants.clone(),
+            outputs: vec![FunctionOutput::untyped(output_of(0))],
+            ..Function::default()
+        })
+        .unwrap();
+    let mut operations: Vec<Operation> = (0..unrelated_ops_before)
+        .map(|_| flat_color(red, size))
+        .collect();
+    operations.push(call(scene, vec![], Some(NodeId::new(0, 1))));
+    Arc::new(
+        functions
+            .finish(Function {
+                outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
+                operations,
+                constants: pool.constants,
+                stored_reads: pool.stored_reads,
+                parameters: BTreeMap::new(),
+                ..Function::default()
+            })
+            .unwrap(),
+    )
+}
+
+/// What a recompile changed - a label, where the call sits - is nothing
+/// the scene's output depends on: it is found in the store, nothing of the
+/// scene runs - only the call, handing it over.
+#[test]
+fn a_recompile_relabelling_and_moving_a_scene_runs_nothing_of_it() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut previous = runtime
+        .instantiate(placing_a_labelled_scene("red", 0))
+        .unwrap();
+    // Twice: a key asked for in a second step is published.
+    for _ in 0..2 {
+        step_and_render(&mut runtime, &mut previous);
+    }
+    let mut simulation = runtime
+        .instantiate(placing_a_labelled_scene("crimson", 2))
+        .unwrap();
+    simulation.take_state_from(previous).unwrap();
+    step_and_render(&mut runtime, &mut simulation);
+    let ran_in_the_scene = lock(&simulation.state.executed)
+        .iter()
+        .filter(|(path, _)| !path.is_entry())
+        .count();
+    assert_eq!(ran_in_the_scene, 0);
+}

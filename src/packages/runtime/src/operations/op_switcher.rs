@@ -276,7 +276,6 @@ impl OpTraits for OpSwitcher {
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        config_key: |op, _| Ok(Key::of(op)),
         keying: Keying::Plan(Planner {
             callees: |op, _| Ok(Callees::Fixed(op.callee_functions())),
             argument_pins: |_| Vec::new(),

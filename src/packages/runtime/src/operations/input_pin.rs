@@ -1,4 +1,6 @@
+use crate::graph::{Key, KeyHasher};
 use crate::operations::pin::Operand;
+use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 
 /// A consumer's typed input. In the generated `Function` it is always
@@ -14,10 +16,10 @@ pub struct InputPin<T> {
     data_type: PhantomData<T>,
 }
 
-/// Hashes nothing: a pin is an address, not content. An op's hash is its
-/// configuration; what the pin is plugged into enters a cache key through
-/// the producer's key, which the op's chains (`graph/keying.rs`), and a
-/// function's id through `Function`'s `Hash`.
+/// Hashes nothing: a pin is an address, not content. What the pin is plugged
+/// into enters a cache key through the producer's key, which the op's
+/// chains (`graph/keying.rs`), and a function's id through `Function`'s
+/// `Hash`.
 impl<T> std::hash::Hash for InputPin<T> {
     fn hash<H: std::hash::Hasher>(&self, _hasher: &mut H) {
         let InputPin {
@@ -52,35 +54,62 @@ impl std::hash::Hash for UntypedInputPin {
     }
 }
 
-/// What an op reads: every pin's producer, in field order. Derived
-/// (`#[derive(InputPins)]`) rather than listed by hand, so a pin cannot be
-/// left out of the op's key.
+/// What an op reads - every pin's producer, in field order - and what keys
+/// it beside them: its configuration. Derived (`#[derive(InputPins)]`)
+/// rather than listed by hand, so neither a pin nor a field of its
+/// configuration can be left out of the op's key.
 pub trait InputPins {
     fn push_inputs(&self, inputs: &mut Vec<Operand>);
+
+    /// Hashes what it computes, not where it sits: every field but its pins,
+    /// its label and the functions it calls, and of its pins their shape
+    /// alone (how many, which are there). What a pin is plugged into keys it
+    /// through its producer's key (`graph/keying.rs`), and a callee through
+    /// its output keys (`graph/plan.rs`). See `218-Keys and Pull Execution.md`.
+    fn hash_configuration<H: Hasher>(&self, hasher: &mut H);
 
     fn inputs(&self) -> Vec<Operand> {
         let mut inputs = Vec::new();
         self.push_inputs(&mut inputs);
         inputs
     }
+
+    /// The key of its configuration (`hash_configuration`).
+    fn configuration_key(&self) -> Key {
+        let mut hasher = KeyHasher::new();
+        self.hash_configuration(&mut hasher);
+        hasher.finish_key()
+    }
 }
 
+/// A pin configures nothing: it is an address.
 impl<T> InputPins for InputPin<T> {
     fn push_inputs(&self, inputs: &mut Vec<Operand>) {
         inputs.push(self.from);
     }
+
+    fn hash_configuration<H: Hasher>(&self, _hasher: &mut H) {}
 }
 
 impl InputPins for UntypedInputPin {
     fn push_inputs(&self, inputs: &mut Vec<Operand>) {
         inputs.push(self.from);
     }
+
+    fn hash_configuration<H: Hasher>(&self, _hasher: &mut H) {}
 }
 
 impl<Pins: InputPins> InputPins for Option<Pins> {
     fn push_inputs(&self, inputs: &mut Vec<Operand>) {
         if let Some(pins) = self {
             pins.push_inputs(inputs);
+        }
+    }
+
+    fn hash_configuration<H: Hasher>(&self, hasher: &mut H) {
+        self.is_some().hash(hasher);
+        if let Some(pins) = self {
+            pins.hash_configuration(hasher);
         }
     }
 }
@@ -91,10 +120,21 @@ impl<Pins: InputPins> InputPins for Vec<Pins> {
             pins.push_inputs(inputs);
         }
     }
+
+    fn hash_configuration<H: Hasher>(&self, hasher: &mut H) {
+        self.len().hash(hasher);
+        for pins in self {
+            pins.hash_configuration(hasher);
+        }
+    }
 }
 
 impl<Pins: InputPins> InputPins for Box<Pins> {
     fn push_inputs(&self, inputs: &mut Vec<Operand>) {
         Pins::push_inputs(self, inputs);
+    }
+
+    fn hash_configuration<H: Hasher>(&self, hasher: &mut H) {
+        Pins::hash_configuration(self, hasher);
     }
 }

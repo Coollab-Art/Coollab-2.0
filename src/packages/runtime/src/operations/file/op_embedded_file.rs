@@ -38,7 +38,6 @@ impl OpTraits for OpEmbeddedFile {
         reads_files: false,
         placeholder_while_pending: |_| None,
         keying: Keying::Kind(|_| KeyKind::Pure),
-        config_key: |op, _| Ok(Key::of(op)),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

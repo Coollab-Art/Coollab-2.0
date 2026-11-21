@@ -293,8 +293,8 @@ impl LoadedFunction {
         let config_keys = function
             .operations
             .iter()
-            .map(|operation| operation.config_key(&function))
-            .collect::<Result<_>>()?;
+            .map(Operation::config_key)
+            .collect();
         let constant_keys = function.constants.iter().map(Key::of).collect();
         // The functions each op calls.
         let callees = function

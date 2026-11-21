@@ -465,11 +465,11 @@ impl Operation {
         })
     }
 
-    /// The key of the op's configuration (`Traits::config_key`), its kind
-    /// included: two kinds of op with alike fields key apart.
-    pub(crate) fn config_key(&self, function: &Function) -> Result<Key> {
-        let own = for_each_operation!(self, op => (op.traits().config_key)(op, function))?;
-        Ok(Key::of(&(std::mem::discriminant(self), own)))
+    /// The key of the op's configuration (`InputPins::configuration_key`),
+    /// its kind included: two kinds of op with alike fields key apart.
+    pub(crate) fn config_key(&self) -> Key {
+        let own = for_each_operation!(self, op => op.configuration_key());
+        Key::of(&(std::mem::discriminant(self), own))
     }
 
     /// Every input pin's producer, in field order (`InputPins`, derived). The

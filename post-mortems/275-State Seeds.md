@@ -20,4 +20,4 @@ A state's initial value was a callee called with no argument on every miss of it
 
 ## Open
 
-- The stamp is the arguments' cache key, which hashes an op's operand indices and label: a recompile that only moves or renames what feeds a seed seeds the state again, undoing `229-State Across Recompiles.md` for seeded states. The planner proposed keys that say what was computed rather than where it sits; the decision is the user's.
+- ~~The stamp is the arguments' cache key, which hashes an op's operand indices and label: a recompile that only moves or renames what feeds a seed seeds the state again, undoing `229-State Across Recompiles.md` for seeded states. The planner proposed keys that say what was computed rather than where it sits; the decision is the user's.~~ Keys say what was computed, not where it sits, since `218-Keys and Pull Execution.md`'s amendment of 2026 November 21: a recompile that only moves or renames what feeds a seed keeps the state.

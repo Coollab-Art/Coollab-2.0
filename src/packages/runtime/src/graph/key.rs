@@ -66,25 +66,73 @@ impl Hasher for KeyHasher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::operations::input_pin::InputPin;
+    use crate::operations::CallRate;
+    use crate::operations::input_pin::{InputPin, UntypedInputPin};
     use crate::operations::prelude::*;
     use slots::prelude::*;
 
+    /// What an op computes, not where it sits: neither what its pins are
+    /// plugged into nor its label - but the label stays in its `Hash`, which
+    /// its function's id is made of.
     #[test]
-    fn an_op_hash_is_its_configuration_not_its_pin_addresses() {
-        let plugged_into = |op: usize| OpImageSize {
-            label: None,
+    fn an_op_configuration_is_neither_its_pin_addresses_nor_its_label() {
+        let plugged_into = |op: usize, label: Option<&str>| OpImageSize {
+            label: label.map(str::to_owned),
             image: InputPin::new(Operand::Op {
                 op: OpIndex(op),
                 output: 0,
             }),
         };
-        assert_eq!(Key::of(&plugged_into(0)), Key::of(&plugged_into(1)));
-        let labelled = OpImageSize {
-            label: Some("size".to_owned()),
-            ..plugged_into(0)
+        let unlabelled = plugged_into(0, None);
+        assert_eq!(
+            unlabelled.configuration_key(),
+            plugged_into(1, Some("size")).configuration_key()
+        );
+        assert_ne!(
+            Key::of(&unlabelled),
+            Key::of(&plugged_into(0, Some("size")))
+        );
+    }
+
+    /// Nor the function it calls, whose output keys say what it computed -
+    /// a function's id hashes its ops' labels and where their pins are
+    /// plugged. But how many pins it has is.
+    #[test]
+    fn an_op_configuration_is_not_its_callee_but_holds_how_many_pins_it_has() {
+        let mut functions = ModuleBuilder::new();
+        let mut callee = |label: &str| {
+            let size = Operation::ImageSize(OpImageSize {
+                label: Some(label.to_owned()),
+                image: InputPin::new(Operand::Parameter(0)),
+            });
+            functions
+                .add(Function {
+                    operations: vec![size],
+                    ..Function::default()
+                })
+                .unwrap()
         };
-        assert_ne!(Key::of(&plugged_into(0)), Key::of(&labelled));
+        let (first, second) = (callee("first"), callee("second"));
+        assert_ne!(first, second);
+        let call = |function: FunctionId, argument_count: usize| OpCall {
+            label: None,
+            function,
+            arguments: (0..argument_count)
+                .map(|_| UntypedInputPin {
+                    from: Operand::Parameter(0),
+                })
+                .collect(),
+            placed_by: None,
+            rate: CallRate::EveryFrame,
+        };
+        assert_eq!(
+            call(first, 1).configuration_key(),
+            call(second, 1).configuration_key()
+        );
+        assert_ne!(
+            call(first, 1).configuration_key(),
+            call(first, 2).configuration_key()
+        );
     }
 
     #[test]

@@ -71,7 +71,6 @@ impl OpTraits for OpReadTable {
         reads_files: false,
         placeholder_while_pending: |_| None,
         keying: Keying::Kind(|op| KeyKind::TableVersion { table: op.table }),
-        config_key: |op, _| Ok(Key::of(op)),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

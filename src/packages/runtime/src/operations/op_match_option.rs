@@ -16,6 +16,7 @@ pub struct OpMatchOption {
     /// What a `Live` pull shows while the option is pending, before either
     /// case runs: the one of its output's type (`Placeholder::of_data_type`).
     pub placeholder_while_pending: Option<Placeholder>,
+    #[input_pins]
     pub roles: ForwardedRoles,
 }
 
@@ -64,7 +65,6 @@ impl OpTraits for OpMatchOption {
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |op| op.placeholder_while_pending.clone(),
-        config_key: |op, _| Ok(Key::of(op)),
         keying: Keying::Plan(Planner {
             // `SOME_CALLEE` then `NONE_CALLEE`.
             callees: |op, _| Ok(Callees::Fixed(vec![op.some, op.none])),

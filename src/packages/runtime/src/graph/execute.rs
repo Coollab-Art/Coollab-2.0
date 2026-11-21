@@ -74,9 +74,6 @@ pub(crate) struct Traits<Op> {
     /// call's output, which then shows its previous one
     /// (`228-Async Ops as Jobs.md`).
     pub placeholder_while_pending: fn(&Op) -> Option<Placeholder>,
-    /// What keys its configuration, given the function holding it: the op
-    /// itself, for most kinds (`Operation::config_key`).
-    pub config_key: fn(&Op, &Function) -> Result<Key>,
     /// How its key is made, and whether it makes calls.
     pub keying: Keying<Op>,
     /// How much audio it reads itself, if it reads the audio input. The

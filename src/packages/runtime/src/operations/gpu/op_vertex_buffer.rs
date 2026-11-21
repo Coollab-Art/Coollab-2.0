@@ -4,6 +4,7 @@ use crate::vertex_buffer_data::VertexBufferData;
 #[derive(Debug, Clone, InputPins)]
 pub struct OpVertexBuffer {
     pub label: Option<String>,
+    #[keyed_by(hash_floats)]
     pub data: Vec<f32>,
     /// How many vertices (or instances) `data` holds. Not derivable here - it
     /// takes the shader's declared attribute widths, which only the composite
@@ -21,9 +22,13 @@ impl std::hash::Hash for OpVertexBuffer {
             element_count,
         } = self;
         label.hash(hasher);
-        hasher.write(bytemuck::cast_slice::<f32, u8>(data));
+        hash_floats(data, hasher);
         element_count.hash(hasher);
     }
+}
+
+fn hash_floats<H: std::hash::Hasher>(floats: &[f32], hasher: &mut H) {
+    hasher.write(bytemuck::cast_slice::<f32, u8>(floats));
 }
 
 impl Execute for OpVertexBuffer {
@@ -48,7 +53,6 @@ impl OpTraits for OpVertexBuffer {
         reads_files: false,
         placeholder_while_pending: |_| None,
         keying: Keying::Kind(|_| KeyKind::Pure),
-        config_key: |op, _| Ok(Key::of(op)),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

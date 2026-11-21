@@ -21,7 +21,10 @@ pub struct OpCall {
     /// The UiNode that placed it, if one did: what its callee's state is kept
     /// under. Part of the function holding it, so two scenes of identical
     /// code placing calls by two different UiNodes stay two functions, but not
-    /// of its configuration's key (`229-State Across Recompiles.md`).
+    /// of its configuration's key: two placements of a scene with the same
+    /// arguments compute the same output, and share it
+    /// (`224-Scenes as Called Functions.md`, `229-State Across Recompiles.md`).
+    #[not_keyed]
     pub placed_by: Option<NodeId>,
     /// How often it steps its callee.
     #[input_pins]
@@ -322,20 +325,6 @@ impl OpCall {
     /// The call of the function it runs, its only one.
     pub(crate) const FUNCTION_CALLEE: CallIndex = CallIndex::Fixed(0);
 
-    /// Not the UiNode placing it: two placements of a scene with the same
-    /// arguments compute the same output, and share it
-    /// (`224-Scenes as Called Functions.md`).
-    fn config_key(&self) -> Key {
-        let OpCall {
-            label,
-            function,
-            arguments,
-            placed_by: _,
-            rate,
-        } = self;
-        Key::of(&(label, function, arguments, rate))
-    }
-
     /// Its one call, its arguments read from its pins - and at a rate of its
     /// own, in a step, the steps of its callee before it, its output then
     /// made on the frame's clock: at a fixed rate, the ticks due, with how
@@ -515,7 +504,6 @@ impl OpTraits for OpCall {
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        config_key: |op, _| Ok(op.config_key()),
         keying: Keying::Plan(Planner {
             callees: |op, _| Ok(Callees::Fixed(vec![op.function])),
             argument_pins: |op| op.arguments.iter().map(|argument| argument.from).collect(),
@@ -557,11 +545,7 @@ mod tests {
                 rate: CallRate::EveryFrame,
             })
         };
-        let any_function = Function::default();
-        assert_eq!(
-            placed_by(1).config_key(&any_function).unwrap(),
-            placed_by(2).config_key(&any_function).unwrap()
-        );
+        assert_eq!(placed_by(1).config_key(), placed_by(2).config_key());
         let placing = |node| Function {
             operations: vec![placed_by(node)],
             ..Function::default()

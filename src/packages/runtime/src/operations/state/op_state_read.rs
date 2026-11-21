@@ -98,10 +98,6 @@ impl OpTraits for OpStateRead {
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        // With its state's declaration, so two functions whose reads differ
-        // only in their seed key differently in the store every simulation
-        // shares.
-        config_key: |op, function| Ok(Key::of(&(op, function.state(op.id)?))),
         keying: Keying::Plan(Planner {
             // The state's seed is declared by the function holding the read
             // (`229-State Across Recompiles.md`).

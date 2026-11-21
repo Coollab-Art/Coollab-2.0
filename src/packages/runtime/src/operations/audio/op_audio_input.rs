@@ -70,7 +70,6 @@ impl OpTraits for OpAudioInput {
         reads_files: false,
         placeholder_while_pending: |_| None,
         keying: Keying::Kind(|_| KeyKind::AudioCapture),
-        config_key: |op, _| Ok(Key::of(op)),
         audio_input_duration: |op| Some(op.input_duration),
         unsupported: || None,
     };
