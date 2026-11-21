@@ -32,8 +32,7 @@ pub fn glsl_to_naga_module(
         )
         .map_err(|error| shader_error(error.emit_to_string(glsl_code)))?;
 
-    let mut validator = Validator::new(ValidationFlags::all(), Capabilities::all()); // TODO(Compiler) maybe not all capabilities, but just the ones we set in our device?
-    validator
+    validator()
         .validate(&module)
         .map_err(|error| shader_error(error.emit_to_string(glsl_code)))?;
 
@@ -43,7 +42,7 @@ pub fn glsl_to_naga_module(
 pub fn naga_module_to_wgsl(module: &naga::Module) -> Result<String> {
     // We validate again because Writer::write() requires ModuleInfo.
     // TODO(Compiler) avoid double validation by returning ModuleInfo from glsl_to_naga_module()
-    let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+    let info = validator()
         .validate(module)
         .internal_context("the generated module does not validate")?;
 
@@ -53,4 +52,9 @@ pub fn naga_module_to_wgsl(module: &naga::Module) -> Result<String> {
         .internal_context("the generated module cannot be written as WGSL")?;
 
     Ok(wgsl)
+}
+
+/// The validator every shader we build goes through.
+pub fn validator() -> Validator {
+    Validator::new(ValidationFlags::all(), Capabilities::all()) // TODO(Compiler) maybe not all capabilities, but just the ones we set in our device?
 }

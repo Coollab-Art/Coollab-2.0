@@ -60,7 +60,9 @@
 //!
 //! `shader_interface` is what connects the two halves: it reflects a
 //! `naga::Module`'s declared interface and turns it into the IrNodes a pass
-//! needs, so the pass helpers never hard-code a binding.
+//! needs, so the pass helpers never hard-code a binding. [`WgslComposer`]
+//! builds the WGSL such a pass takes out of parts written apart, whose names
+//! would collide.
 //!
 //! See `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`,
 //! `135-Dtn Nodes and Compiler Phases.md`, and `145-Compiler Crate Merge.md`

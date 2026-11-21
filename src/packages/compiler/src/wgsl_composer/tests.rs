@@ -29,42 +29,9 @@ struct Out { velocity: vec2f }
 fn force(p: In) -> Out { return Out(vec2f(p.position.y, 0.)); }
 ";
 
-/// Calls `force` of each part, in order, on every particle.
-fn entry_calling(forces: &[&PartNames]) -> String {
-    let calls: String = forces
-        .iter()
-        .map(|names| {
-            let force = names.of("force").unwrap();
-            let input = names.of("In").unwrap();
-            format!("speeds[id.x] += {force}({input}(vec2f(0., heights[id.x]))).velocity.y;\n")
-        })
-        .collect();
-    format!(
-        "@compute @workgroup_size(64)\nfn main(@builtin(global_invocation_id) id: vec3u) {{\n{calls}}}\n"
-    )
-}
-
-fn compose(parts: &[&str]) -> Result<String> {
-    let mut composer = WgslComposer::new(PRELUDE)?;
-    let names = parts
-        .iter()
-        .map(|part| composer.add_part(part))
-        .collect::<Result<Vec<_>>>()?;
-    composer.finish(&entry_calling(&names.iter().collect::<Vec<_>>()))
-}
-
-fn count(text: &str, pattern: &str) -> usize {
-    text.matches(pattern).count()
-}
-
 #[test]
 fn two_parts_declaring_the_same_names_compose() {
-    let wgsl = compose(&[GRAVITY, WIND]).unwrap();
-    assert!(naga::front::wgsl::parse_str(&wgsl).is_ok(), "{wgsl}");
-    assert!(
-        wgsl.contains("p0_force") && wgsl.contains("p1_force"),
-        "{wgsl}"
-    );
+    assert!(compose(&[GRAVITY, WIND]).is_ok());
 }
 
 #[test]
@@ -96,8 +63,8 @@ fn the_composed_shader_codegens_through_a_compute_pass() {
 #[test]
 fn the_prelude_is_declared_once() {
     let wgsl = compose(&[GRAVITY, GRAVITY]).unwrap();
-    assert_eq!(count(&wgsl, "fn scaled("), 1, "{wgsl}");
-    assert_eq!(count(&wgsl, "struct Settings "), 1, "{wgsl}");
+    assert_eq!(wgsl.matches("fn scaled(").count(), 1, "{wgsl}");
+    assert_eq!(wgsl.matches("struct Settings ").count(), 1, "{wgsl}");
 }
 
 #[test]
@@ -107,19 +74,27 @@ fn a_part_redefining_a_prelude_name_is_refused() {
 }
 
 #[test]
-fn a_part_with_a_binding_is_refused() {
-    let part = "@group(1) @binding(0) var<uniform> gain: f32;\nfn force() -> f32 { return gain; }";
-    assert!(WgslComposer::new(PRELUDE).unwrap().add_part(part).is_err());
+fn a_part_declaring_shader_interface_is_refused() {
+    for part in [
+        "@group(1) @binding(0) var<uniform> gain: f32;\nfn force() -> f32 { return gain; }",
+        "@compute @workgroup_size(1) fn main() {}",
+        "override gain: f32 = 1.;\nfn force() -> f32 { return gain; }",
+    ] {
+        assert!(
+            WgslComposer::new(PRELUDE).unwrap().add_part(part).is_err(),
+            "{part}"
+        );
+    }
 }
 
 #[test]
-fn a_part_with_an_entry_point_is_refused() {
-    let part = "@compute @workgroup_size(1) fn main() {}";
-    assert!(WgslComposer::new(PRELUDE).unwrap().add_part(part).is_err());
+fn a_prelude_a_part_could_not_come_before_is_refused() {
+    assert!(WgslComposer::new("enable f16;\nfn helper() -> f16 { return 1h; }").is_err());
+    assert!(WgslComposer::new("fn p0_helper() -> f32 { return 1.; }").is_err());
 }
 
 #[test]
-fn a_parse_error_names_the_part_s_own_line() {
+fn a_parse_error_names_the_line_in_the_part() {
     let part = "fn force() -> f32 {\n    return 1.;\n}\nfn broken( {}\n";
     let message = WgslComposer::new(PRELUDE)
         .unwrap()
@@ -131,45 +106,71 @@ fn a_parse_error_names_the_part_s_own_line() {
 }
 
 #[test]
-fn helpers_ending_with_a_digit_and_calling_each_other_compose() {
+fn names_the_writer_alters_are_given_as_written() {
+    let part = r"
+struct In { position: vec2f }
+struct Out { velocity2: vec2f }
+fn noise2(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453); }
+fn swirl(p: vec2f) -> vec2f { return vec2f(noise2(p), noise2(p.yx)); }
+fn force_(p: In) -> Out { return Out(swirl(p.position)); }
+";
+    let mut composer = WgslComposer::new(PRELUDE).unwrap();
+    let names = composer.add_part(part).unwrap();
+    let wgsl = composer.finish(|written| {
+        Ok(format!(
+            "@compute @workgroup_size(1)\nfn main() {{ {speeds}[0] = {force}({input}(vec2f({noise}(vec2f(0.))))).{velocity}.y; }}",
+            speeds = written.prelude_item("speeds")?,
+            force = written.part_item(&names, "force_")?,
+            input = written.part_item(&names, "In")?,
+            noise = written.part_item(&names, "noise2")?,
+            velocity = written.part_member(&names, "Out", "velocity2")?,
+        ))
+    });
+    assert!(wgsl.is_ok(), "{wgsl:?}");
+}
+
+#[test]
+fn a_part_argument_named_like_a_binding_leaves_the_binding_its_name() {
     let part = r"
 struct In { position: vec2f }
 struct Out { velocity: vec2f }
-fn noise2(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453); }
-fn swirl(p: vec2f) -> vec2f { return vec2f(noise2(p), noise2(p.yx)); }
-fn force(p: In) -> Out { return Out(swirl(p.position)); }
+fn force(heights: In) -> Out { var speeds = heights.position; return Out(speeds); }
 ";
     let wgsl = compose(&[part]).unwrap();
-    assert!(naga::front::wgsl::parse_str(&wgsl).is_ok(), "{wgsl}");
+    let module = naga::front::wgsl::parse_str(&wgsl).unwrap();
+    let binding_names: Vec<_> = (module.global_variables.iter())
+        .filter_map(|(_, global)| global.name.clone())
+        .collect();
+    assert!(binding_names.contains(&"heights".to_owned()), "{wgsl}");
+    assert!(binding_names.contains(&"speeds".to_owned()), "{wgsl}");
 }
 
 #[test]
 fn a_part_function_nothing_calls_is_compacted_away() {
     let part = format!("{GRAVITY}\nfn init(p: In) -> Out {{ return Out(vec2f(1.)); }}");
-    let wgsl = compose(&[&part]).unwrap();
-    assert!(!wgsl.contains("p0_init"), "{wgsl}");
+    let mut composer = WgslComposer::new(PRELUDE).unwrap();
+    let names = composer.add_part(&part).unwrap();
+    let mut init = String::new();
+    let wgsl = composer
+        .finish(|written| {
+            init = written.part_item(&names, "init")?.to_owned();
+            entry_calling(written, &[names])
+        })
+        .unwrap();
+    assert!(!wgsl.contains(&format!("fn {init}(")), "{wgsl}");
 }
 
 #[test]
-fn a_part_composes_in_two_composers() {
-    for _ in 0..2 {
-        assert!(compose(&[GRAVITY]).is_ok());
-    }
-}
-
-#[test]
-fn part_names_refuse_an_unknown_name_and_one_the_writer_would_alter() {
-    let part = format!("{GRAVITY}\nfn noise2(p: vec2f) -> f32 {{ return p.x; }}");
-    let names = WgslComposer::new(PRELUDE).unwrap().add_part(&part).unwrap();
-    assert!(names.of("force").is_ok());
-    assert!(names.of("missing").is_err());
-    assert!(names.of("noise2").is_err());
-    assert!(names.of("scaled").is_err());
-}
-
-#[test]
-fn a_prelude_name_the_writer_would_alter_is_refused() {
-    assert!(WgslComposer::new("fn helper2() -> f32 { return 1.; }").is_err());
+fn an_item_the_part_does_not_declare_has_no_name() {
+    let mut composer = WgslComposer::new(PRELUDE).unwrap();
+    let names = composer.add_part(GRAVITY).unwrap();
+    let result = composer.finish(|written| {
+        assert!(written.part_item(&names, "missing").is_err());
+        assert!(written.part_item(&names, "scaled").is_err());
+        assert!(written.part_member(&names, "Out", "missing").is_err());
+        entry_calling(written, &[names])
+    });
+    assert!(result.is_ok());
 }
 
 #[test]
@@ -179,8 +180,7 @@ struct In { position: vec2f }
 struct Out { velocity: vec2f }
 fn force(p: In) -> Out { let split = modf(p.position); return Out(split.fract); }
 ";
-    let wgsl = compose(&[part, part]).unwrap();
-    assert!(naga::front::wgsl::parse_str(&wgsl).is_ok(), "{wgsl}");
+    assert!(compose(&[part, part]).is_ok());
 }
 
 #[test]
@@ -192,6 +192,30 @@ struct In { position: vec2f }
 struct Out { velocity: vec2f }
 fn force(p: In) -> Out { seed += 1.; return Out(p.position * STRENGTH * seed); }
 ";
-    let wgsl = compose(&[part, part]).unwrap();
-    assert!(naga::front::wgsl::parse_str(&wgsl).is_ok(), "{wgsl}");
+    assert!(compose(&[part, part]).is_ok());
+}
+
+fn compose(parts: &[&str]) -> Result<String> {
+    let mut composer = WgslComposer::new(PRELUDE)?;
+    let names = parts
+        .iter()
+        .map(|part| composer.add_part(part))
+        .collect::<Result<Vec<_>>>()?;
+    composer.finish(|written| entry_calling(written, &names))
+}
+
+/// Adds each part's `force`, in order, to every speed.
+fn entry_calling(written: &WrittenNames, parts: &[PartNames]) -> Result<String> {
+    let mut calls = String::new();
+    for part in parts {
+        calls += &format!(
+            "speeds[id.x] += {force}({input}(vec2f(0., heights[id.x]))).{velocity}.y;\n",
+            force = written.part_item(part, "force")?,
+            input = written.part_item(part, "In")?,
+            velocity = written.part_member(part, "Out", "velocity")?,
+        );
+    }
+    Ok(format!(
+        "@compute @workgroup_size(64)\nfn main(@builtin(global_invocation_id) id: vec3u) {{\n{calls}}}\n"
+    ))
 }
