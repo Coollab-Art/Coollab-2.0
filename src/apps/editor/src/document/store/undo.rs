@@ -1,8 +1,8 @@
 use super::tables::COLUMN_FIELDS;
 use super::{
-    ASSETS, COLUMNS, CONTENT_HASH, CONVERSION, COPY_FROM, FILE, FOLLOWS_ORIGIN, NAME, NODE_KIND,
-    NODES, ORDER, ORIGIN, PIN_VALUES, POS, REVISION, ROWS, SCENES, SOURCE, SPLIT_PINS, TAGS,
-    WIRE_NODE, WIRE_OUTPUT, WIRES, child_map,
+    ASSETS, COLUMNS, CONTENT_HASH, CONVERSION, COPY_FROM, ENABLED, FILE, FOLLOWS_ORIGIN, NAME,
+    NODE_KIND, NODES, ORDER, ORIGIN, PIN_VALUES, POS, REVISION, ROWS, SCENES, SOURCE, SPLIT_PINS,
+    TAGS, WIRE_NODE, WIRE_OUTPUT, WIRES, child_map,
 };
 use loro::{Frontiers, LoroDoc, LoroMap, PeerID, ValueOrContainer};
 use std::collections::BTreeSet;
@@ -27,7 +27,9 @@ pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers
             (child_map(&old_scene, NODES), child_map(&scene, NODES))
         {
             for (old_node, node) in common_children(&old_nodes, &nodes) {
-                keep_other_change(&old_node, &node, POS, me)?;
+                for field in [POS, ENABLED] {
+                    keep_other_change(&old_node, &node, field, me)?;
+                }
                 // What it is, field by field.
                 if let (Some(old_kind), Some(kind)) =
                     (child_map(&old_node, NODE_KIND), child_map(&node, NODE_KIND))

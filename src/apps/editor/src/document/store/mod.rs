@@ -331,6 +331,7 @@ pub(super) fn field_at(path: &[Index]) -> Field {
     let parsed = match keys.as_slice() {
         [SCENES, scene, NAME] => scene.parse().ok().map(Field::SceneName),
         [SCENES, _, NODES, node, POS] => node.parse().ok().map(Field::NodePosition),
+        [SCENES, _, NODES, node, ENABLED] => node.parse().ok().map(Field::NodeEnabled),
         [SCENES, _, NODES, node, NODE_KIND, key] => node
             .parse()
             .ok()

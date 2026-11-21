@@ -41,6 +41,8 @@ pub struct Conflict {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Field {
     NodePosition(NodeId),
+    /// Whether the UiNode is enabled.
+    NodeEnabled(NodeId),
     /// One field of what the UiNode is (`UiNodeKind`), by its key: its
     /// variant (`kind`), what it runs, an Input's label...
     NodeKind(NodeId, String),
@@ -91,6 +93,10 @@ fn edit_setting(
                 kind: store::kind_with_field(kind.get_deep_value(), key, value)?,
             }
         }
+        Field::NodeEnabled(id) => Edit::SetEnabled {
+            id: *id,
+            enabled: store::from_loro::<bool>(value)?,
+        },
         Field::PinValue(id, input) => Edit::SetPinValue {
             id: *id,
             input: *input,
