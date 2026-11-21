@@ -160,7 +160,6 @@ pub struct InputDeclaration {
     pub slot_type: SlotType,
     /// How the values of the input it declares are edited, by the graphs
     /// placing it and by its own default's widget.
-    #[serde(default)]
     pub editing_spec: EditingSpec,
 }
 
@@ -178,7 +177,6 @@ pub struct ValueDeclaration {
     pub slot_type: SlotType,
     /// How its value is edited, as an Input's default is: what converting
     /// one into the other keeps.
-    #[serde(default)]
     pub editing_spec: EditingSpec,
 }
 

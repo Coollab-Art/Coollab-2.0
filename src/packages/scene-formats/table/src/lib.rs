@@ -48,9 +48,7 @@ pub struct TableSource<Location> {
 
 /// Where a Table's rows are.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-// A CSV's location as it is, so a source stored before authored tables
-// existed reads as it was written.
-#[serde(untagged)]
+#[serde(rename_all = "snake_case")]
 pub enum RowsLocation<Location> {
     /// A CSV whose header gives each column its id (`CsvRows`) - a vector's
     /// or a colour's, one per component (`csv_column_ids`) - located as its
@@ -436,32 +434,6 @@ mod tests {
         let json = serde_json::to_string(&source).unwrap();
         let read: TableSource<FileOnDisk> = serde_json::from_str(&json).unwrap();
         assert_eq!(read, source);
-    }
-
-    /// A CSV source keeps the form it was stored in before tables were
-    /// authored, and an authored one reads back as one.
-    #[test]
-    fn where_the_rows_are_round_trips_through_json() {
-        let stored = r#"{"columns": [], "rows": {"path": "t.csv", "content_hash": null}}"#;
-        let read: TableSource<FileOnDisk> = serde_json::from_str(stored).unwrap();
-        assert!(matches!(read.rows, RowsLocation::Csv(_)));
-
-        let authored = TableSource::<FileOnDisk> {
-            columns: columns(
-                "x
-1
-",
-            ),
-            rows: RowsLocation::Authored {
-                table: TableId::from_raw(3),
-                columns: vec![ColumnId::from_raw(4)],
-            },
-        };
-        let json = serde_json::to_string(&authored).unwrap();
-        assert_eq!(
-            serde_json::from_str::<TableSource<FileOnDisk>>(&json).unwrap(),
-            authored
-        );
     }
 
     #[test]

@@ -22,14 +22,13 @@ use tasks::TaskContext;
 use utils::{Error, Result, StableHasher, internal_error, user_error};
 
 /// An entry's source: a scene's, by its format, or a particle rule's. Each
-/// serializes as its format's source, tagged by its `kind`.
+/// serializes tagged by what its entry is, `entry`, and a scene's also by
+/// its format, `kind`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "entry", rename_all = "snake_case")]
 pub enum CopySource<Location> {
-    ParticleRule(ParticleRuleText),
-    // Last: serde tries an untagged variant once no tag matched.
-    #[serde(untagged)]
     Scene(SceneCopySource<Location>),
+    ParticleRule(ParticleRuleText),
 }
 
 /// A scene's source, by format: the closed set of formats of scene Coollab
@@ -309,11 +308,10 @@ impl SceneFormat for SceneCopySource<FileOnDisk> {
 mod tests {
     use super::*;
 
-    /// A scene's source and a rule's serialize as they did when both were
-    /// variants of one enum, tagged by `kind`: projects store them, and hash
-    /// what they serialize to.
+    /// What a project stores, and hashes: each entry's source tagged by what
+    /// it is, a scene's by its format too.
     #[test]
-    fn each_source_serializes_as_its_format_tagged_by_its_kind() {
+    fn each_source_serializes_tagged_by_its_entry_and_its_format() {
         let rule: CopySource<FileOnDisk> = CopySource::ParticleRule(ParticleRuleText {
             text: "rule".to_owned(),
         });
@@ -322,14 +320,18 @@ mod tests {
                 id: "table.sort".to_owned(),
             }));
         for (source, json) in [
-            (&rule, r#"{"kind":"particle_rule","text":"rule"}"#),
-            (&built_in, r#"{"kind":"built_in","id":"table.sort"}"#),
+            (&rule, r#"{"entry":"particle_rule","text":"rule"}"#),
+            (
+                &built_in,
+                r#"{"entry":"scene","kind":"built_in","id":"table.sort"}"#,
+            ),
         ] {
             assert_eq!(serde_json::to_string(source).unwrap(), json);
             let read: CopySource<FileOnDisk> = serde_json::from_str(json).unwrap();
             assert_eq!(&read, source);
         }
-        let unknown = serde_json::from_str::<CopySource<FileOnDisk>>(r#"{"kind":"nope"}"#);
+        let unknown =
+            serde_json::from_str::<CopySource<FileOnDisk>>(r#"{"entry":"scene","kind":"nope"}"#);
         assert!(unknown.is_err());
     }
 }

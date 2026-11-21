@@ -29,7 +29,6 @@ pub struct Asset {
     pub revision: u64,
     /// Who changed its file last ("Jules (laptop)"): what explains a file
     /// that changed under a teammate. `None` for what nobody refreshed.
-    #[serde(default)]
     pub refreshed_by: Option<String>,
 }
 

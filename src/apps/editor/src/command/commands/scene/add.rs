@@ -12,7 +12,6 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Add {
-    #[serde(alias = "kind")]
     pub spec: AuthoredSceneSpec,
 }
 

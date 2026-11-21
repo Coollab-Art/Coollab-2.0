@@ -30,14 +30,8 @@ const CLIPBOARD_MIGRATIONS: &[Migration] = &[];
 #[serde(deny_unknown_fields)]
 pub struct SceneFile {
     pub name: String,
-    /// A file written before particle scenes holds a node graph.
-    #[serde(default = "a_node_graph", alias = "kind")]
     pub spec: AuthoredSceneSpec,
     pub nodes: PortableNodes,
-}
-
-fn a_node_graph() -> AuthoredSceneSpec {
-    AuthoredSceneSpec::Graph
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -49,7 +43,6 @@ pub struct PortableNodes {
     /// The ones the UiNodes run, by the ids they name them by.
     pub scenes: BTreeMap<SceneId, PortableScene>,
     /// The authored tables they run, by the ids they name them by.
-    #[serde(default)]
     pub tables: BTreeMap<SceneId, PortableTable>,
     /// The files those scenes use.
     pub assets: BTreeMap<AssetId, PortableAsset>,
@@ -82,7 +75,6 @@ pub struct PortableNode {
     pub kind: UiNodeKind,
     pub pos: Pos2,
     pub pin_values: BTreeMap<InputId, Value>,
-    #[serde(default)]
     pub split_pins: BTreeSet<PinAddress>,
 }
 
@@ -206,29 +198,5 @@ impl PortableNodes {
             .iter()
             .map(|node| node.pos)
             .reduce(|a, b| a.min(b))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use compiler::particles::Dimension;
-
-    /// A file written before particle scenes holds a node graph, and one
-    /// written before its spec was named so says it under `kind`.
-    #[test]
-    fn older_scene_files_read_as_they_were_written() {
-        let read = |spec: &str| {
-            let text = format!(
-                r#"{{"name": "A", {spec} "nodes": {{"nodes": [], "wires": [], "scenes": {{}}, "assets": {{}}}}}}"#
-            );
-            serde_json::from_str::<SceneFile>(&text).unwrap().spec
-        };
-        assert_eq!(read(""), AuthoredSceneSpec::Graph);
-        let particles = AuthoredSceneSpec::Particles {
-            dimension: Dimension::Two,
-        };
-        let older = read(r#""kind": {"kind": "particles", "dimension": "two"},"#);
-        assert_eq!(older, particles);
     }
 }
