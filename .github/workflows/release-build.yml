@@ -5,34 +5,30 @@ name: Release build
 # whose heading and text become the release's title and description. When everything is green, the run
 # creates a *draft* GitHub release with the packages attached, which you review and
 # publish by hand. A failure publishes nothing: fix it, then move the tag to the fixed
-# commit and push it again. A manual run (workflow_dispatch) builds the packages
-# without releasing them, even on a tag, to try the packaging or send a build to a
-# tester; `platforms` limits it to one OS's packages. No schedule: the macOS 10x
-# minute-multiplier would burn quota on a private repo.
+# commit and push it again. A manual run (workflow_dispatch) only builds the packages,
+# as fast as it can, to try the packaging or send a build to a tester: no tests, no
+# release even on a tag, and `platforms` limits it to one OS's packages. It fails only
+# when a package does not build. No schedule: the macOS 10x minute-multiplier would
+# burn quota on a private repo.
 # Design: post-mortems/201-Cross-Platform Release Builds.md.
 #
-# Never calls a commit releasable unless its test suite passed on all three OSes
-# (`skip_tests`, on manual runs only, builds anyway and labels the run as untested): `gate`
-# looks for a green `test.yml` run on this exact commit, and `tests` runs the
-# suite when there is none - alongside the builds, not before them, so a release
-# takes as long as the slower of the two. The final `release` job is what says
-# whether the run is a release: download the packages only from a run where it's green.
+# A tag push never calls a commit releasable unless its test suite passed on all
+# three OSes: `gate` looks for a green `test.yml` run on this exact commit, and
+# `tests` runs the suite when there is none - alongside the builds, not before them,
+# so a release takes as long as the slower of the two. The final `release` job is
+# what says whether the run is a release: download the packages only from a run where it's green.
 #
 # The macOS job needs six repository secrets (APPLE_DEVELOPER_ID_CERTIFICATE,
 # APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD, KEYCHAIN_PASSWORD, APPLE_ID_USERNAME,
 # APPLE_ID_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID), the same ones Coollab v1 uses.
 
-run-name: Release build${{ inputs.platforms && inputs.platforms != 'all' && format(' ({0} only)', inputs.platforms) || '' }}${{ inputs.skip_tests && ' (tests skipped)' || '' }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Untested build ({0})', inputs.platforms) || 'Release build' }}
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
-      skip_tests:
-        description: Build without running the test suite first (when this commit has no green run yet) - to try the packaging. The run's name then says so, and its packages are untested. A tag push always runs the tests.
-        type: boolean
-        default: false
       platforms:
         description: The packages to build. A tag push always builds them all.
         type: choice
@@ -51,6 +47,7 @@ env:
 
 jobs:
   gate:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -78,7 +75,7 @@ jobs:
 
   tests:
     needs: gate
-    if: ${{ !inputs.skip_tests && needs.gate.outputs.tested != 'true' }}
+    if: ${{ github.event_name == 'push' && needs.gate.outputs.tested != 'true' }}
     uses: ./.github/workflows/test.yml
 
   # The license notices every package ships: our own license, the crates'
@@ -333,9 +330,8 @@ jobs:
           if-no-files-found: error
 
   # The verdict: green only when every package built, and the commit is tested (an
-  # earlier green run the gate found, or `tests` above) - unless `skip_tests` was
-  # ticked, in which case it says the packages are untested instead of failing. A
-  # package `platforms` left out is skipped, not failed.
+  # earlier green run the gate found, or `tests` above) - a manual run only needs its
+  # packages built. A package `platforms` left out is skipped, not failed.
   release:
     needs: [gate, tests, licenses, windows, macos, linux, flatpak]
     if: always()
@@ -360,26 +356,26 @@ jobs:
           LICENSES: ${{ needs.licenses.result }}
           EARLIER_GREEN_RUN: ${{ needs.gate.outputs.tested }}
           TESTS: ${{ needs.tests.result }}
-          SKIP_TESTS: ${{ inputs.skip_tests }}
+          RELEASE: ${{ github.event_name == 'push' }}
           PLATFORMS: ${{ inputs.platforms || 'all' }}
           BUILDS: windows=${{ needs.windows.result }} macos=${{ needs.macos.result }} linux=${{ needs.linux.result }} flatpak=${{ needs.flatpak.result }}
         run: |
           echo "gate: $GATE, tests: $TESTS, platforms: $PLATFORMS, builds: $BUILDS"
-          if [ "$GATE" != success ]; then
-            echo "::error::The gate failed, so whether this commit is tested is unknown."
-            exit 1
-          fi
           if [ "$LICENSES" != success ]; then
             echo "::error::The licenses job failed (for a tag, check that it matches the version in Cargo.toml), so nothing was built."
             exit 1
           fi
-          if [ "$EARLIER_GREEN_RUN" != true ] && [ "$TESTS" != success ]; then
-            if [ "$SKIP_TESTS" = true ]; then
-              echo "::warning::Tests skipped on request: these packages are untested."
-            else
+          if [ "$RELEASE" = true ]; then
+            if [ "$GATE" != success ]; then
+              echo "::error::The gate failed, so whether this commit is tested is unknown."
+              exit 1
+            fi
+            if [ "$EARLIER_GREEN_RUN" != true ] && [ "$TESTS" != success ]; then
               echo "::error::This commit is not tested - these packages must not be released."
               exit 1
             fi
+          else
+            echo "::notice::A manual run: these packages are untested, and not a release."
           fi
           for build in $BUILDS; do
             package=${build%%=*}
