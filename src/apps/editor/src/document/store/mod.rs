@@ -124,15 +124,16 @@ pub(super) struct StoredGraph {
     pub conversions: BTreeMap<InPin<NodeId>, Conversion>,
 }
 
-/// A scene's fields, as the Loro map holds them.
+/// A scene's fields, as the Loro map holds them: what its creation writes,
+/// and what is written only later.
 #[derive(Deserialize)]
 struct SceneFields {
     name: String,
-    #[serde(default)]
     tags: BTreeMap<String, bool>,
+    /// Written only once the user sets it.
     #[serde(default)]
     follows_origin: bool,
-    #[serde(default)]
+    /// Never written for an authored graph or particle scene.
     origin: Option<Origin>,
     #[serde(flatten)]
     source: SourceFields,
@@ -143,19 +144,13 @@ struct SceneFields {
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum SourceFields {
     Graph {
-        #[serde(default)]
         order: f64,
-        #[serde(default)]
         nodes: BTreeMap<String, serde_json::Value>,
-        #[serde(default)]
         wires: BTreeMap<String, WireFields>,
     },
     Particles {
-        #[serde(default)]
         order: f64,
-        #[serde(default)]
         nodes: BTreeMap<String, serde_json::Value>,
-        #[serde(default)]
         wires: BTreeMap<String, WireFields>,
         dimension: Dimension,
     },
@@ -163,13 +158,9 @@ enum SourceFields {
         source: CopySource<AssetId>,
     },
     Table {
-        #[serde(default)]
         columns: BTreeMap<String, ColumnFields>,
-        #[serde(default)]
         column_order: Vec<String>,
-        #[serde(default)]
         rows: BTreeMap<String, BTreeMap<String, String>>,
-        #[serde(default)]
         row_order: Vec<String>,
     },
     /// A kind this version does not read: opening the project fails, naming

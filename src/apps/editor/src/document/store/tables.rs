@@ -22,11 +22,8 @@ pub(super) struct ColumnFields {
     name: String,
     kind: TypeKind,
     /// A colour's: a column written without one reads as opaque.
-    #[serde(default)]
     alpha: Option<ColumnAlpha>,
-    #[serde(default)]
     role: Option<Role>,
-    #[serde(default)]
     creation_rank: u64,
 }
 
