@@ -13,6 +13,10 @@ pub struct Clock {
     pub current_time_in_nanoseconds: i64,
     pub frame_delta: Duration,
     pub frame_index: i64,
+    /// Counts on with every frame, never back: a seek would move the time
+    /// and the frame index, never it. Only a restart, a clock started anew,
+    /// counts from 0 again (`ClockRole::StepIndex`).
+    pub step_index: i64,
     pub frame_rate_in_hertz: f64,
     /// The frame comes after a seek or a loop.
     // TODO(Time) no driver seeks or loops yet, so nothing sets it.
@@ -31,6 +35,7 @@ impl Clock {
             current_time_in_nanoseconds,
             frame_delta: Duration::ZERO,
             frame_index: 0,
+            step_index: 0,
             frame_rate_in_hertz,
             time_jump: false,
         }
@@ -56,6 +61,7 @@ impl Clock {
                     start_in_nanoseconds.saturating_add(DurationValue::from_duration(elapsed).0)
                 }),
             frame_index: i64::try_from(previous).unwrap_or(i64::MAX),
+            step_index: i64::try_from(previous).unwrap_or(i64::MAX),
             ..start
         };
         previous.next(frame_delta)
@@ -69,6 +75,7 @@ impl Clock {
                 .saturating_add(DurationValue::from_duration(frame_delta).0),
             frame_delta,
             frame_index: self.frame_index + 1,
+            step_index: self.step_index + 1,
             frame_rate_in_hertz: self.frame_rate_in_hertz,
             time_jump: false,
         }
@@ -96,6 +103,7 @@ impl Clock {
                 Value::Duration(DurationValue::from_duration(self.frame_delta))
             }
             ClockRole::FrameIndex => Value::Integer(IntegerValue(self.frame_index)),
+            ClockRole::StepIndex => Value::Integer(IntegerValue(self.step_index)),
             ClockRole::FrameRate => Value::Frequency(FrequencyValue(self.frame_rate_in_hertz)),
             ClockRole::TimeJump => Value::Event(EventValue::triggered_if(self.time_jump)),
         }
@@ -149,6 +157,20 @@ mod tests {
         assert_eq!(clock.current_time_in_nanoseconds, 1_000 + 2 * 16_666_667);
         assert_eq!(clock.frame_delta, FRAME);
         assert_eq!(clock.frame_index, 2);
+        assert_eq!(clock.step_index, 2);
+    }
+
+    /// A frame of no delta is still a step: its index moves on, so a seed
+    /// drawn from it changes while paused, as the simulation still steps.
+    #[test]
+    fn every_frame_is_one_more_step() {
+        let paused = Clock::starting_at(0, 60.0)
+            .next(Duration::ZERO)
+            .next(Duration::ZERO);
+        assert_eq!(
+            paused.value_of(ClockRole::StepIndex),
+            Value::Integer(IntegerValue(2))
+        );
     }
 
     #[test]

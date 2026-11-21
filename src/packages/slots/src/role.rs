@@ -110,6 +110,12 @@ pub enum ClockRole {
     /// paused, and on a jump.
     FrameDelta,
     FrameIndex,
+    /// How many steps the scene took before this one, on its call's clock:
+    /// every frame, substep and tick counts one. Never repeats, unlike
+    /// `FrameIndex`, which a scrub back or a fixed rate's jump repeats: only
+    /// a restart counts from 0 again. What a value unique to each step
+    /// derives from (a random seed).
+    StepIndex,
     /// The frames per second its driver runs at, not one over the delta: it
     /// stays while paused.
     FrameRate,
@@ -325,6 +331,7 @@ impl ClockRole {
             ClockRole::CurrentTime => "current_time",
             ClockRole::FrameDelta => "frame_delta",
             ClockRole::FrameIndex => "frame_index",
+            ClockRole::StepIndex => "step_index",
             ClockRole::FrameRate => "frame_rate",
             ClockRole::TimeJump => "time_jump",
         })
@@ -336,6 +343,7 @@ impl ClockRole {
             ClockRole::CurrentTime => "Time",
             ClockRole::FrameDelta => "Frame Delta",
             ClockRole::FrameIndex => "Frame Index",
+            ClockRole::StepIndex => "Step Index",
             ClockRole::FrameRate => "Frame Rate",
             ClockRole::TimeJump => "Time Jump",
         }
@@ -345,7 +353,7 @@ impl ClockRole {
         match self {
             ClockRole::CurrentTime => TypeKind::TimePoint,
             ClockRole::FrameDelta => TypeKind::Duration,
-            ClockRole::FrameIndex => TypeKind::Integer,
+            ClockRole::FrameIndex | ClockRole::StepIndex => TypeKind::Integer,
             ClockRole::FrameRate => TypeKind::Frequency,
             ClockRole::TimeJump => TypeKind::Event,
         }
@@ -355,7 +363,7 @@ impl ClockRole {
         match self {
             ClockRole::CurrentTime => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
             ClockRole::FrameDelta => Encoding::Duration(TimeEncoding::NanosecondsI64),
-            ClockRole::FrameIndex => Encoding::Integer(IntWidth::I64),
+            ClockRole::FrameIndex | ClockRole::StepIndex => Encoding::Integer(IntWidth::I64),
             ClockRole::FrameRate => Encoding::Frequency(FloatWidth::F64),
             ClockRole::TimeJump => Encoding::Event(BoolWidth::Native),
         }

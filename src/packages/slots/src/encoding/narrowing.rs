@@ -18,7 +18,9 @@ impl Narrowing {
     /// decided by the role its slot plays.
     pub fn for_role(role: Option<&Role>) -> Narrowing {
         match role {
-            Some(Role::Inherited(InheritedRole::Clock(ClockRole::FrameIndex))) => Narrowing::Wrap,
+            Some(Role::Inherited(InheritedRole::Clock(
+                ClockRole::FrameIndex | ClockRole::StepIndex,
+            ))) => Narrowing::Wrap,
             Some(Role::Seed) => Narrowing::Fold,
             _ => Narrowing::Clamp,
         }

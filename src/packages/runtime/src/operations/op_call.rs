@@ -150,6 +150,7 @@ impl SubstepRate {
                         .internal_context("a frame starts before the earliest time")?,
                     frame_delta: Duration::from_nanos((end - start).unsigned_abs()),
                     frame_index: first_index + offset,
+                    step_index: first_index + offset,
                     frame_rate_in_hertz,
                     time_jump: frame.time_jump && offset == 0,
                 })
@@ -244,13 +245,16 @@ impl TickRate {
 
     /// The ticks due by `now_in_nanoseconds`, each its clock, and the
     /// schedule after them: the first one at `now_in_nanoseconds` when there
-    /// is none yet, or after a jump. Live, past `max_ticks_per_frame`, the
-    /// ticks still due are dropped: the call falls behind.
+    /// is none yet, or after a jump, which restarts the frame index but not
+    /// the step index, counting on from `first_step_index`. Live, past
+    /// `max_ticks_per_frame`, the ticks still due are dropped: the call falls
+    /// behind.
     fn ticks_due(
         &self,
         schedule: Option<TickSchedule>,
         now_in_nanoseconds: i64,
         jumped: bool,
+        first_step_index: i64,
         mode: ModeKind,
     ) -> (Vec<Clock>, TickSchedule) {
         let max_ticks = live_cap(self.max_ticks_per_frame, mode);
@@ -263,6 +267,7 @@ impl TickRate {
             },
         };
         let mut due = Vec::new();
+        let mut next_step_index = first_step_index;
         while schedule.next_tick_in_nanoseconds <= now_in_nanoseconds
             && max_ticks.is_none_or(|max_ticks| due.len() < max_ticks.get() as usize)
         {
@@ -271,11 +276,13 @@ impl TickRate {
                 current_time_in_nanoseconds: schedule.next_tick_in_nanoseconds,
                 frame_delta: if first { Duration::ZERO } else { self.period() },
                 frame_index: schedule.next_frame_index,
+                step_index: next_step_index,
                 frame_rate_in_hertz,
                 time_jump: jumped && due.is_empty(),
             });
             schedule.next_tick_in_nanoseconds += self.period_in_nanoseconds;
             schedule.next_frame_index += 1;
+            next_step_index += 1;
         }
         // The ticks dropped: the next one falls now, already due, and the
         // frame shows the last one fully advanced.
@@ -454,8 +461,15 @@ impl OpCall {
         let (ticks, schedule) = match ctx.pull_kind() {
             PullKind::Step => {
                 let jumped = ctx.resolve(&fixed_rate.time_jump)?.triggered();
-                let (clocks, next) =
-                    rate.ticks_due(ctx.tick_schedule()?, now_in_nanoseconds, jumped, ctx.mode());
+                let first_step_index = i64::try_from(ctx.callee_step_count()?)
+                    .internal_context("too many steps to index")?;
+                let (clocks, next) = rate.ticks_due(
+                    ctx.tick_schedule()?,
+                    now_in_nanoseconds,
+                    jumped,
+                    first_step_index,
+                    ctx.mode(),
+                );
                 ctx.set_tick_schedule(next)?;
                 (callee_step_calls(ctx, &pins, &clocks)?, Some(next))
             }
@@ -619,7 +633,7 @@ mod tests {
     /// The first step ticks at once, on its frame's time: frame 0, no delta.
     #[test]
     fn the_first_tick_falls_on_the_first_step() {
-        let (ticks, next) = ten_hertz().ticks_due(None, 5, false, ModeKind::Await);
+        let (ticks, next) = ten_hertz().ticks_due(None, 5, false, 0, ModeKind::Await);
         assert_eq!(times(&ticks), [5]);
         assert_eq!(
             (ticks[0].frame_index, ticks[0].frame_delta),
@@ -633,13 +647,19 @@ mod tests {
     #[test]
     fn a_frame_runs_the_ticks_due_by_its_time() {
         let rate = ten_hertz();
-        let (ticks, _) =
-            rate.ticks_due(schedule(100_000_000, 1), 50_000_000, false, ModeKind::Await);
+        let (ticks, _) = rate.ticks_due(
+            schedule(100_000_000, 1),
+            50_000_000,
+            false,
+            1,
+            ModeKind::Await,
+        );
         assert!(ticks.is_empty());
         let (ticks, next) = rate.ticks_due(
             schedule(100_000_000, 1),
             250_000_000,
             false,
+            1,
             ModeKind::Await,
         );
         assert_eq!(times(&ticks), [100_000_000, 200_000_000]);
@@ -664,20 +684,26 @@ mod tests {
     fn past_its_cap_a_frame_falls_behind() {
         let rate = ten_hertz();
         let now = 1_000_000_000;
-        let (ticks, next) = rate.ticks_due(schedule(100_000_000, 1), now, false, ModeKind::Live);
+        let (ticks, next) = rate.ticks_due(schedule(100_000_000, 1), now, false, 1, ModeKind::Live);
         assert_eq!(ticks.len(), 4);
         assert_eq!(next.next_tick_in_nanoseconds, now);
         assert_eq!(rate.tick_progress(Some(next), now), 1.0);
     }
 
-    /// A jump starts the ticks again at its time, the first one telling it.
+    /// A jump starts the ticks again at its time, the first one telling it,
+    /// its frame index from 0 - but not its step index, which never repeats.
     #[test]
     fn a_jump_ticks_again_from_its_time() {
-        let (ticks, _) =
-            ten_hertz().ticks_due(schedule(600_000_000, 6), 300_000_000, true, ModeKind::Await);
+        let (ticks, _) = ten_hertz().ticks_due(
+            schedule(600_000_000, 6),
+            300_000_000,
+            true,
+            9,
+            ModeKind::Await,
+        );
         assert_eq!(times(&ticks), [300_000_000]);
         assert!(ticks[0].time_jump);
-        assert_eq!(ticks[0].frame_index, 0);
+        assert_eq!((ticks[0].frame_index, ticks[0].step_index), (0, 9));
     }
 
     #[test]
@@ -819,8 +845,8 @@ mod tests {
         );
     }
 
-    /// The substeps count on from the index given, and only the first tells
-    /// of the frame's jump.
+    /// The substeps count on from the index given, their step index with
+    /// their frame index, and only the first tells of the frame's jump.
     #[test]
     fn substeps_count_on_and_the_first_tells_the_jump() {
         let jumped = CallerFrame {
@@ -833,9 +859,9 @@ mod tests {
         assert_eq!(
             substeps
                 .iter()
-                .map(|substep| (substep.frame_index, substep.time_jump))
+                .map(|substep| (substep.frame_index, substep.step_index, substep.time_jump))
                 .collect::<Vec<_>>(),
-            [(7, true), (8, false), (9, false), (10, false)]
+            [(7, 7, true), (8, 8, false), (9, 9, false), (10, 10, false)]
         );
     }
 
