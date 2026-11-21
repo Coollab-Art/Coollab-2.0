@@ -630,6 +630,7 @@ impl FunctionAnalysis {
             &op_leaves,
             &read_while_deciding,
             &lends_its_entry,
+            &between_lent_entry_and_write(function, &lends_its_entry),
         );
         let calls_at_load = callees
             .iter()
@@ -737,7 +738,12 @@ fn ops_read_while_deciding(
 /// again, and what stands in for the op while its next job runs is found
 /// there - one read while deciding another op, and one a consumer re-reads
 /// while it stays valid, its key moving with fewer leaves than the
-/// consumer's.
+/// consumer's, unless it is between a lent entry and its state's write
+/// (`between_lent_entry_and_write`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the analyses it combines, each computed once for every op"
+)]
 fn publishing_ops(
     function: &Function,
     reachable: &[bool],
@@ -746,6 +752,7 @@ fn publishing_ops(
     op_leaves: &[HashSet<Leaf>],
     read_while_deciding: &[bool],
     lends_its_entry: &[bool],
+    between_lent_entry_and_write: &[bool],
 ) -> Vec<bool> {
     function
         .operations
@@ -761,11 +768,50 @@ fn publishing_ops(
                 && (is_root[index]
                     || operation.is_job()
                     || read_while_deciding[index]
-                    || consumers[index]
-                        .iter()
-                        .any(|consumer| !op_leaves[consumer.0].is_subset(&op_leaves[index])))
+                    || (!between_lent_entry_and_write[index]
+                        && consumers[index]
+                            .iter()
+                            .any(|consumer| !op_leaves[consumer.0].is_subset(&op_leaves[index]))))
         })
         .collect()
+}
+
+/// The ops on a path from a read lending its entry (`entry_lending_reads`) to
+/// its state's write: what a step makes of the lent entry - its buffer grown,
+/// then written by one pass after the other - each handed over to the next,
+/// so each writes it in place. Kept in the store, an output would be a second
+/// holder, and its reader would write a copy every step, for a key that moves
+/// with the state's every step anyway.
+fn between_lent_entry_and_write(function: &Function, lends_its_entry: &[bool]) -> Vec<bool> {
+    let count = function.operations.len();
+    let mut between = vec![false; count];
+    for (read_index, operation) in function.operations.iter().enumerate() {
+        let Operation::StateRead(read) = operation else {
+            continue;
+        };
+        if !lends_its_entry[read_index] {
+            continue;
+        }
+        // Operands come before consumers, so a forward walk sees every
+        // operand before its consumer.
+        let mut from_the_read = vec![false; count];
+        from_the_read[read_index] = true;
+        for index in read_index + 1..count {
+            from_the_read[index] = (function.operations[index].input_operations().iter())
+                .any(|operand| from_the_read[operand.0]);
+        }
+        let writes: Vec<bool> = (function.operations.iter())
+            .map(|other| matches!(other, Operation::StateWrite(write) if write.id == read.id))
+            .collect();
+        let to_the_write = reachable_ops(function, &writes);
+        for index in 0..count {
+            between[index] |= index != read_index
+                && from_the_read[index]
+                && to_the_write[index]
+                && !writes[index];
+        }
+    }
+    between
 }
 
 /// `FunctionAnalysis::reads_files`.
