@@ -6,7 +6,8 @@ use super::kernels::{
     update_kernel,
 };
 use super::pool::{
-    DEFAULT_INITIAL_CAPACITY, PoolParts, pool_callee_graph, pool_output_table, pool_outputs,
+    DEFAULT_INITIAL_CAPACITY, MIN_RATE, PoolParts, StepsRate, pool_callee_graph, pool_output_table,
+    pool_outputs,
 };
 use super::roles::column_playing;
 use super::{
@@ -27,9 +28,10 @@ use runtime::NodeId;
 use runtime::operations::prelude::*;
 use slots::prelude::FrequencyValue;
 use slots::{
-    BoundConversion, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
-    InheritedRole, InputSlot, InputSlotContract, Interface, Member, OutputSlot, OutputSlotContract,
-    Produces, Role, SlotId, SlotType, Table, TimeUnit, TypeKind, WireReading,
+    Accepts, BoundConversion, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
+    FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, Member, OutputSlot,
+    OutputSlotContract, Produces, Role, SimpleType, SlotId, SlotType, Table, TimeUnit, TypeKind,
+    WireReading,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -43,6 +45,15 @@ pub struct ParticleRuleInstance {
     pub id: NodeId,
     pub rule: ReflectedRule,
     pub undriven: HashSet<ElementRole>,
+}
+
+/// Where a system's minimum rate comes from: the highest `min_rate` of its rules, or an input of
+/// its own (`DtnParticleSystem::min_rate_input`), which a particle scene's `min_rate` feeds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MinRateFrom {
+    /// Once a frame when none asks for a rate.
+    Rules,
+    Input,
 }
 
 /// The Table a fixed population's particles are the rows of, by the UiNode placing it ("Particles
@@ -78,12 +89,15 @@ pub struct DtnParticleSystem {
     rule_inputs: Vec<InputPin<TypedAtConstruction>>,
     /// The parts of its caller's clock its call reads, each playing its role.
     clock: Vec<InputPin<TypedAtConstruction>>,
+    /// How often its step half runs at least, with `MinRateFrom::Input` (`min_rate_input`).
+    #[data_node(no_setter)]
+    min_rate_input: Option<InputPin<DtyFrequency>>,
     /// How many slots a pool starts with; a fixed population has as many particles as rows.
     pub initial_capacity: NonZeroU32,
     interface: Interface,
     bound_types: BoundTypes,
-    /// How often its step half runs at least, the highest `min_rate` of its rules: once a
-    /// frame when none asks for a rate.
+    /// The highest `min_rate` of its rules: how often its step half runs at least, unless it has
+    /// a `min_rate_input`; once a frame when none asks for a rate.
     min_rate: Option<FrequencyValue>,
     output_table: Table,
     /// Which rule each value input is of, in `rule_inputs`' order.
@@ -116,13 +130,14 @@ enum SystemMode {
 
 impl DtnParticleSystem {
     /// Plans the system (`plan_particle_system`): a fixed population when it has a `population`,
-    /// a pool otherwise. A user error on a population column whose type is not its role's, on a
-    /// rule that does not work in `dimension`, and on a pool with no spawner; an internal one on
-    /// rules still in conflict.
+    /// a pool otherwise, stepping at least as often as `min_rate_from` says. A user error on a
+    /// population column whose type is not its role's, on a rule that does not work in
+    /// `dimension`, and on a pool with no spawner; an internal one on rules still in conflict.
     pub fn new(
         dimension: Dimension,
         rules: Vec<ParticleRuleInstance>,
         population: Option<ParticlePopulation>,
+        min_rate_from: MinRateFrom,
     ) -> Result<Self> {
         let mut rules = rules;
         rules.sort_by_key(|rule| rule.id);
@@ -147,9 +162,11 @@ impl DtnParticleSystem {
             });
         // What the rate reads - the call's for a fixed population, its steps' for a pool - and the
         // frame delta its kernels read for `dt`.
-        let mut clock_roles = match min_rate {
-            Some(_) => UpdateRate::min_with_default_cap(()),
-            None => UpdateRate::EveryFrame,
+        let mut clock_roles = match (min_rate_from, &min_rate) {
+            (MinRateFrom::Input, _) | (MinRateFrom::Rules, Some(_)) => {
+                UpdateRate::min_with_default_cap(())
+            }
+            (MinRateFrom::Rules, None) => UpdateRate::EveryFrame,
         }
         .clock_roles();
         if !clock_roles.contains(&ClockRole::FrameDelta) {
@@ -210,9 +227,19 @@ impl DtnParticleSystem {
                 )
             }
         };
+        // A pool's rate, which its steps' call, in its callee, reads.
+        let rate_input = match (&mode, min_rate_from) {
+            (SystemMode::Pool, MinRateFrom::Input) => Some(InputSlot::new(InputSlotContract::new(
+                SlotId::new(MIN_RATE)?,
+                SimpleType::single(TypeKind::Frequency),
+                Accepts::List(vec![Encoding::Frequency(FloatWidth::F64)]),
+            ))),
+            (SystemMode::Fixed { .. }, _) | (SystemMode::Pool, MinRateFrom::Rules) => None,
+        };
         let interface = Interface {
             inputs: (population_input.into_iter())
                 .chain(rule_slots)
+                .chain(rate_input)
                 .chain(
                     (callee_roles.into_iter())
                         .map(|role| InputSlot::of_inherited_role(InheritedRole::Clock(role))),
@@ -231,10 +258,15 @@ impl DtnParticleSystem {
                 .with_role(Role::Inherited(role))
             })
             .collect();
+        let min_rate_input = match min_rate_from {
+            MinRateFrom::Input => Some(InputPin::new(MIN_RATE)),
+            MinRateFrom::Rules => None,
+        };
         Ok(Self {
             label: None,
             rule_inputs,
             clock,
+            min_rate_input,
             initial_capacity: DEFAULT_INITIAL_CAPACITY,
             interface,
             bound_types,
@@ -254,6 +286,18 @@ impl DtnParticleSystem {
             SystemMode::Fixed { table, .. } => Ok(table),
             SystemMode::Pool => Err(internal_error!("a pool has no population")),
         }
+    }
+
+    /// The pin of its minimum rate. Errs on a system whose rate is its rules'.
+    pub fn min_rate_input(&mut self) -> Result<&mut InputPin<DtyFrequency>> {
+        self.min_rate_input
+            .as_mut()
+            .internal_context("a particle system whose rate is its rules' has no rate input")
+    }
+
+    /// The highest `min_rate` its rules ask for; `None` when none asks.
+    pub fn rules_min_rate(&self) -> Option<&FrequencyValue> {
+        self.min_rate.as_ref()
     }
 
     /// The pin of the value input `slot` of the rule placed by `rule`.
@@ -319,7 +363,13 @@ impl DtnParticleSystem {
                 bound_types: &self.bound_types,
                 rule_input_owners: &self.rule_input_owners,
                 initial_capacity: self.initial_capacity,
-                min_rate: self.min_rate.clone(),
+                min_rate: match self.min_rate_input {
+                    Some(_) => StepsRate::Input,
+                    None => match &self.min_rate {
+                        Some(min_rate) => StepsRate::Constant(min_rate.clone()),
+                        None => StepsRate::EveryFrame,
+                    },
+                },
             }),
         }
     }
@@ -330,11 +380,16 @@ impl TypedDataNode for DtnParticleSystem {
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPins> {
         let callee_graph = self.callee_graph()?;
         // A pool's callee is a frame's, calling its steps at the rate.
-        let update_rate = match (&self.mode, self.min_rate) {
-            (SystemMode::Fixed { .. }, Some(min_rate)) => {
+        let update_rate = match (&self.mode, &self.min_rate_input, self.min_rate) {
+            (SystemMode::Fixed { .. }, Some(input), _) => {
+                UpdateRate::min_with_default_cap(input.require_producer()?)
+            }
+            (SystemMode::Fixed { .. }, None, Some(min_rate)) => {
                 UpdateRate::min_with_default_cap(graph.add_node(DtnConstant::new(min_rate)))
             }
-            (SystemMode::Fixed { .. }, None) | (SystemMode::Pool, _) => UpdateRate::EveryFrame,
+            (SystemMode::Fixed { .. }, None, None) | (SystemMode::Pool, _, _) => {
+                UpdateRate::EveryFrame
+            }
         };
         let mut call = DtnCall::new(
             self.label.unwrap_or_else(|| "particle system".to_owned()),
@@ -350,6 +405,10 @@ impl TypedDataNode for DtnParticleSystem {
         for pin in &self.rule_inputs {
             call.input_pin(&pin.name)?
                 .connect(pin.require_producer()?)?;
+        }
+        if let (SystemMode::Pool, Some(input)) = (&self.mode, &self.min_rate_input) {
+            call.input_pin(MIN_RATE)?
+                .connect(input.require_producer()?)?;
         }
         let clock = self.clock;
         connect_role_inputs(&mut call, |role| {
@@ -912,6 +971,7 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
                 id: NodeId::new(0, 3),
                 table,
             }),
+            MinRateFrom::Rules,
         )
         .unwrap();
         system.population().unwrap().connect(population).unwrap();
@@ -954,6 +1014,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
                 instance(2, GRAVITY, "strength", None),
             ],
             None,
+            MinRateFrom::Rules,
         )
         .unwrap();
         assert!(system.population().is_err());
@@ -978,6 +1039,57 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
         compile_blocking(Box::new(graph)).unwrap();
     }
 
+    /// A rate input reaches a fixed population's call and a pool's steps alike: both codegen
+    /// with nothing else feeding the rate.
+    #[test]
+    fn a_rate_input_steps_both_modes() {
+        for population in [false, true] {
+            let mut graph = DataGraph::new();
+            let table = words();
+            let population = population.then(|| ParticlePopulation {
+                id: NodeId::new(0, 3),
+                table: table.clone(),
+            });
+            let fixed = population.is_some();
+            let rules = match fixed {
+                true => vec![instance(2, GRAVITY, "strength", None)],
+                false => vec![
+                    instance(1, SPRAY, "speed", None),
+                    instance(2, GRAVITY, "strength", None),
+                ],
+            };
+            let mut system =
+                DtnParticleSystem::new(Dimension::Two, rules, population, MinRateFrom::Input)
+                    .unwrap();
+            if fixed {
+                let population =
+                    graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
+                system.population().unwrap().connect(population).unwrap();
+            }
+            let inputs: &[(u64, &str)] = match fixed {
+                true => &[(2, "strength")],
+                false => &[(1, "speed"), (2, "strength")],
+            };
+            for (rule, slot) in inputs {
+                system
+                    .rule_input(NodeId::new(0, *rule), &SlotId::new(*slot).unwrap())
+                    .unwrap()
+                    .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+                    .unwrap();
+            }
+            system
+                .min_rate_input()
+                .unwrap()
+                .connect(graph.add_node(DtnConstant::new(FrequencyValue(90.0))));
+            let particles = graph
+                .add_node(system)
+                .output_pin_named("particles")
+                .unwrap();
+            graph.set_output(particles);
+            compile_blocking(Box::new(graph)).unwrap();
+        }
+    }
+
     /// With neither a population nor a spawner, nothing would ever live in it.
     #[test]
     fn a_pool_without_a_spawner_is_refused() {
@@ -985,6 +1097,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
             Dimension::Two,
             vec![instance(1, GRAVITY, "strength", None)],
             None,
+            MinRateFrom::Rules,
         );
         assert!(system.is_err());
     }
@@ -999,6 +1112,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
                 id: NodeId::new(0, 3),
                 table: words(),
             }),
+            MinRateFrom::Rules,
         )
         .unwrap();
         let table = system.output_table();
@@ -1031,6 +1145,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
                 id: NodeId::new(0, 3),
                 table,
             }),
+            MinRateFrom::Rules,
         );
         assert!(system.is_err());
     }

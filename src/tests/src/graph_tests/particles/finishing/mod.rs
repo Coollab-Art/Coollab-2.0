@@ -9,7 +9,9 @@
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
-use compiler::particles::{Dimension, DtnParticleSystem, ParticleRuleInstance, reflect_rule};
+use compiler::particles::{
+    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, reflect_rule,
+};
 use coollab_formats::read_particle_rule;
 use glam::DVec2;
 use runtime::NodeId;
@@ -46,6 +48,7 @@ pub(super) fn stopping_spray(min_rate: Option<FrequencyValue>) -> Result<Box<dyn
             kill_old,
         ],
         None,
+        MinRateFrom::Rules,
     )?;
     for (rule, slot, value) in [
         (1, "count", Value::Integer(IntegerValue(3))),

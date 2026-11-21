@@ -8,8 +8,8 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, ParticlePopulation, ParticleRuleInstance,
-    reflect_rule,
+    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+    ParticleRuleInstance, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_particle_rule;
@@ -32,6 +32,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                 id: NodeId::new(0, 3),
                 table,
             }),
+            MinRateFrom::Rules,
         )?;
         system.population()?.connect(words)?;
         let strength = graph.add_node(DtnConstant::new(NumberValue(2.0)));

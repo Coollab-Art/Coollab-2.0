@@ -8,7 +8,8 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, ParticleRuleInstance, reflect_rule,
+    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
+    reflect_rule,
 };
 use coollab_formats::read_particle_rule;
 use glam::DVec2;
@@ -39,6 +40,7 @@ fn spray(initial_capacity: u32) -> Result<Box<dyn ErasedDataNode>> {
                 rule(4, include_str!("../rules/kill_old.clbparticlerule"))?,
             ],
             None,
+            MinRateFrom::Rules,
         )?;
         system.initial_capacity = NonZeroU32::new(initial_capacity).expect("a pool holds a slot");
         for (rule, slot, value) in [

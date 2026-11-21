@@ -9,7 +9,8 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, ParticleRuleInstance, reflect_rule,
+    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
+    reflect_rule,
 };
 use coollab_formats::read_particle_rule;
 use glam::DVec2;
@@ -40,6 +41,7 @@ fn spray() -> Result<Box<dyn ErasedDataNode>> {
                 rule(4, include_str!("../rules/kill_old.clbparticlerule"))?,
             ],
             None,
+            MinRateFrom::Rules,
         )?;
         for (rule, slot, value) in [
             (1, "count", Value::Integer(IntegerValue(3))),

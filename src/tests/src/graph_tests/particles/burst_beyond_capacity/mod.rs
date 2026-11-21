@@ -10,7 +10,9 @@
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
-use compiler::particles::{Dimension, DtnParticleSystem, ParticleRuleInstance, reflect_rule};
+use compiler::particles::{
+    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, reflect_rule,
+};
 use compiler::table::DtnSortRows;
 use coollab_formats::read_particle_rule;
 use glam::DVec2;
@@ -51,6 +53,7 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
                 rule(2, include_str!("../rules/age.clbparticlerule"))?,
             ],
             None,
+            MinRateFrom::Rules,
         )?;
         system.initial_capacity = NonZeroU32::new(4).expect("4 is not 0");
         for (slot, value) in [

@@ -44,6 +44,8 @@ const SLOT: Encoding = Encoding::Integer(IntWidth::U32);
 /// The inner callee's input of the capacity its steps grow the pool to, and its output of the
 /// counters of its last step.
 const CAPACITY: &str = "capacity";
+/// The input of a pool's outer callee its steps' rate reads, with `MinRateFrom::Input`.
+pub(super) const MIN_RATE: &str = "min_rate";
 const COUNTERS_OUTPUT: &str = "counters";
 
 /// A pool's output Table: a column per stored role.
@@ -121,8 +123,16 @@ pub(super) struct PoolParts<'a> {
     /// Which rule each value input is of, in the interface's order.
     pub rule_input_owners: &'a [(NodeId, SlotId)],
     pub initial_capacity: NonZeroU32,
-    /// How often its steps run at least: once a frame when none is asked for.
-    pub min_rate: Option<FrequencyValue>,
+    /// How often its steps run at least.
+    pub min_rate: StepsRate,
+}
+
+/// How often a pool's steps run at least.
+pub(super) enum StepsRate {
+    EveryFrame,
+    Constant(FrequencyValue),
+    /// What its outer callee's [`MIN_RATE`] input gives, after the rules' value inputs.
+    Input,
 }
 
 /// The outer callee of a pool, a frame's: calls the inner one, stepping the pool to the capacity
@@ -135,11 +145,22 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
     let states = FrameStates::new(parts.initial_capacity);
     let steps = {
         let step_interface = step_interface(parts.interface, parts.plan, parts.source.dimension)?;
+        let mut positional = positional.into_iter();
+        let rule_values: Vec<_> = positional
+            .by_ref()
+            .take(parts.rule_input_owners.len())
+            .collect();
         let update_rate = match &parts.min_rate {
-            Some(min_rate) => {
+            StepsRate::Constant(min_rate) => {
                 UpdateRate::min_with_default_cap(graph.add_node(DtnConstant::new(min_rate.clone())))
             }
-            None => UpdateRate::EveryFrame,
+            StepsRate::Input => UpdateRate::min_with_default_cap(
+                positional
+                    .next()
+                    .internal_context("a pool's rate input follows its rules' inputs")?
+                    .try_typed::<DtyFrequency>()?,
+            ),
+            StepsRate::EveryFrame => UpdateRate::EveryFrame,
         };
         let mut call = DtnCall::new(
             "particle steps",
@@ -157,7 +178,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
             update_rate,
         )?;
         let rule_slots = (parts.interface.positional_inputs()).map(|slot| slot.contract.id.clone());
-        for (slot, value) in rule_slots.zip(positional) {
+        for (slot, value) in rule_slots.zip(rule_values) {
             call.input_pin(slot.as_str())?.connect(value)?;
         }
         call.input_pin(CAPACITY)?
@@ -207,7 +228,9 @@ fn step_interface(
         Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
     ));
     Ok(Interface {
-        inputs: (interface.positional_inputs().cloned())
+        inputs: (interface.positional_inputs())
+            .filter(|input| input.contract.id.as_str() != MIN_RATE)
+            .cloned()
             .chain([
                 capacity,
                 InputSlot::of_inherited_role(InheritedRole::Clock(ClockRole::FrameDelta)),
