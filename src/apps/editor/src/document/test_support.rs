@@ -186,8 +186,12 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
 "#;
 
 /// A spawner giving birth where the user clicks, here at the origin: the
-/// library's `click.clbparticlerule`.
+/// library's `click.clbparticlerule`, its doc saying so.
 pub const CLICK: &str = r#"
+```md
+Gives birth where the user *clicks*.
+```
+
 ```json5
 {}
 ```

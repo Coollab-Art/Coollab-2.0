@@ -70,11 +70,16 @@ impl ParticleRuleText {
     /// Its [`rule_pins`] in the first dimension it compiles in, reflecting it: what a library
     /// lists of it, whatever the scene it is placed in.
     pub fn interface(&self) -> Result<Interface> {
+        Ok(self.reflect_with_interface()?.1)
+    }
+
+    /// [`Self::reflect`] and [`Self::interface`], reflecting once.
+    pub fn reflect_with_interface(&self) -> Result<(ReflectedRule, Interface)> {
         let rule = self.reflect()?;
-        rule.dimensions()
-            .next()
+        let interface = (rule.dimensions().next())
             .and_then(|dimension| rule_pins(&rule, dimension))
-            .internal_context("a reflected rule compiles in no dimension")
+            .internal_context("a reflected rule compiles in no dimension")?;
+        Ok((rule, interface))
     }
 }
 

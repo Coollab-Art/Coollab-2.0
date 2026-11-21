@@ -20,6 +20,7 @@ mod source;
 
 pub use source::{CopySource, Format, SceneCopySource};
 
+use compiler::particles::ReflectedRule;
 use coollab_formats::{BuiltInScene, ParticleRuleText, built_in_scenes};
 use isf::IsfSource;
 use scene_format::{FileFormat, FileOnDisk};
@@ -77,6 +78,9 @@ pub struct LibraryEntry {
     interface: Arc<Interface>,
     /// What the library read it from: what a project copies.
     source: CopySource<FileOnDisk>,
+    /// A particle rule's reflection, made once as it is read, beside its
+    /// interface: what the nodes menu tells of placing it.
+    rule: Option<Arc<ReflectedRule>>,
     /// `source`'s, hashed once as it is read, off the thread that owns the
     /// library.
     version_hash: u64,
@@ -128,14 +132,29 @@ impl LibraryEntry {
         id: &LibraryEntryId,
         source: CopySource<FileOnDisk>,
     ) -> Result<(Self, Vec<Error>)> {
-        let (interface, warnings) = source.interface()?;
+        let (interface, warnings, rule) = match &source {
+            CopySource::ParticleRule(text) => {
+                let (rule, interface) = text.reflect_with_interface()?;
+                (interface, Vec::new(), Some(Arc::new(rule)))
+            }
+            CopySource::Scene(_) => {
+                let (interface, warnings) = source.interface()?;
+                (interface, warnings, None)
+            }
+        };
         let entry = Self {
             id: id.clone(),
             interface: Arc::new(interface),
             version_hash: source.version_hash(),
             source,
+            rule,
         };
         Ok((entry, warnings))
+    }
+
+    /// The rule it holds, reflected; `None` for a scene.
+    pub fn rule(&self) -> Option<&Arc<ReflectedRule>> {
+        self.rule.as_ref()
     }
 
     pub fn interface(&self) -> &Arc<Interface> {

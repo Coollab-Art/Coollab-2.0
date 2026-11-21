@@ -4,7 +4,8 @@
 //! toggles and `enabled` recompiling it, and its hints.
 
 use crate::command::commands::graph::{AddNode, SetEnabled, SetPinValue};
-use crate::command::commands::{history, scene};
+use crate::command::commands::{history, nodes_menu, scene};
+use crate::node_graph::NodesMenuContext;
 use crate::document::test_support::{SPRAY_POSITIONED, entry_id, rule_entry};
 use crate::document::{AuthoredSceneSpec, NodeId, SceneId, UiNodeKind, input_id};
 use crate::errors::StatusKey;
@@ -223,6 +224,60 @@ fn a_toggle_recompiles_and_a_value_does_not() {
         })
         .unwrap();
     assert_ne!(key(&editor), toggled);
+    drain_errors(&mut editor);
+}
+
+/// What placing a rule would turn off is worked out without placing it:
+/// what the nodes menu tells on hover.
+#[test]
+fn placing_a_rule_says_what_it_would_turn_off() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let click = place(&mut editor, particles, "click.clbparticlerule");
+    let sphere = (editor.scene_library())
+        .find(&entry_id("sphere.clbparticlerule"))
+        .and_then(|entry| entry.rule().cloned())
+        .unwrap();
+    let turns_off = editor
+        .document()
+        .placing_rule_turns_off(particles, &sphere)
+        .unwrap();
+    assert_eq!(turns_off.len(), 1);
+    assert!(drives_position(&editor, click), "nothing turned off yet");
+    let kill = (editor.scene_library())
+        .find(&entry_id("kill_old.clbparticlerule"))
+        .and_then(|entry| entry.rule().cloned())
+        .unwrap();
+    assert_eq!(
+        (editor.document().placing_rule_turns_off(particles, &kill)).unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+/// Hovering a rule in the nodes menu shows its doc, and what placing it
+/// would turn off.
+#[test]
+fn hovering_a_rule_in_the_nodes_menu_shows_its_doc_and_what_it_turns_off() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    place_population(&mut editor, particles);
+    editor
+        .run_command(nodes_menu::Open {
+            context: NodesMenuContext::Place,
+            at: None,
+        })
+        .unwrap();
+    editor.settle();
+    // A tooltip shows at once, the pointer moving or not.
+    (editor.ui().ctx).all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    // In the first row, in view.
+    editor.ui().get_by_label("click.clbparticlerule").hover();
+    editor.settle();
+    assert!(editor.ui().query_by_label_contains("clicks").is_some());
+    assert!(editor.ui().query_by_label_contains("turns off").is_some());
     drain_errors(&mut editor);
 }
 

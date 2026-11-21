@@ -3,7 +3,11 @@ use crate::command::{CommandQueue, commands};
 use crate::document::{Document, EntryInProject, SceneId, UiNodeKind};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use coollab_formats::{AuthoredSceneKind, OwnUiNodeEntry, own_ui_node_entries};
-use coollab_scenes::{LibraryEntry, SceneLibrary};
+use compiler::particles::ReflectedRule;
+use coollab_formats::RuleId;
+use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary};
+use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
+use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
 
 /// The two places the menu's scenes come from.
@@ -80,11 +84,63 @@ fn nodes_menu(
         .and_then(EntryInProject::authored_kind)
         .unwrap_or(AuthoredSceneKind::Graph);
     match source {
-        Source::Library => library_menu(ui, library, kind),
+        Source::Library => library_menu(ui, library, document, into, kind),
         Source::Project => project_menu(ui, document, into, kind),
         Source::Graph => graph_menu(ui, kind),
     }
 }
+
+/// On hover of a rule's tile, its doc block, rendered as markdown, and what
+/// placing it in the particle scene `into` would turn off - never greyed
+/// out, as the most recent change wins. `rule` is told from its entry's
+/// version, `version`, which keys what is worked out once per change of
+/// `into`.
+fn show_rule_hover(
+    response: egui::Response,
+    document: &Document,
+    into: SceneId,
+    (rule, version): (&Arc<ReflectedRule>, u64),
+    doc: Option<&str>,
+) {
+    response.on_hover_ui(|ui| {
+        ui.set_max_width(420.0);
+        if let Some(doc) = doc {
+            let cache_id = egui::Id::new("nodes_menu_rule_doc");
+            let cache = ui.data_mut(|data| {
+                data.get_temp_mut_or_insert_with(cache_id, || {
+                    Arc::new(Mutex::new(CommonMarkCache::default()))
+                })
+                .clone()
+            });
+            CommonMarkViewer::new().show(ui, &mut utils::lock(&cache), doc);
+        }
+        let key = (version, document.compiled_scene_key(into).ok());
+        let turns_off_id = egui::Id::new(("nodes_menu_rule_turns_off", version));
+        let cached: Option<(TurnsOffKey, Vec<String>)> =
+            ui.data(|data| data.get_temp(turns_off_id));
+        let turns_off = match cached {
+            Some((cached_key, turns_off)) if cached_key == key => turns_off,
+            _ => {
+                let turns_off = document
+                    .placing_rule_turns_off(into, rule)
+                    .unwrap_or_default();
+                ui.data_mut(|data| data.insert_temp(turns_off_id, (key, turns_off.clone())));
+                turns_off
+            }
+        };
+        if !turns_off.is_empty() {
+            ui.separator();
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!("Placing it turns off: {}", turns_off.join(", ")),
+            );
+        }
+    });
+}
+
+/// What the turned-off list of a rule's hover was worked out against: its
+/// entry's version, and its scene's compile key.
+type TurnsOffKey = (u64, Option<u64>);
 
 /// The UiNodes a scene of `kind` holds of its own, by what they are: its
 /// values, its inputs, its outputs, its population. Buttons rather than
@@ -177,7 +233,7 @@ fn project_menu(
             let mut picked = None;
             if !graphs.is_empty() {
                 ui.heading("Scenes");
-                picked = node_grid(ui, egui::Id::new("nodes_menu_project_graphs"), graphs);
+                (picked, _) = node_grid(ui, egui::Id::new("nodes_menu_project_graphs"), graphs);
                 ui.heading("Imported");
             }
             if imported.is_empty() {
@@ -186,19 +242,32 @@ fn project_menu(
                 );
                 return picked;
             }
-            let clicked = node_grid(ui, egui::Id::new("nodes_menu_project_grid"), imported);
+            let (clicked, hovered) =
+                node_grid(ui, egui::Id::new("nodes_menu_project_grid"), imported);
+            if let Some((Placing::Scene(SceneToRun::Scene(id)), response)) = hovered
+                && let Some(copy) = document.scene(id)
+                && let Some(CopySource::ParticleRule(text)) = copy.copy_source()
+                && let Some(Ok(rule)) = (document.entries().rules.get(&RuleId::of_entry(id)))
+                    .map(|rule| rule.reflected.as_ref())
+            {
+                let doc = text.doc().ok().flatten();
+                let version = utils::stable_hash(&text.text);
+                show_rule_hover(response, document, into, (rule, version), doc);
+            }
             picked.or(clicked)
         })
         .inner
 }
 
-/// `nodes` as a grid, three a row; the one clicked, if any.
+/// `nodes` as a grid, three a row; the one clicked, if any, and the one
+/// hovered, with its tile's response.
 fn node_grid<'a>(
     ui: &mut egui::Ui,
     id: egui::Id,
     nodes: impl IntoIterator<Item = (&'a str, Placing)>,
-) -> Option<Placing> {
+) -> (Option<Placing>, Option<(Placing, egui::Response)>) {
     let mut picked = None;
+    let mut hovered = None;
     egui::Grid::new(id).striped(false).show(ui, |ui| {
         for (i, (name, placing)) in nodes.into_iter().enumerate() {
             if i % 3 == 0 && i != 0 {
@@ -206,12 +275,15 @@ fn node_grid<'a>(
             }
             // Laid out to the end even once one is clicked, so the layout
             // stays stable.
-            if node_ui(ui, name).clicked() && picked.is_none() {
+            let response = node_ui(ui, name);
+            if response.clicked() && picked.is_none() {
                 picked = Some(placing);
+            } else if response.hovered() {
+                hovered = Some((placing, response));
             }
         }
     });
-    picked
+    (picked, hovered)
 }
 
 /// The library's entries a scene of `kind` may hold: its particle rules
@@ -222,6 +294,8 @@ fn node_grid<'a>(
 fn library_menu(
     ui: &mut egui::Ui,
     library: &SceneLibrary,
+    document: &Document,
+    into: SceneId,
     kind: AuthoredSceneKind,
 ) -> Option<Placing> {
     let offered = |entry: &&LibraryEntry| entry.source().entry_kind().may_be_placed_in(kind);
@@ -250,9 +324,20 @@ fn library_menu(
                         .filter(offered)
                         .map(|node| (node.id.name.as_str(), Placing::from(node.id.clone())));
                     let id = egui::Id::new(("nodes_menu_grid", &tab.name, category_name));
-                    let clicked = node_grid(ui, id, nodes);
+                    let (clicked, hovered) = node_grid(ui, id, nodes);
                     if picked.is_none() {
                         picked = clicked;
+                    }
+                    if let Some((Placing::Scene(SceneToRun::Library(entry)), response)) = hovered
+                        && let Some(entry) = library.find(&entry)
+                        && let Some(rule) = entry.rule()
+                    {
+                        let doc = match entry.source() {
+                            CopySource::ParticleRule(text) => text.doc().ok().flatten(),
+                            CopySource::Scene(_) => None,
+                        };
+                        let rule = (rule, entry.version_hash());
+                        show_rule_hover(response, document, into, rule, doc);
                     }
                 }
             }

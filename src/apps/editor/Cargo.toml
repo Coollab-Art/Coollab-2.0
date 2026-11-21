@@ -73,6 +73,7 @@ image = { workspace = true, features = ["jpeg", "png", "gif", "webp"] }
 skrifa = {workspace = true}
 harfrust = {workspace = true}
 egui_dock = {workspace = true}
+egui_commonmark = {workspace = true, features = ["pulldown_cmark"]}
 getrandom = {workspace = true}
 loro = {workspace = true}
 base64 = {workspace = true}
