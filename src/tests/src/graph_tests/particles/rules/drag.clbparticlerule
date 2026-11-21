@@ -1,0 +1,15 @@
+```json5
+{
+    description: "Slows every particle down, the faster it goes the harder.",
+    inputs: [{id: "amount", label: "Amount", type: {kind: "Number"}, default: 0.5}],
+}
+```
+
+```wgsl
+struct ForceIn { velocity: Vec }
+struct ForceOut { force: Vec }
+
+fn force(p: ForceIn) -> ForceOut {
+    return ForceOut(-amount() * p.velocity);
+}
+```

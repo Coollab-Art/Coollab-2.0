@@ -1,0 +1,93 @@
+//! A rule declaring the minimum rate it needs (`min_rate_hz: 60`), stepped at 30 frames per
+//! second: each frame runs two substeps of 1/60 s, two dispatches of the update kernel, each
+//! writing the attributes in place. The words of a Table oscillate on a spring pulling them to the
+//! centre of the image, half a period a second (a stiffness of pi squared); frame 30, one second
+//! in, shows each word mirrored through the centre from where it started.
+
+use crate::Result;
+use compiler::data_graph::*;
+use compiler::ir::*;
+use compiler::particles::{
+    Dimension, DtnParticleSprites, DtnParticleSystem, ParticlePopulation, ParticleRuleInstance,
+    reflect_rule,
+};
+use compiler::pin::{OutputPin, TypedAtConstruction};
+use coollab_formats::read_particle_rule;
+use runtime::NodeId;
+use slots::prelude::*;
+use slots::{Member, SlotId, SlotType, Table, TypeKind};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
+    let (words, table) = words(&mut graph)?;
+    let spring = rule(1, include_str!("../rules/spring_to_center.clbparticlerule"))?;
+    let particles = {
+        let mut system = DtnParticleSystem::new(
+            Dimension::Two,
+            vec![spring],
+            ParticlePopulation {
+                id: NodeId::new(0, 3),
+                table,
+            },
+        )?;
+        system.population.connect(words)?;
+        let stiffness = graph.add_node(DtnConstant::new(NumberValue(9.87)));
+        system
+            .rule_input(NodeId::new(0, 1), &SlotId::new("stiffness")?)?
+            .connect(stiffness)?;
+        system
+    };
+    let particle_table = particles.output_table().clone();
+    let particles = graph.add_node(particles);
+    let sprites = {
+        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        sprites.particles.connect(particles)?;
+        graph.add_node(sprites)
+    };
+    graph.set_output(sprites);
+    Ok(Box::new(graph))
+}
+
+/// The rule file `text`, placed by the UiNode `counter`.
+fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
+    Ok(ParticleRuleInstance {
+        id: NodeId::new(0, counter),
+        rule: reflect_rule(&read_particle_rule(text)?.source)?,
+        undriven: HashSet::new(),
+    })
+}
+
+/// `CSV` parsed into a Table, and its type.
+fn words(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+    let column = |id: &str, kind| -> Result<Member> {
+        Ok(Member {
+            id: SlotId::new(id)?,
+            slot_type: SlotType::column_of(kind),
+            role: None,
+        })
+    };
+    let table = Table::new(
+        vec![
+            column("text", TypeKind::Text)?,
+            column("position", TypeKind::Vector2)?,
+            column("radius", TypeKind::Number)?,
+        ],
+        vec![],
+    )?;
+    let mut parse = DtnParseCsv::new(table.clone())?;
+    parse
+        .bytes
+        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+    Ok((graph.add_node(parse), table))
+}
+
+// The image spans -1 to 1 vertically, and wider horizontally.
+const CSV: &str = r"text,position_x,position_y,radius
+particles,-0.9,0.7,0.12
+fall,0.6,0.8,0.08
+from,-0.2,0.4,0.1
+a,0.9,0.3,0.05
+table,0.1,0.85,0.15
+";

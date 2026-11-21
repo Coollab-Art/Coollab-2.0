@@ -1,0 +1,11 @@
+[
+  {
+    // At 30 frames per second, frame 30 is one second in.
+    clock: { timestep: 0.0333333333, frames: [0, 30] },
+    // Two substeps per frame, each writing the position and the velocity in
+    // place: four writes, no copy.
+    counters: {
+      "30": { BufferCopies: 0, InPlaceWrites: 4 },
+    },
+  },
+]

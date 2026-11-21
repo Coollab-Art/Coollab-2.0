@@ -1,0 +1,13 @@
+[
+  {
+    // Frame 0 is the Table's layout, frame 1 a step later, frame 30 half a
+    // second into the fall.
+    clock: { frames: [0, 1, 30] },
+    // Each step updates the attributes in place: the state hands its buffer
+    // to the update, which writes it without copying.
+    counters: {
+      "1": { BufferCopies: 0 },
+      "30": { BufferCopies: 0 },
+    },
+  },
+]

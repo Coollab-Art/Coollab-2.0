@@ -1,0 +1,16 @@
+```json5
+{
+    description: "Pulls every particle back to the centre, the further the harder: stiff enough to need 60 steps a second.",
+    inputs: [{id: "stiffness", label: "Stiffness", type: {kind: "Number"}, default: 10}],
+    min_rate_hz: 60,
+}
+```
+
+```wgsl
+struct ForceIn { position: Vec }
+struct ForceOut { force: Vec }
+
+fn force(p: ForceIn) -> ForceOut {
+    return ForceOut(-stiffness() * p.position);
+}
+```

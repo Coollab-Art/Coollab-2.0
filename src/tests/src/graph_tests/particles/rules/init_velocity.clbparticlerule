@@ -1,0 +1,16 @@
+```json5
+{
+    description: "Gives every newborn particle a sideways speed.",
+    inputs: [{id: "speed", label: "Speed", type: {kind: "Number"}, default: 0.3}],
+}
+```
+
+```wgsl
+struct InitOut { velocity: Vec }
+
+fn init() -> InitOut {
+    var sideways = Vec();
+    sideways.x = speed();
+    return InitOut(sideways);
+}
+```

@@ -1,0 +1,9 @@
+[
+  {
+    // Frame 0 is the Table's layout, frame 30 half a second into the throw.
+    clock: { frames: [0, 30] },
+    counters: {
+      "30": { BufferCopies: 0 },
+    },
+  },
+]
