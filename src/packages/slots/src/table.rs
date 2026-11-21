@@ -80,10 +80,16 @@ impl Table {
     /// the one of its id, `element_id`. `None` when it has none, or two
     /// play the role.
     pub fn element_id_column(&self) -> Option<&Member> {
-        let role = ElementRole::Id;
+        self.column_with_role(ElementRole::Id)
+    }
+
+    /// The column playing `role`, else the one named like it (`position`). `None` when it has
+    /// none, or two play the role.
+    pub fn column_with_role(&self, role: ElementRole) -> Option<&Member> {
         let wanted = Member {
             id: role.slot_id(),
-            slot_type: SlotType::column_of(TypeKind::Integer),
+            // Unread by the search, which matches by role then by id.
+            slot_type: SlotType::column_of(TypeKind::Number),
             role: Some(Role::Element(role)),
         };
         match self.0.find(&wanted) {
@@ -212,6 +218,30 @@ mod tests {
             slot_type,
             role: None,
         }
+    }
+
+    #[test]
+    fn a_column_is_found_by_its_role_then_by_its_name() {
+        let speed = Member {
+            role: Some(Role::Element(ElementRole::Velocity)),
+            ..member("speed", SlotType::column_of(TypeKind::Number))
+        };
+        let table = Table::new(
+            vec![
+                speed,
+                member("position", SlotType::column_of(TypeKind::Number)),
+            ],
+            Vec::new(),
+        )
+        .unwrap();
+        let found = |role| {
+            table
+                .column_with_role(role)
+                .map(|column| column.id.as_str())
+        };
+        assert_eq!(found(ElementRole::Velocity), Some("speed"));
+        assert_eq!(found(ElementRole::Position), Some("position"));
+        assert_eq!(found(ElementRole::Color), None);
     }
 
     #[test]
