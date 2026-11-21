@@ -55,6 +55,9 @@ pub enum CallRate {
 pub struct MinRate {
     /// Read each frame (`SubstepRate::new`).
     pub rate: InputPin<DtyFrequency>,
+    /// A rate it substeps at least at too, read each frame: it substeps at the
+    /// higher of the two.
+    pub floor: Option<InputPin<DtyFrequency>>,
     /// How many substeps a live frame runs at most (`SubstepRate`).
     pub max_substeps_per_frame: Option<NonZeroU32>,
     /// The caller's clock, which each frame's substeps are cut from.
@@ -95,9 +98,15 @@ pub struct SubstepRate {
 }
 
 impl SubstepRate {
+    /// A rate of 0 Hz asks for no substep: a frame is one step, whatever its
+    /// delta.
     pub fn new(rate: FrequencyValue, max_substeps_per_frame: Option<NonZeroU32>) -> Result<Self> {
+        let longest_substep_in_nanoseconds = match rate.0 == 0.0 {
+            true => u64::MAX,
+            false => period_in_nanoseconds(&rate, f64::ceil)?.unsigned_abs(),
+        };
         Ok(Self {
-            longest_substep_in_nanoseconds: period_in_nanoseconds(&rate, f64::ceil)?.unsigned_abs(),
+            longest_substep_in_nanoseconds,
             max_substeps_per_frame,
         })
     }
@@ -368,11 +377,17 @@ impl OpCall {
         if ctx.pull_kind() == PullKind::Render || !ctx.first_to_substep()? {
             return Ok((Vec::new(), pins));
         }
-        let rate = SubstepRate::new(
-            ctx.resolve(&min_rate.rate)?,
-            min_rate.max_substeps_per_frame,
-        )
-        .with_context(|| self.rate_error_context())?;
+        let rate = ctx.resolve(&min_rate.rate)?;
+        let floor = match &min_rate.floor {
+            Some(floor) => Some(ctx.resolve(floor)?),
+            None => None,
+        };
+        let highest = match floor {
+            Some(floor) if floor.0 > rate.0 => floor,
+            _ => rate,
+        };
+        let rate = SubstepRate::new(highest, min_rate.max_substeps_per_frame)
+            .with_context(|| self.rate_error_context())?;
         let frame = CallerFrame::new(
             ctx.resolve(&min_rate.current_time)?.0,
             ctx.resolve(&min_rate.frame_delta)?

@@ -25,7 +25,9 @@ pub use roles::{
     role_default_wgsl, role_encoding,
 };
 pub use sprites::DtnParticleSprites;
-pub use system::{DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance};
+pub use system::{
+    DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance, highest_min_rate,
+};
 pub use system_plan::{
     Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, InitReach, Mode,
     ParticleSystemPlan, Population, RuleInstance, SpawnSource, Storage, SystemSource, Writer,

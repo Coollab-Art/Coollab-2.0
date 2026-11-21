@@ -132,8 +132,11 @@ pub(super) struct PoolParts<'a> {
 pub(super) enum StepsRate {
     EveryFrame,
     Constant(FrequencyValue),
-    /// What its outer callee's [`MIN_RATE`] input gives, after the rules' value inputs.
-    Input,
+    /// What its outer callee's [`MIN_RATE`] input gives, after the rules' value inputs, never
+    /// below `floor`, its rules' rate, when they ask for one.
+    Input {
+        floor: Option<FrequencyValue>,
+    },
 }
 
 /// The outer callee of a pool, a frame's: calls the inner one, stepping the pool to the capacity
@@ -151,17 +154,23 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
             .by_ref()
             .take(parts.rule_input_owners.len())
             .collect();
-        let update_rate = match &parts.min_rate {
-            StepsRate::Constant(min_rate) => {
-                UpdateRate::min_with_default_cap(graph.add_node(DtnConstant::new(min_rate.clone())))
-            }
-            StepsRate::Input => UpdateRate::min_with_default_cap(
-                positional
-                    .next()
-                    .internal_context("a pool's rate input follows its rules' inputs")?
-                    .try_typed::<DtyFrequency>()?,
+        let (update_rate, floor) = match &parts.min_rate {
+            StepsRate::Constant(min_rate) => (
+                UpdateRate::min_with_default_cap(
+                    graph.add_node(DtnConstant::new(min_rate.clone())),
+                ),
+                None,
             ),
-            StepsRate::EveryFrame => UpdateRate::EveryFrame,
+            StepsRate::Input { floor } => (
+                UpdateRate::min_with_default_cap(
+                    positional
+                        .next()
+                        .internal_context("a pool's rate input follows its rules' inputs")?
+                        .try_typed::<DtyFrequency>()?,
+                ),
+                floor.clone(),
+            ),
+            StepsRate::EveryFrame => (UpdateRate::EveryFrame, None),
         };
         let mut call = DtnCall::new(
             "particle steps",
@@ -178,6 +187,9 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
             ),
             update_rate,
         )?;
+        if let Some(floor) = floor {
+            call.floor_min_rate(graph.add_node(DtnConstant::new(floor)))?;
+        }
         let rule_slots = (parts.interface.positional_inputs()).map(|slot| slot.contract.id.clone());
         for (slot, value) in rule_slots.zip(rule_values) {
             call.input_pin(slot.as_str())?.connect(value)?;

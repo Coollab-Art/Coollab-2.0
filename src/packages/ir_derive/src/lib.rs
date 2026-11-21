@@ -569,9 +569,9 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
 }
 
 /// Implements `InputPinGroup` for an enum: each variant's pins are its
-/// `InputPin` fields, in declaration order; its other fields are config, but
-/// a field of another pin shape is refused, rather than silently not
-/// enumerated.
+/// `InputPin` and `Option<InputPin>` fields, in declaration order; its other
+/// fields are config, but a field of another pin shape is refused, rather
+/// than silently not enumerated.
 #[proc_macro_derive(InputPinGroup)]
 pub fn derive_input_pin_group(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -587,13 +587,24 @@ pub fn derive_input_pin_group(input: TokenStream) -> TokenStream {
             .map(|variant| {
                 let variant_name = &variant.ident;
                 let mut pins: Vec<&syn::Ident> = Vec::new();
+                let mut items: Vec<proc_macro2::TokenStream> = Vec::new();
                 for field in &variant.fields {
+                    let Some(pin) = field.ident.as_ref() else {
+                        continue;
+                    };
                     match field_pin_shape(field) {
-                        Some(PinShape::One) => pins.extend(field.ident.as_ref()),
+                        Some(PinShape::One) => {
+                            pins.push(pin);
+                            items.push(quote!(::std::iter::once(#pin as #cast)));
+                        }
+                        Some(PinShape::Optional) => {
+                            pins.push(pin);
+                            items.push(quote!(#pin.into_iter().map(|pin| pin as #cast)));
+                        }
                         Some(_) => {
                             return syn::Error::new_spanned(
                                 field,
-                                "a pin group takes plain `InputPin` fields only",
+                                "a pin group takes `InputPin` and `Option<InputPin>` fields only",
                             )
                             .to_compile_error();
                         }
@@ -602,7 +613,9 @@ pub fn derive_input_pin_group(input: TokenStream) -> TokenStream {
                 }
                 match &variant.fields {
                     Fields::Named(_) => quote! {
-                        Self::#variant_name { #( #pins, )* .. } => ::std::vec![#( #pins as #cast ),*],
+                        Self::#variant_name { #( #pins, )* .. } => ::std::iter::empty::<#cast>()
+                            #( .chain(#items) )*
+                            .collect(),
                     },
                     Fields::Unit => quote! {
                         Self::#variant_name => ::std::vec::Vec::new(),

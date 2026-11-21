@@ -18,7 +18,7 @@ use compiler::image::flat_color_image;
 use compiler::ir::DtnConstant;
 use compiler::particles::{
     AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, Writer,
+    ParticleRuleInstance, Writer, highest_min_rate,
 };
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction, produced_slot_type};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_stored_reads};
@@ -27,7 +27,7 @@ use runtime::{NodeId, ValueKey};
 use scene_format::CallableScenes;
 use slots::prelude::{ColorValue, FrequencyValue, Value};
 use slots::{
-    Accepts, Bound, Domain, EditingSpec, Encoding, FloatWidth, InheritedRole, InputSlot,
+    Accepts, Domain, EditingSpec, Encoding, FloatWidth, InheritedRole, InputSlot,
     InputSlotContract, Interface, OutputSlot, Role, SimpleType, SlotId, SlotPath, SlotType, Table,
     TypeKind, refused_wire_into_value_only,
 };
@@ -39,10 +39,6 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 // there: an implicit input has no Input UiNode to set or map it on, so only a graph placing the
 // scene sets it.
 pub const MIN_RATE_INPUT: &str = "min_rate";
-
-/// A particle scene's minimum rate when none of its rules asks for one: once a frame, the frame
-/// delta being capped at a twentieth of a second.
-const DEFAULT_MIN_RATE: FrequencyValue = FrequencyValue(1.0);
 
 /// The id of a particle scene's output of its renderer's image.
 const IMAGE_OUTPUT: &str = "image";
@@ -291,7 +287,7 @@ pub(crate) fn particle_scene_interface(parts: ParticleSceneParts) -> Result<Inte
         });
     }
     let system = particle_system(parts, &system_nodes, populations)?;
-    inputs.push(min_rate_slot(&system)?);
+    inputs.push(min_rate_slot()?);
     let mut outputs = system.outputs().to_vec();
     if let Some(&renderer) = system_nodes.renderers.first() {
         outputs.push(renderer_image(parts, renderer)?);
@@ -360,26 +356,41 @@ fn population_table(wired: Option<SlotType>) -> Result<Table> {
     })
 }
 
-/// Its minimum rate: at least the highest its rules ask for, by default,
-/// else [`DEFAULT_MIN_RATE`]. Never zero, which would never step.
-fn min_rate_slot(system: &DtnParticleSystem) -> Result<InputSlot> {
-    let default = (system.rules_min_rate().cloned()).unwrap_or(DEFAULT_MIN_RATE);
+/// Its minimum rate: the user's, on top of the highest its rules ask for,
+/// which its system folds in as a floor (`particle_rules_min_rate`), so a
+/// value below it changes nothing. 0 Hz by default: no minimum of the
+/// user's, the rules' alone, and with no rule asking, one step a frame.
+fn min_rate_slot() -> Result<InputSlot> {
     let mut contract = InputSlotContract::new(
         SlotId::new(MIN_RATE_INPUT)?,
         SimpleType::single(TypeKind::Frequency),
         Accepts::List(vec![Encoding::Frequency(FloatWidth::F64)]),
     );
     if let Some(simple) = contract.simple_mut() {
-        simple.domain = Some(Domain::new(Bound::exclusive(0.0), Bound::Unbounded)?);
+        simple.domain = Some(Domain::NON_NEGATIVE);
     }
-    let editing_spec = EditingSpec::of_soft_range(1.0, 240.0);
-    let mut slot = InputSlot::new(contract).with_default(Value::Frequency(default), editing_spec);
+    let editing_spec = EditingSpec::of_soft_range(0.0, 240.0);
+    let mut slot =
+        InputSlot::new(contract).with_default(Value::Frequency(FrequencyValue(0.0)), editing_spec);
     slot.label = Some("Minimum rate".to_owned());
     slot.description = Some(
-        "How often its particles step at least: each frame steps them as many times as it takes."
+        "How often its particles step at least, besides what its rules ask for: each frame steps them as many times as it takes. 0 asks for nothing more than the rules."
             .to_owned(),
     );
     Ok(slot)
+}
+
+/// The highest minimum rate the rules placed in `ui_graph` ask for, which
+/// their system steps at least at, whatever its minimum rate input says;
+/// `None` when none asks. A rule that does not load asks for nothing.
+pub fn particle_rules_min_rate(
+    ui_graph: &UiGraph,
+    rules: &ParticleRules,
+) -> Option<FrequencyValue> {
+    let placed = (ui_graph.nodes.iter())
+        .filter_map(|node| rules.get(&node.kind.rule()?)?.as_ref().ok())
+        .map(|rule| rule.as_ref());
+    highest_min_rate(placed)
 }
 
 /// The image output of the renderer at `index`.
@@ -777,15 +788,20 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
     }
 
     /// A pool gives its Table and the event of its finishing, and takes its
-    /// minimum rate, by default the highest its rules ask for.
+    /// minimum rate, by default asking for nothing more than its rules, whose
+    /// rate is folded in apart.
     #[test]
-    fn a_pool_takes_its_minimum_rate_defaulting_to_its_rules() {
-        let interface =
-            interface(&graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })])).unwrap();
+    fn a_pool_takes_its_minimum_rate_on_top_of_its_rules() {
+        let ui_graph = graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })]);
+        let interface = interface(&ui_graph).unwrap();
         let min_rate = interface.input(MIN_RATE_INPUT).unwrap();
         assert_eq!(
             min_rate.default,
-            Some(Value::Frequency(FrequencyValue(60.0)))
+            Some(Value::Frequency(FrequencyValue(0.0)))
+        );
+        assert_eq!(
+            particle_rules_min_rate(&ui_graph, &rules()),
+            Some(FrequencyValue(60.0))
         );
         let outputs: Vec<&str> = (interface.outputs.iter())
             .map(|output| output.contract.id.as_str())

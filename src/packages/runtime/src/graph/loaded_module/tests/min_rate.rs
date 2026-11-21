@@ -16,6 +16,16 @@ fn calling_a_state_at_a_min_rate(
     min_rate_in_hertz: f64,
     unrelated_ops_before: usize,
 ) -> Arc<Module> {
+    calling_a_state_at_a_floored_min_rate(min_rate_in_hertz, None, unrelated_ops_before)
+}
+
+/// As [`calling_a_state_at_a_min_rate`], its rate never below
+/// `floor_in_hertz` when it has one.
+fn calling_a_state_at_a_floored_min_rate(
+    min_rate_in_hertz: f64,
+    floor_in_hertz: Option<f64>,
+    unrelated_ops_before: usize,
+) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
@@ -38,6 +48,8 @@ fn calling_a_state_at_a_min_rate(
         &mut pool,
         Value::Frequency(FrequencyValue(min_rate_in_hertz)),
     );
+    let floor = floor_in_hertz
+        .map(|floor| InputPin::new(constant(&mut pool, Value::Frequency(FrequencyValue(floor)))));
     let color = constant(&mut pool, green());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let entry = Function {
@@ -51,6 +63,7 @@ fn calling_a_state_at_a_min_rate(
                 placed_by: Some(NodeId::new(0, 1)),
                 rate: CallRate::Min(MinRate {
                     rate: InputPin::new(min_rate),
+                    floor,
                     max_substeps_per_frame: None,
                     current_time: InputPin::new(Operand::Parameter(0)),
                     frame_delta: InputPin::new(Operand::Parameter(1)),
@@ -164,11 +177,35 @@ fn a_recompile_to_another_rate_drops_the_tick_schedule() {
     assert_eq!(scene_steps(&fixed_again), 2 + 4 * 5 + 1);
 }
 
+/// A minimum rate of 0 Hz asks for no substep: one step a frame, whatever
+/// its delta.
 #[test]
-fn a_min_rate_of_zero_fails_the_step() {
+fn a_min_rate_of_zero_steps_once_a_frame() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
         .instantiate(calling_a_state_at_a_min_rate(0.0, 0))
         .unwrap();
-    assert!(step_and_render_frame(&mut runtime, &mut simulation, 0).is_err());
+    for frame in 0..3 {
+        step_and_render_frame(&mut runtime, &mut simulation, frame).unwrap();
+    }
+    assert_eq!(scene_steps(&simulation), 3);
+}
+
+/// The higher of the rate and its floor, read each frame: 5 substeps of a
+/// 50 ms frame at 100 Hz, whichever of the two says it.
+#[test]
+fn a_min_rate_substeps_at_the_higher_of_its_rate_and_its_floor() {
+    for (rate, floor) in [(0.0, 100.0), (100.0, 20.0)] {
+        let mut runtime = Runtime::new_headless().unwrap();
+        let mut simulation = runtime
+            .instantiate(calling_a_state_at_a_floored_min_rate(rate, Some(floor), 0))
+            .unwrap();
+        step_and_render_frame(&mut runtime, &mut simulation, 0).unwrap();
+        step_and_render_frame(&mut runtime, &mut simulation, 1).unwrap();
+        assert_eq!(
+            scene_steps(&simulation),
+            1 + 5,
+            "{rate} Hz, floor {floor} Hz"
+        );
+    }
 }

@@ -4,19 +4,22 @@
 //! system; every other UiNode is an ordinary one, read by the rules, or a
 //! renderer, drawing the system's particles, its Table input implicit. It
 //! has no Output UiNode: it outputs its particle Table, and its renderer's
-//! image when it has one. Every particle scene takes its minimum rate,
-//! defaulting to the highest its rules ask for. See `particles.rs` in
-//! `ui_graph` for its lowering, and `279-Particle Scene.md`.
+//! image when it has one. Every particle scene takes its minimum rate, on
+//! top of the highest its rules ask for (`rules_min_rate`). See
+//! `particles.rs` in `ui_graph` for its lowering, and `279-Particle
+//! Scene.md`.
 
 use crate::RuleId;
 use crate::ui_graph::{
-    ParticleSceneParts, UiGraph, build_particle_scene_graph, particle_scene_interface,
+    ParticleSceneParts, UiGraph, build_particle_scene_graph, particle_rules_min_rate,
+    particle_scene_interface,
 };
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use compiler::particles::{Dimension, ReflectedRule};
 use scene_format::{CallableScenes, SceneFormat};
 use slots::Interface;
+use slots::prelude::FrequencyValue;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -60,6 +63,13 @@ impl ParticleScene {
             rules,
             interface,
         }
+    }
+
+    /// The highest minimum rate its rules ask for, which its system steps
+    /// at least at whatever its minimum rate input says; `None` when none
+    /// asks.
+    pub fn rules_min_rate(&self) -> Option<FrequencyValue> {
+        particle_rules_min_rate(&self.graph, &self.rules)
     }
 
     fn parts(&self) -> ParticleSceneParts<'_> {

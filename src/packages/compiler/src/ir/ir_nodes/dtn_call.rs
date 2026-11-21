@@ -9,7 +9,7 @@ use runtime::NodeId;
 use runtime::operations::prelude::{DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint};
 use slots::{BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
 use std::num::NonZeroU32;
-use utils::{Error, Result};
+use utils::{Error, Result, internal_error};
 
 /// How often a call steps its callee, at the rate `Rate` gives: the producer
 /// a `DtnCall` wires into its rate pin, or the value a UI sets. The rate is
@@ -119,6 +119,9 @@ pub(crate) enum RatePins {
     EveryFrame,
     Min {
         rate: InputPin<DtyFrequency>,
+        /// A rate it steps at least at too: it substeps at the higher of the
+        /// two (`DtnCall::floor_min_rate`).
+        floor: Option<InputPin<DtyFrequency>>,
         max_substeps_per_frame: Option<NonZeroU32>,
         current_time: InputPin<DtyTimePoint>,
         frame_delta: InputPin<DtyDuration>,
@@ -144,6 +147,7 @@ impl RatePins {
                 max_substeps_per_frame,
             } => Self::Min {
                 rate: rate_pin(rate),
+                floor: None,
                 max_substeps_per_frame,
                 current_time: clock_pin(ClockRole::CurrentTime),
                 frame_delta: clock_pin(ClockRole::FrameDelta),
@@ -271,6 +275,21 @@ impl DtnCall {
             shared_encodings,
             update_rate: RatePins::new(update_rate.map(|&rate| Some(rate))),
         })
+    }
+
+    /// Makes its minimum rate at least what `floor` gives, taken each
+    /// frame: it substeps at the higher of the two, so its rate stays live
+    /// while never going below `floor`. Errs on a call at no minimum rate.
+    pub fn floor_min_rate(&mut self, floor: OutputPin<DtyFrequency>) -> Result<()> {
+        let RatePins::Min { floor: pin, .. } = &mut self.update_rate else {
+            return Err(internal_error!(
+                "only a call at a minimum rate has a floor to its rate"
+            ));
+        };
+        let mut floor_pin = InputPin::new(own_pin_name("floor"));
+        floor_pin.connect(floor);
+        *pin = Some(floor_pin);
+        Ok(())
     }
 
     pub fn updates_every_frame(&self) -> bool {
