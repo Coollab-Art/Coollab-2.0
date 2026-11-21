@@ -32,20 +32,6 @@ fn calling_a_state_at_a_floored_min_rate(
     let mut functions = ModuleBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
-    let clock_roles = [
-        ClockRole::CurrentTime,
-        ClockRole::FrameDelta,
-        ClockRole::FrameRate,
-        ClockRole::TimeJump,
-    ];
-    let parameters = clock_roles.iter().enumerate().map(|(index, &role)| {
-        let parameter = Parameter {
-            data_type: DataType::Slot(SlotType::single(role.type_kind())),
-            role: Some(Role::Inherited(InheritedRole::Clock(role))),
-            name: None,
-        };
-        (index, parameter)
-    });
     let mut pool = Pool::default();
     let min_rate = constant(
         &mut pool,
@@ -56,7 +42,7 @@ fn calling_a_state_at_a_floored_min_rate(
     let color = constant(&mut pool, green());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let entry = FunctionCode {
-        parameters: parameters.collect(),
+        parameters: clock_parameters(),
         operations: (0..unrelated_ops_before)
             .map(|_| flat_color(color, size))
             .chain([Operation::Call(OpCall {
@@ -79,6 +65,26 @@ fn calling_a_state_at_a_floored_min_rate(
         ..FunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
+}
+
+/// The parameters of a function reading its caller's clock, each playing
+/// one of its parts.
+fn clock_parameters() -> BTreeMap<usize, Parameter> {
+    let clock_roles = [
+        ClockRole::CurrentTime,
+        ClockRole::FrameDelta,
+        ClockRole::FrameRate,
+        ClockRole::TimeJump,
+    ];
+    let parameters = clock_roles.iter().enumerate().map(|(index, &role)| {
+        let parameter = Parameter {
+            data_type: DataType::Slot(SlotType::single(role.type_kind())),
+            role: Some(Role::Inherited(InheritedRole::Clock(role))),
+            name: None,
+        };
+        (index, parameter)
+    });
+    parameters.collect()
 }
 
 /// Steps then renders frame `frame` of a clock moving 50 ms a frame.
@@ -200,7 +206,12 @@ fn a_min_rate_substeps_at_the_higher_of_its_rate_and_its_floor() {
     for (rate, floor) in [(0.0, 100.0), (100.0, 20.0)] {
         let mut runtime = Runtime::new_headless().unwrap();
         let mut simulation = runtime
-            .instantiate(calling_a_state_at_a_floored_min_rate(rate, Some(floor), None, 0))
+            .instantiate(calling_a_state_at_a_floored_min_rate(
+                rate,
+                Some(floor),
+                None,
+                0,
+            ))
             .unwrap();
         step_and_render_frame(&mut runtime, &mut simulation, 0).unwrap();
         step_and_render_frame(&mut runtime, &mut simulation, 1).unwrap();
@@ -219,7 +230,12 @@ fn a_rate_below_zero_or_nan_is_an_error_whatever_its_floor() {
     for rate in [-5.0, f64::NAN] {
         let mut runtime = Runtime::new_headless().unwrap();
         let mut simulation = runtime
-            .instantiate(calling_a_state_at_a_floored_min_rate(rate, Some(100.0), None, 0))
+            .instantiate(calling_a_state_at_a_floored_min_rate(
+                rate,
+                Some(100.0),
+                None,
+                0,
+            ))
             .unwrap();
         assert!(
             step_and_render_frame(&mut runtime, &mut simulation, 0).is_err(),
@@ -241,18 +257,121 @@ fn a_capped_frame_warns_on_the_node_placing_the_call() {
             0,
         ))
         .unwrap();
-    let clock = Clock::of_fixed_step(0, 1, Duration::from_millis(50), 20.0);
+    let warnings = live_step_warnings(&mut runtime, &mut simulation, 1);
+    assert!(!warnings.is_empty());
+    for warning in warnings {
+        assert_eq!(warning.find_all::<NodeId>(), [&NodeId::new(0, 1)]);
+    }
+}
+
+/// A capped frame warns though the call's output is the one it kept from
+/// the frame before, its callee showing a constant: the plan warns, not
+/// the output.
+#[test]
+fn a_capped_frame_warns_though_the_call_output_is_kept() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(calling_a_state_at_a_floored_min_rate(
+            100.0,
+            None,
+            NonZeroU32::new(1),
+            0,
+        ))
+        .unwrap();
+    // One substep, of no delta.
+    assert!(live_step_warnings(&mut runtime, &mut simulation, 0).is_empty());
+    for frame in 1..3 {
+        assert!(
+            !live_step_warnings(&mut runtime, &mut simulation, frame).is_empty(),
+            "frame {frame}"
+        );
+    }
+}
+
+/// A call capped in each substep of another call warns, though a substep
+/// gives no output: located on both UiNodes, the outermost last.
+#[test]
+fn a_call_capped_inside_a_substep_warns_on_both_nodes() {
+    let mut functions = ModuleBuilder::new();
+    let scene = scene_with_a_state(&mut functions);
+    let scene = functions.add(scene).unwrap();
+    // 1000 Hz in a substep of 10 ms takes 10 substeps, capped to 1.
+    let inner = calling_at_a_min_rate(scene, false, NodeId::new(0, 2), 1000.0, NonZeroU32::new(1));
+    let inner = functions.add(inner).unwrap();
+    let outer = calling_at_a_min_rate(inner, true, NodeId::new(0, 1), 100.0, None);
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(Arc::new(functions.finish(outer).unwrap()))
+        .unwrap();
+    let warnings = live_step_warnings(&mut runtime, &mut simulation, 1);
+    assert!(!warnings.is_empty());
+    for warning in warnings {
+        assert_eq!(
+            warning.find_all::<NodeId>(),
+            [&NodeId::new(0, 2), &NodeId::new(0, 1)]
+        );
+    }
+}
+
+/// A function of the four parts of a clock calling `callee`, placed by
+/// `call_site`, at a minimum rate of `min_rate_in_hertz`, a live frame
+/// running at most `max_substeps_per_frame` substeps, and passing it the
+/// clock's parts when it `passes_the_clock`.
+fn calling_at_a_min_rate(
+    callee: FunctionId,
+    passes_the_clock: bool,
+    call_site: NodeId,
+    min_rate_in_hertz: f64,
+    max_substeps_per_frame: Option<NonZeroU32>,
+) -> FunctionCode {
+    let mut pool = Pool::default();
+    let min_rate = constant(
+        &mut pool,
+        Value::Frequency(FrequencyValue(min_rate_in_hertz)),
+    );
+    let clock = clock_parameters();
+    FunctionCode {
+        operations: vec![Operation::Call(OpCall {
+            function: callee,
+            arguments: (0..clock.len())
+                .filter(|_| passes_the_clock)
+                .map(|index| UntypedInputPin {
+                    from: Operand::Parameter(index),
+                })
+                .collect(),
+            call_site: Some(call_site),
+            rate: CallRate::Min(MinRate {
+                rate: InputPin::new(min_rate),
+                floor: None,
+                max_substeps_per_frame,
+                current_time: InputPin::new(Operand::Parameter(0)),
+                frame_delta: InputPin::new(Operand::Parameter(1)),
+                frame_rate: InputPin::new(Operand::Parameter(2)),
+                time_jump: InputPin::new(Operand::Parameter(3)),
+            }),
+        })],
+        parameters: clock,
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
+        constants: pool.constants,
+        ..FunctionCode::default()
+    }
+}
+
+/// Steps frame `frame` of a clock moving 50 ms a frame, live: the warnings
+/// it leaves.
+fn live_step_warnings(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+    frame: u64,
+) -> Vec<Error> {
+    let clock = Clock::of_fixed_step(0, frame, Duration::from_millis(50), 20.0);
     let at_size = roles_at(size());
     let roles = roles_only(|role: &InheritedRole| match role {
         InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
         role => at_size(EntryParameter::Role(role)),
     });
     runtime
-        .step::<crate::jobs::Live>(&mut simulation, &roles, None)
+        .step::<crate::jobs::Live>(simulation, &roles, None)
         .unwrap();
-    let warnings = simulation.warnings();
-    assert!(!warnings.is_empty());
-    for warning in warnings {
-        assert_eq!(warning.find_all::<NodeId>(), [&NodeId::new(0, 1)]);
-    }
+    simulation.warnings()
 }

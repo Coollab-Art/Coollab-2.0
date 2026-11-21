@@ -438,12 +438,11 @@ impl Runtime {
                     }
                     loaded.step_entry(state, arguments, shared)
                 },
-                |outputs| {
+                |outputs, raised| {
                     *warnings = deduplicated(
-                        outputs
-                            .into_iter()
-                            .flatten()
+                        (outputs.into_iter().flatten())
                             .flat_map(|output| output.warnings)
+                            .chain(raised)
                             .collect(),
                     );
                     Ok(())
@@ -492,7 +491,8 @@ impl Runtime {
                     .loaded
                     .render_entry(&simulation.state, arguments, shared)
             },
-            |outputs| {
+            // What degrades a render is dropped: see above.
+            |outputs, _| {
                 outputs
                     .into_iter()
                     .map(|output| {
@@ -518,7 +518,8 @@ impl Runtime {
     /// `generation` - bracketed by the device-loss and uncaptured-error
     /// checks every frame needs. See `32-Device Loss Check in render().md`.
     /// `finish_outputs` runs on the outputs (none for a side-effect-only
-    /// graph, with no output). Returns the jobs the pull
+    /// graph, with no output) and the warnings the pull raised
+    /// (`Pulled::Ready`). Returns the jobs the pull
     /// holds, for the simulation to hold: `None` when no pull ran, which
     /// leaves what the simulation holds as it is.
     fn checked_pull<M: EvaluationMode, T>(
@@ -528,7 +529,7 @@ impl Runtime {
         tables: &AuthoredTables,
         profiling: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
-        finish_outputs: impl FnOnce(Vec<Option<PulledOutput>>) -> Result<T>,
+        finish_outputs: impl FnOnce(Vec<Option<PulledOutput>>, Vec<Error>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, Option<HeldJobs>) {
         if let Some(error) = self.wgpu.device_lost_error() {
             if let Err(recovery) = self.recover_from_device_loss() {
@@ -568,7 +569,7 @@ impl Runtime {
         tables: &AuthoredTables,
         PullProfiling { kind, mut profiler }: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
-        finish_outputs: impl FnOnce(Vec<Option<PulledOutput>>) -> Result<T>,
+        finish_outputs: impl FnOnce(Vec<Option<PulledOutput>>, Vec<Error>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, HeldJobs) {
         let timer = profiler
             .as_deref_mut()
@@ -599,11 +600,13 @@ impl Runtime {
             });
             let loading = jobs.is_loading();
             held = jobs.into_held();
-            let (outputs, pending) = match pulled? {
-                Pulled::Ready(outputs) => (outputs, false),
-                Pulled::Pending => (Vec::new(), true),
+            let (outputs, warnings, pending) = match pulled? {
+                Pulled::Ready { outputs, warnings } => (outputs, warnings, false),
+                Pulled::Pending => (Vec::new(), Vec::new(), true),
             };
-            let outcome = M::outcome(pending, loading, &held, || finish_outputs(outputs));
+            let outcome = M::outcome(pending, loading, &held, || {
+                finish_outputs(outputs, warnings)
+            });
             finished_timer = frame.finish_timing();
             outcome
         });

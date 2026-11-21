@@ -479,7 +479,7 @@ fn counted<T>(
 
 /// The one output of a pull that gave one.
 fn output_of_pull(pulled: Result<Pulled>) -> PulledOutput {
-    let Pulled::Ready(outputs) = pulled.unwrap() else {
+    let Pulled::Ready { outputs, .. } = pulled.unwrap() else {
         panic!("the pull is pending");
     };
     let [Some(output)] = <[Option<PulledOutput>; 1]>::try_from(outputs).unwrap() else {

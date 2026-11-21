@@ -47,9 +47,16 @@ pub(crate) struct PulledOutput {
 /// What a pull gave.
 #[derive(Debug)]
 pub(crate) enum Pulled {
-    /// One per output of the function, those its caller does not read - and
-    /// every one of a step half's - `None`.
-    Ready(Vec<Option<PulledOutput>>),
+    Ready {
+        /// One per output of the function, those its caller does not read -
+        /// and every one of a step half's - `None`.
+        outputs: Vec<Option<PulledOutput>>,
+        /// What each op it ran or planned warned of, located on the calls
+        /// it crossed, each once: its outputs' warnings, but for those of an
+        /// output kept from an earlier pull, and what degrades what no
+        /// output shows - a step half, a sink, a call's substeps.
+        warnings: Vec<Error>,
+    },
     /// An output it computes waits on a job, and nothing stands in for it.
     Pending,
 }
@@ -275,19 +282,38 @@ impl LoadedModule {
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
         let function = self.function(self.module.entry())?;
-        let scope = match PullScope::at_entry(state.pull_kind()) {
+        let (scope, step_half) = match PullScope::at_entry(state.pull_kind()) {
             PullScope::Step if function.analysis.steps_as_halves => {
-                self.pull_entry_in(
+                let step_half = self.pull_entry_in(
                     PullScope::StepHalf,
                     state.reborrow(),
                     arguments.clone(),
                     shared,
                 )?;
-                PullScope::Render
+                (PullScope::Render, Some(step_half))
             }
-            scope => scope,
+            scope => (scope, None),
         };
-        self.pull_entry_in(scope, state, arguments, shared)
+        let pulled = self.pull_entry_in(scope, state, arguments, shared)?;
+        Ok(match (step_half, pulled) {
+            (
+                Some(Pulled::Ready {
+                    warnings: step_half_warnings,
+                    ..
+                }),
+                Pulled::Ready {
+                    outputs,
+                    mut warnings,
+                },
+            ) => {
+                warnings.extend(step_half_warnings);
+                Pulled::Ready {
+                    outputs,
+                    warnings: deduplicated(warnings),
+                }
+            }
+            (_, pulled) => pulled,
+        })
     }
 
     /// One pull of the entry function in `scope`.

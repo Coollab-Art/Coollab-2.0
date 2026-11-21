@@ -87,6 +87,9 @@ pub(super) struct CallPull<'a> {
     /// Its run failed, or computed from what stands in for a pending op: it
     /// settles nothing (`record_step`).
     settles_nothing: bool,
+    /// What each op it ran or planned warned of, located on the calls it
+    /// crossed (`Pulled::Ready::warnings`).
+    raised: Vec<Error>,
 }
 
 /// Who reads what among the ops a run runs (`run_readers`).
@@ -309,6 +312,7 @@ impl<'a> CallPull<'a> {
             moved_leaves: None,
             reused: false,
             settles_nothing: false,
+            raised: Vec::new(),
         }
     }
 
@@ -395,18 +399,32 @@ impl<'a> CallPull<'a> {
                     .push(self.path.outermost_call_site()),
             }
         }
+        self.raise_plan_warnings();
         // A step half makes no output.
         let output = ran.and_then(|()| match self.scope {
-            PullScope::StepHalf => Ok(Pulled::Ready(vec![
-                None;
-                self.function.function.code.outputs.len()
-            ])),
+            PullScope::StepHalf => Ok(Pulled::Ready {
+                outputs: vec![None; self.function.function.code.outputs.len()],
+                warnings: deduplicated(mem::take(&mut self.raised)),
+            }),
             PullScope::Step | PullScope::Render => self.outputs(shared),
         });
         // Kept even when the pull failed: what ran is still what the call
         // last made.
         self.put_back(state);
         output
+    }
+
+    /// Raises what each op's plan warned of, located on the call it is, if
+    /// it is one: an op whose output was at hand, or that nothing it ran
+    /// read - a call stepping its callee in a step half - made no output
+    /// carrying it (`warnings_of`).
+    fn raise_plan_warnings(&mut self) {
+        let operations = &self.function.function.code.operations;
+        for (decision, operation) in self.ops.iter().zip(operations) {
+            if !decision.plan_warnings.is_empty() {
+                (self.raised).extend(op_warnings(operation, decision.plan_warnings.clone()));
+            }
+        }
     }
 
     /// Runs the function's ops of constant inputs, into the module's warm-up
@@ -1299,8 +1317,8 @@ impl<'a> CallPull<'a> {
     }
 
     /// The call's outputs, one per output of its function, those it does not
-    /// want `None`; pending when a wanted one is.
-    pub(super) fn outputs(&self, shared: &SharedContext<'_>) -> Result<Pulled> {
+    /// want `None`, and what it raised; pending when a wanted one is.
+    pub(super) fn outputs(&mut self, shared: &SharedContext<'_>) -> Result<Pulled> {
         let mut outputs = Vec::with_capacity(self.function.function.code.outputs.len());
         for (index, from) in self.function.function.code.output_pins().enumerate() {
             if !self.wanted_outputs.contains(index) {
@@ -1312,7 +1330,10 @@ impl<'a> CallPull<'a> {
                 None => return Ok(Pulled::Pending),
             }
         }
-        Ok(Pulled::Ready(outputs))
+        Ok(Pulled::Ready {
+            outputs,
+            warnings: deduplicated(mem::take(&mut self.raised)),
+        })
     }
 
     /// The output returning what `from` holds, with its key and what

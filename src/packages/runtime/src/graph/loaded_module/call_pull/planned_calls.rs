@@ -221,17 +221,23 @@ pub(crate) fn make_call<'c>(
         argument.data = Some(data);
     }
     let outputs = match pull.run_and_put_back(module, state, shared)? {
-        Pulled::Ready(outputs) => Some(
-            outputs
-                .into_iter()
+        // What the callee raised covers its outputs' warnings, but for those
+        // of an output it kept from an earlier pull.
+        Pulled::Ready {
+            outputs,
+            warnings: raised,
+        } => {
+            let outputs = (outputs.into_iter())
                 .map(|output| {
                     output.map(|output| {
                         warnings.extend(output.warnings);
                         output.data
                     })
                 })
-                .collect(),
-        ),
+                .collect();
+            warnings.extend(raised);
+            Some(outputs)
+        }
         Pulled::Pending => None,
     };
     calls[index].state = CallState::Made(outputs);
@@ -576,7 +582,7 @@ impl<'a> CallPull<'a> {
         };
         let scope = if as_halves {
             let memory = state.call_memory(&path, callee);
-            CallPull::new(
+            let step_half = CallPull::new(
                 callee,
                 path.clone(),
                 keyed.clone(),
@@ -587,6 +593,9 @@ impl<'a> CallPull<'a> {
             )
             .decided(module, state.reborrow(), shared)?
             .run_and_put_back(module, state.reborrow(), shared)?;
+            if let Pulled::Ready { warnings, .. } = step_half {
+                self.ops[op.0].plan_warnings.extend(warnings);
+            }
             PullScope::Render
         } else {
             scope

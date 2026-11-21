@@ -25,7 +25,8 @@ pub struct Simulation {
     /// Shared by its forks, as nothing changes it once loaded.
     pub(crate) loaded: Arc<LoadedModule>,
     pub(crate) state: SimulationState,
-    /// What degrades the last step's output without failing it.
+    /// What degrades the last step without failing it: its output, and what
+    /// it stepped that no output shows.
     pub(crate) warnings: Vec<Error>,
     pub(crate) generation: DeviceGeneration,
     /// The authored tables its module reads, which its owner fills and
@@ -140,8 +141,10 @@ impl Simulation {
         self.loaded.module()
     }
 
-    /// What degrades the last step's output without failing it: read it
-    /// every frame, a warning goes away with its cause.
+    /// What degrades the last step without failing it - its output, and
+    /// what it stepped that no output shows, a call's substeps - each located
+    /// on the calls it crossed: read it every frame, a warning goes away
+    /// with its cause.
     pub fn warnings(&self) -> Vec<Error> {
         self.warnings.clone()
     }

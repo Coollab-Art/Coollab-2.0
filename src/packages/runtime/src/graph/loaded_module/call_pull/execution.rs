@@ -134,7 +134,8 @@ impl CallPull<'_> {
 
     /// What degrades `op`'s outputs: its `own` warnings, its plan's and its
     /// operands', each once - its own and its plan's located on the UiNode
-    /// placing it when it is a call (`op_warnings`).
+    /// placing it when it is a call (`op_warnings`). Raised in the pull,
+    /// whether or not its outputs are read.
     pub(super) fn warnings_of(
         &mut self,
         op: OpIndex,
@@ -156,7 +157,9 @@ impl CallPull<'_> {
                 own.extend(self.inputs(shared).operation_warnings(operand)?);
             }
         }
-        Ok(deduplicated(own))
+        let warnings = deduplicated(own);
+        self.raised.extend(warnings.iter().cloned());
+        Ok(warnings)
     }
 
     /// Runs `op`'s `execute`, or takes its job's result: its outputs and
