@@ -1,0 +1,6 @@
+[
+  {
+    // Past five doublings from eight slots.
+    clock: { frames: [60] },
+  },
+]

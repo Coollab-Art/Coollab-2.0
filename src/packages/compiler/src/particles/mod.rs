@@ -5,6 +5,7 @@
 
 mod generated;
 mod kernels;
+mod pool;
 mod reflect;
 mod roles;
 mod sprites;

@@ -1,0 +1,14 @@
+```json5
+{
+    description: "Kills each particle once it is older than the lifetime.",
+    inputs: [{id: "lifetime", label: "Lifetime", type: {kind: "Number"}, default: 1}],
+}
+```
+
+```wgsl
+struct KillIn { age: f32 }
+
+fn kill(p: KillIn) -> bool {
+    return p.age > lifetime();
+}
+```

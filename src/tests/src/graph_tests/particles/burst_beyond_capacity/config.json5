@@ -1,0 +1,7 @@
+[
+  {
+    // Frame 0 holds the four particles the slots had room for, frame 2 all
+    // twenty, the sixteen others born a step later in a grown pool.
+    clock: { frames: [0, 2] },
+  },
+]

@@ -212,7 +212,7 @@ impl OpComputePass {
     }
 }
 
-//// What a written binding outputs, before the counts give the buffers they
+/// What a written binding outputs, before the counts give the buffers they
 /// count their length.
 enum Written {
     Image(ImageData),

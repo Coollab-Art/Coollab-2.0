@@ -61,7 +61,7 @@ pub enum SpawnSource {
 }
 
 impl SpawnSource {
-    fn id(self) -> NodeId {
+    pub fn id(self) -> NodeId {
         match self {
             SpawnSource::Population(id) | SpawnSource::Spawner(id) => id,
         }

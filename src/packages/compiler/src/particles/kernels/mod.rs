@@ -4,7 +4,8 @@
 //! one particle per invocation.
 
 use super::generated::{
-    built_in_functions_wgsl, parameter_wgsl_type, slot_parameter_functions_wgsl,
+    built_in_functions_wgsl, parameter_stored_as, parameter_wgsl_type,
+    slot_parameter_functions_wgsl,
 };
 use super::system_plan::{attribute_key, sorted, stage_written_fields};
 use super::{
@@ -12,11 +13,18 @@ use super::{
     StageKind, StageStruct, Storage, SystemSource, WriteMode, Writer, attribute_wgsl_type,
     force_encoding, role_default_wgsl, role_encoding,
 };
+use crate::data_graph::DataNode;
+use crate::gpu_helpers::DtnAllInOneComputePass;
+use crate::pin::{OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::{PartNames, WgslComposer, WrittenNames};
 use runtime::NodeId;
+use slots::Encoding;
 use slots::{ElementRole, InputSlot, SlotId};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use utils::{OptionExt, Result};
+
+mod pool;
+pub use pool::*;
 
 /// A kernel's WGSL and what its bindings stand for.
 pub struct Kernel {
@@ -36,6 +44,24 @@ pub struct ParameterField {
     pub name: String,
     pub rule: NodeId,
     pub slot: SlotId,
+    /// What the field stores, when its WGSL type alone does not say it: a Bool's `u32`
+    /// (`DtnAllInOneComputePass::declare_uniform_field`).
+    pub stored_as: Option<Encoding>,
+}
+
+impl ParameterField {
+    /// Declares what the field stores on the pass `pass` dispatching its kernel, when its WGSL
+    /// type alone does not say it, then connects its pin to `value`.
+    pub fn connect(
+        &self,
+        pass: &mut DtnAllInOneComputePass,
+        value: OutputPin<TypedAtConstruction>,
+    ) -> Result<()> {
+        if let Some(encoding) = self.stored_as {
+            pass.declare_uniform_field(&self.name, encoding)?;
+        }
+        pass.input_pin(&self.name)?.connect(value)
+    }
 }
 
 /// The update kernel: every rule's forces summed, the integration, the constraints in order,
@@ -159,7 +185,13 @@ fn kernel_interface(
     let mut parameters = Vec::new();
     // A seeding kernel runs once, outside any step: no time passes.
     let (mut fields, dt) = match purpose {
-        Purpose::Update => (String::from("    dt: f32,\n"), "parameters.dt"),
+        Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn => {
+            (String::from("    dt: f32,\n"), "parameters.dt")
+        }
+        Purpose::Emit { .. } => (
+            String::from("    dt: f32,\n    grown_by: u32,\n"),
+            "parameters.dt",
+        ),
         Purpose::Seed { .. } => (String::new(), "0.0"),
     };
     wgsl += &built_in_functions_wgsl(dt);
@@ -174,6 +206,7 @@ fn kernel_interface(
                 name,
                 rule: rule.id,
                 slot: input.contract.id.clone(),
+                stored_as: parameter_stored_as(input)?,
             });
         }
     }
@@ -191,17 +224,21 @@ fn kernel_interface(
         next_binding - 1
     };
     let bound = (plan.attributes.iter()).filter(|attribute| match purpose {
-        Purpose::Update => attribute.storage != Storage::Folded,
+        Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn => {
+            attribute.storage != Storage::Folded
+        }
         Purpose::Seed {
             attribute: seeded, ..
         } => attribute.key == *seeded,
+        Purpose::Emit { .. } => false,
     });
     for attribute in bound {
         let name = format!("attribute_{}", local_name(&attribute.key, rules)?);
-        // The seeding kernel writes its attribute's first value.
+        // A seeding kernel writes its attribute's first value, a spawning one every attribute's.
         let access = match (purpose, attribute.storage) {
-            (Purpose::Seed { .. }, _) | (Purpose::Update, Storage::ReadWrite) => "read_write",
-            (Purpose::Update, Storage::ReadOnly | Storage::Folded) => "read",
+            (Purpose::Seed { .. } | Purpose::Spawn, _)
+            | (Purpose::Update | Purpose::PoolUpdate { .. }, Storage::ReadWrite) => "read_write",
+            (Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Emit { .. }, _) => "read",
         };
         wgsl += &format!(
             "@group(0) @binding({}) var<storage, {access}> {name}: array<{}>;\n",
@@ -221,6 +258,12 @@ fn kernel_interface(
             column_bindings.push((*role, name));
         }
     }
+    for (name, access, ty) in pool::pool_bindings(purpose) {
+        wgsl += &format!(
+            "@group(0) @binding({}) var<storage, {access}> {name}: {ty};\n",
+            binding()
+        );
+    }
     Ok(KernelInterface {
         prelude: wgsl,
         parameters,
@@ -232,7 +275,15 @@ fn kernel_interface(
 /// What a kernel is for, which decides what it binds.
 #[derive(Clone, Copy)]
 enum Purpose<'a> {
+    /// Updates a fixed population's particles, one per invocation.
     Update,
+    /// Updates a pool's living particles, through its alive list, then its kill rules, if it
+    /// `kills`.
+    PoolUpdate { kills: bool },
+    /// Gives birth to one spawner's particles.
+    Spawn,
+    /// Decides how many particles each of the system's `spawners` gives birth to.
+    Emit { spawners: usize },
     /// Gives `attribute` its first value, from the population's columns of these roles and the
     /// Init rules.
     Seed {
@@ -273,9 +324,17 @@ struct Entry<'a> {
 
 impl Entry<'_> {
     fn update_wgsl(&self) -> Result<String> {
-        let mut body = self.loads()?;
+        let mut body = self.loads("index")?;
+        body += &self.update_stages()?;
+        body += &self.stores("index")?;
+        self.entry_point(&body)
+    }
 
+    /// Every rule's forces summed, the integration, the constraints in order, then `evolve`, on
+    /// the locals.
+    fn update_stages(&self) -> Result<String> {
         // The aliases are gone from the written parts: naga resolves them.
+        let mut body = String::new();
         let vec = attribute_wgsl_type(force_encoding(self.dimension))?;
         body += &format!("    var force = {vec}();\n");
         let mut force_outputs = Vec::new();
@@ -304,8 +363,7 @@ impl Entry<'_> {
             body += &self.assign_outputs(*id, StageKind::Constrain, &output)?;
         }
         body += &self.evolve()?;
-        body += &self.stores()?;
-        self.entry_point(&body)
+        Ok(body)
     }
 
     /// Each particle's first value of `seeded`: from its population's columns, the row's index as
@@ -355,14 +413,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         ))
     }
 
-    fn loads(&self) -> Result<String> {
+    /// Each attribute's local, loaded from its buffer at the index `at` names, or folded to its
+    /// default.
+    fn loads(&self, at: &str) -> Result<String> {
         let mut loads = String::new();
         for attribute in &self.plan.attributes {
             let local = local_name(&attribute.key, self.rules)?;
             let value = match attribute.storage {
                 Storage::Folded => self.default_wgsl(attribute)?,
                 Storage::ReadOnly | Storage::ReadWrite => {
-                    format!("{}[index]", self.binding(&attribute.key)?)
+                    format!("{}[{at}]", self.binding(&attribute.key)?)
                 }
             };
             loads += &format!("    var {local} = {value};\n");
@@ -379,12 +439,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         }
     }
 
-    fn stores(&self) -> Result<String> {
+    /// Each read-write attribute's local, stored into its buffer at the index `at` names.
+    fn stores(&self, at: &str) -> Result<String> {
         let mut stores = String::new();
         for attribute in &self.plan.attributes {
             if attribute.storage == Storage::ReadWrite {
                 stores += &format!(
-                    "    {}[index] = {};\n",
+                    "    {}[{at}] = {};\n",
                     self.binding(&attribute.key)?,
                     local_name(&attribute.key, self.rules)?
                 );
@@ -764,6 +825,77 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.evolve_out + amount());
         update_kernel_of(vec![instance(1, &phase)]);
     }
 
+    const SPRAY: &str = r"
+struct SpawnIn { element_id: u32 }
+struct SpawnOut { velocity: Vec }
+fn emit_count() -> u32 { return 3u; }
+fn ended() -> bool { return speed() < 0.0; }
+fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.element_id % 3u); return SpawnOut(up); }
+";
+    const AGE: &str = r"
+struct EvolveIn { age: f32 }
+struct EvolveOut { age: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.age + dt()); }
+";
+    const KILL_OLD: &str = r"
+struct KillIn { age: f32 }
+fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
+";
+
+    /// A pool's kernels validate: the emit kernel serving two spawners, each one's spawning
+    /// kernel running its `spawn` then the Init rules reaching it, the update over the alive list
+    /// ending with the kill rule, the gather of the output Table and the push of a grown pool's
+    /// slots.
+    #[test]
+    fn a_pools_kernels_validate() {
+        let spray = rule(SPRAY, "speed");
+        let init_velocity = rule(INIT_VELOCITY, "speed");
+        let gravity = rule(GRAVITY, "strength");
+        let age = rule(AGE, "unused");
+        let kill = rule(KILL_OLD, "lifetime");
+        let source = SystemSource {
+            dimension: Dimension::Two,
+            rules: vec![
+                instance(1, &spray),
+                instance(2, &spray),
+                instance(3, &gravity),
+                instance(4, &age),
+                instance(5, &kill),
+            ],
+            populations: Vec::new(),
+            external_reads: Vec::new(),
+        };
+        let plan = plan_particle_system(&source).unwrap();
+        verify_valid(&emit_kernel(&source, &plan).unwrap());
+        for index in 0..2 {
+            let kernel = spawn_kernel(&source, &plan, index).unwrap();
+            verify_valid(&kernel);
+            // The spawner's and the Init rules' inputs alone.
+            assert_eq!(kernel.parameters.len(), 1);
+        }
+        let update = pool_update_kernel(&source, &plan).unwrap();
+        verify_valid(&update);
+        assert!(update.wgsl.contains("_kill("), "{}", update.wgsl);
+        let rules = sorted(&source.rules);
+        let gathered: Vec<(AttributeKey, slots::Encoding)> = (plan.attributes.iter())
+            .map(|attribute| (attribute.key.clone(), attribute.encoding))
+            .collect();
+        verify_valid_wgsl(&gather_kernel(&gathered, &rules).unwrap().wgsl);
+        verify_valid_wgsl(PUSH_SLOTS_WGSL);
+        // An Init rule reaching every spawner is in each spawning kernel, the spawner's own
+        // velocity turned off.
+        let mut sprayed = instance(1, &spray);
+        sprayed.undriven = HashSet::from([ElementRole::Velocity]);
+        let source = SystemSource {
+            rules: vec![sprayed, instance(2, &init_velocity)],
+            ..source
+        };
+        let plan = plan_particle_system(&source).unwrap();
+        let kernel = spawn_kernel(&source, &plan, 0).unwrap();
+        verify_valid(&kernel);
+        assert!(kernel.wgsl.contains("_init("), "{}", kernel.wgsl);
+    }
+
     /// The update kernel of a system of `rules` with no population, validated.
     fn update_kernel_of(rules: Vec<RuleInstance>) -> Kernel {
         let source = SystemSource {
@@ -792,11 +924,15 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.evolve_out + amount());
 
     /// Panics, showing the WGSL, unless naga parses and validates it.
     fn verify_valid(kernel: &Kernel) {
-        let module = naga::front::wgsl::parse_str(&kernel.wgsl)
-            .unwrap_or_else(|error| panic!("{error}\n{}", kernel.wgsl));
+        verify_valid_wgsl(&kernel.wgsl);
+    }
+
+    fn verify_valid_wgsl(wgsl: &str) {
+        let module =
+            naga::front::wgsl::parse_str(wgsl).unwrap_or_else(|error| panic!("{error}\n{wgsl}"));
         glsl_utils::validator()
             .validate(&module)
-            .unwrap_or_else(|error| panic!("{error:?}\n{}", kernel.wgsl));
+            .unwrap_or_else(|error| panic!("{error:?}\n{wgsl}"));
     }
 
     fn rule(wgsl: &str, input: &str) -> ReflectedRule {

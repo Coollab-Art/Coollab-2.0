@@ -1,0 +1,16 @@
+[
+  {
+    // Frame 0 is the first three particles at the spray's origin, frame 1
+    // a step later, frame 60 the spray at its steady state.
+    clock: { frames: [0, 1, 60] },
+    // Each step grows the attributes' buffers, gives birth into them and
+    // updates them in place, each pass handed the buffer the one before
+    // wrote. The two copies are the update's next alive list, a zeroed
+    // buffer the store keeps, and the alive count the births read before
+    // they append to it.
+    counters: {
+      "1": { BufferCopies: 2 },
+      "60": { BufferCopies: 2 },
+    },
+  },
+]

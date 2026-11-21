@@ -28,12 +28,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
             vec![gravity, init_velocity],
-            ParticlePopulation {
+            Some(ParticlePopulation {
                 id: NodeId::new(0, 3),
                 table,
-            },
+            }),
         )?;
-        system.population.connect(words)?;
+        system.population()?.connect(words)?;
         let strength = graph.add_node(DtnConstant::new(NumberValue(2.0)));
         system
             .rule_input(NodeId::new(0, 1), &SlotId::new("strength")?)?
@@ -45,7 +45,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         system
     };
     let particle_table = particles.output_table().clone();
-    let particles = graph.add_node(particles);
+    let particles = graph.add_node(particles).output_pin_named("particles")?;
     let sprites = {
         let mut sprites = DtnParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;

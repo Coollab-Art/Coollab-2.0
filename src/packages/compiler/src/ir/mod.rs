@@ -85,7 +85,7 @@ pub enum IrNode {
     ReadTable(Box<DtnReadTable>),
     KeepFirstElements(DtnKeepFirstElements),
     ElementCount(DtnElementCount),
-    PoolSnapshot(DtnPoolSnapshot),
+    PoolSnapshot(Box<DtnPoolSnapshot>),
     ReadBack(DtnReadBack),
     GatherElements(DtnGatherElements),
     // Boxed: it holds the Table it sorts, any number of columns.

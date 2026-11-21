@@ -44,4 +44,4 @@ pub struct PoolSnapshotOutputs {
     pub just_finished: OutputPin<DtyEvent>,
 }
 
-impl_ir_node!(DtnPoolSnapshot => outputs PoolSnapshotOutputs, PoolSnapshot);
+impl_ir_node!(boxed DtnPoolSnapshot => outputs PoolSnapshotOutputs, PoolSnapshot);

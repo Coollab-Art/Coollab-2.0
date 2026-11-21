@@ -9,6 +9,7 @@ use runtime::operations::prelude::{
     BindingAccess, DataType, DtyCount, DtyImageSize, ShaderStage, WriteMode,
 };
 use runtime::operations::wgpu;
+use slots::Encoding;
 use utils::{OptionExt, ResultExt};
 use utils::{Result, internal_error};
 
@@ -129,6 +130,15 @@ impl DtnAllInOneComputePass {
     /// texture has, or one whose format can't hold `Radiance`.
     pub fn declare_radiance_target(&mut self, name: &str) -> Result<()> {
         self.interface.declare_radiance_written(name)
+    }
+
+    /// Declares that the uniform field `name` stores `encoding`, and takes a
+    /// value of its kind, when the field's WGSL type alone does not say it:
+    /// a Bool in a `u32`. Errs on a name no field has, or one already
+    /// plugged.
+    pub fn declare_uniform_field(&mut self, name: &str, encoding: Encoding) -> Result<()> {
+        self.interface
+            .declare_ubo_field(&mut self.inputs, name, encoding.kind(), encoding, None)
     }
 
     /// Declares that the written buffer `buffer` holds as many elements as

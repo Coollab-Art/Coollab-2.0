@@ -2,8 +2,8 @@
 //! function per input slot. The dimension's aliases come after it too, apart, since a system's
 //! kernel declares them once for all its rules.
 
-use slots::InputSlot;
 use slots::prelude::Value;
+use slots::{BoolWidth, Encoding, InputSlot};
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
 
 /// The functions every rule may call besides its inputs': `dt()`, the duration of the step in
@@ -65,6 +65,20 @@ pub(super) fn parameter_wgsl_type(input: &InputSlot) -> Result<&'static str> {
     Ok(match ty {
         "bool" => "u32",
         ty => ty,
+    })
+}
+
+/// What a uniform field holding `input` stores, when its WGSL type alone does not say it: a
+/// Bool's `u32`.
+// TODO(Particles) an Enum input's `u32`, once a uniform field declares a value kind apart from
+// its encoding's: its pin is an Integer's until then, which an Enum cannot plug.
+pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>> {
+    let id = &input.contract.id;
+    let default = (input.default.as_ref())
+        .with_internal_context(|| format!("the input `{id}` has no default"))?;
+    Ok(match default {
+        Value::Bool(_) => Some(Encoding::Bool(BoolWidth::U32)),
+        _ => None,
     })
 }
 

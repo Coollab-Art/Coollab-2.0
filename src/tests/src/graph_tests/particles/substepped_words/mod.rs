@@ -29,12 +29,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
             vec![spring],
-            ParticlePopulation {
+            Some(ParticlePopulation {
                 id: NodeId::new(0, 3),
                 table,
-            },
+            }),
         )?;
-        system.population.connect(words)?;
+        system.population()?.connect(words)?;
         // The semi-implicit Euler step turns the oscillation by `acos(1 - stiffness dt^2 / 2)`.
         let stiffness = 7200.0 * (1.0 - 75_f64.to_radians().cos());
         let stiffness = graph.add_node(DtnConstant::new(NumberValue(stiffness)));
@@ -44,7 +44,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         system
     };
     let particle_table = particles.output_table().clone();
-    let particles = graph.add_node(particles);
+    let particles = graph.add_node(particles).output_pin_named("particles")?;
     let sprites = {
         let mut sprites = DtnParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;

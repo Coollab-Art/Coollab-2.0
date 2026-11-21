@@ -85,7 +85,7 @@ impl Execute for OpPoolSnapshot {
             ctx.warn(
                 user_error!(
                     "a pool grows to {grown} slots, which take {} MiB",
-                    grown * self.slot_size_in_bytes >> 20
+                    (grown * self.slot_size_in_bytes) >> 20
                 )
                 .fix("create fewer particles, or kill them sooner"),
             );

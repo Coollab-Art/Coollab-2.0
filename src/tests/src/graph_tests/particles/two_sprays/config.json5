@@ -1,0 +1,6 @@
+[
+  {
+    // Both sprays at their steady state.
+    clock: { frames: [60] },
+  },
+]

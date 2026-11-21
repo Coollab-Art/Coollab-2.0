@@ -1,0 +1,72 @@
+//! A pool of particles: a spray throwing three particles up from the bottom of the image each
+//! step, each in a direction of its own (`rules/spray.clbparticlerule`), pulled down by gravity,
+//! killed once older than 1.2 seconds (`age`, `kill_old`), drawn as sprites. Frame 0 shows the
+//! first three at the spray's origin - its one step lasts no time - frame 1 a step later, those
+//! three barely moved and three more at the origin, and frame 60 a fountain at its steady state:
+//! the particles born over the last 1.2 seconds, the oldest falling back, none older.
+
+use crate::Result;
+use compiler::data_graph::*;
+use compiler::ir::*;
+use compiler::particles::{
+    Dimension, DtnParticleSprites, DtnParticleSystem, ParticleRuleInstance, reflect_rule,
+};
+use coollab_formats::read_particle_rule;
+use glam::DVec2;
+use runtime::NodeId;
+use slots::SlotId;
+use slots::prelude::*;
+use std::collections::HashSet;
+
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
+    let particles = {
+        let mut system = DtnParticleSystem::new(
+            Dimension::Two,
+            vec![
+                rule(1, include_str!("../rules/spray.clbparticlerule"))?,
+                rule(2, include_str!("../rules/gravity.clbparticlerule"))?,
+                rule(3, include_str!("../rules/age.clbparticlerule"))?,
+                rule(4, include_str!("../rules/kill_old.clbparticlerule"))?,
+            ],
+            None,
+        )?;
+        for (rule, slot, value) in [
+            (1, "count", Value::Integer(IntegerValue(3))),
+            (
+                1,
+                "origin",
+                Value::Vector2(Vector2Value(DVec2::new(0.0, -0.8))),
+            ),
+            (1, "speed", Value::Number(NumberValue(2.0))),
+            (1, "spread", Value::Number(NumberValue(0.8))),
+            (1, "size", Value::Number(NumberValue(0.04))),
+            (1, "spraying", Value::Bool(BoolValue(true))),
+            (2, "strength", Value::Number(NumberValue(3.0))),
+            (4, "lifetime", Value::Number(NumberValue(1.2))),
+        ] {
+            system
+                .rule_input(NodeId::new(0, rule), &SlotId::new(slot)?)?
+                .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+        }
+        system
+    };
+    let particle_table = particles.output_table().clone();
+    let particles = graph.add_node(particles).output_pin_named("particles")?;
+    let sprites = {
+        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        sprites.particles.connect(particles)?;
+        graph.add_node(sprites)
+    };
+    graph.set_output(sprites);
+    Ok(Box::new(graph))
+}
+
+/// The rule file `text`, placed by the UiNode `counter`.
+fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
+    Ok(ParticleRuleInstance {
+        id: NodeId::new(0, counter),
+        rule: reflect_rule(&read_particle_rule(text)?.source)?,
+        undriven: HashSet::new(),
+    })
+}
