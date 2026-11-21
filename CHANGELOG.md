@@ -61,6 +61,14 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ "Restart the preview" command (in the command palette): empties every feedback trail and restarts the time, without recompiling
 - 💥 Projects saved by an earlier alpha lose the ISF shaders and images imported into them: import them again (the project's own scenes keep working)
 - ✨ Particle scenes: a new kind of scene (pick it from the scene tabs' `+`), where particle rules from your library move the rows of a Table - one particle each, through "Particles from Table" - and a Sprites node draws them; place the scene in a node graph like any other
+- ✨ Particle rules that conflict are sorted out for you: the most recent change wins - placing a rule, turning one of its "Drive" toggles back on, enabling it - and a notice says what it turned off; one undo brings everything back
+- ✨ Rules and "Particles from Table" can be disabled (in the Inspector, or the node's menu): a disabled one is left out of its particles, kept with its wires
+- ✨ A rule setting what a column of the particles' Table holds - their position, their colour - writes over it, and "Particles from Table" says which of its columns are overridden, and by which rule
+- 🤏 Hovering a particle rule in the node menu shows its documentation, what placing it would turn off, and which Table column it would override
+- 🤏 A particle scene's "Minimum rate" says the rate its particles actually step at, and whether its rules ask for more
+- 🤏 Particle scenes tell you when nothing sets where particles start, and when particles never die and keep piling up
+- 🤏 An input a rule does not use, because what it drives is turned off, is greyed out
+- 🤏 An error or a warning while rendering points at the node it comes from, as one while compiling does: a badge on the node, and "Show me where"
 - ✨ Several scenes in one project: tabs above the node graph to add, rename (double-click) and delete scenes, each keeping its own view
 - ✨ Your own node files: drop ISF shaders in `Documents/Coollab/Library`, and they appear in the node menu with ours (one with the same name as one of ours replaces it)
 - ✨ A project keeps the nodes it uses: it keeps working when their files are moved or deleted, and a changed node file shows an "Update" button on its nodes rather than changing your project behind your back
