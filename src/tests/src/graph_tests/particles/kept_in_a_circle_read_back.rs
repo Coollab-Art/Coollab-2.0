@@ -69,7 +69,7 @@ fn kept_in_a_circle(
     let pass = {
         let mut pass = DtnAllInOneComputePass::new(KEEP_WGSL, TextureReads::NONE)?;
         pass.label = Some("kept in a circle".to_owned());
-        pass.invocation_count_x.connect(rows.clone());
+        pass.invocation_count_x.connect(rows);
         for (column, element) in COLUMNS {
             let mut member = DtnBundleMember::new(Bundle::clone(table), &SlotId::new(column)?)?;
             member.bundle.connect(points.clone())?;
@@ -81,7 +81,7 @@ fn kept_in_a_circle(
                 "radius" => member,
                 _ => {
                     let mut zeroed = DtnZeroedBuffer::new(element)?;
-                    zeroed.length.connect(rows.clone());
+                    zeroed.length.connect(rows);
                     graph.add_node(zeroed)
                 }
             };

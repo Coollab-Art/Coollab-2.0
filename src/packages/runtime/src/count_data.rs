@@ -156,7 +156,7 @@ impl CountData {
         ctx.frame.flush()?;
         Ok(PendingReadback::in_flight(
             ReadbackMapping::new(readback, ctx.gpu.device.clone(), COUNT_SIZE_IN_BYTES),
-            |bytes| count_from_bytes(bytes),
+            count_from_bytes,
             |count| {
                 Data::Value(slots::prelude::Value::Integer(
                     slots::prelude::IntegerValue(i64::from(*count)),

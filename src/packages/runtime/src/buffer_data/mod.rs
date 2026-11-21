@@ -49,7 +49,7 @@ enum BufferContent {
 }
 
 /// How many elements a buffer holds: known on the CPU, or counted on the GPU
-/// - a pass appended them through an atomic counter - in a buffer of a
+/// (a pass appended them through an atomic counter) in a buffer of a
 /// `capacity`, what a shader may index. A Table's columns share one: a
 /// pool's columns, one count. Cheap to clone.
 #[derive(Clone, Debug)]

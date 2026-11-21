@@ -79,8 +79,8 @@ impl GpuContext<'_> {
         }
     }
 
-    /// Resolves a count pin (a workgroup count, a vertex index, ...) to the
-    /// `u32` the GPU takes. A negative or oversized value is a user error, and
+    /// Resolves an integer pin the GPU takes as a `u32` (a draw's first
+    /// vertex or instance) to it. A negative or oversized value is a user error, and
     /// names the pin, since a count pin is otherwise indistinguishable from its
     /// siblings in the message.
     #[track_caller]
