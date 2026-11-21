@@ -4,7 +4,7 @@
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
 use crate::{Encoding, TypeKind};
 use std::path::PathBuf;
-use utils::{Error, user_error};
+use utils::{Error, OptionExt, ResultExt, user_error};
 use utils::{ImageSize, Result};
 
 use crate::val_angle::*;
@@ -291,6 +291,22 @@ impl Value {
             Value::IntVector4(IntVector4Value(vector)) => vector.as_mut(),
             _ => return None,
         })
+    }
+
+    /// A value of `kind` from its serialized payload without the kind around it: `9.81` for a
+    /// Number, `[0, 1]` for a Vector2.
+    pub fn from_payload(kind: TypeKind, payload: &serde_json::Value) -> Result<Value> {
+        // A `Value` is serialized tagged with its variant, named as its kind is.
+        let kind_name = serde_json::to_value(kind).internal_context("naming a kind")?;
+        let kind_name = kind_name
+            .as_str()
+            .internal_context("a kind is serialized as its name")?;
+        let tagged = serde_json::Value::Object(
+            [(kind_name.to_owned(), payload.clone())]
+                .into_iter()
+                .collect(),
+        );
+        serde_json::from_value(tagged).with_context(|| format!("reading {payload} as a {kind:?}"))
     }
 
     /// What a value of `kind` starts at when nothing says otherwise: zero,

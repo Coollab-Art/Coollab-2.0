@@ -379,6 +379,23 @@ impl ElementRole {
             ElementRole::Id => "element_id",
         })
     }
+
+    /// What the user reads it as: "Color", "Element Id".
+    pub fn label(self) -> &'static str {
+        match self {
+            ElementRole::Position => "Position",
+            ElementRole::Rotation => "Rotation",
+            ElementRole::Color => "Color",
+            ElementRole::Velocity => "Velocity",
+            ElementRole::Age => "Age",
+            ElementRole::Lifetime => "Lifetime",
+            ElementRole::Radius => "Radius",
+            ElementRole::Scale => "Scale",
+            ElementRole::Size => "Size",
+            ElementRole::Opacity => "Opacity",
+            ElementRole::Id => "Element Id",
+        }
+    }
 }
 
 impl fmt::Display for ArchetypePart {

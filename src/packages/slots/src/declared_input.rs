@@ -1,5 +1,4 @@
-//! An input as a file declares it: one object of an ordered array, keyed by its `id`. Read by the
-//! file kinds whose inputs are written by hand (a particle rule's json5 block).
+//! An input as a file declares it, by hand: one object of an ordered array, keyed by its `id`.
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
@@ -7,7 +6,7 @@ use crate::{
     SimpleType, SlotId, TypeKind,
 };
 use serde::{Deserialize, Serialize};
-use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
+use utils::{Result, ResultExt, unsupported_error, user_error};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +28,7 @@ pub struct DeclaredInput {
     /// An Enum's options, as the slot's contract lists them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<OptionId>,
-    /// An Enum's is the dropdown of its options.
+    /// Refused on an Enum, whose editing is always the dropdown of its options.
     #[serde(default, skip_serializing_if = "is_default_editing")]
     pub editing: EditingSpec,
 }
@@ -71,48 +70,55 @@ impl DeclaredInput {
             simple.domain = self.domain;
             simple.options = self.options.clone();
         }
-        let editing_spec = match self.slot_type.kind() {
-            TypeKind::Enum => EditingSpec::of_options(self.enum_options()),
-            _ => self.editing.clone(),
+        let (default, editing_spec) = match self.slot_type.kind() {
+            TypeKind::Enum => {
+                if !is_default_editing(&self.editing) {
+                    return Err(user_error!("an Enum declares how it is edited").fix(
+                        "remove `editing`: an Enum is edited by the dropdown of its options",
+                    ));
+                }
+                let options = self.enum_options();
+                let default = Value::Enum(self.enum_default(&options)?);
+                (default, EditingSpec::of_options(options))
+            }
+            kind => (self.default_value(*kind)?, self.editing.clone()),
         };
-        let mut slot = InputSlot::new(contract).with_default(self.default_value()?, editing_spec);
+        let mut slot = InputSlot::new(contract).with_default(default, editing_spec);
         slot.label = self.label.clone();
         slot.description = self.description.clone();
         Ok(slot)
     }
 
-    fn default_value(&self) -> Result<Value> {
-        let kind = *self.slot_type.kind();
-        if kind == TypeKind::Enum {
-            let options = self.enum_options();
-            return match &self.default {
-                Some(serde_json::Value::String(label)) => EnumValue::from_label(label, &options),
-                Some(other) => Err(user_error!(
-                    "an Enum's default is one of its options, not {other}"
-                )),
-                None => options
-                    .first()
-                    .map(EnumValue::from_option)
-                    .ok_or_else(|| user_error!("an Enum has no option").fix("list its options")),
-            }
-            .map(Value::Enum);
+    fn default_value(&self, kind: TypeKind) -> Result<Value> {
+        match &self.default {
+            Some(payload) => Value::from_payload(kind, payload).context("reading its default"),
+            None => Value::default_of_kind(kind)
+                .ok_or_else(|| unsupported_error!("a declared input of kind {kind:?}")),
         }
-        let Some(payload) = &self.default else {
-            return Value::default_of_kind(kind)
-                .ok_or_else(|| unsupported_error!("a declared input of kind {kind:?}"));
+    }
+
+    fn enum_default(&self, options: &[EnumOption]) -> Result<EnumValue> {
+        let listed = || {
+            (self.options.iter())
+                .map(|option| format!("`{option}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
         };
-        // A `Value` is serialized tagged with its kind; the file writes the payload alone.
-        let kind_name = serde_json::to_value(kind).internal_context("naming a kind")?;
-        let kind_name = kind_name
-            .as_str()
-            .internal_context("a kind is serialized as its name")?;
-        let tagged = serde_json::Value::Object(
-            [(kind_name.to_owned(), payload.clone())]
-                .into_iter()
-                .collect(),
-        );
-        serde_json::from_value(tagged)
-            .with_context(|| format!("reading the default {payload} as a {kind:?}"))
+        match &self.default {
+            Some(serde_json::Value::String(label)) => {
+                match options.iter().find(|option| option.as_string == *label) {
+                    Some(option) => Ok(EnumValue::from_option(option)),
+                    None => Err(user_error!("its default `{label}` is none of its options")
+                        .fix(format!("pick one of {}", listed()))),
+                }
+            }
+            Some(other) => Err(user_error!("its default {other} is not an option's id")
+                .fix(format!("pick one of {}", listed()))),
+            None => options
+                .first()
+                .map(EnumValue::from_option)
+                .ok_or_else(|| user_error!("an Enum has no option").fix("list its options")),
+        }
     }
 
     fn enum_options(&self) -> Vec<EnumOption> {
@@ -185,6 +191,22 @@ mod tests {
     fn a_duplicate_id_is_refused() {
         let declared = read(
             r#"[{"id": "gain", "type": {"kind": "Number"}}, {"id": "gain", "type": {"kind": "Integer"}}]"#,
+        );
+        assert!(declared_input_slots(&declared).is_err());
+    }
+
+    #[test]
+    fn an_enum_default_none_of_its_options_is_refused() {
+        let declared = read(
+            r#"[{"id": "mode", "type": {"kind": "Enum"}, "options": ["calm", "wild"], "default": "wlid"}]"#,
+        );
+        assert!(declared_input_slots(&declared).is_err());
+    }
+
+    #[test]
+    fn an_enum_declaring_its_editing_is_refused() {
+        let declared = read(
+            r#"[{"id": "mode", "type": {"kind": "Enum"}, "options": ["calm"], "editing": {"step": 2}}]"#,
         );
         assert!(declared_input_slots(&declared).is_err());
     }
