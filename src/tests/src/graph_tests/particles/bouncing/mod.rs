@@ -1,0 +1,163 @@
+//! Bounce in Bounds, a shipped rule (`res/Library/Particles`): ten balls of a Table, each thrown in
+//! a direction of its own (Init Velocity at Random), falling (Gravity) and bouncing off the sides
+//! of a box smaller than the image, losing a fifth of their speed at each bounce. Frame 120 shows
+//! every ball still in the box, two seconds later - without the rule, they would have fallen far
+//! out of the image - some resting near its floor, having lost their speed bouncing.
+
+use crate::Result;
+use compiler::data_graph::*;
+use compiler::ir::*;
+use compiler::particles::{
+    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+    ParticleRuleInstance, reflect_rule,
+};
+use compiler::pin::{OutputPin, TypedAtConstruction};
+use coollab_formats::read_particle_rule;
+use glam::DVec2;
+use runtime::NodeId;
+use slots::prelude::*;
+use slots::{Member, SlotId, SlotType, Table, TypeKind};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+/// The text of the shipped rule file at `path`, in `res/Library/Particles`, without its
+/// extension.
+macro_rules! shipped {
+    ($path:literal) => {
+        include_str!(concat!(
+            "../../../../../apps/editor/res/Library/Particles/",
+            $path,
+            ".clbparticlerule"
+        ))
+    };
+}
+
+pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+    bouncing()
+}
+
+/// The same system again, in the same process: it draws the same image.
+pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+    bouncing()
+}
+
+fn bouncing() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
+    let (points, table) = points(&mut graph)?;
+    let velocity = rule(1, shipped!("Init/Init Velocity at Random"))?;
+    let gravity = rule(2, shipped!("Force/Gravity"))?;
+    let bounce = rule(3, shipped!("Constraint/Bounce in Bounds"))?;
+    let rules = vec![velocity, gravity, bounce];
+    let particles = {
+        let mut system = DtnParticleSystem::new(
+            Dimension::Two,
+            rules.clone(),
+            Some(ParticlePopulation {
+                id: NodeId::new(0, 4),
+                table,
+            }),
+            MinRateFrom::Rules,
+        )?;
+        system.population()?.connect(points)?;
+        feed_inputs(
+            &mut graph,
+            &mut system,
+            &rules,
+            &[
+                (1, "speed", number(1.5)),
+                (2, "strength", number(3.0)),
+                (3, "size", vector(2.0, 1.6)),
+            ],
+        )?;
+        system
+    };
+    let particle_table = particles.output_table().clone();
+    let particles = graph.add_node(particles).output_pin_named("particles")?;
+    let sprites = {
+        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        sprites.particles.connect(particles)?;
+        graph.add_node(sprites)
+    };
+    graph.set_output(sprites);
+    Ok(Box::new(graph))
+}
+
+/// The shipped rule file `text`, placed by the UiNode `counter`.
+fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
+    Ok(ParticleRuleInstance {
+        id: NodeId::new(0, counter),
+        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
+        undriven: HashSet::new(),
+    })
+}
+
+/// Each value input of each rule of `system` fed its value in `values`, by its rule and its
+/// slot, else its default.
+fn feed_inputs(
+    graph: &mut DataGraph,
+    system: &mut DtnParticleSystem,
+    rules: &[ParticleRuleInstance],
+    values: &[(u64, &str, Value)],
+) -> Result<()> {
+    for rule in rules {
+        let inputs = rule.rule.inputs(Dimension::Two).unwrap_or_default();
+        for input in inputs.iter().filter(|input| !input.contract.compile_time) {
+            let slot = &input.contract.id;
+            let value = (values.iter())
+                .find(|(counter, id, _)| {
+                    NodeId::new(0, *counter) == rule.id && *id == slot.as_str()
+                })
+                .map(|(_, _, value)| value.clone())
+                .or_else(|| input.default.clone())
+                .expect("a rule's value input has a default");
+            system
+                .rule_input(rule.id, slot)?
+                .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+        }
+    }
+    Ok(())
+}
+
+fn number(value: f64) -> Value {
+    Value::Number(NumberValue(value))
+}
+
+fn vector(x: f64, y: f64) -> Value {
+    Value::Vector2(Vector2Value(DVec2::new(x, y)))
+}
+
+/// Points parsed from `CSV`, each with its radius, and their Table's type.
+fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+    let column = |id: &str, kind| -> Result<Member> {
+        Ok(Member {
+            id: SlotId::new(id)?,
+            slot_type: SlotType::column_of(kind),
+            role: None,
+        })
+    };
+    let table = Table::new(
+        vec![
+            column("position", TypeKind::Vector2)?,
+            column("radius", TypeKind::Number)?,
+        ],
+        vec![],
+    )?;
+    let mut parse = DtnParseCsv::new(table.clone())?;
+    parse
+        .bytes
+        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+    Ok((graph.add_node(parse), table))
+}
+
+const CSV: &str = r"position_x,position_y,radius
+-0.6,0.3,0.05
+-0.3,0.5,0.05
+0,0.2,0.05
+0.3,0.6,0.05
+0.6,0.4,0.05
+-0.5,-0.2,0.05
+-0.1,-0.4,0.05
+0.2,-0.1,0.05
+0.5,-0.3,0.05
+0.1,0.4,0.05
+";

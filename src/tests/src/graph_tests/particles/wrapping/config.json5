@@ -1,0 +1,7 @@
+[
+  {
+    // Where the Table puts them, then a second along, every particle still in
+    // the box.
+    clock: { frames: [0, 60] },
+  },
+]

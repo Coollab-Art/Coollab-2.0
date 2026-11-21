@@ -1,0 +1,7 @@
+[
+  {
+    // Half a second along, mid-flight, then two seconds along, every ball still
+    // in the box.
+    clock: { frames: [30, 120] },
+  },
+]

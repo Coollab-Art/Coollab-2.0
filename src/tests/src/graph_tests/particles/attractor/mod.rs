@@ -1,0 +1,134 @@
+//! An attractor from the shipped rules (`res/Library/Particles`): particles born all over the
+//! image (Spawn at Rate, Init Position in Box), each drifting off in a direction of its own (Init
+//! Velocity at Random), pulled toward a point right of the centre (Attractor) and slowed (Drag), so
+//! they settle around it rather than orbit it, turning from yellow to red and shrinking over their
+//! lives (Age, Init Lifetime, Color over Life, Radius over Life), dying at their end (Kill by
+//! Lifetime). Frame 90 shows a cluster around the point, of the particles longest pulled, smaller
+//! and redder, the yellow newborns still spread over the image - which only the attraction can
+//! gather: without it, they would drift apart.
+
+use crate::Result;
+use compiler::data_graph::*;
+use compiler::ir::*;
+use compiler::particles::{
+    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
+    reflect_rule,
+};
+use coollab_formats::read_particle_rule;
+use glam::DVec2;
+use runtime::NodeId;
+use slots::prelude::*;
+use std::collections::HashSet;
+use std::sync::Arc;
+
+/// The text of the shipped rule file at `path`, in `res/Library/Particles`, without its
+/// extension.
+macro_rules! shipped {
+    ($path:literal) => {
+        include_str!(concat!(
+            "../../../../../apps/editor/res/Library/Particles/",
+            $path,
+            ".clbparticlerule"
+        ))
+    };
+}
+
+pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+    attractor()
+}
+
+/// The same system again, in the same process: it draws the same image.
+pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+    attractor()
+}
+
+fn attractor() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
+    let spawn = rule(1, shipped!("Spawn/Spawn at Rate"))?;
+    let position = rule(2, shipped!("Init/Init Position in Box"))?;
+    let velocity = rule(3, shipped!("Init/Init Velocity at Random"))?;
+    let attractor = rule(4, shipped!("Force/Attractor"))?;
+    let age = rule(5, shipped!("Evolve/Age"))?;
+    let lifetime = rule(6, shipped!("Init/Init Lifetime"))?;
+    let kill = rule(7, shipped!("Kill/Kill by Lifetime"))?;
+    let color = rule(8, shipped!("Evolve/Color over Life"))?;
+    let radius = rule(9, shipped!("Evolve/Radius over Life"))?;
+    let drag = rule(10, shipped!("Force/Drag"))?;
+    let rules = vec![
+        spawn, position, velocity, attractor, age, lifetime, kill, color, radius, drag,
+    ];
+    let particles = {
+        let mut system =
+            DtnParticleSystem::new(Dimension::Two, rules.clone(), None, MinRateFrom::Rules)?;
+        feed_inputs(
+            &mut graph,
+            &mut system,
+            &rules,
+            &[
+                (1, "rate", number(150.0)),
+                (2, "size", vector(2.6, 2.0)),
+                (3, "speed", number(0.2)),
+                (4, "center", vector(0.4, 0.0)),
+                (4, "strength", number(1.5)),
+                (6, "lifetime", number(2.5)),
+                (9, "start", number(0.03)),
+                (9, "end", number(0.015)),
+                (10, "amount", number(1.0)),
+            ],
+        )?;
+        system
+    };
+    let particle_table = particles.output_table().clone();
+    let particles = graph.add_node(particles).output_pin_named("particles")?;
+    let sprites = {
+        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        sprites.particles.connect(particles)?;
+        graph.add_node(sprites)
+    };
+    graph.set_output(sprites);
+    Ok(Box::new(graph))
+}
+
+/// The shipped rule file `text`, placed by the UiNode `counter`.
+fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
+    Ok(ParticleRuleInstance {
+        id: NodeId::new(0, counter),
+        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
+        undriven: HashSet::new(),
+    })
+}
+
+/// Each value input of each rule of `system` fed its value in `values`, by its rule and its
+/// slot, else its default.
+fn feed_inputs(
+    graph: &mut DataGraph,
+    system: &mut DtnParticleSystem,
+    rules: &[ParticleRuleInstance],
+    values: &[(u64, &str, Value)],
+) -> Result<()> {
+    for rule in rules {
+        let inputs = rule.rule.inputs(Dimension::Two).unwrap_or_default();
+        for input in inputs.iter().filter(|input| !input.contract.compile_time) {
+            let slot = &input.contract.id;
+            let value = (values.iter())
+                .find(|(counter, id, _)| {
+                    NodeId::new(0, *counter) == rule.id && *id == slot.as_str()
+                })
+                .map(|(_, _, value)| value.clone())
+                .or_else(|| input.default.clone())
+                .expect("a rule's value input has a default");
+            system
+                .rule_input(rule.id, slot)?
+                .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+        }
+    }
+    Ok(())
+}
+
+fn number(value: f64) -> Value {
+    Value::Number(NumberValue(value))
+}
+
+fn vector(x: f64, y: f64) -> Value {
+    Value::Vector2(Vector2Value(DVec2::new(x, y)))
+}

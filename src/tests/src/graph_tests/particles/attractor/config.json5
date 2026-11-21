@@ -1,0 +1,7 @@
+[
+  {
+    // A second and a half along: the particles born first gathered around the
+    // point.
+    clock: { frames: [90] },
+  },
+]
