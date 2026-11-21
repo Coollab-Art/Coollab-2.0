@@ -235,6 +235,65 @@ fn init() -> Out { return Out(1.0); }
     assert_eq!(gain_used_when(unread, &[]), None);
 }
 
+const GAIN_AND_STRENGTH: [&str; 2] = [
+    GAIN,
+    r#"{"id": "strength", "type": {"kind": "Number"}, "default": 1.0}"#,
+];
+
+#[test]
+fn a_slot_through_a_pointer_reaches_what_the_pointee_reaches() {
+    let read_by_a_helper = r"
+struct Out { color: vec4<f32>, opacity: f32 }
+fn doubled(p: ptr<function, f32>) -> f32 { return *p * 2.0; }
+fn evolve() -> Out { var g = gain(); return Out(vec4<f32>(doubled(&g)), strength()); }
+";
+    assert_eq!(
+        used_when(read_by_a_helper, &GAIN_AND_STRENGTH, &[]),
+        Some(toggle("drive_color"))
+    );
+    let written_by_a_helper = r"
+struct Out { color: vec4<f32>, opacity: f32 }
+fn set_to_gain(p: ptr<function, f32>) { *p = gain(); }
+fn evolve() -> Out { var b = 0.0; set_to_gain(&b); return Out(vec4<f32>(b), strength()); }
+";
+    assert_eq!(
+        used_when(written_by_a_helper, &GAIN_AND_STRENGTH, &[]),
+        Some(toggle("drive_color"))
+    );
+}
+
+#[test]
+fn a_slot_deciding_a_helper_s_write_reaches_what_it_writes() {
+    let wgsl = r"
+struct Out { color: vec4<f32>, opacity: f32 }
+fn set_bright(p: ptr<function, f32>) { if gain() > 0.5 { *p = 1.0; } }
+fn evolve() -> Out { var b = 0.0; set_bright(&b); return Out(vec4<f32>(b), strength()); }
+";
+    assert_eq!(
+        used_when(wgsl, &GAIN_AND_STRENGTH, &[]),
+        Some(toggle("drive_color"))
+    );
+}
+
+#[test]
+fn a_slot_stored_in_a_global_is_always_used() {
+    let wgsl = r"
+var<private> boost: f32;
+struct Out { color: vec4<f32>, opacity: f32 }
+fn evolve() -> Out { boost = gain(); return Out(vec4<f32>(boost), strength()); }
+";
+    assert_eq!(used_when(wgsl, &GAIN_AND_STRENGTH, &[]), None);
+}
+
+#[test]
+fn a_struct_literal_stored_in_a_local_keeps_its_fields_apart() {
+    let wgsl = r"
+struct Out { color: vec4<f32>, opacity: f32 }
+fn evolve() -> Out { var out = Out(vec4<f32>(gain()), 1.0); return out; }
+";
+    assert_eq!(gain_used_when(wgsl, &[]), Some(toggle("drive_color")));
+}
+
 #[test]
 fn a_hand_written_condition_wins() {
     let wgsl = r"
@@ -251,7 +310,12 @@ fn evolve() -> Out { return Out(vec4<f32>(gain()), 1.0); }
 }
 
 fn gain_used_when(wgsl: &str, attributes: &[&str]) -> Option<Condition> {
-    let rule = reflect(wgsl, &[GAIN], attributes).unwrap();
+    used_when(wgsl, &[GAIN], attributes)
+}
+
+/// The first input's derived condition.
+fn used_when(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> Option<Condition> {
+    let rule = reflect(wgsl, inputs, attributes).unwrap();
     rule.inputs[0].contract.used_when.clone()
 }
 

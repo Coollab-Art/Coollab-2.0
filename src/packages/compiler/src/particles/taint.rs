@@ -1,13 +1,17 @@
 //! Which of a rule's slots reach which of its stages' results: a conservative taint analysis on
-//! naga IR, from each call of a slot's generated function through expressions, locals and helper
-//! calls to the fields a stage returns. A slot read in a branch, loop or `switch` condition
-//! reaches every field its stage returns. Over-approximating is the safe direction: a slot wrongly
-//! found used only stays enabled.
+//! naga IR, from each call of a slot's generated function through expressions, locals, globals,
+//! pointers and helper calls to the fields a stage returns. A slot read in a branch, loop or
+//! `switch` condition reaches every field its stage returns. Over-approximating is the safe
+//! direction: a slot wrongly found used only stays enabled.
 
-use naga::{Block, Expression, Function, Handle, LocalVariable, Module, Statement, TypeInner};
+use naga::{
+    Block, Expression, Function, GlobalVariable, Handle, LocalVariable, Module, Statement,
+    TypeInner,
+};
 use std::collections::{BTreeSet, HashMap};
 
-/// Where a value comes from: a slot of the rule, by its index, or (in a helper) an argument.
+/// Where a value comes from: a slot of the rule, by its index, or (in a helper) an argument -
+/// for a pointer argument, what it points to.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 enum Source {
     Slot(usize),
@@ -16,24 +20,33 @@ enum Source {
 
 type Taint = BTreeSet<Source>;
 
-/// The slots reaching what a function returns: one set per field of a returned struct, or one
-/// for any other result.
+/// The slots reaching what a stage returns.
+pub(super) struct StageReach {
+    /// One set per field of a returned struct, or one for any other result.
+    pub fields: Vec<BTreeSet<usize>>,
+    /// Stored into a global, which another function may read: used whatever is driven.
+    pub stored_in_globals: BTreeSet<usize>,
+}
+
 pub(super) fn slots_reaching_result(
     module: &Module,
     function: &Function,
     slot_functions: &HashMap<Handle<Function>, usize>,
-) -> Vec<BTreeSet<usize>> {
+) -> StageReach {
     let mut summaries = HashMap::new();
     let analysis = analyse(module, function, slot_functions, &mut summaries);
-    (analysis.returned.iter())
-        .map(|taint| {
-            taint
-                .iter()
-                .filter_map(|source| match source {
-                    Source::Slot(slot) => Some(*slot),
-                    Source::Argument(_) => None,
-                })
-                .collect()
+    StageReach {
+        fields: analysis.returned.iter().map(slots_of).collect(),
+        stored_in_globals: slots_of(&analysis.stored_in_globals),
+    }
+}
+
+fn slots_of(taint: &Taint) -> BTreeSet<usize> {
+    taint
+        .iter()
+        .filter_map(|source| match source {
+            Source::Slot(slot) => Some(*slot),
+            Source::Argument(_) => None,
         })
         .collect()
 }
@@ -43,14 +56,15 @@ pub(super) fn slots_reaching_result(
 struct Summary {
     /// Reaching its result, whole.
     returned: Taint,
-    /// Written through its pointer arguments.
     written_through_pointers: Taint,
+    stored_in_globals: Taint,
 }
 
 struct Analysis {
     /// Per returned field, or one entry for a result that is not a struct.
     returned: Vec<Taint>,
     written_through_pointers: Taint,
+    stored_in_globals: Taint,
 }
 
 fn analyse(
@@ -73,10 +87,14 @@ fn analyse(
         slot_functions,
         expressions: vec![Taint::new(); function.expressions.len()],
         locals: HashMap::new(),
-        call_results: HashMap::new(),
+        globals: HashMap::new(),
+        statement_results: HashMap::new(),
         control: Taint::new(),
         returned: vec![Taint::new(); field_count],
         written_through_pointers: Taint::new(),
+        stored_in_globals: Taint::new(),
+        writes_through_pointers: false,
+        writes_globals: false,
         changed: true,
     };
     // Taints only grow, so passes over the body until none changes reach a fixed point, loops
@@ -86,13 +104,23 @@ fn analyse(
         state.update_expressions();
         state.block(&function.body, summaries);
     }
+    // A write under a condition depends on it as much as a returned value does.
     let control = state.control.clone();
-    for field in &mut state.returned {
-        field.extend(control.iter().copied());
+    for returned in &mut state.returned {
+        returned.extend(control.iter().copied());
+    }
+    if state.writes_through_pointers {
+        state
+            .written_through_pointers
+            .extend(control.iter().copied());
+    }
+    if state.writes_globals {
+        state.stored_in_globals.extend(control.iter().copied());
     }
     Analysis {
         returned: state.returned,
         written_through_pointers: state.written_through_pointers,
+        stored_in_globals: state.stored_in_globals,
     }
 }
 
@@ -103,12 +131,26 @@ struct State<'a> {
     expressions: Vec<Taint>,
     /// Per local, whole (`None`) or per field of a struct local.
     locals: HashMap<(Handle<LocalVariable>, Option<u32>), Taint>,
-    call_results: HashMap<Handle<Expression>, Taint>,
+    globals: HashMap<Handle<GlobalVariable>, Taint>,
+    /// The results of calls and of the other statements giving one (an atomic, a subgroup
+    /// operation).
+    statement_results: HashMap<Handle<Expression>, Taint>,
     /// Reaching a branch, loop or `switch` condition.
     control: Taint,
     returned: Vec<Taint>,
     written_through_pointers: Taint,
+    stored_in_globals: Taint,
+    /// Whether it writes at all, even values no slot reaches: its conditions then decide them.
+    writes_through_pointers: bool,
+    writes_globals: bool,
     changed: bool,
+}
+
+/// Adds `taint` to `entry`, saying whether it grew.
+fn grow(entry: &mut Taint, taint: impl IntoIterator<Item = Source>) -> bool {
+    let before = entry.len();
+    entry.extend(taint);
+    entry.len() != before
 }
 
 impl State<'_> {
@@ -122,24 +164,21 @@ impl State<'_> {
                 Expression::FunctionArgument(index) => {
                     taint.insert(Source::Argument(*index));
                 }
-                Expression::CallResult(_) => {
-                    taint.extend(
-                        self.call_results
-                            .get(&handle)
-                            .into_iter()
-                            .flatten()
-                            .copied(),
-                    );
-                }
                 Expression::Load { pointer } => taint.extend(self.pointee_taint(*pointer)),
                 _ => {}
             }
-            self.grow_expression(handle, taint);
+            taint.extend(
+                self.statement_results
+                    .get(&handle)
+                    .into_iter()
+                    .flatten()
+                    .copied(),
+            );
+            self.changed |= grow(&mut self.expressions[handle.index()], taint);
         }
         for (local, variable) in self.function.local_variables.iter() {
             if let Some(init) = variable.init {
-                let taint = self.expressions[init.index()].clone();
-                self.grow_local((local, None), &taint);
+                self.store(Root::Local(local, None), init);
             }
         }
     }
@@ -174,20 +213,36 @@ impl State<'_> {
                     self.block(body, summaries);
                     self.block(continuing, summaries);
                 }
-                Statement::Store { pointer, value } => {
-                    let taint = self.expressions[value.index()].clone();
-                    self.store(*pointer, &taint);
-                }
+                Statement::Store { pointer, value } => self.store_through(*pointer, *value),
                 Statement::Call {
                     function,
                     arguments,
                     result,
                 } => self.call(*function, arguments, *result, summaries),
                 Statement::Return { value: Some(value) } => self.returns(*value),
-                Statement::Atomic { pointer, value, .. } => {
-                    let taint = self.expressions[value.index()].clone();
-                    self.store(*pointer, &taint);
+                Statement::Atomic {
+                    pointer,
+                    value,
+                    result,
+                    ..
+                } => {
+                    self.store_through(*pointer, *value);
+                    if let Some(result) = result {
+                        self.statement_result(*result, &[*pointer, *value]);
+                    }
                 }
+                Statement::WorkGroupUniformLoad { pointer, result } => {
+                    self.statement_result(*result, &[*pointer]);
+                }
+                Statement::SubgroupBallot { result, predicate } => {
+                    self.statement_result(*result, predicate.as_slice());
+                }
+                Statement::SubgroupGather {
+                    argument, result, ..
+                }
+                | Statement::SubgroupCollectiveOperation {
+                    argument, result, ..
+                } => self.statement_result(*result, &[*argument]),
                 Statement::Emit(_)
                 | Statement::Break
                 | Statement::Continue
@@ -197,12 +252,8 @@ impl State<'_> {
                 | Statement::MemoryBarrier(_)
                 | Statement::ImageStore { .. }
                 | Statement::ImageAtomic { .. }
-                | Statement::WorkGroupUniformLoad { .. }
                 | Statement::RayQuery { .. }
                 | Statement::RayPipelineFunction(_)
-                | Statement::SubgroupBallot { .. }
-                | Statement::SubgroupGather { .. }
-                | Statement::SubgroupCollectiveOperation { .. }
                 | Statement::CooperativeStore { .. } => {}
             }
         }
@@ -210,7 +261,7 @@ impl State<'_> {
 
     fn call(
         &mut self,
-        function: Handle<naga::Function>,
+        function: Handle<Function>,
         arguments: &[Handle<Expression>],
         result: Option<Handle<Expression>>,
         summaries: &mut HashMap<Handle<Function>, Summary>,
@@ -218,95 +269,118 @@ impl State<'_> {
         let summary = match self.slot_functions.get(&function) {
             Some(slot) => Summary {
                 returned: Taint::from([Source::Slot(*slot)]),
-                written_through_pointers: Taint::new(),
+                ..Summary::default()
             },
             None => summary_of(self.module, function, self.slot_functions, summaries),
         };
-        // A helper's sources, in the caller's terms: an argument becomes what the caller passed.
-        let in_caller = |taint: &Taint, state: &State| -> Taint {
-            taint
-                .iter()
+        // A helper's sources in the caller's terms: an argument becomes what the caller passed,
+        // and for a pointer what it points to.
+        let passed: Vec<Taint> = (arguments.iter())
+            .map(|argument| {
+                let mut taint = self.expressions[argument.index()].clone();
+                taint.extend(self.pointee_taint(*argument));
+                taint
+            })
+            .collect();
+        let in_caller = |taint: &Taint| -> Taint {
+            (taint.iter())
                 .flat_map(|source| match source {
                     Source::Slot(_) => vec![*source],
-                    Source::Argument(index) => (arguments.get(*index as usize))
-                        .map(|argument| {
-                            state.expressions[argument.index()]
-                                .iter()
-                                .copied()
-                                .collect()
-                        })
+                    Source::Argument(index) => (passed.get(*index as usize))
+                        .map(|taint| taint.iter().copied().collect())
                         .unwrap_or_default(),
                 })
                 .collect()
         };
         if let Some(result) = result {
-            let taint = in_caller(&summary.returned, self);
-            let entry = self.call_results.entry(result).or_default();
-            let before = entry.len();
-            entry.extend(taint);
-            self.changed |= entry.len() != before;
+            let taint = in_caller(&summary.returned);
+            let entry = self.statement_results.entry(result).or_default();
+            self.changed |= grow(entry, taint);
         }
-        if !summary.written_through_pointers.is_empty() {
-            let taint = in_caller(&summary.written_through_pointers, self);
+        let written = in_caller(&summary.written_through_pointers);
+        if !written.is_empty() {
             for argument in arguments {
-                self.store(*argument, &taint);
+                if let Some(root) = self.root(*argument) {
+                    self.grow_root(root, written.clone());
+                }
             }
         }
+        let stored = in_caller(&summary.stored_in_globals);
+        self.changed |= grow(&mut self.stored_in_globals, stored);
+    }
+
+    fn statement_result(&mut self, result: Handle<Expression>, operands: &[Handle<Expression>]) {
+        let taint: Taint = (operands.iter())
+            .flat_map(|operand| self.expressions[operand.index()].iter().copied())
+            .collect();
+        let entry = self.statement_results.entry(result).or_default();
+        self.changed |= grow(entry, taint);
     }
 
     /// What `value`, returned, gives each field of the result.
     fn returns(&mut self, value: Handle<Expression>) {
-        let fields = match &self.function.expressions[value] {
-            Expression::Compose { components, .. } if components.len() == self.returned.len() => {
-                components
-                    .iter()
+        let field_count = self.returned.len();
+        let fields: Vec<Taint> = match &self.function.expressions[value] {
+            Expression::Compose { components, .. } if components.len() == field_count => {
+                (components.iter())
                     .map(|component| self.expressions[component.index()].clone())
                     .collect()
             }
             Expression::Load { pointer } => match &self.function.expressions[*pointer] {
-                Expression::LocalVariable(local) => (0..self.returned.len())
-                    .map(|field| {
-                        let field = u32::try_from(field).ok();
-                        let mut taint = self
-                            .locals
-                            .get(&(*local, None))
-                            .cloned()
-                            .unwrap_or_default();
-                        taint.extend(
-                            self.locals
-                                .get(&(*local, field))
-                                .into_iter()
-                                .flatten()
-                                .copied(),
-                        );
-                        taint
+                Expression::LocalVariable(local) => (0..field_count)
+                    .map(|field| match u32::try_from(field) {
+                        Ok(field) => self.field_taint(*local, field),
+                        // Never: a struct has far fewer fields. The whole value is safe.
+                        Err(_) => self.expressions[value.index()].clone(),
                     })
                     .collect(),
-                _ => vec![self.expressions[value.index()].clone(); self.returned.len()],
+                _ => vec![self.expressions[value.index()].clone(); field_count],
             },
-            _ => vec![self.expressions[value.index()].clone(); self.returned.len()],
+            _ => vec![self.expressions[value.index()].clone(); field_count],
         };
         for (returned, taint) in self.returned.iter_mut().zip(fields) {
-            let before = returned.len();
-            returned.extend(taint);
-            self.changed |= returned.len() != before;
+            self.changed |= grow(returned, taint);
         }
     }
 
-    fn store(&mut self, pointer: Handle<Expression>, taint: &Taint) {
-        let mut taint = taint.clone();
-        taint.extend(self.expressions[pointer.index()].iter().copied());
-        match self.root(pointer) {
-            Some(Root::Local(local, field)) => self.grow_local((local, field), &taint),
-            Some(Root::Argument) => {
-                let before = self.written_through_pointers.len();
-                self.written_through_pointers.extend(taint);
-                self.changed |= self.written_through_pointers.len() != before;
-            }
-            // A global written here is read by another function, which this analysis does not
-            // follow.
-            None => {}
+    fn store_through(&mut self, pointer: Handle<Expression>, value: Handle<Expression>) {
+        let index_taint = self.expressions[pointer.index()].clone();
+        if let Some(root) = self.root(pointer) {
+            self.grow_root(root, index_taint);
+            self.store(root, value);
         }
+    }
+
+    /// Stores `value` at `root`, a struct literal into a whole local field by field.
+    fn store(&mut self, root: Root, value: Handle<Expression>) {
+        if let (Root::Local(local, None), Expression::Compose { components, .. }) =
+            (root, &self.function.expressions[value])
+            && self.is_struct_local(local)
+        {
+            for (field, component) in (0..).zip(components) {
+                let taint = self.expressions[component.index()].clone();
+                self.grow_root(Root::Local(local, Some(field)), taint);
+            }
+            return;
+        }
+        let taint = self.expressions[value.index()].clone();
+        self.grow_root(root, taint);
+    }
+
+    fn grow_root(&mut self, root: Root, taint: Taint) {
+        let entry = match root {
+            Root::Local(local, field) => self.locals.entry((local, field)).or_default(),
+            Root::Global(global) => {
+                self.writes_globals = true;
+                self.changed |= grow(&mut self.stored_in_globals, taint.iter().copied());
+                self.globals.entry(global).or_default()
+            }
+            Root::Argument(_) => {
+                self.writes_through_pointers = true;
+                &mut self.written_through_pointers
+            }
+        };
+        self.changed |= grow(entry, taint);
     }
 
     fn pointee_taint(&self, pointer: Handle<Expression>) -> Taint {
@@ -315,69 +389,69 @@ impl State<'_> {
                 .filter(|((candidate, _), _)| *candidate == local)
                 .flat_map(|(_, taint)| taint.iter().copied())
                 .collect(),
-            Some(Root::Local(local, Some(field))) => {
-                let mut taint = self.locals.get(&(local, None)).cloned().unwrap_or_default();
-                taint.extend(
-                    self.locals
-                        .get(&(local, Some(field)))
-                        .into_iter()
-                        .flatten()
-                        .copied(),
-                );
+            Some(Root::Local(local, Some(field))) => self.field_taint(local, field),
+            Some(Root::Global(global)) => self.globals.get(&global).cloned().unwrap_or_default(),
+            Some(Root::Argument(index)) => {
+                let mut taint = self.written_through_pointers.clone();
+                taint.insert(Source::Argument(index));
                 taint
             }
-            Some(Root::Argument) | None => Taint::new(),
+            None => Taint::new(),
         }
+    }
+
+    fn field_taint(&self, local: Handle<LocalVariable>, field: u32) -> Taint {
+        let whole = self.locals.get(&(local, None)).into_iter().flatten();
+        let one = self.locals.get(&(local, Some(field))).into_iter().flatten();
+        whole.chain(one).copied().collect()
     }
 
     /// The variable `pointer` points into: a local's field when it is one access deep.
     fn root(&self, pointer: Handle<Expression>) -> Option<Root> {
         match &self.function.expressions[pointer] {
             Expression::LocalVariable(local) => Some(Root::Local(*local, None)),
+            Expression::GlobalVariable(global) => Some(Root::Global(*global)),
             Expression::AccessIndex { base, index } => match &self.function.expressions[*base] {
                 Expression::LocalVariable(local) => Some(Root::Local(*local, Some(*index))),
                 _ => self.root(*base).map(Root::whole),
             },
             Expression::Access { base, .. } => self.root(*base).map(Root::whole),
-            Expression::FunctionArgument(_) => Some(Root::Argument),
+            Expression::FunctionArgument(index) => {
+                let argument = self.function.arguments.get(*index as usize)?;
+                let is_pointer = matches!(
+                    self.module.types[argument.ty].inner,
+                    TypeInner::Pointer { .. }
+                );
+                is_pointer.then_some(Root::Argument(*index))
+            }
             _ => None,
         }
     }
 
-    fn grow_expression(&mut self, handle: Handle<Expression>, taint: Taint) {
-        let entry = &mut self.expressions[handle.index()];
-        let before = entry.len();
-        entry.extend(taint);
-        self.changed |= entry.len() != before;
-    }
-
-    fn grow_local(&mut self, key: (Handle<LocalVariable>, Option<u32>), taint: &Taint) {
-        let entry = self.locals.entry(key).or_default();
-        let before = entry.len();
-        entry.extend(taint.iter().copied());
-        self.changed |= entry.len() != before;
+    fn is_struct_local(&self, local: Handle<LocalVariable>) -> bool {
+        let ty = self.function.local_variables[local].ty;
+        matches!(self.module.types[ty].inner, TypeInner::Struct { .. })
     }
 
     fn grow_control(&mut self, condition: Handle<Expression>) {
         let taint = self.expressions[condition.index()].clone();
-        let before = self.control.len();
-        self.control.extend(taint);
-        self.changed |= self.control.len() != before;
+        self.changed |= grow(&mut self.control, taint);
     }
 }
 
 #[derive(Clone, Copy)]
 enum Root {
     Local(Handle<LocalVariable>, Option<u32>),
+    Global(Handle<GlobalVariable>),
     /// A pointer argument of a helper.
-    Argument,
+    Argument(u32),
 }
 
 impl Root {
     fn whole(self) -> Self {
         match self {
             Root::Local(local, _) => Root::Local(local, None),
-            Root::Argument => Root::Argument,
+            Root::Global(_) | Root::Argument(_) => self,
         }
     }
 }
@@ -401,6 +475,7 @@ fn summary_of(
     let summary = Summary {
         returned: analysis.returned.into_iter().flatten().collect(),
         written_through_pointers: analysis.written_through_pointers,
+        stored_in_globals: analysis.stored_in_globals,
     };
     summaries.insert(function, summary.clone());
     summary
@@ -427,7 +502,7 @@ fn operands(expression: &Expression) -> Vec<Handle<Expression>> {
         Expression::AccessIndex { base, .. } => vec![*base],
         Expression::Splat { value, .. } => vec![*value],
         Expression::Swizzle { vector, .. } => vec![*vector],
-        // A load reads its pointee, which the analysis tracks apart.
+        // A load also reads its pointee, which the analysis tracks apart.
         Expression::Load { pointer } => vec![*pointer],
         Expression::ImageSample {
             image,

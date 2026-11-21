@@ -963,8 +963,10 @@ impl Signature {
     }
 
     fn verify_condition(&self, input: &InputSlotContract, condition: &Condition) -> Result<()> {
-        if self.controls_itself(input) {
-            return Err(user_error!("whether it is used depends on itself"));
+        if let Some(through) = self.controls_itself(input) {
+            return Err(user_error!(
+                "whether it is used depends, through `{through}`, on itself"
+            ));
         }
         self.verify_condition_part(condition)
     }
@@ -975,7 +977,8 @@ impl Signature {
             Condition::IsOneOf { slot, options } => (slot, Some(options)),
             Condition::AnyOf(conditions) => {
                 if conditions.is_empty() {
-                    return Err(user_error!("it is used when any of no condition holds"));
+                    return Err(user_error!("its `AnyOf` lists no condition")
+                        .fix("list at least one condition, or remove `used_when`"));
                 }
                 return conditions
                     .iter()
@@ -1011,8 +1014,8 @@ impl Signature {
         }
     }
 
-    /// Following `used_when` from `input` leads back to it.
-    fn controls_itself(&self, input: &InputSlotContract) -> bool {
+    /// The input through which following `used_when` from `input` leads back to it, if it does.
+    fn controls_itself<'a>(&'a self, input: &'a InputSlotContract) -> Option<&'a SlotId> {
         let mut visited = HashSet::new();
         let mut to_visit: Vec<&InputSlotContract> = vec![input];
         while let Some(current) = to_visit.pop() {
@@ -1021,14 +1024,14 @@ impl Signature {
             };
             for controlling in condition.controlling_slots() {
                 if controlling == &input.id {
-                    return true;
+                    return Some(&current.id);
                 }
                 if visited.insert(controlling) {
                     to_visit.extend(self.input(controlling));
                 }
             }
         }
-        false
+        None
     }
 }
 
@@ -1364,7 +1367,7 @@ mod tests {
     }
 
     #[test]
-    fn any_of_conditions_verifies_each_and_loops_through_any() {
+    fn any_of_verifies_each_condition_and_finds_a_loop_through_any() {
         let any_of = |slots: &[&str]| {
             Some(Condition::AnyOf(
                 slots

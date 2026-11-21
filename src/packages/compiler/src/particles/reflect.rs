@@ -3,7 +3,7 @@
 //! field is a role, `force`, or one of the rule's custom attributes.
 
 use super::generated::slot_functions_wgsl;
-use super::taint::slots_reaching_result;
+use super::taint::{StageReach, slots_reaching_result};
 use super::{
     DeclaredAttribute, Dimension, ParticleRuleSource, attribute_encoding_of, attribute_wgsl_type,
     force_encoding, role_encoding,
@@ -17,7 +17,7 @@ use slots::{
     Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
     InputSlotContract, Interface, SimpleType, SlotId, TypeKind,
 };
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use strum::IntoEnumIterator;
 use utils::{OptionExt, Result, ResultExt, first_duplicate, internal_error, user_error};
 
@@ -167,7 +167,7 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         .map(|declaration| custom_attribute(declaration, &supported))
         .collect::<Result<_>>()?;
     // A hand-written condition wins over the derived one.
-    let authored = (source.inputs.iter().zip(&first.slot_uses)).map(|(input, slot_use)| {
+    let conditioned = (source.inputs.iter().zip(&first.slot_uses)).map(|(input, slot_use)| {
         let mut input = input.clone();
         if input.contract.used_when.is_none() {
             input.contract.used_when = slot_use.condition();
@@ -175,7 +175,7 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         input
     });
     let interface = Interface {
-        inputs: authored.chain(drive_toggles(&stages)).collect(),
+        inputs: conditioned.chain(drive_toggles(&stages)).collect(),
         outputs: Vec::new(),
         functions: Vec::new(),
     };
@@ -310,8 +310,8 @@ fn reflect_in_dimension(
         };
         let line = reader.line(module.functions.get_span(handle));
         let stage = reader.stage(kind, function, line)?;
-        let reaching = slots_reaching_result(&module, function, &slot_functions);
-        record_slot_uses(&stage, &reaching, &mut slot_uses);
+        let reach = slots_reaching_result(&module, function, &slot_functions);
+        record_slot_uses(&stage, &reach, &mut slot_uses);
         stages.push(stage);
     }
     stages.sort_by_key(|stage| stage.kind);
@@ -354,17 +354,22 @@ impl SlotUse {
             .filter(|role| roles.contains(role))
             .map(|role| Condition::IsTrue(drive_toggle_id(role)))
             .collect();
+        // `Roles` holds at least the role that made it.
         match toggles.len() {
-            1 => toggles.pop(),
+            0 | 1 => toggles.pop(),
             _ => Some(Condition::AnyOf(toggles)),
         }
     }
 }
 
-/// Adds what `stage` gives each slot, `reaching` being the slots reaching each of its result's
-/// fields (one entry for a result that is not a struct).
-fn record_slot_uses(stage: &Stage, reaching: &[BTreeSet<usize>], slot_uses: &mut [SlotUse]) {
-    for (index, slots) in reaching.iter().enumerate() {
+/// Adds what `stage` gives each slot.
+fn record_slot_uses(stage: &Stage, reach: &StageReach, slot_uses: &mut [SlotUse]) {
+    for slot in &reach.stored_in_globals {
+        if let Some(slot_use) = slot_uses.get_mut(*slot) {
+            *slot_use = SlotUse::Always;
+        }
+    }
+    for (index, slots) in reach.fields.iter().enumerate() {
         let role = (stage.output.as_ref())
             .and_then(|output| output.fields.get(index))
             .and_then(|field| match field {
