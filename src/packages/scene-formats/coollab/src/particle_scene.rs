@@ -69,7 +69,7 @@ impl ParticleScene {
     /// at least at whatever its minimum rate input says; `None` when none
     /// asks.
     pub fn rules_min_rate(&self) -> Option<FrequencyValue> {
-        particle_rules_min_rate(&self.graph, &self.rules)
+        particle_rules_min_rate(&self.graph, &self.scenes, &self.rules, self.dimension)
     }
 
     fn parts(&self) -> ParticleSceneParts<'_> {

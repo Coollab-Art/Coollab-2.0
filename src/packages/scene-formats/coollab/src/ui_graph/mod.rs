@@ -57,7 +57,8 @@ mod tests;
 mod wiring;
 
 pub use particle_resolution::{
-    ParticleHint, TurnOff, particle_hints, resolve_particle_conflicts, turn_off_in,
+    ColumnOverride, ParticleHint, TurnOff, overridden_columns, particle_hints,
+    resolve_particle_conflicts, turn_off_in,
 };
 pub use particles::{
     MIN_RATE_INPUT, build_particle_preview_graph, makes_no_particles, particle_rules_min_rate,
@@ -348,8 +349,9 @@ fn verify_reads_only_declared_roles(graph: &DataGraph, interface: &Interface) ->
 
 /// The `DataGraph` showing what the UiNode `previewed` of `ui_graph` gives,
 /// its Input UiNodes at their defaults: the graph shown on its own. Only
-/// what `previewed` depends on is built: its first output is what the graph
-/// outputs. As [`build_scene_graph`] otherwise.
+/// what `previewed` depends on is built: its first image output is what the
+/// graph outputs, or its first output when it has no image. As
+/// [`build_scene_graph`] otherwise.
 pub fn build_preview_graph(
     ui_graph: &UiGraph,
     previewed: UiNodeIndex,
@@ -364,10 +366,11 @@ pub fn build_preview_graph(
     )?;
     // TODO(Editor) the output shown picked among the previewed UiNode's, as
     // the Preview tab picks among a scene's Output UiNodes.
-    let (_, output) = (lowered.producers.get(&previewed))
-        .internal_context("the previewed node was not built")?
-        .iter()
-        .next()
+    let outputs =
+        (lowered.producers.get(&previewed)).internal_context("the previewed node was not built")?;
+    let (_, output) = (outputs.iter())
+        .find(|(_, output)| output.data_type().is_image())
+        .or_else(|| outputs.iter().next())
         .internal_context("the previewed node has no output")?;
     let output = output.clone();
     lowered.graph.set_output(output);

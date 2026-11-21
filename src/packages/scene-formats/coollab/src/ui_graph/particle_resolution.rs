@@ -1,22 +1,19 @@
 //! What the editor tells and does about a particle scene's system before it
 //! compiles: its conflicts resolved as the most recent change wins
-//! ([`resolve_particle_conflicts`]), and the hints about what its rules leave
-//! to defaults ([`particle_hints`]).
+//! ([`resolve_particle_conflicts`]), the columns of its population's Table
+//! its rules write over ([`overridden_columns`]), and the hints about what
+//! its rules leave to defaults ([`particle_hints`]).
 
-use super::particles::{ParticleSceneParts, population_table};
-use super::{UiGraph, UiNode, UiNodeIndex};
-use crate::UiNodeKind;
-use crate::graph_scene::wired_type;
+use super::UiGraph;
+use super::particles::{ParticleSceneParts, ParticleSystemUiNodes};
 use compiler::particles::{
-    AttributeKey, Conflict, Dimension, DtnParticleSystem, Mode, ParticlePopulation,
-    ParticleRuleInstance, ReflectedRule, StageKind, Writer, drive_toggle_id,
+    AttributeKey, Conflict, Dimension, DtnParticleSystem, Mode, StageKind, Writer, drive_toggle_id,
 };
 use runtime::NodeId;
 use scene_format::CallableScenes;
 use slots::prelude::{BoolValue, Value};
-use slots::{ElementRole, Table, TypeKind};
-use std::collections::{BTreeSet, HashSet};
-use strum::IntoEnumIterator;
+use slots::{ElementRole, SlotId};
+use std::collections::BTreeSet;
 use utils::{Error, user_error};
 
 /// What turning off resolves of a conflict.
@@ -32,10 +29,10 @@ pub enum TurnOff {
 /// the UiNodes of `winners` - those the change being made placed, enabled,
 /// turned a toggle on or changed the rule of - winning: the other rules'
 /// toggles of an attribute two set are turned off, and the population is
-/// disabled beside a spawner or a kill rule, unless it is the winner, which
-/// disables them. Between UiNodes none of which wins, the last placed (the
-/// highest id) does. A conflict with a population's own column that a winner
-/// sets is left, for the compile to report: a column has no toggle.
+/// disabled beside a spawner or a kill rule, unless the population wins and
+/// the rule does not, which disables the rule. Between UiNodes none of
+/// which wins, the one of the highest id does: arbitrary, an id ordering by
+/// the session that minted it first, but the same answer every time.
 pub fn resolve_particle_conflicts(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
@@ -52,10 +49,9 @@ pub fn resolve_particle_conflicts(
             rules,
             dimension,
         };
-        let Some(turn_off) = (conflicts_of(parts).iter())
-            .find_map(|conflict| loser(conflict, winners))
-            .filter(|turn_off| !turned_off.contains(turn_off))
-        else {
+        let Some(turn_off) = (conflicts_of(parts).iter()).find_map(|conflict| {
+            loser(conflict, winners).filter(|turn_off| !turned_off.contains(turn_off))
+        }) else {
             return turned_off;
         };
         turn_off_in(&mut graph, &turn_off);
@@ -80,6 +76,45 @@ pub fn turn_off_in(graph: &mut UiGraph, turn_off: &TurnOff) {
     }
 }
 
+/// A column of the population's Table that a rule writes over at birth: the
+/// column is its attribute's starting value, which the rule's Set replaces.
+/// Never silent: the population's UiNode and the nodes menu say it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColumnOverride {
+    pub population: NodeId,
+    pub column: SlotId,
+    pub rule: NodeId,
+}
+
+/// The columns of the population's Table the rules of the particle scene
+/// `ui_graph` write over; none while its system does not plan, which its
+/// compile reports.
+pub fn overridden_columns(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
+    rules: &crate::ParticleRules,
+    dimension: Dimension,
+) -> Vec<ColumnOverride> {
+    let system_nodes = ParticleSystemUiNodes::of(ParticleSceneParts {
+        ui_graph,
+        scenes,
+        rules,
+        dimension,
+    });
+    let Some((_, population)) = system_nodes.populations.first() else {
+        return Vec::new();
+    };
+    let overridden =
+        DtnParticleSystem::overridden_columns(dimension, &system_nodes.instances(), population);
+    (overridden.unwrap_or_default().into_iter())
+        .map(|(column, rule)| ColumnOverride {
+            population: population.id,
+            column,
+            rule,
+        })
+        .collect()
+}
+
 /// What a hint is about: what a particle scene's rules leave to defaults
 /// that may hide a mistake.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -94,10 +129,13 @@ impl ParticleHint {
     /// The user's error it is, carrying it.
     pub fn error(self) -> Error {
         let error = match self {
+            // TODO(Particles) below a warning: a hint, which the user may well want as it is,
+            // once the errors have a severity under a warning's.
             ParticleHint::NothingInitializesPosition => user_error!(
                 "nothing initializes `position`: every particle starts at the origin"
             )
             .fix("add a rule setting where particles start, unless that is the look you want"),
+            // TODO(Particles) a warning, not an error: the scene runs, only ever more slowly.
             ParticleHint::ParticlesNeverDie => {
                 user_error!("particles never die: the pool will keep growing")
                     .fix("add a rule killing particles, by their age for instance")
@@ -115,14 +153,15 @@ pub fn particle_hints(
     rules: &crate::ParticleRules,
     dimension: Dimension,
 ) -> Vec<ParticleHint> {
-    let parts = ParticleSceneParts {
+    let system_nodes = ParticleSystemUiNodes::of(ParticleSceneParts {
         ui_graph,
         scenes,
         rules,
         dimension,
-    };
-    let (instances, populations) = system_of(parts);
-    let Ok(plan) = DtnParticleSystem::plan_of(dimension, &instances, populations.first()) else {
+    });
+    let instances = system_nodes.instances();
+    let population = (system_nodes.populations.first()).map(|(_, population)| population);
+    let Ok(plan) = DtnParticleSystem::plan_of(dimension, &instances, population) else {
         return Vec::new();
     };
     let mut hints = Vec::new();
@@ -143,74 +182,12 @@ pub fn particle_hints(
     hints
 }
 
-/// The conflicts of `parts`' system, its rules and populations enabled.
+/// The conflicts of `parts`' system.
 fn conflicts_of(parts: ParticleSceneParts) -> Vec<Conflict> {
-    let (instances, populations) = system_of(parts);
-    DtnParticleSystem::conflicts(parts.dimension, &instances, &populations).unwrap_or_default()
-}
-
-/// The enabled rules of `parts` that load, each with its toggles turned off,
-/// and its enabled populations, of no column where what is wired into one
-/// is no Table.
-fn system_of(parts: ParticleSceneParts) -> (Vec<ParticleRuleInstance>, Vec<ParticlePopulation>) {
-    let mut instances = Vec::new();
-    let mut populations = Vec::new();
-    for (index, node) in parts.ui_graph.nodes.iter().enumerate() {
-        if !node.enabled {
-            continue;
-        }
-        match &node.kind {
-            UiNodeKind::Rule(call) => {
-                let Some(Ok(rule)) = parts.rules.get(&call.entry) else {
-                    continue;
-                };
-                if !rule.supports(parts.dimension) {
-                    continue;
-                }
-                instances.push(ParticleRuleInstance {
-                    id: node.id,
-                    rule: (**rule).clone(),
-                    undriven: undriven_roles(rule, node, parts.dimension),
-                });
-            }
-            UiNodeKind::Population(_) => {
-                let wired = wired_type(parts.ui_graph, parts.scenes, UiNodeIndex(index), &|_| {
-                    TypeKind::Color
-                });
-                let table = population_table(wired).or_else(|_| Table::new(Vec::new(), Vec::new()));
-                if let Ok(table) = table {
-                    populations.push(ParticlePopulation { id: node.id, table });
-                }
-            }
-            UiNodeKind::Scene(_)
-            | UiNodeKind::Input(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Output(_)
-            | UiNodeKind::Value(_) => {}
-        }
-    }
-    (instances, populations)
-}
-
-/// The roles whose `drive_<role>` toggle `node`, placing `rule`, has off.
-pub(super) fn undriven_roles(
-    rule: &ReflectedRule,
-    node: &UiNode,
-    dimension: Dimension,
-) -> HashSet<ElementRole> {
-    let inputs = rule.inputs(dimension).unwrap_or_default();
-    let is_off = |role: ElementRole| {
-        let id = drive_toggle_id(role);
-        let Some(toggle) = inputs.iter().find(|input| input.contract.id == id) else {
-            return false;
-        };
-        let value = node
-            .compile_time_values
-            .get(&id)
-            .or(toggle.default.as_ref());
-        matches!(value, Some(Value::Bool(BoolValue(false))))
-    };
-    ElementRole::iter().filter(|role| is_off(*role)).collect()
+    let system_nodes = ParticleSystemUiNodes::of(parts);
+    let populations = system_nodes.particle_populations();
+    DtnParticleSystem::conflicts(parts.dimension, &system_nodes.instances(), &populations)
+        .unwrap_or_default()
 }
 
 /// What turning off resolves `conflict`, `winners` winning; `None` when
@@ -234,26 +211,18 @@ fn loser(conflict: &Conflict, winners: &BTreeSet<NodeId>) -> Option<TurnOff> {
             writers,
             ..
         } => {
+            // Rules only: a population's column is a starting value, no Set.
             let mut rules = Vec::new();
-            let mut population = false;
             for writer in writers {
-                match writer {
-                    Writer::Population(_) => population = true,
-                    Writer::Rule(id, _) => {
-                        if !rules.contains(id) {
-                            rules.push(*id);
-                        }
-                    }
+                if let Writer::Rule(id, _) = writer
+                    && !rules.contains(id)
+                {
+                    rules.push(*id);
                 }
             }
-            let kept = match population {
-                // A column has no toggle: it wins, unless a winner sets it too.
-                true if rules.iter().any(|rule| winners.contains(rule)) => return None,
-                true => None,
-                false => Some(kept(&rules, winners)?),
-            };
+            let kept = kept(&rules, winners)?;
             (rules.into_iter())
-                .find(|rule| Some(*rule) != kept)
+                .find(|rule| *rule != kept)
                 .map(|node| TurnOff::Drive { node, role: *role })
         }
         // One rule instance's own attribute: two of its stages, which its
@@ -265,7 +234,7 @@ fn loser(conflict: &Conflict, winners: &BTreeSet<NodeId>) -> Option<TurnOff> {
     }
 }
 
-/// Which of `candidates` wins: the last placed among the winners, or among
+/// Which of `candidates` wins: the highest id among the winners, or among
 /// them all when none is.
 fn kept(candidates: &[NodeId], winners: &BTreeSet<NodeId>) -> Option<NodeId> {
     let winning = candidates.iter().filter(|id| winners.contains(id)).max();
@@ -275,7 +244,10 @@ fn kept(candidates: &[NodeId], winners: &BTreeSet<NodeId>) -> Option<NodeId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ParticleRuleText, ParticleRules, PopulationDeclaration, RuleCall, RuleId};
+    use crate::ui_graph::UiNode;
+    use crate::{
+        ParticleRuleText, ParticleRules, PopulationDeclaration, RuleCall, RuleId, UiNodeKind,
+    };
     use compiler::ir::UpdateRate;
     use scene_format::SceneId;
     use std::sync::Arc;
