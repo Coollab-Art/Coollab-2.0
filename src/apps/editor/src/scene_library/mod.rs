@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, foldwatch};
-use utils::{ResultExt, user_error};
+use utils::{ResultExt, internal_error};
 
 /// Where the library we ship lives (`214-Scene Formats.md`: a folder of scenes
 /// of every format, organised by topic). A debug build reads them from the
@@ -33,7 +33,7 @@ pub fn shipped_library_folder() -> Result<PathBuf> {
     }
     // Only the packaged path: the sources one is the build machine's, meaningless to a user.
     Err(
-        user_error!("the library files are missing from {}", packaged.display())
+        internal_error!("the library files are missing from {}", packaged.display())
             .fix("reinstall Coollab"),
     )
 }
@@ -55,12 +55,15 @@ fn packaged_resources_folder() -> Result<PathBuf> {
     })
 }
 
-/// Watches the libraries' folders for their files, making a missing folder
-/// first: the user's is created empty, so they can find where to put theirs.
+/// Watches the libraries' folders for their files, making the user's first
+/// when it is missing, empty, so they can find where to put theirs.
 /// Its first batch of events is every file there, so taking it loads the
 /// whole library. Walks every folder: off the UI thread.
 pub fn watch_library_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldwatch::Watcher> {
-    for root in roots.values() {
+    // Never the shipped one, which `shipped_library_folder` found: it can sit
+    // on a read-only volume (a macOS app run from its download), where
+    // `create_dir_all` fails even on a folder that exists.
+    if let Some(root) = roots.get(&Library::User) {
         std::fs::create_dir_all(root)
             .with_context(|| format!("could not create the library folder {}", root.display()))
             .fix("check where it goes is writable")?;
@@ -270,13 +273,29 @@ mod tests {
 void main() { gl_FragColor = vec4(1.0); }
 "#;
 
+    /// Only the user's library folder is made: ours is read-only, and on a
+    /// read-only volume making it fails even when it exists (macOS).
+    #[test]
+    fn watching_makes_the_users_library_folder_but_never_the_shipped_one() {
+        let parent = tempfile::tempdir().unwrap();
+        let shipped = parent.path().join("shipped");
+        let user = parent.path().join("user");
+        let roots = BTreeMap::from([
+            (Library::Shipped, shipped.clone()),
+            (Library::User, user.clone()),
+        ]);
+        let _ = watch_library_folders(&roots);
+        assert!(user.is_dir());
+        assert!(!shipped.exists());
+    }
+
     /// The user's library is read next to ours: its own scenes are listed, and
     /// one at the place of a shipped one replaces it in the menus.
     #[test]
     fn the_users_library_is_read_next_to_the_shipped_one() {
         let shipped = tempfile::tempdir().unwrap();
         let user = tempfile::tempdir().unwrap();
-        let user_root = user.path().join("Library"); // Made by the watching.
+        let user_root = user.path().join("Library");
         for (root, name) in [
             (shipped.path(), "shared.fs"),
             (shipped.path(), "shipped.fs"),
