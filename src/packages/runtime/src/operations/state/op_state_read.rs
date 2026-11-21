@@ -42,13 +42,16 @@ impl OpStateRead {
             )?,
             half: ctx.half(),
         };
-        let miss = match sample_state(ctx.state_history(self.id), sample) {
-            Ok(entry) => {
-                return Ok(CallPlan::outputs(
-                    entry.value.key,
-                    vec![entry.value.data.clone()],
-                ));
+        // Taken out of the history when the state's write is the only one to
+        // read it, so the update feeding the write holds it alone.
+        let sampled = match ctx.lends_its_entry && sample.half == FunctionHalf::Step {
+            true => lend_state(ctx.state_history_mut(self.id)?, sample).map(|entry| entry.value),
+            false => {
+                sample_state(ctx.state_history(self.id), sample).map(|entry| entry.value.clone())
             }
+        };
+        let miss = match sampled {
+            Ok(value) => return Ok(CallPlan::outputs(value.key, vec![value.data])),
             Err(miss) => miss,
         };
         // A read outside the steps it may read is a runtime user error (the

@@ -88,6 +88,26 @@ pub(crate) fn sample_state(
         .ok_or(StateMiss::NotWrittenYet)
 }
 
+/// What `sample_state` samples in `history`, taken out of it with every older
+/// entry: for the only read of a state of depth 1 that the state's write is
+/// fed by, which then holds its entry's data alone, so the step's update writes
+/// it in place (`lends_its_entry`). Nothing else may sample what it takes.
+pub(crate) fn lend_state(
+    history: Option<&mut StateHistory>,
+    sample: StateSample,
+) -> std::result::Result<StateEntry, StateMiss> {
+    let target = {
+        let entry = sample_state(history.as_deref(), sample)?;
+        entry.step
+    };
+    let history = history.ok_or(StateMiss::NotWrittenYet)?;
+    let position = (history.entries.iter())
+        .rposition(|entry| entry.step == target)
+        .ok_or(StateMiss::NotWrittenYet)?;
+    let mut taken = history.entries.drain(..=position);
+    taken.next_back().ok_or(StateMiss::NotWrittenYet)
+}
+
 /// The key of a seed's arguments, from their keys in order: what a state's
 /// write stamps its entry with, and what its reads compare it to.
 pub(crate) fn seed_arguments_key(
@@ -172,6 +192,14 @@ impl StateStore {
 
     pub fn history(&self, path: &CallPath, id: StateId) -> Option<&StateHistory> {
         self.histories.get(path)?.get(&id)
+    }
+
+    pub(crate) fn history_mut(
+        &mut self,
+        path: &CallPath,
+        id: StateId,
+    ) -> Option<&mut StateHistory> {
+        self.histories.get_mut(path)?.get_mut(&id)
     }
 
     /// What the states of the call at `path` were last written: moved by
@@ -389,6 +417,27 @@ mod tests {
             sample_state(history, read(1, 0, depth(1), FunctionHalf::Step)).err(),
             Some(StateMiss::NotInThePast)
         );
+    }
+
+    /// A lent entry leaves the history with every older one, so its reader
+    /// holds it alone; the entries after it stay.
+    #[test]
+    fn a_lent_entry_leaves_the_history_with_the_older_ones() {
+        let mut store = StateStore::default();
+        let (path, id) = (CallPath::entry(), StateId(0));
+        let deep = depth(10);
+        for step in 1..=3 {
+            store.write(&path, id, deep, entry(step));
+        }
+        let lent = lend_state(
+            store.history_mut(&path, id),
+            read(3, 1, deep, FunctionHalf::Step),
+        );
+        assert_eq!(lent.unwrap().step, 2);
+        let history = store.history(&path, id);
+        assert_eq!(history.and_then(StateHistory::newest).unwrap().step, 3);
+        assert!(sample_state(history, read(3, 1, deep, FunctionHalf::Step)).is_err());
+        assert!(lend_state(None, read(3, 1, deep, FunctionHalf::Step)).is_err());
     }
 
     /// The output half runs once its step wrote: 0 steps ago is the newest

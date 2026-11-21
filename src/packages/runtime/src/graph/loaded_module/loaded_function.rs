@@ -9,6 +9,7 @@ use super::state::CallMemory;
 use crate::graph::keying::{ExternalLeaf, Leaf};
 use crate::operations::FunctionId;
 use crate::prelude::*;
+use slots::prelude::{IntegerValue, Value};
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Mutex;
 use utils::lock;
@@ -246,6 +247,9 @@ pub(super) struct FunctionAnalysis {
     /// op (`pins_read_while_deciding`): published whenever it runs, so the
     /// next pull finds it rather than run it again just to decide.
     pub(super) read_while_deciding: Vec<bool>,
+    /// The op is a state read handing its entry to the state's write
+    /// (`entry_lending_reads`).
+    pub(super) lends_its_entry: Vec<bool>,
 }
 
 impl LoadedFunction {
@@ -604,6 +608,7 @@ impl FunctionAnalysis {
             .collect();
         let read_while_deciding =
             ops_read_while_deciding(function, &reachable, &pins_read_while_deciding);
+        let lends_its_entry = entry_lending_reads(function);
         let publishes = publishing_ops(
             function,
             &reachable,
@@ -611,6 +616,7 @@ impl FunctionAnalysis {
             &consumers,
             &op_leaves,
             &read_while_deciding,
+            &lends_its_entry,
         );
         let calls_at_load = callees
             .iter()
@@ -645,6 +651,7 @@ impl FunctionAnalysis {
             plan_inputs,
             argument_pins,
             read_while_deciding,
+            lends_its_entry,
         };
         (analysis, op_leaves, pins_read_while_deciding)
     }
@@ -723,6 +730,7 @@ fn publishing_ops(
     consumers: &[Vec<OpIndex>],
     op_leaves: &[HashSet<Leaf>],
     read_while_deciding: &[bool],
+    lends_its_entry: &[bool],
 ) -> Vec<bool> {
     function
         .operations
@@ -732,6 +740,9 @@ fn publishing_ops(
             reachable[index]
                 && !operation.is_sink()
                 && !operation.is_callee_output()
+                // What it lends is written in place by its reader, which it
+                // is handed over to.
+                && !lends_its_entry[index]
                 && (is_root[index]
                     || operation.is_job()
                     || read_while_deciding[index]
@@ -801,6 +812,75 @@ fn verify_operand_order(function: &Function) -> Result<()> {
         verify(output, function.operations.len())?;
     }
     Ok(())
+}
+
+/// `FunctionAnalysis::lends_its_entry`: the reads of a state of depth 1, 1 step
+/// ago, that the state's only write is fed by - through an op, never as its
+/// value itself - and no output, every other read of it reading 0 steps ago,
+/// what the step wrote. Such a read takes its entry out of the history
+/// (`lend_state`): nothing else reads it before the write replaces it - not
+/// even a render, which pulls what the outputs read - and its consumer,
+/// holding it alone, writes it in place (`225-Ownership and In-Place Writes.md`),
+/// where a read sampling it would leave the history holding it too, forcing a
+/// copy every step. The write runs after it, as what feeds it is keyed by the
+/// entry it read, which no step reads twice; were it skipped - its value's key
+/// unchanged - the history would be left empty, and the next step re-seed it.
+/// A state the function does not declare lends nothing: its read fails on its own.
+fn entry_lending_reads(function: &Function) -> Vec<bool> {
+    let count = function.operations.len();
+    let steps_ago_constant = |pin: &InputPin<DtyInteger>| match pin.from {
+        Operand::Constant(index) => match function.constant(index) {
+            Ok(Value::Integer(IntegerValue(steps_ago))) => Some(*steps_ago),
+            Ok(_) | Err(_) => None,
+        },
+        Operand::Op { .. } | Operand::Parameter(_) | Operand::Stored(_) => None,
+    };
+    let read_by_an_output = {
+        let mut outputs = vec![false; count];
+        for op in function.output_pins().filter_map(|from| from.op()) {
+            outputs[op.0] = true;
+        }
+        reachable_ops(function, &outputs)
+    };
+    let mut lends = vec![false; count];
+    for (index, operation) in function.operations.iter().enumerate() {
+        let Operation::StateRead(read) = operation else {
+            continue;
+        };
+        if read_by_an_output[index] {
+            continue;
+        }
+        let depth_is_one =
+            (function.state(read.id)).is_ok_and(|declaration| declaration.history_depth.get() == 1);
+        if !depth_is_one || steps_ago_constant(&read.steps_ago) != Some(1) {
+            continue;
+        }
+        let mut writes = Vec::new();
+        let mut others_read_this_step = true;
+        for (other_index, other) in function.operations.iter().enumerate() {
+            match other {
+                Operation::StateWrite(write) if write.id == read.id => writes.push(other_index),
+                Operation::StateRead(other) if other.id == read.id && other_index != index => {
+                    others_read_this_step &= steps_ago_constant(&other.steps_ago) == Some(0);
+                }
+                _ => {}
+            }
+        }
+        let [write] = writes[..] else {
+            continue;
+        };
+        let written_as_read = matches!(
+            &function.operations[write],
+            Operation::StateWrite(write) if write.next.from == Operand::Op { op: OpIndex(index), output: 0 }
+        );
+        if written_as_read {
+            continue;
+        }
+        let mut feeds_the_write = vec![false; count];
+        feeds_the_write[write] = true;
+        lends[index] = others_read_this_step && reachable_ops(function, &feeds_the_write)[index];
+    }
+    lends
 }
 
 /// Which ops a root depends on: the ones a pull may run.

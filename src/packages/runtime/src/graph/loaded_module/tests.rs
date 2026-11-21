@@ -1422,6 +1422,123 @@ fn a_read_of_this_step_in_the_step_half_shows_the_seed_and_warns() {
     }
 }
 
+/// The only read of a state 1 step deep, 1 step ago, feeding the state's
+/// write, lends its entry - each other read showing what the step wrote - so
+/// its reader writes it in place; a value written as it was read would be
+/// skipped as unchanged, so it lends nothing, nor does a read another read
+/// shares, one a render pulls again for the output, or a deeper state's.
+#[test]
+fn only_the_one_read_feeding_its_state_s_write_lends_its_entry() {
+    let runtime = Runtime::new_headless().unwrap();
+    let lends = |shape: LendingShape| {
+        let loaded = LoadedModule::load(
+            &runtime.handle(),
+            incremented_state(shape),
+            &mut SimulationState::new(),
+        )
+        .unwrap();
+        loaded.entry_analysis().lends_its_entry.clone()
+    };
+    assert_eq!(lends(LendingShape::Lending), [true, false, false, false]);
+    for shape in [
+        LendingShape::ShownAStepAgo,
+        LendingShape::WrittenAsRead,
+        LendingShape::ShownAsIncremented,
+        LendingShape::TwoStepsDeep,
+    ] {
+        assert!(!lends(shape).contains(&true));
+    }
+}
+
+/// How `incremented_state` departs from a state lending its entry.
+#[derive(Clone, Copy, PartialEq)]
+enum LendingShape {
+    Lending,
+    /// Its output reads it 1 step ago too.
+    ShownAStepAgo,
+    /// Its write is fed the read itself.
+    WrittenAsRead,
+    /// Its output is what feeds its write.
+    ShownAsIncremented,
+    TwoStepsDeep,
+}
+
+/// A number state read 1 step ago (op 0), incremented (op 1) and written (op
+/// 2), shown 0 steps ago (op 3), seeded with 0.
+fn incremented_state(shape: LendingShape) -> Arc<Module> {
+    const STATE: StateId = StateId(0);
+    let mut pool = Pool::default();
+    let read = |pool: &mut Pool, steps_ago: i64| {
+        Operation::StateRead(OpStateRead {
+            label: None,
+            id: STATE,
+            steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
+            seed_arguments: Vec::new(),
+            roles: ForwardedRoles::default(),
+        })
+    };
+    let operations = vec![
+        read(&mut pool, 1),
+        Operation::MathExpression(OpMathExpression {
+            label: None,
+            segments: bake_template("{x} + 1", &["x"]).unwrap(),
+            inputs: vec![InputPin::new(output_of(0))],
+        }),
+        Operation::StateWrite(OpStateWrite {
+            label: None,
+            id: STATE,
+            next: UntypedInputPin {
+                from: output_of(match shape {
+                    LendingShape::WrittenAsRead => 0,
+                    _ => 1,
+                }),
+            },
+            seed_arguments: Vec::new(),
+        }),
+        read(
+            &mut pool,
+            match shape {
+                LendingShape::ShownAStepAgo => 1,
+                _ => 0,
+            },
+        ),
+    ];
+    let mut functions = ModuleBuilder::new();
+    let seed = {
+        let mut pool = Pool::default();
+        let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
+        functions
+            .add(Function {
+                outputs: vec![FunctionOutput::untyped(zero)],
+                constants: pool.constants,
+                ..Function::default()
+            })
+            .unwrap()
+    };
+    let mut entry = Function {
+        outputs: vec![FunctionOutput::untyped(output_of(match shape {
+            LendingShape::ShownAsIncremented => 1,
+            _ => 3,
+        }))],
+        operations,
+        constants: pool.constants,
+        ..Function::default()
+    };
+    let history_depth = match shape {
+        LendingShape::TwoStepsDeep => NonZeroUsize::new(2).unwrap(),
+        _ => NonZeroUsize::MIN,
+    };
+    entry.states.insert(
+        STATE,
+        StateDeclaration {
+            data_type: DataType::NUMBER,
+            history_depth,
+            seed,
+        },
+    );
+    Arc::new(functions.finish(entry).unwrap())
+}
+
 /// What a state's write is fed.
 enum WrittenFrom {
     Green,

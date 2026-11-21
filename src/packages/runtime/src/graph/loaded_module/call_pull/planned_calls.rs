@@ -302,6 +302,8 @@ impl<'a> CallPull<'a> {
         if let Some(status) = self.status_from_operands(op, state.read(), shared) {
             return Ok((status, None));
         }
+        let lends_its_entry =
+            self.function.analysis.lends_its_entry[op.0] && self.scope != PullScope::Render;
         let (plan, warnings) = {
             let mut ctx = PlanContext {
                 inputs: self.inputs(shared),
@@ -319,6 +321,8 @@ impl<'a> CallPull<'a> {
                 } else {
                     FunctionHalf::Output
                 },
+                // A step half pulled as a render changes nothing.
+                lends_its_entry,
                 module,
                 mode: shared.jobs.mode,
                 warnings: Vec::new(),
@@ -335,6 +339,9 @@ impl<'a> CallPull<'a> {
             Err(error) => return Ok((OpStatus::Failed(error), None)),
         };
         self.ops[op.0].plan_warnings = warnings;
+        if lends_its_entry && let Operation::StateRead(read) = operation {
+            self.forget_reads_of_state(read.id);
+        }
         if let Err(error) =
             self.run_callee_steps(module, op, callee_steps, state.reborrow(), shared)
         {
@@ -356,6 +363,29 @@ impl<'a> CallPull<'a> {
         self.ops[op.0].calls.output = output;
         let key = planned_key(op, &self.key_context(shared), choice, &output_keys)?;
         Ok((OpStatus::Current(key), None))
+    }
+
+    /// Lets go of what the call's reads of the state `id` returned last, which
+    /// a read lending its entry is about to have written in place: the
+    /// output half reads it again once the step wrote it, and keeping the
+    /// last one would force the write into a copy (`lends_its_entry`).
+    fn forget_reads_of_state(&mut self, id: StateId) {
+        let reads: Vec<usize> = (self.function.function.operations.iter())
+            .enumerate()
+            .filter(
+                |(_, operation)| matches!(operation, Operation::StateRead(read) if read.id == id),
+            )
+            .map(|(index, _)| index)
+            .collect();
+        if reads
+            .iter()
+            .any(|&index| self.memory.root_outputs[index].is_some())
+        {
+            let memory = Arc::make_mut(&mut self.memory);
+            for index in reads {
+                memory.root_outputs[index] = None;
+            }
+        }
     }
 
     /// Decides each of `calls`, which `op` plans, keeping them with it - the

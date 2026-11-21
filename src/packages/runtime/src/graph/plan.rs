@@ -146,6 +146,9 @@ pub(crate) struct PlanContext<'a> {
     pub(crate) op: OpIndex,
     /// The half of its function the op is in.
     pub(crate) half: FunctionHalf,
+    /// The op is a state read lending its entry to its state's write
+    /// (`FunctionAnalysis::lends_its_entry`).
+    pub(crate) lends_its_entry: bool,
     /// What the op's calls run.
     pub(crate) module: &'a LoadedModule,
     pub(crate) mode: ModeKind,
@@ -209,6 +212,11 @@ impl PlanContext<'_> {
     /// The history of the state `id` of the call the op runs in.
     pub(crate) fn state_history(&self, id: StateId) -> Option<&StateHistory> {
         self.state.read().states.history(self.path, id)
+    }
+
+    /// The history of the state `id`, to change: a step's only.
+    pub(crate) fn state_history_mut(&mut self, id: StateId) -> Result<Option<&mut StateHistory>> {
+        Ok(self.state.changeable()?.states.history_mut(self.path, id))
     }
 
     // HACK(Switcher) Until its PinSemantic redesign, a switcher keeps a state
