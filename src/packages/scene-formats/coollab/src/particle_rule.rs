@@ -157,7 +157,10 @@ fn inputs_in(declared: &[serde_json::Value], dimension: Dimension) -> Result<Vec
 /// and its default, a 2D or a 3D value, as many components long.
 fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_json::Value> {
     let mut input = input.clone();
-    let Some(family) = input.pointer("/type/kind").and_then(serde_json::Value::as_str) else {
+    let Some(family) = input
+        .pointer("/type/kind")
+        .and_then(serde_json::Value::as_str)
+    else {
         return Ok(input);
     };
     let family = family.to_owned();
@@ -169,11 +172,10 @@ fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_
     }
     if let Some(serde_json::Value::Array(components)) = input.pointer_mut("/default") {
         if !matches!(components.len(), 2 | 3) {
-            return Err(user_error!(
-                "a `{family}` default of {} components",
-                components.len()
-            )
-            .fix("write it as a 2D or a 3D value"));
+            return Err(
+                user_error!("a `{family}` default of {} components", components.len())
+                    .fix("write it as a 2D or a 3D value"),
+            );
         }
         let length = match dimension {
             Dimension::Two => 2,
@@ -193,8 +195,10 @@ fn kind_in_dimension(family: &str, dimension: Dimension) -> Result<Option<TypeKi
         // TODO(Slots) Accepted once a position and a displacement have a value an input holds,
         // which waits for the unit of the space particles live in.
         "Position" | "Displacement" => {
-            return Err(unsupported_error!("a `{family}` input: no input holds one yet")
-                .fix("declare it a `Vector` or a `Direction`"));
+            return Err(
+                unsupported_error!("a `{family}` input: no input holds one yet")
+                    .fix("declare it a `Vector` or a `Direction`"),
+            );
         }
         _ => return Ok(None),
     };

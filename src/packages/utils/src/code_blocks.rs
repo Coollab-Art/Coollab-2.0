@@ -197,10 +197,7 @@ fn not_closed_error(line_number: usize, block: &OpenBlock<'_>) -> Error {
         "line {line_number}: the code block opened at line {} is not closed",
         block.opening_fence_line
     )
-    .fix(format!(
-        "close it with a line holding only {}",
-        block.fence
-    ))
+    .fix(format!("close it with a line holding only {}", block.fence))
 }
 
 /// A line's code fence: 3 or more backticks or tildes, indented by 3 spaces at most.
@@ -215,7 +212,10 @@ impl Fence {
     fn of(line: &str) -> Option<Self> {
         let indentation = line.len() - line.trim_start_matches(' ').len();
         let line = &line[indentation..];
-        let character = line.chars().next().filter(|first| matches!(first, '`' | '~'))?;
+        let character = line
+            .chars()
+            .next()
+            .filter(|first| matches!(first, '`' | '~'))?;
         let length = line.len() - line.trim_start_matches(character).len();
         (indentation <= 3 && length >= 3).then_some(Self { character, length })
     }
@@ -432,8 +432,8 @@ mod tests {
     /// An example fenced like its doc block: the fix offers a longer fence.
     #[test]
     fn a_doc_block_holding_a_fence_as_long_is_told_to_open_with_a_longer_one() {
-        let error = parse_code_blocks("```md\nAn example:\n```wgsl\nfn f() {}\n```\n```\n")
-            .unwrap_err();
+        let error =
+            parse_code_blocks("```md\nAn example:\n```wgsl\nfn f() {}\n```\n```\n").unwrap_err();
         assert!(error.fixes().iter().any(|fix| fix.contains("````")));
     }
 

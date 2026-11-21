@@ -643,8 +643,7 @@ mod tests {
         let (first, second) = (Key::of(&1u8), Key::of(&2u8));
         let (path, id) = (CallPath::entry(), StateId(0));
         let mut store = StateStore::default();
-        let seen =
-            |store: &StateStore, seed_stamp| run_seen(store.history(&path, id), seed_stamp);
+        let seen = |store: &StateStore, seed_stamp| run_seen(store.history(&path, id), seed_stamp);
         let seeding = seen(&store, first);
         store.write(&path, id, depth(1), seeded_entry(1, first));
         assert_eq!(seen(&store, first), seeding);

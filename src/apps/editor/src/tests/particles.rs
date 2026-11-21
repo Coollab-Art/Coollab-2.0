@@ -8,8 +8,8 @@ use super::preview::export;
 use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::{Placing, SceneToRun, preview};
-use crate::command::{CommandCompletion, CommandOutput};
 use crate::command::commands::{nodes_menu, project, scene};
+use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
 use crate::document::{
     AuthoredSceneSpec, NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id,
@@ -288,10 +288,7 @@ fn a_pool_exports_and_renders() {
     else {
         panic!("a render answers an image");
     };
-    assert_eq!(
-        image::load_from_memory(&png).unwrap().dimensions(),
-        (5, 7)
-    );
+    assert_eq!(image::load_from_memory(&png).unwrap().dimensions(), (5, 7));
 }
 
 /// A particle scene is placed in a node graph, never in another particle
