@@ -12,11 +12,13 @@
 
 mod built_in;
 mod graph_scene;
+mod particle_rule;
 pub mod ui_graph;
 mod ui_node_kind;
 
 pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
+pub use particle_rule::{ParticleRuleFile, read_particle_rule};
 pub use ui_node_kind::{
     GRAPH_UI_NODE_PIN, InheritedInputDeclaration, InputDeclaration, OutputDeclaration,
     OwnUiNodeEntry, SceneCall, ShownKind, UiNodeKind, VALUE_INPUT, ValueDeclaration,

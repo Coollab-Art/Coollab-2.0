@@ -1338,6 +1338,7 @@ dependencies = [
  "glsl-utils",
  "image-file",
  "isf",
+ "json5",
  "runtime",
  "scene-format",
  "schemars",

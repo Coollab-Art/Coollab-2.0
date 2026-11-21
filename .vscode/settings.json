@@ -2,7 +2,8 @@
   "svelte.enable-ts-plugin": true,
   "files.associations": {
     "*.fs": "isf",
-    "*.vs": "isf"
+    "*.vs": "isf",
+    "*.clbparticlerule": "markdown"
   },
   "json5.schemas": [
     {
