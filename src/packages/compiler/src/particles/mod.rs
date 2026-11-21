@@ -6,6 +6,7 @@ mod generated;
 mod kernels;
 mod reflect;
 mod roles;
+mod sprites;
 mod system;
 mod system_plan;
 mod taint;
@@ -19,6 +20,7 @@ pub use roles::{
     Dimension, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_default_wgsl,
     role_encoding,
 };
+pub use sprites::DtnParticleSprites;
 pub use system::{DtnParticleSystem, ParticlePopulation, ParticleRuleInstance};
 pub use system_plan::{
     Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, InitReach, Mode,
