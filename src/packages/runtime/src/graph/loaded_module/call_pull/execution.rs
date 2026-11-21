@@ -16,7 +16,6 @@ impl CallPull<'_> {
         op: OpIndex,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
-        let operation = &self.function.function.code.operations[op.0];
         if let Some(job_key) = self.ops[op.0].job_to_start.take() {
             self.start_job(module, state.reborrow(), op, job_key, shared)?;
         }
@@ -34,13 +33,19 @@ impl CallPull<'_> {
                 self.keep_and_publish(op, outputs, state.read(), shared);
                 Ok(())
             }
-            OpStatus::Failed(error) => Err(op_failure(
-                &self.function.function,
-                op,
-                operation,
-                OpDoing::Running,
-                error.clone(),
-            )),
+            // Named after the op it failed in: one failing because an operand
+            // did carries that operand's error, and the run never reaches an
+            // op that failed while it was decided.
+            OpStatus::Failed(error) => {
+                let origin = self.failure_origin(op);
+                Err(op_failure(
+                    &self.function.function,
+                    origin,
+                    &self.function.function.code.operations[origin.0],
+                    OpDoing::Running,
+                    error.clone(),
+                ))
+            }
             // A done job standing in for the op: its outputs are kept for the
             // pull and published, as a job's own are, so that its readers
             // read them, and a root's call shows them.

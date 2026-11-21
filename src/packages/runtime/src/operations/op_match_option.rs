@@ -88,7 +88,7 @@ impl OpTraits for OpMatchOption {
             argument_pins: |_| Vec::new(),
             forwarded_roles: |op| Some(&op.roles),
             reads_state: false,
-            plan_changes_state: |_| false,
+            state_change: |_| PlanStateChange::Nothing,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

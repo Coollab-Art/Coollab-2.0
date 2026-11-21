@@ -187,7 +187,7 @@ impl OpTraits for OpForEachRow {
             // A scene's roles are its arguments, as a call's.
             forwarded_roles: |_| None,
             reads_state: false,
-            plan_changes_state: |_| false,
+            state_change: |_| PlanStateChange::Nothing,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

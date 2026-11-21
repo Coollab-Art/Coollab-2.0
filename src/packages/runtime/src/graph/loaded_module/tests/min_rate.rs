@@ -375,3 +375,124 @@ fn live_step_warnings(
         .unwrap();
     simulation.warnings()
 }
+
+/// A call failing while it is decided - its minimum rate below 0 - fails
+/// the op reading it, which the run reaches: the error names the call, not
+/// its reader.
+#[test]
+fn a_call_failing_while_decided_is_named_in_its_reader_s_error() {
+    let mut functions = ModuleBuilder::new();
+    let scene = scene_with_a_state(&mut functions);
+    let scene = functions.add(scene).unwrap();
+    let mut placing = Function::from(calling_at_a_min_rate(
+        scene,
+        false,
+        NodeId::new(0, 1),
+        -1.0,
+        None,
+    ));
+    placing
+        .code
+        .operations
+        .push(Operation::ImageSize(OpImageSize {
+            image: InputPin::new(output_of(0)),
+        }));
+    placing.code.outputs = vec![FunctionOutput::untyped(output_of(1))];
+    placing.origins = ["the call", "its reader"]
+        .map(|label| OpOrigin {
+            label: Some(label.to_owned()),
+        })
+        .into();
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(Arc::new(functions.finish(placing).unwrap()))
+        .unwrap();
+    let error = step_and_render_frame(&mut runtime, &mut simulation, 0)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("the call"), "{error}");
+    assert!(!error.contains("its reader"), "{error}");
+}
+
+/// A call at a minimum rate inside a scene its caller calls every frame,
+/// passing its callee an image the scene makes at its render size: its
+/// substeps read their argument while the call is decided, so the scene's
+/// caller gives it the render size's data, not only its key.
+#[test]
+fn a_substepped_call_inside_a_call_reads_what_it_passes() {
+    let mut functions = ModuleBuilder::new();
+    let mut scene = FunctionCode {
+        operations: vec![Operation::StateWrite(OpStateWrite {
+            seed_arguments: Vec::new(),
+            id: StateId(7),
+            next: UntypedInputPin {
+                from: Operand::Parameter(0),
+            },
+        })],
+        parameters: BTreeMap::from([(0, Parameter::new(DataType::COLOR_IMAGE))]),
+        outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
+        ..FunctionCode::default()
+    };
+    declare_image_state(&mut functions, &mut scene, StateId(7), red());
+    let scene = functions.add(scene).unwrap();
+    let render_size = clock_parameters().len();
+    let parameters = || {
+        let mut parameters = clock_parameters();
+        parameters.insert(render_size, render_size_parameter());
+        parameters
+    };
+    let mut pool = Pool::default();
+    let color = constant(&mut pool, green());
+    let min_rate = constant(&mut pool, Value::Frequency(FrequencyValue(100.0)));
+    let substepping = FunctionCode {
+        operations: vec![
+            flat_color(color, Operand::Parameter(render_size)),
+            Operation::Call(OpCall {
+                function: scene,
+                arguments: vec![UntypedInputPin { from: output_of(0) }],
+                call_site: Some(NodeId::new(0, 1)),
+                rate: CallRate::Min(MinRate {
+                    rate: InputPin::new(min_rate),
+                    floor: None,
+                    max_substeps_per_frame: None,
+                    current_time: InputPin::new(Operand::Parameter(0)),
+                    frame_delta: InputPin::new(Operand::Parameter(1)),
+                    frame_rate: InputPin::new(Operand::Parameter(2)),
+                    time_jump: InputPin::new(Operand::Parameter(3)),
+                }),
+            }),
+        ],
+        parameters: parameters(),
+        outputs: vec![FunctionOutput::untyped(output_of(1))],
+        constants: pool.constants,
+        ..FunctionCode::default()
+    };
+    let substepping = functions.add(substepping).unwrap();
+    let entry = FunctionCode {
+        operations: vec![Operation::Call(OpCall {
+            function: substepping,
+            arguments: (0..=render_size)
+                .map(|index| UntypedInputPin {
+                    from: Operand::Parameter(index),
+                })
+                .collect(),
+            call_site: Some(NodeId::new(0, 2)),
+            rate: CallRate::EveryFrame,
+        })],
+        parameters: parameters(),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
+        ..FunctionCode::default()
+    };
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(Arc::new(functions.finish(entry).unwrap()))
+        .unwrap();
+    for frame in 0..3 {
+        step_and_render_frame(&mut runtime, &mut simulation, frame).unwrap();
+    }
+    // The scene's, its caller stepping once a frame.
+    let most_steps = (simulation.state.call_steps.keys())
+        .map(|path| simulation.state.steps_of(path))
+        .max();
+    assert_eq!(most_steps, Some(1 + 2 * 5));
+}

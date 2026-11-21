@@ -8,7 +8,7 @@
 use crate::NodeId;
 use crate::graph::{
     CallPlan, Execute, ExecuteJob, ExternalLeaf, Key, KeyKind, Keying, OpTraits, PlanContext,
-    Planned,
+    PlanStateChange, Planned,
 };
 use crate::jobs::Placeholder;
 use crate::operations::prelude::*;
@@ -370,11 +370,11 @@ impl Operation {
         for_each_operation!(self, op => matches!(op.traits().keying, Keying::Plan(_)))
     }
 
-    /// See `Planner::plan_changes_state`: never for an op making no call.
-    pub(crate) fn plan_changes_state(&self) -> bool {
+    /// See `Planner::state_change`: nothing for an op making no call.
+    pub(crate) fn plan_state_change(&self) -> PlanStateChange {
         for_each_operation!(self, op => match op.traits().keying {
-            Keying::Plan(planner) => (planner.plan_changes_state)(op),
-            Keying::Kind(_) => false,
+            Keying::Plan(planner) => (planner.state_change)(op),
+            Keying::Kind(_) => PlanStateChange::Nothing,
         })
     }
 

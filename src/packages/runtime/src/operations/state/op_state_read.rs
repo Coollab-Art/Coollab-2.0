@@ -107,7 +107,7 @@ impl OpTraits for OpStateRead {
             argument_pins: |op| op.seed_arguments.iter().map(|pin| pin.from).collect(),
             forwarded_roles: |op| Some(&op.roles),
             reads_state: true,
-            plan_changes_state: |_| false,
+            state_change: |_| PlanStateChange::Nothing,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

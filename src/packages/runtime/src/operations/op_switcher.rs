@@ -282,7 +282,7 @@ impl OpTraits for OpSwitcher {
             argument_pins: |_| Vec::new(),
             forwarded_roles: |op| Some(&op.roles),
             reads_state: true,
-            plan_changes_state: |_| true,
+            state_change: |_| PlanStateChange::Selection,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

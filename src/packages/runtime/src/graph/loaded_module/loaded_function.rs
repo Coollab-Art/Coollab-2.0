@@ -43,7 +43,9 @@ pub(super) struct LoadedFunction {
     /// The arguments whose data a pull of the function reads while it decides
     /// its ops, before it runs any (`CallPull::decide`): those feeding an
     /// op's plan, or what an op passes to a callee reading its own while
-    /// deciding. Its caller gives it their data along with their keys.
+    /// deciding - every argument of one stepping its callee while it is
+    /// decided (`pins_read_while_deciding`). Its caller gives it their data
+    /// along with their keys.
     pub(super) parameters_read_while_deciding: Vec<usize>,
     /// A call of it can run in a module's warm-up: every op a step of it
     /// may run is warmable, and it reads nothing a frame provides.
@@ -486,14 +488,22 @@ fn parameters_read_while_deciding(
 
 /// The pins whose data deciding `operation` reads: its plan inputs, what it
 /// passes at the argument slots its callees read while deciding - all its
-/// pins when one of those is data it makes, or an earlier call's output -
-/// and the path whose file's version keys it.
+/// pins when one of those is data it makes, or an earlier call's output, and
+/// when its callee's steps or a callee's step half run while it is decided
+/// (`decide_call`), reading every argument - and the path whose file's
+/// version keys it.
 fn pins_read_while_deciding(
     operation: &Operation,
     plan_inputs: &[Operand],
     argument_pins: &[Operand],
     callees: &[&LoadedFunction],
 ) -> Vec<Operand> {
+    let steps_a_callee_while_decided = operation.plan_state_change()
+        == PlanStateChange::CalleeSteps
+        || callees.iter().any(|callee| callee.analysis.steps_as_halves);
+    if steps_a_callee_while_decided {
+        return operation.inputs();
+    }
     let mut pins = plan_inputs.to_vec();
     if let Some(KeyKind::FileVersion { path }) = operation.key_kind() {
         pins.push(path);
@@ -696,7 +706,7 @@ impl FunctionAnalysis {
             .map(|index| {
                 let operation = &function.code.operations[index];
                 operation.is_sink()
-                    || operation.plan_changes_state()
+                    || operation.plan_state_change() != PlanStateChange::Nothing
                     || callees[index]
                         .iter()
                         .any(|callee| callee.analysis.has_step_half)

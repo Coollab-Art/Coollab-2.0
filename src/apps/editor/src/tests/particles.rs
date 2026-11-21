@@ -8,7 +8,7 @@ use super::preview::export;
 use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::{Placing, SceneToRun, preview};
-use crate::command::commands::{canvas, nodes_menu, project, scene};
+use crate::command::commands::{canvas, nodes_menu, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
 use crate::document::{
@@ -28,7 +28,7 @@ use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
 use slots::prelude::{FrequencyValue, Value};
-use slots::{EditingSpec, SlotId, SlotType, TypeKind};
+use slots::{EditingSpec, ElementRole, SlotId, SlotType, TypeKind};
 use std::collections::BTreeSet;
 
 const SPRAY: &str = "spray.clbparticlerule";
@@ -636,4 +636,196 @@ fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
         .expect("a render error");
     assert_eq!(status.nodes(), [outer]);
     while editor.take_error().is_some() {}
+}
+
+/// The particles of a particle scene being made: a Spray pool, its speed
+/// one of the scene's inputs or not, or a population of a Table's rows.
+#[derive(Debug, Clone, Copy)]
+enum Particles {
+    Spray,
+    SprayOfAnInputSpeed,
+    FromTable,
+}
+
+/// A particle scene drawing its particles, placed in a graph scene, its
+/// image wired to the graph scene's output, renders with no error:
+/// previewed as that scene's output or through a scene placing it, and
+/// exported.
+#[test]
+fn a_particle_scene_wired_to_a_graph_output_renders() {
+    let all = [
+        Particles::Spray,
+        Particles::SprayOfAnInputSpeed,
+        Particles::FromTable,
+    ];
+    for particles_made in all {
+        for from_outside in [false, true] {
+            let case = format!("{particles_made:?}, previewed from outside: {from_outside}");
+            let mut editor = TestEditor::new();
+            let shown = editor.shown_scene();
+            let particles = add_particle_scene(&mut editor);
+            match particles_made {
+                Particles::Spray => {
+                    place_spray(&mut editor, particles);
+                }
+                Particles::SprayOfAnInputSpeed => {
+                    let spray = place_spray(&mut editor, particles);
+                    let speed = editor.node(AddNode {
+                        placing: Placing::OwnUiNode("input.number".to_owned()),
+                        scene: particles,
+                        pos: Pos2::ZERO,
+                    });
+                    editor
+                        .run_command(graph::Connect {
+                            from: OutPin {
+                                node: speed,
+                                output: output_id(GRAPH_UI_NODE_PIN),
+                            },
+                            to: InPin {
+                                node: spray,
+                                input: input_id("speed"),
+                            },
+                            quick_fix: None,
+                        })
+                        .unwrap();
+                }
+                Particles::FromTable => table_into_a_population(&mut editor, particles),
+            }
+            let sprites_scene = (built_in_scenes().iter())
+                .find(|scene| scene.id == "particles.sprites")
+                .unwrap();
+            editor.node(AddNode {
+                placing: LibraryEntryId::built_in(sprites_scene).into(),
+                scene: particles,
+                pos: Pos2::ZERO,
+            });
+            let graph = graph_scene_showing(&mut editor, particles);
+            if from_outside {
+                editor.run_command(scene::Show { scene: shown }).unwrap();
+                let outer = editor.node(AddNode {
+                    placing: Placing::Scene(SceneToRun::Scene(graph)),
+                    scene: shown,
+                    pos: Pos2::ZERO,
+                });
+                editor
+                    .run_command(preview::ShowNode { node: Some(outer) })
+                    .unwrap();
+            } else {
+                editor.run_command(preview::ShowOutput::default()).unwrap();
+            }
+            for _ in 0..4 {
+                editor.step();
+            }
+            editor.settle();
+            assert_eq!(export(&mut editor, 8, 6).dimensions(), (8, 6), "{case}");
+            for key in [StatusKey::Render, StatusKey::Compile] {
+                let status = editor
+                    .errors
+                    .status(&key)
+                    .map(|report| report.error.to_string());
+                assert!(status.is_none(), "{case}: {status:?}");
+            }
+            assert!(editor.take_error().is_none(), "{case}");
+        }
+    }
+}
+
+/// A new graph scene, shown, placing `particles` with its image wired to
+/// its output.
+fn graph_scene_showing(editor: &mut TestEditor, particles: SceneId) -> SceneId {
+    let answer = editor.run_command_json(scene::Add {
+        spec: AuthoredSceneSpec::Graph,
+    });
+    let graph: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
+    editor.run_command(scene::Show { scene: graph }).unwrap();
+    let placed = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(particles)),
+        scene: graph,
+        pos: Pos2::ZERO,
+    });
+    let output = editor.node(AddNode {
+        placing: Placing::OwnUiNode("output.image".to_owned()),
+        scene: graph,
+        pos: Pos2::new(400.0, 0.0),
+    });
+    editor
+        .run_command(graph::Connect {
+            from: OutPin {
+                node: placed,
+                output: output_id("image"),
+            },
+            to: InPin {
+                node: output,
+                input: input_id(GRAPH_UI_NODE_PIN),
+            },
+            quick_fix: None,
+        })
+        .unwrap();
+    graph
+}
+
+/// A new table in `particles`, of one row whose column `at` plays the
+/// particles' position, wired into "Particles from Table".
+fn table_into_a_population(editor: &mut TestEditor, particles: SceneId) {
+    let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
+        .run_command(table::New {
+            place_at: Some(PlaceAt {
+                scene: particles,
+                at: Pos2::ZERO,
+            }),
+        })
+        .unwrap()
+    else {
+        panic!("a new table answers its scene");
+    };
+    let table: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
+    editor
+        .run_command(table::AddColumn {
+            scene: Some(table),
+            name: "at".to_owned(),
+            kind: TypeKind::Vector2,
+            alpha: None,
+        })
+        .unwrap();
+    editor
+        .run_command(table::SetColumn {
+            scene: table,
+            column: SlotId::new("at").unwrap(),
+            name: "at".to_owned(),
+            kind: TypeKind::Vector2,
+            alpha: None,
+            role: Some(slots::Role::Element(ElementRole::Position)),
+        })
+        .unwrap();
+    editor
+        .run_command(table::AddRow {
+            scene: Some(table),
+            at: None,
+        })
+        .unwrap();
+    let table_node = (editor.document().nodes())
+        .find(|(_, node)| node.payload.scene() == Some(table))
+        .map(|(id, _)| id)
+        .unwrap();
+    let population = editor.node(AddNode {
+        placing: Placing::OwnUiNode("particles.from_table".to_owned()),
+        scene: particles,
+        pos: Pos2::ZERO,
+    });
+    editor
+        .run_command(graph::Connect {
+            from: OutPin {
+                node: table_node,
+                output: output_id("table"),
+            },
+            to: InPin {
+                node: population,
+                input: input_id(GRAPH_UI_NODE_PIN),
+            },
+            quick_fix: None,
+        })
+        .unwrap();
+    editor.settle();
+    // Nothing was wired into it before the wire.
+    assert!(editor.take_error().is_some());
 }

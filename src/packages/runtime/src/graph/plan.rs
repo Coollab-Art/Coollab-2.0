@@ -29,11 +29,22 @@ pub(crate) struct Planner<Op> {
     /// Its plan reads the simulation's state: the entry a state read
     /// samples, the scenes a switcher shows.
     pub reads_state: bool,
-    /// Its plan changes the simulation's state in a step (a switcher's
-    /// selection, the steps of the callee of a call at a rate of its own): it
-    /// is of its function's step half, which a tick or a substep runs.
-    pub plan_changes_state: fn(&Op) -> bool,
+    /// What its plan changes of the simulation's state in a step.
+    pub state_change: fn(&Op) -> PlanStateChange,
     pub plan: fn(&Op, &mut PlanContext<'_>) -> Result<CallPlan>,
+}
+
+/// What an op's plan changes of the simulation's state in a step: an op
+/// whose plan changes any is of its function's step half, which a tick or a
+/// substep runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PlanStateChange {
+    Nothing,
+    /// A switcher's selection.
+    Selection,
+    /// The steps of its callee, at a rate of its own: run while the op is
+    /// decided, they read every argument it passes.
+    CalleeSteps,
 }
 
 /// What an op's plan decided.

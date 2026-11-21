@@ -813,9 +813,8 @@ impl<'a> CallPull<'a> {
 
     /// The error of `op`'s first operand that failed.
     fn failed_operand(&self, op: OpIndex) -> Option<Error> {
-        self.function.analysis.operands[op.0]
-            .iter()
-            .find_map(|operand| match &self.ops[operand.0].status {
+        self.first_failed_operand(op)
+            .and_then(|operand| match &self.ops[operand.0].status {
                 OpStatus::Failed(error) => Some(error.clone()),
                 OpStatus::Unkeyed
                 | OpStatus::Current(_)
@@ -823,6 +822,23 @@ impl<'a> CallPull<'a> {
                 | OpStatus::Placeholder(_)
                 | OpStatus::Pending => None,
             })
+    }
+
+    fn first_failed_operand(&self, op: OpIndex) -> Option<OpIndex> {
+        self.function.analysis.operands[op.0]
+            .iter()
+            .copied()
+            .find(|operand| matches!(self.ops[operand.0].status, OpStatus::Failed(_)))
+    }
+
+    /// The op whose own failure `op`'s is: `op`, or the operand it took its
+    /// error from (`failed_operand`), followed up.
+    pub(super) fn failure_origin(&self, op: OpIndex) -> OpIndex {
+        let mut origin = op;
+        while let Some(operand) = self.first_failed_operand(origin) {
+            origin = operand;
+        }
+        origin
     }
 
     /// The status of a job op whose own key is `key`: current when its

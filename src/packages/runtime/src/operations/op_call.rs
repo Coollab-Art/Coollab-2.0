@@ -566,9 +566,9 @@ impl OpTraits for OpCall {
             // substeps, indexed by its callee's steps, reach only its
             // callee's step half, which runs in every step.
             reads_state: false,
-            plan_changes_state: |op| match op.rate {
-                CallRate::EveryFrame => false,
-                CallRate::Min(_) | CallRate::Fixed(_) => true,
+            state_change: |op| match op.rate {
+                CallRate::EveryFrame => PlanStateChange::Nothing,
+                CallRate::Min(_) | CallRate::Fixed(_) => PlanStateChange::CalleeSteps,
             },
             plan: |op, ctx| op.plan(ctx),
         }),

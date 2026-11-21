@@ -1536,6 +1536,97 @@ fn a_scene_showing_what_its_step_wrote_shows_it_through_a_caller_without_state()
     }
 }
 
+/// A scene showing what its step wrote, stepped as halves, called inside a
+/// call passing it an image made at its own render size: its step half reads
+/// every argument while the call is decided, so the outer call gives that
+/// render size's data, not only its key.
+#[test]
+fn a_scene_stepped_as_halves_inside_a_call_reads_what_it_is_passed() {
+    const STATE: StateId = StateId(7);
+    let mut functions = ModuleBuilder::new();
+    let mut scene = {
+        let mut pool = Pool::default();
+        let now = constant(&mut pool, Value::Integer(IntegerValue(0)));
+        FunctionCode {
+            operations: vec![
+                Operation::StateWrite(OpStateWrite {
+                    id: STATE,
+                    next: UntypedInputPin {
+                        from: Operand::Parameter(0),
+                    },
+                    seed_arguments: Vec::new(),
+                }),
+                Operation::StateRead(OpStateRead {
+                    id: STATE,
+                    steps_ago: InputPin::new(now),
+                    seed_arguments: Vec::new(),
+                    roles: forwarding_render_size(Operand::Parameter(1), 1),
+                }),
+            ],
+            parameters: BTreeMap::from([
+                (0, Parameter::new(DataType::COLOR_IMAGE)),
+                (1, render_size_parameter()),
+            ]),
+            outputs: vec![FunctionOutput::untyped(output_of(1))],
+            constants: pool.constants,
+            ..FunctionCode::default()
+        }
+    };
+    declare_image_state(&mut functions, &mut scene, STATE, red());
+    let scene = functions.add(scene).unwrap();
+    let placing = {
+        let mut pool = Pool::default();
+        let green = constant(&mut pool, green());
+        FunctionCode {
+            operations: vec![
+                flat_color(green, Operand::Parameter(0)),
+                Operation::Call(OpCall {
+                    function: scene,
+                    arguments: vec![
+                        UntypedInputPin { from: output_of(0) },
+                        UntypedInputPin {
+                            from: Operand::Parameter(1),
+                        },
+                    ],
+                    call_site: None,
+                    rate: CallRate::EveryFrame,
+                }),
+            ],
+            parameters: BTreeMap::from([
+                (0, render_size_parameter()),
+                (1, render_size_parameter()),
+            ]),
+            outputs: vec![FunctionOutput::untyped(output_of(1))],
+            constants: pool.constants,
+            ..FunctionCode::default()
+        }
+    };
+    let placing = functions.add(placing).unwrap();
+    let entry = FunctionCode {
+        operations: vec![Operation::Call(OpCall {
+            function: placing,
+            arguments: vec![
+                UntypedInputPin {
+                    from: Operand::Parameter(0),
+                };
+                2
+            ],
+            call_site: None,
+            rate: CallRate::EveryFrame,
+        })],
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
+        ..FunctionCode::default()
+    };
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(Arc::new(functions.finish(entry).unwrap()))
+        .unwrap();
+    step(&mut runtime, &mut simulation);
+    let rendered = render_at(&mut runtime, &simulation, size());
+    assert_eq!(first_pixel(&mut runtime, &rendered), [0, 255, 0, 255]);
+}
+
 /// The one output a render gave, a number.
 fn only_number(outputs: Vec<Data>) -> f64 {
     let [Data::Value(Value::Number(NumberValue(number)))] = <[Data; 1]>::try_from(outputs).unwrap()

@@ -18,6 +18,7 @@ pub(crate) use lineage::Lineage;
 pub use loaded_module::*;
 pub use pin_resolver::*;
 pub(crate) use plan::{
-    CallHalf, CallPlan, PlanContext, Planned, PlannedArgument, PlannedCall, Planner,
+    CallHalf, CallPlan, PlanContext, PlanStateChange, Planned, PlannedArgument, PlannedCall,
+    Planner,
 };
 pub use state_store::*;
