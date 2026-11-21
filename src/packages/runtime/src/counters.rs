@@ -1,6 +1,6 @@
 //! What the runtime did, counted, always: a relaxed atomic add each, per op
-//! kind too for the events an op does (a copy, an upload), so that a test
-//! asserting an optimization happened names the op that broke it
+//! kind too for the events an op does (running, a copy, an upload), so that
+//! a test asserting an optimization happened names the op that broke it
 //! (`233-Op Profiler.md`).
 
 use crate::operations::prelude::OperationKind;

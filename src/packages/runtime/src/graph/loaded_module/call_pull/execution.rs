@@ -101,8 +101,9 @@ impl CallPull<'_> {
             tracing::info_span!("execute", kind = <&'static str>::from(operation)).entered();
         // What it counts and its passes' GPU time are its own; a function it
         // calls enters its own ops.
+        let kind = OperationKind::from(operation);
         let running_before = shared.frame.enter_op(RunningOp {
-            kind: OperationKind::from(operation),
+            kind,
             // Only a timed pass reads it: not worth a call path's clone
             // otherwise.
             id: shared.frame.is_timing().then(|| self.op_call_id(op)),
@@ -124,7 +125,7 @@ impl CallPull<'_> {
         };
         let warnings = self.warnings_of(op, warnings, state.read(), shared)?;
         lock(&state.read().executed).push((self.path.clone(), op));
-        shared.store.counters().add(Counter::OpsExecuted, 1);
+        (shared.store.counters()).increment_for_op(Counter::OpsExecuted, Some(kind));
         self.ops[op.0].executed = true;
         self.ops[op.0].self_cpu_time = self_cpu_time;
         self.remember_key(op, key);
