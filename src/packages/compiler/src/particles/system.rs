@@ -534,6 +534,12 @@ fn system_source<'a>(
     }
 }
 
+/// Whether `pass` takes the step's duration: the composed kernel drops it where no stage reads
+/// it.
+pub(super) fn reads_dt(pass: &DtnAllInOneComputePass) -> bool {
+    (pass.input_pins().iter()).any(|pin| pin.name() == "dt")
+}
+
 /// Where a fixed population's kept attribute's column comes from.
 #[derive(Clone, Debug)]
 enum AttributeColumn {
@@ -819,8 +825,10 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
             let mut pass = DtnAllInOneComputePass::new(&update.wgsl, TextureReads::NONE)?;
             pass.label = Some("particle update".to_owned());
             pass.invocation_count_x.connect(row_count);
-            pass.input_pin("dt")?
-                .connect(seconds(&mut graph, frame_delta)?)?;
+            if reads_dt(&pass) {
+                pass.input_pin("dt")?
+                    .connect(seconds(&mut graph, frame_delta)?)?;
+            }
             for parameter in &update.parameters {
                 parameter.connect(&mut pass, rule_value(&rule_values, parameter)?)?;
             }
@@ -1118,6 +1126,43 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
         }
         let outputs = graph.add_node(system);
         assert!(outputs.output_pin_named("finished").is_ok());
+        graph.set_output(outputs.output_pin_named("particles").unwrap());
+        compile_blocking(Box::new(graph)).unwrap();
+    }
+
+    const CLICK: &str = r"
+struct SpawnOut { position: Vec }
+fn emit_count() -> u32 { return 1u; }
+fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
+";
+
+    /// A pool none of whose kernels reads the step's duration - a spawner placing its births,
+    /// nothing moving them - codegens: a kernel with no `dt` is given none.
+    #[test]
+    fn a_pool_whose_kernels_read_no_step_duration_compiles() {
+        let mut graph = DataGraph::new();
+        let rule = reflect_rule(&ParticleRuleSource {
+            wgsl: CLICK.to_owned(),
+            inputs: PerDimension::same(Vec::new()),
+            attributes: Vec::new(),
+            multiply: Vec::new(),
+            add: Vec::new(),
+            hard: false,
+            min_rate: None,
+        })
+        .unwrap();
+        let system = DtnParticleSystem::new(
+            Dimension::Two,
+            vec![ParticleRuleInstance {
+                id: NodeId::new(0, 1),
+                rule,
+                undriven: HashSet::new(),
+            }],
+            None,
+            MinRateFrom::Rules,
+        )
+        .unwrap();
+        let outputs = graph.add_node(system);
         graph.set_output(outputs.output_pin_named("particles").unwrap());
         compile_blocking(Box::new(graph)).unwrap();
     }

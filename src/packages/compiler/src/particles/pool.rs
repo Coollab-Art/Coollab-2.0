@@ -15,7 +15,7 @@ use super::kernels::{
     gather_kernel, pool_update_kernel, spawn_kernel, spawner_births,
 };
 use super::roles::column_contract;
-use super::system::{BufferState, RuleValues, rule_value, seconds};
+use super::system::{BufferState, RuleValues, reads_dt, rule_value, seconds};
 use super::system_plan::sorted;
 use super::{AttributeKey, Dimension, ParticleSystemPlan, Storage, SystemSource};
 use crate::data_graph::{DataGraph, DataNode};
@@ -525,12 +525,15 @@ struct KernelInputs<'a> {
 }
 
 impl KernelInputs<'_> {
-    /// A pass dispatching `kernel`, its `dt` and its rules' inputs wired.
+    /// A pass dispatching `kernel`, its `dt` - unless no stage it runs reads it, which leaves
+    /// it none - and its rules' inputs wired.
     fn pass(&self, kernel: &Kernel, label: &str) -> Result<DtnAllInOneComputePass> {
         let mut pass = DtnAllInOneComputePass::new(&kernel.wgsl, TextureReads::NONE)
             .with_internal_context(|| format!("the {label} kernel:\n{}", kernel.wgsl))?;
         pass.label = Some(label.to_owned());
-        pass.input_pin("dt")?.connect(self.dt)?;
+        if reads_dt(&pass) {
+            pass.input_pin("dt")?.connect(self.dt)?;
+        }
         for parameter in &kernel.parameters {
             parameter.connect(&mut pass, rule_value(self.rule_values, parameter)?)?;
         }
