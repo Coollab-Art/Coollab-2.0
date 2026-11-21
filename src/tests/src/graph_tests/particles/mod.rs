@@ -3,4 +3,10 @@
 
 use crate::graph_tests;
 
-graph_tests!(falling_words, substepped_words, thrown_words);
+graph_tests!(
+    falling_words,
+    kept_in_a_circle,
+    kept_in_a_circle_read_back,
+    substepped_words,
+    thrown_words
+);

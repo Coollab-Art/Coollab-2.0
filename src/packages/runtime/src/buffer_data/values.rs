@@ -48,6 +48,13 @@ impl BufferData {
             Encoding::Vector4(FloatWidth::F64) => {
                 Value::Vector4(Vector4Value(self.at::<[f64; 4]>(index)?.into()))
             }
+            // What a shader's array holds, read back.
+            Encoding::Vector2(FloatWidth::F32) => Value::Vector2(Vector2Value(
+                self.at::<[f32; 2]>(index)?.map(f64::from).into(),
+            )),
+            Encoding::Vector4(FloatWidth::F32) => Value::Vector4(Vector4Value(
+                self.at::<[f32; 4]>(index)?.map(f64::from).into(),
+            )),
             Encoding::SRGB_F64_OPAQUE => {
                 let OpaqueSrgbF64([r, g, b]) = self.at(index)?;
                 srgb([r, g, b, 1.0])
