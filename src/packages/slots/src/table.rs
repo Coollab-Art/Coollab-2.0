@@ -184,6 +184,7 @@ impl SimpleType {
             TypeKind::Number => Encoding::Number(FloatWidth::F64),
             TypeKind::Integer => Encoding::Integer(IntWidth::I64),
             TypeKind::Text => Encoding::Text,
+            TypeKind::Enum => Encoding::Enum,
             TypeKind::Bool => Encoding::Bool(BoolWidth::Native),
             TypeKind::Vector2 => Encoding::Vector2(FloatWidth::F64),
             TypeKind::Vector3 => Encoding::Vector3(FloatWidth::F64),
