@@ -139,6 +139,8 @@ pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
 
 /// The inputs `declared` declares, as `dimension` reads them. Its errors name the input, not its
 /// line: the json5 block is read into values first, to resolve the kinds without a dimension.
+// TODO(Particles) Keep each input's span (a json5 parser reporting positions) and attach its file
+// line to its errors again, as the rest of a rule file's diagnostics do.
 fn inputs_in(declared: &[serde_json::Value], dimension: Dimension) -> Result<Vec<InputSlot>> {
     let mut inputs = Vec::new();
     for (index, input) in declared.iter().enumerate() {
