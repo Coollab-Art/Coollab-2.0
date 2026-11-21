@@ -408,7 +408,7 @@ mod tests {
     #[test]
     fn verify_signature_checks_parameters_and_outputs() {
         // A generator: no parameters, one Image out - a switcher scene or a
-        // state's initial value.
+        // state's argumentless seed.
         let mut generator = DataGraph::new();
         let size = generator.render_size();
         let flat_color = {

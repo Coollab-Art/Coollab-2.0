@@ -11,7 +11,8 @@ pub struct StateDeclaration {
     /// its past to answer.
     pub history_depth: NonZeroUsize,
     /// The function giving the state's value on a miss - nothing written that
-    /// far back yet, or further back than `history_depth`: called with no
-    /// argument, it returns a `data_type`.
-    pub initial: FunctionId,
+    /// far back since its arguments last changed, or further back than
+    /// `history_depth`: called with the seed arguments of the read
+    /// (`OpStateRead::seed_arguments`), it returns a `data_type`.
+    pub seed: FunctionId,
 }

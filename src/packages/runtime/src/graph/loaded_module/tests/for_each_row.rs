@@ -139,11 +139,11 @@ fn numbers(runtime: &mut Runtime, simulation: &mut Simulation) -> Result<Vec<Vec
 /// A body outputting the number its row had the step before, -1 at first:
 /// it keeps it in a state.
 fn remembering_the_last_value(functions: &mut ModuleBuilder) -> FunctionId {
-    let mut initial_pool = Pool::default();
-    let minus_one = constant(&mut initial_pool, Value::Number(NumberValue(-1.0)));
-    let initial = functions
+    let mut seed_pool = Pool::default();
+    let minus_one = constant(&mut seed_pool, Value::Number(NumberValue(-1.0)));
+    let seed = functions
         .add(Function {
-            constants: initial_pool.constants,
+            constants: seed_pool.constants,
             outputs: vec![FunctionOutput::untyped(minus_one)],
             ..Function::default()
         })
@@ -154,12 +154,14 @@ fn remembering_the_last_value(functions: &mut ModuleBuilder) -> FunctionId {
         .add(Function {
             operations: vec![
                 Operation::StateRead(OpStateRead {
+                    seed_arguments: Vec::new(),
                     label: None,
                     id: STATE,
                     steps_ago: InputPin::new(one),
                     roles: ForwardedRoles::default(),
                 }),
                 Operation::StateWrite(OpStateWrite {
+                    seed_arguments: Vec::new(),
                     label: None,
                     id: STATE,
                     next: UntypedInputPin {
@@ -175,7 +177,7 @@ fn remembering_the_last_value(functions: &mut ModuleBuilder) -> FunctionId {
                 StateDeclaration {
                     data_type: DataType::NUMBER,
                     history_depth: NonZeroUsize::MIN,
-                    initial,
+                    seed,
                 },
             )]),
             ..Function::default()

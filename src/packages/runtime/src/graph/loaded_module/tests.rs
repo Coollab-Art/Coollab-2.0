@@ -105,7 +105,7 @@ fn module_with_image_state(mut entry: Function, id: StateId) -> Arc<Module> {
 }
 
 /// Declares on `function` the state `id` of images, 1 step deep, whose
-/// initial, `color` at the render size, is added to `functions`: a read of
+/// seed, `color` at the render size, is added to `functions`: a read of
 /// it forwards the render size (`forwarding_render_size`).
 fn declare_image_state(
     functions: &mut ModuleBuilder,
@@ -113,13 +113,13 @@ fn declare_image_state(
     id: StateId,
     color: Value,
 ) {
-    let initial = functions.add(color_at_render_size(color)).unwrap();
+    let seed = functions.add(color_at_render_size(color)).unwrap();
     function.states.insert(
         id,
         StateDeclaration {
             data_type: DataType::COLOR_IMAGE,
             history_depth: NonZeroUsize::MIN,
-            initial,
+            seed,
         },
     );
 }
@@ -769,7 +769,7 @@ fn a_call_a_step_does_not_pull_is_forgotten_by_the_next_one() {
     assert_eq!(simulation.state.states.history_count(), 2);
 }
 
-/// A scene writing a red image into its state 7, its initial added to
+/// A scene writing a red image into its state 7, its seed added to
 /// `functions`: built twice, the same code is the same function.
 fn scene_with_a_state(functions: &mut ModuleBuilder) -> Function {
     let mut pool = Pool::default();
@@ -779,6 +779,7 @@ fn scene_with_a_state(functions: &mut ModuleBuilder) -> Function {
         operations: vec![
             flat_color(color, size),
             Operation::StateWrite(OpStateWrite {
+                seed_arguments: Vec::new(),
                 label: None,
                 id: StateId(7),
                 next: UntypedInputPin { from: output_of(0) },
@@ -1251,11 +1252,13 @@ fn render_size_feedback() -> Arc<Module> {
         operations: vec![
             flat_color(color, Operand::Parameter(0)),
             Operation::StateWrite(OpStateWrite {
+                seed_arguments: Vec::new(),
                 label: None,
                 id: StateId(3),
                 next: UntypedInputPin { from: output_of(0) },
             }),
             Operation::StateRead(OpStateRead {
+                seed_arguments: Vec::new(),
                 label: None,
                 id: StateId(3),
                 steps_ago: InputPin::new(steps_ago),
@@ -1305,10 +1308,10 @@ fn a_render_at_the_size_of_the_step_runs_nothing() {
     assert_eq!(simulation.state.executed_ops(), stepped);
 }
 
-/// Two functions reading one state id, which only their initials tell apart:
-/// on a miss, each shows its own initial, though one store serves both.
+/// Two functions reading one state id, which only their seeds tell apart:
+/// on a miss, each shows its own seed, though one store serves both.
 #[test]
-fn two_functions_reading_one_state_with_two_initials_show_two_values() {
+fn two_functions_reading_one_state_with_two_seeds_show_two_values() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut red = runtime
         .instantiate(reading_a_state(red(), None, 1))
@@ -1324,10 +1327,10 @@ fn two_functions_reading_one_state_with_two_initials_show_two_values() {
 }
 
 /// A state 1 step deep, written green each step, read 2 steps ago: past its
-/// depth, the read shows the initial, red, every frame - even once the entry
+/// depth, the read shows the seed, red, every frame - even once the entry
 /// it would land on is kept - and says why.
 #[test]
-fn a_read_past_the_depth_shows_the_initial_and_warns() {
+fn a_read_past_the_depth_shows_the_seed_and_warns() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
         .instantiate(reading_a_state(red(), Some(green()), 2))
@@ -1337,6 +1340,177 @@ fn a_read_past_the_depth_shows_the_initial_and_warns() {
         assert_eq!(shown, [255, 0, 0, 255]);
         assert!(!simulation.warnings().is_empty());
     }
+}
+
+/// A state written green each step, seeded with the colour its seed is
+/// called with: the seed runs on the first read, then the history is read
+/// while the colour keeps its key, and a new colour re-seeds the state,
+/// once.
+#[test]
+fn a_state_is_seeded_first_then_again_only_when_its_seed_arguments_change() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(seeded_state(WrittenFrom::Green, 1))
+        .unwrap();
+    let blue = Value::Color(ColorValue {
+        r: 0.0,
+        g: 0.0,
+        b: 1.0,
+        a: 1.0,
+    });
+    set(&mut simulation, "seed", red());
+    assert_eq!(
+        pixel_of_a_frame(&mut runtime, &mut simulation),
+        [255, 0, 0, 255]
+    );
+    assert!(seed_ops_run(&simulation) > 0);
+    for _ in 0..2 {
+        assert_eq!(
+            pixel_of_a_frame(&mut runtime, &mut simulation),
+            [0, 255, 0, 255]
+        );
+        assert_eq!(seed_ops_run(&simulation), 0);
+    }
+    set(&mut simulation, "seed", blue);
+    assert_eq!(
+        pixel_of_a_frame(&mut runtime, &mut simulation),
+        [0, 0, 255, 255]
+    );
+    assert!(seed_ops_run(&simulation) > 0);
+    for _ in 0..2 {
+        assert_eq!(
+            pixel_of_a_frame(&mut runtime, &mut simulation),
+            [0, 255, 0, 255]
+        );
+        assert_eq!(seed_ops_run(&simulation), 0);
+    }
+}
+
+/// Read 0 steps ago by the output alone, a state shows what its step just
+/// wrote, from the first frame, and warns of nothing.
+#[test]
+fn a_read_of_this_step_in_the_output_half_shows_what_the_step_wrote() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(seeded_state(WrittenFrom::Green, 0))
+        .unwrap();
+    set(&mut simulation, "seed", red());
+    for _ in 0..2 {
+        assert_eq!(
+            pixel_of_a_frame(&mut runtime, &mut simulation),
+            [0, 255, 0, 255]
+        );
+        assert!(simulation.warnings().is_empty());
+    }
+}
+
+/// Read 0 steps ago by what feeds its own write, a state would read what
+/// its step is writing: it shows its seed, and says why.
+#[test]
+fn a_read_of_this_step_in_the_step_half_shows_the_seed_and_warns() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(seeded_state(WrittenFrom::TheRead, 0))
+        .unwrap();
+    set(&mut simulation, "seed", red());
+    for _ in 0..2 {
+        assert_eq!(
+            pixel_of_a_frame(&mut runtime, &mut simulation),
+            [255, 0, 0, 255]
+        );
+        assert!(!simulation.warnings().is_empty());
+    }
+}
+
+/// What a state's write is fed.
+enum WrittenFrom {
+    Green,
+    /// The read showing the state, which is then of the step half.
+    TheRead,
+}
+
+/// A module showing its state 3, read `steps_ago` back: an image 1 step
+/// deep, seeded with the colour `seed` - a stored value, the argument of
+/// the seed - at the render size, and written each step from `written`.
+fn seeded_state(written: WrittenFrom, steps_ago: i64) -> Arc<Module> {
+    const STATE: StateId = StateId(3);
+    let mut functions = ModuleBuilder::new();
+    let mut pool = Pool::default();
+    let seed_color = stored(&mut pool, "seed", DataType::COLOR);
+    let seed_arguments = vec![UntypedInputPin { from: seed_color }];
+    let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(steps_ago)));
+    let read = Operation::StateRead(OpStateRead {
+        label: None,
+        id: STATE,
+        steps_ago: InputPin::new(steps_ago),
+        seed_arguments: seed_arguments.clone(),
+        roles: forwarding_render_size(Operand::Parameter(0), 1),
+    });
+    let write = |next| {
+        Operation::StateWrite(OpStateWrite {
+            label: None,
+            id: STATE,
+            next: UntypedInputPin { from: next },
+            seed_arguments: seed_arguments.clone(),
+        })
+    };
+    let (operations, shown) = match written {
+        WrittenFrom::Green => {
+            let green = constant(&mut pool, green());
+            (
+                vec![
+                    flat_color(green, Operand::Parameter(0)),
+                    write(output_of(0)),
+                    read,
+                ],
+                output_of(2),
+            )
+        }
+        WrittenFrom::TheRead => (vec![read, write(output_of(0))], output_of(0)),
+    };
+    let mut entry = Function {
+        outputs: vec![FunctionOutput::untyped(shown)],
+        operations,
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
+        ..Function::default()
+    };
+    let seed = functions.add(argument_at_render_size()).unwrap();
+    entry.states.insert(
+        STATE,
+        StateDeclaration {
+            data_type: DataType::COLOR_IMAGE,
+            history_depth: NonZeroUsize::MIN,
+            seed,
+        },
+    );
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+/// The colour it is called with, at the render size its role parameter
+/// gives.
+fn argument_at_render_size() -> Function {
+    let color = Parameter {
+        data_type: DataType::COLOR,
+        role: None,
+        name: None,
+    };
+    Function {
+        operations: vec![flat_color(Operand::Parameter(0), Operand::Parameter(1))],
+        parameters: BTreeMap::from([(0, color), (1, render_size_parameter())]),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
+        ..Function::default()
+    }
+}
+
+/// How many ops ran in calls since the last step began: in a seed, for a
+/// module whose only calls are its state's seed.
+fn seed_ops_run(simulation: &Simulation) -> usize {
+    lock(&simulation.state.executed)
+        .iter()
+        .filter(|(path, _)| !path.is_entry())
+        .count()
 }
 
 /// An integer a uniform clamps warns once: the same warning while it keeps
@@ -1389,9 +1563,9 @@ fn a_clamped_uniform_integer_warns_once_while_it_lasts() {
 }
 
 /// A module showing its state 3 `steps_ago` back: an image 1 step deep,
-/// `initial` at the render size until written, and written `written` at the
+/// `seed` at the render size until written, and written `written` at the
 /// render size each step, if given.
-fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Arc<Module> {
+fn reading_a_state(seed: Value, written: Option<Value>, steps_ago: i64) -> Arc<Module> {
     const STATE: StateId = StateId(3);
     let mut functions = ModuleBuilder::new();
     let mut pool = Pool::default();
@@ -1401,12 +1575,14 @@ fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Ar
         let color = constant(&mut pool, written);
         operations.push(flat_color(color, Operand::Parameter(0)));
         operations.push(Operation::StateWrite(OpStateWrite {
+            seed_arguments: Vec::new(),
             label: None,
             id: STATE,
             next: UntypedInputPin { from: output_of(0) },
         }));
     }
     operations.push(Operation::StateRead(OpStateRead {
+        seed_arguments: Vec::new(),
         label: None,
         id: STATE,
         steps_ago: InputPin::new(steps_ago),
@@ -1420,7 +1596,7 @@ fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Ar
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         ..Function::default()
     };
-    declare_image_state(&mut functions, &mut entry, STATE, initial);
+    declare_image_state(&mut functions, &mut entry, STATE, seed);
     Arc::new(functions.finish(entry).unwrap())
 }
 

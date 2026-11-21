@@ -699,6 +699,7 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
             read,
             image,
             Operation::StateWrite(OpStateWrite {
+                seed_arguments: Vec::new(),
                 label: None,
                 id: STATE,
                 next: UntypedInputPin { from: output_of(1) },

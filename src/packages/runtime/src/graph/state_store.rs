@@ -1,13 +1,18 @@
 use crate::prelude::*;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroUsize;
 
-/// One value a state was given, and the step that wrote it.
+/// One value a state was given, the step that wrote it, and the key of its
+/// seed's arguments it was written under.
 #[derive(Debug, Clone)]
 pub struct StateEntry {
     pub step: u64,
     /// Keyed, so a read of it is keyed by what it holds, whatever its type.
     pub value: KeyedData,
+    /// The key of the seed's arguments when it was written
+    /// (`seed_arguments_key`): a read whose seed's arguments key otherwise
+    /// sees neither it nor anything older.
+    pub seeded_with: Key,
 }
 
 /// A bounded, sparse history of one state's values, in ascending step order:
@@ -18,51 +23,92 @@ pub struct StateHistory {
     entries: Vec<StateEntry>,
 }
 
-/// Why a state read misses, and outputs its state's initial value instead.
+/// Which half of its function an op is in: the step half feeds what changes
+/// the state (`FunctionAnalysis::reachable_in_step_half`), the output half
+/// only reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FunctionHalf {
+    Step,
+    Output,
+}
+
+/// Why a state read misses, and outputs its state's seed instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum StateMiss {
-    /// `steps_ago` is below 1: the past starts a step back.
+    /// `steps_ago` is below the nearest step its half reads: 1 in the step
+    /// half, whose step has not written yet, 0 in the output half.
     NotInThePast,
     /// Further back than the `depth` steps the state keeps.
     TooFarBack { depth: NonZeroUsize },
-    /// Nothing was written that far back yet.
+    /// Nothing was written that far back since the state was seeded with
+    /// the arguments its seed has now.
     NotWrittenYet,
 }
 
-/// The entry a read in step `step` sees `steps_ago` back, in `history`, of a
-/// state keeping `depth` steps: what a state read outputs, and what the key
-/// pass keys it by. A read beyond the depth misses even while an entry is
-/// still kept, so a read keyed before this step's write and run after it
-/// agree.
+/// What a state read asks of its state's history.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StateSample {
+    /// The step the read runs in.
+    pub step: u64,
+    pub steps_ago: i64,
+    pub depth: NonZeroUsize,
+    /// The key of the seed's arguments now (`seed_arguments_key`).
+    pub seeded_with: Key,
+    pub half: FunctionHalf,
+}
+
+/// The entry a read sees in `history`: what a state read outputs, and what
+/// the key pass keys it by. A read beyond the depth misses even while an
+/// entry is still kept, so a read keyed before this step's write and run
+/// after it agree. Only the entries written since the last one under other
+/// seed arguments are seen: the seed's arguments changing re-seeds the
+/// state, and the entries written under the old ones age out by depth.
 pub(crate) fn sample_state(
     history: Option<&StateHistory>,
-    step: u64,
-    steps_ago: i64,
-    depth: NonZeroUsize,
+    sample: StateSample,
 ) -> std::result::Result<&StateEntry, StateMiss> {
-    let Some(ago) = u64::try_from(steps_ago).ok().filter(|&ago| ago >= 1) else {
+    let nearest = match sample.half {
+        FunctionHalf::Step => 1,
+        FunctionHalf::Output => 0,
+    };
+    let Some(ago) = u64::try_from(sample.steps_ago)
+        .ok()
+        .filter(|&ago| ago >= nearest)
+    else {
         return Err(StateMiss::NotInThePast);
     };
-    if ago > depth.get() as u64 {
-        return Err(StateMiss::TooFarBack { depth });
+    if ago > sample.depth.get() as u64 {
+        return Err(StateMiss::TooFarBack {
+            depth: sample.depth,
+        });
     }
     history
-        .zip(step.checked_sub(ago))
-        .and_then(|(history, target)| history.sample(target))
+        .zip(sample.step.checked_sub(ago))
+        .and_then(|(history, target)| history.sample(target, sample.seeded_with))
         .ok_or(StateMiss::NotWrittenYet)
 }
 
+/// The key of a seed's arguments, from their keys in order: what a state's
+/// write stamps its entry with, and what its reads compare it to.
+pub(crate) fn seed_arguments_key(
+    argument_keys: impl IntoIterator<Item = Result<Key>>,
+) -> Result<Key> {
+    let keys = argument_keys.into_iter().collect::<Result<Vec<Key>>>()?;
+    Ok(Key::of(&keys))
+}
+
 impl StateHistory {
-    /// Append this step's value, then evict entries too old to ever answer a
+    /// Append `entry`, then evict entries too old to ever answer a
     /// `steps_ago <= history_depth` lookup.
-    fn write(&mut self, history_depth: NonZeroUsize, step: u64, value: KeyedData) {
-        self.entries.push(StateEntry { step, value });
+    fn write(&mut self, history_depth: NonZeroUsize, entry: StateEntry) {
+        let step = entry.step;
+        self.entries.push(entry);
         self.trim_to_depth(history_depth, step);
     }
 
     /// Keeps `history_depth` steps of the past, as seen from step `step`.
     fn trim_to_depth(&mut self, history_depth: NonZeroUsize, step: u64) {
-        // Future lookups query `target` in `[step - history_depth, step - 1]`
+        // Future lookups query `target` in `[step - history_depth, step]`
         // and resolve to the largest entry `<= target`. So we may drop
         // everything strictly older than the largest entry `<= step -
         // history_depth`.
@@ -78,15 +124,19 @@ impl StateHistory {
         }
     }
 
-    /// The newest entry at or before `target`, an absolute step. `None` when
-    /// nothing was written that far back yet, or `target` predates everything
-    /// still kept.
-    fn sample(&self, target: u64) -> Option<&StateEntry> {
-        self.entries.iter().rev().find(|entry| entry.step <= target)
+    /// The newest entry at or before `target`, an absolute step, among those
+    /// written since the last one `seeded_with` other arguments. `None` when
+    /// nothing was written that far back since, or `target` predates
+    /// everything still kept.
+    fn sample(&self, target: u64, seeded_with: Key) -> Option<&StateEntry> {
+        self.entries
+            .iter()
+            .rev()
+            .take_while(|entry| entry.seeded_with == seeded_with)
+            .find(|entry| entry.step <= target)
     }
 
     /// The newest entry, whatever step wrote it.
-    #[cfg(test)]
     pub(crate) fn newest(&self) -> Option<&StateEntry> {
         self.entries.last()
     }
@@ -97,30 +147,50 @@ impl StateHistory {
 /// populate them; `StateRead` ops query them. See `227-State Node.md`.
 #[derive(Debug, Default)]
 pub struct StateStore {
-    histories: HashMap<CallPath, HashMap<StateId, StateHistory>>,
+    /// Ordered by id, so a call's states key the same on every run
+    /// (`key_of_call`).
+    histories: HashMap<CallPath, BTreeMap<StateId, StateHistory>>,
 }
 
 impl StateStore {
-    /// Record `value` as `id`'s value in step `step`, keeping `history_depth`
-    /// steps of its past.
+    /// Record `entry` as one of `id`'s values, keeping `history_depth` steps
+    /// of its past.
     pub fn write(
         &mut self,
         path: &CallPath,
         id: StateId,
         history_depth: NonZeroUsize,
-        step: u64,
-        value: KeyedData,
+        entry: StateEntry,
     ) {
         self.histories
             .entry(path.clone())
             .or_default()
             .entry(id)
             .or_default()
-            .write(history_depth, step, value);
+            .write(history_depth, entry);
     }
 
     pub fn history(&self, path: &CallPath, id: StateId) -> Option<&StateHistory> {
         self.histories.get(path)?.get(&id)
+    }
+
+    /// What the states of the call at `path` were last written: moved by
+    /// every write, so a pull deciding after one sees it, as the render
+    /// after a step does - a read 0 steps ago in the output half of a call
+    /// stepped whole is decided before its step writes, and only the render
+    /// sees what it wrote.
+    pub(crate) fn key_of_call(&self, path: &CallPath) -> Key {
+        let newest: Vec<(StateId, Option<(u64, Key)>)> = self
+            .histories
+            .get(path)
+            .into_iter()
+            .flatten()
+            .map(|(id, history)| {
+                let newest = history.newest().map(|entry| (entry.step, entry.value.key));
+                (*id, newest)
+            })
+            .collect();
+        Key::of(&newest)
     }
 
     /// The histories of `previous` that `new_depth` gives a depth, each
@@ -133,7 +203,7 @@ impl StateStore {
     ) -> Result<StateStore> {
         let mut carried = StateStore::default();
         for (path, histories) in previous.histories {
-            let mut kept = HashMap::new();
+            let mut kept = BTreeMap::new();
             let step = steps_of(&path);
             for (id, mut history) in histories {
                 let Some(history_depth) = new_depth(&path, id)? else {
@@ -151,7 +221,7 @@ impl StateStore {
 
     #[cfg(test)]
     pub fn history_count(&self) -> usize {
-        self.histories.values().map(HashMap::len).sum()
+        self.histories.values().map(BTreeMap::len).sum()
     }
 }
 
@@ -160,16 +230,41 @@ mod tests {
     use super::*;
     use slots::prelude::{IntegerValue, Value};
 
-    fn dummy_value() -> KeyedData {
-        // Any data is enough: these tests never touch the GPU.
-        KeyedData {
-            key: Key::of(&0u8),
-            data: Data::Value(Value::Integer(IntegerValue(0))),
+    /// The key of the seed arguments of most tests', which never change.
+    fn unseeded() -> Key {
+        Key::of(&0u8)
+    }
+
+    fn entry(step: u64) -> StateEntry {
+        seeded_entry(step, unseeded())
+    }
+
+    fn seeded_entry(step: u64, seeded_with: Key) -> StateEntry {
+        StateEntry {
+            step,
+            // Any data is enough: these tests never touch the GPU.
+            value: KeyedData {
+                key: Key::of(&step),
+                data: Data::Value(Value::Integer(IntegerValue(0))),
+            },
+            seeded_with,
         }
     }
 
     fn depth(steps: usize) -> NonZeroUsize {
         NonZeroUsize::new(steps).unwrap()
+    }
+
+    /// A read in `half` of step `step`, `steps_ago` back in a state `depth`
+    /// deep, whose seed's arguments never change.
+    fn read(step: u64, steps_ago: i64, depth: NonZeroUsize, half: FunctionHalf) -> StateSample {
+        StateSample {
+            step,
+            steps_ago,
+            depth,
+            seeded_with: unseeded(),
+            half,
+        }
     }
 
     /// A miss before anything is written, then a hit on the exact step,
@@ -181,16 +276,17 @@ mod tests {
         assert!(store.history(&CallPath::entry(), id).is_none());
 
         let deep = depth(100); // Deep enough that nothing is evicted during this test.
-        store.write(&CallPath::entry(), id, deep, 1, dummy_value());
+        store.write(&CallPath::entry(), id, deep, entry(1));
         // A gap: nothing written in steps 2 and 3 (value unchanged), step 4 differs.
-        store.write(&CallPath::entry(), id, deep, 4, dummy_value());
+        store.write(&CallPath::entry(), id, deep, entry(4));
 
         let history = store.history(&CallPath::entry(), id).unwrap();
-        assert!(history.sample(0).is_none()); // before any entry
-        assert_eq!(history.sample(1).unwrap().step, 1);
-        assert_eq!(history.sample(3).unwrap().step, 1); // largest <= 3 is step 1
-        assert_eq!(history.sample(4).unwrap().step, 4);
-        assert_eq!(history.sample(10).unwrap().step, 4);
+        let sample = |target| history.sample(target, unseeded());
+        assert!(sample(0).is_none()); // before any entry
+        assert_eq!(sample(1).unwrap().step, 1);
+        assert_eq!(sample(3).unwrap().step, 1); // largest <= 3 is step 1
+        assert_eq!(sample(4).unwrap().step, 4);
+        assert_eq!(sample(10).unwrap().step, 4);
     }
 
     /// Within one step the write stores this step's entry, but a
@@ -203,21 +299,22 @@ mod tests {
         let mut store = StateStore::default();
         let id = StateId(0);
         // Step 4 (the last step), then step 5 (this step) written first.
-        store.write(&CallPath::entry(), id, depth(1), 4, dummy_value());
-        store.write(&CallPath::entry(), id, depth(1), 5, dummy_value());
-        let history = store.history(&CallPath::entry(), id).unwrap();
+        store.write(&CallPath::entry(), id, depth(1), entry(4));
+        store.write(&CallPath::entry(), id, depth(1), entry(5));
+        let history = store.history(&CallPath::entry(), id);
         // "1 step ago" from step 5 -> target 4 -> the last step, not 5. And
         // crucially the write in step 5 did NOT evict step 4 (the entry the
         // read needs) - eviction keeps everything back to `step - history_depth`.
-        assert_eq!(sample_state(Some(history), 5, 1, depth(1)).unwrap().step, 4);
+        let one_ago = read(5, 1, depth(1), FunctionHalf::Step);
+        assert_eq!(sample_state(history, one_ago).unwrap().step, 4);
 
         // And with only this step written (no last step yet), a 1-ago read
         // misses entirely - the current write never masquerades as "1 step ago".
         let mut store = StateStore::default();
-        store.write(&CallPath::entry(), id, depth(1), 5, dummy_value());
+        store.write(&CallPath::entry(), id, depth(1), entry(5));
         let history = store.history(&CallPath::entry(), id);
         assert_eq!(
-            sample_state(history, 5, 1, depth(1)).err(),
+            sample_state(history, one_ago).err(),
             Some(StateMiss::NotWrittenYet)
         );
     }
@@ -230,7 +327,7 @@ mod tests {
         let mut store = StateStore::default();
         let id = StateId(0);
         for step in 0..10 {
-            store.write(&CallPath::entry(), id, depth(2), step, dummy_value());
+            store.write(&CallPath::entry(), id, depth(2), entry(step));
         }
         let history = store.history(&CallPath::entry(), id).unwrap();
         // In step 9 with a depth of 2, the boundary is step 7. Eviction is
@@ -238,9 +335,9 @@ mod tests {
         // we never keep more than needed; step 7 (the furthest-back read,
         // target 7) survives, so that read still hits after the write in 9,
         // never missing.
-        assert!(history.sample(6).is_none()); // just below the boundary -> evicted
-        assert_eq!(history.sample(7).unwrap().step, 7);
-        assert_eq!(history.sample(8).unwrap().step, 8);
+        assert!(history.sample(6, unseeded()).is_none()); // just below the boundary -> evicted
+        assert_eq!(history.sample(7, unseeded()).unwrap().step, 7);
+        assert_eq!(history.sample(8, unseeded()).unwrap().step, 8);
     }
 
     /// A history carried over to a shallower declaration keeps no more than
@@ -250,16 +347,16 @@ mod tests {
         let mut store = StateStore::default();
         let (kept, dropped) = (StateId(0), StateId(1));
         for step in 1..=5 {
-            store.write(&CallPath::entry(), kept, depth(4), step, dummy_value());
-            store.write(&CallPath::entry(), dropped, depth(4), step, dummy_value());
+            store.write(&CallPath::entry(), kept, depth(4), entry(step));
+            store.write(&CallPath::entry(), dropped, depth(4), entry(step));
         }
         let store =
             StateStore::carried_over(store, |_| 5, |_, id| Ok((id == kept).then_some(depth(1))))
                 .unwrap();
         assert!(store.history(&CallPath::entry(), dropped).is_none());
         let history = store.history(&CallPath::entry(), kept).unwrap();
-        assert!(history.sample(3).is_none());
-        assert_eq!(history.sample(4).unwrap().step, 4);
+        assert!(history.sample(3, unseeded()).is_none());
+        assert_eq!(history.sample(4, unseeded()).unwrap().step, 4);
     }
 
     /// A read further back than the depth misses even when the entry it
@@ -270,24 +367,101 @@ mod tests {
     fn a_read_beyond_the_depth_misses_while_its_entry_is_kept() {
         let mut store = StateStore::default();
         let id = StateId(0);
-        store.write(&CallPath::entry(), id, depth(1), 1, dummy_value());
+        store.write(&CallPath::entry(), id, depth(1), entry(1));
         let history = store.history(&CallPath::entry(), id);
-        assert_eq!(sample_state(history, 3, 1, depth(1)).unwrap().step, 1);
+        let read_at = |steps_ago| read(3, steps_ago, depth(1), FunctionHalf::Step);
+        assert_eq!(sample_state(history, read_at(1)).unwrap().step, 1);
         assert_eq!(
-            sample_state(history, 3, 2, depth(1)).err(),
+            sample_state(history, read_at(2)).err(),
             Some(StateMiss::TooFarBack { depth: depth(1) })
         );
     }
 
+    /// In the step half, 0 steps ago is what the step is about to write: a
+    /// miss, though this step's entry is already there.
     #[test]
-    fn a_read_of_this_step_or_later_misses() {
+    fn a_read_of_this_step_in_the_step_half_misses() {
         let mut store = StateStore::default();
         let id = StateId(0);
-        store.write(&CallPath::entry(), id, depth(1), 1, dummy_value());
+        store.write(&CallPath::entry(), id, depth(1), entry(1));
         let history = store.history(&CallPath::entry(), id);
         assert_eq!(
-            sample_state(history, 1, 0, depth(1)).err(),
+            sample_state(history, read(1, 0, depth(1), FunctionHalf::Step)).err(),
             Some(StateMiss::NotInThePast)
         );
+    }
+
+    /// The output half runs once its step wrote: 0 steps ago is the newest
+    /// entry, and a negative read still misses.
+    #[test]
+    fn a_read_of_this_step_in_the_output_half_is_the_newest_entry() {
+        let mut store = StateStore::default();
+        let id = StateId(0);
+        store.write(&CallPath::entry(), id, depth(1), entry(1));
+        store.write(&CallPath::entry(), id, depth(1), entry(2));
+        let history = store.history(&CallPath::entry(), id);
+        let now = read(2, 0, depth(1), FunctionHalf::Output);
+        assert_eq!(sample_state(history, now).unwrap().step, 2);
+        // A step that wrote nothing leaves the newest entry standing.
+        let later = read(3, 0, depth(1), FunctionHalf::Output);
+        assert_eq!(sample_state(history, later).unwrap().step, 2);
+        assert_eq!(
+            sample_state(history, read(2, -1, depth(1), FunctionHalf::Output)).err(),
+            Some(StateMiss::NotInThePast)
+        );
+    }
+
+    /// Seed arguments that changed hide every entry written under the old
+    /// ones - and every older one, even of the arguments now, which a
+    /// re-seed in between made another past.
+    #[test]
+    fn entries_written_under_other_seed_arguments_are_not_seen() {
+        let (first, second) = (Key::of(&1u8), Key::of(&2u8));
+        let mut store = StateStore::default();
+        let id = StateId(0);
+        let deep = depth(10);
+        store.write(&CallPath::entry(), id, deep, seeded_entry(1, first));
+        store.write(&CallPath::entry(), id, deep, seeded_entry(2, first));
+        let history = store.history(&CallPath::entry(), id);
+        let read_with = |seeded_with, steps_ago| StateSample {
+            step: 3,
+            steps_ago,
+            depth: deep,
+            seeded_with,
+            half: FunctionHalf::Step,
+        };
+        assert_eq!(sample_state(history, read_with(first, 1)).unwrap().step, 2);
+        assert_eq!(
+            sample_state(history, read_with(second, 1)).err(),
+            Some(StateMiss::NotWrittenYet)
+        );
+
+        // Back to the first arguments after a step of the second: re-seeded,
+        // steps 1 and 2 are another past.
+        store.write(&CallPath::entry(), id, deep, seeded_entry(3, second));
+        store.write(&CallPath::entry(), id, deep, seeded_entry(4, first));
+        let history = store.history(&CallPath::entry(), id);
+        let read_at = |steps_ago| StateSample {
+            step: 5,
+            ..read_with(first, steps_ago)
+        };
+        assert_eq!(sample_state(history, read_at(1)).unwrap().step, 4);
+        assert_eq!(
+            sample_state(history, read_at(3)).err(),
+            Some(StateMiss::NotWrittenYet)
+        );
+    }
+
+    /// A write moves the key of its call's states; a read does not.
+    #[test]
+    fn a_write_moves_the_key_of_its_call() {
+        let mut store = StateStore::default();
+        let path = CallPath::entry();
+        let before = store.key_of_call(&path);
+        store.write(&path, StateId(0), depth(1), entry(1));
+        let after = store.key_of_call(&path);
+        assert_ne!(before, after);
+        let _ = store.history(&path, StateId(0));
+        assert_eq!(store.key_of_call(&path), after);
     }
 }

@@ -184,7 +184,7 @@ pub(crate) struct SimulationState {
     pub(super) generations_begun: u64,
     /// What each call keeps between pulls, of the calls the last step
     /// pulled: what a step no longer pulls - a scene not shown, a state's
-    /// initial once written - holds no GPU memory past the next step.
+    /// seed once written - holds no GPU memory past the next step.
     pub(super) calls: HashMap<CallPath, Arc<CallMemory>>,
     pub states: StateStore,
     // HACK(Switcher) The switcher keeps a state of its own until PinSemantic

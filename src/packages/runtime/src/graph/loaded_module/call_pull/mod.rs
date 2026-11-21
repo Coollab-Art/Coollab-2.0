@@ -49,9 +49,11 @@ pub(super) struct CallPull<'a> {
     /// Which ops it decides, and which roots it wants
     /// (`FunctionAnalysis::masks`).
     masks: Arc<PullMasks>,
-    /// How many steps the call ran, this one included, once decided: what
-    /// its state reads are keyed by (`SimulationState::steps_of`).
-    steps_of_call: u64,
+    /// How many steps the call ran, this one included
+    /// (`SimulationState::steps_of`), and what its states were last written
+    /// (`StateStore::key_of_call`), once decided: what its state reads are
+    /// keyed by.
+    state_of_call: Key,
     /// What its parameters read: each argument's key, and its data
     /// once the call is made, or deciding reads it.
     arguments: Vec<CallArgument>,
@@ -126,7 +128,7 @@ impl PullScope {
 
     /// The scope of a call its caller, pulled in this scope, makes of `half`
     /// of its callee: a whole call steps its callee in a step half as in a
-    /// step - its output may be read there (a state's initial value).
+    /// step - its output may be read there (a state's seed).
     pub(super) fn of_call(self, half: CallHalf) -> Self {
         match (half, self) {
             (CallHalf::StepHalf, _) => PullScope::StepHalf,
@@ -286,7 +288,7 @@ impl<'a> CallPull<'a> {
             scope,
             wanted_outputs,
             masks: function.analysis.masks(scope, wanted_outputs),
-            steps_of_call: 0,
+            state_of_call: Key::of(&()),
             arguments,
             memory,
             transients: HashMap::new(),
@@ -472,7 +474,13 @@ impl<'a> CallPull<'a> {
         {
             simulation.count_step(&self.path);
         }
-        self.steps_of_call = state.read().steps_of(&self.path);
+        self.state_of_call = {
+            let state = state.read();
+            Key::of(&(
+                state.steps_of(&self.path),
+                state.states.key_of_call(&self.path),
+            ))
+        };
         self.leaf_keys = self.read_leaf_keys(shared).ok();
         if self.reuse_if_settled(state.read(), shared) {
             return Ok(self);
@@ -1047,7 +1055,7 @@ impl<'a> CallPull<'a> {
             inputs: self.inputs(shared),
             config_keys: &self.function.config_keys,
             input_pins: &self.function.analysis.input_pins,
-            steps_of_call: self.steps_of_call,
+            state_of_call: self.state_of_call,
             audio_capture: shared.audio_capture,
             files: shared.files,
             tables: shared.tables,

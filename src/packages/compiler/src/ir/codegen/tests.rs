@@ -529,7 +529,7 @@ fn flat_color_of_stored_value(graph: &mut IrGraph, id: &str) -> OutputPin<DtyCol
 }
 
 /// A generator unit (no parameters, one Image out) - what an image
-/// state's initial value needs.
+/// state's argumentless seed needs.
 fn transparent_generator() -> DataGraph {
     flat_color_initial(ColorValue::TRANSPARENT)
 }
@@ -541,7 +541,7 @@ fn image_state(id: StateId) -> StateSpec<DtyColorImage> {
 
 /// A `StateWrite` of a produced image and a `StateRead` serving it back
 /// both codegen to operations naming one state, which the function
-/// declares once; its initial generator is a function of its own.
+/// declares once; its seed is a function of its own.
 #[test]
 fn codegens_a_state_read_and_write() {
     let mut graph = IrGraph::new();
@@ -586,12 +586,68 @@ fn codegens_a_state_read_and_write() {
     let declaration = function.state(state_read.id).unwrap();
     assert_eq!(declaration.data_type, DataType::COLOR_IMAGE);
     assert_eq!(declaration.history_depth.get(), 2);
-    let initial = module.function(declaration.initial).unwrap();
+    let seed = module.function(declaration.seed).unwrap();
     assert!(
-        initial
-            .operations
+        seed.operations
             .iter()
             .any(|op| matches!(op, Operation::FlatColorImage(_)))
+    );
+}
+
+/// A state seeded with an argument: its read passes it to the seed, which
+/// takes it as a parameter, and its write carries what feeds it too, to
+/// stamp what it writes.
+#[test]
+fn a_state_s_read_and_write_carry_its_seed_arguments() {
+    let mut graph = IrGraph::new();
+    let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 0., 1.)));
+    let seed = DataGraph::of_one_parameter::<DtyColor, _>("color", |graph, color| {
+        let size = graph.render_size();
+        let mut flat_color = DtnFlatColorImage::new();
+        flat_color.color.connect(color);
+        flat_color.size.connect(size);
+        graph.add_node(flat_color)
+    });
+    let state = StateSpec::<DtyColorImage>::with_seed_arguments(
+        StateId(0),
+        NonZeroUsize::MIN,
+        seed,
+        vec![color.into_output_pin()],
+    );
+    let read = {
+        let mut read = DtnStateRead::new(&state);
+        read.steps_ago
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+        graph.add_forwarding(read)
+    };
+    let mut write = DtnStateWrite::new(&state);
+    write.next.connect(read);
+    graph.add_node(write);
+    graph.set_output(read);
+
+    let module = codegen_blocking(&graph).unwrap();
+    let function = module.entry_function();
+    let (read, write) = (
+        function.operations.iter().find_map(|op| match op {
+            Operation::StateRead(read) => Some(read),
+            _ => None,
+        }),
+        function.operations.iter().find_map(|op| match op {
+            Operation::StateWrite(write) => Some(write),
+            _ => None,
+        }),
+    );
+    let (read, write) = (read.unwrap(), write.unwrap());
+    let fed_by = |pins: &[UntypedInputPin]| pins.iter().map(|pin| pin.from).collect::<Vec<_>>();
+    assert_eq!(fed_by(&read.seed_arguments).len(), 1);
+    assert_eq!(fed_by(&read.seed_arguments), fed_by(&write.seed_arguments));
+    let seed = module
+        .function(function.state(read.id).unwrap().seed)
+        .unwrap();
+    assert!(
+        seed.parameters
+            .values()
+            .any(|parameter| parameter.data_type == DataType::COLOR && parameter.role.is_none())
     );
 }
 
@@ -701,10 +757,10 @@ fn a_state_written_twice_is_refused() {
     assert!(codegen_blocking(&graph).is_err());
 }
 
-/// Two DataNodes of one state agreeing on everything but their initial
-/// values are refused too.
+/// Two DataNodes of one state agreeing on everything but their
+/// seeds are refused too.
 #[test]
-fn two_nodes_declaring_one_state_with_two_initials_are_refused() {
+fn two_nodes_declaring_one_state_with_two_seeds_are_refused() {
     let mut graph = IrGraph::new();
     let read = {
         let mut read = DtnStateRead::new(&StateSpec::<DtyColorImage>::new(
@@ -724,7 +780,7 @@ fn two_nodes_declaring_one_state_with_two_initials_are_refused() {
 }
 
 /// A state read with no write in its graph - as when the write is in the
-/// graph around the body reading it - would show its initial value
+/// graph around the body reading it - would show its seed
 /// forever.
 #[test]
 fn a_state_read_but_not_written_in_its_graph_is_refused() {

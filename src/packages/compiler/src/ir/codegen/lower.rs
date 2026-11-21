@@ -93,7 +93,7 @@ impl Lower for DtnStateWriteDyn {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        codegen.declare_state(&self.state)?;
+        let seed_arguments = codegen.declare_state(&self.state, &self.seed_arguments)?;
         if !codegen.written_states.insert(self.state.id) {
             return Err(internal_error!(
                 "the state {:?} is written twice in one graph: a state has one writer",
@@ -104,6 +104,7 @@ impl Lower for DtnStateWriteDyn {
             label: None,
             id: self.state.id,
             next: codegen.lower_untyped_pin(&self.next)?,
+            seed_arguments,
         };
         Ok(codegen.add_operation(Operation::StateWrite(operation)))
     }
@@ -114,12 +115,13 @@ impl Lower for DtnStateReadDyn {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        codegen.declare_state(&self.state)?;
+        let seed_arguments = codegen.declare_state(&self.state, &self.seed_arguments)?;
         let operation = OpStateRead {
             label: None,
             id: self.state.id,
             steps_ago: codegen.lower_pin(&self.steps_ago)?,
-            roles: codegen.forwarded_roles(&self.role_inputs, &[&self.state.initial])?,
+            seed_arguments,
+            roles: codegen.forwarded_roles(&self.role_inputs, &[&self.state.seed])?,
         };
         Ok(codegen.add_operation(Operation::StateRead(operation)))
     }

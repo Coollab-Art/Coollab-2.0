@@ -8,7 +8,8 @@ use runtime::operations::prelude::*;
 /// An output-less sink: writes `next` as `state`'s value in this step. Runs
 /// even though nothing reads its output, and only when the simulation steps,
 /// never when it renders. A function writes a state once at most, in the function its reads are in;
-/// consumers wanting this step's value read its producer directly. See
+/// consumers wanting this step's value read its producer directly, or read
+/// the state 0 steps ago where they do not feed this write. See
 /// `227-State Node.md` and `104-Zero-Output IrNodes.md`.
 #[derive(Derivative, DataNode)]
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
@@ -16,12 +17,16 @@ use runtime::operations::prelude::*;
 pub struct DtnStateWrite<T: WithDataType + StaticPinKind> {
     pub state: StateSpec<T>,
     pub next: InputPin<T>,
+    /// Wired to the state's seed arguments, whose key stamps what it writes
+    /// (`StateSpec::with_seed_arguments`).
+    seed_arguments: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl<T: WithDataType + StaticPinKind> DtnStateWrite<T> {
     pub fn new(state: &StateSpec<T>) -> Self {
         dtn_state_write_with_pins!({
             state: state.clone(),
+            seed_arguments: state.seed_argument_pins(),
         })
     }
 
@@ -36,6 +41,7 @@ impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnStateWrite<T> {
         IrNode::StateWrite(DtnStateWriteDyn {
             state: self.state.erase(),
             next: self.next.erase(),
+            seed_arguments: self.seed_arguments,
         })
     }
 }
@@ -54,6 +60,7 @@ impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnStateWrite<T> {
 pub struct DtnStateWriteDyn {
     pub state: StateSpecDyn,
     pub next: InputPin<TypedAtConstruction>,
+    pub seed_arguments: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl DtnStateWriteDyn {

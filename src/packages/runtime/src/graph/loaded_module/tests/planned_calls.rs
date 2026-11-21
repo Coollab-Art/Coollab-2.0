@@ -214,12 +214,14 @@ fn reading_a_state_steps_from_an_op() -> Arc<Module> {
         operations: vec![
             flat_color(color, Operand::Parameter(0)),
             Operation::StateWrite(OpStateWrite {
+                seed_arguments: Vec::new(),
                 label: None,
                 id: STATE,
                 next: UntypedInputPin { from: output_of(0) },
             }),
             steps,
             Operation::StateRead(OpStateRead {
+                seed_arguments: Vec::new(),
                 label: None,
                 id: STATE,
                 steps_ago: InputPin::new(output_of(2)),
@@ -266,11 +268,13 @@ fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
         operations: vec![
             flat_color(color, size),
             Operation::StateWrite(OpStateWrite {
+                seed_arguments: Vec::new(),
                 label: None,
                 id: STATE,
                 next: UntypedInputPin { from: output_of(0) },
             }),
             Operation::StateRead(OpStateRead {
+                seed_arguments: Vec::new(),
                 label: None,
                 id: STATE,
                 steps_ago: InputPin::new(one_step),

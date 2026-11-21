@@ -229,8 +229,8 @@ impl IrNode {
             IrNode::ForEachRow(for_each_row) => vec![for_each_row.call.callee()],
             IrNode::Switcher(switcher) => switcher.callees(),
             IrNode::MatchOption(match_option) => vec![match_option.some(), match_option.none()],
-            IrNode::StateRead(read) => vec![&read.state.initial],
-            IrNode::StateWrite(write) => vec![&write.state.initial],
+            IrNode::StateRead(read) => vec![&read.state.seed],
+            IrNode::StateWrite(write) => vec![&write.state.seed],
             IrNode::RenderPass(_)
             | IrNode::ComputePass(_)
             | IrNode::ShaderModule(_)

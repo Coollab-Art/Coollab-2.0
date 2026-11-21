@@ -17,8 +17,9 @@ pub(crate) struct KeyContext<'a> {
     pub config_keys: &'a [Key],
     /// What feeds each op's input pins, in order (`Operation::inputs`).
     pub input_pins: &'a [Vec<Operand>],
-    /// How many steps the call ran (`SimulationState::steps_of`).
-    pub steps_of_call: u64,
+    /// How many steps the call ran and what its states were last written
+    /// (`CallPull::state_of_call`).
+    pub state_of_call: Key,
     pub audio_capture: Option<&'a AudioCapture>,
     pub files: &'a Files,
     pub tables: &'a AuthoredTables,
@@ -72,7 +73,7 @@ pub(crate) enum Leaf {
 pub(crate) enum ExternalLeaf {
     /// An entry of the simulation's value store.
     Stored(ValueKey),
-    /// The call's state, which each of its steps moves.
+    /// The call's state, which each of its steps moves, and each write.
     State,
     AudioCapture,
     /// The files read with no content hash, which the app says changed: a
@@ -106,7 +107,7 @@ impl KeyContext<'_> {
     pub(crate) fn leaf_key(&self, leaf: &ExternalLeaf) -> Result<Key> {
         match leaf {
             ExternalLeaf::Stored(key) => Ok(self.inputs.values.read(key)?.1),
-            ExternalLeaf::State => Ok(Key::of(&self.steps_of_call)),
+            ExternalLeaf::State => Ok(self.state_of_call),
             ExternalLeaf::AudioCapture => {
                 Ok(Key::of(&self.audio_capture.map(AudioCapture::version)))
             }

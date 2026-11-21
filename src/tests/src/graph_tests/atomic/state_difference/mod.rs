@@ -4,7 +4,7 @@
 //! (the producer directly) and `DtnStateRead(steps_ago = 1)` (last frame). The
 //! result is the disk's moving edges (two crescents) - which only renders right
 //! if the read serves the genuine previous frame. The first frame (no last frame
-//! yet, differenced against the transparent initial value) shows the whole disk.
+//! yet, differenced against the transparent seed) shows the whole disk.
 
 use crate::Result;
 use compiler::BoundSlots;

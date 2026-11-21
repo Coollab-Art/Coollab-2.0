@@ -165,13 +165,13 @@ impl Function {
     }
 
     /// Every function this one calls: its ops' callees and each state's
-    /// initial.
+    /// seed.
     pub fn callees(&self) -> Result<Vec<FunctionId>> {
         let mut callees = Vec::new();
         for operation in &self.operations {
             callees.extend(operation.callees(self)?.into_functions());
         }
-        callees.extend(self.states.values().map(|state| state.initial));
+        callees.extend(self.states.values().map(|state| state.seed));
         Ok(callees)
     }
 

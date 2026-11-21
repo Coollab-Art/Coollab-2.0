@@ -1,8 +1,8 @@
 //! End-to-end proof that an image state serves frames N>2 back (not just
 //! ping-pong's last frame). A producer whose colour encodes frame index is written
 //! by `DtnStateWrite`; the graph outputs `DtnStateRead(steps_ago = 10)`, so frame
-//! F shows the producer's colour from frame F-10 (magenta, the state's initial
-//! value, before its history has filled).
+//! F shows the producer's colour from frame F-10 (magenta, the state's seed,
+//! before its history has filled).
 
 use crate::Result;
 use compiler::data_graph::*;

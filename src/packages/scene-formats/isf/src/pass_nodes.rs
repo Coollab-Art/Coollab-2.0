@@ -426,7 +426,7 @@ impl<'b> NamedBufferReads<'b> {
             let mut read = DtnStateRead::new(state);
             read.steps_ago
                 .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
-            // Its initial value fills the buffer's size.
+            // Its seed fills the buffer's size.
             connect_role_inputs(&mut read, |role| roles.producer_of(role))?;
             sources.insert(read_buffer.buffer.name.clone(), graph.add_node(read));
         }

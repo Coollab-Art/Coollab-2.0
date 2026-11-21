@@ -410,6 +410,7 @@ const STATE: StateId = StateId(7);
 
 fn state_write(image: Operand) -> Operation {
     Operation::StateWrite(OpStateWrite {
+        seed_arguments: Vec::new(),
         label: None,
         id: STATE,
         next: UntypedInputPin { from: image },

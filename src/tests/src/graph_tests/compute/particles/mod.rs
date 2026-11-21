@@ -1,6 +1,6 @@
 //! A buffer state: 64 particle positions, advanced each step by a compute pass
 //! from their value the step before, then drawn as disks. They start on an 8x8
-//! grid (the state's initial value, itself a compute pass over a zeroed buffer)
+//! grid (the state's seed, itself a compute pass over a zeroed buffer)
 //! and each drifts at its own speed, wrapping around the frame: frame 0 shows
 //! the grid moved once, frame 1 twice, and frame 10 a grid scattered by eleven
 //! steps of different speeds - which only a state carried from step to step
@@ -73,7 +73,7 @@ fn draw(
     graph.add_node(pass).output_pin_named("image")
 }
 
-/// The state's initial value: the particles on an 8x8 grid.
+/// The state's seed: the particles on an 8x8 grid.
 fn initial_positions() -> Result<DataGraph> {
     let mut graph = DataGraph::new();
     let zeroed = {

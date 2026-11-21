@@ -520,7 +520,7 @@ pub enum Callees {
     /// The op makes no call.
     None,
     /// One function per callee: a switcher's scenes then its transition, a
-    /// call's callee, a state read's initial, a match's `some` then `none`.
+    /// call's callee, a state read's seed, a match's `some` then `none`.
     Fixed(Vec<FunctionId>),
     /// The same function for every call, made a number of times only known
     /// when running: a row's (`OpForEachRow`), a row count being data.

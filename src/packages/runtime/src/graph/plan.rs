@@ -144,6 +144,8 @@ pub(crate) struct PlanContext<'a> {
     pub(crate) function: &'a Function,
     pub(crate) path: &'a CallPath,
     pub(crate) op: OpIndex,
+    /// The half of its function the op is in.
+    pub(crate) half: FunctionHalf,
     /// What the op's calls run.
     pub(crate) module: &'a LoadedModule,
     pub(crate) mode: ModeKind,
@@ -184,6 +186,11 @@ impl PlanContext<'_> {
     /// How many steps the call the op runs in ran, this one included.
     pub(crate) fn steps_of_call(&self) -> u64 {
         self.state.read().steps_of(self.path)
+    }
+
+    /// The half of its function the op is in.
+    pub(crate) fn half(&self) -> FunctionHalf {
+        self.half
     }
 
     /// The parameters of the function the op's `callee` runs.

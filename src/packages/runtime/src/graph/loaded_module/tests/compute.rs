@@ -228,6 +228,7 @@ fn buffer_state_module() -> Arc<Module> {
         layout(vec![storage_buffer(false)]), // 1
         pipeline(0, 1),                      // 2
         Operation::StateRead(OpStateRead {
+            seed_arguments: Vec::new(),
             label: None,
             id: STATE,
             steps_ago: InputPin::new(steps_ago),
@@ -235,6 +236,7 @@ fn buffer_state_module() -> Arc<Module> {
         }), // 3
         add_one(output_of(3), value_count),  // 4
         Operation::StateWrite(OpStateWrite {
+            seed_arguments: Vec::new(),
             label: None,
             id: STATE,
             next: UntypedInputPin { from: output_of(4) },
@@ -252,7 +254,7 @@ fn buffer_state_module() -> Arc<Module> {
             StateDeclaration {
                 data_type: DataType::NUMBER_BUFFER,
                 history_depth: NonZeroUsize::MIN,
-                initial: zeroed,
+                seed: zeroed,
             },
         )]),
     };
@@ -401,6 +403,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
             size: InputPin::new(render_size),
         }), // 3
         Operation::StateWrite(OpStateWrite {
+            seed_arguments: Vec::new(),
             label: None,
             id: StateId(7),
             next: UntypedInputPin { from: output_of(3) },

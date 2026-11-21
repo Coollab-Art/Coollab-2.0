@@ -24,7 +24,7 @@ pub use ir_derive::DataNode;
 /// nodes (semantic-typed pins, edges as expression composition) carry no `Data`
 /// and will not implement it.
 /// `Send`: a graph is handed to a compile task on another thread. `Sync`: a
-/// shared DataNode (a state's initial value, held in an `Arc`) is sent with it.
+/// shared DataNode (a state's seed, held in an `Arc`) is sent with it.
 pub trait DataNode: std::fmt::Debug + Send + Sync {
     fn label(&self) -> Option<&str>;
     /// Names this particular instance, for display: what an error or a

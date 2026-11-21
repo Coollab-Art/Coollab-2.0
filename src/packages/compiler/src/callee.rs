@@ -1,6 +1,6 @@
 //! What a compilation unit calls: a unit compiled on its own, once, in a task
 //! of its own, and linked by whoever calls it - a scene a `DtnCall` places,
-//! a gated container's body, a state's initial value. A callee only builds
+//! a gated container's body, a state's seed. A callee only builds
 //! the DataNode it is: the compiler compiles it, through `compile_unit` like
 //! every unit. See `231-Callees Compiled by the Compiler.md`.
 

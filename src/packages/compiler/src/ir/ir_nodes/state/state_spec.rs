@@ -1,5 +1,6 @@
 use crate::Callee;
 use crate::data_graph::ErasedDataNode;
+use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
@@ -14,33 +15,63 @@ use std::num::NonZeroUsize;
 pub struct StateSpec<T: WithDataType> {
     pub id: StateId,
     /// How many steps back a read may look; too small, and a read silently
-    /// shows the initial value.
+    /// shows the seed.
     pub history_depth: NonZeroUsize,
-    /// The generator giving the state's value before anything was written -
-    /// a unit of its own, compiled on its own. Signature: no parameters, one
-    /// `T` out. Shared by every DataNode built from this spec, so codegen
-    /// compiles it once.
-    pub initial: Callee,
+    /// The generator giving the state's value before anything was written
+    /// with the seed arguments it has now - a unit of its own, compiled on its
+    /// own. Signature: the seed arguments' types, one `T` out. Shared by
+    /// every DataNode built from this spec, so codegen compiles it once.
+    pub seed: Callee,
+    /// What the seed is called with, which every read and the write of the
+    /// state are wired to: their key changing re-seeds the state
+    /// (`OpStateRead::seed_arguments`).
+    seed_arguments: Vec<OutputPin<TypedAtConstruction>>,
     data_type: PhantomData<T>,
 }
 
 impl<T: WithDataType> StateSpec<T> {
+    /// A state seeded once, by `seed`, which takes no argument.
     pub fn new(
         id: StateId,
         history_depth: NonZeroUsize,
-        initial: impl ErasedDataNode + 'static,
+        seed: impl ErasedDataNode + 'static,
+    ) -> Self {
+        Self::with_seed_arguments(id, history_depth, seed, Vec::new())
+    }
+
+    /// A state seeded by `seed`, called with `seed_arguments` - its parameters,
+    /// in order - and seeded again whenever their key changes: the seed runs
+    /// only then.
+    pub fn with_seed_arguments(
+        id: StateId,
+        history_depth: NonZeroUsize,
+        seed: impl ErasedDataNode + 'static,
+        seed_arguments: Vec<OutputPin<TypedAtConstruction>>,
     ) -> Self {
         Self {
             id,
             history_depth,
-            initial: Callee::body(
-                "a state's initial value",
-                Box::new(initial),
-                Vec::new(),
+            seed: Callee::body(
+                "a state's seed",
+                Box::new(seed),
+                seed_arguments.iter().map(OutputPin::data_type).collect(),
                 vec![T::data_type()],
             ),
+            seed_arguments,
             data_type: PhantomData,
         }
+    }
+
+    /// One pin per seed argument, wired to it: what the reads and the write
+    /// of the state carry, so codegen lowers each to what feeds it.
+    pub(crate) fn seed_argument_pins(&self) -> Vec<InputPin<TypedAtConstruction>> {
+        self.seed_arguments
+            .iter()
+            .enumerate()
+            .map(|(index, argument)| {
+                InputPin::new_connected(format!("seed_argument_{index}"), argument.clone())
+            })
+            .collect()
     }
 
     /// The spec with `T` erased to a runtime `DataType`, as the erased DataNodes
@@ -50,17 +81,18 @@ impl<T: WithDataType> StateSpec<T> {
             id: self.id,
             data_type: T::data_type(),
             history_depth: self.history_depth,
-            initial: self.initial,
+            seed: self.seed,
         }
     }
 }
 
 /// A `StateSpec` with `T` erased to a runtime `DataType`: what the erased
-/// `DtnStateReadDyn` / `DtnStateWriteDyn` hold.
+/// `DtnStateReadDyn` / `DtnStateWriteDyn` hold. Its seed arguments are their
+/// pins.
 #[derive(Debug, Clone)]
 pub struct StateSpecDyn {
     pub id: StateId,
     pub data_type: DataType,
     pub history_depth: NonZeroUsize,
-    pub initial: Callee,
+    pub seed: Callee,
 }

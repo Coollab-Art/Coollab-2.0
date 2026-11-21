@@ -7,7 +7,7 @@
 //! *parts*, the operands of its simple leaves (`SlotType::leaves`), a Bundle
 //! parameter, output or call argument to one per part. What the unit calls -
 //! a scene a `DtnCall` places, a gated container's body (a switcher scene, a
-//! state's initial value, a `DtnMatchOption` case) - is a `Callee`, a unit
+//! state's seed, a `DtnMatchOption` case) - is a `Callee`, a unit
 //! compiled on its own, in a task of its own, and linked into the module. An
 //! unplugged pin is a codegen error. See `85-IrGraph and OpList.md` and
 //! `222-Flat Module.md`.
@@ -42,7 +42,7 @@ pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Module, Vec<E
     let root = &root;
     let mut callees: Vec<&Callee> = Vec::new();
     for callee in root.callees() {
-        // The IrNodes reaching one state share its initial value.
+        // The IrNodes reaching one state share its seed.
         if !callees.iter().any(|started| started.is_same(callee)) {
             callees.push(callee);
         }
@@ -178,9 +178,9 @@ pub(crate) struct Codegen<'a> {
     warnings: Vec<Error>,
     /// The states a `StateWrite` of the unit writes: each has one writer.
     written_states: HashSet<StateId>,
-    /// The spec each state was declared with, which every other IrNode
-    /// reaching it must share.
-    declared_states: HashMap<StateId, StateSpecDyn>,
+    /// The spec each state was declared with, and what its seed arguments
+    /// lowered to, which every other IrNode reaching it must share.
+    declared_states: HashMap<StateId, (StateSpecDyn, Vec<UntypedInputPin>)>,
     /// The UiNodes that placed the unit's calls: each places one, which its
     /// callee's state is kept under.
     placed_calls: HashSet<NodeId>,
@@ -523,33 +523,52 @@ impl Codegen<'_> {
         Ok(lowered)
     }
 
-    /// Declares `state` on the function, its initial generator linked as a
-    /// function of the module - like a Switcher scene. Every IrNode reaching
-    /// a state declares it, so they must agree: on its type and depth, and
-    /// on its initial value by sharing it (one `StateSpec`, cloned).
-    fn declare_state(&mut self, state: &StateSpecDyn) -> Result<()> {
-        let Some(declared) = self.declared_states.get(&state.id) else {
-            let initial = self.link_body(&state.initial)?;
+    /// Declares `state` on the function, its seed linked as a function of
+    /// the module - like a Switcher scene - and lowers `seed_arguments`, a
+    /// Bundle passing one argument per part. Every IrNode reaching a state
+    /// declares it, so they must agree: on its type and depth, on its seed
+    /// by sharing it (one `StateSpec`, cloned), and on what feeds its seed's
+    /// arguments, which stamp what the write writes and what the reads see.
+    fn declare_state(
+        &mut self,
+        state: &StateSpecDyn,
+        seed_arguments: &[pin::InputPin<TypedAtConstruction>],
+    ) -> Result<Vec<UntypedInputPin>> {
+        let mut lowered = Vec::new();
+        for pin in seed_arguments {
+            lowered.extend(
+                self.resolve_input_parts(pin)?
+                    .into_iter()
+                    .map(|from| UntypedInputPin { from }),
+            );
+        }
+        let Some((declared, declared_arguments)) = self.declared_states.get(&state.id) else {
+            let seed = self.link_body(&state.seed)?;
             self.out.states.insert(
                 state.id,
                 StateDeclaration {
                     data_type: state.data_type.clone(),
                     history_depth: state.history_depth,
-                    initial,
+                    seed,
                 },
             );
-            self.declared_states.insert(state.id, state.clone());
-            return Ok(());
+            self.declared_states
+                .insert(state.id, (state.clone(), lowered.clone()));
+            return Ok(lowered);
         };
         let agrees = declared.data_type == state.data_type
             && declared.history_depth == state.history_depth
-            && declared.initial.is_same(&state.initial);
+            && declared.seed.is_same(&state.seed)
+            && declared_arguments
+                .iter()
+                .map(|pin| pin.from)
+                .eq(lowered.iter().map(|pin| pin.from));
         // A disagreement is our bug, not the user's: a format names its states
         // uniquely within a function (an ISF declares one per TARGET), and a
         // scene is a function of its own.
         if !agrees {
             return Err(internal_error!(
-                "two nodes declare the state {:?} differently: one holds {:?}, {} steps deep, the other {:?}, {} steps deep, or another initial value",
+                "two nodes declare the state {:?} differently: one holds {:?}, {} steps deep, the other {:?}, {} steps deep, or another seed, or other seed arguments",
                 state.id,
                 declared.data_type,
                 declared.history_depth,
@@ -557,18 +576,18 @@ impl Codegen<'_> {
                 state.history_depth,
             ));
         }
-        Ok(())
+        Ok(lowered)
     }
 
     /// Every state the function declares is written in it: a read whose
     /// write is in another function - a body, or the graph calling it -
-    /// would show its initial value forever. Only our code builds state
+    /// would show its seed forever. Only our code builds state
     /// IrNodes, so a miss is our bug.
     fn verify_states_written(&self) -> Result<()> {
         for id in self.out.states.keys() {
             if !self.written_states.contains(id) {
                 return Err(internal_error!(
-                    "the state {id:?} is read but never written in the same graph: it would always show its initial value"
+                    "the state {id:?} is read but never written in the same graph: it would always show its seed"
                 ));
             }
         }

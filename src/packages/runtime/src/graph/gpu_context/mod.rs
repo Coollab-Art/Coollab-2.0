@@ -279,15 +279,20 @@ impl<'a> GpuContext<'a> {
         std::mem::take(&mut self.warnings)
     }
 
-    /// Records `value` as the state `id`'s value in this step: a step's
-    /// work, an error in a render.
-    pub fn write_state(&mut self, id: StateId, value: KeyedData) -> Result<()> {
+    /// Records `value` as the state `id`'s value in this step, written while
+    /// its seed's arguments keyed `seeded_with` (`seed_arguments_key`): a
+    /// step's work, an error in a render.
+    pub fn write_state(&mut self, id: StateId, value: KeyedData, seeded_with: Key) -> Result<()> {
         let history_depth = self.scope.function.state(id)?.history_depth;
         let state = self.scope.state.changeable()?;
-        let step = state.steps_of(&self.scope.path);
+        let entry = StateEntry {
+            step: state.steps_of(&self.scope.path),
+            value,
+            seeded_with,
+        };
         state
             .states
-            .write(&self.scope.path, id, history_depth, step, value);
+            .write(&self.scope.path, id, history_depth, entry);
         Ok(())
     }
 

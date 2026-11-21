@@ -314,6 +314,11 @@ impl<'a> CallPull<'a> {
                 function: &self.function.function,
                 path: &self.path,
                 op,
+                half: if self.function.analysis.reachable_in_step_half[op.0] {
+                    FunctionHalf::Step
+                } else {
+                    FunctionHalf::Output
+                },
                 module,
                 mode: shared.jobs.mode,
                 warnings: Vec::new(),

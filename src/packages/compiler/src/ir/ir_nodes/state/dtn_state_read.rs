@@ -8,16 +8,20 @@ use runtime::operations::prelude::*;
 use slots::EditingSpec;
 use slots::prelude::{IntegerValue, Value};
 
-/// Outputs the value `state` had `steps_ago` steps back (`>= 1`: the value
-/// this step writes is not there yet when the read runs), or on a miss its
-/// initial value (`StateDeclaration::initial`). See `227-State Node.md`.
+/// Outputs the value `state` had `steps_ago` steps back, or on a miss its
+/// seed (`StateDeclaration::seed`). In what feeds the state's write,
+/// `steps_ago` is 1 or more: the value this step writes is not there yet; in
+/// what only reads the state, 0 is what this step wrote. See
+/// `227-State Node.md`.
 #[derive(Derivative, DataNode)]
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
 #[data_node(no_default)]
 pub struct DtnStateRead<T: WithDataType> {
     pub state: StateSpec<T>,
     pub steps_ago: InputPin<DtyInteger>,
-    /// The roles its state's initial value reads, which it forwards.
+    /// Wired to the state's seed arguments (`StateSpec::with_seed_arguments`).
+    seed_arguments: Vec<InputPin<TypedAtConstruction>>,
+    /// The roles its state's seed reads, which it forwards.
     role_inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
@@ -25,17 +29,19 @@ impl<T: WithDataType> DtnStateRead<T> {
     pub fn new(state: &StateSpec<T>) -> Self {
         let mut node = dtn_state_read_with_pins!({
             state: state.clone(),
-            role_inputs: forwarded_role_inputs([&state.initial]),
+            seed_arguments: state.seed_argument_pins(),
+            role_inputs: forwarded_role_inputs([&state.seed]),
         });
-        // 0 would be the value this step writes, which is not there yet, and
-        // past the depth nothing is kept. The runtime still guards both - a
-        // stored value can drive the pin past whatever the editor allows -
-        // and treats a bad value as a miss.
+        // Below 0 nothing is in the past, and past the depth nothing is
+        // kept; 0 is refused in what feeds the state's write, which only the
+        // runtime knows. The runtime guards all three - a stored value can
+        // drive the pin past whatever the editor allows - and treats a bad
+        // value as a miss.
         let depth = state.history_depth.get() as f64;
         node.steps_ago = node
             .steps_ago
             .with_default(Value::Integer(IntegerValue(1)))
-            .with_editing_spec(EditingSpec::of_soft_range(1.0, depth));
+            .with_editing_spec(EditingSpec::of_soft_range(0.0, depth));
         node
     }
 
@@ -50,6 +56,7 @@ impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnStateRead<T> {
         IrNode::StateRead(DtnStateReadDyn {
             state: self.state.erase(),
             steps_ago: self.steps_ago,
+            seed_arguments: self.seed_arguments,
             role_inputs: self.role_inputs,
         })
     }
@@ -69,6 +76,7 @@ impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnStateRead<T> {
 pub struct DtnStateReadDyn {
     pub state: StateSpecDyn,
     pub steps_ago: InputPin<DtyInteger>,
+    pub seed_arguments: Vec<InputPin<TypedAtConstruction>>,
     pub role_inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
