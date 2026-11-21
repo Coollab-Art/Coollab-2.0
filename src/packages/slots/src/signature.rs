@@ -226,6 +226,13 @@ impl InputSlotContract {
         }
     }
 
+    /// Whether a wire may feed it: not one only a value set on it feeds
+    /// ([`Feeding::ValueOnly`]), nor a compile-time one, whose value is baked
+    /// into the code - a wire's is known only as it runs.
+    pub fn takes_a_wire(&self) -> bool {
+        self.feeding.takes_a_wire() && !self.compile_time
+    }
+
     /// Fed by no wire, only by a value set on it ([`Feeding::ValueOnly`]).
     pub fn value_only(self) -> Self {
         Self {

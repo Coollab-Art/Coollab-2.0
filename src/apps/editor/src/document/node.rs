@@ -380,7 +380,7 @@ impl UiNode {
         let slots = self
             .scene_inputs()
             .filter(|slot| {
-                slot.contract.feeding.takes_a_wire() && !self.is_implicit_input(&slot.contract.id)
+                slot.contract.takes_a_wire() && !self.is_implicit_input(&slot.contract.id)
             })
             .map(|slot| {
                 let contract = &slot.contract;

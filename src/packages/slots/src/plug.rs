@@ -21,7 +21,8 @@ pub enum Plug {
 /// Why a wire does not plug.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Refusal {
-    /// The input takes no wire, whatever it carries ([`Feeding::ValueOnly`]).
+    /// The input takes no wire, whatever it carries
+    /// ([`InputSlotContract::takes_a_wire`]).
     NoWire,
     /// No conversion bridges the types: the operations that could, possibly
     /// none.
@@ -123,7 +124,10 @@ impl<'a> PlugTo<'a> {
     /// An input of `slot_type` (its type where it is placed), with what
     /// `contract` declares of its values when known.
     pub fn of_input(slot_type: &'a SlotType, contract: Option<&'a InputSlotContract>) -> Self {
-        let feeding = contract.map_or(Feeding::WireOrValue, |contract| contract.feeding);
+        let feeding = match contract.is_none_or(InputSlotContract::takes_a_wire) {
+            true => Feeding::WireOrValue,
+            false => Feeding::ValueOnly,
+        };
         let Some(simple) = contract.and_then(InputSlotContract::simple) else {
             return Self {
                 feeding,
@@ -341,6 +345,23 @@ mod tests {
             crate::Accepts::only(crate::Encoding::Number(crate::FloatWidth::F64)),
         )
         .value_only();
+        let plugged = plug(
+            PlugEnd::new(&number),
+            PlugTo::of_input(&number, Some(&contract)),
+        );
+        assert_eq!(plugged, Plug::Refused(Refusal::NoWire));
+    }
+
+    /// Nor does a compile-time input.
+    #[test]
+    fn nothing_plugs_into_a_compile_time_input() {
+        let number = single(TypeKind::Number);
+        let mut contract = InputSlotContract::new(
+            crate::SlotId::new("value").unwrap(),
+            SimpleType::single(TypeKind::Number),
+            crate::Accepts::only(crate::Encoding::Number(crate::FloatWidth::F64)),
+        );
+        contract.compile_time = true;
         let plugged = plug(
             PlugEnd::new(&number),
             PlugTo::of_input(&number, Some(&contract)),

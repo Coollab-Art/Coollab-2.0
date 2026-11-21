@@ -28,6 +28,7 @@ use scene_format::CallableScenes;
 use slots::prelude::{ColorValue, FrequencyValue, Value};
 use slots::{
     Accepts, Bound, Domain, EditingSpec, Encoding, FloatWidth, InheritedRole, InputSlot,
+    refused_wire_into_value_only,
     InputSlotContract, Interface, OutputSlot, Role, SimpleType, SlotId, SlotPath, SlotType, Table,
     TypeKind,
 };
@@ -581,12 +582,14 @@ fn connect_rule_inputs(
     for (path, wire) in wires_into(parts.ui_graph, parts.scenes, graph, producers, index)? {
         let input = (rule.inputs.iter())
             .find(|input| input.contract.id == path.slot && path.member.is_root())
-            .filter(|input| !input.contract.compile_time)
             .ok_or_else(|| {
                 user_error!("it has no input '{path}' a wire plugs into").fix(
                     "its file no longer declares that input: move the wire to another input, or remove it",
                 )
             })?;
+        if !input.contract.takes_a_wire() {
+            return Err(refused_wire_into_value_only(input.label()).fix("remove the wire"));
+        }
         let slot_type = input.contract.slot_type();
         let target = Target {
             slot_type: &slot_type,

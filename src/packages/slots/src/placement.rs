@@ -41,7 +41,7 @@ impl Placement {
 impl Interface {
     /// Its placement where `wired` gives the type of what is wired whole
     /// into each input. Errs as the user's on a wire into an input no wire
-    /// feeds ([`crate::Feeding::ValueOnly`]), a generic input it cannot
+    /// feeds ([`crate::InputSlotContract::takes_a_wire`]), a generic input it cannot
     /// bind (`Self::bind`), or an input reading rows of a Table with no
     /// column for it (`SlotType::row_source_for`).
     pub fn placement(&self, wired: impl Fn(&SlotId) -> Option<SlotType>) -> Result<Placement> {
@@ -52,7 +52,7 @@ impl Interface {
             let Some(wired) = wired(&contract.id) else {
                 continue;
             };
-            if !contract.feeding.takes_a_wire() {
+            if !contract.takes_a_wire() {
                 return Err(refused_wire_into_value_only(input.label()));
             }
             let member = contract.as_member(contract.bound_type(&bound_types)?);
@@ -207,5 +207,18 @@ mod tests {
         });
         assert!(wired.is_err());
         assert!(interface.placement(|_| None).is_ok());
+    }
+
+    /// A compile-time input takes no wire either: its value is baked into
+    /// the code, which a wire's value, known only as it runs, cannot be.
+    #[test]
+    fn a_wire_into_a_compile_time_input_is_refused() {
+        let mut interface = adding();
+        interface.inputs[0].contract.compile_time = true;
+        let wired = interface.placement(|input| match input.as_str() {
+            "x" => Some(SlotType::single(TypeKind::Number)),
+            _ => None,
+        });
+        assert!(wired.is_err());
     }
 }
