@@ -293,7 +293,7 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
     {
         return Err(
             user_error!("its minimum rate, {rate} Hz, is no positive frequency")
-                .fix("give `min_rate_hz` a number of steps per second above 0"),
+                .fix("give it a number of steps per second above 0"),
         );
     }
     for input in &source.inputs {
