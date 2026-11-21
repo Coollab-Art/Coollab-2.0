@@ -2,11 +2,11 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    Accepts, Domain, EditingSpec, InputSlot, InputSlotContract, Interface, OptionId, Shape,
-    SimpleType, SlotId, TypeKind,
+    Accepts, Condition, Domain, EditingSpec, InputSlot, InputSlotContract, Interface, OptionId,
+    Shape, SimpleType, SlotId, TypeKind,
 };
 use serde::{Deserialize, Serialize};
-use utils::{Result, ResultExt, unsupported_error, user_error};
+use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -31,10 +31,16 @@ pub struct DeclaredInput {
     /// Refused on an Enum, whose editing is always the dropdown of its options.
     #[serde(default, skip_serializing_if = "is_default_editing")]
     pub editing: EditingSpec,
+    /// When it is used, read from another input's value; always when absent, unless the file
+    /// kind derives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_when: Option<Condition>,
 }
 
 /// The inputs `declared` declares, in order, verified as an interface's are (unique ids, options
-/// only on an Enum, a domain within its kind's).
+/// only on an Enum, a domain within its kind's), their conditions aside: one may name an input
+/// the file kind adds (a particle rule's `drive_color`), so the interface built of them verifies
+/// those.
 pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
     let inputs = declared
         .iter()
@@ -44,13 +50,19 @@ pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>
                 .with_context(|| format!("in input `{}`", input.id))
         })
         .collect::<Result<Vec<_>>>()?;
-    let interface = Interface {
-        inputs,
+    let unconditioned = (inputs.iter().cloned())
+        .map(|mut input| {
+            input.contract.used_when = None;
+            input
+        })
+        .collect();
+    Interface {
+        inputs: unconditioned,
         outputs: Vec::new(),
         functions: Vec::new(),
-    };
-    interface.verify()?;
-    Ok(interface.inputs)
+    }
+    .verify()?;
+    Ok(inputs)
 }
 
 impl DeclaredInput {
@@ -70,6 +82,7 @@ impl DeclaredInput {
             simple.domain = self.domain;
             simple.options = self.options.clone();
         }
+        contract.used_when = self.used_when.clone();
         let (default, editing_spec) = match self.slot_type.kind() {
             TypeKind::Enum => {
                 if !is_default_editing(&self.editing) {
@@ -93,7 +106,7 @@ impl DeclaredInput {
         match &self.default {
             Some(payload) => Value::from_payload(kind, payload).context("reading its default"),
             None => Value::default_of_kind(kind)
-                .ok_or_else(|| unsupported_error!("a declared input of kind {kind:?}")),
+                .with_internal_context(|| format!("a {kind:?} has no default of its kind")),
         }
     }
 

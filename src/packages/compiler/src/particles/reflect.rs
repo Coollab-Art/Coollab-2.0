@@ -3,6 +3,7 @@
 //! field is a role, `force`, or one of the rule's custom attributes.
 
 use super::generated::slot_functions_wgsl;
+use super::taint::slots_reaching_result;
 use super::{
     DeclaredAttribute, Dimension, ParticleRuleSource, attribute_encoding_of, attribute_wgsl_type,
     force_encoding, role_encoding,
@@ -13,10 +14,10 @@ use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::{Function, Handle, Module, Scalar, Span, Type, TypeInner};
 use slots::prelude::{BoolValue, Value};
 use slots::{
-    Accepts, BoolWidth, EditingSpec, ElementRole, Encoding, InputSlot, InputSlotContract,
-    Interface, SimpleType, SlotId, TypeKind,
+    Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
+    InputSlotContract, Interface, SimpleType, SlotId, TypeKind,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use strum::IntoEnumIterator;
 use utils::{OptionExt, Result, ResultExt, first_duplicate, internal_error, user_error};
 
@@ -64,7 +65,9 @@ impl StageKind {
             | StageKind::Init
             | StageKind::Force
             | StageKind::Constrain
-            | StageKind::Evolve => format!("fn {name}(p: <input struct>) -> <output struct>"),
+            | StageKind::Evolve => format!(
+                "fn {name}(p: <input struct>) -> <output struct>, or fn {name}() -> <output struct>"
+            ),
         }
     }
 }
@@ -124,10 +127,11 @@ impl ReflectedRule {
 /// attempt's.
 pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
     verify_declarations(source)?;
+    let slot_functions = slot_functions_wgsl(&source.inputs)?;
     let mut supported = Vec::new();
     let mut last_error = None;
     for dimension in Dimension::iter() {
-        match reflect_in_dimension(source, dimension) {
+        match reflect_in_dimension(source, &slot_functions, dimension) {
             Ok(reflection) => supported.push((dimension, reflection)),
             Err(error) => last_error = Some(error),
         }
@@ -142,8 +146,16 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         .iter()
         .map(|declaration| custom_attribute(declaration, &supported))
         .collect::<Result<_>>()?;
+    // A hand-written condition wins over the derived one.
+    let authored = (source.inputs.iter().zip(&first.slot_uses)).map(|(input, slot_use)| {
+        let mut input = input.clone();
+        if input.contract.used_when.is_none() {
+            input.contract.used_when = slot_use.condition();
+        }
+        input
+    });
     let interface = Interface {
-        inputs: [source.inputs.clone(), drive_toggles(&stages)].concat(),
+        inputs: authored.chain(drive_toggles(&stages)).collect(),
         outputs: Vec::new(),
         functions: Vec::new(),
     };
@@ -165,7 +177,7 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
     }
     for attribute in &source.attributes {
         let id = attribute.id.as_str();
-        if role_named(id).is_some() || id == FORCE_FIELD {
+        if ElementRole::named(id).is_some() || id == FORCE_FIELD {
             return Err(user_error!("the attribute `{id}` is named like a role")
                 .fix("rename it: a role's field already means that role"));
         }
@@ -188,16 +200,18 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
 struct DimensionReflection {
     stages: Vec<Stage>,
     attribute_encodings: HashMap<SlotId, Encoding>,
+    /// Per authored input, in order.
+    slot_uses: Vec<SlotUse>,
 }
 
 fn reflect_in_dimension(
     source: &ParticleRuleSource,
+    slot_functions_wgsl: &str,
     dimension: Dimension,
 ) -> Result<DimensionReflection> {
     let text = format!(
-        "{}\n{}{}",
+        "{}\n{slot_functions_wgsl}{}",
         source.wgsl,
-        slot_functions_wgsl(&source.inputs)?,
         dimension.aliases_wgsl()
     );
     let module = parse_validated_wgsl(&text, "the rule")?;
@@ -208,19 +222,92 @@ fn reflect_in_dimension(
         attributes: &source.attributes,
         attribute_encodings: HashMap::new(),
     };
+    let slot_functions: HashMap<Handle<Function>, usize> = (module.functions.iter())
+        .filter_map(|(handle, function)| {
+            let name = function.name.as_deref()?;
+            let slot =
+                (source.inputs.iter()).position(|input| input.contract.id.as_str() == name)?;
+            Some((handle, slot))
+        })
+        .collect();
     let mut stages = Vec::new();
+    let mut slot_uses = vec![SlotUse::Unread; source.inputs.len()];
     for (handle, function) in module.functions.iter() {
         let Some(kind) = function.name.as_deref().and_then(StageKind::of_function) else {
             continue;
         };
         let line = reader.line(module.functions.get_span(handle));
-        stages.push(reader.stage(kind, function, line)?);
+        let stage = reader.stage(kind, function, line)?;
+        let reaching = slots_reaching_result(&module, function, &slot_functions);
+        record_slot_uses(&stage, &reaching, &mut slot_uses);
+        stages.push(stage);
     }
     stages.sort_by_key(|stage| stage.kind);
     Ok(DimensionReflection {
         stages,
         attribute_encodings: reader.attribute_encodings,
+        slot_uses,
     })
+}
+
+/// What a slot reaches, over the stages.
+#[derive(Clone, PartialEq, Debug)]
+enum SlotUse {
+    /// Nothing: a slot declared and never read is its author's business, not a reason to grey
+    /// it out, so it is used like one always used.
+    Unread,
+    /// Only roles, so it is used while one of them is driven.
+    Roles(HashSet<ElementRole>),
+    /// A count, a verdict, a force or a custom attribute, which no toggle turns off.
+    Always,
+}
+
+impl SlotUse {
+    fn add_role(&mut self, role: ElementRole) {
+        match self {
+            SlotUse::Unread => *self = SlotUse::Roles(HashSet::from([role])),
+            SlotUse::Roles(roles) => {
+                roles.insert(role);
+            }
+            SlotUse::Always => {}
+        }
+    }
+
+    /// When it is used, in terms of the rule's toggles.
+    fn condition(&self) -> Option<Condition> {
+        let SlotUse::Roles(roles) = self else {
+            return None;
+        };
+        let mut toggles: Vec<Condition> = ElementRole::iter()
+            .filter(|role| roles.contains(role))
+            .map(|role| Condition::IsTrue(drive_toggle_id(role)))
+            .collect();
+        match toggles.len() {
+            1 => toggles.pop(),
+            _ => Some(Condition::AnyOf(toggles)),
+        }
+    }
+}
+
+/// Adds what `stage` gives each slot, `reaching` being the slots reaching each of its result's
+/// fields (one entry for a result that is not a struct).
+fn record_slot_uses(stage: &Stage, reaching: &[BTreeSet<usize>], slot_uses: &mut [SlotUse]) {
+    for (index, slots) in reaching.iter().enumerate() {
+        let role = (stage.output.as_ref())
+            .and_then(|output| output.fields.get(index))
+            .and_then(|field| match field {
+                Field::Role(role) => Some(*role),
+                Field::Force | Field::Custom(_) => None,
+            });
+        for slot in slots {
+            if let Some(slot_use) = slot_uses.get_mut(*slot) {
+                match role {
+                    Some(role) => slot_use.add_role(role),
+                    None => *slot_use = SlotUse::Always,
+                }
+            }
+        }
+    }
 }
 
 /// Reads a module's stages, gathering the encodings its custom attributes have.
@@ -346,7 +433,7 @@ impl StageReader<'_> {
                     .fix(format!("make it a `{}`", attribute_wgsl_type(expected)?))),
             }
         };
-        if let Some(role) = role_named(name) {
+        if let Some(role) = ElementRole::named(name) {
             if role == ElementRole::Id && side == Side::Output {
                 return Err(user_error!("a rule writes a particle's `element_id`")
                     .fix("read it only: it identifies the particle for its whole life"));
@@ -390,8 +477,8 @@ impl StageReader<'_> {
     }
 }
 
-fn role_named(name: &str) -> Option<ElementRole> {
-    ElementRole::iter().find(|role| role.slot_id().as_str() == name)
+fn drive_toggle_id(role: ElementRole) -> SlotId {
+    SlotId::normalized_from(&format!("drive_{}", role.slot_id()))
 }
 
 /// Its encoding in each supported dimension; errors when no stage names it, since its fields are
@@ -434,7 +521,7 @@ fn drive_toggles(stages: &[Stage]) -> Vec<InputSlot> {
     ElementRole::iter()
         .filter(|role| written(*role))
         .map(|role| {
-            let id = SlotId::normalized_from(&format!("drive_{}", role.slot_id()));
+            let id = drive_toggle_id(role);
             let mut contract = InputSlotContract::new(
                 id,
                 SimpleType::single(TypeKind::Bool),

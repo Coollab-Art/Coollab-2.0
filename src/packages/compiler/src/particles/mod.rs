@@ -5,6 +5,7 @@
 mod generated;
 mod reflect;
 mod roles;
+mod taint;
 #[cfg(test)]
 mod tests;
 

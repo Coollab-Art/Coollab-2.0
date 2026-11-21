@@ -1,5 +1,5 @@
 use super::*;
-use slots::{DeclaredInput, ElementRole, declared_input_slots};
+use slots::{Condition, DeclaredInput, ElementRole, declared_input_slots};
 use strum::IntoEnumIterator;
 use utils::Result;
 
@@ -151,6 +151,112 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         .map(|input| input.contract.id.as_str())
         .collect();
     assert_eq!(toggles, vec!["drive_color"]);
+}
+
+const GAIN: &str = r#"{"id": "gain", "type": {"kind": "Number"}, "default": 1.0}"#;
+
+#[test]
+fn a_slot_reaching_a_role_is_used_when_that_role_is_driven() {
+    let through_arithmetic = r"
+struct Out { color: vec4<f32>, opacity: f32 }
+fn evolve() -> Out { return Out(vec4<f32>(gain() * 0.5), 1.0); }
+";
+    assert_eq!(
+        gain_used_when(through_arithmetic, &[]),
+        Some(toggle("drive_color"))
+    );
+    let through_a_local = r"
+struct Out { color: vec4<f32>, opacity: f32 }
+fn evolve() -> Out {
+    var brightness = 0.5;
+    brightness *= gain();
+    var out: Out;
+    out.color = vec4<f32>(brightness);
+    out.opacity = 1.0;
+    return out;
+}
+";
+    assert_eq!(
+        gain_used_when(through_a_local, &[]),
+        Some(toggle("drive_color"))
+    );
+    let through_a_helper = r"
+struct Out { color: vec4<f32>, opacity: f32 }
+fn brightened(color: vec4<f32>, amount: f32) -> vec4<f32> { return color * amount; }
+fn evolve() -> Out { return Out(brightened(vec4<f32>(1.0), gain()), 1.0); }
+";
+    assert_eq!(
+        gain_used_when(through_a_helper, &[]),
+        Some(toggle("drive_color"))
+    );
+}
+
+#[test]
+fn a_slot_reaching_two_roles_is_used_when_either_is_driven() {
+    let wgsl = r"
+struct Out { color: vec4<f32>, opacity: f32 }
+fn evolve() -> Out { return Out(vec4<f32>(gain()), gain()); }
+";
+    let either = Condition::AnyOf(vec![toggle("drive_color"), toggle("drive_opacity")]);
+    assert_eq!(gain_used_when(wgsl, &[]), Some(either));
+}
+
+#[test]
+fn a_slot_in_a_condition_reaches_every_field_of_its_stage() {
+    let wgsl = r"
+struct Out { color: vec4<f32>, opacity: f32 }
+fn evolve() -> Out {
+    if gain() > 0.5 { return Out(vec4<f32>(1.0), 1.0); }
+    return Out(vec4<f32>(0.0), 0.0);
+}
+";
+    let either = Condition::AnyOf(vec![toggle("drive_color"), toggle("drive_opacity")]);
+    assert_eq!(gain_used_when(wgsl, &[]), Some(either));
+}
+
+#[test]
+fn a_slot_no_toggle_turns_off_is_always_used() {
+    let into_kill = r"
+struct KillIn { age: f32 }
+fn kill(p: KillIn) -> bool { return p.age > gain(); }
+";
+    assert_eq!(gain_used_when(into_kill, &[]), None);
+    let into_emit_count = "fn emit_count() -> u32 { return u32(gain()); }";
+    assert_eq!(gain_used_when(into_emit_count, &[]), None);
+    let into_an_attribute = r"
+struct Out { phase: f32, opacity: f32 }
+fn init() -> Out { return Out(gain(), 1.0); }
+";
+    assert_eq!(gain_used_when(into_an_attribute, &["phase"]), None);
+    let unread = r"
+struct Out { opacity: f32 }
+fn init() -> Out { return Out(1.0); }
+";
+    assert_eq!(gain_used_when(unread, &[]), None);
+}
+
+#[test]
+fn a_hand_written_condition_wins() {
+    let wgsl = r"
+struct Out { color: vec4<f32>, opacity: f32 }
+fn evolve() -> Out { return Out(vec4<f32>(gain()), 1.0); }
+";
+    let gain =
+        r#"{"id": "gain", "type": {"kind": "Number"}, "used_when": {"IsTrue": "drive_opacity"}}"#;
+    let rule = reflect(wgsl, &[gain], &[]).unwrap();
+    assert_eq!(
+        rule.inputs[0].contract.used_when,
+        Some(toggle("drive_opacity"))
+    );
+}
+
+fn gain_used_when(wgsl: &str, attributes: &[&str]) -> Option<Condition> {
+    let rule = reflect(wgsl, &[GAIN], attributes).unwrap();
+    rule.inputs[0].contract.used_when.clone()
+}
+
+fn toggle(id: &str) -> Condition {
+    Condition::IsTrue(SlotId::new(id).unwrap())
 }
 
 fn reflect(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> Result<ReflectedRule> {
