@@ -249,6 +249,44 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_implicitly() {
     assert!(editor.errors.status(&StatusKey::Compile).is_none());
 }
 
+/// An export of a pool, whose readback of its counters follows its states,
+/// is written: it steps a simulation of its own, awaited, from frame 0 to
+/// the preview's time, then renders it.
+#[test]
+fn an_export_of_a_pool_steps_a_simulation_of_its_own() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
+    let sprites_scene = (built_in_scenes().iter())
+        .find(|scene| scene.id == "particles.sprites")
+        .unwrap();
+    let sprites = editor.node(AddNode {
+        placing: LibraryEntryId::built_in(sprites_scene).into(),
+        scene: particles,
+        pos: Pos2::ZERO,
+    });
+    editor
+        .run_command(preview::ShowNode {
+            node: Some(sprites),
+        })
+        .unwrap();
+    for _ in 0..4 {
+        editor.step();
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("pool.png");
+    editor
+        .run_command(crate::command::commands::render::ExportImage {
+            path: path.clone(),
+            size: crate::command::commands::render::RequestedSize {
+                width: 8,
+                height: 6,
+            },
+        })
+        .unwrap();
+    assert_eq!(image::image_dimensions(&path).unwrap(), (8, 6));
+}
+
 /// A particle scene is placed in a node graph, never in another particle
 /// scene yet: it is not offered there, and placing it is refused. Its
 /// spray makes it load, as only a scene that loads is offered.

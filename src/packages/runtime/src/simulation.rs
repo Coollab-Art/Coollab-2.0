@@ -124,6 +124,11 @@ impl Simulation {
         self.warnings.clone()
     }
 
+    /// The authored tables its module reads.
+    pub fn tables(&self) -> &AuthoredTables {
+        &self.tables
+    }
+
     /// The authored tables its module reads: what its owner updates when
     /// one changes, never every frame.
     pub fn tables_mut(&mut self) -> &mut AuthoredTables {

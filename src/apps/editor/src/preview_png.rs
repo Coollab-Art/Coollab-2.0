@@ -8,9 +8,13 @@ use crate::command::CommandOutput;
 use crate::editor_state::{GpuLane, first_image, role_values};
 use crate::files;
 use crate::preview::encode_png;
-use runtime::{Await, AwaitedEvaluation, PendingImageReadback};
+use runtime::{
+    Await, AwaitedEvaluation, Clock, PendingImageReadback, Simulation, ValueKey, WriteOrigin,
+};
 use slots::Encoding;
+use slots::prelude::{DateValue, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
@@ -22,8 +26,9 @@ use utils::{ImageSize, Result};
 
 /// Renders the preview's simulation as its last step left it, with the
 /// values it was stepped with, at `size`, on the Gpu lane, then
-/// [`png_from_readback`]. A render changes nothing of the simulation, so the
-/// preview goes on as if no export happened (`223-Step and Render.md`). It
+/// [`png_from_readback`]: what `render.image` answers, to look at the
+/// preview. A render changes nothing of the simulation, so the
+/// preview goes on as if nothing rendered (`223-Step and Render.md`). It
 /// shows only what is current: while a file it reads is loading, it awaits
 /// it outside the Gpu lane, then renders again.
 async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u8>> {
@@ -81,6 +86,168 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
     png_from_readback(task, readback).await
 }
 
+/// A frame of the preview as a PNG file holds it, at `size`: a simulation of its own,
+/// instantiated from the preview's module with the values and tables the
+/// preview's holds, stepped from frame 0 to the preview's time, then
+/// rendered, all awaited, then [`png_from_readback`]. Not the preview's own
+/// simulation, which it steps live: what stands in for a job there (a
+/// readback downstream of a state, keyed anew each step) is never this
+/// step's, so an awaited render of it would wait forever. Replaying makes
+/// the frame the same on every export, as a test's, whatever the preview's
+/// frames were; the preview goes on as if no export happened.
+// TODO(Time) the replay steps every frame since 0: an export after a long
+// preview takes as many steps, shown as its progress.
+async fn export_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u8>> {
+    task.progress().set_status("preparing");
+    let (mut simulation, last) = own_simulation(task).await?;
+    // Once: every step and the render read the same date.
+    let date = runtime::wall_clock_date();
+    let clocks = replay_clocks(last);
+    let frames = clocks.len();
+    for (index, clock) in clocks.into_iter().enumerate() {
+        task.checkpoint()?;
+        task.progress()
+            .set_status(format!("stepping frame {} of {frames}", index + 1));
+        simulation = step_awaited(task, simulation, size, date.clone(), clock).await?;
+    }
+    task.progress().set_status("rendering");
+    // Held until the render after them, which finds their results.
+    let mut held_jobs = None;
+    let readback = loop {
+        let date = date.clone();
+        let (returned, rendered) = task
+            .gpu(move |lane: &mut GpuLane| {
+                let rendered = lane
+                    .runtime
+                    .render::<Await>(
+                        &simulation,
+                        // What a PNG holds.
+                        &role_values(size, Encoding::SRGB_U8_STRAIGHT, date, last),
+                        None,
+                    )
+                    .and_then(|rendered| {
+                        rendered.try_map(|outputs| {
+                            let image = first_image(outputs).ok_or_else(|| {
+                                user_error!(
+                                    "the graph outputs no image, so there is none to export"
+                                )
+                                .fix("connect a node making an image to the output")
+                            })?;
+                            lane.runtime.submit_image_readback(&image)
+                        })
+                    });
+                (simulation, rendered)
+            })
+            .await?;
+        simulation = returned;
+        match rendered? {
+            AwaitedEvaluation::Done(readback) => break readback,
+            AwaitedEvaluation::Pending(mut jobs) => {
+                task.progress().set_status("loading files");
+                (&mut jobs).await;
+                held_jobs = Some(jobs);
+                task.progress().set_status("rendering");
+            }
+        }
+    };
+    drop(held_jobs);
+    task.progress().advance(1);
+    png_from_readback(task, readback).await
+}
+
+/// A simulation of the preview's module, holding the values and tables the
+/// preview's holds, instantiated on the Cpu lane; and the preview's last
+/// clock.
+async fn own_simulation(task: &TaskContext) -> Result<(Simulation, Clock)> {
+    let (module, values, tables, last, handle) = task
+        .gpu(|lane: &mut GpuLane| -> Result<_> {
+            let simulation = lane.simulation.as_ref().ok_or_else(|| {
+                user_error!("nothing is compiled yet").fix("wait for the preview to compile")
+            })?;
+            let stored = simulation.values();
+            let values: Vec<(ValueKey, Value)> = (stored.keys())
+                .filter_map(|key| Some((key.clone(), stored.pending_or_current(key)?.clone())))
+                .collect();
+            Ok((
+                Arc::clone(simulation.module()),
+                values,
+                simulation.tables().clone(),
+                lane.clock.last,
+                lane.runtime.handle(),
+            ))
+        })
+        .await??;
+    task.progress().set_status("instantiating");
+    let simulation = task
+        .cpu(move || -> Result<Simulation> {
+            let mut simulation = handle.instantiate(module)?;
+            for (key, value) in values {
+                // The same module declares every entry the same way: none
+                // changed type.
+                let _outcome = simulation
+                    .values_mut()
+                    .set(key, value, WriteOrigin::Document)?;
+            }
+            *simulation.tables_mut() = tables;
+            Ok(simulation)
+        })
+        .await??;
+    Ok((simulation, last))
+}
+
+/// The clocks a replay up to `last` steps through: frame 0 at time 0, a
+/// frame each period of `last`'s rate, and `last`'s time as the final frame.
+fn replay_clocks(last: Clock) -> Vec<Clock> {
+    let period = Duration::from_secs_f64(1.0 / last.frame_rate_in_hertz);
+    let mut clock = Clock::starting_at(0, last.frame_rate_in_hertz);
+    let mut clocks = vec![clock];
+    while clock.current_time_in_nanoseconds < last.current_time_in_nanoseconds {
+        let left = Duration::from_nanos(
+            (last.current_time_in_nanoseconds - clock.current_time_in_nanoseconds).unsigned_abs(),
+        );
+        clock = clock.next(period.min(left));
+        clocks.push(clock);
+    }
+    clocks
+}
+
+/// `simulation` stepped once at `clock`, awaiting what it waits on, on the
+/// Gpu lane.
+async fn step_awaited(
+    task: &TaskContext,
+    mut simulation: Simulation,
+    size: ImageSize,
+    date: DateValue,
+    clock: Clock,
+) -> Result<Simulation> {
+    // Held until the step after them, which finds their results.
+    let mut held_jobs = None;
+    loop {
+        let date = date.clone();
+        let (returned, stepped) = task
+            .gpu(move |lane: &mut GpuLane| {
+                let stepped = lane.runtime.step::<Await>(
+                    &mut simulation,
+                    &role_values(size, Encoding::SRGB_U8_STRAIGHT, date, clock),
+                    None,
+                );
+                (simulation, stepped)
+            })
+            .await?;
+        simulation = returned;
+        match stepped? {
+            AwaitedEvaluation::Done(()) => {
+                drop(held_jobs);
+                return Ok(simulation);
+            }
+            AwaitedEvaluation::Pending(mut jobs) => {
+                (&mut jobs).await;
+                held_jobs = Some(jobs);
+            }
+        }
+    }
+}
+
 /// Awaits a readback already submitted, then encodes it on the Cpu lane.
 async fn png_from_readback(task: &TaskContext, readback: PendingImageReadback) -> Result<Vec<u8>> {
     task.progress().set_status("reading back");
@@ -135,9 +302,9 @@ impl WriteMode {
     }
 }
 
-/// Exports one frame of the preview as a PNG file: rendered on the Gpu lane,
-/// read back as a future, encoded on the Cpu lane, written on the Blocking
-/// lane. A cancel loses nothing on disk: the file is written in one atomic
+/// Exports one frame of the preview as a PNG file: replayed and rendered on
+/// the Gpu lane ([`export_preview_png`]), read back as a future, encoded on
+/// the Cpu lane, written on the Blocking lane. A cancel loses nothing on disk: the file is written in one atomic
 /// step from a finished PNG.
 pub struct ExportPng {
     path: PathBuf,
@@ -218,7 +385,7 @@ impl Task for ExportPng {
         let checked = path.clone();
         task.blocking(move || mode.verify_writable(&checked))
             .await??;
-        let png = render_preview_png(&task, size).await?;
+        let png = export_preview_png(&task, size).await?;
         task.progress().set_status("writing");
         task.blocking(move || mode.write(&path, &png)).await??;
         task.progress().advance(1);
