@@ -6,7 +6,8 @@
 //! step grows it first, if it is below that capacity - its buffers made bigger, the new slots
 //! pushed onto its dead stack - then the emit kernel decides each spawner's births, each
 //! spawner's kernel gives birth, and the update runs over the living particles, killing some.
-//! Its output Table gathers the living particles' attributes through the alive list.
+//! Its output Table gathers the living particles' attributes through the alive list. See
+//! `278-Particle Pool.md`.
 
 use super::kernels::{
     ADDED, ALIVE, ALIVE_COUNT, BIRTHS, COUNTERS, DEAD, DEAD_COUNT, FIRST_SLOT, GROWN_BY, Kernel,
