@@ -82,6 +82,7 @@ mod roles;
 #[cfg(test)]
 mod test_utils;
 mod uniform_field;
+mod wgsl_composer;
 
 pub mod data_graph;
 pub mod gpu_helpers;
@@ -102,3 +103,4 @@ pub use glsl_uniform_block::{
 };
 pub use plug_inputs::*;
 pub use roles::{RoleProducers, connect_role_inputs, role_input};
+pub use wgsl_composer::{PartNames, WgslComposer};
