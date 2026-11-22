@@ -60,7 +60,11 @@ impl MachineLoad {
     /// Loaded enough to stall any app's thread: its memory nearly full, so the
     /// OS pages memory out and back in, or its CPUs nearly always busy.
     pub fn is_heavy(&self) -> bool {
-        self.memory_used >= 0.9 || self.cpu_busy >= 0.9
+        self.is_short_of_memory() || self.cpu_busy >= 0.9
+    }
+
+    pub fn is_short_of_memory(&self) -> bool {
+        self.memory_used >= 0.9
     }
 
     /// The heavier of each part of the two.

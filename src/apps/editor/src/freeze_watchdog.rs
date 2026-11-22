@@ -29,6 +29,8 @@ struct Heartbeat {
     /// The machine's load over each [`CHECK_EVERY`] that ended at the time it
     /// is keyed by, in milliseconds since `origin`, oldest first.
     loads: Mutex<VecDeque<(u64, MachineLoad)>>,
+    /// Whether the machine's load is sampled: the OS may not say.
+    is_sampling: AtomicBool,
 }
 
 impl Heartbeat {
@@ -59,6 +61,9 @@ impl FreezeWatchdog {
             frame_began: AtomicU64::new(0),
             phase: AtomicU8::new(Phase::BeforeFrame as u8),
             loads: Mutex::new(VecDeque::new()),
+            // Until the watchdog's thread says otherwise: a freeze is held
+            // for its first sample rather than judged without it.
+            is_sampling: AtomicBool::new(true),
         });
         let watched = heartbeat.clone();
         std::thread::Builder::new()
@@ -84,15 +89,36 @@ impl FreezeWatchdog {
         self.heartbeat.in_frame.store(false, Ordering::Relaxed);
     }
 
-    /// The heaviest the machine was from `started` to `ended`, or `None` when
-    /// no sample covers it (the OS would not say).
-    pub fn machine_load_between(&self, started: Instant, ended: Instant) -> Option<MachineLoad> {
-        heaviest_between(
-            &utils::lock(&self.heartbeat.loads),
+    /// How loaded the machine was from `started` to `ended`.
+    pub fn machine_load_between(&self, started: Instant, ended: Instant) -> MachineLoadOver {
+        if !self.heartbeat.is_sampling.load(Ordering::Relaxed) {
+            return MachineLoadOver::Unknown;
+        }
+        let (from, to) = (
             self.heartbeat.milliseconds_at(started),
             self.heartbeat.milliseconds_at(ended),
-        )
+        );
+        let loads = utils::lock(&self.heartbeat.loads);
+        if loads.back().is_none_or(|(at, _)| *at < to) {
+            return MachineLoadOver::NotYetSampled;
+        }
+        match heaviest_between(&loads, from, to) {
+            Some(load) => MachineLoadOver::Known(load),
+            None => MachineLoadOver::Unknown,
+        }
     }
+}
+
+/// How loaded the machine was over a span of time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MachineLoadOver {
+    /// The heaviest it was.
+    Known(MachineLoad),
+    /// The sample covering the span's end is still to come, within
+    /// [`CHECK_EVERY`].
+    NotYetSampled,
+    /// The OS does not say, or the span is older than what is kept.
+    Unknown,
 }
 
 /// The heaviest of the `loads` overlapping `from`..`to`, each covering the
@@ -127,6 +153,9 @@ fn watch(heartbeat: &Heartbeat) {
     let mut stuck_frame = None;
     // Without it, every freeze is judged on the UI thread's own times.
     let mut sampler = MachineLoadSampler::new().ok();
+    heartbeat
+        .is_sampling
+        .store(sampler.is_some(), Ordering::Relaxed);
     loop {
         std::thread::sleep(CHECK_EVERY);
         if let Some(sampler) = &mut sampler {

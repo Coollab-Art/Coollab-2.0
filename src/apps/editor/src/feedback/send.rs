@@ -80,7 +80,7 @@ impl Task for SendReport {
         let crashed_session = self.parts.draft.crashed_session;
         let crash_log = self.parts.log.clone();
         let report = Arc::new(self.parts.assemble()?);
-        let id = match &self.endpoint {
+        let (id, project_omitted) = match &self.endpoint {
             Some(endpoint) => post(endpoint, &report),
             None => Err(user_error!("this editor sends no report")
                 .fix("save it as a .zip and send it by hand")),
@@ -97,9 +97,16 @@ impl Task for SendReport {
                 FeedbackKind::Bug => "Bug report",
                 FeedbackKind::Feedback => "Feedback",
             };
+            let omitted = match project_omitted {
+                Some(bytes) => format!(
+                    " Your project was too big to attach ({:.0} MB): we may ask you for it.",
+                    bytes as f64 / 1024.0 / 1024.0
+                ),
+                None => String::new(),
+            };
             editor.toasts.notice_with(
                 format!(
-                    "{what} sent - thank you! Its number is {notice_id}, to ask for it to be deleted."
+                    "{what} sent - thank you! Its number is {notice_id}, to ask for it to be deleted.{omitted}"
                 ),
                 Vec::new(),
                 Lifetime::UntilClosed,
@@ -111,9 +118,11 @@ impl Task for SendReport {
 }
 
 /// Posts the report as one JSON body, the log gzipped and the project
-/// zipped. Returns the report's id, which the endpoint answers with.
-fn post(endpoint: &str, report: &Report) -> Result<String> {
-    let body = serde_json::json!({
+/// zipped - left out when the body would pass the endpoint's limit, its size
+/// said instead. Returns the report's id, which the endpoint answers with,
+/// and the size of the project left out, if it was.
+fn post(endpoint: &str, report: &Report) -> Result<(String, Option<usize>)> {
+    let mut body = serde_json::json!({
         "kind": report.kind,
         "message": report.message,
         "email": report.email,
@@ -130,6 +139,14 @@ fn post(endpoint: &str, report: &Report) -> Result<String> {
             .as_ref()
             .map(|bundle| base64(&bundle.gzipped)),
     });
+    let project_omitted = match (&report.project_zip, body_bytes(&body)? > MAX_BODY_BYTES) {
+        (Some(project_zip), true) => {
+            body["project_zip_base64"] = serde_json::Value::Null;
+            body["project_omitted_bytes"] = project_zip.len().into();
+            Some(project_zip.len())
+        }
+        (Some(_), false) | (None, _) => None,
+    };
     // The process's TLS provider: installed once, ignored when it already is.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -166,8 +183,20 @@ fn post(endpoint: &str, report: &Report) -> Result<String> {
         .body_mut()
         .read_json()
         .internal_context("the feedback endpoint answered something that is not JSON")?;
-    answer["id"]
+    let id = answer["id"]
         .as_str()
         .map(ToOwned::to_owned)
-        .with_internal_context(|| format!("the feedback endpoint answered no report id: {answer}"))
+        .with_internal_context(|| {
+            format!("the feedback endpoint answered no report id: {answer}")
+        })?;
+    Ok((id, project_omitted))
+}
+
+/// The most the endpoint takes (`website/functions/api/feedback.js`).
+const MAX_BODY_BYTES: usize = 25 * 1024 * 1024;
+
+fn body_bytes(body: &serde_json::Value) -> Result<usize> {
+    Ok(serde_json::to_vec(body)
+        .internal_context("a report's body does not serialize")?
+        .len())
 }

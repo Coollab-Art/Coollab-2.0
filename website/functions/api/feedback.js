@@ -50,7 +50,7 @@ const PARTS = [
 ]
 const PART_FIELDS = PARTS.map((part) => part.field)
 /** Every field a report may have. */
-const FIELDS = ["kind", "message", "email", "version", "about", ...PART_FIELDS]
+const FIELDS = ["kind", "message", "email", "version", "about", "project_omitted_bytes", ...PART_FIELDS]
 
 export async function onRequestPost(context) {
   return handle(context.request, context.env)
@@ -124,6 +124,13 @@ export function validate(body) {
   for (const part of PARTS) {
     const invalid = validatePart(body, part)
     if (invalid) return invalid
+  }
+  // A project too big for the body, left out: only its size is said.
+  if (body.project_omitted_bytes != null) {
+    if (body.kind !== "bug") return "only a bug report carries a project"
+    if (!Number.isSafeInteger(body.project_omitted_bytes) || body.project_omitted_bytes < 0) {
+      return `"project_omitted_bytes" must be a size in bytes`
+    }
   }
   // Anything else would be stored unchecked, and unannounced on the privacy page.
   const unknown = Object.keys(body).find((field) => !FIELDS.includes(field))

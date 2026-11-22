@@ -12,7 +12,7 @@ use utils::{DurationSummary, in_milliseconds};
 use web_time::Instant;
 
 #[cfg(not(target_arch = "wasm32"))]
-use crate::freeze_watchdog::FreezeWatchdog;
+use crate::freeze_watchdog::{FreezeWatchdog, MachineLoadOver};
 
 /// How far back the frames go.
 const KEPT_FOR: Duration = Duration::from_secs(30);
@@ -20,13 +20,20 @@ const KEPT_FOR: Duration = Duration::from_secs(30);
 const LISTED_SPIKES: usize = 10;
 /// One frame's phases past this froze the UI, and its thread running past
 /// it was our own work: a bug, since slow work belongs on a task
-/// (`guidelines/GENERAL.md`). A second, so that what the user is asked to
-/// report is a freeze they felt. A debug build runs about ten times slower.
+/// (`guidelines/GENERAL.md`). A debug build runs about ten times slower.
 pub const FROZEN_AFTER: Duration = if cfg!(debug_assertions) {
+    Duration::from_secs(3)
+} else {
+    Duration::from_millis(300)
+};
+/// A freeze the machine caused past this is one the user felt: they are
+/// told it is their machine, at most once every [`MACHINE_NOTICE_EVERY`].
+pub const MACHINE_NOTICE_AFTER: Duration = if cfg!(debug_assertions) {
     Duration::from_secs(10)
 } else {
     Duration::from_secs(1)
 };
+const MACHINE_NOTICE_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// On the error that reports a freeze: what a bench building a large graph
 /// in a debug build takes, as expected.
@@ -110,6 +117,8 @@ impl FreezeCause {
 #[derive(Clone, Debug)]
 pub struct FrameWork {
     pub started: Instant,
+    /// When the next frame began: `None` while under way.
+    pub ended: Option<Instant>,
     /// By [`Phase`], in wall-clock time: what the user waited.
     pub phases: [Duration; Phase::COUNT],
     /// The task slices it ran on the UI thread, in order.
@@ -119,8 +128,8 @@ pub struct FrameWork {
     pub cpu: Option<Duration>,
     /// The least present the window was, at its start and at its end.
     pub window: WindowPresence,
-    /// The heaviest the machine was while it ran: `None` while under way, or
-    /// when nothing measured it.
+    /// The heaviest the machine was while it ran, once it froze the UI and
+    /// was judged: `None` until then, or when nothing measured it.
     pub machine: Option<MachineLoad>,
 }
 
@@ -196,6 +205,11 @@ pub struct EditorFrameTimes {
     /// Told when a frame begins, which phase it is in, and when it ends.
     #[cfg(not(target_arch = "wasm32"))]
     watchdog: Option<FreezeWatchdog>,
+    /// When the last frame judged began: the frames after it are still to
+    /// judge.
+    judged_until: Option<Instant>,
+    /// When the user was last told a freeze was their machine's.
+    machine_noticed_at: Option<Instant>,
 }
 
 impl EditorFrameTimes {
@@ -225,6 +239,7 @@ impl EditorFrameTimes {
         self.enter(Phase::BeforeFrame);
         let started = FrameWork {
             started: now,
+            ended: None,
             phases: [Duration::ZERO; Phase::COUNT],
             task_slices: Vec::new(),
             cpu: None,
@@ -232,13 +247,9 @@ impl EditorFrameTimes {
             machine: None,
         };
         if let Some(mut done) = self.current.replace(started) {
+            done.ended = Some(now);
             done.cpu = (thread_cpu_time.zip(self.cpu_at_current_start))
                 .map(|(now, at_start)| now.saturating_sub(at_start));
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                done.machine = (self.watchdog.as_ref())
-                    .and_then(|watchdog| watchdog.machine_load_between(done.started, now));
-            }
             // A window hidden halfway through counts as hidden.
             done.window = done.window.min(window);
             self.frames.push_back(done);
@@ -280,10 +291,54 @@ impl EditorFrameTimes {
         }
     }
 
-    /// The last frame done, when it froze the UI, and why.
-    pub fn last_frame_if_frozen(&self) -> Option<(&FrameWork, FreezeCause)> {
-        let frame = self.frames.back()?;
-        Some((frame, frame.freeze_cause()?))
+    /// The frames that froze the UI since the last call, oldest first, and
+    /// why, each once. A frozen frame waits until the machine's load over
+    /// all of it is sampled - up to half a second after it ended - so a short
+    /// freeze is never judged without it.
+    pub fn take_judged_freezes(&mut self) -> Vec<(FrameWork, FreezeCause)> {
+        let mut judged = Vec::new();
+        for frame in &mut self.frames {
+            if self
+                .judged_until
+                .is_some_and(|until| frame.started <= until)
+            {
+                continue;
+            }
+            if frame.total() > FROZEN_AFTER {
+                let Some(ended) = frame.ended else {
+                    break;
+                };
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(watchdog) = &self.watchdog {
+                    match watchdog.machine_load_between(frame.started, ended) {
+                        MachineLoadOver::Known(load) => frame.machine = Some(load),
+                        MachineLoadOver::NotYetSampled => break,
+                        MachineLoadOver::Unknown => {}
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                let _ = ended;
+                if let Some(cause) = frame.freeze_cause() {
+                    judged.push((frame.clone(), cause));
+                }
+            }
+            self.judged_until = Some(frame.started);
+        }
+        judged
+    }
+
+    /// Whether to tell the user that `frozen`, a freeze their machine
+    /// caused, was: one they felt, and none told in the last
+    /// [`MACHINE_NOTICE_EVERY`]. Counts it as told.
+    pub fn claim_machine_notice(&mut self, frozen: &FrameWork, now: Instant) -> bool {
+        let is_due = frozen.total() > MACHINE_NOTICE_AFTER
+            && self
+                .machine_noticed_at
+                .is_none_or(|at| now.saturating_duration_since(at) > MACHINE_NOTICE_EVERY);
+        if is_due {
+            self.machine_noticed_at = Some(now);
+        }
+        is_due
     }
 
     /// The frames started over the second before this one began.
@@ -456,7 +511,10 @@ mod tests {
         frame_times.add_phase_time(Phase::Tessellate, wall);
         let cpu_at_end = cpu_at_start.zip(cpu).map(|(at_start, cpu)| at_start + cpu);
         frame_times.begin_frame(start + wall, cpu_at_end, then);
-        frame_times.last_frame_if_frozen().map(|(_, cause)| cause)
+        frame_times
+            .take_judged_freezes()
+            .pop()
+            .map(|(_, cause)| cause)
     }
 
     #[test]
@@ -509,6 +567,7 @@ mod tests {
             phases[Phase::Ui as usize] = long;
             FrameWork {
                 started: Instant::now(),
+                ended: None,
                 phases,
                 task_slices: Vec::new(),
                 cpu: Some(cpu),
@@ -532,6 +591,32 @@ mod tests {
             frame(barely, load(0.6, 0.3)),
             Some(FreezeCause::WaitWhileWatched)
         );
+    }
+
+    /// Told once, for a freeze they felt: a short one, or another within the
+    /// next minutes, would be the noise that teaches them to ignore it.
+    #[test]
+    fn the_user_is_told_of_a_machine_s_freeze_rarely() {
+        let mut frame_times = EditorFrameTimes::default();
+        let frame = |took: Duration| {
+            let mut phases = [Duration::ZERO; Phase::COUNT];
+            phases[Phase::Ui as usize] = took;
+            FrameWork {
+                started: Instant::now(),
+                ended: None,
+                phases,
+                task_slices: Vec::new(),
+                cpu: None,
+                window: WindowPresence::Frontmost,
+                machine: None,
+            }
+        };
+        let now = Instant::now();
+        let felt = frame(MACHINE_NOTICE_AFTER * 2);
+        assert!(!frame_times.claim_machine_notice(&frame(MACHINE_NOTICE_AFTER / 2), now));
+        assert!(frame_times.claim_machine_notice(&felt, now));
+        assert!(!frame_times.claim_machine_notice(&felt, now + MACHINE_NOTICE_EVERY / 2));
+        assert!(frame_times.claim_machine_notice(&felt, now + MACHINE_NOTICE_EVERY * 2));
     }
 
     #[test]
@@ -592,11 +677,17 @@ mod tests {
             took: FROZEN_AFTER,
         }]);
         begin(&mut frame_times, start + FROZEN_AFTER * 2);
-        let (frozen, _) = frame_times.last_frame_if_frozen().expect("the frame froze");
+        let judged = frame_times.take_judged_freezes();
+        let [(frozen, _)] = judged.as_slice() else {
+            panic!("one frame froze: {judged:?}");
+        };
         assert!(frozen.describe_culprit().contains("Import"));
         frame_times.add_phase_time(Phase::Ui, milliseconds(4));
         begin(&mut frame_times, start + FROZEN_AFTER * 3);
-        assert!(frame_times.last_frame_if_frozen().is_none());
+        assert!(
+            frame_times.take_judged_freezes().is_empty(),
+            "each freeze is judged once"
+        );
     }
 
     #[test]

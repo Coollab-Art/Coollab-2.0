@@ -23,7 +23,7 @@ Read the code at the report's commit (`git show <commit>:<path>`), not at HEAD: 
 
 ## 4. Reproduce
 
-- **The project**: `project/` is a project folder the editor opens - `project.open` with `private/reports/<id>/project/project.coollab`, over the running editor's MCP, or File > Open project. Its images and videos were not sent: missing files are expected, not the bug.
+- **The project**: `project/` is a project folder the editor opens - `project.open` with `private/reports/<id>/project/project.coollab`, over the running editor's MCP, or File > Open project. Its images and videos were not sent: missing files are expected, not the bug. A `project_omitted_bytes` in `report.json` means the project was too big to send: the user was told we may ask for it.
 - **Slowness, with a `performance.json.gz`**: `/profile` takes over, from the project reproducing it.
 - **A crash or a GPU error that doesn't happen here**: compare the header's GPU and driver with this machine's, and say it didn't reproduce rather than fixing a guess.
 
