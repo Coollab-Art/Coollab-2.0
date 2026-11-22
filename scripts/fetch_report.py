@@ -3,7 +3,8 @@ website's `functions/api/feedback.js` stores them in.
 
 `python scripts/fetch_report.py 2026-10-18-1a2b3c4d` downloads that report's
 folder into `private/reports/<id>/`, unpacks its gzipped parts next to them
-(with a cap: the size a gzip says it unpacks to can be faked) and prints its
+and its project into `project/`, a folder the editor opens (with a cap: the
+size a gzip or a zip says it unpacks to can be faked) and prints its
 `report.json`. Without an id, it lists the latest reports.
 
 Reads a read-only R2 API token from the environment: `COOLLAB_R2_ACCOUNT_ID`,
@@ -25,6 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
+import zipfile
 from pathlib import Path
 
 BUCKET = "coollab-feedback"
@@ -32,6 +34,7 @@ REPORT_ID = re.compile(r"^\d{4}-\d{2}-\d{2}-[0-9a-f]{8}$")
 S3_NAMESPACE = {"s3": "http://s3.amazonaws.com/doc/2006-03-01/"}
 # The caps `feedback.js` checks the gzip trailers against.
 MAX_UNPACKED_BYTES = {"log.txt.gz": 64 * 1024 * 1024, "performance.json.gz": 512 * 1024 * 1024}
+MAX_UNPACKED_PROJECT_FILE_BYTES = 256 * 1024 * 1024
 OUTPUT_FOLDER = Path(__file__).resolve().parent.parent / "private" / "reports"
 EXCERPT_CHARS = 100
 
@@ -75,8 +78,31 @@ def download(client, report_id):
         path.write_bytes(client.get(key))
         if name.endswith(".gz"):
             unpack(path, MAX_UNPACKED_BYTES.get(name, 64 * 1024 * 1024))
-    print(f"Downloaded into {folder}: {', '.join(sorted(path.name for path in folder.iterdir()))}\n")
+        elif name == "project.zip":
+            unpack_project(path, folder / "project")
+    print(f"Downloaded into {folder}: {', '.join(sorted(path.name for path in folder.iterdir()))}")
+    if (folder / "project").is_dir():
+        print(f"Its project opens in the editor: {folder / 'project' / 'project.coollab'}")
+    print()
     print((folder / "report.json").read_text(encoding="utf-8"))
+
+
+def unpack_project(path, into):
+    """Unzips the project folder a bug report carries into `into`, refusing a
+    name that would land outside it and capping each file."""
+    with zipfile.ZipFile(path) as archive:
+        for entry in archive.infolist():
+            if entry.is_dir():
+                continue
+            target = (into / entry.filename).resolve()
+            if not target.is_relative_to(into.resolve()):
+                sys.exit(f"the project's .zip holds {entry.filename!r}, outside its folder")
+            with archive.open(entry) as packed:
+                data = packed.read(MAX_UNPACKED_PROJECT_FILE_BYTES + 1)
+            if len(data) > MAX_UNPACKED_PROJECT_FILE_BYTES:
+                sys.exit(f"{entry.filename} in the project's .zip unpacks to over {MAX_UNPACKED_PROJECT_FILE_BYTES // 1024 // 1024} MB")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
 
 
 def unpack(path, max_bytes):

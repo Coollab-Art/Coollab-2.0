@@ -9,7 +9,7 @@
 // Discord only ever gets the id, the kind and the start of the message -
 // never the email, the log, the project or the performance report.
 
-/** The editor sends at most 25 MB: a log, and a performance report with its trace. */
+/** The editor sends at most 25 MB: a log, a performance report with its trace, and the project. */
 const MAX_BODY_BYTES = 25 * 1024 * 1024
 const MAX_MESSAGE_CHARS = 20_000
 const MAX_ABOUT_CHARS = 100_000
@@ -50,7 +50,7 @@ export async function handle(request, env) {
     return problem(429, "too many reports today - try again tomorrow")
   }
   const id = reportId(now)
-  const { log_gzip_base64, performance_gzip_base64, ...report } = body
+  const { log_gzip_base64, performance_gzip_base64, project_zip_base64, ...report } = body
   await env.FEEDBACK.put(`${id}/report.json`, JSON.stringify(report, null, 2), {
     httpMetadata: { contentType: "application/json" },
   })
@@ -62,6 +62,11 @@ export async function handle(request, env) {
   if (performance_gzip_base64) {
     await env.FEEDBACK.put(`${id}/performance.json.gz`, decodeBase64(performance_gzip_base64), {
       httpMetadata: { contentType: "application/gzip" },
+    })
+  }
+  if (project_zip_base64) {
+    await env.FEEDBACK.put(`${id}/project.zip`, decodeBase64(project_zip_base64), {
+      httpMetadata: { contentType: "application/zip" },
     })
   }
   if (env.DISCORD_FEEDBACK_WEBHOOK) {
@@ -99,10 +104,14 @@ export function validate(body) {
   }
   const invalidLog = validateGzipPart(body, "log_gzip_base64", "a log", MAX_UNPACKED_LOG_BYTES)
   if (invalidLog) return invalidLog
+  // TODO(Feedback) refuse `project` once no editor of 2.0.0-alpha.1 sends
+  // reports: it sends its node graph as JSON there, kept in report.json.
   if (body.project != null) {
     if (body.kind !== "bug") return "only a bug report carries a project"
     if (typeof body.project !== "object") return `"project" must be an object`
   }
+  const invalidProject = validateZipPart(body)
+  if (invalidProject) return invalidProject
   return validateGzipPart(body, "performance_gzip_base64", "a performance report", MAX_UNPACKED_PERFORMANCE_BYTES)
 }
 
@@ -114,6 +123,26 @@ function validateGzipPart(body, field, part, maxUnpackedBytes) {
     return `"${field}" is not base64`
   }
   return validateGzip(decodeBase64(body[field]), part, maxUnpackedBytes)
+}
+
+/**
+ * Why the project, a zipped project folder, is refused, or `null` (absent is
+ * fine). Only its first bytes are checked: what a zip says it unpacks to is
+ * spread over its entries, so it is read with a cap per file
+ * (`scripts/fetch_report.py`).
+ */
+function validateZipPart(body) {
+  const field = "project_zip_base64"
+  if (body[field] == null) return null
+  if (body.kind !== "bug") return "only a bug report carries a project"
+  if (typeof body[field] !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(body[field])) {
+    return `"${field}" is not base64`
+  }
+  const bytes = decodeBase64(body[field])
+  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) {
+    return "the project is not a zip"
+  }
+  return null
 }
 
 /**

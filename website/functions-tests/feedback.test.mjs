@@ -13,7 +13,8 @@ const report = {
   version: "2.0.0-alpha.1 (32d4f17c)",
   about: null,
   log_gzip_base64: gzipSync("2026-10-18 12:00:00.000 INFO  [system] Coollab").toString("base64"),
-  project: { nodes: [] },
+  // A zip's local file header, which is all the endpoint checks.
+  project_zip_base64: Buffer.from("PK\x03\x04 the project folder").toString("base64"),
   performance_gzip_base64: gzipSync(JSON.stringify({ editor: {} })).toString("base64"),
 }
 
@@ -58,9 +59,11 @@ test("a report is stored, and Discord hears only its id, kind and message", asyn
   assert.ok(fake.stored.has(`${id}/report.json`))
   assert.ok(fake.stored.has(`${id}/log.txt.gz`))
   assert.ok(fake.stored.has(`${id}/performance.json.gz`))
-  // The log and the performance report are stored apart, not inside the report.
-  assert.ok(!fake.stored.get(`${id}/report.json`).includes("log_gzip_base64"))
-  assert.ok(!fake.stored.get(`${id}/report.json`).includes("performance_gzip_base64"))
+  assert.ok(fake.stored.has(`${id}/project.zip`))
+  // The log, the performance report and the project are stored apart, not inside the report.
+  for (const field of ["log_gzip_base64", "performance_gzip_base64", "project_zip_base64"]) {
+    assert.ok(!fake.stored.get(`${id}/report.json`).includes(field))
+  }
   const [message] = fake.notified
   assert.ok(message.content.includes(id))
   assert.ok(!message.content.includes("someone@example.com"))
@@ -75,6 +78,9 @@ test("what the editor does not send is refused", () => {
   assert.ok(validate({ ...report, email: "not an email" }))
   assert.ok(validate({ ...report, log_gzip_base64: "not base64!" }))
   assert.ok(validate({ ...report, performance_gzip_base64: "not base64!" }))
+  assert.ok(validate({ ...report, project_zip_base64: Buffer.from("not a zip").toString("base64") }))
+  // What a 2.0.0-alpha.1 editor sends.
+  assert.equal(validate({ ...report, project_zip_base64: undefined, project: { nodes: [] } }), null)
   assert.ok(validate({ ...report, kind: "feedback" }), "feedback carries no log")
   assert.ok(validate([]))
 })
