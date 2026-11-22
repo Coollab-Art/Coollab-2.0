@@ -100,9 +100,7 @@ fn template_label(part: ArchetypePart) -> &'static str {
 }
 
 #[cfg(test)]
-
 mod tests {
-
     use super::*;
 
     use crate::graph_interface;
