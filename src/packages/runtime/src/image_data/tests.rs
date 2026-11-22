@@ -881,6 +881,37 @@ fn an_overshoot_is_clamped_into_an_encoding_in_range() {
     assert!(alpha.abs_diff(128) <= 1, "{alpha}");
 }
 
+/// Light beyond a premultiplied colour's alpha (a glow) is kept into straight
+/// alpha held in [0, 1], its alpha raised: composited over black, it shows
+/// what the premultiplied one shows, rather than clipped. Light at alpha 0
+/// does not vanish.
+#[test]
+fn light_beyond_its_alpha_is_kept_into_straight_alpha() {
+    let premultiplied = Encoding::Color {
+        storage: ColorStorage::float(FloatWidth::F32, ColorRange::InRange),
+        space: ColorSpace::LinearSrgb,
+        alpha: AlphaEncoding::Premultiplied,
+    };
+    let over_black_in_linear_light = |[red, green, blue, alpha]: [u8; 4]| {
+        let shown = |channel: u8| {
+            ColorSpace::Srgb.channel_to_linear(f32::from(channel) / 255.) * f32::from(alpha) / 255.
+        };
+        [shown(red), shown(green), shown(blue)]
+    };
+    for [red, green, blue, alpha] in [[0.8, 0.2, 0., 0.1], [0.5, 0., 0., 0.]] {
+        let glow = float_pixel([red, green, blue, alpha], premultiplied);
+        let straight = stored_after_conversion(&glow, &Encoding::SRGB_U8_STRAIGHT);
+        let shown = over_black_in_linear_light(straight);
+        for (shown, expected) in shown.into_iter().zip([red, green, blue]) {
+            // An 8-bit channel's step, at its brightest.
+            assert!(
+                (shown - expected).abs() <= 0.01,
+                "{straight:?} shows {shown}"
+            );
+        }
+    }
+}
+
 /// Dropping a straight alpha keeps the colour where alpha was 0.
 #[test]
 fn dropping_alpha_keeps_the_straight_colour() {

@@ -84,7 +84,10 @@ impl TexelConversion {
         if filtered.alpha() == Some(AlphaEncoding::Premultiplied)
             && !is_composited_into(from, to, losses.alpha)
         {
-            conversion.after_filtering.unpremultiply = true;
+            conversion
+                .after_filtering
+                .unpremultiply
+                .get_or_insert(Unpremultiply::Plainly);
             conversion.after_filtering.premultiply |=
                 to.alpha() == Some(AlphaEncoding::Premultiplied);
         }
@@ -315,7 +318,7 @@ fn is_composited_into(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemova
 /// direction into [0, 1], premultiply.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelSteps {
-    pub unpremultiply: bool,
+    pub unpremultiply: Option<Unpremultiply>,
     /// Into a colour with alpha from one without (`AlphaEncoding::Opaque`),
     /// whose alpha channel holds 1; out of one, its alpha dropped
     /// (`AlphaRemoval::Drop`), or composited once in linear premultiplied
@@ -343,6 +346,30 @@ pub struct TexelSteps {
     pub map_direction: bool,
     pub premultiply: bool,
 }
+
+/// How a premultiplied colour is unpremultiplied ([`TexelSteps::unpremultiply`]).
+/// Premultiplied, it may hold light beyond its alpha (`rgb > a`: a glow,
+/// additive sprites overlapping), which straight alpha holds only with its
+/// alpha raised: just enough to keep that light, so that it shows the same
+/// over black, rather than clipped or dimmed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Unpremultiply {
+    /// Its light divided by its alpha: for a colour premultiplied again
+    /// afterwards by the same alpha, or whose alpha is dropped.
+    Plainly,
+    /// Into straight alpha whose channels hold [0, 1]: its alpha raised up
+    /// to its brightest channel.
+    RaisingAlphaIntoRange,
+    /// Into straight alpha whose channels pass 1: its alpha raised only
+    /// where it is so close to 0 that a channel would pass
+    /// [`MAX_UNBOUNDED_STRAIGHT_CHANNEL`] - light at alpha 0 among them.
+    RaisingAlphaNearZero,
+}
+
+/// The largest channel unpremultiplying writes into straight alpha without
+/// bound ([`Unpremultiply::RaisingAlphaNearZero`]): `f16`'s largest finite
+/// value, which every float width holds.
+const MAX_UNBOUNDED_STRAIGHT_CHANNEL: f32 = 65504.;
 
 impl TexelSteps {
     /// From a texel encoded as `from` to one encoded as `to`, their widths
@@ -433,8 +460,19 @@ impl TexelSteps {
         // and premultiplied after. Dropping an alpha keeps the straight
         // colour. A scale is the same premultiplied or not.
         let changes_straight = alpha_changes || space_changes || clamps || tonemaps;
+        // Into straight alpha, light beyond the alpha is kept by raising it:
+        // into [0, 1] up to the brightest channel, unless a tonemap is what
+        // brings the light there.
+        let unpremultiply = match to_alpha {
+            AlphaEncoding::Straight if to.is_in_range() && !tonemaps => {
+                Unpremultiply::RaisingAlphaIntoRange
+            }
+            AlphaEncoding::Straight => Unpremultiply::RaisingAlphaNearZero,
+            AlphaEncoding::Premultiplied | AlphaEncoding::Opaque => Unpremultiply::Plainly,
+        };
         Ok(Self {
-            unpremultiply: premultiplied(from_alpha) && changes_straight && !composites,
+            unpremultiply: (premultiplied(from_alpha) && changes_straight && !composites)
+                .then_some(unpremultiply),
             make_opaque: alpha_changes && !(from_alpha.has_alpha() && to_alpha.has_alpha()),
             composite: composites,
             decode_srgb: space_changes && from_space == ColorSpace::Srgb,
@@ -450,9 +488,18 @@ impl TexelSteps {
 
     /// Each step, by the name the shaders know its flag by, the flag being
     /// the bit at its index.
-    fn steps(self) -> [(&'static str, bool); 13] {
+    fn steps(self) -> [(&'static str, bool); 15] {
+        let unpremultiplies = |how| self.unpremultiply == Some(how);
         [
-            ("UNPREMULTIPLY", self.unpremultiply),
+            ("UNPREMULTIPLY", unpremultiplies(Unpremultiply::Plainly)),
+            (
+                "UNPREMULTIPLY_RAISING_ALPHA_INTO_RANGE",
+                unpremultiplies(Unpremultiply::RaisingAlphaIntoRange),
+            ),
+            (
+                "UNPREMULTIPLY_RAISING_ALPHA_NEAR_ZERO",
+                unpremultiplies(Unpremultiply::RaisingAlphaNearZero),
+            ),
             ("DECODE_SRGB", self.decode_srgb),
             ("UNMAP_DIRECTION", self.unmap_direction),
             ("NORMALIZE", self.normalize),
@@ -490,7 +537,8 @@ pub(crate) fn texel_conversion_shader(
 
 /// `texel_conversion.wgsl`, preceded by the constants naming each of
 /// `TexelSteps`' and `TexelReading`'s flags, which it reads: written once, by
-/// [`TexelSteps::flags`] and `TexelReading::flags`.
+/// [`TexelSteps::flags`] and `TexelReading::flags`, and by the other
+/// constants it reads.
 fn texel_conversion_wgsl() -> String {
     let constants = |names: &mut dyn Iterator<Item = &str>| -> String {
         names
@@ -501,6 +549,9 @@ fn texel_conversion_wgsl() -> String {
     constants(&mut TexelSteps::default().steps().iter().map(|(name, _)| *name))
         + &constants(&mut READING_FLAGS.into_iter())
         + &format!("const REFERENCE_WHITE_IN_NITS: f32 = {REFERENCE_WHITE_IN_NITS:?};\n")
+        + &format!(
+            "const MAX_UNBOUNDED_STRAIGHT_CHANNEL: f32 = {MAX_UNBOUNDED_STRAIGHT_CHANNEL:?};\n"
+        )
         + &luminance_wgsl()
         + include_str!("texel_conversion.wgsl")
 }
@@ -531,22 +582,10 @@ mod tests {
                 "texel_conversion.wgsl applies no step {name}"
             );
         }
-        let all = TexelSteps {
-            unpremultiply: true,
-            make_opaque: true,
-            composite: true,
-            decode_srgb: true,
-            unmap_direction: true,
-            normalize: true,
-            encode_srgb: true,
-            map_direction: true,
-            premultiply: true,
-            from_nits: true,
-            tonemap: true,
-            to_nits: true,
-            clamp_into_range: true,
-        };
-        assert_eq!(all.flags(), 0x1FFF, "one bit per step");
+        assert!(
+            steps.len() <= 16,
+            "a step's flag is one of the low sixteen bits"
+        );
     }
 
     fn directions(storage: DirectionStorage, space: CoordinateSpace) -> Encoding {
@@ -605,7 +644,8 @@ mod tests {
         };
         let steps =
             TexelSteps::between(&overshoot, &linear_f16(premultiplied), OVER_BLACK).unwrap();
-        assert!(steps.clamp_into_range && steps.unpremultiply && steps.premultiply);
+        assert_eq!(steps.unpremultiply, Some(Unpremultiply::Plainly));
+        assert!(steps.clamp_into_range && steps.premultiply);
         let in_range =
             TexelSteps::between(&linear_f16(premultiplied), &overshoot, OVER_BLACK).unwrap();
         assert_eq!(in_range, TexelSteps::default());
@@ -673,7 +713,7 @@ mod tests {
         );
         let copy = TexelSteps::between(&radiance, &color, tonemapped(RadianceToColor::Tonemap));
         let copy = copy.unwrap();
-        assert!(copy.tonemap && copy.unpremultiply && copy.premultiply);
+        assert!(copy.tonemap && copy.unpremultiply.is_some() && copy.premultiply);
     }
 
     /// A wire's reading never shows `Radiance` as a `Color`: a conversion's
@@ -729,7 +769,7 @@ mod tests {
             }
         );
         let from_premultiplied = composited(&Encoding::SRGB_U8_PREMULTIPLIED, &opaque);
-        assert!(from_premultiplied.per_texel.unpremultiply);
+        assert!(from_premultiplied.per_texel.unpremultiply.is_some());
         let per_texel = from_premultiplied.per_texel;
         assert!(per_texel.decode_srgb && per_texel.premultiply);
         let from_linear = composited(
@@ -770,7 +810,11 @@ mod tests {
             }
         );
         let from_premultiplied = dropped(&Encoding::SRGB_U8_PREMULTIPLIED, &opaque);
-        assert!(from_premultiplied.unpremultiply && from_premultiplied.make_opaque);
+        assert_eq!(
+            from_premultiplied.unpremultiply,
+            Some(Unpremultiply::Plainly)
+        );
+        assert!(from_premultiplied.make_opaque);
         assert!(!from_premultiplied.decode_srgb && !from_premultiplied.premultiply);
     }
 
@@ -793,7 +837,7 @@ mod tests {
         let opaque = srgb_u8(AlphaEncoding::Opaque);
         let conversion = TexelConversion::through_filtering(&opaque, &opaque, OVER_BLACK).unwrap();
         assert!(!conversion.per_texel.premultiply);
-        assert!(!conversion.after_filtering.unpremultiply);
+        assert!(conversion.after_filtering.unpremultiply.is_none());
         assert!(conversion.per_texel.decode_srgb && conversion.after_filtering.encode_srgb);
     }
 

@@ -1,7 +1,8 @@
 // `TexelSteps`' flags, applied in the order `converted` lists them: their
 // constants (`UNPREMULTIPLY`, ...) are written before this file by
 // `texel_conversion_wgsl`, from the Rust that sets them, as are
-// `TexelReading`'s (`READ_GREY`, ...) and `REFERENCE_WHITE_IN_NITS`.
+// `TexelReading`'s (`READ_GREY`, ...), `REFERENCE_WHITE_IN_NITS` and
+// `MAX_UNBOUNDED_STRAIGHT_CHANNEL`.
 // `TexelConversion::flags` puts the steps done to each texel in the low
 // sixteen bits, those done after filtering in the next sixteen. Only the
 // value filtered is read (`apply_reading`).
@@ -34,6 +35,12 @@ fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, is_after_filt
     var texel = texel_in;
     if ((steps & UNPREMULTIPLY) != 0u) {
         texel = vec4<f32>(texel.rgb / max(texel.a, 1e-6), texel.a);
+    }
+    if ((steps & UNPREMULTIPLY_RAISING_ALPHA_INTO_RANGE) != 0u) {
+        texel = unpremultiplied_raising_alpha(texel, 1.0);
+    }
+    if ((steps & UNPREMULTIPLY_RAISING_ALPHA_NEAR_ZERO) != 0u) {
+        texel = unpremultiplied_raising_alpha(texel, MAX_UNBOUNDED_STRAIGHT_CHANNEL);
     }
     if ((steps & COMPOSITE) != 0u) {
         texel = vec4<f32>(texel.rgb + params.backdrop.rgb * (1.0 - texel.a), texel.a);
@@ -76,6 +83,20 @@ fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, is_after_filt
         texel = vec4<f32>(texel.rgb * texel.a, texel.a);
     }
     return texel;
+}
+
+// A premultiplied texel in straight alpha whose channels go up to
+// `max_channel`, its alpha raised just enough to keep the light beyond it
+// (`Unpremultiply`): the same over black, `rgb` = colour * alpha, where
+// dividing by its alpha alone would pass `max_channel`, to be clipped.
+fn unpremultiplied_raising_alpha(texel: vec4<f32>, max_channel: f32) -> vec4<f32> {
+    let brightest = max(texel.r, max(texel.g, texel.b));
+    let alpha = min(1.0, max(texel.a, brightest / max_channel));
+    // Nothing emitted where nothing covers.
+    if (alpha <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(texel.rgb / alpha, alpha);
 }
 
 // `TexelReading`'s steps, in linear straight light: a kind conversion, then a
