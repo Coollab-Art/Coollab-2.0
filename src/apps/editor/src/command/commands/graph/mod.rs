@@ -115,8 +115,9 @@ fn available_wire(
 
 /// The edits that remove the UiNodes `nodes` - each with every wire touching
 /// it - plus `wires`, then close the chains they sat in with `bridges`. A
-/// locked UiNode stays (`UiNodeKind::is_locked`), and so does every wire it
-/// feeds: a bridge landing on an input it still feeds is dropped.
+/// UiNode playing its scene's part stays, with the wires touching it unless
+/// `wires` lists them; `bridges` must not pass over it, as the canvas's
+/// don't (`NodeContent::may_be_removed`).
 fn delete_edits(
     document: &Document,
     nodes: &[NodeId],
@@ -124,9 +125,9 @@ fn delete_edits(
     bridges: &[Wire<NodeId>],
 ) -> Vec<Edit> {
     let removed: Vec<NodeId> = (nodes.iter().copied())
-        .filter(|node| document.contains(*node) && !is_locked(document, *node))
+        .filter(|node| is_removable(document, *node))
         .collect();
-    let removed_wires: Vec<Wire<NodeId>> = wires
+    let mut edits: Vec<Edit> = wires
         .iter()
         .filter(|wire| {
             !removed.contains(&wire.from.node)
@@ -135,47 +136,59 @@ fn delete_edits(
                     .graph_of(wire.to.node)
                     .is_some_and(|graph| graph.wires().contains(wire))
         })
-        .copied()
+        .map(|wire| Edit::RemoveWire(*wire))
         .collect();
-    let mut edits: Vec<Edit> = removed_wires.iter().map(|wire| Edit::RemoveWire(*wire)).collect();
     edits.extend(removed.iter().map(|node| Edit::RemoveNode(*node)));
     // A bridge lands on the input the removed UiNode used to feed, which the
-    // wires above just freed - unless a UiNode that stays still feeds it.
-    let still_fed = |bridge: &Wire<NodeId>| {
-        document.graph_of(bridge.to.node).is_some_and(|graph| {
-            graph.wires().iter().any(|wire| {
-                wire.to == bridge.to
-                    && !removed.contains(&wire.from.node)
-                    && !removed_wires.contains(wire)
-            })
-        })
-    };
-    edits.extend(
-        (bridges.iter())
-            .filter(|bridge| !still_fed(bridge))
-            .map(|bridge| Edit::AddWire(*bridge)),
-    );
+    // wires above just freed.
+    edits.extend(bridges.iter().map(|bridge| Edit::AddWire(*bridge)));
     edits
 }
 
-/// Whether the UiNode `node` plays a part of its graph's archetype, which
-/// no delete, cut or conversion takes away.
-fn is_locked(document: &Document, node: NodeId) -> bool {
-    (document.node(node)).is_some_and(|placed| placed.payload.kind().is_locked())
+/// Why a UiNode playing its scene's part stays (`UiNodeKind::is_locked`).
+const PLAYS_A_PART: &str = "one of the scene's main inputs and outputs, which stay: make another scene from another template instead";
+
+/// Whether the UiNode `node` is in `document` and plays no part of its
+/// graph's archetype (`UiNodeKind::is_locked`).
+fn is_removable(document: &Document, node: NodeId) -> bool {
+    (document.node(node)).is_some_and(|placed| !placed.payload.kind().is_locked())
 }
 
-/// Unavailable when every one of `nodes` still in the document is locked:
-/// what a delete or a cut of them would leave untouched.
-fn require_some_unlocked(ctx: &CommandContext, nodes: &[NodeId]) -> Availability {
-    let present: Vec<NodeId> = (nodes.iter().copied())
-        .filter(|node| ctx.document.contains(*node))
-        .collect();
-    if !present.is_empty() && present.iter().all(|node| is_locked(ctx.document, *node)) {
-        return Availability::Unavailable {
-            reason: "these nodes play the scene's part (its main inputs and outputs) and stay: make another scene from another template instead".to_owned(),
-        };
+/// Unavailable when `nodes` holds UiNodes still in the document, all of them
+/// playing their scene's part.
+fn require_some_unlocked<'a>(
+    ctx: &CommandContext,
+    nodes: impl IntoIterator<Item = &'a NodeId>,
+) -> Availability {
+    let mut any_present = false;
+    for node in nodes {
+        if is_removable(ctx.document, *node) {
+            return Availability::Available;
+        }
+        any_present |= ctx.document.contains(*node);
     }
-    Availability::Available
+    match any_present {
+        true => Availability::Unavailable {
+            reason: format!("these nodes are each {PLAYS_A_PART}"),
+        },
+        false => Availability::Available,
+    }
+}
+
+/// Unavailable when one of `nodes` plays its scene's part: bridges worked out
+/// over it, as if it went, would be wrong.
+fn require_none_locked<'a>(
+    ctx: &CommandContext,
+    nodes: impl IntoIterator<Item = &'a NodeId>,
+) -> Availability {
+    let locked = (nodes.into_iter())
+        .find(|node| ctx.document.contains(**node) && !is_removable(ctx.document, **node));
+    match locked {
+        Some(node) => Availability::Unavailable {
+            reason: format!("node {node} is {PLAYS_A_PART}"),
+        },
+        None => Availability::Available,
+    }
 }
 
 /// Available while any of the UiNodes `nodes` is still in the document:

@@ -32,9 +32,9 @@ use runtime::{NodeId, ValueKey};
 use scene_format::CallableScenes;
 use slots::prelude::{BoolValue, ColorValue, FrequencyValue, Value};
 use slots::{
-    Accepts, Archetype, ArchetypePart, Domain, EditingSpec, ElementRole, Encoding, FloatWidth, InheritedRole, InputSlot,
-    InputSlotContract, Interface, OutputSlot, Role, SimpleType, SlotId, SlotPath, SlotType, Table,
-    TypeKind, refused_wire_into_value_only,
+    Accepts, Archetype, ArchetypePart, Domain, EditingSpec, ElementRole, Encoding, FloatWidth,
+    InheritedRole, InputSlot, InputSlotContract, Interface, OutputSlot, SimpleType, SlotId,
+    SlotPath, SlotType, Table, TypeKind, refused_wire_into_value_only,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use strum::IntoEnumIterator;
@@ -126,8 +126,8 @@ impl ParticleSystemUiNodes {
                         (Err(error), _) => system.errors.push(error),
                     }
                 }
-                UiNodeKind::Scene(_) => {
-                    if draws_particles(parts.ui_graph, parts.scenes, index) {
+                UiNodeKind::Scene(call) => {
+                    if draws_particles(parts.ui_graph, parts.scenes, index, call.scene) {
                         system.renderers.push(index);
                     }
                 }
@@ -251,35 +251,35 @@ fn undriven_roles(
     ElementRole::iter().filter(|role| is_off(*role)).collect()
 }
 
-/// Whether the UiNode at `index` of a particle scene's `ui_graph` draws the
-/// scene's particles: a renderer of a Table whose particles input no wire
-/// feeds. A wired one is an ordinary UiNode drawing what is wired into it (a
-/// text renderer fed a Table of words), so a Table-to-image scene placed for
-/// another purpose never adds itself to the picture.
-fn draws_particles(ui_graph: &UiGraph, scenes: &CallableScenes, index: UiNodeIndex) -> bool {
-    let Some(scene) = ui_graph.nodes.get(index.0).and_then(|node| node.kind.scene()) else {
-        return false;
-    };
-    let Some(particles) = scenes.interface(scene).and_then(|interface| particles_input(interface))
+/// Whether the UiNode at `index` of a particle scene's `ui_graph`, running
+/// `scene`, draws the scene's particles: a renderer of a Table whose input
+/// of it no wire feeds. A wired one is an ordinary UiNode, drawing what is
+/// wired. See `281-Renderer Archetype.md`.
+fn draws_particles(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
+    index: UiNodeIndex,
+    scene: scene_format::SceneId,
+) -> bool {
+    let Some(table) = scenes
+        .interface(scene)
+        .and_then(|interface| renderer_table_input(interface))
     else {
         return false;
     };
     !(ui_graph.connections.iter())
-        .any(|wire| wire.to == index && wire.to_input.slot == particles.contract.id)
+        .any(|wire| wire.to == index && wire.to_input.slot == table.contract.id)
 }
 
-/// The input of a renderer's particles: the input of a Renderer playing its
-/// `RendererInput`, when it takes a Table. Inside a particle scene, while no
-/// wire feeds it, the scene fills it with its particles.
-pub fn particles_input(interface: &Interface) -> Option<&InputSlot> {
-    if interface.signature().archetype() != Some(Archetype::Renderer) {
+/// The input of a Renderer playing its `RendererInput`, when it takes a
+/// Bundle (a Table). Inside a particle scene, while no wire feeds it, the
+/// scene fills it with its particles.
+pub fn renderer_table_input(interface: &Interface) -> Option<&InputSlot> {
+    if interface.archetype() != Some(Archetype::Renderer) {
         return None;
     }
-    let part = Role::Archetype(ArchetypePart::RendererInput);
-    (interface.inputs.iter()).find(|input| {
-        input.contract.role.as_ref() == Some(&part)
-            && matches!(input.contract.slot_type(), SlotType::Bundle { .. })
-    })
+    (interface.input_playing(ArchetypePart::RendererInput))
+        .filter(|input| matches!(input.contract.slot_type(), SlotType::Bundle { .. }))
 }
 
 /// Whether the UiNode at `index` of a particle scene's `ui_graph` shows only
@@ -299,7 +299,7 @@ pub fn shows_only_with_its_particle_scene(
         .filter_map(|index| Some((*index, ui_graph.nodes.get(index.0)?))))
     .any(|(index, node)| match &node.kind {
         UiNodeKind::Rule(_) | UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_) => true,
-        UiNodeKind::Scene(_) => draws_particles(ui_graph, scenes, index),
+        UiNodeKind::Scene(call) => draws_particles(ui_graph, scenes, index, call.scene),
         UiNodeKind::Input(_)
         | UiNodeKind::InheritedInput(_)
         | UiNodeKind::Output(_)
@@ -838,7 +838,7 @@ fn place_renderer(
     let call = (ui_node.kind.as_scene_call()).internal_context("a renderer places no scene")?;
     let scene = parts.scenes.get(call.scene)?;
     let interface = scene.interface()?;
-    let particles_id = particles_input(interface)
+    let particles_id = renderer_table_input(interface)
         .internal_context("a renderer draws no particles")?
         .contract
         .id
@@ -848,8 +848,11 @@ fn place_renderer(
         .as_slot()
         .cloned()
         .internal_context("a particle Table of no slot type")?;
-    // Unwired: `draws_particles` made it the renderer.
     let wired = wires_into(parts.ui_graph, parts.scenes, graph, producers, index)?;
+    debug_assert!(
+        !wired.keys().any(|path| path.slot == particles_id),
+        "a renderer is drawn the particles only while unwired (`draws_particles`)"
+    );
     let placement = interface.placement(|input| match *input == particles_id {
         true => Some(particles_type.clone()),
         false => produced_slot_type(&wired.get(&SlotPath::of_slot(input.clone()))?.producer),
@@ -890,7 +893,7 @@ fn place_implicit_renderer(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let renderer = default_particle_renderer();
     let interface = renderer.interface()?;
-    let particles_id = &particles_input(&interface)
+    let particles_id = &renderer_table_input(&interface)
         .internal_context("a renderer draws no particles")?
         .contract
         .id;
@@ -921,14 +924,14 @@ fn place_implicit_renderer(
 mod tests {
     use super::*;
     use crate::built_in_scenes;
-    use crate::ui_graph::{UiConnection, UiNode};
+    use crate::ui_graph::UiConnection;
     use crate::{
         BuiltInScene, ParticleRuleText, PopulationDeclaration, RuleCall, RuleId, SceneCall,
         TableSpawnerDeclaration,
     };
-    use compiler::ir::UpdateRate;
     use glsl_utils::NAGA_STACK_SIZE;
     use scene_format::{CallableScene, FileOnDisk, SceneHashes, SceneId};
+    use slots::Role;
     use std::sync::Arc;
     use table::{ColumnDeclaration, RowsLocation, TableSource};
     use tasks::{Config, Tasks};
@@ -1001,22 +1004,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
     }
 
     fn graph(nodes: Vec<UiNodeKind>) -> UiGraph {
-        UiGraph {
-            scene: SCENE,
-            nodes: (nodes.into_iter().zip(1..))
-                .map(|(kind, counter)| UiNode {
-                    instance_label: format!("node {counter}"),
-                    id: NodeId::new(0, counter),
-                    kind,
-                    update_rate: UpdateRate::EveryFrame,
-                    split_inputs: BTreeSet::new(),
-                    input_default: None,
-                    enabled: true,
-                    compile_time_values: Default::default(),
-                })
-                .collect(),
-            connections: Vec::new(),
-        }
+        UiGraph::of_kinds(SCENE, nodes)
     }
 
     fn interface(ui_graph: &UiGraph) -> Result<Interface> {

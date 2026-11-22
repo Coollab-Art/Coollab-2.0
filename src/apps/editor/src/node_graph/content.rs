@@ -258,6 +258,11 @@ impl NodeContent for GraphContent<'_> {
         self.document.compute_plug(from, to).may_connect()
     }
 
+    /// Every UiNode but one playing its scene's part (`UiNodeKind::is_locked`).
+    fn may_be_removed(&mut self, node: &UiNode) -> bool {
+        !node.kind().is_locked()
+    }
+
     /// The conversion the wire applies, where it has a choice.
     fn wire_badge(&mut self, wire: &Wire<NodeId>) -> Option<&str> {
         self.document.projected_plug(*wire)?.badge.as_deref()

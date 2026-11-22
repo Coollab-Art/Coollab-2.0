@@ -6,10 +6,11 @@
 //! the project, so nothing it reads stays where it came from. See
 //! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
-use super::{AssetId, NodeId, ProjectedPlug, UiNode};
+use super::{AssetId, Edit, NodeId, NodeIdMinter, ProjectedPlug, SceneId, UiNode};
 use compiler::particles::Dimension;
-use coollab_formats::{AuthoredSceneKind, EntryKind};
+use coollab_formats::{AuthoredSceneKind, EntryKind, GraphTemplate, UiNodeKind};
 use coollab_scenes::{CopySource, LibraryEntry, LibraryEntryId};
+use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::FileOnDisk;
 use serde::{Deserialize, Serialize};
@@ -75,6 +76,40 @@ impl AuthoredSceneSpec {
             AuthoredSceneSpec::Particles { .. } => AuthoredSceneKind::Particles,
         }
     }
+}
+
+/// The edits adding the node graph `id`, named `name`, holding the UiNodes
+/// of `template`: its inputs stacked on the left, its outputs on the right.
+pub fn graph_scene_edits(
+    id: SceneId,
+    name: String,
+    template: GraphTemplate,
+    node_ids: &mut NodeIdMinter,
+) -> Vec<Edit> {
+    const COLUMN_X: f32 = 300.0;
+    const ROW_HEIGHT: f32 = 120.0;
+
+    let mut edits = vec![Edit::AddScene {
+        id,
+        name,
+        spec: AuthoredSceneSpec::Graph,
+    }];
+    let (mut inputs, mut outputs) = (0.0, 0.0);
+    for kind in template.ui_nodes() {
+        let (row, x) = match kind {
+            UiNodeKind::Output(_) => (&mut outputs, COLUMN_X),
+            _ => (&mut inputs, -COLUMN_X),
+        };
+        let pos = Pos2::new(x, *row * ROW_HEIGHT);
+        *row += 1.0;
+        edits.push(Edit::AddNode {
+            id: node_ids.mint(),
+            scene: id,
+            kind,
+            pos,
+        });
+    }
+    edits
 }
 
 /// A node graph the user authors, as the canvas shows it.

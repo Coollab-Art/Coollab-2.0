@@ -8,8 +8,8 @@ use crate::command::commands::graph::{
 };
 use crate::command::commands::{Placing, SceneToRun, preview, scene};
 use crate::document::{
-    NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id,
-    output_id, own_value_input,
+    NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
+    own_value_input,
 };
 use crate::test_harness::TestEditor;
 use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, VALUE_INPUT, built_in_scenes};

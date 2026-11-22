@@ -105,7 +105,7 @@ fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
         hint(
             ui,
             &format!(
-                "{}: it makes the scene what it is, so it can't be deleted.",
+                "{} - one of the scene's main inputs and outputs, which stay: it can't be deleted or converted.",
                 part.label()
             ),
         );

@@ -5,11 +5,11 @@
 //! said; its toggles and `enabled` recompiling it, what keeps its particles
 //! and what seeds them again, and its hints.
 
-use crate::command::commands::scene::AddedScene;
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{
     AddNode, AddNodeCompletingWire, Connect, MoveNodes, SetEnabled, SetLabel, SetPinValue,
 };
+use crate::command::commands::scene::NewScene;
 use crate::command::commands::{canvas, history, nodes_menu, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{
@@ -37,7 +37,7 @@ fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
     editor.expect_errors_carrying::<ParticleHint>();
     editor
         .run_command(scene::Add {
-            scene: AddedScene::Particles {
+            scene: NewScene::Particles {
                 dimension: Dimension::Two,
             },
         })

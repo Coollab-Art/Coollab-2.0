@@ -63,7 +63,7 @@ pub use particle_resolution::{
 };
 pub use particles::{
     MIN_RATE_INPUT, build_particle_preview_graph, makes_no_particles, particle_rules_min_rate,
-    particles_input, shows_only_with_its_particle_scene,
+    renderer_table_input, shows_only_with_its_particle_scene,
 };
 pub(crate) use particles::{
     ParticleSceneParts, build_particle_scene_graph, particle_scene_interface,
@@ -180,6 +180,30 @@ pub struct UiGraph {
     pub scene: SceneId,
     pub nodes: Vec<UiNode>,
     pub connections: Vec<UiConnection>,
+}
+
+#[cfg(test)]
+impl UiGraph {
+    /// The graph of `scene` holding a UiNode of each of `kinds`, the n-th of
+    /// id `0:n` labelled "node n", unwired.
+    pub(crate) fn of_kinds(scene: SceneId, kinds: Vec<UiNodeKind>) -> Self {
+        UiGraph {
+            scene,
+            nodes: (kinds.into_iter().zip(1..))
+                .map(|(kind, counter)| UiNode {
+                    instance_label: format!("node {counter}"),
+                    id: NodeId::new(0, counter),
+                    kind,
+                    update_rate: UpdateRate::EveryFrame,
+                    split_inputs: BTreeSet::new(),
+                    input_default: None,
+                    enabled: true,
+                    compile_time_values: Default::default(),
+                })
+                .collect(),
+            connections: Vec::new(),
+        }
+    }
 }
 
 impl UiGraph {

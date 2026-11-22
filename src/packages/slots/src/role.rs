@@ -149,9 +149,8 @@ pub enum ArchetypePart {
 
 /// What a scene is, derived from the archetype parts its slots play, never
 /// stored: a transition is any scene that has all four transition parts.
-/// The parts are declared, never derived from comparing types: an any-colour
-/// modifier gives a Color for a Radiance, and a generic output's type is
-/// only known once bound.
+/// The parts are declared, never derived from comparing types
+/// (`281-Renderer Archetype.md`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Archetype {
     Generator,
@@ -214,11 +213,9 @@ impl Role {
     /// The side a slot of this role must be on; `None` when either fits.
     pub fn side(&self) -> Option<Side> {
         match self {
-            Role::Inherited(_)
-            | Role::Seed
-            | Role::Mask
-            | Role::Intensity
-            | Role::RequestExit => Some(Side::Input),
+            Role::Inherited(_) | Role::Seed | Role::Mask | Role::Intensity | Role::RequestExit => {
+                Some(Side::Input)
+            }
             Role::Finished => Some(Side::Output),
             Role::SurfaceNormal | Role::MotionVectors | Role::Element(_) | Role::Channel(_) => None,
             Role::Archetype(part) => Some(part.side()),
@@ -533,6 +530,12 @@ impl Archetype {
         }
     }
 
+    /// The part its output plays; `None` for an archetype with no output (a
+    /// sink, an analyzer).
+    pub fn output_part(self) -> Option<ArchetypePart> {
+        (self.parts().iter().copied()).find(|part| part.side() == Side::Output)
+    }
+
     /// The archetype whose parts are all among `parts`, the most specific
     /// first: a scene with a transition's four parts is a transition, not a
     /// generator for having an output.
@@ -583,7 +586,7 @@ mod tests {
     }
 
     #[test]
-    fn a_renderer_is_neither_a_modifier_nor_a_generator() {
+    fn renderer_parts_win_over_a_generator_output_and_need_both_halves() {
         let renderer = [ArchetypePart::RendererInput, ArchetypePart::RendererOutput];
         assert_eq!(Archetype::of(&renderer), Some(Archetype::Renderer));
         let with_a_generator_output = [

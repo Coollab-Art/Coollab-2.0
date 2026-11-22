@@ -35,8 +35,8 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, Edit, NewVersion, NodeId, PortableAsset,
-    PortableNodes, PortableScene, SceneId, UiNodeKind, new_scene_id,
+    AssetFile, AssetId, AssetPlan, Edit, NewVersion, NodeId, PortableAsset, PortableNodes,
+    PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
 use coollab_formats::own_ui_node;
 use coollab_scenes::LibraryEntryId;
@@ -85,7 +85,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(feedback::Open::default()),
         Box::new(tasks::StartDummy::default()),
     ];
-    for scene in scene::AddedScene::offered() {
+    for scene in scene::NewScene::offered() {
         palette_commands.push(Box::new(scene::Add { scene }));
     }
     for option in crate::debug_options::all_options() {
@@ -327,6 +327,17 @@ fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> R
     Ok(kind)
 }
 
+/// What [`add_portable_nodes`] does with the parts of their graphs'
+/// archetypes the UiNodes play.
+#[derive(Clone, Copy)]
+enum ArchetypeParts {
+    /// A whole scene brought in: its UiNodes play their parts there.
+    Keep,
+    /// Copies into a scene that has its own: they play none, so the scene
+    /// never gains a second UiNode playing one of its parts.
+    Strip,
+}
+
 /// Adds the UiNodes `nodes` to `scene`, moved by `offset`, with their pin
 /// values and the wires between them, under fresh ids - so the same UiNodes can
 /// be added twice - sharing the scenes and files the project already holds and
@@ -336,6 +347,7 @@ fn add_portable_nodes(
     nodes: PortableNodes,
     scene: SceneId,
     offset: egui::Vec2,
+    parts: ArchetypeParts,
 ) -> Result<BTreeMap<NodeId, NodeId>> {
     // The files first: the scenes name them.
     let mut assets = BTreeMap::new();
@@ -389,9 +401,13 @@ fn add_portable_nodes(
     for node in nodes.nodes {
         let id = ctx.node_ids.mint();
         added.insert(node.id, id);
-        let kind = node
+        let mut kind = node
             .kind
             .with_scenes_renamed(|old| scenes.get(&old).copied().unwrap_or(old));
+        match parts {
+            ArchetypeParts::Keep => {}
+            ArchetypeParts::Strip => kind.clear_archetype_part(),
+        }
         let kind = ctx.document.with_slot_id_free_in(scene, kind);
         ctx.apply(Edit::AddNode {
             id,

@@ -670,7 +670,7 @@ impl Signature {
                 .with_context(|| format!("in output `{}`", output.id))?;
         }
         match first_duplicate(self.archetype_parts()) {
-            Some(part) => Err(user_error!("two slots play {part:?}")),
+            Some(part) => Err(user_error!("two slots play {}", part.label())),
             None => Ok(()),
         }
     }

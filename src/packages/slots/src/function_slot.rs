@@ -78,7 +78,7 @@ impl FunctionConstraint {
                 candidate.verify_reads_rows(bound_types.type_of(table))
             }
             FunctionConstraint::Archetype(archetype) => {
-                match candidate.signature().archetype() == Some(*archetype) {
+                match candidate.archetype() == Some(*archetype) {
                     true => Ok(()),
                     false => Err(user_error!("it is no {archetype:?}").fix(format!(
                         "pick a scene playing every part of a {archetype:?}"

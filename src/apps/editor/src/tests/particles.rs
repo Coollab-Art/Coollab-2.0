@@ -6,17 +6,15 @@
 
 use super::is_shown;
 use super::preview::export;
-use crate::command::commands::scene::AddedScene;
 use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::runtime::ReadCounters;
+use crate::command::commands::scene::NewScene;
 use crate::command::commands::{Placing, SceneToRun, preview};
 use crate::command::commands::{canvas, nodes_menu, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
-use crate::document::{
-    NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id,
-};
+use crate::document::{NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
 use crate::node_graph::NodesMenuContext;
 use crate::project::PlaceAt;
@@ -41,7 +39,7 @@ fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
     editor.expect_errors_carrying::<ParticleHint>();
     editor
         .run_command(scene::Add {
-            scene: AddedScene::Particles {
+            scene: NewScene::Particles {
                 dimension: Dimension::Two,
             },
         })
@@ -365,7 +363,7 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
 
 /// A Table wired into a renderer's particles input makes it an ordinary
 /// UiNode drawing that Table: the wire is accepted, and the scene still
-/// draws its particles, with its implicit sprites.
+/// compiles, drawn by its implicit sprites.
 #[test]
 fn a_wire_into_a_renderer_s_particles_input_is_accepted() {
     let mut editor = TestEditor::new();
@@ -393,8 +391,13 @@ fn a_wire_into_a_renderer_s_particles_input_is_accepted() {
     };
     let completion = editor.run_command(wire).unwrap();
     assert!(!matches!(completion, CommandCompletion::Unavailable { .. }));
-    let wired = (editor.document().scene_graph(particles).unwrap().wires().iter())
-        .any(|wire| wire.from.node == table && wire.to.node == sprites);
+    let wired = (editor
+        .document()
+        .scene_graph(particles)
+        .unwrap()
+        .wires()
+        .iter())
+    .any(|wire| wire.from.node == table && wire.to.node == sprites);
     assert!(wired);
     editor.settle();
     assert!(editor.errors.status(&StatusKey::Compile).is_none());

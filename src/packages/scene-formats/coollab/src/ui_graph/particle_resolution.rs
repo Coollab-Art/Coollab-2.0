@@ -274,11 +274,9 @@ fn kept(candidates: &[NodeId], winners: &BTreeSet<NodeId>) -> Option<NodeId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui_graph::UiNode;
     use crate::{
         ParticleRuleText, ParticleRules, PopulationDeclaration, RuleCall, RuleId, UiNodeKind,
     };
-    use compiler::ir::UpdateRate;
     use scene_format::SceneId;
     use std::sync::Arc;
 
@@ -368,22 +366,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
 
     /// A UiNode of each of `kinds`, the n-th of id n.
     fn graph(kinds: Vec<UiNodeKind>) -> UiGraph {
-        UiGraph {
-            scene: SceneId::from_raw(10),
-            nodes: (kinds.into_iter().zip(1..))
-                .map(|(kind, counter)| UiNode {
-                    instance_label: format!("node {counter}"),
-                    id: id(counter),
-                    kind,
-                    update_rate: UpdateRate::EveryFrame,
-                    split_inputs: BTreeSet::new(),
-                    input_default: None,
-                    enabled: true,
-                    compile_time_values: Default::default(),
-                })
-                .collect(),
-            connections: Vec::new(),
-        }
+        UiGraph::of_kinds(SceneId::from_raw(10), kinds)
     }
 
     fn id(counter: u64) -> NodeId {

@@ -2,7 +2,7 @@
 //! registered, and what each press, drag and key does to the gesture in
 //! progress. Every effect on the graph leaves as a `CanvasEvent`.
 
-use super::gestures::{Gesture, Interaction, Interactors};
+use super::gestures::{Gesture, Interaction, Interactors, removable};
 use super::{
     Canvas, CanvasEvent, CanvasStyle, Selection, WireLayout, polyline_crosses_segment,
     segment_intersects_rect, snap,
@@ -82,7 +82,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         }
     }
 
-    pub(super) fn handle_input<N, C: NodeContent<Id = I>>(
+    pub(super) fn handle_input<N, C: NodeContent<Node = N, Id = I>>(
         &mut self,
         graph: &Graph<N, I>,
         content: &mut C,
@@ -93,9 +93,9 @@ impl<I: NodeIdentifier> Canvas<I> {
         let selection_before = self.selection.clone();
         self.selection.retain_present(graph);
         self.press_on_widget(graph, content, interaction, events);
-        self.advance_gesture(graph, interaction, style, events);
+        self.advance_gesture(graph, content, interaction, style, events);
         self.press_on_background(graph, interaction, events);
-        self.delete_key(graph, interaction.background, events);
+        self.delete_key(graph, content, interaction.background, events);
         if self.selection != selection_before {
             events.push(CanvasEvent::SelectionChanged {
                 selection: self.selection.clone(),
@@ -179,9 +179,10 @@ impl<I: NodeIdentifier> Canvas<I> {
 
     /// Moves the gesture in progress along with the pointer, and settles it
     /// when it ends.
-    fn advance_gesture<N>(
+    fn advance_gesture<N, C: NodeContent<Node = N, Id = I>>(
         &mut self,
         graph: &Graph<N, I>,
+        content: &mut C,
         interaction: Interaction<'_, I>,
         style: &CanvasStyle,
         events: &mut Vec<CanvasEvent<I>>,
@@ -278,11 +279,8 @@ impl<I: NodeIdentifier> Canvas<I> {
                 }
                 let ended = background.drag_stopped();
                 if ended && (!wires.is_empty() || !nodes.is_empty()) {
-                    events.push(self.delete_request(
-                        graph,
-                        std::mem::take(nodes),
-                        std::mem::take(wires),
-                    ));
+                    let nodes = removable(graph, content, std::mem::take(nodes));
+                    events.push(self.delete_request(graph, nodes, std::mem::take(wires)));
                 }
                 ended
             }
@@ -352,9 +350,10 @@ impl<I: NodeIdentifier> Canvas<I> {
 
     /// Delete and Backspace, which only apply while the pointer is over the
     /// canvas and nothing else wants the keyboard.
-    fn delete_key<N>(
+    fn delete_key<N, C: NodeContent<Node = N, Id = I>>(
         &self,
         graph: &Graph<N, I>,
+        content: &mut C,
         background: &Response,
         events: &mut Vec<CanvasEvent<I>>,
     ) {
@@ -366,9 +365,10 @@ impl<I: NodeIdentifier> Canvas<I> {
             && !background.ctx.egui_wants_keyboard_input()
             && !self.selection.is_empty()
         {
+            let nodes = removable(graph, content, self.selection.nodes.iter().copied());
             events.push(self.delete_request(
                 graph,
-                self.selection.nodes.iter().copied().collect(),
+                nodes,
                 self.selection.wires.iter().copied().collect(),
             ));
         }

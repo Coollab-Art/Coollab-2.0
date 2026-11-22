@@ -14,8 +14,8 @@ use utils::Result;
 /// out of `A -> B -> C` leaves `A -> C`. The canvas works the bridges out
 /// (`Graph::bridges_over`); nodes and wires already gone are skipped rather
 /// than refused, since a delete of what is left is still what was meant.
-/// The nodes playing the scene's part (its template's Inputs and Outputs)
-/// stay, with what they feed.
+/// A node playing the scene's part (its template's Inputs and Outputs) can't
+/// be named: the canvas never does.
 #[derive(Deserialize, JsonSchema)]
 pub struct Delete {
     pub nodes: Vec<NodeId>,
@@ -41,10 +41,7 @@ impl Command for Delete {
                 reason: "nothing is selected - select a node or a wire first".to_owned(),
             };
         }
-        match self.wires.is_empty() {
-            true => super::require_some_unlocked(ctx, &self.nodes),
-            false => Availability::Available,
-        }
+        super::require_none_locked(ctx, &self.nodes)
     }
 
     fn display_name(&self) -> String {

@@ -79,8 +79,10 @@ pub(crate) fn interface_of(
         // ISF shaders output display colours, stored as they come: past 1
         // in a FLOAT or PERSISTENT pass, in [0, 1] in an 8-bit one.
         let (image_type, encoding) = rendered_image_slot(pass_output_format(&last_pass))?;
+        let part = (archetype.output_part())
+            .internal_context("each archetype an ISF is of has an output")?;
         OutputSlotContract::new(output_id, image_type, Produces::Fixed(encoding))
-            .with_role(Role::Archetype(output_part(archetype)))
+            .with_role(Role::Archetype(part))
     };
     let interface = Interface {
         inputs: input_slots,
@@ -126,19 +128,6 @@ fn part_played_by(archetype: Archetype, input_name: &str) -> Option<ArchetypePar
         (Archetype::Transition, "progress") => Some(ArchetypePart::TransitionProgress),
         (Archetype::Modifier, "inputImage") => Some(ArchetypePart::ModifierInput),
         _ => None,
-    }
-}
-
-/// `archetype_of` makes only these three.
-fn output_part(archetype: Archetype) -> ArchetypePart {
-    match archetype {
-        Archetype::Transition => ArchetypePart::TransitionOutput,
-        Archetype::Modifier => ArchetypePart::ModifierOutput,
-        Archetype::Generator
-        | Archetype::Renderer
-        | Archetype::Analyzer
-        | Archetype::Sink
-        | Archetype::Blend => ArchetypePart::GeneratorOutput,
     }
 }
 

@@ -7,16 +7,16 @@
 //! editor surfaced that it did not take with `take_error`. Why it is shaped
 //! this way: `194-Editor UI Tests.md`.
 
-use coollab_formats::GraphTemplate;
 use crate::command::commands::graph::{Paste, PortableNodes};
 use crate::command::registry::{self, CommandCall};
 use crate::command::{Answer, Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::library;
 use crate::document::{NodeId, SceneId};
-use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
+use crate::editor_state::{EditorEnvironment, EditorState, NEW_PROJECT_TEMPLATE, PaintTarget};
 use crate::errors::Errors;
 use crate::logging::LibraryEvents;
 use crate::logging::test_support::LogCapture;
+use coollab_formats::GraphTemplate;
 use egui_kittest::Harness;
 use runtime::{OperationKind, Runtime, request_gpu};
 use std::collections::BTreeSet;
@@ -85,13 +85,10 @@ impl TestEditor {
     /// from the template every new project's is, rather than the blank
     /// canvas [`Self::new`] gives the other tests.
     pub fn new_as_shipped() -> Self {
-        Self::with_user_data(
-            tempfile::tempdir().unwrap(),
-            Some(GraphTemplate::ImageGenerator),
-        )
+        Self::with_user_data(tempfile::tempdir().unwrap(), Some(NEW_PROJECT_TEMPLATE))
     }
 
-    fn with_user_data(user_data: TempDir, first_scene: Option<GraphTemplate>) -> Self {
+    fn with_user_data(user_data: TempDir, first_scene_template: Option<GraphTemplate>) -> Self {
         // A test that failed while holding it leaves nothing behind that the
         // next one depends on: every editor resets the debug options.
         let one_at_a_time = lock(&ONE_EDITOR_AT_A_TIME);
@@ -130,7 +127,7 @@ impl TestEditor {
                 let clock_offset = clock_offset.clone();
                 Arc::new(move || Instant::now() + *lock(&clock_offset))
             }),
-            first_scene,
+            first_scene_template,
         };
         let (adapter, device, queue) = shared_gpu().clone();
         let editor = EditorState::new(

@@ -1,4 +1,4 @@
-use crate::command::commands::{add_portable_nodes, require_scene};
+use crate::command::commands::{ArchetypeParts, add_portable_nodes, require_scene};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -28,11 +28,11 @@ pub struct Paste {
 
 impl Command for Paste {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let nodes = PortableNodes::from_clipboard_text(&self.text)?.without_archetype_parts();
+        let nodes = PortableNodes::from_clipboard_text(&self.text)?;
         let offset = nodes
             .top_left()
             .map_or(egui::Vec2::ZERO, |top_left| self.at - top_left);
-        let added = add_portable_nodes(ctx, nodes, self.scene, offset)?;
+        let added = add_portable_nodes(ctx, nodes, self.scene, offset, ArchetypeParts::Strip)?;
         ctx.node_graph.show_scene(self.scene);
         ctx.node_graph
             .set_selection(Selection::of_nodes(added.into_values()));

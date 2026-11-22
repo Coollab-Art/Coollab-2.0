@@ -1,6 +1,6 @@
 use crate::prelude::Value;
 use crate::{
-    Accepts, ArchetypePart, EditingSpec, FunctionSlot, InheritedRole, InputContent,
+    Accepts, Archetype, ArchetypePart, EditingSpec, FunctionSlot, InheritedRole, InputContent,
     InputSlotContract, OutputContent, OutputSlotContract, Produces, Role, Signature, SimpleType,
     SlotId, SlotPath,
 };
@@ -103,6 +103,20 @@ impl Interface {
             outputs: vec![OutputSlot::new(output)],
             functions: Vec::new(),
         })
+    }
+
+    /// The archetype its slots' parts make, if any: [`Signature::archetype`],
+    /// without building the signature.
+    pub fn archetype(&self) -> Option<Archetype> {
+        let roles = (self.inputs.iter().map(|input| &input.contract.role))
+            .chain(self.outputs.iter().map(|output| &output.contract.role));
+        let parts: Vec<ArchetypePart> = roles
+            .filter_map(|role| match role {
+                Some(Role::Archetype(part)) => Some(*part),
+                _ => None,
+            })
+            .collect();
+        Archetype::of(&parts)
     }
 
     pub fn signature(&self) -> Signature {

@@ -72,6 +72,14 @@ pub trait NodeContent {
         true
     }
 
+    /// Whether a delete or a cut stroke may remove `node`. One that may not
+    /// stays out of the [`DeleteRequested`](super::CanvasEvent::DeleteRequested)
+    /// event, so no chain is bridged over it. Defaults to every node.
+    fn may_be_removed(&mut self, node: &Self::Node) -> bool {
+        let _ = node;
+        true
+    }
+
     /// A short text drawn on `wire` near its input end - what the wire does
     /// to what it carries, say - which a click selects the wire by. Asked
     /// every frame: keep it rather than build it. Defaults to none.

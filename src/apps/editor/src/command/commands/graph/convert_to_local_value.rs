@@ -1,4 +1,4 @@
-use super::{available_node, convert_node};
+use super::{PLAYS_A_PART, available_node, convert_node};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -26,16 +26,12 @@ impl Command for ConvertToLocalValue {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
+        // `to_local_value` decides; the arms after the first only say why not.
         match available_node(ctx, self.node) {
-            Ok((_, UiNodeKind::Input(input))) if input.archetype_part.is_some() => {
-                Availability::Unavailable {
-                    reason: format!(
-                        "the input '{}' plays the scene's part, so it stays an Input: make another scene from another template instead",
-                        input.label
-                    ),
-                }
-            }
-            Ok((_, UiNodeKind::Input(input))) if input.takes_a_value() => Availability::Available,
+            Ok((_, kind)) if kind.to_local_value().is_some() => Availability::Available,
+            Ok((id, kind)) if kind.is_locked() => Availability::Unavailable {
+                reason: format!("node {id} is {PLAYS_A_PART}"),
+            },
             Ok((_, UiNodeKind::Input(input))) => Availability::Unavailable {
                 reason: format!(
                     "the input '{}' takes a {}, which only a wire gives: it has no value to keep",

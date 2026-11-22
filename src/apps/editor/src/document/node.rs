@@ -7,7 +7,7 @@
 //! split, drawn under it (`PinAddress`).
 
 use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
-use coollab_formats::ui_graph::particles_input;
+use coollab_formats::ui_graph::renderer_table_input;
 use coollab_formats::{AuthoredSceneKind, RuleCall, inherited_input_name, rule_pins};
 pub use coollab_formats::{SceneCall, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
@@ -72,7 +72,7 @@ pub struct UiNode {
     pub(super) instance_label: String,
     /// The input the scene it is placed in feeds itself while no wire does:
     /// a renderer's particles, in a particle scene
-    /// (`coollab_formats::ui_graph::particles_input`). Drawn as an inherited
+    /// (`coollab_formats::ui_graph::renderer_table_input`). Drawn as an inherited
     /// input is; a wire into it makes the UiNode an ordinary one, drawing
     /// what is wired (`draws_particles`). Set with `interface`.
     pub(super) implicit_input: Option<SlotId>,
@@ -218,14 +218,14 @@ impl UiNode {
         };
         self.implicit_input = match placed_in.kind() {
             AuthoredSceneKind::Particles => (self.interface.as_deref())
-                .and_then(particles_input)
+                .and_then(renderer_table_input)
                 .map(|input| input.contract.id.clone()),
             AuthoredSceneKind::Graph => None,
         };
     }
 
-    /// Whether its input `slot` is fed by the scene it is placed in, no wire
-    /// ([`Self::implicit_input`]).
+    /// Whether its input `slot` is fed by the scene it is placed in while no
+    /// wire feeds it ([`Self::implicit_input`]).
     pub fn is_implicit_input(&self, slot: &SlotId) -> bool {
         self.implicit_input.as_ref() == Some(slot)
     }

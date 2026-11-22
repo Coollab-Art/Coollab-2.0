@@ -4,8 +4,11 @@
 use super::EditorState;
 use crate::cleanup_prompt::Cleanup;
 use crate::command::History;
-use crate::command::commands::scene::template_ui_nodes;
-use crate::document::{AssetId, AuthoredSceneSpec, DerivedEntries, Document, Edit, new_scene_id};
+#[cfg(test)]
+use crate::document::SceneId;
+use crate::document::{
+    AssetId, AuthoredSceneSpec, DerivedEntries, Document, Edit, graph_scene_edits, new_scene_id,
+};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
 use crate::project::{
@@ -19,18 +22,17 @@ impl EditorState {
     /// A node graph holding nothing, off the history, shown: what a test
     /// builds a graph of its own in, which no template makes.
     #[cfg(test)]
-    pub fn add_blank_graph_scene(&mut self) -> crate::document::SceneId {
+    pub fn add_blank_graph_scene(&mut self) -> SceneId {
         let id = new_scene_id().unwrap();
         let name = self
             .document
             .unused_scene_name(|number| format!("Scene {number}"));
-        self.document
-            .apply_unrecorded(vec![Edit::AddScene {
-                id,
-                name,
-                spec: AuthoredSceneSpec::Graph,
-            }])
-            .unwrap();
+        let blank = Edit::AddScene {
+            id,
+            name,
+            spec: AuthoredSceneSpec::Graph,
+        };
+        self.document.apply_unrecorded(vec![blank]).unwrap();
         self.node_graph.show_scene(id);
         id
     }
@@ -63,15 +65,16 @@ impl EditorState {
             person: self.me(),
         }];
         if document.authored_scene_count() == 0 {
-            let scene = new_scene_id()?;
-            first.push(Edit::AddScene {
-                id: scene,
-                name: "Scene 1".to_owned(),
-                spec: AuthoredSceneSpec::Graph,
+            let (id, name) = (new_scene_id()?, "Scene 1".to_owned());
+            first.extend(match self.first_scene_template {
+                Some(template) => graph_scene_edits(id, name, template, &mut self.node_ids),
+                // A test's blank canvas.
+                None => vec![Edit::AddScene {
+                    id,
+                    name,
+                    spec: AuthoredSceneSpec::Graph,
+                }],
             });
-            if let Some(template) = self.first_scene {
-                first.extend(template_ui_nodes(template, scene, &mut self.node_ids));
-            }
         }
         document.apply_unrecorded(first)?;
         let mut session = Session::new(session_name, heartbeats, consolidation);

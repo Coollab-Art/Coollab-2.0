@@ -93,6 +93,10 @@ use ui_automation::UiAutomation;
 /// which window its dialogs belong to. Nothing below `EditorState::new` reads
 /// a path, a setting or the environment on its own, which is what lets a test
 /// start from scratch.
+/// What every new project's first scene is made from
+/// ([`EditorEnvironment::first_scene_template`]).
+pub const NEW_PROJECT_TEMPLATE: GraphTemplate = GraphTemplate::ImageGenerator;
+
 pub struct EditorEnvironment {
     /// Where what the editor remembers between runs is read and written.
     pub directories: Directories,
@@ -127,10 +131,10 @@ pub struct EditorEnvironment {
     /// Where the task system's "now" comes from: a test drives it by hand.
     /// `None` is the system's clock.
     pub clock: Option<tasks::Clock>,
-    /// What the scene a project with none is given is made from: an image
-    /// generator, the scene every new project starts with. `None` leaves it
+    /// The template of the scene a project with none is given: the image
+    /// generator every new project starts with. `None` leaves that scene
     /// empty, the blank canvas a test places its own UiNodes on.
-    pub first_scene: Option<GraphTemplate>,
+    pub first_scene_template: Option<GraphTemplate>,
 }
 
 /// What the files a project uses were looked for at: the project, the
@@ -207,8 +211,8 @@ pub struct EditorState {
     /// An import asking the user what to do with its big files.
     large_import: Option<LargeImport>,
     tasks: Tasks,
-    /// What a project with no scene is given ([`EditorEnvironment::first_scene`]).
-    first_scene: Option<GraphTemplate>,
+    /// What a project with no scene is given ([`EditorEnvironment::first_scene_template`]).
+    first_scene_template: Option<GraphTemplate>,
     /// The preview's compile in flight, until the frame that applies it.
     compiling: Option<Compiling>,
     /// The UiNodes of the graph the preview's simulation was compiled from:
@@ -306,7 +310,7 @@ impl EditorState {
             window,
             watch_for_freezes,
             clock,
-            first_scene,
+            first_scene_template,
         } = environment;
         let scene_library = scene_library.with_user_root(&directories.library);
         let device = runtime.gpu().device.clone();
@@ -460,7 +464,7 @@ impl EditorState {
             project_watch: None,
             watch_looked_for_at: None,
             tasks,
-            first_scene,
+            first_scene_template,
             compiling: None,
             simulated_node_ids: Vec::new(),
             gpu_lane: GpuLane {

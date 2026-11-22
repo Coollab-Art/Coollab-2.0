@@ -12,11 +12,11 @@ use scene_format::SceneId;
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ArchetypePart, BundleContract, ClockRole, ColorAccepts,
-    ColorParts, ColorRange, ColorSpace, ColorStorage, EditingSpec, Encoding, FloatWidth,
-    InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth, OutputSlot,
-    OutputSlotContract, Part, Produces, RadianceParts, RadianceToColor, RadianceUnit, Shape,
-    Role, SimpleType, SlotId, SlotPath, SlotType, TypeKind,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BundleContract,
+    ClockRole, ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, EditingSpec,
+    Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
+    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, RadianceToColor, RadianceUnit,
+    Role, Shape, Side, SimpleType, SlotId, SlotPath, SlotType, TypeKind,
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -115,8 +115,19 @@ impl AuthoredSceneKind {
 
 /// What a node graph scene is made from: the Input and Output UiNodes playing
 /// its archetype's parts, locked for its whole life. Nothing stores it: the
-/// parts its UiNodes play say what the scene is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema, strum::EnumIter)]
+/// parts its UiNodes play say what the scene is. See `282-Graph Templates.md`.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+    strum::EnumIter,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum GraphTemplate {
     ImageGenerator,
@@ -136,56 +147,66 @@ impl GraphTemplate {
         }
     }
 
-    /// The UiNodes it makes, inputs first, each playing its part.
+    /// The archetype a scene made from it is.
+    pub fn archetype(self) -> Archetype {
+        match self {
+            GraphTemplate::ImageGenerator => Archetype::Generator,
+            GraphTemplate::ImageModifier => Archetype::Modifier,
+            GraphTemplate::ImageTransition => Archetype::Transition,
+            GraphTemplate::ImageBlend => Archetype::Blend,
+        }
+    }
+
+    /// The UiNodes it makes, one per part of its archetype, in the order of
+    /// its parts: an Input per input part, an Output per output part.
     pub fn ui_nodes(self) -> Vec<UiNodeKind> {
-        use ArchetypePart as Part;
-        let image = SlotType::RADIANCE_IMAGE;
-        let progress = SlotType::single(TypeKind::Normalized);
-        let (inputs, output): (Vec<(&str, SlotType, Part)>, Part) = match self {
-            GraphTemplate::ImageGenerator => (Vec::new(), Part::GeneratorOutput),
-            GraphTemplate::ImageModifier => {
-                (vec![("Image", image.clone(), Part::ModifierInput)], Part::ModifierOutput)
-            }
-            GraphTemplate::ImageTransition => (
-                vec![
-                    ("From", image.clone(), Part::TransitionFrom),
-                    ("To", image.clone(), Part::TransitionTo),
-                    ("Progress", progress, Part::TransitionProgress),
-                ],
-                Part::TransitionOutput,
-            ),
-            GraphTemplate::ImageBlend => (
-                vec![
-                    ("Over", image.clone(), Part::BlendOver),
-                    ("Under", image.clone(), Part::BlendUnder),
-                ],
-                Part::BlendOutput,
-            ),
-        };
-        let mut taken: Vec<SlotId> = Vec::new();
-        let mut mint = |label: &str| {
-            let id = SlotId::normalized_not_in(label, &taken);
-            taken.push(id.clone());
-            id
-        };
-        let mut ui_nodes: Vec<UiNodeKind> = (inputs.into_iter())
-            .map(|(label, slot_type, part)| {
-                UiNodeKind::Input(InputDeclaration {
-                    id: mint(label),
-                    label: label.to_owned(),
-                    slot_type,
-                    editing_spec: EditingSpec::default(),
-                    archetype_part: Some(part),
-                })
+        let parts = self.archetype().parts();
+        let ids = SlotId::normalized_distinct(parts.iter().map(|part| template_label(*part)), &[]);
+        (parts.iter().copied().zip(ids))
+            .map(|(part, id)| {
+                let label = template_label(part);
+                // Every template is of images, but for a transition's progress.
+                let slot_type = match part {
+                    ArchetypePart::TransitionProgress => SlotType::single(TypeKind::Normalized),
+                    _ => SlotType::RADIANCE_IMAGE,
+                };
+                match part.side() {
+                    Side::Input => UiNodeKind::Input(InputDeclaration {
+                        id,
+                        label: label.to_owned(),
+                        slot_type,
+                        editing_spec: EditingSpec::default(),
+                        archetype_part: Some(part),
+                    }),
+                    Side::Output => UiNodeKind::Output(OutputDeclaration {
+                        id,
+                        label: label.to_owned(),
+                        slot_type,
+                        archetype_part: Some(part),
+                    }),
+                }
             })
-            .collect();
-        ui_nodes.push(UiNodeKind::Output(OutputDeclaration {
-            id: mint("Image"),
-            label: "Image".to_owned(),
-            slot_type: image,
-            archetype_part: Some(output),
-        }));
-        ui_nodes
+            .collect()
+    }
+}
+
+/// What a template labels the Input or Output UiNode playing `part`.
+fn template_label(part: ArchetypePart) -> &'static str {
+    match part {
+        ArchetypePart::TransitionFrom => "From",
+        ArchetypePart::TransitionTo => "To",
+        ArchetypePart::TransitionProgress => "Progress",
+        ArchetypePart::BlendOver => "Over",
+        ArchetypePart::BlendUnder => "Under",
+        ArchetypePart::GeneratorOutput
+        | ArchetypePart::ModifierInput
+        | ArchetypePart::ModifierOutput
+        | ArchetypePart::RendererOutput
+        | ArchetypePart::TransitionOutput
+        | ArchetypePart::BlendOutput => "Image",
+        ArchetypePart::RendererInput | ArchetypePart::AnalyzerInput | ArchetypePart::SinkInput => {
+            "Input"
+        }
     }
 }
 
@@ -251,9 +272,8 @@ pub struct InputDeclaration {
     /// placing it and by its own default's widget.
     pub editing_spec: EditingSpec,
     /// The part of its graph's archetype it plays, set by the template the
-    /// graph was made from and never changed: it locks the UiNode
-    /// ([`UiNodeKind::is_locked`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// graph was made from: it locks the UiNode ([`UiNodeKind::is_locked`]).
+    /// A copy of it plays none ([`UiNodeKind::clear_archetype_part`]).
     pub archetype_part: Option<ArchetypePart>,
 }
 
@@ -292,7 +312,6 @@ pub struct OutputDeclaration {
     pub label: String,
     pub slot_type: SlotType,
     /// As [`InputDeclaration::archetype_part`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archetype_part: Option<ArchetypePart>,
 }
 
@@ -507,7 +526,7 @@ impl UiNodeKind {
         let UiNodeKind::Input(input) = self else {
             return None;
         };
-        (input.takes_a_value() && input.archetype_part.is_none()).then(|| {
+        (input.takes_a_value() && !self.is_locked()).then(|| {
             UiNodeKind::Value(ValueDeclaration {
                 label: input.label.clone(),
                 slot_type: input.slot_type.clone(),
@@ -538,10 +557,10 @@ impl UiNodeKind {
         }
     }
 
-    /// The same UiNode playing no part: what a copy of a locked one is,
-    /// pasted or duplicated, so a scene never gains a second.
-    pub fn without_archetype_part(mut self) -> Self {
-        match &mut self {
+    /// Stops it playing a part, as a copy of it does, so a scene never gains
+    /// a second UiNode playing one of its parts.
+    pub fn clear_archetype_part(&mut self) {
+        match self {
             UiNodeKind::Input(input) => input.archetype_part = None,
             UiNodeKind::Output(output) => output.archetype_part = None,
             UiNodeKind::Scene(_)
@@ -551,7 +570,6 @@ impl UiNodeKind {
             | UiNodeKind::Population(_)
             | UiNodeKind::TableSpawner(_) => {}
         }
-        self
     }
 }
 
@@ -591,7 +609,16 @@ impl UiNodeKind {
             UiNodeKind::Population(population) => population.hash(compiled),
             UiNodeKind::TableSpawner(spawner) => spawner.hash(compiled),
             UiNodeKind::InheritedInput(input) => input.hash(compiled),
-            UiNodeKind::Output(output) => output.hash(compiled),
+            // The part it plays is only its slot's role in the interface.
+            UiNodeKind::Output(OutputDeclaration {
+                id,
+                label,
+                slot_type,
+                archetype_part,
+            }) => {
+                (id, label, slot_type).hash(compiled);
+                archetype_part.hash(interface_only);
+            }
             UiNodeKind::Input(InputDeclaration {
                 id,
                 label,
@@ -599,8 +626,8 @@ impl UiNodeKind {
                 editing_spec,
                 archetype_part,
             }) => {
-                (id, label, slot_type, archetype_part).hash(compiled);
-                (editing_spec, own_value).hash(interface_only);
+                (id, label, slot_type).hash(compiled);
+                (editing_spec, own_value, archetype_part).hash(interface_only);
             }
             // Its value is in neither: the compiled graph reads it from the
             // value store, live.
@@ -705,15 +732,15 @@ impl OutputDeclaration {
     /// The output it declares in its graph's interface, an image of the
     /// colour kind `shown` says, its kind declared otherwise.
     pub fn interface_slot(&self, shown: Option<ShownKind>) -> Result<OutputSlot> {
-        let mut slot = self.unplayed_interface_slot(shown)?;
+        let mut slot = self.interface_slot_without_part(shown)?;
         if let Some(part) = self.archetype_part {
             slot.contract.role = Some(Role::Archetype(part));
         }
         Ok(slot)
     }
 
-    /// [`Self::interface_slot`], before it plays its archetype part.
-    fn unplayed_interface_slot(&self, shown: Option<ShownKind>) -> Result<OutputSlot> {
+    /// [`Self::interface_slot`], playing no part of its graph's archetype.
+    fn interface_slot_without_part(&self, shown: Option<ShownKind>) -> Result<OutputSlot> {
         let Some(shown) = shown else {
             return output_slot(self.id.clone(), &self.label, &self.slot_type);
         };
@@ -1056,6 +1083,9 @@ fn working_alpha(simple: &SimpleType) -> AlphaEncoding {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph_interface;
+    use crate::ui_graph::UiGraph;
+    use scene_format::CallableScenes;
 
     /// Each UiNode the menu offers has its pins, an id and a name of its
     /// own: a value type the graph format cannot declare is not offered.
@@ -1105,39 +1135,15 @@ mod tests {
     /// the parts its locked UiNodes play.
     #[test]
     fn a_template_makes_a_graph_of_its_archetype() {
-        use crate::ui_graph::{UiGraph, UiNode};
-        use compiler::ir::UpdateRate;
-        use slots::Archetype;
-        for (template, archetype) in [
-            (GraphTemplate::ImageGenerator, Archetype::Generator),
-            (GraphTemplate::ImageModifier, Archetype::Modifier),
-            (GraphTemplate::ImageTransition, Archetype::Transition),
-            (GraphTemplate::ImageBlend, Archetype::Blend),
-        ] {
-            let ui_graph = UiGraph {
-                scene: SceneId::from_raw(1),
-                nodes: (template.ui_nodes().into_iter().zip(1..))
-                    .map(|(kind, counter)| {
-                        assert!(kind.is_locked());
-                        UiNode {
-                            instance_label: format!("node {counter}"),
-                            id: NodeId::new(0, counter),
-                            kind,
-                            update_rate: UpdateRate::EveryFrame,
-                            split_inputs: Default::default(),
-                            input_default: None,
-                            enabled: true,
-                            compile_time_values: Default::default(),
-                        }
-                    })
-                    .collect(),
-                connections: Vec::new(),
-            };
-            let interface =
-                crate::graph_interface(&ui_graph, &scene_format::CallableScenes::new()).unwrap();
+        for template in GraphTemplate::iter() {
+            let ui_nodes = template.ui_nodes();
+            assert!(ui_nodes.iter().all(UiNodeKind::is_locked));
+            let ui_graph = UiGraph::of_kinds(SceneId::from_raw(1), ui_nodes);
+            let interface = graph_interface(&ui_graph, &CallableScenes::new()).unwrap();
+            let archetype = interface.signature().archetype();
             assert_eq!(
-                interface.signature().archetype(),
-                Some(archetype),
+                archetype,
+                Some(template.archetype()),
                 "{}",
                 template.label()
             );
@@ -1153,7 +1159,8 @@ mod tests {
             .find(|kind| kind.archetype_part() == Some(ArchetypePart::TransitionProgress))
             .unwrap();
         assert!(progress.to_local_value().is_none());
-        let copy = progress.clone().without_archetype_part();
+        let mut copy = progress.clone();
+        copy.clear_archetype_part();
         assert!(!copy.is_locked());
         assert!(copy.to_local_value().is_some());
     }

@@ -192,6 +192,8 @@ impl<I: NodeIdentifier> Canvas<I> {
 
     /// A `DeleteRequested` for these nodes and wires: wires touching a
     /// removed node go with it, and the chains the nodes sat in are bridged.
+    /// `nodes` holds only nodes the application lets go ([`removable`]), so
+    /// no bridge passes over one that stays.
     pub(super) fn delete_request<N>(
         &self,
         graph: &Graph<N, I>,
@@ -367,6 +369,22 @@ impl<I: NodeIdentifier> Canvas<I> {
             self.draw_order.push(id);
         }
     }
+}
+
+/// Those of `nodes` that `content` lets go ([`NodeContent::may_be_removed`]).
+pub(super) fn removable<N, I: NodeIdentifier, C: NodeContent<Node = N, Id = I>>(
+    graph: &Graph<N, I>,
+    content: &mut C,
+    nodes: impl IntoIterator<Item = I>,
+) -> Vec<I> {
+    nodes
+        .into_iter()
+        .filter(|id| {
+            graph
+                .node(*id)
+                .is_none_or(|node| content.may_be_removed(&node.payload))
+        })
+        .collect()
 }
 
 impl<I: NodeIdentifier> Canvas<I> {

@@ -1,5 +1,5 @@
 //! The row of scene tabs above the canvas: click to show one, double-click to
-//! rename it, `x` to delete it, `+` to add one, asking its template. At its end,
+//! rename it, `x` to delete it, `+` to add one, asking what it is made from. At its end,
 //! the toggle of the UiNodes' performance badges.
 
 use crate::command::{CommandQueue, commands};
@@ -52,7 +52,7 @@ pub(super) fn show(
             }
         }
         ui.menu_button("+", |ui| {
-            for scene in commands::scene::AddedScene::offered() {
+            for scene in commands::scene::NewScene::offered() {
                 if ui.button(scene.label()).clicked() {
                     commands.push(commands::scene::Add { scene });
                     ui.close();

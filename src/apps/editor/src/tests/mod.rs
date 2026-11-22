@@ -28,11 +28,11 @@ mod project;
 mod quit;
 mod runtime;
 mod scenes;
-mod templates;
 mod settings;
 mod split_pins;
 mod sync;
 mod tables;
+mod templates;
 mod ui_costs;
 mod wires;
 

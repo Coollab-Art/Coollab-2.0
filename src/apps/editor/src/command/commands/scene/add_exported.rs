@@ -1,4 +1,4 @@
-use crate::command::commands::add_portable_nodes;
+use crate::command::commands::{ArchetypeParts, add_portable_nodes};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -28,7 +28,13 @@ impl Command for AddExported {
             name: file.name,
             spec: file.spec,
         })?;
-        add_portable_nodes(ctx, file.nodes, scene, egui::Vec2::ZERO)?;
+        add_portable_nodes(
+            ctx,
+            file.nodes,
+            scene,
+            egui::Vec2::ZERO,
+            ArchetypeParts::Keep,
+        )?;
         ctx.node_graph.show_scene(scene);
         Ok(CommandOutput::Json(serde_json::json!({ "scene": scene })).into())
     }

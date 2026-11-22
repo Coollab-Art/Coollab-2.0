@@ -2,15 +2,11 @@
 //! which one it changed.
 
 use super::{connect, place, undo, wires};
-use crate::command::commands::scene;
 use crate::command::CommandCompletion;
+use crate::command::commands::scene;
 use crate::document::SceneId;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
-
-fn add_scene(editor: &mut TestEditor) -> SceneId {
-    editor.add_blank_graph_scene()
-}
 
 fn node_count(editor: &TestEditor, scene: SceneId) -> usize {
     editor
@@ -32,7 +28,7 @@ fn each_scene_keeps_its_nodes_across_a_restart() {
     let mut editor = TestEditor::new();
     let first = editor.shown_scene();
     place(&mut editor, "generator.fs", Pos2::ZERO);
-    let second = add_scene(&mut editor);
+    let second = editor.add_blank_graph_scene();
     assert_eq!(editor.shown_scene(), second, "a new scene is shown");
     place(&mut editor, "generator.fs", Pos2::ZERO);
     place(&mut editor, "post.fs", Pos2::ZERO);
@@ -54,7 +50,7 @@ fn each_scene_keeps_its_nodes_across_a_restart() {
 #[test]
 fn undoing_the_deletion_of_a_scene_brings_back_its_nodes_and_wires() {
     let mut editor = TestEditor::new();
-    let scene = add_scene(&mut editor);
+    let scene = editor.add_blank_graph_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
     connect(&mut editor, generator, post, "input_image");
@@ -83,7 +79,7 @@ fn undo_shows_the_scene_it_changed() {
     let mut editor = TestEditor::new();
     let first = editor.shown_scene();
     let node = place(&mut editor, "generator.fs", Pos2::ZERO);
-    let second = add_scene(&mut editor);
+    let second = editor.add_blank_graph_scene();
     // A client moving a UiNode of a scene the user is not looking at.
     editor
         .run_command(crate::command::commands::graph::MoveNodesBy {

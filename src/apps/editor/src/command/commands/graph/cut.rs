@@ -31,13 +31,8 @@ impl Command for Cut {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match super::require_some_nodes(ctx, &self.nodes) {
-            Availability::Available => {
-                let nodes: Vec<NodeId> = self.nodes.iter().copied().collect();
-                super::require_some_unlocked(ctx, &nodes)
-            }
-            unavailable @ Availability::Unavailable { .. } => unavailable,
-        }
+        super::require_some_nodes(ctx, &self.nodes)
+            .and_then(|| super::require_some_unlocked(ctx, &self.nodes))
     }
 
     fn display_name(&self) -> String {
