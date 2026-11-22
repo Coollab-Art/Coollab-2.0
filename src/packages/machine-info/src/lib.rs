@@ -46,40 +46,61 @@ pub fn total_ram_bytes() -> Result<u64> {
     Ok(system.total_memory())
 }
 
-/// How loaded the whole machine is, every app included.
+/// How loaded the whole machine is, and how much of it is this process's. Each
+/// part is a fraction of the machine's capacity, from 0 to 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MachineLoad {
-    /// The fraction of its RAM in use, from 0 to 1.
+    /// Of its RAM, in use by every app.
     pub memory_used: f64,
-    /// The fraction of its CPUs' time spent busy, all cores together, from 0
-    /// to 1.
+    /// Of its RAM, held by this process.
+    pub memory_used_by_us: f64,
+    /// Of its CPUs' time, all cores together, spent busy by every app.
     pub cpu_busy: f64,
+    /// Of its CPUs' time, spent running this process.
+    pub cpu_busy_by_us: f64,
+}
+
+/// What other apps nearly filled, stalling every app's threads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bottleneck {
+    /// The RAM, so the OS pages memory out and back in.
+    Memory,
+    /// The CPUs.
+    Cpu,
 }
 
 impl MachineLoad {
-    /// Loaded enough to stall any app's thread: its memory nearly full, so the
-    /// OS pages memory out and back in, or its CPUs nearly always busy.
-    pub fn is_heavy(&self) -> bool {
-        self.is_short_of_memory() || self.cpu_busy >= 0.9
+    /// What other apps filled, if anything: past 90% of it in use, and most of
+    /// that not ours - this process filling the machine is its own doing.
+    pub fn bottleneck(&self) -> Option<Bottleneck> {
+        let is_full_of_others = |used: f64, used_by_us: f64| used >= 0.9 && used_by_us < used / 2.0;
+        if is_full_of_others(self.memory_used, self.memory_used_by_us) {
+            Some(Bottleneck::Memory)
+        } else if is_full_of_others(self.cpu_busy, self.cpu_busy_by_us) {
+            Some(Bottleneck::Cpu)
+        } else {
+            None
+        }
     }
 
-    pub fn is_short_of_memory(&self) -> bool {
-        self.memory_used >= 0.9
-    }
-
-    /// The heavier of each part of the two.
-    pub fn max(self, other: Self) -> Self {
+    /// Each part the heavier of the two: a load neither may have had at once.
+    pub fn heavier_of_each(self, other: Self) -> Self {
         Self {
             memory_used: self.memory_used.max(other.memory_used),
+            memory_used_by_us: self.memory_used_by_us.max(other.memory_used_by_us),
             cpu_busy: self.cpu_busy.max(other.cpu_busy),
+            cpu_busy_by_us: self.cpu_busy_by_us.max(other.cpu_busy_by_us),
         }
     }
 }
 
-/// Measures the machine's load; each sample's CPU part covers the time since
-/// the one before. Kept between samples: making one lists every CPU.
+/// Measures the machine's load. Building one lists every CPU, so keep one and
+/// sample it again and again: each sample's CPU parts cover the time since
+/// the one before.
 pub struct MachineLoadSampler {
     system: System,
+    /// When the last sample was taken, and this process's CPU time then.
+    last: (std::time::Instant, Duration),
 }
 
 impl MachineLoadSampler {
@@ -90,21 +111,33 @@ impl MachineLoadSampler {
                 .with_memory(MemoryRefreshKind::nothing().with_ram()),
         )
         .context("reading the machine's load")?;
-        Ok(Self { system })
+        Ok(Self {
+            system,
+            last: (std::time::Instant::now(), process_cpu_time()?),
+        })
     }
 
-    pub fn sample(&mut self) -> MachineLoad {
+    pub fn sample(&mut self) -> Result<MachineLoad> {
         self.system.refresh_cpu_usage();
         self.system
             .refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
-        let total = self.system.total_memory();
-        MachineLoad {
-            memory_used: match total {
-                0 => 0.0,
-                total => self.system.used_memory() as f64 / total as f64,
-            },
+        let total_memory = match self.system.total_memory() {
+            0 => return Err(utils::internal_error!("the OS says the machine has no RAM")),
+            total => total as f64,
+        };
+        let (now, our_cpu_time) = (std::time::Instant::now(), process_cpu_time()?);
+        let (last_at, our_last_cpu_time) = std::mem::replace(&mut self.last, (now, our_cpu_time));
+        let capacity = now.duration_since(last_at).as_secs_f64() * self.system.cpus().len() as f64;
+        Ok(MachineLoad {
+            memory_used: self.system.used_memory() as f64 / total_memory,
+            memory_used_by_us: process_resident_bytes()? as f64 / total_memory,
             cpu_busy: f64::from(self.system.global_cpu_usage()) / 100.0,
-        }
+            cpu_busy_by_us: if capacity > 0.0 {
+                our_cpu_time.saturating_sub(our_last_cpu_time).as_secs_f64() / capacity
+            } else {
+                0.0
+            },
+        })
     }
 }
 
@@ -203,11 +236,82 @@ pub fn thread_cpu_time() -> Result<Duration> {
     if !succeeded {
         return Err(std::io::Error::last_os_error()).context("reading this thread's CPU time");
     }
-    // Counted in hundreds of nanoseconds.
-    let hundreds_of_nanoseconds =
-        |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
-    Ok(Duration::from_nanos(
-        (hundreds_of_nanoseconds(kernel) + hundreds_of_nanoseconds(user)) * 100,
+    Ok(kernel_plus_user(kernel, user))
+}
+
+/// A thread's or a process's CPU time, as Windows counts it: in hundreds of
+/// nanoseconds, in kernel and in user mode.
+#[cfg(windows)]
+fn kernel_plus_user(
+    kernel: windows_sys::Win32::Foundation::FILETIME,
+    user: windows_sys::Win32::Foundation::FILETIME,
+) -> Duration {
+    let hundreds_of_nanoseconds = |time: windows_sys::Win32::Foundation::FILETIME| {
+        (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
+    };
+    Duration::from_nanos((hundreds_of_nanoseconds(kernel) + hundreds_of_nanoseconds(user)) * 100)
+}
+
+/// How long all of this process's threads have run on a CPU since it
+/// started.
+#[cfg(unix)]
+#[expect(
+    unsafe_code,
+    reason = "the process's CPU times are read through FFI only"
+)]
+pub fn process_cpu_time() -> Result<Duration> {
+    // SAFETY: an all-zero `rusage` is a valid value, overwritten below.
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: `usage` is a valid, writable `rusage`.
+    let failed = unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } != 0;
+    if failed {
+        return Err(std::io::Error::last_os_error()).context("reading this process's CPU time");
+    }
+    let of = |time: libc::timeval| -> Result<Duration> {
+        Ok(Duration::new(
+            u64::try_from(time.tv_sec).internal_context("a CPU time is never negative")?,
+            u32::try_from(time.tv_usec * 1000)
+                .internal_context("nanoseconds under a second fit a u32")?,
+        ))
+    };
+    Ok(of(usage.ru_utime)? + of(usage.ru_stime)?)
+}
+
+/// How long all of this process's threads have run on a CPU since it
+/// started. It moves in clock ticks, about 15.6 ms.
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Windows reports a process's times through FFI only"
+)]
+pub fn process_cpu_time() -> Result<Duration> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let mut creation = FILETIME::default();
+    let mut exit = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    // SAFETY: the current process's pseudo-handle, and four valid, writable
+    // `FILETIME`s.
+    let succeeded = unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    } != 0;
+    if !succeeded {
+        return Err(std::io::Error::last_os_error()).context("reading this process's CPU time");
+    }
+    Ok(kernel_plus_user(kernel, user))
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn process_cpu_time() -> Result<Duration> {
+    Err(utils::unsupported_error!(
+        "reading a process's CPU time is not supported on this platform"
     ))
 }
 
@@ -222,6 +326,27 @@ pub fn thread_cpu_time() -> Result<Duration> {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    /// A machine full of other apps is the bottleneck; one full of us is not.
+    #[test]
+    fn the_bottleneck_is_what_other_apps_filled() {
+        let load = |memory_used, memory_used_by_us, cpu_busy, cpu_busy_by_us| MachineLoad {
+            memory_used,
+            memory_used_by_us,
+            cpu_busy,
+            cpu_busy_by_us,
+        };
+        assert_eq!(
+            load(0.95, 0.1, 0.2, 0.1).bottleneck(),
+            Some(Bottleneck::Memory)
+        );
+        assert_eq!(
+            load(0.5, 0.1, 0.95, 0.1).bottleneck(),
+            Some(Bottleneck::Cpu)
+        );
+        assert_eq!(load(0.95, 0.7, 0.95, 0.8).bottleneck(), None);
+        assert_eq!(load(0.8, 0.1, 0.8, 0.1).bottleneck(), None);
+    }
 
     #[test]
     fn a_thread_s_cpu_time_counts_its_work_not_its_sleep() {

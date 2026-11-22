@@ -18,7 +18,7 @@ Coollab sends nothing on its own: no telemetry, no usage statistics. Something r
 **A bug report**, the same, plus:
 
 - **this session's log**: what Coollab did since you opened it - the commands you ran, the errors it met. It starts with your system's description: operating system, processor, graphics card, memory, language and time zone. Your user name is removed from every path in it (your home folder reads `~`). The dialog has a button to open the log and read it before you send it;
-- **your project**, unless you untick "Attach my project": its graphs and tables, as they are when you send the report - not the history of your edits. The images and videos it uses are not sent, only their paths, with your user name removed as in the log; the names of the people who edited it are replaced by "Person 1", "Person 2"... A project too big to send is left out: only its size is;
+- **your project**, unless you untick "Attach my project": its graphs and tables, as they are when you send the report - not the history of your edits. The images and videos it uses are not sent, only their paths, with your user name removed as in the log; the names of the people who edited it are replaced by "Person 1", "Person 2"... A project too big to send is left out, and only its size is sent;
 - **a performance report**, if you recorded one (Help > Record a performance report) and leave "Attach the performance report" ticked: how long each part of Coollab took while it recorded - its frames, its background tasks, each node of the preview - and what it held in memory, with the same system description as the log. Like the log, it names your nodes and files, never your user name;
 - the error the report is about, when you report one from an error message.
 

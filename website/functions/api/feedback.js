@@ -9,7 +9,7 @@
 // Discord only ever gets the id, the kind and the start of the message -
 // never the email, the log, the project or the performance report.
 
-/** The editor sends at most 25 MB: a log, a performance report with its trace, and the project. */
+/** The editor sends at most 25 MB: a log, a performance report with its trace, and the project. The editor's `MAX_BODY_BYTES` (`src/apps/editor/src/feedback/send.rs`) is the same: `scripts/check_feedback_body_limit.py` checks it. */
 const MAX_BODY_BYTES = 25 * 1024 * 1024
 const MAX_MESSAGE_CHARS = 20_000
 const MAX_ABOUT_CHARS = 100_000
@@ -128,6 +128,7 @@ export function validate(body) {
   // A project too big for the body, left out: only its size is said.
   if (body.project_omitted_bytes != null) {
     if (body.kind !== "bug") return "only a bug report carries a project"
+    if (body.project_zip_base64 != null) return "a report carries its project or says it left it out, not both"
     if (!Number.isSafeInteger(body.project_omitted_bytes) || body.project_omitted_bytes < 0) {
       return `"project_omitted_bytes" must be a size in bytes`
     }

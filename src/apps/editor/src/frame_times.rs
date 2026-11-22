@@ -2,7 +2,7 @@
 //! always measured, the last seconds kept
 //! (`238-Editor Frame Times and Bench.md`).
 
-use machine_info::MachineLoad;
+use machine_info::{Bottleneck, MachineLoad};
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
@@ -12,7 +12,7 @@ use utils::{DurationSummary, in_milliseconds};
 use web_time::Instant;
 
 #[cfg(not(target_arch = "wasm32"))]
-use crate::freeze_watchdog::{FreezeWatchdog, MachineLoadOver};
+use crate::freeze_watchdog::FreezeWatchdog;
 
 /// How far back the frames go.
 const KEPT_FOR: Duration = Duration::from_secs(30);
@@ -26,13 +26,13 @@ pub const FROZEN_AFTER: Duration = if cfg!(debug_assertions) {
 } else {
     Duration::from_millis(300)
 };
-/// A freeze the machine caused past this is one the user felt: they are
-/// told it is their machine, at most once every [`MACHINE_NOTICE_EVERY`].
-pub const MACHINE_NOTICE_AFTER: Duration = if cfg!(debug_assertions) {
+/// A freeze past this is one the user felt.
+const FELT_AFTER: Duration = if cfg!(debug_assertions) {
     Duration::from_secs(10)
 } else {
     Duration::from_secs(1)
 };
+/// How rarely the user is told a freeze was their machine's.
 const MACHINE_NOTICE_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// On the error that reports a freeze: what a bench building a large graph
@@ -94,21 +94,103 @@ pub enum FreezeCause {
     /// The same with the window not frontmost: most likely the OS throttling
     /// a background app, which is no bug of ours.
     WaitInBackground,
-    /// The same while the machine was heavily loaded: most likely its memory
-    /// paged out or its CPUs taken by other apps, which is no bug of ours.
-    WaitWhileMachineBusy,
+    /// The same while other apps nearly filled the machine: most likely its
+    /// memory paged out, or its CPUs taken, which is no bug of ours.
+    WaitWhileMachineBusy(Bottleneck),
 }
 
 impl FreezeCause {
-    /// What most likely froze the UI when it is no bug of ours: it is then
-    /// only logged, never reported, or the user learns to dismiss the reports.
+    /// What most likely froze the UI when it is no bug of ours. It is then
+    /// only logged, never reported: reporting the machine's stalls would
+    /// teach the user to dismiss reports.
     pub fn not_ours_because(self) -> Option<&'static str> {
         match self {
             FreezeCause::Work | FreezeCause::WaitWhileWatched => None,
             FreezeCause::WaitInBackground => Some("the OS throttling a background app"),
-            FreezeCause::WaitWhileMachineBusy => {
-                Some("the machine's memory paged out or its CPUs taken by other apps")
+            FreezeCause::WaitWhileMachineBusy(Bottleneck::Memory) => {
+                Some("the machine's memory paged out, other apps filling it")
             }
+            FreezeCause::WaitWhileMachineBusy(Bottleneck::Cpu) => {
+                Some("the machine's CPUs taken by other apps")
+            }
+        }
+    }
+}
+
+/// What the samples say of the machine's load over a span of time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SampledLoad {
+    /// The heaviest of each part over it.
+    Known(MachineLoad),
+    /// The sample covering its end is still to come.
+    NotYet,
+    /// The OS does not say, or the span is older than what is kept.
+    Unknown,
+}
+
+/// Judges the `pending` freezes in order, `sampled_load_over` saying the
+/// machine's load over each; stops at the first that waits for its sample.
+fn judge(
+    pending: &mut VecDeque<(FrameWork, Instant)>,
+    sampled_load_over: impl Fn(Instant, Instant) -> SampledLoad,
+) -> Vec<Freeze> {
+    let mut judged = Vec::new();
+    while let Some((frame, ended)) = pending.pop_front() {
+        let machine_load = match sampled_load_over(frame.started, ended) {
+            SampledLoad::Known(load) => Some(load),
+            SampledLoad::NotYet if frame.verdict_depends_on_load() => {
+                pending.push_front((frame, ended));
+                break;
+            }
+            SampledLoad::NotYet | SampledLoad::Unknown => None,
+        };
+        if let Some(cause) = frame.freeze_cause(machine_load) {
+            judged.push(Freeze {
+                frame,
+                ended,
+                machine_load,
+                cause,
+            });
+        }
+    }
+    judged
+}
+
+/// A frame that froze the UI, judged.
+#[derive(Clone, Debug)]
+pub struct Freeze {
+    pub frame: FrameWork,
+    /// When the next frame began.
+    pub ended: Instant,
+    /// The heaviest the machine was while it ran: `None` when nothing
+    /// measured it.
+    pub machine_load: Option<MachineLoad>,
+    pub cause: FreezeCause,
+}
+
+impl Freeze {
+    /// Long enough for the user to have felt it.
+    pub fn was_felt(&self) -> bool {
+        self.frame.total() > FELT_AFTER
+    }
+
+    /// How long its thread ran, and how loaded the machine was, in words,
+    /// as far as the OS says.
+    pub fn describe_load(&self) -> String {
+        let thread = match self.frame.cpu {
+            Some(cpu) => format!("its thread ran for {:.0} ms of it", in_milliseconds(cpu)),
+            None => "its thread's CPU time is unknown".to_owned(),
+        };
+        let percent = |fraction: f64| fraction * 100.0;
+        match self.machine_load {
+            Some(load) => format!(
+                "{thread}, the machine at {:.0}% of its memory ({:.0}% ours) and {:.0}% of its CPUs ({:.0}% ours)",
+                percent(load.memory_used),
+                percent(load.memory_used_by_us),
+                percent(load.cpu_busy),
+                percent(load.cpu_busy_by_us)
+            ),
+            None => thread,
         }
     }
 }
@@ -117,8 +199,6 @@ impl FreezeCause {
 #[derive(Clone, Debug)]
 pub struct FrameWork {
     pub started: Instant,
-    /// When the next frame began: `None` while under way.
-    pub ended: Option<Instant>,
     /// By [`Phase`], in wall-clock time: what the user waited.
     pub phases: [Duration; Phase::COUNT],
     /// The task slices it ran on the UI thread, in order.
@@ -128,9 +208,6 @@ pub struct FrameWork {
     pub cpu: Option<Duration>,
     /// The least present the window was, at its start and at its end.
     pub window: WindowPresence,
-    /// The heaviest the machine was while it ran, once it froze the UI and
-    /// was judged: `None` until then, or when nothing measured it.
-    pub machine: Option<MachineLoad>,
 }
 
 impl FrameWork {
@@ -141,36 +218,35 @@ impl FrameWork {
     }
 
     /// Why it froze the UI, when it did.
-    pub fn freeze_cause(&self) -> Option<FreezeCause> {
-        if self.total() <= FROZEN_AFTER {
+    pub fn freeze_cause(&self, machine_load: Option<MachineLoad>) -> Option<FreezeCause> {
+        if !self.froze() {
             return None;
         }
-        Some(if self.cpu.is_some_and(|cpu| cpu > FROZEN_AFTER) {
+        Some(if self.was_our_work() {
             FreezeCause::Work
         } else if self.window != WindowPresence::Frontmost {
             FreezeCause::WaitInBackground
-        } else if self.machine.is_some_and(|machine| machine.is_heavy()) {
-            FreezeCause::WaitWhileMachineBusy
+        } else if let Some(bottleneck) = machine_load.and_then(|load| load.bottleneck()) {
+            FreezeCause::WaitWhileMachineBusy(bottleneck)
         } else {
             FreezeCause::WaitWhileWatched
         })
     }
 
-    /// How long its thread ran, and how loaded the machine was, in words,
-    /// when the OS says.
-    pub fn describe_cpu(&self) -> String {
-        let thread = match self.cpu {
-            Some(cpu) => format!("its thread ran for {:.0} ms of it", in_milliseconds(cpu)),
-            None => "its thread's CPU time is unknown".to_owned(),
-        };
-        match self.machine {
-            Some(machine) => format!(
-                "{thread}, the machine at {:.0}% of its memory and {:.0}% of its CPUs",
-                machine.memory_used * 100.0,
-                machine.cpu_busy * 100.0
-            ),
-            None => thread,
-        }
+    pub fn froze(&self) -> bool {
+        self.total() > FROZEN_AFTER
+    }
+
+    /// Whether its own thread ran past the freeze threshold: our work,
+    /// whatever else the machine did.
+    fn was_our_work(&self) -> bool {
+        self.cpu.is_some_and(|cpu| cpu > FROZEN_AFTER)
+    }
+
+    /// Whether the machine's load can change why it froze: not when its own
+    /// work froze the UI, nor when the window was in the background.
+    fn verdict_depends_on_load(&self) -> bool {
+        !self.was_our_work() && self.window == WindowPresence::Frontmost
     }
 
     /// What took its time, in words: its longest phase, and its longest task
@@ -205,9 +281,9 @@ pub struct EditorFrameTimes {
     /// Told when a frame begins, which phase it is in, and when it ends.
     #[cfg(not(target_arch = "wasm32"))]
     watchdog: Option<FreezeWatchdog>,
-    /// When the last frame judged began: the frames after it are still to
-    /// judge.
-    judged_until: Option<Instant>,
+    /// The frames that froze the UI, and when each ended, oldest first: each
+    /// waits here until it is judged, which [`KEPT_FOR`] does not limit.
+    pending_freezes: VecDeque<(FrameWork, Instant)>,
     /// When the user was last told a freeze was their machine's.
     machine_noticed_at: Option<Instant>,
 }
@@ -239,19 +315,19 @@ impl EditorFrameTimes {
         self.enter(Phase::BeforeFrame);
         let started = FrameWork {
             started: now,
-            ended: None,
             phases: [Duration::ZERO; Phase::COUNT],
             task_slices: Vec::new(),
             cpu: None,
             window,
-            machine: None,
         };
         if let Some(mut done) = self.current.replace(started) {
-            done.ended = Some(now);
             done.cpu = (thread_cpu_time.zip(self.cpu_at_current_start))
                 .map(|(now, at_start)| now.saturating_sub(at_start));
             // A window hidden halfway through counts as hidden.
             done.window = done.window.min(window);
+            if done.froze() {
+                self.pending_freezes.push_back((done.clone(), now));
+            }
             self.frames.push_back(done);
         }
         self.cpu_at_current_start = thread_cpu_time;
@@ -291,47 +367,35 @@ impl EditorFrameTimes {
         }
     }
 
-    /// The frames that froze the UI since the last call, oldest first, and
-    /// why, each once. A frozen frame waits until the machine's load over
-    /// all of it is sampled - up to half a second after it ended - so a short
-    /// freeze is never judged without it.
-    pub fn take_judged_freezes(&mut self) -> Vec<(FrameWork, FreezeCause)> {
-        let mut judged = Vec::new();
-        for frame in &mut self.frames {
-            if self
-                .judged_until
-                .is_some_and(|until| frame.started <= until)
-            {
-                continue;
+    /// The freezes judged since the last call, oldest first, each once. A
+    /// frame that waited is judged only once the machine's load over all of
+    /// it is sampled, within about the watchdog's `CHECK_EVERY` of its end;
+    /// one whose own work froze the UI is ours whatever the load, and judged
+    /// at once.
+    pub fn judge_pending_freezes(&mut self) -> Vec<Freeze> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let watchdog = self.watchdog.as_ref();
+        judge(&mut self.pending_freezes, |started, ended| {
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(watchdog) = watchdog {
+                return watchdog.sampled_load_over(started, ended);
             }
-            if frame.total() > FROZEN_AFTER {
-                let Some(ended) = frame.ended else {
-                    break;
-                };
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Some(watchdog) = &self.watchdog {
-                    match watchdog.machine_load_between(frame.started, ended) {
-                        MachineLoadOver::Known(load) => frame.machine = Some(load),
-                        MachineLoadOver::NotYetSampled => break,
-                        MachineLoadOver::Unknown => {}
-                    }
-                }
-                #[cfg(target_arch = "wasm32")]
-                let _ = ended;
-                if let Some(cause) = frame.freeze_cause() {
-                    judged.push((frame.clone(), cause));
-                }
-            }
-            self.judged_until = Some(frame.started);
-        }
-        judged
+            let _ = (started, ended);
+            SampledLoad::Unknown
+        })
     }
 
-    /// Whether to tell the user that `frozen`, a freeze their machine
-    /// caused, was: one they felt, and none told in the last
-    /// [`MACHINE_NOTICE_EVERY`]. Counts it as told.
-    pub fn claim_machine_notice(&mut self, frozen: &FrameWork, now: Instant) -> bool {
-        let is_due = frozen.total() > MACHINE_NOTICE_AFTER
+    /// Whether a freeze waits for the machine's load to be sampled: the
+    /// editor then runs a frame soon after, even idle, to judge it.
+    pub fn has_pending_freezes(&self) -> bool {
+        !self.pending_freezes.is_empty()
+    }
+
+    /// Whether `freeze`, which the machine caused, is worth telling the
+    /// user about - and when it is, counts it as told: they felt it, and none
+    /// was told in the last [`MACHINE_NOTICE_EVERY`].
+    pub fn claim_machine_notice(&mut self, freeze: &Freeze, now: Instant) -> bool {
+        let is_due = freeze.was_felt()
             && self
                 .machine_noticed_at
                 .is_none_or(|at| now.saturating_duration_since(at) > MACHINE_NOTICE_EVERY);
@@ -362,82 +426,87 @@ impl EditorFrameTimes {
         took
     }
 
+    /// Over the frames kept that began before `now`: a freeze judged late is
+    /// summarised as it was when it ended.
     pub fn summary(&self, now: Instant) -> FrameTimesSummary {
-        let work = DurationSummary::of(self.frames.iter().map(FrameWork::total).collect());
-        let frame_intervals = self
+        let frames: Vec<&FrameWork> = self
             .frames
             .iter()
-            .zip(self.frames.iter().skip(1))
+            .filter(|frame| frame.started < now)
+            .collect();
+        let work = DurationSummary::of(frames.iter().map(|frame| frame.total()).collect());
+        let frame_intervals = frames
+            .iter()
+            .zip(frames.iter().skip(1))
             .map(|(earlier, later)| later.started.saturating_duration_since(earlier.started))
             .collect();
         let phases = Phase::iter()
             .map(|phase| PhaseTimes {
                 phase,
-                times: DurationSummary::of(
-                    self.frames.iter().map(|frame| frame.phase(phase)).collect(),
-                ),
+                times: DurationSummary::of(frames.iter().map(|frame| frame.phase(phase)).collect()),
             })
             .collect();
         FrameTimesSummary {
-            frames: self.frames.len(),
+            frames: frames.len(),
             frame_interval: DurationSummary::of(frame_intervals),
             work,
             phases,
-            task_slices: self.task_slices_by_kind(),
-            spikes: work.map(|work| self.spikes(work, now)).unwrap_or_default(),
+            task_slices: task_slices_by_kind(&frames),
+            spikes: work
+                .map(|work| spikes(&frames, work, now))
+                .unwrap_or_default(),
         }
     }
+}
 
-    /// The kinds that took the most first.
-    fn task_slices_by_kind(&self) -> Vec<TaskKindTimes> {
-        let mut by_kind: HashMap<&'static str, Vec<Duration>> = HashMap::new();
-        for entry in self.frames.iter().flat_map(|frame| &frame.task_slices) {
-            by_kind.entry(entry.kind).or_default().push(entry.took);
-        }
-        let mut kinds: Vec<TaskKindTimes> = by_kind
-            .into_iter()
-            .map(|(kind, times)| TaskKindTimes {
-                kind,
-                slices: times.len(),
-                total_in_milliseconds: in_milliseconds(times.iter().sum()),
-                times: DurationSummary::of(times),
-            })
-            .collect();
-        kinds.sort_by(|a, b| b.total_in_milliseconds.total_cmp(&a.total_in_milliseconds));
-        kinds
+/// The kinds that took the most first.
+fn task_slices_by_kind(frames: &[&FrameWork]) -> Vec<TaskKindTimes> {
+    let mut by_kind: HashMap<&'static str, Vec<Duration>> = HashMap::new();
+    for entry in frames.iter().flat_map(|frame| &frame.task_slices) {
+        by_kind.entry(entry.kind).or_default().push(entry.took);
     }
+    let mut kinds: Vec<TaskKindTimes> = by_kind
+        .into_iter()
+        .map(|(kind, times)| TaskKindTimes {
+            kind,
+            slices: times.len(),
+            total_in_milliseconds: in_milliseconds(times.iter().sum()),
+            times: DurationSummary::of(times),
+        })
+        .collect();
+    kinds.sort_by(|a, b| b.total_in_milliseconds.total_cmp(&a.total_in_milliseconds));
+    kinds
+}
 
-    /// The latest frames whose work stood out from the typical one: more
-    /// than twice as long, and by more than a few milliseconds.
-    fn spikes(&self, work: DurationSummary, now: Instant) -> Vec<Spike> {
-        let typical = work.median_in_milliseconds;
-        let mut spikes: Vec<Spike> = self
-            .frames
-            .iter()
-            .rev()
-            .filter(|frame| {
-                let work = in_milliseconds(frame.total());
-                work > 2.0 * typical && work - typical > 4.0
-            })
-            .take(LISTED_SPIKES)
-            .map(|frame| Spike {
-                seconds_ago: now.saturating_duration_since(frame.started).as_secs_f64(),
-                work_in_milliseconds: in_milliseconds(frame.total()),
-                cpu_in_milliseconds: frame.cpu.map(in_milliseconds),
-                window: frame.window,
-                phases_in_milliseconds: Phase::iter()
-                    .map(|phase| (phase, in_milliseconds(frame.phase(phase))))
-                    .collect(),
-                slowest_task_slice_in_milliseconds: frame
-                    .task_slices
-                    .iter()
-                    .max_by_key(|entry| entry.took)
-                    .map(|entry| (entry.kind, in_milliseconds(entry.took))),
-            })
-            .collect();
-        spikes.reverse();
-        spikes
-    }
+/// The latest frames whose work stood out from the typical one: more than
+/// twice as long, and by more than a few milliseconds.
+fn spikes(frames: &[&FrameWork], work: DurationSummary, now: Instant) -> Vec<Spike> {
+    let typical = work.median_in_milliseconds;
+    let mut spikes: Vec<Spike> = frames
+        .iter()
+        .rev()
+        .filter(|frame| {
+            let work = in_milliseconds(frame.total());
+            work > 2.0 * typical && work - typical > 4.0
+        })
+        .take(LISTED_SPIKES)
+        .map(|frame| Spike {
+            seconds_ago: now.saturating_duration_since(frame.started).as_secs_f64(),
+            work_in_milliseconds: in_milliseconds(frame.total()),
+            cpu_in_milliseconds: frame.cpu.map(in_milliseconds),
+            window: frame.window,
+            phases_in_milliseconds: Phase::iter()
+                .map(|phase| (phase, in_milliseconds(frame.phase(phase))))
+                .collect(),
+            slowest_task_slice_in_milliseconds: frame
+                .task_slices
+                .iter()
+                .max_by_key(|entry| entry.took)
+                .map(|entry| (entry.kind, in_milliseconds(entry.took))),
+        })
+        .collect();
+    spikes.reverse();
+    spikes
 }
 
 /// Over the frames kept, in milliseconds.
@@ -512,9 +581,30 @@ mod tests {
         let cpu_at_end = cpu_at_start.zip(cpu).map(|(at_start, cpu)| at_start + cpu);
         frame_times.begin_frame(start + wall, cpu_at_end, then);
         frame_times
-            .take_judged_freezes()
+            .judge_pending_freezes()
             .pop()
-            .map(|(_, cause)| cause)
+            .map(|freeze| freeze.cause)
+    }
+
+    /// A frame of the UI phase taking `took`, its thread running `cpu`, the
+    /// window frontmost.
+    fn frame(took: Duration, cpu: Option<Duration>) -> FrameWork {
+        let mut phases = [Duration::ZERO; Phase::COUNT];
+        phases[Phase::Ui as usize] = took;
+        FrameWork {
+            started: Instant::now(),
+            phases,
+            task_slices: Vec::new(),
+            cpu,
+            window: WindowPresence::Frontmost,
+        }
+    }
+
+    fn memory_used_by_others(memory_used: f64) -> MachineLoad {
+        MachineLoad {
+            memory_used,
+            ..MachineLoad::default()
+        }
     }
 
     #[test]
@@ -562,35 +652,50 @@ mod tests {
     #[test]
     fn a_wait_while_the_machine_is_heavily_loaded_is_not_reported() {
         let long = FROZEN_AFTER * 3;
-        let frame = |cpu: Duration, machine: MachineLoad| {
-            let mut phases = [Duration::ZERO; Phase::COUNT];
-            phases[Phase::Ui as usize] = long;
-            FrameWork {
-                started: Instant::now(),
-                ended: None,
-                phases,
-                task_slices: Vec::new(),
-                cpu: Some(cpu),
-                window: WindowPresence::Frontmost,
-                machine: Some(machine),
-            }
-            .freeze_cause()
-        };
-        let barely = milliseconds(5);
-        let load = |memory_used, cpu_busy| MachineLoad {
-            memory_used,
-            cpu_busy,
-        };
-        for heavy in [load(0.95, 0.1), load(0.5, 0.95)] {
-            let cause = frame(barely, heavy);
-            assert_eq!(cause, Some(FreezeCause::WaitWhileMachineBusy));
-            assert!(cause.is_some_and(|cause| cause.not_ours_because().is_some()));
-            assert_eq!(frame(long, heavy), Some(FreezeCause::Work));
-        }
+        let barely = Some(milliseconds(5));
+        let heavy = Some(memory_used_by_others(0.95));
+        let cause = frame(long, barely).freeze_cause(heavy);
         assert_eq!(
-            frame(barely, load(0.6, 0.3)),
+            cause,
+            Some(FreezeCause::WaitWhileMachineBusy(Bottleneck::Memory))
+        );
+        assert!(cause.is_some_and(|cause| cause.not_ours_because().is_some()));
+        assert_eq!(
+            frame(long, Some(long)).freeze_cause(heavy),
+            Some(FreezeCause::Work)
+        );
+        assert_eq!(
+            frame(long, barely).freeze_cause(Some(memory_used_by_others(0.6))),
             Some(FreezeCause::WaitWhileWatched)
         );
+    }
+
+    /// A frame that waited is held until the sample covering it lands, then
+    /// judged once, with the frames behind it; one whose own work froze the
+    /// UI does not wait.
+    #[test]
+    fn a_freeze_waits_for_the_machine_s_load_then_is_judged_once() {
+        let long = FROZEN_AFTER * 3;
+        let barely = Some(milliseconds(5));
+        let ended = Instant::now();
+        let mut pending =
+            VecDeque::from([(frame(long, barely), ended), (frame(long, barely), ended)]);
+        assert!(judge(&mut pending, |_, _| SampledLoad::NotYet).is_empty());
+        assert_eq!(pending.len(), 2);
+        let heavy = SampledLoad::Known(memory_used_by_others(0.95));
+        let judged = judge(&mut pending, |_, _| heavy);
+        assert_eq!(judged.len(), 2);
+        assert!(
+            judged
+                .iter()
+                .all(|freeze| matches!(freeze.cause, FreezeCause::WaitWhileMachineBusy(_)))
+        );
+        assert!(pending.is_empty());
+
+        let mut ours = VecDeque::from([(frame(long, Some(long)), ended)]);
+        let judged = judge(&mut ours, |_, _| SampledLoad::NotYet);
+        assert_eq!(judged.len(), 1);
+        assert_eq!(judged[0].cause, FreezeCause::Work);
     }
 
     /// Told once, for a freeze they felt: a short one, or another within the
@@ -598,22 +703,15 @@ mod tests {
     #[test]
     fn the_user_is_told_of_a_machine_s_freeze_rarely() {
         let mut frame_times = EditorFrameTimes::default();
-        let frame = |took: Duration| {
-            let mut phases = [Duration::ZERO; Phase::COUNT];
-            phases[Phase::Ui as usize] = took;
-            FrameWork {
-                started: Instant::now(),
-                ended: None,
-                phases,
-                task_slices: Vec::new(),
-                cpu: None,
-                window: WindowPresence::Frontmost,
-                machine: None,
-            }
-        };
         let now = Instant::now();
-        let felt = frame(MACHINE_NOTICE_AFTER * 2);
-        assert!(!frame_times.claim_machine_notice(&frame(MACHINE_NOTICE_AFTER / 2), now));
+        let freeze = |took: Duration| Freeze {
+            frame: frame(took, None),
+            ended: now,
+            machine_load: None,
+            cause: FreezeCause::WaitWhileMachineBusy(Bottleneck::Memory),
+        };
+        let felt = freeze(FELT_AFTER * 2);
+        assert!(!frame_times.claim_machine_notice(&freeze(FELT_AFTER / 2), now));
         assert!(frame_times.claim_machine_notice(&felt, now));
         assert!(!frame_times.claim_machine_notice(&felt, now + MACHINE_NOTICE_EVERY / 2));
         assert!(frame_times.claim_machine_notice(&felt, now + MACHINE_NOTICE_EVERY * 2));
@@ -626,10 +724,13 @@ mod tests {
         assert_eq!(freeze_of(short, Some(short), frontmost, frontmost), None);
     }
 
-    /// Frames 16 ms apart, each taking its milliseconds in the UI phase.
+    /// Frames 16 ms apart, each taking its milliseconds in the UI phase, the
+    /// last ended by now.
     fn frames_taking(work_in_milliseconds: &[u64]) -> EditorFrameTimes {
         let mut frame_times = EditorFrameTimes::default();
-        let start = Instant::now();
+        let start = Instant::now()
+            .checked_sub(milliseconds(16 * (work_in_milliseconds.len() as u64 + 1)))
+            .unwrap();
         for (index, took) in work_in_milliseconds.iter().enumerate() {
             begin(&mut frame_times, start + milliseconds(16 * index as u64));
             frame_times.add_phase_time(Phase::Ui, milliseconds(*took));
@@ -677,15 +778,15 @@ mod tests {
             took: FROZEN_AFTER,
         }]);
         begin(&mut frame_times, start + FROZEN_AFTER * 2);
-        let judged = frame_times.take_judged_freezes();
-        let [(frozen, _)] = judged.as_slice() else {
+        let judged = frame_times.judge_pending_freezes();
+        let [frozen] = judged.as_slice() else {
             panic!("one frame froze: {judged:?}");
         };
-        assert!(frozen.describe_culprit().contains("Import"));
+        assert!(frozen.frame.describe_culprit().contains("Import"));
         frame_times.add_phase_time(Phase::Ui, milliseconds(4));
         begin(&mut frame_times, start + FROZEN_AFTER * 3);
         assert!(
-            frame_times.take_judged_freezes().is_empty(),
+            frame_times.judge_pending_freezes().is_empty(),
             "each freeze is judged once"
         );
     }

@@ -2,7 +2,7 @@
 //! report. And the machine's load while the frames ran, which tells a freeze
 //! of ours from the machine stalling every app.
 
-use crate::frame_times::{FROZEN_AFTER, Phase};
+use crate::frame_times::{FROZEN_AFTER, Phase, SampledLoad};
 use machine_info::{MachineLoad, MachineLoadSampler};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
@@ -13,11 +13,15 @@ use utils::{Result, ResultExt};
 /// How long a frame lasts before the log calls the UI stuck: well past the
 /// frame times' freeze, so a frame that ends in between is reported.
 const STUCK_AFTER: Duration = FROZEN_AFTER.saturating_mul(5);
-const CHECK_EVERY: Duration = Duration::from_millis(500);
+/// How often the watchdog looks at the frame under way and samples the
+/// machine's load: how late a freeze may be judged.
+pub const CHECK_EVERY: Duration = Duration::from_millis(500);
 /// How far back the machine's load is kept: past any freeze still to judge.
-const LOADS_KEPT_FOR: Duration = Duration::from_secs(10);
+/// The editor asks for a frame while one waits, but a minimized window may
+/// get none until it is restored. A sample costs a few dozen bytes.
+const LOADS_KEPT_FOR: Duration = Duration::from_secs(10 * 60);
 
-/// What the UI thread tells the watchdog, and what the watchdog measures.
+/// What the UI thread tells the watchdog.
 struct Heartbeat {
     origin: Instant,
     /// Whether a frame is under way: between frames, an idle editor waits
@@ -26,11 +30,26 @@ struct Heartbeat {
     /// When the frame under way began, in milliseconds since `origin`.
     frame_began: AtomicU64,
     phase: AtomicU8,
-    /// The machine's load over each [`CHECK_EVERY`] that ended at the time it
-    /// is keyed by, in milliseconds since `origin`, oldest first.
-    loads: Mutex<VecDeque<(u64, MachineLoad)>>,
-    /// Whether the machine's load is sampled: the OS may not say.
-    is_sampling: AtomicBool,
+}
+
+/// What the watchdog measured of the machine's load, for the UI thread.
+struct MachineLoadHistory {
+    /// Each sample, oldest first.
+    samples: Mutex<VecDeque<LoadSample>>,
+    /// Whether the OS lets the load be sampled: assumed until the watchdog's
+    /// thread finds out, so a freeze waits for its first sample rather than
+    /// being judged without it.
+    can_sample: AtomicBool,
+}
+
+/// The machine's load from one sample to the next, in milliseconds since the
+/// watchdog's origin: a span of its own, as long as the watchdog's thread
+/// actually slept - longer, on a machine slow enough to stall it.
+#[derive(Clone, Copy, Debug)]
+struct LoadSample {
+    from_in_milliseconds: u64,
+    to_in_milliseconds: u64,
+    load: MachineLoad,
 }
 
 impl Heartbeat {
@@ -51,6 +70,7 @@ impl Heartbeat {
 /// thread, which lives until the process ends.
 pub struct FreezeWatchdog {
     heartbeat: Arc<Heartbeat>,
+    loads: Arc<MachineLoadHistory>,
 }
 
 impl FreezeWatchdog {
@@ -60,17 +80,17 @@ impl FreezeWatchdog {
             in_frame: AtomicBool::new(false),
             frame_began: AtomicU64::new(0),
             phase: AtomicU8::new(Phase::BeforeFrame as u8),
-            loads: Mutex::new(VecDeque::new()),
-            // Until the watchdog's thread says otherwise: a freeze is held
-            // for its first sample rather than judged without it.
-            is_sampling: AtomicBool::new(true),
         });
-        let watched = heartbeat.clone();
+        let loads = Arc::new(MachineLoadHistory {
+            samples: Mutex::new(VecDeque::new()),
+            can_sample: AtomicBool::new(true),
+        });
+        let (watched, sampled) = (heartbeat.clone(), loads.clone());
         std::thread::Builder::new()
             .name("freeze-watchdog".to_owned())
-            .spawn(move || watch(&watched))
+            .spawn(move || watch(&watched, &sampled))
             .context("could not start the freeze watchdog's thread")?;
-        Ok(Self { heartbeat })
+        Ok(Self { heartbeat, loads })
     }
 
     pub fn frame_began(&self) {
@@ -89,51 +109,43 @@ impl FreezeWatchdog {
         self.heartbeat.in_frame.store(false, Ordering::Relaxed);
     }
 
-    /// How loaded the machine was from `started` to `ended`.
-    pub fn machine_load_between(&self, started: Instant, ended: Instant) -> MachineLoadOver {
-        if !self.heartbeat.is_sampling.load(Ordering::Relaxed) {
-            return MachineLoadOver::Unknown;
-        }
-        let (from, to) = (
+    /// The heaviest the samples overlapping `started`..`ended` say the
+    /// machine was.
+    pub fn sampled_load_over(&self, started: Instant, ended: Instant) -> SampledLoad {
+        sampled_load_over(
+            &utils::lock(&self.loads.samples),
+            self.loads.can_sample.load(Ordering::Relaxed),
             self.heartbeat.milliseconds_at(started),
             self.heartbeat.milliseconds_at(ended),
-        );
-        let loads = utils::lock(&self.heartbeat.loads);
-        if loads.back().is_none_or(|(at, _)| *at < to) {
-            return MachineLoadOver::NotYetSampled;
-        }
-        match heaviest_between(&loads, from, to) {
-            Some(load) => MachineLoadOver::Known(load),
-            None => MachineLoadOver::Unknown,
-        }
+        )
     }
 }
 
-/// How loaded the machine was over a span of time.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum MachineLoadOver {
-    /// The heaviest it was.
-    Known(MachineLoad),
-    /// The sample covering the span's end is still to come, within
-    /// [`CHECK_EVERY`].
-    NotYetSampled,
-    /// The OS does not say, or the span is older than what is kept.
-    Unknown,
-}
-
-/// The heaviest of the `loads` overlapping `from`..`to`, each covering the
-/// [`CHECK_EVERY`] before the time it is keyed by.
-fn heaviest_between(
-    loads: &VecDeque<(u64, MachineLoad)>,
-    from: u64,
-    to: u64,
-) -> Option<MachineLoad> {
-    let check_every = CHECK_EVERY.as_millis() as u64;
-    loads
+/// What `samples` say over `from`..`to`.
+fn sampled_load_over(
+    samples: &VecDeque<LoadSample>,
+    can_sample: bool,
+    from_in_milliseconds: u64,
+    to_in_milliseconds: u64,
+) -> SampledLoad {
+    if !can_sample {
+        return SampledLoad::Unknown;
+    }
+    if samples
+        .back()
+        .is_none_or(|sample| sample.to_in_milliseconds < to_in_milliseconds)
+    {
+        return SampledLoad::NotYet;
+    }
+    // Newest first, so a recent span stops early among ten minutes of them.
+    samples
         .iter()
-        .filter(|(at, _)| *at > from && at.saturating_sub(check_every) < to)
-        .map(|(_, load)| *load)
-        .reduce(MachineLoad::max)
+        .rev()
+        .skip_while(|sample| sample.from_in_milliseconds >= to_in_milliseconds)
+        .take_while(|sample| sample.to_in_milliseconds > from_in_milliseconds)
+        .map(|sample| sample.load)
+        .reduce(MachineLoad::heavier_of_each)
+        .map_or(SampledLoad::Unknown, SampledLoad::Known)
 }
 
 /// A change the watchdog logs.
@@ -149,26 +161,29 @@ enum Change {
     },
 }
 
-fn watch(heartbeat: &Heartbeat) {
+fn watch(heartbeat: &Heartbeat, loads: &MachineLoadHistory) {
     let mut stuck_frame = None;
-    // Without it, every freeze is judged on the UI thread's own times.
-    let mut sampler = MachineLoadSampler::new().ok();
-    heartbeat
-        .is_sampling
-        .store(sampler.is_some(), Ordering::Relaxed);
+    let mut sampler = match MachineLoadSampler::new() {
+        Ok(sampler) => Some(sampler),
+        Err(error) => {
+            stop_sampling(loads, &error);
+            None
+        }
+    };
+    let mut sampled_since = heartbeat.now_in_milliseconds();
     loop {
         std::thread::sleep(CHECK_EVERY);
-        if let Some(sampler) = &mut sampler {
-            let load = sampler.sample();
-            let now = heartbeat.now_in_milliseconds();
-            let mut loads = utils::lock(&heartbeat.loads);
-            loads.push_back((now, load));
-            let kept_for = LOADS_KEPT_FOR.as_millis() as u64;
-            while loads
-                .front()
-                .is_some_and(|(at, _)| now.saturating_sub(*at) > kept_for)
-            {
-                loads.pop_front();
+        if let Some(sampling) = &mut sampler {
+            match sampling.sample() {
+                Ok(load) => {
+                    let now = heartbeat.now_in_milliseconds();
+                    record(loads, sampled_since, now, load);
+                    sampled_since = now;
+                }
+                Err(error) => {
+                    stop_sampling(loads, &error);
+                    sampler = None;
+                }
             }
         }
         let frame = heartbeat
@@ -199,6 +214,34 @@ fn watch(heartbeat: &Heartbeat) {
             None => {}
         }
     }
+}
+
+/// Adds the load from `from` to `to`, and forgets what is older than
+/// [`LOADS_KEPT_FOR`].
+fn record(loads: &MachineLoadHistory, from: u64, to: u64, load: MachineLoad) {
+    let mut samples = utils::lock(&loads.samples);
+    samples.push_back(LoadSample {
+        from_in_milliseconds: from,
+        to_in_milliseconds: to,
+        load,
+    });
+    let kept_for = LOADS_KEPT_FOR.as_millis() as u64;
+    while samples
+        .front()
+        .is_some_and(|sample| to.saturating_sub(sample.to_in_milliseconds) > kept_for)
+    {
+        samples.pop_front();
+    }
+}
+
+/// From then on, every freeze is judged on the UI thread's own times, which
+/// the log says, for whoever reads a report of one.
+fn stop_sampling(loads: &MachineLoadHistory, error: &utils::Error) {
+    loads.can_sample.store(false, Ordering::Relaxed);
+    tracing::info!(
+        target: "coollab::freeze",
+        "the machine's load can't be sampled, so a freeze it causes is reported as ours: {error}"
+    );
 }
 
 /// What changed, given the frame under way (when it began, `None` between
@@ -264,25 +307,67 @@ mod tests {
         );
     }
 
-    /// Only the samples measured while the frame ran count: a sample covers
-    /// the half second before it, so the first one ending after the frame
-    /// still overlaps it, and one ending as it began does not.
+    /// Samples taken from `from` on, one after another, each lasting its
+    /// milliseconds, at the memory use given.
+    fn samples(from: u64, spans: &[(u64, f64)]) -> VecDeque<LoadSample> {
+        let mut at = from;
+        spans
+            .iter()
+            .map(|(lasted, memory_used)| {
+                let sample = LoadSample {
+                    from_in_milliseconds: at,
+                    to_in_milliseconds: at + lasted,
+                    load: MachineLoad {
+                        memory_used: *memory_used,
+                        ..MachineLoad::default()
+                    },
+                };
+                at += lasted;
+                sample
+            })
+            .collect()
+    }
+
+    /// Only the samples overlapping the frame count: the one that ended as
+    /// it began does not, the one still running when it ended does - however
+    /// long the watchdog's thread was kept from sampling.
     #[test]
-    fn a_frame_s_machine_load_is_the_heaviest_sampled_while_it_ran() {
-        let load = |memory_used| MachineLoad {
-            memory_used,
-            cpu_busy: 0.0,
+    fn a_frame_s_load_is_the_heaviest_of_the_samples_overlapping_it() {
+        // From 500 to 1_000, 2_000, 2_500, 3_000: one sample a second late.
+        let loads = samples(500, &[(500, 0.99), (1_000, 0.2), (500, 0.6), (500, 0.98)]);
+        let SampledLoad::Known(during) = sampled_load_over(&loads, true, 1_000, 2_100) else {
+            panic!("sampled");
         };
-        let loads = VecDeque::from([
-            (1_000, load(0.99)),
-            (1_500, load(0.2)),
-            (2_000, load(0.5)),
-            (2_500, load(0.3)),
-            (3_000, load(0.98)),
-        ]);
-        let during = heaviest_between(&loads, 1_000, 2_100).unwrap();
-        assert_eq!(during.memory_used, 0.5);
-        assert_eq!(heaviest_between(&loads, 4_000, 5_000), None);
+        assert_eq!(during.memory_used, 0.6);
+        // A frame lying wholly inside the late sample.
+        let SampledLoad::Known(inside) = sampled_load_over(&loads, true, 1_200, 1_700) else {
+            panic!("sampled");
+        };
+        assert_eq!(inside.memory_used, 0.2);
+    }
+
+    /// A frame ending after the last sample waits for the next; one older
+    /// than what is kept, or with nothing sampled at all, is judged without.
+    #[test]
+    fn a_frame_not_sampled_yet_waits_and_one_never_sampled_does_not() {
+        let loads = samples(0, &[(500, 0.5), (500, 0.5)]);
+        assert_eq!(
+            sampled_load_over(&loads, true, 800, 1_200),
+            SampledLoad::NotYet
+        );
+        assert_eq!(
+            sampled_load_over(&VecDeque::new(), true, 0, 100),
+            SampledLoad::NotYet
+        );
+        let forgotten = samples(5_000, &[(500, 0.5)]);
+        assert_eq!(
+            sampled_load_over(&forgotten, true, 100, 400),
+            SampledLoad::Unknown
+        );
+        assert_eq!(
+            sampled_load_over(&loads, false, 800, 1_200),
+            SampledLoad::Unknown
+        );
     }
 
     #[test]

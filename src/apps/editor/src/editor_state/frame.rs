@@ -17,7 +17,7 @@ use crate::debug_options::{
 use crate::document::NodeId;
 use crate::errors::{Location, StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
-use crate::frame_times::{FrameWork, FreezeCause, Phase, UiFroze, WindowPresence};
+use crate::frame_times::{Freeze, FreezeCause, Phase, UiFroze, WindowPresence};
 use crate::import_prompt::show_large_import_prompt;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::nodes_menu::show_nodes_menu_modal;
@@ -35,6 +35,7 @@ use egui::{
     Align, Button, Context, Key, Layout, MenuBar, Modifiers, Panel, RichText, Ui, UiBuilder,
     ViewportCommand,
 };
+use machine_info::Bottleneck;
 use runtime::Simulation;
 use std::mem::take;
 use std::path::PathBuf;
@@ -78,62 +79,51 @@ impl EditorState {
         );
     }
 
-    /// Each freeze judged since the last frame. One by our doing is an
-    /// internal error naming what took the time, the frames before it in the
-    /// log, which the error's report sends. One whose thread barely ran, while
-    /// the window was not frontmost or the machine heavily loaded, is the
-    /// machine stalling us: never reported, only logged - and, when the user
-    /// felt it, they are told it was their machine.
     fn report_freezes(&mut self) {
-        for (frozen, cause) in self.frame_times.take_judged_freezes() {
-            self.report_freeze(&frozen, cause);
+        for freeze in self.frame_times.judge_pending_freezes() {
+            self.report_freeze(&freeze);
         }
     }
 
-    fn report_freeze(&mut self, frozen: &FrameWork, cause: FreezeCause) {
-        if let Some(likely) = cause.not_ours_because() {
-            // In every log, for whoever reads a report later.
-            tracing::info!(
-                target: "coollab::freeze",
+    /// A freeze of ours is an internal error naming what took the time, the
+    /// frames before it in the log, which the error's report sends. One the
+    /// machine most likely caused - the window in the background, other apps
+    /// filling it - is never reported, only logged; and the user is told
+    /// when their machine paused Coollab long enough to feel.
+    fn report_freeze(&mut self, freeze: &Freeze) {
+        let frame = &freeze.frame;
+        if let Some(likely) = freeze.cause.not_ours_because() {
+            let message = format!(
                 "a frame took {:.1} s, in {}, while the window was {:?}, and {}: not reported, most likely {likely}",
-                frozen.total().as_secs_f64(),
-                frozen.describe_culprit(),
-                frozen.window,
-                frozen.describe_cpu()
+                frame.total().as_secs_f64(),
+                frame.describe_culprit(),
+                frame.window,
+                freeze.describe_load()
             );
-            if cause == FreezeCause::WaitWhileMachineBusy
-                && let Some(machine) = frozen.machine
-                && self
-                    .frame_times
-                    .claim_machine_notice(frozen, Instant::now())
-            {
-                let why = match machine.is_short_of_memory() {
-                    true => "your computer is short of memory. Closing other apps may help",
-                    false => {
-                        "other apps keep your computer's processor busy. Closing some may help"
-                    }
-                };
-                self.toasts.notice(format!(
-                    "Coollab paused for {:.1} s: {why}.",
-                    frozen.total().as_secs_f64()
-                ));
+            // In every log when the user felt it, for whoever reads a report
+            // later; the shorter ones, frequent on a loaded machine, only in
+            // a verbose one.
+            match freeze.was_felt() {
+                true => tracing::info!(target: "coollab::freeze", "{message}"),
+                false => tracing::debug!(target: "coollab::freeze", "{message}"),
             }
+            self.tell_the_machine_paused_us(freeze);
             return;
         }
-        let waited = match cause {
+        let waited = match freeze.cause {
             FreezeCause::Work => "",
             FreezeCause::WaitWhileWatched
             | FreezeCause::WaitInBackground
-            | FreezeCause::WaitWhileMachineBusy => ", waiting",
+            | FreezeCause::WaitWhileMachineBusy(_) => ", waiting",
         };
         let error = internal_error!(
             "the UI froze for {:.1} s, in {}{waited}: {}",
-            frozen.total().as_secs_f64(),
-            frozen.describe_culprit(),
-            frozen.describe_cpu()
+            frame.total().as_secs_f64(),
+            frame.describe_culprit(),
+            freeze.describe_load()
         )
         .attach(UiFroze);
-        let frames = serde_json::to_string(&self.frame_times.summary(Instant::now()))
+        let frames = serde_json::to_string(&self.frame_times.summary(freeze.ended))
             .unwrap_or_else(|error| format!("<not serialized: {error}>"));
         tracing::info!(
             target: "coollab::freeze",
@@ -142,6 +132,30 @@ impl EditorState {
         self.errors.report(error, None);
     }
 
+    /// When other apps filling their machine paused Coollab, tells the user,
+    /// and what may help: they saw it stall, and would blame Coollab
+    /// otherwise.
+    fn tell_the_machine_paused_us(&mut self, freeze: &Freeze) {
+        let FreezeCause::WaitWhileMachineBusy(bottleneck) = freeze.cause else {
+            return;
+        };
+        if !self
+            .frame_times
+            .claim_machine_notice(freeze, Instant::now())
+        {
+            return;
+        }
+        let why = match bottleneck {
+            Bottleneck::Memory => "your computer is short of memory. Closing other apps may help",
+            Bottleneck::Cpu => {
+                "other apps keep your computer's processor busy. Closing some may help"
+            }
+        };
+        self.toasts.notice(format!(
+            "Coollab paused for {:.1} s: {why}.",
+            freeze.frame.total().as_secs_f64()
+        ));
+    }
     /// [`Self::before_frame`]'s work. Returns the time the task slices it ran
     /// took.
     fn before_frame_untimed(&mut self) -> Duration {
@@ -275,6 +289,13 @@ impl EditorState {
     }
 
     fn ui_untimed(&mut self, ui: &mut Ui) {
+        // An idle editor runs no frame: a freeze waiting for the machine's
+        // load to be sampled needs one to be judged.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.frame_times.has_pending_freezes() {
+            ui.ctx()
+                .request_repaint_after(crate::freeze_watchdog::CHECK_EVERY);
+        }
         if let Some(recording) = &self.scope_recordings.performance_recording {
             // An idle editor runs no frame: its countdown and its stop need one.
             let time_left = recording.time_left(self.tasks.now());
