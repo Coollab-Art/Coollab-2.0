@@ -1,14 +1,15 @@
 //! A frame that never ends: the UI thread stuck, which nothing on it can
 //! report.
 
-use crate::frame_times::Phase;
+use crate::frame_times::{FROZEN_AFTER, Phase};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use utils::{Result, ResultExt};
 
-/// How long a frame lasts before the log calls the UI stuck.
-const STUCK_AFTER: Duration = Duration::from_secs(5);
+/// How long a frame lasts before the log calls the UI stuck: well past the
+/// frame times' freeze, so a frame that ends in between is reported.
+const STUCK_AFTER: Duration = FROZEN_AFTER.saturating_mul(5);
 const CHECK_EVERY: Duration = Duration::from_millis(500);
 
 /// What the UI thread tells the watchdog.

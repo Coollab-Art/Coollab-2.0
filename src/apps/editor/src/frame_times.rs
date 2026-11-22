@@ -19,11 +19,12 @@ const KEPT_FOR: Duration = Duration::from_secs(30);
 const LISTED_SPIKES: usize = 10;
 /// One frame's phases past this froze the UI, and its thread running past
 /// it was our own work: a bug, since slow work belongs on a task
-/// (`guidelines/GENERAL.md`). A debug build runs about ten times slower.
-const FROZEN_AFTER: Duration = if cfg!(debug_assertions) {
-    Duration::from_millis(2500)
+/// (`guidelines/GENERAL.md`). A second, so that what the user is asked to
+/// report is a freeze they felt. A debug build runs about ten times slower.
+pub const FROZEN_AFTER: Duration = if cfg!(debug_assertions) {
+    Duration::from_secs(10)
 } else {
-    Duration::from_millis(250)
+    Duration::from_secs(1)
 };
 
 /// On the error that reports a freeze: what a bench building a large graph
