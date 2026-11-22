@@ -102,7 +102,7 @@ fn a_number_wire_into_an_entry_with_no_archetype_connects_its_first_number_input
     let mut editor = TestEditor::new();
     let scene = editor.add_blank_graph_scene();
     let value = editor.node(AddNode {
-        placing: Placing::InputOutput("value.number".to_owned()),
+        placing: Placing::Intrinsic("value.number".to_owned()),
         scene,
         pos: Pos2::ZERO,
     });

@@ -7,8 +7,8 @@
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, NodeId, SceneId, WirePlug};
 use crate::node_graph::NodesMenuContext;
-use coollab_formats::input_output_entries;
-use coollab_scenes::{EntrySpot, SceneLibrary, input_output_spot};
+use coollab_formats::intrinsic_ui_node_entries;
+use coollab_scenes::{EntrySpot, SceneLibrary, intrinsic_ui_node_spot};
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::EntryMetadata;
 use slots::{Interface, SlotId};
@@ -208,15 +208,15 @@ pub fn entries<'a>(
         })
         .collect();
     entries.extend(project_entries(document, into));
-    entries.extend(input_output_entries().iter().map(|entry| {
+    entries.extend(intrinsic_ui_node_entries().iter().map(|entry| {
         PlaceableEntry {
-            placing: Placing::InputOutput(entry.id.clone()),
+            placing: Placing::Intrinsic(entry.id.clone()),
             name: &entry.name,
             interface: (entry.kind.own_interface())
                 .and_then(|interface| interface.ok())
                 .map(Arc::new),
             metadata: &NO_METADATA,
-            spots: Cow::Owned(input_output_spot(&entry.kind).into_iter().collect()),
+            spots: Cow::Owned(intrinsic_ui_node_spot(&entry.kind).into_iter().collect()),
             placeable_here: document.verify_may_hold(into, &entry.kind),
         }
     }));

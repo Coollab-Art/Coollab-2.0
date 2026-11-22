@@ -342,7 +342,7 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
         pos: Pos2::ZERO,
     });
     let number = editor.node(AddNode {
-        placing: Placing::InputOutput("input.number".to_owned()),
+        placing: Placing::Intrinsic("input.number".to_owned()),
         scene: particles,
         pos: Pos2::ZERO,
     });
@@ -725,7 +725,7 @@ fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
     let inner = editor.add_blank_graph_scene();
     let placed = place_particles_previewed(&mut editor, inner, particles, -1.0);
     let output = editor.node(AddNode {
-        placing: Placing::InputOutput("output.image".to_owned()),
+        placing: Placing::Intrinsic("output.image".to_owned()),
         scene: inner,
         pos: Pos2::new(400.0, 0.0),
     });
@@ -801,7 +801,7 @@ fn a_particle_scene_wired_to_a_graph_output_renders() {
             Particles::SprayOfAnInputSpeed => {
                 let spray = place_spray(&mut editor, particles);
                 let speed = editor.node(AddNode {
-                    placing: Placing::InputOutput("input.number".to_owned()),
+                    placing: Placing::Intrinsic("input.number".to_owned()),
                     scene: particles,
                     pos: Pos2::ZERO,
                 });
@@ -882,7 +882,7 @@ fn a_particle_scene_with_no_renderer_draws_its_particles_as_sprites() {
     });
     let sprites = place_sprites(&mut editor, graph);
     let output = editor.node(AddNode {
-        placing: Placing::InputOutput("output.image".to_owned()),
+        placing: Placing::Intrinsic("output.image".to_owned()),
         scene: graph,
         pos: Pos2::new(400.0, 0.0),
     });
@@ -959,7 +959,7 @@ fn graph_scene_showing(editor: &mut TestEditor, particles: SceneId) -> SceneId {
         pos: Pos2::ZERO,
     });
     let output = editor.node(AddNode {
-        placing: Placing::InputOutput("output.image".to_owned()),
+        placing: Placing::Intrinsic("output.image".to_owned()),
         scene: graph,
         pos: Pos2::new(400.0, 0.0),
     });
@@ -984,7 +984,7 @@ fn graph_scene_showing(editor: &mut TestEditor, particles: SceneId) -> SceneId {
 fn table_into_a_population(editor: &mut TestEditor, particles: SceneId) {
     let table_node = new_table_of_positions(editor, particles);
     let population = editor.node(AddNode {
-        placing: Placing::InputOutput("particles.from_table".to_owned()),
+        placing: Placing::Intrinsic("particles.from_table".to_owned()),
         scene: particles,
         pos: Pos2::ZERO,
     });

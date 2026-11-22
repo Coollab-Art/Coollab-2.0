@@ -14,7 +14,7 @@ pub enum MainTab {
     Images,
     Text,
     Math,
-    Bool,
+    Events,
     Tables,
     Particles,
     InputsAndOutputs,
@@ -78,7 +78,7 @@ impl MainTab {
             MainTab::Images => "Images",
             MainTab::Text => "Text",
             MainTab::Math => "Math",
-            MainTab::Bool => "Bool",
+            MainTab::Events => "Events",
             MainTab::Tables => "Tables",
             MainTab::Particles => "Particles",
             MainTab::InputsAndOutputs => "Inputs & Outputs",
@@ -155,8 +155,9 @@ pub fn main_tab_of(slot_type: &SlotType) -> MainTab {
     match simple.kind() {
         TypeKind::Color | TypeKind::Radiance => MainTab::Images,
         TypeKind::Text | TypeKind::RichText | TypeKind::Path | TypeKind::Enum => MainTab::Text,
-        TypeKind::Bool | TypeKind::Event => MainTab::Bool,
-        TypeKind::Number
+        TypeKind::Event => MainTab::Events,
+        TypeKind::Bool
+        | TypeKind::Number
         | TypeKind::Integer
         | TypeKind::Normalized
         | TypeKind::SignedNormalized
@@ -252,10 +253,10 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
     spots
 }
 
-/// Where the menu lists a scene's own UiNode of `kind`: its Inputs, Outputs
+/// Where the menu lists a UiNode intrinsic to a scene, of `kind`: its Inputs, Outputs
 /// and Values with the Inputs & Outputs, a particle scene's Tables of
 /// particles with the spawners; `None` for one placing a scene or a rule.
-pub fn input_output_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
+pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
     let (main_tab, group_box) = match kind {
         UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) => {
             (MainTab::InputsAndOutputs, GroupBox::Inputs)
@@ -301,7 +302,7 @@ fn scene_spots_in_tab(
         // entries are rules, renderers and a scene's own UiNodes.
         MainTab::Text
         | MainTab::Math
-        | MainTab::Bool
+        | MainTab::Events
         | MainTab::Tables
         | MainTab::Particles
         | MainTab::InputsAndOutputs => vec![EntrySpot {

@@ -89,7 +89,7 @@ fn nodes_menu(
         .filter(|entry| match source {
             Source::Library => matches!(entry.placing, Placing::Scene(SceneToRun::Library(_))),
             Source::Project => entry.is_the_project_s(),
-            Source::Graph => matches!(entry.placing, Placing::InputOutput(_)),
+            Source::Graph => matches!(entry.placing, Placing::Intrinsic(_)),
         })
         .filter(|entry| entry.fit(document, context).is_ok())
         .collect();
@@ -149,7 +149,7 @@ fn rule_of(
             // Changes with the document: worked out again only then.
             Some((reflected, egui::Id::new((id, document.revision())).value()))
         }
-        Placing::InputOutput(_) => None,
+        Placing::Intrinsic(_) => None,
     }
 }
 
@@ -213,7 +213,7 @@ fn show_rule_hover(
 type PlacingKey = (u64, Option<u64>);
 
 /// The UiNodes a scene holds of its own, by their group box - each has one
-/// spot (`input_output_spot`): its values, its inputs, its outputs, its
+/// spot (`intrinsic_ui_node_spot`): its values, its inputs, its outputs, its
 /// Tables of particles. Buttons rather than tiles: there are many, and none
 /// has a picture to show.
 fn graph_menu(ui: &mut egui::Ui, offered: &[&PlaceableEntry]) -> Option<Placing> {

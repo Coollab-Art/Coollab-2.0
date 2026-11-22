@@ -778,7 +778,7 @@ fn output_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<OutputSl
 }
 
 /// A UiNode of a graph's own the user places, as the nodes menu offers it.
-pub struct InputOutputEntry {
+pub struct IntrinsicUiNodeEntry {
     /// What a command names it by: "value.number", "input.image",
     /// "input.current_time". Stable, unlike its name.
     pub id: String,
@@ -793,16 +793,17 @@ pub struct InputOutputEntry {
 /// type and Image ("Number Output"); a particle scene's Table of particles,
 /// one per use ("Particles from Table"). Each Input, Output and Value labelled by its
 /// type, its default the type's. Built once.
-pub fn input_output_entries() -> &'static [InputOutputEntry] {
-    static ENTRIES: LazyLock<Vec<InputOutputEntry>> = LazyLock::new(build_input_output_entries);
+pub fn intrinsic_ui_node_entries() -> &'static [IntrinsicUiNodeEntry] {
+    static ENTRIES: LazyLock<Vec<IntrinsicUiNodeEntry>> =
+        LazyLock::new(build_intrinsic_ui_node_entries);
     &ENTRIES
 }
 
-fn build_input_output_entries() -> Vec<InputOutputEntry> {
+fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
     let values = value_types();
-    let mut entries: Vec<InputOutputEntry> = values
+    let mut entries: Vec<IntrinsicUiNodeEntry> = values
         .iter()
-        .map(|(kind, slot_type)| InputOutputEntry {
+        .map(|(kind, slot_type)| IntrinsicUiNodeEntry {
             id: format!("value.{}", kind.id()),
             name: kind.label().to_owned(),
             kind: UiNodeKind::Value(ValueDeclaration {
@@ -820,7 +821,7 @@ fn build_input_output_entries() -> Vec<InputOutputEntry> {
         .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
     for (kind, slot_type) in value_inputs {
         let (id, label) = type_id_and_label(kind);
-        entries.push(InputOutputEntry {
+        entries.push(IntrinsicUiNodeEntry {
             id: format!("input.{id}"),
             name: format!("{label} Input"),
             kind: UiNodeKind::Input(InputDeclaration {
@@ -837,7 +838,7 @@ fn build_input_output_entries() -> Vec<InputOutputEntry> {
         InheritedRole::CurrentDate,
         InheritedRole::render_size(),
     ] {
-        entries.push(InputOutputEntry {
+        entries.push(IntrinsicUiNodeEntry {
             id: format!("input.{}", role.slot_id()),
             name: inherited_input_name(&role),
             kind: UiNodeKind::InheritedInput(InheritedInputDeclaration { role }),
@@ -849,7 +850,7 @@ fn build_input_output_entries() -> Vec<InputOutputEntry> {
         .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
     for (kind, slot_type) in outputs {
         let (id, label) = type_id_and_label(kind);
-        entries.push(InputOutputEntry {
+        entries.push(IntrinsicUiNodeEntry {
             id: format!("output.{id}"),
             name: format!("{label} Output"),
             kind: UiNodeKind::Output(OutputDeclaration {
@@ -865,7 +866,7 @@ fn build_input_output_entries() -> Vec<InputOutputEntry> {
             TableUse::Population => "particles.from_table",
             TableUse::Spawner => "particles.spawn_from_table",
         };
-        entries.push(InputOutputEntry {
+        entries.push(IntrinsicUiNodeEntry {
             id: id.to_owned(),
             name: table_use.name().to_owned(),
             kind: table_use.kind(),
@@ -875,9 +876,11 @@ fn build_input_output_entries() -> Vec<InputOutputEntry> {
 }
 
 /// The entry of the UiNode of a graph's own whose
-/// [`InputOutputEntry::id`] is `id`.
-pub fn input_output_entry(id: &str) -> Option<&'static InputOutputEntry> {
-    input_output_entries().iter().find(|entry| entry.id == id)
+/// [`IntrinsicUiNodeEntry::id`] is `id`.
+pub fn intrinsic_ui_node_entry(id: &str) -> Option<&'static IntrinsicUiNodeEntry> {
+    intrinsic_ui_node_entries()
+        .iter()
+        .find(|entry| entry.id == id)
 }
 
 /// What the UiNode reading the inherited input `role` is called: "Time
@@ -998,13 +1001,13 @@ mod tests {
     /// Each UiNode the menu offers has its pins, an id and a name of its
     /// own: a value type the graph format cannot declare is not offered.
     #[test]
-    fn each_input_output_entry_has_its_pins_and_an_id_and_a_name_of_its_own() {
-        let entries = input_output_entries();
+    fn each_intrinsic_ui_node_entry_has_its_pins_and_an_id_and_a_name_of_its_own() {
+        let entries = intrinsic_ui_node_entries();
         for entry in entries {
             let interface = entry.kind.own_interface().unwrap();
             assert!(interface.is_ok(), "{}", entry.name);
             assert_eq!(
-                input_output_entry(&entry.id).map(|found| &found.kind),
+                intrinsic_ui_node_entry(&entry.id).map(|found| &found.kind),
                 Some(&entry.kind)
             );
         }
@@ -1015,7 +1018,7 @@ mod tests {
             "input.current_time",
             "output.image",
         ] {
-            assert!(input_output_entry(id).is_some(), "{id}");
+            assert!(intrinsic_ui_node_entry(id).is_some(), "{id}");
         }
         let mut names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
         let mut ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
@@ -1031,8 +1034,8 @@ mod tests {
     /// Input of, nor a Value an Input to make a Value of.
     #[test]
     fn each_conversion_goes_one_way() {
-        let value = &input_output_entry("value.number").unwrap().kind;
-        let input = &input_output_entry("input.number").unwrap().kind;
+        let value = &intrinsic_ui_node_entry("value.number").unwrap().kind;
+        let input = &intrinsic_ui_node_entry("input.number").unwrap().kind;
         assert!(value.to_local_value().is_none());
         assert!(input.to_input(&[]).is_none());
         assert!(value.to_input(&[]).is_some());
@@ -1044,7 +1047,7 @@ mod tests {
     #[test]
     fn a_value_and_an_input_s_default_are_an_input_no_wire_feeds() {
         let held = |id: &str| {
-            let interface = input_output_entry(id)
+            let interface = intrinsic_ui_node_entry(id)
                 .unwrap()
                 .kind
                 .own_interface()
@@ -1057,7 +1060,7 @@ mod tests {
         assert_eq!(held("value.number"), Some((false, true)));
         assert_eq!(held("input.number"), Some((false, true)));
         assert_eq!(held("input.image"), None);
-        let image = &input_output_entry("input.image").unwrap().kind;
+        let image = &intrinsic_ui_node_entry("input.image").unwrap().kind;
         assert!(image.to_local_value().is_none());
     }
 }

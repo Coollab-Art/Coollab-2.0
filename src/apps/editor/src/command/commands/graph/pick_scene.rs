@@ -120,7 +120,7 @@ pub fn scenes_fitting(
         .filter(|entry| entry.interface.as_deref().is_some_and(fits))
         .filter_map(|entry| match entry.placing {
             Placing::Scene(scene) => Some((entry.name.to_owned(), scene)),
-            Placing::InputOutput(_) => None,
+            Placing::Intrinsic(_) => None,
         })
         .collect()
 }
