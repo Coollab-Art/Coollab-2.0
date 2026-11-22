@@ -18,7 +18,7 @@ use super::{
 use crate::Callee;
 use crate::connect_role_inputs;
 use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
-use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
+use crate::gpu_helpers::{DtnAllInOneComputePass, UniformFields};
 use crate::ir::*;
 use crate::pin::{
     InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins,
@@ -1247,8 +1247,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     let update = update_kernel(parts.source, parts.plan)?;
     if !states.is_empty() {
         let pass = {
-            let mut pass = DtnAllInOneComputePass::new(&update.wgsl, TextureReads::NONE)?;
-            pass.label = Some("particle update".to_owned());
+            let mut pass = update.pass("particle update")?;
             pass.invocation_count_x.connect(row_count);
             if takes_field(&pass, "dt") {
                 pass.input_pin("dt")?
@@ -1361,8 +1360,7 @@ fn seed_graph(
     let (_, binding) = (kernel.attribute_bindings.first())
         .internal_context("a seeding kernel binding no attribute")?;
     let pass = {
-        let mut pass = DtnAllInOneComputePass::new(&kernel.wgsl, TextureReads::NONE)?;
-        pass.label = Some("particle seed".to_owned());
+        let mut pass = kernel.pass("particle seed")?;
         pass.invocation_count_x.connect(row_count);
         pass.input_pin(binding)?.connect(zeroed)?;
         for (_, name) in &kernel.column_bindings {
@@ -1525,6 +1523,79 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
         assert!(
             (module.entry_function().code.operations.iter())
                 .any(|operation| matches!(operation, Operation::Call(_)))
+        );
+    }
+
+    const COLOR_FROM_IMAGE: &str = r"
+struct EvolveIn { position: Vec }
+struct EvolveOut { color: vec4<f32> }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(p.position))); }
+";
+
+    /// A rule sampling an image takes it as an argument of the call, bound as a texture by the
+    /// kernel calling its stage: the system compiles, a pass binding the image.
+    #[test]
+    fn a_rule_sampling_an_image_binds_it_in_its_kernel() {
+        let mut graph = DataGraph::new();
+        let table = words();
+        let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
+        let image = graph.add_parameter_dyn("image", DataType::COLOR_IMAGE);
+        let declared: Vec<DeclaredInput> = serde_json::from_str(
+            r#"[{"id": "image", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}}]"#,
+        )
+        .unwrap();
+        let rule = ParticleRuleInstance {
+            id: NodeId::new(0, 1),
+            rule: Arc::new(
+                reflect_rule(&ParticleRuleSource {
+                    wgsl: COLOR_FROM_IMAGE.to_owned(),
+                    inputs: PerDimension::same(declared_input_slots(&declared).unwrap()),
+                    attributes: Vec::new(),
+                    multiply: Vec::new(),
+                    add: Vec::new(),
+                    hard: false,
+                    min_rate: None,
+                })
+                .unwrap(),
+            ),
+            undriven: HashSet::new(),
+        };
+        let mut system = DtnParticleSystem::new(
+            Dimension::Two,
+            ParticleSources {
+                rules: vec![rule],
+                populations: vec![ParticlePopulation {
+                    id: NodeId::new(0, 3),
+                    table,
+                }],
+                ..ParticleSources::default()
+            },
+            MinRateFrom::Rules,
+        )
+        .unwrap();
+        system.population().unwrap().connect(population).unwrap();
+        system
+            .rule_input(NodeId::new(0, 1), &SlotId::new("image").unwrap())
+            .unwrap()
+            .connect(image)
+            .unwrap();
+        let particles = graph
+            .add_node(system)
+            .output_pin_named("particles")
+            .unwrap();
+        graph.set_output(particles);
+        let module = compile_blocking(Box::new(graph)).unwrap();
+        let binds_a_texture = |operation: &Operation| match operation {
+            Operation::ComputePass(pass) => (pass.bindings.iter())
+                .any(|binding| matches!(binding.resource, BindingResource::Texture(_))),
+            _ => false,
+        };
+        assert!(
+            (module.functions()).any(|(_, function)| function
+                .code
+                .operations
+                .iter()
+                .any(binds_a_texture))
         );
     }
 

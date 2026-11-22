@@ -2,7 +2,9 @@
 //! of its input struct and writing those of its output struct, under the closed convention - a
 //! field is a role, `force`, or one of the rule's custom attributes.
 
-use super::generated::{RANDOM, built_in_functions_wgsl, built_in_names, slot_functions_wgsl};
+use super::generated::{
+    RANDOM, built_in_functions_wgsl, built_in_names, slot_function_names, slot_functions_wgsl,
+};
 use super::taint::{StageReach, slots_reaching_result};
 use super::{
     DeclaredAttribute, Dimension, ParticleRuleSource, attribute_encoding_of, attribute_wgsl_type,
@@ -343,26 +345,41 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
     Ok(())
 }
 
-/// Each input named apart from the rule's stages and the words its generated function would
-/// clash with.
+/// Each input's generated functions named apart from the rule's stages, the words they would
+/// clash with, and each other's.
 fn verify_input_names(inputs: &[InputSlot], dimension: Dimension) -> Result<()> {
     let built_in_names = built_in_names(dimension)?;
+    let mut generated = Vec::new();
     for input in inputs {
         let id = input.contract.id.as_str();
-        if StageKind::of_function(id).is_some() {
-            return Err(user_error!("the input `{id}` is named like a stage")
+        for name in slot_function_names(input) {
+            let name = name.as_str();
+            if StageKind::of_function(name).is_some() {
+                return Err(user_error!(
+                    "the input `{id}` is read through `{name}`, a stage's name"
+                )
                 .fix("rename it: its generated function would clash with the stage's"));
+            }
+            if built_in_names.iter().any(|built_in| built_in == name) {
+                return Err(user_error!(
+                    "the input `{id}` is read through `{name}`, a built-in function's name"
+                )
+                .fix("rename it: a rule calls the built-in through that name"));
+            }
+            if RESERVED_SET.contains(name) || BUILTIN_IDENTIFIER_SET.contains(name) {
+                return Err(user_error!(
+                    "the input `{id}` is read through `{name}`, a word of WGSL"
+                )
+                .fix("rename it: it is read through a WGSL function of that name"));
+            }
+            generated.push(name.to_owned());
         }
-        if built_in_names.iter().any(|name| name == id) {
-            return Err(
-                user_error!("the input `{id}` is named like a built-in function")
-                    .fix("rename it: a rule calls the built-in through that name"),
-            );
-        }
-        if RESERVED_SET.contains(id) || BUILTIN_IDENTIFIER_SET.contains(id) {
-            return Err(user_error!("the input `{id}` is named like a word of WGSL")
-                .fix("rename it: it is read through a WGSL function of its name"));
-        }
+    }
+    if let Some(duplicate) = first_duplicate(generated.iter()) {
+        return Err(
+            user_error!("two inputs are read through the same function, `{duplicate}`")
+                .fix("rename one of them"),
+        );
     }
     Ok(())
 }
@@ -412,10 +429,12 @@ fn reflect_in_dimension(
         attributes: &source.attributes,
         attribute_encodings: HashMap::new(),
     };
+    let function_names: Vec<Vec<String>> = inputs.iter().map(slot_function_names).collect();
     let slot_functions: HashMap<Handle<Function>, usize> = (module.functions.iter())
         .filter_map(|(handle, function)| {
             let name = function.name.as_deref()?;
-            let slot = (inputs.iter()).position(|input| input.contract.id.as_str() == name)?;
+            let slot = (function_names.iter())
+                .position(|names| names.iter().any(|candidate| candidate == name))?;
             Some((handle, slot))
         })
         .collect();
@@ -432,10 +451,9 @@ fn reflect_in_dimension(
             (called.iter()).any(|callee| module.functions[*callee].name.as_deref() == Some(name))
         };
         stage.draws_random = calls(RANDOM);
-        stage.reads = (inputs.iter())
-            .map(|input| &input.contract.id)
-            .filter(|id| calls(id.as_str()))
-            .cloned()
+        stage.reads = (inputs.iter().zip(&function_names))
+            .filter(|(_, names)| names.iter().any(|name| calls(name)))
+            .map(|(input, _)| input.contract.id.clone())
             .collect();
         let reach = slots_reaching_result(&module, function, &slot_functions);
         record_slot_uses(&stage, &reach, &mut slot_uses);

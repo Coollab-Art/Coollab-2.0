@@ -267,8 +267,13 @@ impl State<'_> {
         summaries: &mut HashMap<Handle<Function>, Summary>,
     ) {
         let summary = match self.slot_functions.get(&function) {
+            // Its slot, and what it is passed: where an image is sampled.
             Some(slot) => Summary {
-                returned: Taint::from([Source::Slot(*slot)]),
+                returned: (0..arguments.len())
+                    .filter_map(|index| u32::try_from(index).ok())
+                    .map(Source::Argument)
+                    .chain([Source::Slot(*slot)])
+                    .collect(),
                 ..Summary::default()
             },
             None => summary_of(self.module, function, self.slot_functions, summaries),

@@ -359,6 +359,61 @@ fn init() -> Out { return Out(1.0); }
     assert_eq!(gain_used_when(unread, &[]), None);
 }
 
+const IMAGE: &str =
+    r#"{"id": "image", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}}"#;
+
+/// An image is read through `sample_image` and `uv_in_image`, a stage calling either reading it.
+#[test]
+fn a_stage_sampling_an_image_reads_it() {
+    let rule = reflect(
+        r"
+struct InitIn { position: Vec }
+struct InitOut { color: vec4<f32> }
+fn init(p: InitIn) -> InitOut { return InitOut(sample_image(uv_in_image(p.position.xy))); }
+",
+        &[IMAGE],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(
+        rule.stage(StageKind::Init).unwrap().reads,
+        HashSet::from([id("image")])
+    );
+}
+
+/// What a sample reaches depends on the image and on where it is sampled: a slot giving the uv
+/// reaches what the sample reaches.
+#[test]
+fn a_slot_giving_where_an_image_is_sampled_reaches_what_the_sample_reaches() {
+    let wgsl = r"
+struct Out { color: vec4<f32>, opacity: f32 }
+fn evolve() -> Out { return Out(sample_image(vec2<f32>(gain())), 1.0); }
+";
+    assert_eq!(
+        used_when(wgsl, &[GAIN, IMAGE], &[]),
+        Some(toggle("drive_color"))
+    );
+    assert_eq!(
+        used_when(wgsl, &[IMAGE, GAIN], &[]),
+        Some(toggle("drive_color"))
+    );
+}
+
+/// An image's generated functions may not clash with another input's; its id names no function,
+/// so it may be a built-in's.
+#[test]
+fn an_input_named_like_an_image_s_function_is_refused() {
+    let wgsl = r"
+struct Out { opacity: f32 }
+fn init() -> Out { return Out(1.0); }
+";
+    let clashing = r#"{"id": "sample_image", "type": {"kind": "Number"}, "default": 1.0}"#;
+    assert!(reflect(wgsl, &[IMAGE, clashing], &[]).is_err());
+    let named_like_a_built_in =
+        r#"{"id": "dt", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}}"#;
+    assert!(reflect(wgsl, &[named_like_a_built_in], &[]).is_ok());
+}
+
 const GAIN_AND_STRENGTH: [&str; 2] = [
     GAIN,
     r#"{"id": "strength", "type": {"kind": "Number"}, "default": 1.0}"#,

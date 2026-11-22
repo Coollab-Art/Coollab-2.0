@@ -823,9 +823,7 @@ impl KernelInputs<'_> {
     /// A pass dispatching `kernel`, its `dt` and what seeds its random streams - unless no stage
     /// it runs reads them, which leaves it none - and its rules' inputs wired.
     fn pass(&self, kernel: &Kernel, label: &str) -> Result<DtnAllInOneComputePass> {
-        let mut pass = DtnAllInOneComputePass::new(&kernel.wgsl, TextureReads::NONE)
-            .with_internal_context(|| format!("the {label} kernel:\n{}", kernel.wgsl))?;
-        pass.label = Some(label.to_owned());
+        let mut pass = kernel.pass(label)?;
         if takes_field(&pass, "dt") {
             pass.input_pin("dt")?.connect(self.dt)?;
         }
