@@ -34,7 +34,7 @@ pub enum KeepPixelsBy {
 ///
 /// Made on the GPU, its rows counted there: a kernel counts each row's kept pixels, another
 /// writes each row's from where the rows above end. The order is fixed, so a particle born of a
-/// row draws the same random numbers on every run.
+/// row draws the same random numbers on every run (`284-Image Inputs and Image Pixels.md`).
 // TODO(Particles) `color` a Color column, once the colour role holds one rather than a Vector4.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
@@ -84,7 +84,7 @@ impl DtnImagePixels {
     }
 
     /// The encoding it reads its image in, which is also what its `color` column holds: linear,
-    /// straight alpha, f32.
+    /// straight alpha, f32 (`284-Image Inputs and Image Pixels.md`).
     pub fn image_accepts() -> Accepts {
         Accepts::only(linear_float_image_encoding(AlphaEncoding::Straight))
     }
