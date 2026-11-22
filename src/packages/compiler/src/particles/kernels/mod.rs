@@ -14,7 +14,7 @@ use super::{
     attribute_wgsl_type, force_encoding, role_default_wgsl, role_encoding,
 };
 use crate::data_graph::DataNode;
-use crate::gpu_helpers::DtnAllInOneComputePass;
+use crate::gpu_helpers::{DtnAllInOneComputePass, UniformFields};
 use crate::pin::{OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::{PartNames, WgslComposer, WrittenNames};
 use runtime::NodeId;
@@ -55,7 +55,7 @@ pub struct ParameterField {
     pub rule: NodeId,
     pub slot: SlotId,
     /// What the field stores, when its WGSL type alone does not say it: a Bool's `u32`, a
-    /// Color's `vec4<f32>` (`DtnAllInOneComputePass::declare_uniform_field`).
+    /// Color's `vec4<f32>` (`UniformFields::declare_uniform_field`).
     pub stored_as: Option<Encoding>,
 }
 

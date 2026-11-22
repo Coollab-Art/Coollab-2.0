@@ -18,7 +18,7 @@ use super::{
 use crate::Callee;
 use crate::connect_role_inputs;
 use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
-use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
+use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
 use crate::ir::*;
 use crate::pin::{
     InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins,

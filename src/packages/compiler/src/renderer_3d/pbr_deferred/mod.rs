@@ -1,7 +1,7 @@
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::gpu_helpers::{
     DtnAllInOneComputePass, DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY, TextureReads,
+    DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY, TextureReads, UniformFields,
 };
 use crate::image::DtnLoadImage;
 use crate::ir::{

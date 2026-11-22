@@ -23,7 +23,7 @@ use super::system::{
 use super::system_plan::sorted;
 use super::{AttributeKey, Dimension, ParticleSystemPlan, SpawnSource, Storage, SystemSource};
 use crate::data_graph::{DataGraph, DataNode};
-use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
+use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
 use crate::ir::*;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::table::DtnRowCount;

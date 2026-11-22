@@ -3,7 +3,7 @@
 use super::roles::column_playing;
 use super::{Dimension, attribute_wgsl_type, role_default_wgsl, role_encoding};
 use crate::data_graph::{DataNode, TypedDataNode};
-use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass, TextureReads};
+use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass, TextureReads, UniformFields};
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::table::DtnRowCount;

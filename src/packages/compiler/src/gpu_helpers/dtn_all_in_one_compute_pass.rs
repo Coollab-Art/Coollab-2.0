@@ -1,3 +1,4 @@
+use super::UniformFields;
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
@@ -9,7 +10,6 @@ use runtime::operations::prelude::{
     BindingAccess, DataType, DtyCount, DtyImageSize, ShaderStage, WriteMode,
 };
 use runtime::operations::wgpu;
-use slots::{Encoding, Role};
 use utils::{OptionExt, ResultExt};
 use utils::{Result, internal_error};
 
@@ -132,21 +132,6 @@ impl DtnAllInOneComputePass {
         self.interface.declare_radiance_written(name)
     }
 
-    /// Declares that the uniform field `name` stores `encoding`, and takes a
-    /// value of its kind, when the field's WGSL type alone does not say it:
-    /// a Bool in a `u32` - and the role its value plays, which decides how
-    /// it narrows (`Narrowing::for_role`). Errs on a name no field has, or
-    /// one already plugged.
-    pub fn declare_uniform_field(
-        &mut self,
-        name: &str,
-        encoding: Encoding,
-        role: Option<Role>,
-    ) -> Result<()> {
-        self.interface
-            .declare_ubo_field(&mut self.inputs, name, encoding.kind(), encoding, role)
-    }
-
     /// Declares that the written buffer `buffer` holds as many elements as
     /// the count `count` says: one the shader writes, appending the elements
     /// through it, or one it reads, writing as many elements as it says. The
@@ -220,6 +205,14 @@ impl DtnAllInOneComputePass {
             .iter()
             .map(|written| OutputPinSpec::new(written.name.clone(), written.data_type.clone()))
             .collect()
+    }
+}
+
+impl UniformFields for DtnAllInOneComputePass {
+    fn interface_and_inputs(
+        &mut self,
+    ) -> (&mut ShaderInterface, &mut [InputPin<TypedAtConstruction>]) {
+        (&mut self.interface, &mut self.inputs)
     }
 }
 

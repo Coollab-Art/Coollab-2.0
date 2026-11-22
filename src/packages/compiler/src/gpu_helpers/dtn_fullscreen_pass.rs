@@ -1,3 +1,4 @@
+use super::UniformFields;
 use crate::GlslUniformBlock;
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
@@ -6,7 +7,7 @@ use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_ou
 use runtime::operations::prelude::{DataType, DtyColorAttachment, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::IntegerValue;
-use slots::{Encoding, Role, SimpleType, SlotType};
+use slots::{SimpleType, SlotType};
 use std::sync::LazyLock;
 use utils::{Error, Result};
 use utils::{ResultExt, internal_error};
@@ -151,24 +152,17 @@ impl DtnFullscreenPass {
         Ok(())
     }
 
-    /// Declares that the uniform field `name` stores a value of
-    /// `encoding`'s kind as `encoding`, which its reflected type cannot tell
-    /// (a `u32` holding a bool): its pin, not plugged yet, then takes that
-    /// kind - and the role its value plays, which decides how it narrows
-    /// (`Narrowing::for_role`).
-    pub fn declare_uniform_field(
-        &mut self,
-        name: &str,
-        encoding: Encoding,
-        role: Option<Role>,
-    ) -> Result<()> {
-        self.interface
-            .declare_ubo_field(&mut self.inputs, name, encoding.kind(), encoding, role)
-    }
-
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("color", self.data_type())]
+    }
+}
+
+impl UniformFields for DtnFullscreenPass {
+    fn interface_and_inputs(
+        &mut self,
+    ) -> (&mut ShaderInterface, &mut [InputPin<TypedAtConstruction>]) {
+        (&mut self.interface, &mut self.inputs)
     }
 }
 

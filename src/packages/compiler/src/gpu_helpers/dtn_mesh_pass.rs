@@ -1,3 +1,4 @@
+use super::UniformFields;
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
@@ -7,7 +8,7 @@ use runtime::operations::prelude::{
     DtyVertexBuffer, IndexData, ShaderStage, WithDataType,
 };
 use runtime::operations::wgpu;
-use slots::{Encoding, Role, SimpleType, SlotType};
+use slots::{SimpleType, SlotType};
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// One draw of one mesh, as a composite DataNode - the vertex-buffer sibling of
@@ -193,21 +194,6 @@ impl DtnMeshPass {
         Ok(())
     }
 
-    /// Declares that the uniform field `name` stores `encoding`, and takes a
-    /// value of its kind, when the field's WGSL type alone does not say it: a
-    /// Normalized in an `f32` - and the role its value plays, which decides
-    /// how it narrows (`Narrowing::for_role`). Errs on a name no field has, or
-    /// one already plugged.
-    pub fn declare_uniform_field(
-        &mut self,
-        name: &str,
-        encoding: Encoding,
-        role: Option<Role>,
-    ) -> Result<()> {
-        self.interface
-            .declare_ubo_field(&mut self.inputs, name, encoding.kind(), encoding, role)
-    }
-
     /// The color targets in `@location` order, as indices into `color_targets`.
     fn color_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.color_targets.len()).collect();
@@ -346,6 +332,14 @@ impl DtnMeshPass {
             pins.push(OutputPinSpec::new("depth", DataType::DEPTH_IMAGE));
         }
         pins
+    }
+}
+
+impl UniformFields for DtnMeshPass {
+    fn interface_and_inputs(
+        &mut self,
+    ) -> (&mut ShaderInterface, &mut [InputPin<TypedAtConstruction>]) {
+        (&mut self.interface, &mut self.inputs)
     }
 }
 

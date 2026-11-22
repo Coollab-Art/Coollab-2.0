@@ -13,6 +13,7 @@ mod dtn_fullscreen_pass;
 mod dtn_initial_color_attachment;
 mod dtn_initial_depth_stencil_attachment;
 mod dtn_mesh_pass;
+mod uniform_fields;
 
 pub use dtn_all_in_one_compute_pass::*;
 pub use dtn_constant_sampler::*;
@@ -21,5 +22,6 @@ pub use dtn_fullscreen_pass::*;
 pub use dtn_initial_color_attachment::*;
 pub use dtn_initial_depth_stencil_attachment::*;
 pub use dtn_mesh_pass::*;
+pub(crate) use uniform_fields::UniformFields;
 
 pub use crate::shader_interface::TextureReads;
