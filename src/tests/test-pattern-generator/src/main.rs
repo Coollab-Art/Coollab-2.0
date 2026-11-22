@@ -1,5 +1,6 @@
 //! Generates the test pattern images used by the `tests` crate, written into
-//! `tests/test-images/test_pattern_{horizontal,vertical,small}.png`.
+//! `tests/test-images/test_pattern_{horizontal,vertical,small}.png`, and the
+//! few pixels of `test_pixels.png`.
 //!
 //! See `80-Runtime Graph Snapshot Tests.md` for why the patterns are committed
 //! PNGs rather than generated at test time.
@@ -44,14 +45,39 @@ fn main() {
     generate_and_save(&test_images, "test_pattern_horizontal.png", 1280, 720);
     generate_and_save(&test_images, "test_pattern_vertical.png", 720, 1280);
     generate_and_save(&test_images, "test_pattern_small.png", 64, 36);
+    save(&test_images, "test_pixels.png", &pixels());
 }
 
 fn generate_and_save(dir: &Path, file_name: &str, width: u32, height: u32) {
+    save(dir, file_name, &generate_pattern(width, height));
+}
+
+fn save(dir: &Path, file_name: &str, image: &RgbaImage) {
     let path = dir.join(file_name);
-    generate_pattern(width, height)
+    image
         .save(&path)
         .unwrap_or_else(|e| panic!("Failed to save '{}': {e}", path.display()));
     println!("Wrote {}", path.display());
+}
+
+/// Eight pixels told apart by which of them each way of keeping pixels keeps
+/// (`DtnImagePixels`): opaque white, red, green, blue and black, black half
+/// transparent, and two transparent ones, black and white.
+fn pixels() -> RgbaImage {
+    let mut image = RgbaImage::new(4, 2);
+    for (x, y, color) in [
+        (0, 0, WHITE),
+        (1, 0, RED),
+        (2, 0, Rgba([0, 0, 0, 128])),
+        (3, 0, Rgba([0, 0, 0, 0])),
+        (0, 1, GREEN),
+        (1, 1, BLUE),
+        (2, 1, BLACK),
+        (3, 1, Rgba([255, 255, 255, 0])),
+    ] {
+        image.put_pixel(x, y, color);
+    }
+    image
 }
 
 fn generate_pattern(width: u32, height: u32) -> RgbaImage {
