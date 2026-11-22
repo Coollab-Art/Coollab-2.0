@@ -86,8 +86,7 @@ fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
     let payload = match node.payload.kind() {
         UiNodeKind::Scene(node) => json!({ "scene": node.scene }),
         UiNodeKind::Rule(rule) => json!({ "rule": rule.entry }),
-        UiNodeKind::Population(_) => json!({ "population": true }),
-        UiNodeKind::TableSpawner(_) => json!({ "table_spawner": true }),
+        UiNodeKind::TableOfParticles(table) => json!({ "table_of_particles": table.table_use }),
         UiNodeKind::Input(input) => json!({
             "input": input.id,
             "label": input.label,

@@ -45,9 +45,9 @@ pub struct UiNode {
     /// two people splitting two pins both keep theirs. A split whose pin is
     /// gone after a reload stays, like a wire into a missing input.
     pub(super) split_pins: BTreeSet<PinAddress>,
-    /// Whether it takes part in its scene: a disabled rule or population is
-    /// left out of its particle system, kept with its wiring and shown
-    /// disabled. Beside `kind`, since it is meant for every UiNode, which
+    /// Whether it takes part in its scene: a disabled rule or Table of
+    /// particles is left out of its particle system, kept with its wiring
+    /// and shown disabled. Beside `kind`, since it is meant for every UiNode, which
     /// a graph scene will bypass. Recompiles when it changes.
     pub(super) enabled: bool,
     /// The slots of the scene it places, of the rule it places, or an
@@ -237,8 +237,7 @@ impl UiNode {
         match &self.kind {
             UiNodeKind::Scene(SceneCall { scene, .. }) => name_of(*scene),
             UiNodeKind::Rule(RuleCall { entry }) => name_of(entry.entry()),
-            UiNodeKind::Population(_) => "Particles from Table".to_owned(),
-            UiNodeKind::TableSpawner(_) => "Spawn from Table".to_owned(),
+            UiNodeKind::TableOfParticles(table) => table.table_use.name().to_owned(),
             UiNodeKind::Input(input) => input.label.clone(),
             UiNodeKind::InheritedInput(input) => inherited_input_name(&input.role),
             UiNodeKind::Output(output) => output.label.clone(),
@@ -277,11 +276,12 @@ impl UiNode {
         self.enabled
     }
 
-    /// Whether it may be disabled: a rule or a population, for now.
+    /// Whether it may be disabled: a rule or a Table of particles - a
+    /// population or a spawner - for now.
     pub fn may_be_disabled(&self) -> bool {
         matches!(
             self.kind,
-            UiNodeKind::Rule(_) | UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_)
+            UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_)
         )
     }
 

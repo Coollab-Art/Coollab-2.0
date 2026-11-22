@@ -6,8 +6,8 @@ use crate::command_button::command_button;
 use crate::document::{Document, EntryInProject, NodeId, UiNode};
 use crate::errors::{Errors, StatusKey, show_error_body, show_location_link};
 use crate::node_graph::{NodeGraphState, output_ui_nodes};
-use coollab_formats::AuthoredSceneKind;
 use coollab_formats::ui_graph::makes_no_particles;
+use coollab_formats::{AuthoredSceneKind, TableUse};
 use egui_noodle::Graph;
 use runtime::ImageData;
 use utils::{ImageSize, Result};
@@ -147,14 +147,19 @@ fn show_empty_preview_hint(ui: &mut egui::Ui, document: &Document, node_graph: &
             if !makes_no_particles(kinds.map(|(_, node)| node.payload.kind())) {
                 return;
             }
-            "Add a rule, or 'Particles from Table', to the scene to see its particles here."
+            format!(
+                "Add a rule, '{}' or '{}' to the scene to see its particles here.",
+                TableUse::Population.name(),
+                TableUse::Spawner.name()
+            )
         }
         Some(AuthoredSceneKind::Graph) | None => match node_graph.previewed_ui_node(document) {
             None => {
                 "Add an Output node to the scene, and wire what it makes into it, to see it here."
+                    .to_owned()
             }
             Some(previewed) if document.is_unwired_output(previewed) => {
-                "Wire what the scene makes into its Output node to see it here."
+                "Wire what the scene makes into its Output node to see it here.".to_owned()
             }
             Some(_) => return,
         },

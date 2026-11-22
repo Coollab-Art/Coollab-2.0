@@ -3,15 +3,16 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Edit, NodeId};
+use coollab_formats::TableUse;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Enable or disable a rule or a "Particles from Table" node: a disabled one
-/// is left out of its particle system, kept with its wiring. Enabling one
-/// turns off what conflicts with it - the other rules' toggles of what it
-/// sets, the population beside a spawner or a kill rule, the spawners and
-/// kill rules beside the population - and says so.
+/// Enable or disable a rule, a "Particles from Table" or a "Spawn from Table"
+/// node: a disabled one is left out of its particle system, kept with its
+/// wiring. Enabling one turns off what conflicts with it - the other rules'
+/// toggles of what it sets, the population beside a spawner, a "Spawn from
+/// Table" or a kill rule, those beside the population - and says so.
 #[derive(Deserialize, JsonSchema)]
 pub struct SetEnabled {
     pub node: NodeId,
@@ -34,8 +35,10 @@ impl Command for SetEnabled {
         if !node.payload.may_be_disabled() {
             return Availability::Unavailable {
                 reason: format!(
-                    "node {} is neither a rule nor 'Particles from Table': only those can be disabled for now",
-                    self.node
+                    "node {} is neither a rule, '{}' nor '{}': only those can be disabled for now",
+                    self.node,
+                    TableUse::Population.name(),
+                    TableUse::Spawner.name(),
                 ),
             };
         }

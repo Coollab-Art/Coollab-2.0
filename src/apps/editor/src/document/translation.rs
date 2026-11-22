@@ -71,8 +71,7 @@ impl Document {
                     | UiNodeKind::Output(_)
                     | UiNodeKind::Value(_)
                     | UiNodeKind::Rule(_)
-                    | UiNodeKind::Population(_)
-                    | UiNodeKind::TableSpawner(_) => None,
+                    | UiNodeKind::TableOfParticles(_) => None,
                 },
                 enabled: node.payload.enabled(),
                 compile_time_values: node.payload.compile_time_values(),

@@ -15,7 +15,7 @@ use crate::built_in::default_particle_renderer;
 use crate::graph_scene::{inherited_roles, wired_type};
 use crate::particle_scene::ParticleRules;
 use crate::ui_node_kind::graph_ui_node_pin_id;
-use crate::{UiNodeKind, sort_in_interface_order};
+use crate::{TableUse, UiNodeKind, sort_in_interface_order};
 use compiler::BoundSlots;
 use compiler::data_graph::{DataGraph, DataNode};
 use compiler::image::flat_color_image;
@@ -99,36 +99,37 @@ impl ParticleSystemUiNodes {
             let index = UiNodeIndex(index);
             match &node.kind {
                 // Left out, kept with its wiring.
-                UiNodeKind::Rule(_) | UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_)
-                    if !node.enabled => {}
+                UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) if !node.enabled => {}
                 UiNodeKind::Rule(call) => match rule_instance(parts, node, call.entry) {
                     Ok(instance) => system.rules.push((index, instance)),
                     Err(error) => system.errors.push(error),
                 },
-                UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_) => {
+                UiNodeKind::TableOfParticles(declaration) => {
+                    let table_use = declaration.table_use;
                     let wired =
                         wired_type(parts.ui_graph, parts.scenes, index, &|_| TypeKind::Color);
-                    let name = match node.kind {
-                        UiNodeKind::TableSpawner(_) => "Spawn from Table",
-                        _ => "Particles from Table",
-                    };
                     // Of no column without a Table: still a population or a
                     // spawner, which its conflicts count.
-                    let table =
-                        particle_table(name, wired)
-                            .map_err(at_node(node))
-                            .or_else(|error| {
-                                system.errors.push(error);
-                                Table::new(Vec::new(), Vec::new())
-                            });
-                    match (table, &node.kind) {
-                        (Ok(table), UiNodeKind::TableSpawner(_)) => system
-                            .table_spawners
-                            .push((index, ParticleTableSpawner { id: node.id, table })),
-                        (Ok(table), _) => system
+                    let table = particle_table(table_use.name(), wired)
+                        .map_err(at_node(node))
+                        .or_else(|error| {
+                            system.errors.push(error);
+                            Table::new(Vec::new(), Vec::new())
+                        });
+                    let table = match table {
+                        Ok(table) => table,
+                        Err(error) => {
+                            system.errors.push(error);
+                            continue;
+                        }
+                    };
+                    match table_use {
+                        TableUse::Population => system
                             .populations
                             .push((index, ParticlePopulation { id: node.id, table })),
-                        (Err(error), _) => system.errors.push(error),
+                        TableUse::Spawner => system
+                            .table_spawners
+                            .push((index, ParticleTableSpawner { id: node.id, table })),
                     }
                 }
                 UiNodeKind::Scene(call) => {
@@ -285,9 +286,9 @@ pub fn renderer_table_input(interface: &Interface) -> Option<&InputSlot> {
 }
 
 /// Whether the UiNode at `index` of a particle scene's `ui_graph` shows only
-/// with the whole scene: a rule, a population or a Table spawner, which have
-/// no output, a
-/// renderer, drawing the system's particles, or a UiNode reading one.
+/// with the whole scene: a rule or a Table of particles, which have no
+/// output, a renderer, drawing the system's particles, or a UiNode reading
+/// one.
 pub fn shows_only_with_its_particle_scene(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
@@ -300,7 +301,7 @@ pub fn shows_only_with_its_particle_scene(
         .iter()
         .filter_map(|index| Some((*index, ui_graph.nodes.get(index.0)?))))
     .any(|(index, node)| match &node.kind {
-        UiNodeKind::Rule(_) | UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_) => true,
+        UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => true,
         UiNodeKind::Scene(call) => draws_particles(ui_graph, scenes, index, call.scene),
         UiNodeKind::Input(_)
         | UiNodeKind::InheritedInput(_)
@@ -310,15 +311,11 @@ pub fn shows_only_with_its_particle_scene(
 }
 
 /// Whether a particle scene of UiNodes of `kinds` makes no particles yet: no
-/// rule, no population and no Table spawner, a scene being built, which
-/// gives nothing to show.
+/// rule and no Table of particles, a scene being built, which gives nothing
+/// to show.
 pub fn makes_no_particles<'a>(kinds: impl IntoIterator<Item = &'a UiNodeKind>) -> bool {
-    !(kinds.into_iter()).any(|kind| {
-        matches!(
-            kind,
-            UiNodeKind::Rule(_) | UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_)
-        )
-    })
+    !(kinds.into_iter())
+        .any(|kind| matches!(kind, UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_)))
 }
 
 /// What adds the UiNode to an error: its label, and its id, which locates it.
@@ -360,7 +357,10 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
     };
     let (error, nodes) = match conflict {
         Conflict::TwoPopulations(populations) => (
-            user_error!("the particle scene has several 'Particles from Table' nodes")
+            user_error!(
+                "the particle scene has several '{}' nodes",
+                TableUse::Population.name()
+            )
                 .fix("disable all but one: its particles are the rows of one Table"),
             populations.clone(),
         ),
@@ -373,7 +373,10 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
                 label(*ui_node),
                 label(*population)
             )
-            .fix("disable that node, or disable 'Particles from Table' to let spawners create the particles"),
+            .fix(format!(
+                "disable that node, or disable '{}' to let spawners create the particles",
+                TableUse::Population.name()
+            )),
             vec![*population, *ui_node],
         ),
         Conflict::TwoSets {
@@ -918,10 +921,7 @@ mod tests {
     use super::*;
     use crate::built_in_scenes;
     use crate::ui_graph::UiConnection;
-    use crate::{
-        BuiltInScene, ParticleRuleText, PopulationDeclaration, RuleCall, RuleId, SceneCall,
-        TableSpawnerDeclaration,
-    };
+    use crate::{BuiltInScene, ParticleRuleText, RuleCall, RuleId, SceneCall};
     use glsl_utils::NAGA_STACK_SIZE;
     use scene_format::{CallableScene, FileOnDisk, SceneHashes, SceneId};
     use slots::Role;
@@ -1126,12 +1126,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         kinds.extend(nodes);
         let mut ui_graph = graph(kinds);
         ui_graph.connections = (ui_graph.nodes.iter().enumerate())
-            .filter(|(_, node)| {
-                matches!(
-                    node.kind,
-                    UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_)
-                )
-            })
+            .filter(|(_, node)| matches!(node.kind, UiNodeKind::TableOfParticles(_)))
             .map(|(index, _)| UiConnection {
                 from: UiNodeIndex(0),
                 from_output: SlotPath::of_slot(SlotId::new("table").unwrap()),
@@ -1144,7 +1139,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
     }
 
     fn population() -> UiNodeKind {
-        UiNodeKind::Population(PopulationDeclaration {})
+        TableUse::Population.kind()
     }
 
     /// Its particles are the rows of one Table: the user's error, pointing
@@ -1217,7 +1212,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
     }
 
     fn table_spawner() -> UiNodeKind {
-        UiNodeKind::TableSpawner(TableSpawnerDeclaration {})
+        TableUse::Spawner.kind()
     }
 
     /// An Init rule setting where particles start writes over the Table's

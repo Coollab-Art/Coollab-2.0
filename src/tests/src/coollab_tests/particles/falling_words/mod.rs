@@ -17,8 +17,8 @@ use compiler::ir::UpdateRate;
 use compiler::particles::Dimension;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene,
-    PopulationDeclaration, RuleCall, RuleId, SceneCall, UiNodeKind,
+    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene, RuleCall,
+    RuleId, SceneCall, TableUse, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
@@ -38,11 +38,7 @@ pub fn test() -> Result<Project> {
         scene: PARTICLES,
         nodes: vec![
             ui_node(1, "words", UiNodeKind::Scene(SceneCall::new(WORDS))),
-            ui_node(
-                2,
-                "particles from table",
-                UiNodeKind::Population(PopulationDeclaration {}),
-            ),
+            ui_node(2, "particles from table", TableUse::Population.kind()),
             ui_node(3, "gravity", UiNodeKind::Rule(RuleCall { entry: GRAVITY })),
         ],
         connections: vec![wire(0, "table", 1, GRAPH_UI_NODE_PIN)?],

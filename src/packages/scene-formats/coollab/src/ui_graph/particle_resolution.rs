@@ -262,9 +262,7 @@ fn kept(candidates: &[NodeId], winners: &BTreeSet<NodeId>) -> Option<NodeId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        ParticleRuleText, ParticleRules, PopulationDeclaration, RuleCall, RuleId, UiNodeKind,
-    };
+    use crate::{ParticleRuleText, ParticleRules, RuleCall, RuleId, TableUse, UiNodeKind};
     use scene_format::SceneId;
     use std::sync::Arc;
 
@@ -349,7 +347,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
     }
 
     fn population() -> UiNodeKind {
-        UiNodeKind::Population(PopulationDeclaration {})
+        TableUse::Population.kind()
     }
 
     /// A UiNode of each of `kinds`, the n-th of id n.

@@ -47,7 +47,8 @@ pub struct ConflictResolution {
 pub struct PlacingRule {
     /// What it would turn off, as the notice would say it.
     pub turns_off: Vec<String>,
-    /// The columns of the population's Table it would write over.
+    /// The columns of the Tables of the population and the Table spawners
+    /// it would write over.
     pub overrides: Vec<String>,
 }
 
@@ -69,7 +70,7 @@ impl Document {
             Edit::AddNode {
                 id, scene, kind, ..
             } => match kind {
-                UiNodeKind::Rule(_) | UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_) => {
+                UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => {
                     changes.winners.insert(*id);
                 }
                 UiNodeKind::Scene(_)
@@ -194,7 +195,8 @@ impl Document {
     }
 
     /// What placing `rule` in the particle scene `scene` would turn off,
-    /// and which columns of its population's Table it would write over.
+    /// and which columns of the Tables of its population and its Table
+    /// spawners it would write over.
     pub fn placing_rule(&self, scene: SceneId, rule: &Arc<ReflectedRule>) -> Result<PlacingRule> {
         let Some(mut parts) = self.particle_scene_parts(scene)? else {
             return Ok(PlacingRule::default());
@@ -228,8 +230,9 @@ impl Document {
         })
     }
 
-    /// The columns of the population's Table the rules of the particle
-    /// scene `scene` write over; none for a scene of another kind.
+    /// The columns of the Tables of the population and the Table spawners
+    /// the rules of the particle scene `scene` write over; none for a scene
+    /// of another kind.
     pub fn overridden_columns(&self, scene: SceneId) -> Result<Vec<ColumnOverride>> {
         let Some(parts) = self.particle_scene_parts(scene)? else {
             return Ok(Vec::new());

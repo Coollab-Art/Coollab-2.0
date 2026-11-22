@@ -213,7 +213,7 @@ impl OwnSection {
             UiNodeKind::Value(_) => Some(OwnSection::Values),
             UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) => Some(OwnSection::Inputs),
             UiNodeKind::Output(_) => Some(OwnSection::Outputs),
-            UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_) => Some(OwnSection::Particles),
+            UiNodeKind::TableOfParticles(_) => Some(OwnSection::Particles),
             UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => None,
         }
     }

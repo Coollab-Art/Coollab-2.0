@@ -72,7 +72,7 @@ pub(super) fn place_ui_node(
             place_output(ui_graph, scenes, graph, producers, index, output)?
         }
         // A particle scene lowers them itself (`particles.rs`).
-        UiNodeKind::Rule(_) | UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_) => {
+        UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => {
             return Err(user_error!("it belongs in a particle scene only")
                 .fix("delete it, or move it into a particle scene"));
         }

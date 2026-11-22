@@ -118,9 +118,9 @@ pub struct UiNode {
     /// the UiNodes placing it; `None` for any other, and for an Input
     /// whose type no value sets.
     pub input_default: Option<Value>,
-    /// Whether it takes part: a disabled rule or population is left out of
-    /// its particle system, kept with its wiring. Every other UiNode is
-    /// enabled.
+    /// Whether it takes part: a disabled rule or Table of particles is left
+    /// out of its particle system, kept with its wiring. Every other UiNode
+    /// is enabled.
     // TODO(Editor) a disabled UiNode of a graph scene bypassed.
     pub enabled: bool,
     /// The values set on its compile-time inputs (a rule's `drive_<role>`

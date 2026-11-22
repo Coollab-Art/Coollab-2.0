@@ -1,8 +1,8 @@
 //! What a UiNode of the graph format is: the call of a scene, one of its
 //! graph's own inputs or outputs, which make the graph's interface
 //! (`graph_scene`), or a value local to its graph - and in a particle scene
-//! (`particle_scene`), a particle rule, the population of its particles or a
-//! spawner of a particle per row of a Table.
+//! (`particle_scene`), a particle rule, or a Table of its particles: their
+//! population, or a spawner of a particle per row.
 //! What the document stores of it, and what the lowering matches on.
 
 use crate::RuleId;
@@ -57,17 +57,14 @@ pub enum UiNodeKind {
     /// A particle rule of the project, which a particle scene compiles into
     /// its system: an entry, but no scene. Only in a particle scene.
     Rule(RuleCall),
-    /// "Particles from Table": the particles of a particle scene are the
-    /// rows of the Table wired into its one input pin
-    /// ([`GRAPH_UI_NODE_PIN`]), a fixed population. Only in a particle scene.
-    Population(PopulationDeclaration),
-    /// "Spawn from Table": a spawner giving birth, at each frame, to a
-    /// particle per row of the Table wired into its one input pin
-    /// ([`GRAPH_UI_NODE_PIN`]), each column playing a role its starting value
-    /// of that attribute. Only in a particle scene.
-    // TODO(Particles) fireworks in the editor: another particle scene's deaths Table wired into it,
-    // once a scene takes a Table input - no Input UiNode holds a Table yet.
-    TableSpawner(TableSpawnerDeclaration),
+    /// A Table wired into its one input pin ([`GRAPH_UI_NODE_PIN`]) whose
+    /// rows are a particle scene's particles, each column playing a role
+    /// giving them their starting value of that attribute: a fixed
+    /// population, or a spawner at each frame ([`TableUse`]). Only in a
+    /// particle scene.
+    // TODO(Particles) fireworks in the editor: another particle scene's deaths Table wired into a
+    // spawner, once a scene takes a Table input - no Input UiNode holds a Table yet.
+    TableOfParticles(TableOfParticlesDeclaration),
 }
 
 /// The id of the one pin of every UiNode of the graph's own: an Output's
@@ -150,15 +147,37 @@ impl EntryKind {
     }
 }
 
-/// The population of a particle scene's particles: nothing authored on it
-/// but its wire.
+/// A Table of a particle scene's particles: nothing authored on it but
+/// what it is used as, and its wire.
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
-pub struct PopulationDeclaration {}
+pub struct TableOfParticlesDeclaration {
+    pub table_use: TableUse,
+}
 
-/// A spawner of a particle scene's particles from a Table: nothing authored
-/// on it but its wire.
-#[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
-pub struct TableSpawnerDeclaration {}
+/// What a particle scene makes of the rows of a Table of its particles.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize, strum::EnumIter)]
+#[serde(rename_all = "snake_case")]
+pub enum TableUse {
+    /// Its rows are the particles, a fixed population.
+    Population,
+    /// A particle is born of each of its rows at each frame.
+    Spawner,
+}
+
+impl TableUse {
+    /// What the user knows a UiNode of it as.
+    pub fn name(self) -> &'static str {
+        match self {
+            TableUse::Population => "Particles from Table",
+            TableUse::Spawner => "Spawn from Table",
+        }
+    }
+
+    /// The UiNode of a graph's own using a Table as this.
+    pub fn kind(self) -> UiNodeKind {
+        UiNodeKind::TableOfParticles(TableOfParticlesDeclaration { table_use: self })
+    }
+}
 
 /// An input of a graph, as its Input UiNode declares it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -237,21 +256,18 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Output(_)
             | UiNodeKind::Value(_)
-            | UiNodeKind::Population(_)
-            | UiNodeKind::TableSpawner(_) => self.scenes(),
+            | UiNodeKind::TableOfParticles(_) => self.scenes(),
         }
     }
 
-    /// Whether a scene of `kind` may hold it: a rule, a population and a
-    /// Table spawner only a particle scene, an Output only a graph scene,
-    /// whose outputs are its Output UiNodes.
+    /// Whether a scene of `kind` may hold it: a rule and a Table of
+    /// particles only a particle scene, an Output only a graph scene, whose
+    /// outputs are its Output UiNodes.
     pub fn may_be_placed_in(&self, kind: AuthoredSceneKind) -> bool {
         match self {
             UiNodeKind::Scene(_) => EntryKind::Scene.may_be_placed_in(kind),
             UiNodeKind::Rule(_) => EntryKind::Rule.may_be_placed_in(kind),
-            UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_) => {
-                kind == AuthoredSceneKind::Particles
-            }
+            UiNodeKind::TableOfParticles(_) => kind == AuthoredSceneKind::Particles,
             UiNodeKind::Output(_) => kind == AuthoredSceneKind::Graph,
             UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Value(_) => true,
         }
@@ -267,15 +283,14 @@ impl UiNodeKind {
 
     /// The id of the input or output of its graph it declares; `None` for
     /// a UiNode placing a scene or a rule, reading an inherited input,
-    /// holding a value, a population or a Table spawner.
+    /// holding a value, or a Table of particles.
     pub fn slot_id(&self) -> Option<&SlotId> {
         match self {
             UiNodeKind::Scene(_)
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::Population(_)
-            | UiNodeKind::TableSpawner(_) => None,
+            | UiNodeKind::TableOfParticles(_) => None,
             UiNodeKind::Input(input) => Some(&input.id),
             UiNodeKind::Output(output) => Some(&output.id),
         }
@@ -289,8 +304,7 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::Population(_)
-            | UiNodeKind::TableSpawner(_) => {
+            | UiNodeKind::TableOfParticles(_) => {
                 return self;
             }
             UiNodeKind::Input(input) => (&mut input.id, &input.label),
@@ -338,8 +352,7 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Output(_)
             | UiNodeKind::Value(_)
-            | UiNodeKind::Population(_)
-            | UiNodeKind::TableSpawner(_) => {}
+            | UiNodeKind::TableOfParticles(_) => {}
         }
         self
     }
@@ -348,7 +361,7 @@ impl UiNodeKind {
     /// it would place: an Output's one input pin, the one output pin of the
     /// others, each [`GRAPH_UI_NODE_PIN`], and the input no wire feeds of a
     /// Value and of an Input of a value ([`VALUE_INPUT`]), and the one input
-    /// pin of a population and of a Table spawner. `None` for a UiNode placing a scene or a
+    /// pin of a Table of particles. `None` for a UiNode placing a scene or a
     /// rule, whose slots are that scene's or that rule's.
     pub fn own_interface(&self) -> Option<Result<Interface>> {
         let giving = |value: Option<InputSlot>, output: Result<OutputSlot>| {
@@ -363,13 +376,11 @@ impl UiNodeKind {
         };
         match self {
             UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => None,
-            UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_) => {
-                Some(table_pin().map(|input| Interface {
-                    inputs: vec![input],
-                    outputs: Vec::new(),
-                    functions: Vec::new(),
-                }))
-            }
+            UiNodeKind::TableOfParticles(_) => Some(table_pin().map(|input| Interface {
+                inputs: vec![input],
+                outputs: Vec::new(),
+                functions: Vec::new(),
+            })),
             UiNodeKind::Input(input) => Some(
                 holding("Default", &input.slot_type, &input.editing_spec)
                     .and_then(|value| giving(value, input.ui_node_pin())),
@@ -399,8 +410,7 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Output(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::Population(_)
-            | UiNodeKind::TableSpawner(_) => None,
+            | UiNodeKind::TableOfParticles(_) => None,
         }
     }
 
@@ -455,8 +465,7 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::Population(_)
-            | UiNodeKind::TableSpawner(_) => None,
+            | UiNodeKind::TableOfParticles(_) => None,
         }
     }
 
@@ -470,8 +479,7 @@ impl UiNodeKind {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::Population(_)
-            | UiNodeKind::TableSpawner(_) => {}
+            | UiNodeKind::TableOfParticles(_) => {}
         }
     }
 }
@@ -509,8 +517,7 @@ impl UiNodeKind {
         match self {
             UiNodeKind::Scene(call) => call.hash(compiled),
             UiNodeKind::Rule(rule) => rule.hash(compiled),
-            UiNodeKind::Population(population) => population.hash(compiled),
-            UiNodeKind::TableSpawner(spawner) => spawner.hash(compiled),
+            UiNodeKind::TableOfParticles(table) => table.hash(compiled),
             UiNodeKind::InheritedInput(input) => input.hash(compiled),
             // The part it plays is only its slot's role in the interface.
             UiNodeKind::Output(OutputDeclaration {
@@ -557,8 +564,8 @@ pub(crate) fn split_hashes(
     (compiled.finish(), interface_only.finish())
 }
 
-/// The one input pin of a population and of a Table spawner: any Table, each
-/// of whose rows is a particle.
+/// The one input pin of a Table of particles: any Table, each of whose rows
+/// is a particle.
 fn table_pin() -> Result<InputSlot> {
     let mut pin = InputSlot::new(
         InputSlotContract::bundle(
@@ -783,8 +790,8 @@ pub struct OwnUiNodeEntry {
 /// The UiNodes of a graph's own the user places: a Value per value type,
 /// named by it ("Number"); an Input per value type and Image ("Number
 /// Input"), then the inherited inputs ("Time Input"); an Output per value
-/// type and Image ("Number Output"); a particle scene's population
-/// ("Particles from Table"). Each Input, Output and Value labelled by its
+/// type and Image ("Number Output"); a particle scene's Table of particles,
+/// one per use ("Particles from Table"). Each Input, Output and Value labelled by its
 /// type, its default the type's. Built once.
 pub fn own_ui_node_entries() -> &'static [OwnUiNodeEntry] {
     static ENTRIES: LazyLock<Vec<OwnUiNodeEntry>> = LazyLock::new(build_own_ui_node_entries);
@@ -853,16 +860,17 @@ fn build_own_ui_node_entries() -> Vec<OwnUiNodeEntry> {
             }),
         });
     }
-    entries.push(OwnUiNodeEntry {
-        id: "particles.from_table".to_owned(),
-        name: "Particles from Table".to_owned(),
-        kind: UiNodeKind::Population(PopulationDeclaration {}),
-    });
-    entries.push(OwnUiNodeEntry {
-        id: "particles.spawn_from_table".to_owned(),
-        name: "Spawn from Table".to_owned(),
-        kind: UiNodeKind::TableSpawner(TableSpawnerDeclaration {}),
-    });
+    for table_use in TableUse::iter() {
+        let id = match table_use {
+            TableUse::Population => "particles.from_table",
+            TableUse::Spawner => "particles.spawn_from_table",
+        };
+        entries.push(OwnUiNodeEntry {
+            id: id.to_owned(),
+            name: table_use.name().to_owned(),
+            kind: table_use.kind(),
+        });
+    }
     entries
 }
 

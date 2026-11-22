@@ -384,8 +384,8 @@ impl Document {
     }
 
     /// Errs, as the user's, when the authored scene `scene` may not hold a
-    /// UiNode of `kind`: a rule or a population outside a particle scene, an
-    /// Output in one. Errs as ours when `kind` calls a rule's entry as a
+    /// UiNode of `kind`: a rule or a Table of particles outside a particle
+    /// scene, an Output in one. Errs as ours when `kind` calls a rule's entry as a
     /// scene, or places a scene's as a rule.
     pub fn verify_may_hold(&self, scene: SceneId, kind: &UiNodeKind) -> Result<()> {
         let Some(scene_kind) = self.scene(scene).and_then(EntryInProject::authored_kind) else {
@@ -417,12 +417,8 @@ impl Document {
             return Ok(());
         }
         Err(match (scene_kind, kind) {
-            (AuthoredSceneKind::Graph, UiNodeKind::Population(_)) => {
-                user_error!("a node graph holds no 'Particles from Table'")
-                    .fix("place it in a particle scene")
-            }
-            (AuthoredSceneKind::Graph, UiNodeKind::TableSpawner(_)) => {
-                user_error!("a node graph holds no 'Spawn from Table'")
+            (AuthoredSceneKind::Graph, UiNodeKind::TableOfParticles(table)) => {
+                user_error!("a node graph holds no '{}'", table.table_use.name())
                     .fix("place it in a particle scene")
             }
             (AuthoredSceneKind::Graph, _) => user_error!("a node graph holds no particle rule")

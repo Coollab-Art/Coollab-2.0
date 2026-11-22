@@ -76,8 +76,7 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<In
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::Population(_)
-            | UiNodeKind::TableSpawner(_) => {}
+            | UiNodeKind::TableOfParticles(_) => {}
             UiNodeKind::Input(input) => inputs.push(
                 input
                     .interface_slot(node.input_default.as_ref())
@@ -183,10 +182,9 @@ pub(crate) fn wired_type(
         let node = ui_graph.nodes.get(upstream.0)?;
         let types = match &node.kind {
             // No output: nothing is wired from them.
-            UiNodeKind::Output(_)
-            | UiNodeKind::Rule(_)
-            | UiNodeKind::Population(_)
-            | UiNodeKind::TableSpawner(_) => continue,
+            UiNodeKind::Output(_) | UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => {
+                continue;
+            }
             UiNodeKind::Scene(call) => {
                 let interface = scenes.interface(call.scene)?;
                 let placement = interface

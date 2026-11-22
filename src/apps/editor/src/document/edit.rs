@@ -189,8 +189,9 @@ pub enum Edit {
         input: InputId,
         value: Option<Value>,
     },
-    /// Whether the UiNode takes part in its scene: a disabled rule or
-    /// population is left out of its particle system, kept with its wiring.
+    /// Whether the UiNode takes part in its scene: a disabled rule or Table
+    /// of particles is left out of its particle system, kept with its
+    /// wiring.
     /// Recompiles.
     SetEnabled {
         id: NodeId,

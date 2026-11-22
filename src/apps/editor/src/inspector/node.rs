@@ -6,6 +6,7 @@ use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
 use crate::document::{Document, NodeId, SceneId, UiNode, UiNodeKind, input_id};
 use crate::widgets::{self, Enabled};
+use coollab_formats::TableUse;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
@@ -38,17 +39,17 @@ pub(super) fn show_node(
     }
     match node.kind() {
         UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => {}
-        UiNodeKind::Population(_) => {
+        UiNodeKind::TableOfParticles(table) => {
             hint(
                 ui,
-                "The particles of the scene: one per row of the Table wired into it.",
-            );
-            return overridden_columns(ui, document, id);
-        }
-        UiNodeKind::TableSpawner(_) => {
-            hint(
-                ui,
-                "Gives birth, at each frame, to a particle per row of the Table wired into it.",
+                match table.table_use {
+                    TableUse::Population => {
+                        "The particles of the scene: one per row of the Table wired into it."
+                    }
+                    TableUse::Spawner => {
+                        "Gives birth, at each frame, to a particle per row of the Table wired into it."
+                    }
+                },
             );
             return overridden_columns(ui, document, id);
         }

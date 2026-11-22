@@ -28,8 +28,7 @@ impl Command for SetLabel {
                 UiNodeKind::Scene(_)
                 | UiNodeKind::InheritedInput(_)
                 | UiNodeKind::Rule(_)
-                | UiNodeKind::Population(_)
-                | UiNodeKind::TableSpawner(_) => {
+                | UiNodeKind::TableOfParticles(_) => {
                     return Err(internal_error!(
                         "renaming node {}, which has no label",
                         self.node
@@ -59,8 +58,7 @@ impl Command for SetLabel {
             UiNodeKind::Scene(_)
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::Population(_)
-            | UiNodeKind::TableSpawner(_) => Availability::Unavailable {
+            | UiNodeKind::TableOfParticles(_) => Availability::Unavailable {
                 reason: format!(
                     "node {id} has no label of its own: only Input, Output and Value nodes do"
                 ),
