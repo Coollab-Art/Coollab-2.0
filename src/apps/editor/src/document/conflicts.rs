@@ -43,6 +43,8 @@ pub enum Field {
     NodePosition(NodeId),
     /// Whether the UiNode is enabled.
     NodeEnabled(NodeId),
+    /// Which particles the UiNode's stages run on, or it draws.
+    NodeFilter(NodeId),
     /// One field of what the UiNode is (`UiNodeKind`), by its key: its
     /// variant (`kind`), what it runs, an Input's label...
     NodeKind(NodeId, String),
@@ -96,6 +98,10 @@ fn edit_setting(
         Field::NodeEnabled(id) => Edit::SetEnabled {
             id: *id,
             enabled: store::from_loro::<bool>(value)?,
+        },
+        Field::NodeFilter(id) => Edit::SetFilter {
+            id: *id,
+            filter: store::filter_from_loro(value)?,
         },
         Field::PinValue(id, input) => Edit::SetPinValue {
             id: *id,

@@ -76,6 +76,7 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
         id: NodeId::new(0, counter),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
+        filter: Default::default(),
     })
 }
 

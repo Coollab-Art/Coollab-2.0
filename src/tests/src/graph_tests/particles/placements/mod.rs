@@ -112,6 +112,7 @@ fn scene() -> Result<(DataGraph, Interface, Table)> {
                 id: NodeId::new(0, 3),
                 rule: Arc::new(reflect_rule(&read_particle_rule(DRAWS)?.source)?),
                 undriven: HashSet::new(),
+                filter: Default::default(),
             }],
             populations: vec![ParticlePopulation {
                 id: NodeId::new(0, 4),

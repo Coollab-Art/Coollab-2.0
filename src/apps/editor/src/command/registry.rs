@@ -96,6 +96,7 @@ registry! {
     entry!(graph::set_pin_value::SetPinValue),
     entry!(graph::set_editing_spec::SetEditingSpec),
     entry!(graph::set_enabled::SetEnabled),
+    entry!(graph::set_filter::SetFilter),
     entry!(graph::set_label::SetLabel),
     entry!(graph::convert_to_input::ConvertToInput),
     entry!(graph::convert_to_local_value::ConvertToLocalValue),

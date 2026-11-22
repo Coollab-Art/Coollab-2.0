@@ -7,7 +7,8 @@ mod order;
 mod tests;
 
 use super::{
-    CustomAttribute, Dimension, Field, ReflectedRule, StageKind, WriteMode, role_encoding,
+    AtBirth, CustomAttribute, Dimension, Field, ParticleFilter, ReflectedRule, StageKind,
+    WriteMode, role_at_birth, role_encoding,
 };
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::NodeId;
@@ -36,8 +37,10 @@ pub struct RuleInstance<'a> {
     /// The roles whose `drive_<role>` toggle is off: their writes are dropped before anything
     /// else.
     pub undriven: HashSet<ElementRole>,
-    /// The spawn sources its `init` reaches.
-    pub reach: InitReach,
+    /// The particles its stages run on: a source filter on its `init` picks the births it
+    /// joins, at no cost; on any other stage, the filter is tested on each particle. Its
+    /// spawning stages run unfiltered (`StageKind::is_filtered`).
+    pub filter: ParticleFilter,
 }
 
 pub struct Population {
@@ -59,14 +62,6 @@ pub struct TableSpawner {
     pub forwards_columns: bool,
 }
 
-/// The spawn sources an Init rule reaches: all of them, or those a `where spawner = X` filter
-/// names.
-#[derive(Clone, PartialEq, Debug)]
-pub enum InitReach {
-    AllSources,
-    Only(Vec<NodeId>),
-}
-
 /// What creates particles: the population, a spawner rule (one defining `emit_count`), or a
 /// Table spawner.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -86,8 +81,8 @@ impl SpawnSource {
     }
 }
 
-/// A particle attribute: a role, shared by every rule, a rule instance's custom attribute, or
-/// the hidden row of its Table spawner's Table a particle was born of.
+/// A particle attribute: a role, shared by every rule, a rule instance's custom attribute, the
+/// hidden row of its Table spawner's Table a particle was born of, or its hidden source.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum AttributeKey {
     Role(ElementRole),
@@ -96,9 +91,24 @@ pub enum AttributeKey {
     /// (`TableSpawner::forwards_columns`), which it reads them through; `u32::MAX` for a
     /// particle of another source.
     SourceRow,
+    /// The index among the plan's births of the source a particle was born of: kept only when a
+    /// filter tests it (`ParticleFilter::sources`), on a stage other than `init` or on a
+    /// renderer. Folded in a fixed population, whose one source is its population.
+    Spawner,
 }
 
 impl AttributeKey {
+    /// Where a particle born of a row of a Table takes it from: a role as `role_at_birth` says,
+    /// anything else from its pool, no Table column playing it.
+    pub fn at_birth(&self) -> AtBirth {
+        match self {
+            AttributeKey::Role(role) => role_at_birth(*role),
+            AttributeKey::Custom(..) | AttributeKey::SourceRow | AttributeKey::Spawner => {
+                AtBirth::FromItsPool
+            }
+        }
+    }
+
     /// The id of the state of its slots named `purpose`: its own, never its place among the
     /// others', so a recompile adding an attribute keeps every other state
     /// (`283-Spawn from Table and Deaths Table.md`).
@@ -107,6 +117,7 @@ impl AttributeKey {
             AttributeKey::Role(role) => format!("role {}", role.slot_id()),
             AttributeKey::Custom(rule, id) => format!("custom {rule} {id}"),
             AttributeKey::SourceRow => "source row".to_owned(),
+            AttributeKey::Spawner => "spawner".to_owned(),
         };
         StateId::named(&format!("{purpose} {key}"))
     }
@@ -310,7 +321,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         || (source.rules.iter())
             .any(|rule| writes(rule).contains(&AttributeKey::Role(ElementRole::Velocity)));
     let dies_of_age = mode == Mode::Pool;
-    let attributes = attributes(source, integrate, !forces.is_empty(), dies_of_age)?;
+    let attributes = attributes(source, mode, integrate, !forces.is_empty())?;
     let advance_age =
         (attributes.iter()).any(|attribute| attribute.key == AttributeKey::Role(ElementRole::Age));
     let kept: HashSet<&AttributeKey> = attributes.iter().map(|attribute| &attribute.key).collect();
@@ -369,10 +380,11 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
 /// `age`, read, is updated: the built-in aging advances it.
 fn attributes(
     source: &SystemSource,
+    mode: Mode,
     integrate: bool,
     has_forces: bool,
-    dies_of_age: bool,
 ) -> Result<Vec<Attribute>> {
+    let dies_of_age = mode == Mode::Pool;
     let mut born: HashSet<AttributeKey> = HashSet::from([AttributeKey::Role(ElementRole::Id)]);
     let mut updated = HashSet::new();
     let mut read: HashSet<AttributeKey> = source.external_reads.iter().cloned().collect();
@@ -413,12 +425,16 @@ fn attributes(
         read.insert(AttributeKey::Role(ElementRole::Age));
         read.insert(AttributeKey::Role(ElementRole::Lifetime));
     }
+    // Given at birth by each spawning kernel; a fixed population's one source is folded.
+    if mode == Mode::Pool && read.contains(&AttributeKey::Spawner) {
+        born.insert(AttributeKey::Spawner);
+    }
     for key in born.iter().chain(&updated) {
         let is_public = match key {
             AttributeKey::Role(_) => true,
             AttributeKey::Custom(id, attribute) => custom_attribute(source, *id, attribute)
                 .is_some_and(|declaration| declaration.public),
-            AttributeKey::SourceRow => false,
+            AttributeKey::SourceRow | AttributeKey::Spawner => false,
         };
         if is_public {
             read.insert(key.clone());
@@ -457,7 +473,7 @@ fn encoding_of(source: &SystemSource, key: &AttributeKey) -> Option<Encoding> {
             .iter()
             .find(|(dimension, _)| *dimension == source.dimension)
             .map(|(_, encoding)| *encoding),
-        AttributeKey::SourceRow => Some(Encoding::Integer(IntWidth::U32)),
+        AttributeKey::SourceRow | AttributeKey::Spawner => Some(Encoding::Integer(IntWidth::U32)),
     }
 }
 
@@ -612,10 +628,7 @@ fn defines(rule: &RuleInstance, kind: StageKind) -> bool {
 
 fn reaches(rule: &RuleInstance, source: SpawnSource) -> bool {
     defines(rule, StageKind::Init)
-        && match &rule.reach {
-            InitReach::AllSources => true,
-            InitReach::Only(sources) => sources.contains(&source.id()),
-        }
+        && (rule.filter.sources.is_empty() || rule.filter.sources.contains(&source.id()))
 }
 
 /// Every attribute `rule` writes in any stage.
@@ -648,28 +661,47 @@ pub(super) fn stage_written_fields(
         .filter_map(|field| Some((attribute_key(rule, field)?, field.clone())))
         .filter(|(key, _)| match key {
             AttributeKey::Role(role) => !rule.undriven.contains(role),
-            AttributeKey::Custom(..) | AttributeKey::SourceRow => true,
+            AttributeKey::Custom(..) | AttributeKey::SourceRow | AttributeKey::Spawner => true,
         })
         .collect()
 }
 
 /// What `rule` reads in its stage `kind`: a `normalized_age`, the age and the lifetime it derives
-/// from.
+/// from; and what its filter tests there (`filter_reads`).
 fn stage_reads(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
-    let Some(input) = rule.rule.stage(kind).and_then(|stage| stage.input.as_ref()) else {
+    let Some(stage) = rule.rule.stage(kind) else {
         return Vec::new();
     };
-    (input.fields.iter())
-        .flat_map(|field| match field {
-            Field::NormalizedAge => vec![
-                AttributeKey::Role(ElementRole::Age),
-                AttributeKey::Role(ElementRole::Lifetime),
-            ],
-            Field::Role(_) | Field::Force | Field::Custom(_) => {
-                attribute_key(rule, field).into_iter().collect()
-            }
-        })
-        .collect()
+    let mut reads = filter_reads(&rule.filter, kind);
+    let Some(input) = &stage.input else {
+        return reads;
+    };
+    reads.extend((input.fields.iter()).flat_map(|field| match field {
+        Field::NormalizedAge => vec![
+            AttributeKey::Role(ElementRole::Age),
+            AttributeKey::Role(ElementRole::Lifetime),
+        ],
+        Field::Role(_) | Field::Force | Field::Custom(_) => {
+            attribute_key(rule, field).into_iter().collect()
+        }
+    }));
+    reads
+}
+
+/// What `filter` tests for a stage `kind` to run: its condition's roles, and each particle's
+/// source - except on `init`, whose source filter picks the births it joins instead - nothing
+/// for a stage that runs unfiltered.
+pub(super) fn filter_reads(filter: &ParticleFilter, kind: StageKind) -> Vec<AttributeKey> {
+    if !kind.is_filtered() {
+        return Vec::new();
+    }
+    let mut reads: Vec<AttributeKey> = (filter.condition_roles().into_iter())
+        .map(AttributeKey::Role)
+        .collect();
+    if kind != StageKind::Init && !filter.sources.is_empty() {
+        reads.push(AttributeKey::Spawner);
+    }
+    reads
 }
 
 pub(super) fn attribute_key(rule: &RuleInstance, field: &Field) -> Option<AttributeKey> {

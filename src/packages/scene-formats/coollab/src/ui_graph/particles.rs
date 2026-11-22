@@ -22,7 +22,7 @@ use compiler::image::flat_color_image;
 use compiler::ir::DtnConstant;
 use compiler::particles::{
     AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, ParticleSources, ParticleTableSpawner, ReflectedRule, Writer,
+    ParticleRuleInstance, ParticleSources, ParticleTableSpawner, ReflectedRule, StageKind, Writer,
     drive_toggle_id, highest_min_rate,
 };
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction, produced_slot_type};
@@ -226,9 +226,11 @@ fn rule_instance(
         .clone()
         .map_err(at_node(node))?;
     rule_inputs(&rule, node, parts.dimension)?;
+    node.filter.verify(parts.dimension).map_err(at_node(node))?;
     Ok(ParticleRuleInstance {
         id: node.id,
         undriven: undriven_roles(&rule, node, parts.dimension),
+        filter: node.filter.clone(),
         rule,
     })
 }
@@ -308,6 +310,46 @@ pub fn shows_only_with_its_particle_scene(
         | UiNodeKind::Output(_)
         | UiNodeKind::Value(_) => false,
     })
+}
+
+/// The UiNodes of the particle scene `ui_graph` a filter may name as its
+/// sources (`ParticleFilter::sources`), enabled or not: its Tables of
+/// particles and its spawner rules.
+pub fn particle_sources(ui_graph: &UiGraph, rules: &ParticleRules) -> Vec<NodeId> {
+    (ui_graph.nodes.iter())
+        .filter(|node| match &node.kind {
+            UiNodeKind::TableOfParticles(_) => true,
+            UiNodeKind::Rule(call) => spawns(rules, call.entry),
+            UiNodeKind::Scene(_)
+            | UiNodeKind::Input(_)
+            | UiNodeKind::InheritedInput(_)
+            | UiNodeKind::Output(_)
+            | UiNodeKind::Value(_) => false,
+        })
+        .map(|node| node.id)
+        .collect()
+}
+
+/// Whether a UiNode of `kind`, in a particle scene of `rules`, takes a
+/// filter: a rule spawning nothing - a spawner has no particle to test yet.
+pub fn takes_a_filter(kind: &UiNodeKind, rules: &ParticleRules) -> bool {
+    match kind {
+        UiNodeKind::Rule(call) => !spawns(rules, call.entry),
+        UiNodeKind::TableOfParticles(_)
+        | UiNodeKind::Scene(_)
+        | UiNodeKind::Input(_)
+        | UiNodeKind::InheritedInput(_)
+        | UiNodeKind::Output(_)
+        | UiNodeKind::Value(_) => false,
+    }
+}
+
+/// Whether the rule `entry` of `rules` is a spawner; not for one that does
+/// not load.
+fn spawns(rules: &ParticleRules, entry: crate::RuleId) -> bool {
+    (rules.get(&entry))
+        .and_then(|rule| rule.as_ref().ok())
+        .is_some_and(|rule| rule.stage(StageKind::EmitCount).is_some())
 }
 
 /// Whether a particle scene of UiNodes of `kinds` makes no particles yet: no
@@ -394,6 +436,7 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
                 AttributeKey::Role(role) => role.label().to_owned(),
                 AttributeKey::Custom(_, id) => id.to_string(),
                 AttributeKey::SourceRow => "source row".to_owned(),
+                AttributeKey::Spawner => "source".to_owned(),
             };
             (
                 user_error!(

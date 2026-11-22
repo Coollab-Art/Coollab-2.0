@@ -244,9 +244,9 @@ fn loser(conflict: &Conflict, winners: &BTreeSet<NodeId>) -> Option<TurnOff> {
                 .map(|node| TurnOff::Drive { node, role: *role })
         }
         // One rule instance's own attribute: two of its stages, which its
-        // reflection refuses. The source row: no rule writes it.
+        // reflection refuses. The source row and the source: no rule writes them.
         Conflict::TwoSets {
-            attribute: AttributeKey::Custom(..) | AttributeKey::SourceRow,
+            attribute: AttributeKey::Custom(..) | AttributeKey::SourceRow | AttributeKey::Spawner,
             ..
         } => None,
     }

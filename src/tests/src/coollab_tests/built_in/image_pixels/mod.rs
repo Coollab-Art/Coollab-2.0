@@ -1,10 +1,11 @@
 //! Image pixels, built in, placed on the image file beside the test (`pattern.png`, the 64x36
-//! test pattern), its `keep_by` set to Brightness on its pin as the editor's dropdown sets it -
-//! the option's label and index - and its `threshold` to 0.5, its pixels drawn by the Sprites
-//! built in: the preview of the Sprites UiNode is the pattern's bright pixels as dots - its white
-//! border and circle, its yellow, green and bright parts of the hue gradient - and none of its
-//! dark grey, nor its red and blue corners, darker than the threshold. A `keep_by` reaching the
-//! shader as no option would keep no pixel, and show nothing.
+//! test pattern), its `keep_by` set to Brightness on its pin as a dropdown saved it when
+//! Brightness was its first option - the label, and the int 0, now Alpha's position - and its
+//! `threshold` to 0.5, its pixels drawn by the Sprites built in: the preview of the Sprites UiNode
+//! is the pattern's bright pixels as dots - its white border and circle, its yellow, green and
+//! bright parts of the hue gradient - and none of its dark grey, nor its red and blue corners,
+//! darker than the threshold. A `keep_by` read by its stale int would keep every opaque pixel,
+//! and show the whole pattern.
 
 use crate::Result;
 use crate::coollab_tests::Project;
@@ -16,7 +17,7 @@ use coollab_formats::{BuiltInSource, SceneCall, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use runtime::{NodeId, ValueKey};
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
-use slots::prelude::{EnumValue, NumberValue, Value};
+use slots::prelude::{EnumOption, EnumValue, NumberValue, Value};
 use slots::{EnumValueBridge, SlotId, SlotPath};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -30,10 +31,10 @@ pub fn test() -> Result<Project> {
     let pattern = ui_node("pattern", UiNodeKind::Scene(SceneCall::new(PATTERN)));
     let pixels = ui_node("pixels", UiNodeKind::Scene(SceneCall::new(IMAGE_PIXELS)));
     let sprites = ui_node("sprites", UiNodeKind::Scene(SceneCall::new(SPRITES)));
-    let brightness = (KeepPixelsBy::dropdown_options().iter())
-        .find(|option| option.as_string == KeepPixelsBy::Brightness.label())
-        .map(EnumValue::from_option)
-        .unwrap();
+    let brightness = EnumValue::from_option(&EnumOption {
+        as_int: 0,
+        as_string: KeepPixelsBy::Brightness.label().to_owned(),
+    });
     let values = vec![
         (pin_key(&pixels, "keep_by")?, Value::Enum(brightness)),
         (
@@ -96,6 +97,7 @@ fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
         split_inputs: BTreeSet::new(),
         enabled: true,
         compile_time_values: Default::default(),
+        filter: Default::default(),
     }
 }
 

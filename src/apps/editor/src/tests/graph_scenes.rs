@@ -40,6 +40,7 @@ fn paste(editor: &mut TestEditor, scene: SceneId, kind: UiNodeKind) {
             pin_values: Default::default(),
             split_pins: Default::default(),
             enabled: true,
+            filter: Default::default(),
         }],
         ..PortableNodes::default()
     };

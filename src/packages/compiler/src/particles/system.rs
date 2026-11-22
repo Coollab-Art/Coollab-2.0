@@ -9,9 +9,9 @@ use super::pool::{
     DEFAULT_INITIAL_CAPACITY, MIN_RATE, PoolParts, StepsRate, pool_callee_graph, pool_output_table,
     pool_outputs,
 };
-use super::roles::column_playing;
+use super::roles::{AtBirth, column_playing, role_at_birth};
 use super::{
-    AttributeKey, Composition, Conflict, Dimension, InitReach, Mode, ParticleSystemPlan,
+    AttributeKey, Composition, Conflict, Dimension, Mode, ParticleFilter, ParticleSystemPlan,
     Population, ReflectedRule, RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner,
     Writer, find_conflicts, plan_particle_system,
 };
@@ -41,13 +41,14 @@ use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
 /// A rule placed in a system: by the UiNode placing it, with the roles whose `drive_<role>`
-/// toggle is off.
+/// toggle is off and the particles its stages run on.
 #[derive(Clone, Debug)]
 pub struct ParticleRuleInstance {
     pub id: NodeId,
     /// Shared with its reflection, which the editor keeps.
     pub rule: Arc<ReflectedRule>,
     pub undriven: HashSet<ElementRole>,
+    pub filter: ParticleFilter,
 }
 
 /// Where a system's minimum rate comes from: the highest `min_rate` of its rules, or that and an
@@ -789,13 +790,11 @@ pub(super) fn forwarded_columns(
         .map_or(&[], |spawner| spawner.forwarded.as_slice())
 }
 
-/// Of the roles the columns of a Table spawner's Table play, those its particles start with: a
-/// newborn is of age 0, and of an id its pool hands out, whatever its row says - so another
-/// system's deaths Table, whose rows carry their dead particles' ids and ages, spawns fresh
-/// particles (`283-Spawn from Table and Deaths Table.md`).
+/// Of the roles the columns of a Table spawner's Table play, those its particles start with
+/// (`role_at_birth`).
 fn spawned_roles(playing: Vec<(ElementRole, SlotId)>) -> Vec<(ElementRole, SlotId)> {
     (playing.into_iter())
-        .filter(|(role, _)| !matches!(role, ElementRole::Id | ElementRole::Age))
+        .filter(|(role, _)| role_at_birth(*role) == AtBirth::FromItsRow)
         .collect()
 }
 
@@ -904,7 +903,7 @@ fn system_source<'a>(
                 id: rule.id,
                 rule: &rule.rule,
                 undriven: rule.undriven.clone(),
-                reach: InitReach::AllSources,
+                filter: rule.filter.clone(),
             })
             .collect(),
         populations,
@@ -1555,6 +1554,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(
                 .unwrap(),
             ),
             undriven: HashSet::new(),
+            filter: Default::default(),
         };
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
@@ -1793,6 +1793,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
                     id: NodeId::new(0, 1),
                     rule: Arc::new(rule),
                     undriven: HashSet::new(),
+                    filter: Default::default(),
                 }],
                 ..ParticleSources::default()
             },
@@ -2086,6 +2087,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             id: NodeId::new(0, counter),
             rule: Arc::new(rule),
             undriven: HashSet::new(),
+            filter: Default::default(),
         }
     }
 }

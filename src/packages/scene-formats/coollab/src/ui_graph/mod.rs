@@ -63,7 +63,7 @@ pub use particle_resolution::{
 };
 pub use particles::{
     MIN_RATE_INPUT, build_particle_preview_graph, makes_no_particles, particle_rules_min_rate,
-    renderer_table_input, shows_only_with_its_particle_scene,
+    particle_sources, renderer_table_input, shows_only_with_its_particle_scene, takes_a_filter,
 };
 pub(crate) use particles::{
     ParticleSceneParts, build_particle_scene_graph, particle_scene_interface,
@@ -74,6 +74,7 @@ use crate::{OutputDeclaration, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use compiler::ir::UpdateRate;
+use compiler::particles::ParticleFilter;
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
 use place::place_ui_node;
 use runtime::NodeId;
@@ -127,6 +128,9 @@ pub struct UiNode {
     /// toggles), by slot: compiled into what it compiles to, so changing one
     /// recompiles. One not set takes its slot's default.
     pub compile_time_values: BTreeMap<SlotId, Value>,
+    /// Which particles a rule's stages run on, or a renderer draws, its sources by the UiNode
+    /// placing each in its particle scene: every particle for any other UiNode.
+    pub filter: ParticleFilter,
 }
 
 impl UiNode {
@@ -142,9 +146,10 @@ impl UiNode {
             input_default,
             enabled,
             compile_time_values,
+            filter,
         } = self;
         (instance_label, id, update_rate.map(|_| ()), split_inputs).hash(compiled);
-        enabled.hash(compiled);
+        (enabled, filter).hash(compiled);
         for (slot, value) in compile_time_values {
             slot.hash(compiled);
             hash_value(value, compiled);
@@ -199,6 +204,7 @@ impl UiGraph {
                     input_default: None,
                     enabled: true,
                     compile_time_values: Default::default(),
+                    filter: Default::default(),
                 })
                 .collect(),
             connections: Vec::new(),

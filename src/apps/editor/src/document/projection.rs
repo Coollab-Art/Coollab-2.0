@@ -437,11 +437,12 @@ impl Document {
                         .map(|(node, shown)| {
                             let payload = &shown.payload;
                             let pin_values_and_split_pins = format!(
-                                "{:?} {:?} {:?} {}",
+                                "{:?} {:?} {:?} {} {:?}",
                                 payload.pin_values,
                                 payload.split_pins,
                                 payload.placement,
-                                payload.enabled
+                                payload.enabled,
+                                payload.filter
                             );
                             let has_interface = payload.interface.is_some();
                             (
@@ -540,7 +541,8 @@ impl GraphSource {
                     compiled_changed
                         || interface_changed
                         || compile_time_changed
-                        || existing.payload.enabled != node.enabled,
+                        || existing.payload.enabled != node.enabled
+                        || existing.payload.filter != node.filter,
                 ) {
                     (true, _) => NodeChange::Pins,
                     (false, true) => NodeChange::Graph,
@@ -553,14 +555,20 @@ impl GraphSource {
                 existing.payload.split_pins = split_pins;
                 existing.payload.pin_values = node.pin_values;
                 existing.payload.enabled = node.enabled;
+                existing.payload.filter = node.filter;
                 if existing.pos != node.pos {
                     self.graph.set_pos(id, node.pos);
                 }
                 change
             }
             None => {
-                let payload =
-                    UiNode::without_interface(node.kind, node.pin_values, split_pins, node.enabled);
+                let payload = UiNode::without_interface(
+                    node.kind,
+                    node.pin_values,
+                    split_pins,
+                    node.enabled,
+                    node.filter,
+                );
                 self.graph
                     .add_node(id, payload, node.pos)
                     .map_err(|_| internal_error!("node {id} was projected twice"))?;

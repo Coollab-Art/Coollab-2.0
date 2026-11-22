@@ -398,6 +398,7 @@ fn add_portable_nodes(
     }
 
     let mut added = BTreeMap::new();
+    let mut filters = Vec::new();
     for node in nodes.nodes {
         let id = ctx.node_ids.mint();
         added.insert(node.id, id);
@@ -425,6 +426,9 @@ fn add_portable_nodes(
         if !node.enabled {
             ctx.apply(Edit::SetEnabled { id, enabled: false })?;
         }
+        if !node.filter.lets_every_particle_pass() {
+            filters.push((id, node.filter));
+        }
         for pin in node.split_pins {
             ctx.apply(Edit::SetSplit {
                 id,
@@ -447,6 +451,13 @@ fn add_portable_nodes(
                 ..wire.to
             },
         }))?;
+    }
+    // Once every copy has its id: a source copied too is its copy, any other kept as it was.
+    for (id, mut filter) in filters {
+        for source in &mut filter.sources {
+            *source = added.get(source).copied().unwrap_or(*source);
+        }
+        ctx.apply(Edit::SetFilter { id, filter })?;
     }
     Ok(added)
 }

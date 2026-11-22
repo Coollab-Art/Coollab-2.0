@@ -7,6 +7,7 @@
 //! split, drawn under it (`PinAddress`).
 
 use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
+use compiler::particles::ParticleFilter;
 use coollab_formats::ui_graph::renderer_table_input;
 use coollab_formats::{AuthoredSceneKind, RuleCall, inherited_input_name, rule_pins};
 pub use coollab_formats::{SceneCall, UiNodeKind};
@@ -50,6 +51,10 @@ pub struct UiNode {
     /// and shown disabled. Beside `kind`, since it is meant for every UiNode, which
     /// a graph scene will bypass. Recompiles when it changes.
     pub(super) enabled: bool,
+    /// Which particles a rule's stages run on, or a renderer draws: every
+    /// particle for any other UiNode. Beside `kind`, like `enabled`.
+    /// Recompiles when it changes.
+    pub(super) filter: ParticleFilter,
     /// The slots of the scene it places, of the rule it places, or an
     /// Input's or Output's own (`UiNodeKind::own_interface`). Derived, never
     /// edited: taken from the same `CallableScene` compilation places - the
@@ -164,7 +169,13 @@ impl UiNode {
         id: NodeId,
         placed_in: AuthoredSceneSpec,
     ) -> Self {
-        let mut node = Self::without_interface(kind, BTreeMap::new(), BTreeSet::new(), true);
+        let mut node = Self::without_interface(
+            kind,
+            BTreeMap::new(),
+            BTreeSet::new(),
+            true,
+            ParticleFilter::default(),
+        );
         node.refresh_from_entries(entries, id, placed_in);
         node
     }
@@ -175,12 +186,14 @@ impl UiNode {
         pin_values: BTreeMap<InputId, Value>,
         split_pins: BTreeSet<PinAddress>,
         enabled: bool,
+        filter: ParticleFilter,
     ) -> Self {
         Self {
             kind,
             pin_values,
             split_pins,
             enabled,
+            filter,
             interface: None,
             placement: Placement::default(),
             instance_label: String::new(),
@@ -274,6 +287,10 @@ impl UiNode {
 
     pub fn enabled(&self) -> bool {
         self.enabled
+    }
+
+    pub fn filter(&self) -> &ParticleFilter {
+        &self.filter
     }
 
     /// Whether it may be disabled: a rule or a Table of particles - a

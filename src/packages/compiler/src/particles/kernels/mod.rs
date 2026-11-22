@@ -229,6 +229,7 @@ fn compose_kernel(
     let interface = kernel_interface(source, plan, &rules, called, purpose)?;
     let mut composer = WgslComposer::new(&interface.prelude)?;
     let mut parts = HashMap::new();
+    let mut conditions = HashMap::new();
     for (index, rule) in rules.iter().enumerate() {
         if !is_called(rule, called) {
             continue;
@@ -242,6 +243,13 @@ fn compose_kernel(
         })?;
         let part = composer.add_part(&format!("{}\n{slot_functions}", rule.rule.wgsl))?;
         parts.insert(rule.id, (index, part));
+        let filters_a_called_stage =
+            (called_stages(rule, called)).any(|stage| stage.kind.is_filtered());
+        if filters_a_called_stage
+            && let Some(condition) = rule.filter.condition_wgsl(source.dimension)?
+        {
+            conditions.insert(rule.id, composer.add_part(&condition)?);
+        }
     }
     let element_id = local_name(&AttributeKey::Role(ElementRole::Id), &rules)?;
     let (element_id, step) = match purpose {
@@ -266,6 +274,7 @@ fn compose_kernel(
             plan,
             rules: &rules,
             parts: &parts,
+            conditions: &conditions,
             written,
             attribute_bindings: &interface.attribute_bindings,
             column_bindings: &interface.column_bindings,
@@ -468,6 +477,7 @@ fn local_name(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
             format!("custom{index}_{attribute}")
         }
         AttributeKey::SourceRow => "source_row".to_owned(),
+        AttributeKey::Spawner => "spawn_source".to_owned(),
     })
 }
 
@@ -482,6 +492,8 @@ struct Entry<'a> {
     plan: &'a ParticleSystemPlan,
     rules: &'a [&'a RuleInstance<'a>],
     parts: &'a HashMap<NodeId, (usize, PartNames)>,
+    /// The part of the condition of each rule whose filter has one.
+    conditions: &'a HashMap<NodeId, PartNames>,
     written: &'a WrittenNames<'a>,
     attribute_bindings: &'a [(AttributeKey, String)],
     column_bindings: &'a [(ElementRole, String)],
@@ -505,10 +517,11 @@ impl Entry<'_> {
         let mut force_outputs = Vec::new();
         for id in &self.plan.forces {
             let output = self.call(*id, StageKind::Force, &mut body)?;
-            body += &format!(
-                "    force += {output}.{};\n",
+            body += &output.when_passed(format!(
+                "force += {}.{};",
+                output.result,
                 self.member(*id, StageKind::Force, "force")?
-            );
+            ));
             force_outputs.push((*id, output));
         }
         body += &self.compose_all(
@@ -545,7 +558,7 @@ impl Entry<'_> {
                 AttributeKey::Role(role) => (self.column_bindings.iter())
                     .find(|(candidate, _)| candidate == role)
                     .map(|(_, name)| format!("{name}[index]")),
-                AttributeKey::Custom(..) | AttributeKey::SourceRow => None,
+                AttributeKey::Custom(..) | AttributeKey::SourceRow | AttributeKey::Spawner => None,
             };
             let value = match (column, &attribute.key) {
                 (Some(column), _) => column,
@@ -602,6 +615,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 Ok(format!("{}()", attribute_wgsl_type(attribute.encoding)?))
             }
             AttributeKey::SourceRow => Ok(NO_SOURCE_ROW.to_owned()),
+            // A fixed population's births are its population's alone.
+            AttributeKey::Spawner => Ok("0u".to_owned()),
         }
     }
 
@@ -662,7 +677,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         &self,
         compositions: &BTreeMap<AttributeKey, Composition>,
         kind: StageKind,
-        outputs: &[(NodeId, String)],
+        outputs: &[(NodeId, Called)],
     ) -> Result<String> {
         let mut body = String::new();
         for (key, composition) in compositions {
@@ -677,34 +692,36 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         key: &AttributeKey,
         composition: &Composition,
         kind: StageKind,
-        outputs: &[(NodeId, String)],
+        outputs: &[(NodeId, Called)],
     ) -> Result<String> {
         let local = local_name(key, self.rules)?;
-        let value_of = |id: NodeId| -> Result<String> {
+        // Each write counts only for a particle its writer's filter passed.
+        let write = |id: NodeId, operator: &str| -> Result<String> {
             let output = (outputs.iter())
                 .find(|(writer, _)| *writer == id)
                 .map(|(_, output)| output)
                 .with_internal_context(|| format!("no output of {id} to compose {key:?}"))?;
-            Ok(format!(
-                "{output}.{}",
+            Ok(output.when_passed(format!(
+                "{local} {operator} {}.{};",
+                output.result,
                 self.member(id, kind, &field_label(key))?
-            ))
+            )))
         };
         let mut body = String::new();
         if let Some(Writer::Rule(id, _)) = composition.set {
-            body += &format!("    {local} = {};\n", value_of(id)?);
+            body += &write(id, "=")?;
         }
         for id in &composition.multiply {
-            body += &format!("    {local} *= {};\n", value_of(*id)?);
+            body += &write(*id, "*=")?;
         }
         for id in &composition.add {
-            body += &format!("    {local} += {};\n", value_of(*id)?);
+            body += &write(*id, "+=")?;
         }
         Ok(body)
     }
 
     /// A constraint's writes, each composed in sequence onto the previous constraints'.
-    fn assign_outputs(&self, id: NodeId, kind: StageKind, output: &str) -> Result<String> {
+    fn assign_outputs(&self, id: NodeId, kind: StageKind, output: &Called) -> Result<String> {
         let rule = self.rule(id)?;
         let mut body = String::new();
         for (key, field) in stage_written_fields(rule, kind) {
@@ -716,18 +733,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 WriteMode::Multiply => "*=",
                 WriteMode::Add => "+=",
             };
-            body += &format!(
-                "    {} {operator} {output}.{};\n",
+            body += &output.when_passed(format!(
+                "{} {operator} {}.{};",
                 local_name(&key, self.rules)?,
+                output.result,
                 self.member(id, kind, &field_label(&key))?
-            );
+            ));
         }
         Ok(body)
     }
 
-    /// Calls `id`'s stage `kind` with its input struct built from the locals, binds its result
-    /// and returns the binding's name.
-    fn call(&self, id: NodeId, kind: StageKind, body: &mut String) -> Result<String> {
+    /// Calls `id`'s stage `kind` with its input struct built from the locals, binds its result,
+    /// and for a stage its rule's filter decides, whether the particle passed it.
+    fn call(&self, id: NodeId, kind: StageKind, body: &mut String) -> Result<Called> {
         let rule = self.rule(id)?;
         let (index, part) = self.part(id)?;
         let stage = rule
@@ -750,7 +768,51 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             "    let {output} = {}({arguments});\n",
             self.written.part_item(part, kind.function_name())?
         ));
-        Ok(output)
+        let passes = match self.filter_test(rule, kind)? {
+            Some(test) => {
+                let passes = format!("passes{index}_{}", kind.function_name());
+                body.push_str(&format!("    let {passes} = {test};\n"));
+                Some(passes)
+            }
+            None => None,
+        };
+        Ok(Called {
+            result: output,
+            passes,
+        })
+    }
+
+    /// Whether a particle passes `rule`'s filter for its stage `kind`, as a WGSL boolean over the
+    /// locals: of one of its sources - besides on `init`, which joins only their births - and
+    /// its condition holding. `None` when every particle passes.
+    fn filter_test(&self, rule: &RuleInstance, kind: StageKind) -> Result<Option<String>> {
+        if !kind.is_filtered() {
+            return Ok(None);
+        }
+        let mut tests = Vec::new();
+        if kind != StageKind::Init && !rule.filter.sources.is_empty() {
+            let spawner = local_name(&AttributeKey::Spawner, self.rules)?;
+            // A source gone from the system passes nothing.
+            let of_source: Vec<String> = (self.plan.births.iter().enumerate())
+                .filter(|(_, birth)| rule.filter.sources.contains(&birth.source.id()))
+                .map(|(index, _)| format!("{spawner} == {index}u"))
+                .collect();
+            tests.push(match of_source.is_empty() {
+                true => "false".to_owned(),
+                false => format!("({})", of_source.join(" || ")),
+            });
+        }
+        if let Some(condition) = self.conditions.get(&rule.id) {
+            let arguments: Vec<String> = (rule.filter.condition_roles().into_iter())
+                .map(|role| role.slot_id().to_string())
+                .collect();
+            tests.push(format!(
+                "{}({})",
+                self.written.part_item(condition, "condition")?,
+                arguments.join(", ")
+            ));
+        }
+        Ok((!tests.is_empty()).then(|| tests.join(" && ")))
     }
 
     fn input_values(&self, rule: &RuleInstance, input: &StageStruct) -> Result<Vec<String>> {
@@ -799,6 +861,25 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     }
 }
 
+/// What a kernel's entry point binds of a stage it called (`Entry::call`).
+struct Called {
+    /// The binding of what it returned.
+    result: String,
+    /// The binding of whether the particle passed its rule's filter; `None` when every particle
+    /// does.
+    passes: Option<String>,
+}
+
+impl Called {
+    /// The statement `statement`, run only for a particle that passed the filter.
+    fn when_passed(&self, statement: String) -> String {
+        match &self.passes {
+            Some(passes) => format!("    if {passes} {{ {statement} }}\n"),
+            None => format!("    {statement}\n"),
+        }
+    }
+}
+
 fn writer_ids(composition: &Composition, kind: StageKind) -> Vec<NodeId> {
     let set = match composition.set {
         Some(Writer::Rule(id, stage)) if stage == kind => Some(id),
@@ -816,6 +897,7 @@ fn field_label(key: &AttributeKey) -> String {
         AttributeKey::Role(role) => role.slot_id().to_string(),
         AttributeKey::Custom(_, attribute) => attribute.to_string(),
         AttributeKey::SourceRow => "source_row".to_owned(),
+        AttributeKey::Spawner => "spawn_source".to_owned(),
     }
 }
 
@@ -823,8 +905,8 @@ fn field_label(key: &AttributeKey) -> String {
 mod tests {
     use super::*;
     use crate::particles::{
-        DeclaredAttribute, InitReach, ParticleRuleSource, PerDimension, Population, ReflectedRule,
-        TableSpawner, plan_particle_system, reflect_rule,
+        DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, Population,
+        ReflectedRule, TableSpawner, plan_particle_system, reflect_rule,
     };
     use slots::{DeclaredInput, declared_input_slots};
     use std::collections::HashSet;
@@ -1357,6 +1439,60 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
         rule_with(wgsl, input, |_| {})
     }
 
+    /// A filtered stage's writes count only for the particles passing its filter, tested where
+    /// the stage runs: a force filtered by source and condition, a kill by condition, and an Init
+    /// filtered by condition validate, each write behind its test.
+    #[test]
+    fn a_filtered_stage_s_writes_count_only_for_the_particles_passing_it() {
+        let spray = rule(SPRAY, "speed");
+        let gravity = rule(GRAVITY, "strength");
+        let init_velocity = rule(INIT_VELOCITY, "speed");
+        let kill = rule(KILL_OLD, "lifetime");
+        let filtered = |counter, rule, sources: Vec<NodeId>, condition: &str| RuleInstance {
+            filter: ParticleFilter {
+                sources,
+                condition: Some(condition.to_owned()),
+            },
+            ..instance(counter, rule)
+        };
+        let source = SystemSource {
+            dimension: Dimension::Two,
+            rules: vec![
+                RuleInstance {
+                    undriven: HashSet::from([ElementRole::Velocity]),
+                    ..instance(1, &spray)
+                },
+                RuleInstance {
+                    undriven: HashSet::from([ElementRole::Velocity]),
+                    ..instance(2, &spray)
+                },
+                filtered(3, &gravity, vec![NodeId::new(0, 2)], "position.y > 0.0"),
+                filtered(4, &init_velocity, Vec::new(), "age < 1.0"),
+                filtered(5, &kill, Vec::new(), "velocity.y < 0.0"),
+            ],
+            populations: Vec::new(),
+            table_spawners: Vec::new(),
+            external_reads: Vec::new(),
+        };
+        let plan = plan_particle_system(&source).unwrap();
+        let update = pool_update_kernel(&source, &plan).unwrap();
+        verify_valid(&update);
+        // Both conditions, and the source the force tests.
+        assert!(update.wgsl.contains("_condition("), "{}", update.wgsl);
+        assert!(update.wgsl.contains("spawn_source"), "{}", update.wgsl);
+        for index in 0..2 {
+            let spawn = spawn_kernel(&source, &plan, index).unwrap();
+            verify_valid(&spawn);
+            // Its source stored, for the force to test.
+            assert!(
+                spawn.wgsl.contains(&format!("= {index}u;")),
+                "{}",
+                spawn.wgsl
+            );
+            assert!(spawn.wgsl.contains("_condition("), "{}", spawn.wgsl);
+        }
+    }
+
     /// The rule `wgsl` reading the Number input `input`, its source edited by `edit` first.
     fn rule_with(
         wgsl: &str,
@@ -1385,7 +1521,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
             id: NodeId::new(0, counter),
             rule,
             undriven: HashSet::new(),
-            reach: InitReach::AllSources,
+            filter: ParticleFilter::default(),
         }
     }
 }

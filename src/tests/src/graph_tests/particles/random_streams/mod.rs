@@ -132,6 +132,7 @@ fn rule(counter: u64, undriven: HashSet<ElementRole>) -> Result<ParticleRuleInst
         id: NodeId::new(0, counter),
         rule: Arc::new(reflect_rule(&read_particle_rule(DRAWS)?.source)?),
         undriven,
+        filter: Default::default(),
     })
 }
 

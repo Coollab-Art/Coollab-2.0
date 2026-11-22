@@ -254,9 +254,9 @@ mod tests {
     use compiler::image::flat_color_image;
     use compiler::ir::{DtnConstantDyn, DtnEmbeddedFile, DtnParseCsv, UpdateRate};
     use compiler::particles::{
-        Dimension, DtnParticleSystem, InitReach, MinRateFrom, ParticlePopulation,
-        ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInputKind,
-        RuleInstance, StageKind, SystemSource, plan_particle_system,
+        Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+        ParticleSources, Population, ReflectedRule, RuleInputKind, RuleInstance, StageKind,
+        SystemSource, plan_particle_system,
     };
     use compiler::pin::IntoOutputPin;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
@@ -411,6 +411,7 @@ void main() { gl_FragColor = vec4(1.0); }
                             input_default: None,
                             enabled: true,
                             compile_time_values: Default::default(),
+                            filter: Default::default(),
                         }],
                         connections: vec![],
                     };
@@ -468,7 +469,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     id: NodeId::new(0, 1),
                     rule: &rule,
                     undriven: HashSet::new(),
-                    reach: InitReach::AllSources,
+                    filter: Default::default(),
                 }],
                 // A pool of its own when it spawns, a population otherwise.
                 populations: (rule.stage(StageKind::EmitCount).is_none())
@@ -558,6 +559,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 id: NodeId::new(0, counter),
                 rule,
                 undriven: HashSet::new(),
+                filter: Default::default(),
             })
             .collect();
         let table = Table::new(

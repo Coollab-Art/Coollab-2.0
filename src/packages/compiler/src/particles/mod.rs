@@ -6,6 +6,7 @@
 //! `274-Particle Rule Files.md`.
 
 mod dimension;
+mod filter;
 mod generated;
 mod kernels;
 mod pool;
@@ -19,13 +20,15 @@ mod taint;
 mod tests;
 
 pub use dimension::{Dimension, PerDimension};
+pub use filter::ParticleFilter;
 pub use generated::RuleInputKind;
 pub use reflect::{
     CustomAttribute, Field, ReflectedRule, Stage, StageKind, StageStruct, WriteMode,
     drive_toggle_id, reflect_rule,
 };
 pub use roles::{
-    attribute_encoding_of, attribute_wgsl_type, force_encoding, role_default_wgsl, role_encoding,
+    AtBirth, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_at_birth,
+    role_default_wgsl, role_encoding,
 };
 pub use sprites::DtnParticleSprites;
 pub use system::{
@@ -33,9 +36,9 @@ pub use system::{
     ParticleSources, ParticleTableSpawner, highest_min_rate,
 };
 pub use system_plan::{
-    Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, InitReach, Mode,
-    ParticleSystemPlan, Population, RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner,
-    Writer, find_conflicts, plan_particle_system,
+    Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, Mode, ParticleSystemPlan,
+    Population, RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner, Writer,
+    find_conflicts, plan_particle_system,
 };
 
 use serde::Deserialize;

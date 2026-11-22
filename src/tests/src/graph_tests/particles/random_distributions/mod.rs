@@ -32,6 +32,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                     id: NodeId::new(0, 1),
                     rule: Arc::new(reflect_rule(&read_particle_rule(CHECKS)?.source)?),
                     undriven: HashSet::new(),
+                    filter: Default::default(),
                 }],
                 populations: vec![ParticlePopulation {
                     id: NodeId::new(0, 3),

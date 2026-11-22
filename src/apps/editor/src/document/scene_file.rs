@@ -9,6 +9,7 @@ use super::{
     Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, NodeId, Origin, PinAddress,
     PortableScene, SceneId, UiNodeKind,
 };
+use compiler::particles::ParticleFilter;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use persistence::Migration;
@@ -77,6 +78,8 @@ pub struct PortableNode {
     pub pin_values: BTreeMap<InputId, Value>,
     pub split_pins: BTreeSet<PinAddress>,
     pub enabled: bool,
+    /// Its sources by the ids of the UiNodes beside it, which a paste maps to their copies.
+    pub filter: ParticleFilter,
 }
 
 impl SceneFile {
@@ -117,6 +120,7 @@ impl PortableNodes {
                     pin_values: node.payload.pin_values.clone(),
                     split_pins: node.payload.split_pins.clone(),
                     enabled: node.payload.enabled,
+                    filter: node.payload.filter.clone(),
                 })
             })
             .collect();

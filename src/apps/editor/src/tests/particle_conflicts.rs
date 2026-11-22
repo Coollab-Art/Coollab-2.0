@@ -7,7 +7,8 @@
 
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{
-    AddNode, AddNodeCompletingWire, Connect, MoveNodes, SetEnabled, SetLabel, SetPinValue,
+    AddNode, AddNodeCompletingWire, Connect, MoveNodes, SetEnabled, SetFilter, SetLabel,
+    SetPinValue,
 };
 use crate::command::commands::scene::NewScene;
 use crate::command::commands::{canvas, history, nodes_menu, project, scene, table};
@@ -128,6 +129,56 @@ fn placing_an_init_rule_turns_the_spawners_toggles_off_in_its_undo_entry() {
     editor.settle();
     assert!(!drives_position(&editor, first) && !drives_position(&editor, second));
     assert_eq!(editor.notices().len(), notices);
+    drain_errors(&mut editor);
+}
+
+/// An Init rule filtered to one spawner's particles joins only its births:
+/// the other spawner's toggle then turns back on with no conflict, and the
+/// filter is undone like any edit.
+#[test]
+fn an_init_rule_filtered_to_one_spawner_conflicts_with_it_alone() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let first = place(&mut editor, particles, "click.clbparticlerule");
+    let second = place(&mut editor, particles, "click.clbparticlerule");
+    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    assert!(!drives_position(&editor, first) && !drives_position(&editor, second));
+
+    editor
+        .run_command(SetFilter {
+            node: sphere,
+            sources: vec![first],
+            condition: Some("age < 1.0".to_owned()),
+        })
+        .unwrap();
+    editor.settle();
+    let notices = editor.notices().len();
+    editor
+        .run_command(SetPinValue {
+            node: second,
+            pin: SlotId::new("drive_position").unwrap(),
+            value: Some(Value::Bool(BoolValue(true))),
+        })
+        .unwrap();
+    editor.settle();
+    assert!(drives_position(&editor, second) && drives_position(&editor, sphere));
+    assert!(!drives_position(&editor, first));
+    assert_eq!(editor.notices().len(), notices, "nothing was turned off");
+
+    let filter = |editor: &TestEditor| {
+        editor
+            .document()
+            .node(sphere)
+            .unwrap()
+            .payload
+            .filter()
+            .clone()
+    };
+    assert_eq!(filter(&editor).condition.as_deref(), Some("age < 1.0"));
+    editor.run_command(history::Undo).unwrap();
+    editor.run_command(history::Undo).unwrap();
+    editor.settle();
+    assert!(filter(&editor).lets_every_particle_pass());
     drain_errors(&mut editor);
 }
 

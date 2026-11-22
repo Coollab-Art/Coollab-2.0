@@ -64,6 +64,7 @@ fn placing_words() -> UiGraph {
             split_inputs: BTreeSet::new(),
             enabled: true,
             compile_time_values: Default::default(),
+            filter: Default::default(),
         }],
         connections: Vec::new(),
     }

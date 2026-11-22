@@ -32,6 +32,34 @@ pub fn attribute_wgsl_type(encoding: Encoding) -> Result<&'static str> {
     })
 }
 
+/// Where a particle born of a row of a Table takes an attribute from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AtBirth {
+    /// The row's column playing it, when its Table has one: its starting value.
+    FromItsRow,
+    /// Its pool, whatever its row says: a newborn is of age 0, of an id its pool hands out, of
+    /// the source its pool knows it by - so another system's deaths Table, whose rows carry
+    /// their dead particles' ids and ages, spawns fresh particles
+    /// (`283-Spawn from Table and Deaths Table.md`).
+    FromItsPool,
+}
+
+/// Where a particle born of a row of a Table takes `role` from.
+pub fn role_at_birth(role: ElementRole) -> AtBirth {
+    match role {
+        ElementRole::Position
+        | ElementRole::Rotation
+        | ElementRole::Color
+        | ElementRole::Velocity
+        | ElementRole::Lifetime
+        | ElementRole::Radius
+        | ElementRole::Scale
+        | ElementRole::Size
+        | ElementRole::Opacity => AtBirth::FromItsRow,
+        ElementRole::Id | ElementRole::Age => AtBirth::FromItsPool,
+    }
+}
+
 /// The encoding `role` is stored in, in `dimension`.
 pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
     match role {

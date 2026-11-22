@@ -8,7 +8,7 @@
 
 use crate::Result;
 use compiler::data_graph::*;
-use compiler::image::{DtnImagePixels, DtyKeepPixelsBy, KeepPixelsBy};
+use compiler::image::{DtnImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
@@ -18,8 +18,8 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use runtime::NodeId;
+use slots::SlotId;
 use slots::prelude::*;
-use slots::{EnumValueBridge, SlotId};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -112,14 +112,10 @@ fn pixels(graph: &mut DataGraph) -> Result<OutputPin<TypedAtConstruction>> {
     };
     let mut pixels = DtnImagePixels::new()?;
     pixels.image.connect(image)?;
-    // The default option, Alpha, keeps every opaque pixel. `default_value` carries the
-    // option's index, which the shader reads.
-    let by_alpha = KeepPixelsBy::default_value().unwrap();
-    pixels.keep_by.connect(
-        graph
-            .add_node(DtnConstantDyn::new(by_alpha))
-            .try_typed::<DtyKeepPixelsBy>()?,
-    );
+    // Every opaque pixel.
+    pixels
+        .keep_by
+        .connect(graph.add_node(DtnConstant::new(KeepPixelsBy::Alpha)));
     pixels
         .threshold
         .connect(graph.add_node(DtnConstant::new(DtnImagePixels::DEFAULT_THRESHOLD)));
@@ -135,5 +131,6 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
         id: NodeId::new(0, counter),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
+        filter: Default::default(),
     })
 }

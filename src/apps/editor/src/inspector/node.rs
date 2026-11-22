@@ -37,6 +37,9 @@ pub(super) fn show_node(
             commands.push(graph::SetEnabled { node: id, enabled });
         }
     }
+    if document.takes_a_filter(id) {
+        filter_editor(ui, document, id, node, commands);
+    }
     match node.kind() {
         UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => {}
         UiNodeKind::TableOfParticles(table) => {
@@ -233,6 +236,71 @@ fn overridden_columns(ui: &mut Ui, document: &Document, id: NodeId) {
             ),
         )
         .on_hover_text("The rule sets that attribute at birth, over the column's value.");
+    }
+}
+
+/// Which particles the UiNode `id` runs on: a checkbox per source of its
+/// particle scene, and its condition, sent with `graph.set_filter` once the
+/// field loses the keyboard: each keystroke would recompile.
+fn filter_editor(
+    ui: &mut Ui,
+    document: &Document,
+    id: NodeId,
+    node: &UiNode,
+    commands: &mut CommandQueue,
+) {
+    let Some(scene) = document.scene_of(id) else {
+        return;
+    };
+    let filter = node.filter();
+    let set_filter = |sources: Vec<NodeId>, condition: Option<String>| graph::SetFilter {
+        node: id,
+        sources,
+        condition,
+    };
+    ui.separator();
+    ui.label(RichText::new("Filter").strong())
+        .on_hover_text("For the particles it leaves out, its stages are skipped: a force adds nothing, an Init leaves the attribute as it was.");
+    // Unknown when its graph does not project, which its compile reports.
+    let sources = per_compile(ui, document, scene, "particle_sources", || {
+        document.particle_sources(scene).unwrap_or_default()
+    });
+    ui.label("Of the particles of")
+        .on_hover_text("None checked: every source's.");
+    for (source, label) in sources {
+        let mut checked = filter.sources.contains(&source);
+        if ui.checkbox(&mut checked, label).changed() {
+            let mut sources = filter.sources.clone();
+            match checked {
+                true => sources.push(source),
+                false => sources.retain(|kept| *kept != source),
+            }
+            commands.push(set_filter(sources, filter.condition.clone()));
+        }
+    }
+    let typing = egui::Id::new(("inspector_filter_condition", id));
+    let condition = filter.condition.clone().unwrap_or_default();
+    let mut text: String = ui
+        .data(|data| data.get_temp(typing))
+        .unwrap_or_else(|| condition.clone());
+    let response = ui
+        .horizontal(|ui| {
+            ui.label("When");
+            widgets::text_field(
+                ui,
+                egui::TextEdit::singleline(&mut text),
+                "always, or a condition such as age > 2.0",
+            )
+        })
+        .inner
+        .on_hover_text("A WGSL boolean expression over the particle's attributes, each named as rule code names it: position, velocity, age, lifetime, color, radius, opacity...");
+    if response.lost_focus() {
+        ui.data_mut(|data| data.remove::<String>(typing));
+        if text.trim() != condition {
+            commands.push(set_filter(filter.sources.clone(), Some(text)));
+        }
+    } else if response.has_focus() {
+        ui.data_mut(|data| data.insert_temp(typing, text));
     }
 }
 

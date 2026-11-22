@@ -86,6 +86,7 @@ fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
         split_inputs: BTreeSet::new(),
         enabled: true,
         compile_time_values: Default::default(),
+        filter: Default::default(),
     }
 }
 

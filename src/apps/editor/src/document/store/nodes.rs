@@ -1,12 +1,13 @@
 use super::{
-    ENABLED, KIND_VARIANT, NODE_KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, child_map, from_loro,
-    scene_child, to_loro,
+    ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, child_map,
+    from_loro, scene_child, to_loro,
 };
 use crate::document::{NodeId, PinAddress, SceneId, UiNodeKind};
+use compiler::particles::ParticleFilter;
 use egui::Pos2;
 use egui_noodle::InputId;
 use loro::{Container, LoroDoc, LoroMap, LoroValue, ValueOrContainer};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use slots::prelude::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -21,6 +22,8 @@ pub(in crate::document) struct StoredNode {
     /// By `PinAddress::key`: read with [`Self::split_pins`].
     split_pins: BTreeMap<String, bool>,
     pub enabled: bool,
+    #[serde(deserialize_with = "deserialize_filter")]
+    pub filter: ParticleFilter,
 }
 
 impl StoredNode {
@@ -48,7 +51,8 @@ pub(in crate::document) fn insert_node(
         .internal_context("could not write a node's pin values")?;
     node.insert_container(SPLIT_PINS, LoroMap::new())
         .internal_context("could not write a node's split pins")?;
-    write_enabled(&node, true)
+    write_enabled(&node, true)?;
+    write_filter(&node, &ParticleFilter::default())
 }
 
 pub(in crate::document) fn set_enabled(
@@ -58,6 +62,15 @@ pub(in crate::document) fn set_enabled(
     enabled: bool,
 ) -> Result<()> {
     write_enabled(&node(doc, scene, id)?, enabled)
+}
+
+pub(in crate::document) fn set_filter(
+    doc: &LoroDoc,
+    scene: SceneId,
+    id: NodeId,
+    filter: &ParticleFilter,
+) -> Result<()> {
+    write_filter(&node(doc, scene, id)?, filter)
 }
 
 pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<()> {
@@ -236,6 +249,48 @@ pub(in crate::document) fn kind_with_field(
 fn write_enabled(node: &LoroMap, enabled: bool) -> Result<()> {
     node.insert(ENABLED, enabled)
         .internal_context("could not write whether a node is enabled")
+}
+
+/// A filter as the document holds it: its sources by their ids' text, since a number in the
+/// document is a float, which a 64-bit id does not survive.
+#[derive(Serialize, Deserialize)]
+struct StoredFilter {
+    sources: Vec<String>,
+    condition: Option<String>,
+}
+
+/// Written whole: an edit of it carries the whole filter.
+fn write_filter(node: &LoroMap, filter: &ParticleFilter) -> Result<()> {
+    let stored = StoredFilter {
+        sources: filter.sources.iter().map(NodeId::to_string).collect(),
+        condition: filter.condition.clone(),
+    };
+    node.insert(FILTER, to_loro(&stored)?)
+        .internal_context("could not write a node's filter")
+}
+
+/// The filter [`write_filter`] wrote, as Loro reads it.
+pub(in crate::document) fn filter_from_loro(value: LoroValue) -> Result<ParticleFilter> {
+    filter_from_stored(from_loro(value)?)
+}
+
+fn filter_from_stored(stored: StoredFilter) -> Result<ParticleFilter> {
+    Ok(ParticleFilter {
+        sources: (stored.sources.iter())
+            .map(|source| {
+                (source.parse())
+                    .ok()
+                    .with_internal_context(|| format!("a filter's source `{source}` is no node id"))
+            })
+            .collect::<Result<_>>()?,
+        condition: stored.condition,
+    })
+}
+
+fn deserialize_filter<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<ParticleFilter, D::Error> {
+    filter_from_stored(StoredFilter::deserialize(deserializer)?).map_err(serde::de::Error::custom)
 }
 
 fn write_pos(node: &LoroMap, pos: Pos2) -> Result<()> {

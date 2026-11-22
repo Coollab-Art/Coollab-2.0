@@ -47,6 +47,19 @@ pub enum StageKind {
 }
 
 impl StageKind {
+    /// Whether a filter on its rule decides which particles it runs for (`ParticleFilter`): every
+    /// stage over a particle, never the spawning ones, which have no particle to test yet.
+    pub fn is_filtered(self) -> bool {
+        match self {
+            StageKind::EmitCount | StageKind::Ended | StageKind::Spawn => false,
+            StageKind::Init
+            | StageKind::Force
+            | StageKind::Constrain
+            | StageKind::Evolve
+            | StageKind::Kill => true,
+        }
+    }
+
     pub fn function_name(self) -> &'static str {
         match self {
             StageKind::EmitCount => "emit_count",

@@ -7,6 +7,7 @@ use super::{
     Asset, AssetId, AuthoredSceneSpec, Document, NodeId, Origin, Person, PinAddress, PortableScene,
     SceneId, UiNodeKind, store,
 };
+use compiler::particles::ParticleFilter;
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, Wire};
@@ -196,6 +197,12 @@ pub enum Edit {
     SetEnabled {
         id: NodeId,
         enabled: bool,
+    },
+    /// Which particles a rule's stages run on, or a renderer draws.
+    /// Recompiles.
+    SetFilter {
+        id: NodeId,
+        filter: ParticleFilter,
     },
     /// Whether one of the UiNode's Bundle pins is split into its members'
     /// pins. The wires into or out of its members are separate edits.
@@ -493,6 +500,9 @@ impl Edit {
             }
             Edit::SetEnabled { id, enabled } => {
                 store::set_enabled(loro, scene_of(id, "enabling")?, id, enabled)?;
+            }
+            Edit::SetFilter { id, filter } => {
+                store::set_filter(loro, scene_of(id, "filtering")?, id, &filter)?;
             }
             Edit::SetSplit { id, pin, split } => {
                 store::set_split(loro, scene_of(id, "splitting a pin of")?, id, &pin, split)?;

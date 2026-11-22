@@ -1,5 +1,7 @@
 use super::*;
-use crate::particles::{DeclaredAttribute, ParticleRuleSource, PerDimension, reflect_rule};
+use crate::particles::{
+    DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, reflect_rule,
+};
 
 const SPRAY: &str = r"
 struct SpawnOut { position: Vec, velocity: Vec }
@@ -134,7 +136,7 @@ fn an_init_reaching_spawners_conflicts_with_each_it_reaches() {
     assert_eq!(find_conflicts(&everywhere).len(), 2);
 
     let mut only_spray = instance(3, &init);
-    only_spray.reach = InitReach::Only(vec![id(1)]);
+    only_spray.filter.sources = vec![id(1)];
     let one = system(
         vec![instance(1, &spray), instance(2, &click), only_spray],
         vec![],
@@ -143,6 +145,68 @@ fn an_init_reaching_spawners_conflicts_with_each_it_reaches() {
         find_conflicts(&one).as_slice(),
         [Conflict::TwoSets { at: ConflictAt::Birth(SpawnSource::SpawnerRule(spawner)), .. }] if *spawner == id(1)
     ));
+}
+
+/// A source filter on a force tests each particle's source, stored at birth in a pool - and only
+/// then: an unfiltered system, or a source filter on an Init rule, which picks the births it
+/// joins, stores none. A fixed population's one source is folded.
+#[test]
+fn a_source_filter_off_init_stores_each_particle_s_source() {
+    let (spray, click, gravity) = (rule(SPRAY), rule(SPAWN_ON_CLICK), rule(GRAVITY));
+    let init = rule(
+        r"
+struct InitOut { opacity: f32 }
+fn init() -> InitOut { return InitOut(0.5); }
+",
+    );
+    let spawner_storage = |rules: Vec<RuleInstance>, populations| {
+        let plan = plan_particle_system(&system(rules, populations)).unwrap();
+        (plan.attributes.iter())
+            .find(|attribute| attribute.key == AttributeKey::Spawner)
+            .map(|attribute| attribute.storage)
+    };
+    let filtered = |counter, rule| RuleInstance {
+        filter: ParticleFilter {
+            sources: vec![id(1)],
+            condition: None,
+        },
+        ..instance(counter, rule)
+    };
+    let spawners = || vec![instance(1, &spray), instance(2, &click)];
+    assert_eq!(spawner_storage(spawners(), vec![]), None);
+    let mut init_filtered = spawners();
+    init_filtered.push(filtered(3, &init));
+    assert_eq!(spawner_storage(init_filtered, vec![]), None);
+    let mut force_filtered = spawners();
+    force_filtered.push(filtered(3, &gravity));
+    assert_eq!(
+        spawner_storage(force_filtered, vec![]),
+        Some(Storage::ReadOnly)
+    );
+    assert_eq!(
+        spawner_storage(vec![filtered(3, &gravity)], vec![population(9)]),
+        Some(Storage::Folded)
+    );
+}
+
+/// What a filter's condition reads is kept, though no rule reads it otherwise.
+#[test]
+fn a_condition_reading_an_attribute_stores_it() {
+    let gravity = rule(GRAVITY);
+    let lifetime_stored = |condition: Option<&str>| {
+        let rules = vec![RuleInstance {
+            filter: ParticleFilter {
+                sources: Vec::new(),
+                condition: condition.map(str::to_owned),
+            },
+            ..instance(1, &gravity)
+        }];
+        let plan = plan_particle_system(&system(rules, vec![population(9)])).unwrap();
+        (plan.attributes.iter())
+            .any(|attribute| attribute.key == AttributeKey::Role(ElementRole::Lifetime))
+    };
+    assert!(!lifetime_stored(None));
+    assert!(lifetime_stored(Some("lifetime > 2.0")));
 }
 
 #[test]
@@ -575,7 +639,7 @@ fn instance(counter: u64, rule: &ReflectedRule) -> RuleInstance<'_> {
         id: id(counter),
         rule,
         undriven: HashSet::new(),
-        reach: InitReach::AllSources,
+        filter: ParticleFilter::default(),
     }
 }
 

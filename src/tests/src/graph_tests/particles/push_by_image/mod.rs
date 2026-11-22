@@ -9,7 +9,7 @@
 
 use crate::Result;
 use compiler::data_graph::*;
-use compiler::image::{DtnImagePixels, DtyKeepPixelsBy, KeepPixelsBy};
+use compiler::image::{DtnImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
@@ -21,7 +21,7 @@ use coollab_formats::read_particle_rule;
 use runtime::NodeId;
 use runtime::operations::prelude::DtyNumber;
 use slots::prelude::*;
-use slots::{EditingSpec, EnumValueBridge, SlotId};
+use slots::{EditingSpec, SlotId};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -114,16 +114,9 @@ fn grid(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let mut pixels = DtnImagePixels::new()?;
     pixels.image.connect(image)?;
-    // The value a dropdown gives, carrying the option's index, which the shader reads.
-    let all = (KeepPixelsBy::dropdown_options().into_iter())
-        .find(|option| option.as_string == KeepPixelsBy::All.label())
-        .map(|option| Value::Enum(EnumValue::from_option(&option)))
-        .unwrap();
-    pixels.keep_by.connect(
-        graph
-            .add_node(DtnConstantDyn::new(all))
-            .try_typed::<DtyKeepPixelsBy>()?,
-    );
+    pixels
+        .keep_by
+        .connect(graph.add_node(DtnConstant::new(KeepPixelsBy::All)));
     pixels
         .threshold
         .connect(graph.add_node(DtnConstant::new(DtnImagePixels::DEFAULT_THRESHOLD)));
@@ -139,5 +132,6 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
         id: NodeId::new(0, counter),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
+        filter: Default::default(),
     })
 }

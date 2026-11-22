@@ -9,8 +9,8 @@ use super::{
     Entry, Kernel, Purpose, attribute_binding, compose_kernel, local_name, stages, update_stages,
 };
 use crate::particles::{
-    AttributeKey, Birth, Composition, ParticleSystemPlan, RuleInstance, SpawnSource, StageKind,
-    Storage, SystemSource, TableSpawner, Writer, attribute_wgsl_type,
+    AtBirth, AttributeKey, Birth, Composition, ParticleSystemPlan, RuleInstance, SpawnSource,
+    StageKind, Storage, SystemSource, TableSpawner, Writer, attribute_wgsl_type,
 };
 
 use runtime::NodeId;
@@ -93,7 +93,7 @@ pub fn stored_roles(plan: &ParticleSystemPlan) -> Vec<(ElementRole, Encoding)> {
             // slot id can carry it.
             (AttributeKey::Custom(..), _) => None,
             // Hidden: read only through the gather's forwarding.
-            (AttributeKey::SourceRow, _) => None,
+            (AttributeKey::SourceRow | AttributeKey::Spawner, _) => None,
             (AttributeKey::Role(role), Storage::ReadOnly | Storage::ReadWrite) => {
                 Some((*role, attribute.encoding))
             }
@@ -389,6 +389,14 @@ pub(super) fn pool_bindings(
     })
 }
 
+/// The index of `birth` among `plan`'s births: what its particles' hidden source holds
+/// (`AttributeKey::Spawner`).
+fn birth_index(plan: &ParticleSystemPlan, birth: &Birth) -> Result<usize> {
+    (plan.births.iter())
+        .position(|candidate| candidate.source == birth.source)
+        .internal_context("a birth missing from its plan")
+}
+
 fn birth_of_spawner(plan: &ParticleSystemPlan, index: usize) -> Result<&Birth> {
     spawner_births(plan)
         .get(index)
@@ -432,13 +440,13 @@ impl Entry<'_> {
             // Called only until it ended.
             let mut running = String::new();
             let emitted = self.call(id, StageKind::EmitCount, &mut running)?;
-            running += &format!("    emitted{index} = {emitted};\n");
+            running += &format!("    emitted{index} = {};\n", emitted.result);
             // Without the stage, it never ends.
             if self.rule(id)?.rule.stage(StageKind::Ended).is_some() {
                 let ended = self.call(id, StageKind::Ended, &mut running)?;
                 running += &format!(
-                    "    if {ended} {{ {COUNTERS}[{}] = 1u; }}\n",
-                    counters.ended
+                    "    if {} {{ {COUNTERS}[{}] = 1u; }}\n",
+                    ended.result, counters.ended
                 );
             }
             let running = running.replace("    ", "        ");
@@ -505,11 +513,12 @@ impl Entry<'_> {
         );
         for attribute in &self.plan.attributes {
             let local = local_name(&attribute.key, self.rules)?;
-            let column = match &attribute.key {
-                AttributeKey::Role(role) => (self.column_bindings.iter())
+            // What its pool owns, no row gives.
+            let column = match (&attribute.key, attribute.key.at_birth()) {
+                (AttributeKey::Role(role), AtBirth::FromItsRow) => (self.column_bindings.iter())
                     .find(|(candidate, _)| candidate == role)
                     .map(|(_, name)| format!("{name}[index]")),
-                AttributeKey::Custom(..) | AttributeKey::SourceRow => None,
+                (_, AtBirth::FromItsRow | AtBirth::FromItsPool) => None,
             };
             let value = match (column, &attribute.key) {
                 (Some(column), _) => column,
@@ -517,6 +526,7 @@ impl Entry<'_> {
                     format!("{COUNTERS}[{}] + index", counters.first_id)
                 }
                 (None, AttributeKey::SourceRow) if forwards => "index".to_owned(),
+                (None, AttributeKey::Spawner) => format!("{}u", birth_index(self.plan, birth)?),
                 (
                     None,
                     AttributeKey::Role(_) | AttributeKey::Custom(..) | AttributeKey::SourceRow,
@@ -569,7 +579,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             body += &format!("    var dies = {of_age};\n");
             for id in &self.plan.kills {
                 let killed = self.call(*id, StageKind::Kill, &mut body)?;
-                body += &format!("    dies = dies || {killed};\n");
+                body += &killed.when_passed(format!("dies = dies || {};", killed.result));
             }
             let stored = stored_roles(self.plan);
             let (first, _) = stored.first().internal_context("a pool stores no role")?;

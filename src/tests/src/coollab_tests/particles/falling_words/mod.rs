@@ -103,6 +103,7 @@ fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
         input_default: None,
         enabled: true,
         compile_time_values: Default::default(),
+        filter: Default::default(),
     }
 }
 

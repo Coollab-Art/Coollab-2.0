@@ -81,7 +81,8 @@ impl Document {
                     changes.scenes.insert(*scene);
                 }
             },
-            Edit::SetEnabled { id, enabled: true } => {
+            // A filter changed may reach other births: its UiNode wins.
+            Edit::SetEnabled { id, enabled: true } | Edit::SetFilter { id, .. } => {
                 changes.winners.insert(*id);
             }
             Edit::SetPinValue { id, input, value } => {
@@ -212,6 +213,7 @@ impl Document {
             input_default: None,
             enabled: true,
             compile_time_values: Default::default(),
+            filter: Default::default(),
         });
         parts.rules.insert(IMAGINED_RULE, Ok(rule.clone()));
         let turned_off = parts.resolve(self, &BTreeSet::from([imagined_node()]));
@@ -268,6 +270,29 @@ impl Document {
             &parts.rules,
             parts.dimension,
         ))
+    }
+
+    /// What a filter in the particle scene `scene` may name as its sources,
+    /// each with its label: its Tables of particles and its spawner rules.
+    /// None for a scene of another kind.
+    pub fn particle_sources(&self, scene: SceneId) -> Result<Vec<(NodeId, String)>> {
+        let Some(parts) = self.particle_scene_parts(scene)? else {
+            return Ok(Vec::new());
+        };
+        Ok(
+            (ui_graph::particle_sources(&parts.ui_graph, &parts.rules).into_iter())
+                .map(|source| (source, self.label_of(source)))
+                .collect(),
+        )
+    }
+
+    /// Whether the UiNode `id` takes a filter: a rule spawning nothing.
+    pub fn takes_a_filter(&self, id: NodeId) -> bool {
+        let Some(node) = self.node(id) else {
+            return false;
+        };
+        let rules = self.entries().particle_rules(node.payload.kind().rule());
+        ui_graph::takes_a_filter(node.payload.kind(), &rules)
     }
 
     /// The particle scene `scene` as its system is told from; `None` for a

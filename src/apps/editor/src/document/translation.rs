@@ -75,6 +75,7 @@ impl Document {
                 },
                 enabled: node.payload.enabled(),
                 compile_time_values: node.payload.compile_time_values(),
+                filter: node.payload.filter().clone(),
             })
             .collect();
 
