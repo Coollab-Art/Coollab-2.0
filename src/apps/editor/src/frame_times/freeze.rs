@@ -1,23 +1,12 @@
-//! What each frame of the editor took on the UI thread, phase by phase:
-//! always measured, the last seconds kept
-//! (`238-Editor Frame Times and Bench.md`).
+//! Telling a frozen frame of ours from the machine stalling us.
 
+use super::{EditorFrameTimes, FrameWork, WindowPresence};
 use machine_info::{Bottleneck, MachineLoad};
-use serde::Serialize;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::time::Duration;
-use strum::{EnumCount, IntoEnumIterator};
-use tasks::RanEntry;
-use utils::{DurationSummary, in_milliseconds};
+use utils::in_milliseconds;
 use web_time::Instant;
 
-#[cfg(not(target_arch = "wasm32"))]
-use crate::freeze_watchdog::FreezeWatchdog;
-
-/// How far back the frames go.
-const KEPT_FOR: Duration = Duration::from_secs(30);
-/// The spikes a summary lists, the latest ones.
-const LISTED_SPIKES: usize = 10;
 /// One frame's phases past this froze the UI, and its thread running past
 /// it was our own work: a bug, since slow work belongs on a task
 /// (`guidelines/GENERAL.md`). A debug build runs about ten times slower.
@@ -39,49 +28,6 @@ const MACHINE_NOTICE_EVERY: Duration = Duration::from_secs(10 * 60);
 /// in a debug build takes, as expected.
 #[derive(Debug)]
 pub struct UiFroze;
-
-/// A part of a frame, in the order a frame runs them: its declaration order
-/// is its index in [`FrameWork::phases`].
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    Serialize,
-    strum::EnumCount,
-    strum::EnumIter,
-    strum::FromRepr,
-    strum::IntoStaticStr,
-)]
-#[repr(u8)]
-#[serde(rename_all = "snake_case")]
-#[strum(serialize_all = "snake_case")]
-pub enum Phase {
-    /// Before the UI: compiles, the preview's step and render. The task
-    /// slices it runs are a phase of their own.
-    BeforeFrame,
-    /// The Main and Gpu lanes' slices, which run on the UI thread.
-    TaskSlices,
-    Ui,
-    AfterFrame,
-    Tessellate,
-    /// Uploading and encoding egui's draw, submitting and presenting it.
-    Paint,
-}
-
-/// Where the editor's window was while a frame ran, the least present first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WindowPresence {
-    /// Hidden, minimized or covered: nobody sees it, and the OS may throttle
-    /// the app (App Nap on macOS).
-    Unseen,
-    /// On screen, another window having the focus.
-    Unfocused,
-    /// What the user is looking at.
-    Frontmost,
-}
 
 /// Why a frame's phases took past [`FROZEN_AFTER`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,29 +140,7 @@ impl Freeze {
         }
     }
 }
-
-/// One frame's work on the UI thread.
-#[derive(Clone, Debug)]
-pub struct FrameWork {
-    pub started: Instant,
-    /// By [`Phase`], in wall-clock time: what the user waited.
-    pub phases: [Duration; Phase::COUNT],
-    /// The task slices it ran on the UI thread, in order.
-    pub task_slices: Vec<RanEntry>,
-    /// How long the UI thread ran on a CPU from this frame's start to the
-    /// next's: `None` while under way, or when the OS does not say.
-    pub cpu: Option<Duration>,
-    /// The least present the window was, at its start and at its end.
-    pub window: WindowPresence,
-}
-
 impl FrameWork {
-    /// All of its phases: what it took, waits and time the OS gave other
-    /// threads included.
-    pub fn total(&self) -> Duration {
-        self.phases.iter().sum()
-    }
-
     /// Why it froze the UI, when it did.
     pub fn freeze_cause(&self, machine_load: Option<MachineLoad>) -> Option<FreezeCause> {
         if !self.froze() {
@@ -248,125 +172,9 @@ impl FrameWork {
     fn verdict_depends_on_load(&self) -> bool {
         !self.was_our_work() && self.window == WindowPresence::Frontmost
     }
-
-    /// What took its time, in words: its longest phase, and its longest task
-    /// slice's kind when that phase is the slices.
-    pub fn describe_culprit(&self) -> String {
-        let longest = Phase::iter()
-            .max_by_key(|phase| self.phase(*phase))
-            .unwrap_or(Phase::Ui);
-        match self.task_slices.iter().max_by_key(|entry| entry.took) {
-            Some(slice) if longest == Phase::TaskSlices => {
-                format!("a task slice of `{}`", slice.kind)
-            }
-            _ => format!("its `{}` phase", <&str>::from(longest)),
-        }
-    }
-
-    fn phase(&self, phase: Phase) -> Duration {
-        self.phases[phase as usize]
-    }
-}
-
-/// The frames of the last [`KEPT_FOR`], and the one under way.
-#[derive(Default)]
-pub struct EditorFrameTimes {
-    /// The frames done, oldest first.
-    frames: VecDeque<FrameWork>,
-    current: Option<FrameWork>,
-    /// The UI thread's CPU time as the frame under way began.
-    cpu_at_current_start: Option<Duration>,
-    /// Counted as a frame begins.
-    frames_per_second: f64,
-    /// Told when a frame begins, which phase it is in, and when it ends.
-    #[cfg(not(target_arch = "wasm32"))]
-    watchdog: Option<FreezeWatchdog>,
-    /// The frames that froze the UI, and when each ended, oldest first: each
-    /// waits here until it is judged, which [`KEPT_FOR`] does not limit.
-    pending_freezes: VecDeque<(FrameWork, Instant)>,
-    /// When the user was last told a freeze was their machine's.
-    machine_noticed_at: Option<Instant>,
 }
 
 impl EditorFrameTimes {
-    /// Frame times whose frames `watchdog` watches.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn watched_by(watchdog: FreezeWatchdog) -> Self {
-        Self {
-            watchdog: Some(watchdog),
-            ..Self::default()
-        }
-    }
-
-    /// Ends the frame before - a frame lasts until the next one starts, so
-    /// one that painted nothing still ends - and starts one, in
-    /// [`Phase::BeforeFrame`]. `thread_cpu_time` is the UI thread's, when the
-    /// OS says; `window` is where the window is now.
-    pub fn begin_frame(
-        &mut self,
-        now: Instant,
-        thread_cpu_time: Option<Duration>,
-        window: WindowPresence,
-    ) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(watchdog) = &self.watchdog {
-            watchdog.frame_began();
-        }
-        self.enter(Phase::BeforeFrame);
-        let started = FrameWork {
-            started: now,
-            phases: [Duration::ZERO; Phase::COUNT],
-            task_slices: Vec::new(),
-            cpu: None,
-            window,
-        };
-        if let Some(mut done) = self.current.replace(started) {
-            done.cpu = (thread_cpu_time.zip(self.cpu_at_current_start))
-                .map(|(now, at_start)| now.saturating_sub(at_start));
-            // A window hidden halfway through counts as hidden.
-            done.window = done.window.min(window);
-            if done.froze() {
-                self.pending_freezes.push_back((done.clone(), now));
-            }
-            self.frames.push_back(done);
-        }
-        self.cpu_at_current_start = thread_cpu_time;
-        while self
-            .frames
-            .front()
-            .is_some_and(|frame| now.saturating_duration_since(frame.started) > KEPT_FOR)
-        {
-            self.frames.pop_front();
-        }
-        self.frames_per_second = self
-            .frames
-            .iter()
-            .rev()
-            .take_while(|frame| {
-                now.saturating_duration_since(frame.started) <= Duration::from_secs(1)
-            })
-            .count() as f64;
-    }
-
-    /// The frame under way is in `phase`, for the watchdog: what a frame
-    /// that never ends was doing.
-    pub fn enter(&self, phase: Phase) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(watchdog) = &self.watchdog {
-            watchdog.enter(phase);
-        }
-        #[cfg(target_arch = "wasm32")]
-        let _ = phase;
-    }
-
-    /// The frame under way painted: the last of it the watchdog watches.
-    pub fn end_frame(&self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(watchdog) = &self.watchdog {
-            watchdog.frame_ended();
-        }
-    }
-
     /// The freezes judged since the last call, oldest first, each once. A
     /// frame that waited is judged only once the machine's load over all of
     /// it is sampled, within about the watchdog's `CHECK_EVERY` of its end;
@@ -404,165 +212,17 @@ impl EditorFrameTimes {
         }
         is_due
     }
-
-    /// The frames started over the second before this one began.
-    pub fn frames_per_second(&self) -> f64 {
-        self.frames_per_second
-    }
-
-    pub fn add_phase_time(&mut self, phase: Phase, took: Duration) {
-        if let Some(current) = &mut self.current {
-            current.phases[phase as usize] += took;
-        }
-    }
-
-    /// What a lane's poll ran; returns the time it took.
-    pub fn add_task_slices(&mut self, ran: Vec<RanEntry>) -> Duration {
-        let took = ran.iter().map(|entry| entry.took).sum();
-        self.add_phase_time(Phase::TaskSlices, took);
-        if let Some(current) = &mut self.current {
-            current.task_slices.extend(ran);
-        }
-        took
-    }
-
-    /// Over the frames kept that began before `now`: a freeze judged late is
-    /// summarised as it was when it ended.
-    pub fn summary(&self, now: Instant) -> FrameTimesSummary {
-        let frames: Vec<&FrameWork> = self
-            .frames
-            .iter()
-            .filter(|frame| frame.started < now)
-            .collect();
-        let work = DurationSummary::of(frames.iter().map(|frame| frame.total()).collect());
-        let frame_intervals = frames
-            .iter()
-            .zip(frames.iter().skip(1))
-            .map(|(earlier, later)| later.started.saturating_duration_since(earlier.started))
-            .collect();
-        let phases = Phase::iter()
-            .map(|phase| PhaseTimes {
-                phase,
-                times: DurationSummary::of(frames.iter().map(|frame| frame.phase(phase)).collect()),
-            })
-            .collect();
-        FrameTimesSummary {
-            frames: frames.len(),
-            frame_interval: DurationSummary::of(frame_intervals),
-            work,
-            phases,
-            task_slices: task_slices_by_kind(&frames),
-            spikes: work
-                .map(|work| spikes(&frames, work, now))
-                .unwrap_or_default(),
-        }
-    }
-}
-
-/// The kinds that took the most first.
-fn task_slices_by_kind(frames: &[&FrameWork]) -> Vec<TaskKindTimes> {
-    let mut by_kind: HashMap<&'static str, Vec<Duration>> = HashMap::new();
-    for entry in frames.iter().flat_map(|frame| &frame.task_slices) {
-        by_kind.entry(entry.kind).or_default().push(entry.took);
-    }
-    let mut kinds: Vec<TaskKindTimes> = by_kind
-        .into_iter()
-        .map(|(kind, times)| TaskKindTimes {
-            kind,
-            slices: times.len(),
-            total_in_milliseconds: in_milliseconds(times.iter().sum()),
-            times: DurationSummary::of(times),
-        })
-        .collect();
-    kinds.sort_by(|a, b| b.total_in_milliseconds.total_cmp(&a.total_in_milliseconds));
-    kinds
-}
-
-/// The latest frames whose work stood out from the typical one: more than
-/// twice as long, and by more than a few milliseconds.
-fn spikes(frames: &[&FrameWork], work: DurationSummary, now: Instant) -> Vec<Spike> {
-    let typical = work.median_in_milliseconds;
-    let mut spikes: Vec<Spike> = frames
-        .iter()
-        .rev()
-        .filter(|frame| {
-            let work = in_milliseconds(frame.total());
-            work > 2.0 * typical && work - typical > 4.0
-        })
-        .take(LISTED_SPIKES)
-        .map(|frame| Spike {
-            seconds_ago: now.saturating_duration_since(frame.started).as_secs_f64(),
-            work_in_milliseconds: in_milliseconds(frame.total()),
-            cpu_in_milliseconds: frame.cpu.map(in_milliseconds),
-            window: frame.window,
-            phases_in_milliseconds: Phase::iter()
-                .map(|phase| (phase, in_milliseconds(frame.phase(phase))))
-                .collect(),
-            slowest_task_slice_in_milliseconds: frame
-                .task_slices
-                .iter()
-                .max_by_key(|entry| entry.took)
-                .map(|entry| (entry.kind, in_milliseconds(entry.took))),
-        })
-        .collect();
-    spikes.reverse();
-    spikes
-}
-
-/// Over the frames kept, in milliseconds.
-#[derive(Debug, Serialize)]
-pub struct FrameTimesSummary {
-    pub frames: usize,
-    /// From one frame's start to the next's: what sets the frame rate,
-    /// waits included.
-    pub frame_interval: Option<DurationSummary>,
-    /// Our own work in a frame, every phase.
-    pub work: Option<DurationSummary>,
-    pub phases: Vec<PhaseTimes>,
-    /// What each kind of task took on the UI thread, the most first.
-    pub task_slices: Vec<TaskKindTimes>,
-    /// The latest frames whose work stood out, oldest first.
-    pub spikes: Vec<Spike>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct PhaseTimes {
-    pub phase: Phase,
-    pub times: Option<DurationSummary>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct TaskKindTimes {
-    pub kind: &'static str,
-    pub slices: usize,
-    pub total_in_milliseconds: f64,
-    pub times: Option<DurationSummary>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Spike {
-    pub seconds_ago: f64,
-    pub work_in_milliseconds: f64,
-    /// How long the UI thread ran on a CPU in it: far less than its work
-    /// means it waited, or the OS ran other threads.
-    pub cpu_in_milliseconds: Option<f64>,
-    pub window: WindowPresence,
-    pub phases_in_milliseconds: Vec<(Phase, f64)>,
-    /// What ran longest on the UI thread for a task: its kind.
-    pub slowest_task_slice_in_milliseconds: Option<(&'static str, f64)>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame_times::Phase;
+    use strum::EnumCount;
+    use tasks::RanEntry;
 
     fn milliseconds(value: u64) -> Duration {
         Duration::from_millis(value)
-    }
-
-    /// A frame begun at `at`, the window frontmost, the CPU time unknown.
-    fn begin(frame_times: &mut EditorFrameTimes, at: Instant) {
-        frame_times.begin_frame(at, None, WindowPresence::Frontmost);
     }
 
     /// Why one frame froze: its phases taking `wall`, its thread running
@@ -724,49 +384,6 @@ mod tests {
         assert_eq!(freeze_of(short, Some(short), frontmost, frontmost), None);
     }
 
-    /// Frames 16 ms apart, each taking its milliseconds in the UI phase, the
-    /// last ended by now.
-    fn frames_taking(work_in_milliseconds: &[u64]) -> EditorFrameTimes {
-        let mut frame_times = EditorFrameTimes::default();
-        let start = Instant::now()
-            .checked_sub(milliseconds(16 * (work_in_milliseconds.len() as u64 + 1)))
-            .unwrap();
-        for (index, took) in work_in_milliseconds.iter().enumerate() {
-            begin(&mut frame_times, start + milliseconds(16 * index as u64));
-            frame_times.add_phase_time(Phase::Ui, milliseconds(*took));
-        }
-        // Ends the last one.
-        begin(
-            &mut frame_times,
-            start + milliseconds(16 * work_in_milliseconds.len() as u64),
-        );
-        frame_times
-    }
-
-    #[test]
-    fn only_a_frame_well_above_the_typical_one_is_a_spike() {
-        // 9 ms is more than twice 4 ms but only 5 ms more; 7 ms is not twice.
-        let summary = frames_taking(&[4, 4, 4, 30, 4, 9, 7, 4]).summary(Instant::now());
-        let spikes: Vec<f64> = summary
-            .spikes
-            .iter()
-            .map(|spike| spike.work_in_milliseconds)
-            .collect();
-        assert_eq!(spikes, [30.0, 9.0]);
-    }
-
-    #[test]
-    fn frames_older_than_the_kept_time_are_forgotten() {
-        let mut frame_times = EditorFrameTimes::default();
-        let start = Instant::now();
-        begin(&mut frame_times, start);
-        begin(&mut frame_times, start + KEPT_FOR);
-        // The first is now older than that, the second not.
-        let now = start + KEPT_FOR + milliseconds(1);
-        begin(&mut frame_times, now);
-        assert_eq!(frame_times.summary(now).frames, 1);
-    }
-
     #[test]
     fn a_frame_whose_work_froze_the_ui_is_named_with_its_culprit() {
         let mut frame_times = EditorFrameTimes::default();
@@ -790,26 +407,8 @@ mod tests {
             "each freeze is judged once"
         );
     }
-
-    #[test]
-    fn the_task_slices_are_summed_by_kind_the_most_first() {
-        let mut frame_times = EditorFrameTimes::default();
-        begin(&mut frame_times, Instant::now());
-        let entry = |kind, took| RanEntry {
-            kind,
-            took: milliseconds(took),
-        };
-        let took =
-            frame_times.add_task_slices(vec![entry("Load", 1), entry("Save", 5), entry("Load", 2)]);
-        assert_eq!(took, milliseconds(8));
-        let now = Instant::now();
-        begin(&mut frame_times, now);
-        let kinds: Vec<(&str, usize)> = frame_times
-            .summary(now)
-            .task_slices
-            .iter()
-            .map(|kind| (kind.kind, kind.slices))
-            .collect();
-        assert_eq!(kinds, [("Save", 1), ("Load", 2)]);
+    /// A frame begun at `at`, the window frontmost, the CPU time unknown.
+    fn begin(frame_times: &mut EditorFrameTimes, at: Instant) {
+        frame_times.begin_frame(at, None, WindowPresence::Frontmost);
     }
 }
