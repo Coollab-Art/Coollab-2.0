@@ -100,7 +100,8 @@ pub enum AttributeKey {
 
 impl AttributeKey {
     /// The id of the state of its slots named `purpose`: its own, never its place among the
-    /// others', so a recompile adding an attribute keeps every other state.
+    /// others', so a recompile adding an attribute keeps every other state
+    /// (`283-Spawn from Table and Deaths Table.md`).
     pub fn state_id(&self, purpose: &str) -> StateId {
         let key = match self {
             AttributeKey::Role(role) => format!("role {}", role.slot_id()),

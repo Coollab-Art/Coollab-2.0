@@ -8,7 +8,8 @@
 //! spawner's kernel gives birth, and the update runs over the living particles, killing some.
 //! Its output Table gathers the living particles' attributes through the alive list, and its
 //! deaths Table holds the particles as they died over the frame's steps - a per-frame
-//! accumulator its frame's first step empties. See `278-Particle Pool.md`.
+//! accumulator its frame's first step empties. See `278-Particle Pool.md`, and for the deaths
+//! Table and the Table spawners' presizing, `283-Spawn from Table and Deaths Table.md`.
 
 use super::kernels::{
     ADDED, ALIVE, ALIVE_COUNT, BIRTHS, BIRTHS_PRESIZED, COPIED_COUNT, COUNTERS, DEAD, DEAD_COUNT,
@@ -269,7 +270,9 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
             steps.input_pin(slot.as_str())?.connect(value)?;
         }
         steps.input_pin(CAPACITY)?.connect(capacity)?;
-        // The call gives it untriggered after a frame's first step.
+        // The call gives it untriggered after a frame's first step. Not a reseed of the deaths
+        // states: that would start a new state run every frame, leaving the counters' readback
+        // no stand-in under `Live` (`283-Spawn from Table and Deaths Table.md`).
         steps
             .input_pin(FRAME_START)?
             .connect(graph.add_node(DtnConstant::new(EventValue::triggered_if(true))))?;
@@ -898,7 +901,8 @@ struct StepStates {
     /// empties.
     // TODO(Particles) kept whether or not anything reads the deaths Table - a second buffer per
     // stored role, an atomic append in every kill, the copy pass: a particle scene is compiled
-    // once and shared, so whether a placement reads its deaths is not known when compiling it.
+    // once and shared, so whether a placement reads its deaths is not known when compiling it
+    // (`283-Spawn from Table and Deaths Table.md`).
     deaths: Vec<(ElementRole, (Encoding, BufferState))>,
     deaths_count: StateSpec<DtyCount>,
 }

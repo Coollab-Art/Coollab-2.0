@@ -792,7 +792,7 @@ pub(super) fn forwarded_columns(
 /// Of the roles the columns of a Table spawner's Table play, those its particles start with: a
 /// newborn is of age 0, and of an id its pool hands out, whatever its row says - so another
 /// system's deaths Table, whose rows carry their dead particles' ids and ages, spawns fresh
-/// particles.
+/// particles (`283-Spawn from Table and Deaths Table.md`).
 fn spawned_roles(playing: Vec<(ElementRole, SlotId)>) -> Vec<(ElementRole, SlotId)> {
     (playing.into_iter())
         .filter(|(role, _)| !matches!(role, ElementRole::Id | ElementRole::Age))

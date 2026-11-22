@@ -10,7 +10,8 @@ use slots::prelude::{IntegerValue, Value};
 /// for the next births to add to, and `births_presized` with them added
 /// too, modulo 2^32. A count only the GPU knows - another pool's deaths
 /// Table's - presizes nothing: its births take the frame or two the
-/// counters' readback takes, the rows refused until then lost.
+/// counters' readback takes, the rows refused until then lost
+/// (`283-Spawn from Table and Deaths Table.md`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpPresizePool {
     pub capacity: InputPin<DtyInteger>,

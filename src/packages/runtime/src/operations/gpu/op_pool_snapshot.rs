@@ -14,7 +14,8 @@ use std::num::NonZeroU32;
 /// before rather than growing the pool again. It also gives the slots it
 /// needs: those its counters needed - in use, waiting, refused - and every
 /// birth presized for since they were taken, which the next frame's births
-/// known on the CPU are added to (`OpPresizePool`).
+/// known on the CPU are added to (`OpPresizePool`,
+/// `283-Spawn from Table and Deaths Table.md`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpPoolSnapshot {
     /// Its counters read back, at the indices `PoolCounter` names, then

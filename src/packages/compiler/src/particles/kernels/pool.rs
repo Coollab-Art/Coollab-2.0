@@ -400,7 +400,8 @@ impl Entry<'_> {
     fn emit_wgsl(&self) -> Result<String> {
         // The deaths columns hold one per slot: their room at the frame before's last step, which
         // its deaths Table's copy had, is the capacity its counters were taken at - not their
-        // length now, which this step may have grown.
+        // length now, which this step may have grown. Deaths past it are dropped and counted
+        // (`283-Spawn from Table and Deaths Table.md`).
         let mut body = format!(
             "    if parameters.{FRAME_START} != 0u {{
         {COUNTERS}[{dropped}] = {DEATHS_COUNT} - min({DEATHS_COUNT}, {COUNTERS}[{capacity}]);
@@ -608,6 +609,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 /// The emit kernel's births of the Table spawner at `index`, at a frame's first step: its
 /// Table's rows, as many as there are free slots, the others refused - never born, but counted, so
 /// the pool grows for the next ones.
+// Rows a full pool refuses are dropped, never kept waiting as a spawner rule's births are: the
+// next frame's Table may hold others (`283-Spawn from Table and Deaths Table.md`).
 fn table_emit_wgsl(index: usize) -> String {
     let counters = spawner_counters(index);
     format!(
