@@ -969,7 +969,8 @@ enum AttributeColumn {
     /// Written at birth only, by its seeding kernel, which runs again only when its arguments
     /// change: a pure op, cached.
     Seeded,
-    /// Updated: a buffer state, seeded by its own kernel.
+    /// Updated: a buffer state, seeded by its own kernel, named by its attribute
+    /// (`AttributeKey::state_id`), so a recompile adding an attribute keeps the others.
     State(StateId),
 }
 
@@ -979,7 +980,6 @@ fn attribute_columns(
     roles: &[(ElementRole, SlotId)],
 ) -> Result<Vec<(super::Attribute, AttributeColumn)>> {
     let birth = population_birth(plan)?;
-    let mut next_state = 0;
     let mut columns = Vec::new();
     for attribute in &plan.attributes {
         if attribute.storage == Storage::Folded {
@@ -1004,8 +1004,7 @@ fn attribute_columns(
         let column = match (as_it_is, attribute.storage) {
             (Some((_, id)), _) => AttributeColumn::Population(id.clone()),
             (None, Storage::ReadWrite) => {
-                next_state += 1;
-                AttributeColumn::State(StateId(next_state - 1))
+                AttributeColumn::State(attribute.key.state_id("attribute"))
             }
             (None, Storage::ReadOnly | Storage::Folded) => AttributeColumn::Seeded,
         };
