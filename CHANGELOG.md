@@ -195,5 +195,5 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 An ISF input giving a MIN without a MAX, or the other way round, warns that its slider spans no range
 - 🤏 A number wired into a colour gives an even grey ramp
 - ✨ A "Values: Changes" debug window lists the values recently set, on which node, and by whom (the document, MIDI...)
-- 🤏 Half-transparent pixels show in the preview as they would over black, computed in linear light
+- 🤏 Half-transparent pixels show in the preview over a checkerboard, so you see what is transparent
 - 🤏 When Coollab stalls for a moment (loading a big file, a busy computer), the preview's animations no longer jump ahead to catch up: their time slows down for that frame instead

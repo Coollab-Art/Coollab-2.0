@@ -54,6 +54,7 @@ pub fn show_preview(
     ));
 
     if let Some(preview_texture) = preview_texture {
+        paint_checkerboard(ui, ui.max_rect());
         egui::Image::from_texture((preview_texture.texture_id, available))
             .fit_to_exact_size(available)
             .paint_at(ui, ui.max_rect());
@@ -109,6 +110,39 @@ pub fn show_preview(
                 show_location_link(ui, report, commands);
             }
         });
+}
+
+/// Two greys in squares over `rect`, below the preview image, so a transparent image reads as
+/// transparent. The squares keep their size in screen pixels, whatever the image's.
+fn paint_checkerboard(ui: &egui::Ui, rect: egui::Rect) {
+    const SQUARE_IN_PIXELS: f32 = 8.0;
+    let texture = checkerboard_texture(ui.ctx());
+    // The texture holds two squares a side, repeated.
+    let repeats = rect.size() * ui.ctx().pixels_per_point() / (2.0 * SQUARE_IN_PIXELS);
+    let mut mesh = egui::Mesh::with_texture(texture.id());
+    mesh.add_rect_with_uv(
+        rect,
+        egui::Rect::from_min_size(egui::Pos2::ZERO, repeats),
+        egui::Color32::WHITE,
+    );
+    ui.painter().add(egui::Shape::mesh(mesh));
+}
+
+/// Two squares of each grey, crossed, sampled nearest and repeated: loaded once, then kept in
+/// egui's memory.
+fn checkerboard_texture(ctx: &egui::Context) -> egui::TextureHandle {
+    let id = egui::Id::new("preview_checkerboard");
+    if let Some(texture) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id)) {
+        return texture;
+    }
+    let (light, dark) = (egui::Color32::from_gray(120), egui::Color32::from_gray(85));
+    let texture = ctx.load_texture(
+        "preview checkerboard",
+        egui::ColorImage::new([2, 2], vec![light, dark, dark, light]),
+        egui::TextureOptions::NEAREST_REPEAT,
+    );
+    ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
+    texture
 }
 
 /// What the preview shows of the scene, over it: a hint over an empty
