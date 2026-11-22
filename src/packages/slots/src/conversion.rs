@@ -43,6 +43,10 @@ pub enum WireReading {
     FrequencyToNumber(FrequencyUnit),
     /// Each axis rounded, then at least 1.
     Size2DToImageSize(Rounding),
+    /// 1 for true, 0 for false ([`bool_as_number`]).
+    BoolToNumber,
+    /// True above the threshold ([`number_as_bool`]).
+    NumberToBool(Threshold),
 }
 
 /// What a conversion op does to a value's kind.
@@ -162,6 +166,10 @@ pub enum TimeUnit {
 /// Beats per minute.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Tempo(pub FloatBits<f64>);
+
+/// The number above which a number reads as true.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Threshold(pub FloatBits<f64>);
 
 #[derive(
     Clone,
@@ -461,6 +469,14 @@ impl KindStep {
         }
         let reaches = |kind: TypeKind| from.is_subkind_of(&kind);
         let reading = match to {
+            TypeKind::Number | TypeKind::Integer | TypeKind::Normalized
+                if reaches(TypeKind::Bool) =>
+            {
+                WireReading::BoolToNumber
+            }
+            TypeKind::Bool if reaches(TypeKind::Number) || reaches(TypeKind::Normalized) => {
+                WireReading::NumberToBool(Threshold::DEFAULT)
+            }
             TypeKind::Number if reaches(TypeKind::Normalized) => {
                 WireReading::NormalizedToNumber(NormalizedToNumber::default())
             }
@@ -638,6 +654,26 @@ impl Tempo {
     pub fn in_bpm(self) -> f64 {
         self.0.0
     }
+}
+
+impl Threshold {
+    /// What a wire reading a number as a bool starts at, and what a Table's
+    /// cell retyped to a bool reads by.
+    pub const DEFAULT: Threshold = Threshold(FloatBits(0.5));
+}
+
+/// A bool as a number: 1 for true, 0 for false. The one place the rule is
+/// written, for a wire, a shader's storage and a Table's cell alike.
+pub fn bool_as_number(value: bool) -> f64 {
+    match value {
+        true => 1.,
+        false => 0.,
+    }
+}
+
+/// A number as a bool: true above `threshold`.
+pub fn number_as_bool(number: f64, threshold: Threshold) -> bool {
+    number > threshold.0.0
 }
 
 #[cfg(test)]
@@ -842,6 +878,15 @@ mod tests {
             !into_a_value.is_implicit(&into_a_value.default_choice()),
             "a value carries no encoding to convert"
         );
+    }
+
+    #[test]
+    fn a_number_is_true_above_the_threshold() {
+        assert!(number_as_bool(0.6, Threshold::DEFAULT));
+        assert!(!number_as_bool(0.5, Threshold::DEFAULT), "not at it");
+        assert!(!number_as_bool(0.4, Threshold::DEFAULT));
+        assert!(number_as_bool(0.1, Threshold(FloatBits(0.))));
+        assert!(!number_as_bool(-1., Threshold(FloatBits(0.))));
     }
 
     /// `Number < Color < Radiance`; light reaches a display colour only

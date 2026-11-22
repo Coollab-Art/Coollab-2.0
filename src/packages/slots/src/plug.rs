@@ -324,7 +324,7 @@ mod tests {
     use super::*;
     use crate::{
         Backdrop, ColorToNumber, Conversion, DomainFit, FrequencyUnit, NormalizedToNumber,
-        RadianceToColor, Rounding, TimeUnit, WireReading,
+        RadianceToColor, Rounding, Threshold, TimeUnit, WireReading,
     };
 
     fn single(kind: TypeKind) -> SlotType {
@@ -504,6 +504,24 @@ mod tests {
             kind_of(plugged(TypeKind::ImageSize, TypeKind::Size2D)),
             Some(KindStep::Subtype)
         );
+    }
+
+    #[test]
+    fn a_bool_and_a_number_are_read_as_each_other() {
+        for into in [TypeKind::Number, TypeKind::Integer, TypeKind::Normalized] {
+            assert_eq!(
+                kind_of(plugged(TypeKind::Bool, into)),
+                reading(WireReading::BoolToNumber),
+                "into {into:?}"
+            );
+        }
+        for from in [TypeKind::Number, TypeKind::Integer, TypeKind::Normalized] {
+            assert_eq!(
+                kind_of(plugged(from, TypeKind::Bool)),
+                reading(WireReading::NumberToBool(Threshold::DEFAULT)),
+                "from {from:?}"
+            );
+        }
     }
 
     #[test]

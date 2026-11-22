@@ -244,7 +244,10 @@ fn pixel_kind_step(step: &KindStep, from: &Encoding) -> Result<Option<PixelKindS
             WireReading::DurationToNumber(_)
             | WireReading::TimePointToNumber(_)
             | WireReading::FrequencyToNumber(_)
-            | WireReading::Size2DToImageSize(_) => {
+            | WireReading::Size2DToImageSize(_)
+            // No image holds bools yet.
+            | WireReading::BoolToNumber
+            | WireReading::NumberToBool(_) => {
                 return Err(unsupported_error!("converting an image by {reading:?}"));
             }
         },

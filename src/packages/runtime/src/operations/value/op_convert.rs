@@ -4,7 +4,7 @@ use slots::prelude::*;
 use slots::{
     BoundConversion, BoundFit, ColorToNumber, FrequencyUnit, KindStep, NormalizedToNumber,
     REC_709_LUMINANCE_WEIGHTS, RadianceToColor, Rounding, SlotType, TimeUnit, TypeKind,
-    WireReading,
+    WireReading, bool_as_number, number_as_bool,
 };
 use utils::ImageSize;
 
@@ -257,6 +257,17 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
             }
             _ => None,
         },
+        WireReading::BoolToNumber => match value {
+            Value::Bool(BoolValue(value)) => value_of_kind(to_kind, bool_as_number(*value)),
+            _ => None,
+        },
+        WireReading::NumberToBool(threshold) => match value {
+            Value::Normalized(NormalizedValue(number)) => {
+                Some(Value::Bool(BoolValue(number_as_bool(*number, *threshold))))
+            }
+            value => number_of(&widened_to(value, TypeKind::Number)?)
+                .map(|number| Value::Bool(BoolValue(number_as_bool(number, *threshold)))),
+        },
     })
 }
 
@@ -355,11 +366,15 @@ type StorageConversion = fn(&Value) -> Option<Value>;
 fn shader_storage(from: TypeKind, to: TypeKind) -> Option<StorageConversion> {
     let conversion: StorageConversion = match (from, to) {
         (TypeKind::Bool, TypeKind::Number) => |value| match value {
-            Value::Bool(value) => Some(Value::Number(NumberValue(if value.0 { 1. } else { 0. }))),
+            Value::Bool(BoolValue(value)) => {
+                Some(Value::Number(NumberValue(bool_as_number(*value))))
+            }
             _ => None,
         },
         (TypeKind::Bool, TypeKind::Integer) => |value| match value {
-            Value::Bool(value) => Some(Value::Integer(IntegerValue(if value.0 { 1 } else { 0 }))),
+            Value::Bool(BoolValue(value)) => {
+                Some(Value::Integer(IntegerValue(bool_as_number(*value) as i64)))
+            }
             _ => None,
         },
         (TypeKind::Event, TypeKind::Integer) => |value| match value {
@@ -498,8 +513,9 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{Backdrop, BoundReading, Domain, DomainFit, Tempo, ValueRange};
+    use slots::{Backdrop, BoundReading, Domain, DomainFit, Tempo, Threshold, ValueRange};
     use strum::IntoEnumIterator;
+    use utils::FloatBits;
 
     fn op(to: DataType, kind: Option<KindStep>) -> OpConvert {
         OpConvert {
@@ -541,6 +557,34 @@ mod tests {
         let value = Value::Path(PathValue::new("a/b.png"));
         assert!(implicit(value, DataType::ANY_IMAGE).is_err());
         assert!(!is_convertible(&DataType::PATH, &DataType::NUMBER));
+    }
+
+    #[test]
+    fn a_bool_reads_as_one_or_zero_and_a_number_as_true_above_the_threshold() {
+        let to_number = |value| {
+            reading_op(DataType::NUMBER, WireReading::BoolToNumber)
+                .converted(&Value::Bool(BoolValue(value)))
+                .unwrap()
+        };
+        assert_eq!(number(&to_number(true)), 1.);
+        assert_eq!(number(&to_number(false)), 0.);
+        let to_bool = |number, threshold| {
+            reading_op(DataType::BOOL, WireReading::NumberToBool(threshold))
+                .converted(&Value::Number(NumberValue(number)))
+                .unwrap()
+        };
+        assert_eq!(
+            to_bool(0.6, Threshold::DEFAULT),
+            Value::Bool(BoolValue(true))
+        );
+        assert_eq!(
+            to_bool(0.4, Threshold::DEFAULT),
+            Value::Bool(BoolValue(false))
+        );
+        assert_eq!(
+            to_bool(0.1, Threshold(FloatBits(0.))),
+            Value::Bool(BoolValue(true))
+        );
     }
 
     #[test]

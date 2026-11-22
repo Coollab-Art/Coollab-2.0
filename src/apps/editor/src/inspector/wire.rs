@@ -10,8 +10,8 @@ use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
     AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DomainFit, EditingSpec,
-    FrequencyUnit, NormalizedToNumber, RadianceToColor, Rounding, Tempo, TimeUnit, TypeKind,
-    ValueRange, WireReading,
+    FrequencyUnit, NormalizedToNumber, RadianceToColor, Rounding, Tempo, Threshold, TimeUnit,
+    TypeKind, ValueRange, WireReading,
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
@@ -174,6 +174,15 @@ fn reading_editor(
         }
         WireReading::FrequencyToNumber(unit) => {
             variant_dropdown(ui, "In", unit, &FrequencyUnit::iter().collect::<Vec<_>>())
+        }
+        // Nothing to choose: true is 1, false 0.
+        WireReading::BoolToNumber => {}
+        WireReading::NumberToBool(Threshold(threshold)) => {
+            ui.horizontal(|ui| {
+                ui.label("True above");
+                let response = ui.add(egui::DragValue::new(&mut threshold.0).speed(0.01));
+                *released |= response.drag_stopped() || response.lost_focus();
+            });
         }
     }
 }

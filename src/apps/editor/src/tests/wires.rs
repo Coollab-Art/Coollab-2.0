@@ -8,19 +8,21 @@
 use super::tables::{new_table, node_placing};
 use super::{place, undo, wires};
 use crate::command::CommandCompletion;
+use crate::command::commands::Placing;
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{AddNode, Connect, ResetWireConversion, SetWireConversion};
 use crate::document::test_support::{image_output, input};
-use crate::document::{NodeId, WirePlug, output_id};
+use crate::document::{NodeId, WirePlug, input_id, output_id};
 use crate::test_harness::TestEditor;
-use coollab_formats::built_in_scenes;
+use coollab_formats::{GRAPH_UI_NODE_PIN, built_in_scenes};
 use coollab_scenes::LibraryEntryId;
 use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
-use egui_noodle::{OutPin, Wire};
-use slots::{Conversion, KindStep, QuickFix, Rounding, WireReading};
+use egui_noodle::{InPin, OutPin, Wire};
+use slots::{Conversion, KindStep, QuickFix, Rounding, Threshold, WireReading};
 use utils::ErrorKind;
+use utils::FloatBits;
 
 /// Takes every error the editor reported, each a user error - what the step
 /// just done is expected to report, `expected` - never a bug of ours.
@@ -67,6 +69,99 @@ fn number_into_integer(editor: &mut TestEditor) -> Wire<NodeId> {
         .unwrap();
     take_user_errors(editor, "a Table input still wired nothing");
     wire
+}
+
+/// The kind step the wire `wire` offers by default.
+fn offered_kind(editor: &TestEditor, wire: Wire<NodeId>) -> Option<KindStep> {
+    match editor
+        .document()
+        .projected_plug(wire)
+        .map(|projected| &projected.plug)
+    {
+        Some(WirePlug::Allowed(offer)) => offer.kind_step(),
+        plug => panic!("the wire plugs: {plug:?}"),
+    }
+}
+
+fn connect(editor: &mut TestEditor, wire: Wire<NodeId>) {
+    editor
+        .run_command(Connect {
+            from: wire.from,
+            to: wire.to,
+            quick_fix: None,
+        })
+        .unwrap();
+}
+
+/// A Bool wired into a number reads as 0 or 1, and a number into a Bool as
+/// true above a threshold, which the selected wire's Inspector edits.
+#[test]
+fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let scene = editor.shown_scene();
+    let intrinsic = |editor: &mut TestEditor, id: &str, pos| {
+        editor.node(AddNode {
+            placing: Placing::Intrinsic(id.to_owned()),
+            scene,
+            pos,
+        })
+    };
+    let truth = intrinsic(&mut editor, "value.bool", Pos2::new(-300.0, 0.0));
+    let double = place_built_in(&mut editor, "test.double_x", Pos2::ZERO);
+    let shown = intrinsic(&mut editor, "output.bool", Pos2::new(300.0, 0.0));
+    let into_number = Wire {
+        from: OutPin {
+            node: truth,
+            output: output_id(GRAPH_UI_NODE_PIN),
+        },
+        to: input(double, "x"),
+    };
+    let into_bool = Wire {
+        from: OutPin {
+            node: double,
+            output: output_id("twice"),
+        },
+        to: InPin {
+            node: shown,
+            input: input_id(GRAPH_UI_NODE_PIN),
+        },
+    };
+    connect(&mut editor, into_number);
+    connect(&mut editor, into_bool);
+    assert_eq!(
+        offered_kind(&editor, into_number),
+        Some(KindStep::Reading(WireReading::BoolToNumber))
+    );
+    assert_eq!(
+        offered_kind(&editor, into_bool),
+        Some(KindStep::Reading(WireReading::NumberToBool(
+            Threshold::DEFAULT
+        )))
+    );
+    let above_one = Conversion {
+        kind: Some(WireReading::NumberToBool(Threshold(FloatBits(1.0)))),
+        ..Conversion::default()
+    };
+    editor
+        .run_command(SetWireConversion {
+            wire: Some(into_bool),
+            conversion: above_one,
+        })
+        .unwrap();
+    assert_eq!(
+        editor.document().wire_conversion(into_bool.to),
+        Some(&above_one)
+    );
+    editor
+        .run_command(Select {
+            nodes: Default::default(),
+            wires: [into_bool].into(),
+        })
+        .unwrap();
+    editor.settle();
+    assert!(editor.ui().query_by_label("True above").is_some());
+    assert!(editor.take_error().is_none(), "the graph compiles");
 }
 
 fn floor() -> Conversion {

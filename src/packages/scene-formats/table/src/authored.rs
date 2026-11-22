@@ -9,7 +9,9 @@ use runtime::operations::{
 };
 use runtime::{ColumnCells, ColumnId, TableCells, TableId};
 use serde::{Deserialize, Serialize};
-use slots::{Encoding, Role, SimpleType, SlotId, TypeKind};
+use slots::{
+    Encoding, Role, SimpleType, SlotId, Threshold, TypeKind, bool_as_number, number_as_bool,
+};
 use std::collections::BTreeMap;
 use std::iter;
 use utils::{OptionExt, Result};
@@ -87,7 +89,7 @@ impl Column {
         let numbers = || -> Option<Vec<f64>> {
             match from {
                 Encoding::Bool(_) => {
-                    (parse_bool_cell(text).ok()).map(|value| vec![f64::from(u8::from(value))])
+                    (parse_bool_cell(text).ok()).map(|value| vec![bool_as_number(value)])
                 }
                 _ => (text.split_whitespace())
                     .map(|part| part.parse().ok())
@@ -98,7 +100,9 @@ impl Column {
             Encoding::Text => Some(text.to_owned()),
             Encoding::Bool(_) => match parse_bool_cell(text) {
                 Ok(value) => Some(value),
-                Err(_) => numbers().and_then(|numbers| Some(*numbers.first()? != 0.0)),
+                Err(_) => numbers().and_then(|numbers| {
+                    Some(number_as_bool(*numbers.first()?, Threshold::DEFAULT))
+                }),
             }
             .map(|value| bool_cell_text(value).to_owned()),
             Encoding::Integer(_) => {
@@ -523,6 +527,8 @@ star,1,2.5,1,0,0.5,0.25
             (of(TypeKind::Number), of(TypeKind::Integer), "2.6", "3"),
             (of(TypeKind::Bool), of(TypeKind::Number), "true", "1"),
             (of(TypeKind::Number), of(TypeKind::Bool), "0", "false"),
+            (of(TypeKind::Number), of(TypeKind::Bool), "0.3", "false"),
+            (of(TypeKind::Number), of(TypeKind::Bool), "3", "true"),
             (of(TypeKind::Text), of(TypeKind::Bool), "TRUE", "true"),
             (of(TypeKind::Text), of(TypeKind::Vector2), " 4  5 ", "4 5"),
             (of(TypeKind::Vector2), of(TypeKind::Text), "1 2", "1 2"),
