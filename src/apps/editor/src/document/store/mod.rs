@@ -55,7 +55,9 @@ use super::{
 use compiler::particles::Dimension;
 use coollab_scenes::CopySource;
 use egui_noodle::{InPin, InputId, Wire};
-use loro::{Container, Index, LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
+use loro::{
+    Container, Index, LoroDoc, LoroMap, LoroMovableList, LoroText, LoroValue, ValueOrContainer,
+};
 use scene_format::EntryMetadata;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -98,7 +100,13 @@ const COPY_FROM: &str = "copy_from";
 const REVISION: &str = "revision";
 const CONTENT_HASH: &str = "content_hash";
 const FOLDER: &str = "folder";
+/// A map of a scene's metadata, each part edited apart so peers' edits
+/// merge: its categories and its keywords, sets (`value -> true`), and its
+/// description, a text.
 const METADATA: &str = "metadata";
+const CATEGORIES: &str = "categories";
+const KEYWORDS: &str = "keywords";
+const DESCRIPTION: &str = "description";
 const FOLLOWS_ORIGIN: &str = "follows_origin";
 /// The kind of an authored table.
 const TABLE_SCENE: &str = "table";
@@ -135,7 +143,7 @@ struct SceneFields {
     name: String,
     /// Written only once the scene is filed.
     folder: Option<String>,
-    metadata: EntryMetadata,
+    metadata: MetadataFields,
     /// Written only once the user sets it.
     #[serde(default)]
     follows_origin: bool,
@@ -221,15 +229,14 @@ pub(super) fn insert_copy(
 }
 
 fn new_scene(doc: &LoroDoc, id: SceneId, name: &str, metadata: &EntryMetadata) -> Result<LoroMap> {
-    let metadata = to_loro(metadata)?;
     let scene = doc
         .get_map(SCENES)
         .insert_container(&id.to_string(), LoroMap::new())
         .internal_context("could not add a scene to the document")?;
     scene
         .insert(NAME, name)
-        .and_then(|()| scene.insert(METADATA, metadata))
         .internal_context("could not write a scene")?;
+    write_metadata(&child_map_or_inserted(&scene, METADATA)?, metadata)?;
     Ok(scene)
 }
 
@@ -250,9 +257,35 @@ pub(super) fn set_folder(doc: &LoroDoc, id: SceneId, folder: Option<&str>) -> Re
 }
 
 pub(super) fn set_metadata(doc: &LoroDoc, id: SceneId, metadata: &EntryMetadata) -> Result<()> {
-    scene(doc, id)?
-        .insert(METADATA, to_loro(metadata)?)
-        .internal_context("could not write a scene's metadata")
+    write_metadata(&child_map_or_inserted(&scene(doc, id)?, METADATA)?, metadata)
+}
+
+/// `metadata` written into the map of a scene's metadata, changing only
+/// what differs: a category or a keyword added or removed, the description's
+/// text edited where it changed.
+fn write_metadata(map: &LoroMap, metadata: &EntryMetadata) -> Result<()> {
+    let context = "could not write a scene's metadata";
+    for (key, values) in [(CATEGORIES, &metadata.categories), (KEYWORDS, &metadata.keywords)] {
+        let set = child_map_or_inserted(map, key)?;
+        for stored in set.keys().map(|stored| stored.to_string()).collect::<Vec<_>>() {
+            if !values.contains(&stored) {
+                set.delete(&stored).internal_context(context)?;
+            }
+        }
+        for value in values {
+            if set.get(value).is_none() {
+                set.insert(value, true).internal_context(context)?;
+            }
+        }
+    }
+    let description = match map.get(DESCRIPTION) {
+        Some(ValueOrContainer::Container(Container::Text(text))) => text,
+        _ => map
+            .insert_container(DESCRIPTION, LoroText::new())
+            .internal_context(context)?,
+    };
+    (description.update(metadata.description.as_deref().unwrap_or(""), Default::default()))
+        .internal_context(context)
 }
 
 /// What the scene at `id` holds and where it came from replaced: the newer
@@ -380,6 +413,25 @@ fn child_map_or_inserted(parent: &LoroMap, key: &str) -> Result<LoroMap> {
     }
 }
 
+/// A scene's metadata as the Loro map holds it ([`METADATA`]).
+#[derive(Deserialize)]
+struct MetadataFields {
+    categories: BTreeMap<String, bool>,
+    keywords: BTreeMap<String, bool>,
+    description: String,
+}
+
+impl From<MetadataFields> for EntryMetadata {
+    /// Its sets in order of their values: who added which first is not kept.
+    fn from(fields: MetadataFields) -> Self {
+        EntryMetadata {
+            categories: fields.categories.into_keys().collect(),
+            keywords: fields.keywords.into_keys().collect(),
+            description: (!fields.description.is_empty()).then_some(fields.description),
+        }
+    }
+}
+
 /// Every scene the document holds; an error for one of a kind this version
 /// does not read.
 pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
@@ -424,7 +476,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
         let scene = EntryInProject {
             name: fields.name,
             folder: fields.folder,
-            metadata: fields.metadata,
+            metadata: fields.metadata.into(),
             follows_origin: fields.follows_origin,
             origin: fields.origin,
             source,

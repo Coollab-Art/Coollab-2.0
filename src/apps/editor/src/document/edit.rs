@@ -948,6 +948,39 @@ mod tests {
         }
     }
 
+    /// Two people each adding a keyword to a scene at once, one of them also
+    /// writing its description: both keywords and the description are kept.
+    #[test]
+    fn two_peers_adding_a_keyword_at_once_both_keep_theirs() {
+        let mut first = Document::new();
+        let scene = super::tests::scene(&mut first);
+        let mut second = Document::new();
+        second.import(&[first.export()]).unwrap();
+        for (document, keyword, description) in [
+            (&mut first, "glow", Some("Shines")),
+            (&mut second, "shine", None),
+        ] {
+            Edit::SetMetadata {
+                scene,
+                metadata: EntryMetadata {
+                    keywords: vec![keyword.to_owned()],
+                    description: description.map(str::to_owned),
+                    ..EntryMetadata::default()
+                },
+            }
+            .apply(document)
+            .unwrap();
+        }
+        let (from_first, from_second) = (first.export(), second.export());
+        first.import(&[from_second]).unwrap();
+        second.import(&[from_first]).unwrap();
+
+        let metadata = first.scene(scene).unwrap().metadata().clone();
+        assert_eq!(metadata, *second.scene(scene).unwrap().metadata());
+        assert_eq!(metadata.keywords, ["glow", "shine"]);
+        assert_eq!(metadata.description.as_deref(), Some("Shines"));
+    }
+
     /// Two people adding a column of one name at once: both columns are
     /// kept, told apart the same way on both sides, never renamed.
     #[test]
