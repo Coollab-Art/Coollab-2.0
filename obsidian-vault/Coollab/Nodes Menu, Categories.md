@@ -61,8 +61,6 @@ Instead of a dropdown, maybe when we spawn the node we also spawn another node a
 
 Option on the video player to ignore keyframes, that would create datamoshing
 
-When importing ISf shaders they should automatically go into the right category based on their inputs (Image, Post-Process, Blend Mode)
-
 Actually, tabs are quite nice to separate the different "worlds" E.g. all the simulation nodes, the particles, the 2D, the 3D, meshes, point clouds (should be with particles? but also with meshes?), automation, note taking.
 
 And when searching / limiting the categories because we dragged from a pin, then remove tabs and show all compatible categories
@@ -120,16 +118,12 @@ Use case: a grid of webcams, every other is flipped
 
 Greyscale pattern "Ripple"
 
-maybe Tabs instead of being on top should be on the left? we could fit more of them this way (but it would overall take up more space, but probably fine) cf https://discord.com/channels/726445255175438346/983671190386257960/1430283492226502728
-
 yes we need gifs to illustrate certain effects (particles, transitions, etc.) They only play when hovered
 
 Add "Dithering" keyword to Stippling node
 
 Stippling should take the Noise as a param (once we can say that the default preset uses a White Noise)
   
-easy masonry layout in css: https://youtu.be/44FTAS-qT8Q?t=34
-
 "Disk" should have the "Circle" keyword, and vice-versa
 
 UX test session for new nodes menu, and for the names of nodes: show images and ask participants to reproduce them (so I don't say any words that could give a hint as to the name of the node). Start the session with the usual user interview things: think aloud, etc. Ask Sam if he wants to do the session? And IMACs (during ptut, find people who want to take a break). Offrir viennoiseries et stickers.
@@ -145,8 +139,3 @@ Identify nodes by name only? This would allow to reorganize categories without b
 Category : "detection" (containing green screen, media pipe, etc)
 
 [[Automatically assign a category to nodes]]
-
-- The menu should be the UI view of the nodes library, and today it is not: it renders one flat grid of every entry. The library is a flat list keyed by path (`288-Entry Metadata.md`), each entry with its `EntryMetadata::categories`; where an entry goes in the menu is derived from its pins and its categories, which the nodes menu plan builds next. Building that is what the "Tab > Family > Category > Node" hierarchy above is for.
-	- The library used to sort tabs, categories and entries by name only, with a TODO to give each a priority instead: the menu's tabs and group boxes need an order chosen on purpose, not alphabetical.
-	- Symptom that surfaced it: `NodesLibrary` used to split its tabs across `generators` and `post_process`, and the same tab and category names existed in both, so drawing them in sequence headed `2D` > `Test ISF` twice and collided on the egui widget id. The menu merged them back. That split is gone - the library is one flat list of tabs, and a menu that wants a subset passes a predicate over the definition's pins - so the merge went with it. What was wrong all along is the flat rendering.
-

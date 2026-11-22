@@ -15,7 +15,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratch to go beyond what Coollab 1 could do. It's early, so expect few nodes and rough edges - here is what you can already do:
 
-- **A node editor**: place nodes from a menu, wire them together, and see the result live in the preview.
+- **A node editor**: find nodes in a searchable menu, wire them together, and see the result live in the preview.
 - **28 effects to play with**: generators, feedback trails, glitches, blurs... All of them are ISF shaders, the open format of VDMX and other VJ tools.
 - **Scenes and transitions**: switch between several setups, with a crossfade between them.
 - **Your own images and shaders**: drop images and ISF shaders on the canvas; they are copied into the project, which keeps working wherever you take it.
@@ -42,6 +42,9 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- ✨ A new nodes menu: search nodes by name, keyword or category, or browse tabs by what they work on (Images, Text, Math, Events, Tables, Particles, Inputs & Outputs), images sorted into generators, modifiers, renderers, transitions and blends, then by category, particle rules by what they drive. Your project's own scenes sit beside the library's. Dropping a wire shows only the nodes it can connect to, and a search still lists the others, greyed out, with why on hover
+- 🤏 A scene's name, categories and keywords are edited in the Inspector when no node is selected; its categories decide where the nodes menu lists it
+- 🐛 A node dropped onto a wire is spliced in by the pins that take the wire, and not at all when none does
 - 🤏 Your library folder takes files anywhere in it, at its top or in folders of your own. A `.clbmeta` file beside any of them (`blur.fs.clbmeta`) gives it categories, keywords and a description; an ISF's own categories and description count too
 - ✨ A new scene starts from what it will be: an image generator, modifier, transition or blend, with its main inputs and output already there, and kept there so the scene stays what it is. A new project starts with an image generator
 - ✨ A particle rule can be filtered, in the Inspector: it runs only on the particles of the spawners you tick, and only while a condition you write on their attributes and their Table's columns holds (`age > 2.0 && position.y < 0.0`) - two Init Color rules colour two sprays apart, Gravity pulls one spray only. Deleting a spawner unticks it everywhere
