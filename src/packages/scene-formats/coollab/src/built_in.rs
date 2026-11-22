@@ -26,8 +26,8 @@ use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
     Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth,
     FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
-    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role,
-    SimpleType, SlotId, Table, TypeKind,
+    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, SimpleType, SlotId,
+    Table, TypeKind,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, user_error};

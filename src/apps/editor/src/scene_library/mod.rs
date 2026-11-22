@@ -255,8 +255,8 @@ mod tests {
     use compiler::ir::{DtnConstantDyn, DtnEmbeddedFile, DtnParseCsv, UpdateRate};
     use compiler::particles::{
         Dimension, DtnParticleSystem, InitReach, MinRateFrom, ParticlePopulation,
-        ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInputKind, RuleInstance,
-        StageKind, SystemSource, plan_particle_system,
+        ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInputKind,
+        RuleInstance, StageKind, SystemSource, plan_particle_system,
     };
     use compiler::pin::IntoOutputPin;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};

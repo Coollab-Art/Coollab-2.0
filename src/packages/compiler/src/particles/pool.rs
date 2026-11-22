@@ -19,8 +19,8 @@ use super::kernels::{
     spawner_births, stored_roles,
 };
 use super::system::{
-    BufferState, PoolTableSpawner, RuleArguments, connect_random_seeds, forwarded_columns, rule_argument,
-    seconds, takes_field,
+    BufferState, PoolTableSpawner, RuleArguments, connect_random_seeds, forwarded_columns,
+    rule_argument, seconds, takes_field,
 };
 use super::system_plan::sorted;
 use super::{AttributeKey, Dimension, ParticleSystemPlan, SpawnSource, Storage, SystemSource};

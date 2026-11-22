@@ -10,9 +10,9 @@ use compiler::image::rendered_image_slot;
 use slots::prelude::ColorValue;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth,
-    ColorAccepts, ColorParts, ColorSpace, Encoding, FloatWidth, InheritedRole,
-    InputSlot, InputSlotContract, Interface, NormalizedWidth, OutputSlot,
-    OutputSlotContract, Part, Produces, RadianceToColor, Role, Shape, SimpleType, SlotId,
+    ColorAccepts, ColorParts, ColorSpace, Encoding, FloatWidth, InheritedRole, InputSlot,
+    InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part, Produces,
+    RadianceToColor, Role, Shape, SimpleType, SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -194,8 +194,8 @@ mod tests {
     use super::*;
     use crate::compile::ParsedStages;
     use crate::parse_isf;
-    use slots::{ColorStorage, OptionId};
     use slots::{Archetype, ClockRole};
+    use slots::{ColorStorage, OptionId};
 
     fn interface(inputs: &str) -> (Interface, Vec<String>) {
         interface_with_code(inputs, "gl_FragColor = vec4(0.0);")

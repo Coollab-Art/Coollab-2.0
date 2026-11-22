@@ -176,7 +176,12 @@ impl DeclaredInput {
     /// file never wrote.
     fn enum_options(&self) -> Result<Vec<EnumOption>> {
         for (index, option) in self.options.iter().enumerate() {
-            if self.options.iter().take(index).any(|earlier| earlier == option) {
+            if self
+                .options
+                .iter()
+                .take(index)
+                .any(|earlier| earlier == option)
+            {
                 return Err(user_error!("the option `{option}` is listed twice")
                     .fix("remove one, or rename it"));
             }
@@ -311,7 +316,12 @@ mod tests {
         );
         let slots = declared_input_slots(&declared).unwrap();
         let alpha = |slot: &InputSlot| {
-            let accepted = slot.contract.simple().unwrap().accepts.listed(&TypeKind::Color);
+            let accepted = slot
+                .contract
+                .simple()
+                .unwrap()
+                .accepts
+                .listed(&TypeKind::Color);
             match accepted.unwrap().as_slice() {
                 [Encoding::Color { alpha, .. }] => *alpha,
                 other => panic!("an image accepting {other:?}"),

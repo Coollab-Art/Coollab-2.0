@@ -150,12 +150,15 @@ impl TypedDataNode for DtnImagePixels {
          -> Result<OutputPin<DtyInteger>> {
             let number = {
                 let mut number = DtnMathExpression::new(expression);
-                let names: Vec<String> =
-                    (number.named_inputs.iter()).map(|pin| pin.name.clone()).collect();
+                let names: Vec<String> = (number.named_inputs.iter())
+                    .map(|pin| pin.name.clone())
+                    .collect();
                 for name in names {
                     let (_, producer) = (inputs.iter())
                         .find(|(input, _)| *input == name)
-                        .with_internal_context(|| format!("nothing feeds `{name}` of {expression}"))?;
+                        .with_internal_context(|| {
+                            format!("nothing feeds `{name}` of {expression}")
+                        })?;
                     number.input_pin(&name)?.connect(*producer)?;
                 }
                 graph.add_node(number)

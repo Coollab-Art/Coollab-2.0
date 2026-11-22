@@ -2,7 +2,7 @@
 //! Table out.
 
 use super::kernels::{
-    Kernel, PLACEMENT, BoundInput, ROW_COUNT, STEP, population_birth, population_columns,
+    BoundInput, Kernel, PLACEMENT, ROW_COUNT, STEP, population_birth, population_columns,
     rule_input_name, seed_kernel, update_kernel,
 };
 use super::pool::{
@@ -1074,7 +1074,8 @@ fn output_contract(
                 Some((attribute, _)) => Produces::Fixed(attribute.encoding),
                 None => Produces::AtRuntime,
             };
-            let contract = OutputSlotContract::column(member.id.clone(), slot_type.clone(), produces);
+            let contract =
+                OutputSlotContract::column(member.id.clone(), slot_type.clone(), produces);
             Ok(match &member.role {
                 Some(role) => contract.with_role(role.clone()),
                 None => contract,

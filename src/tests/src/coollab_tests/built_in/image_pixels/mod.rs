@@ -64,9 +64,7 @@ fn scenes() -> Result<CallableScenes> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/built_in/image_pixels/pattern.png");
     let pattern = SceneCopySource::read(&path)?;
-    let built_in = |id: &str| {
-        SceneCopySource::BuiltIn(BuiltInSource { id: id.to_owned() })
-    };
+    let built_in = |id: &str| SceneCopySource::BuiltIn(BuiltInSource { id: id.to_owned() });
     let mut scenes = CallableScenes::new();
     for (id, name, source) in [
         (PATTERN, "pattern", pattern),

@@ -81,7 +81,11 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         for (rule, slot, value) in [
             (1, "reach", Value::Number(NumberValue(0.05))),
             (2, "amount", Value::Number(NumberValue(3.0))),
-            (3, "color", Value::Color(ColorValue::new(1.0, 1.0, 1.0, 1.0))),
+            (
+                3,
+                "color",
+                Value::Color(ColorValue::new(1.0, 1.0, 1.0, 1.0)),
+            ),
             (4, "radius", Value::Number(NumberValue(0.02))),
             (4, "variation", Value::Normalized(NormalizedValue(0.0))),
         ] {

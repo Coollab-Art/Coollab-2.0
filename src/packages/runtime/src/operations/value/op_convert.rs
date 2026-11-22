@@ -3,7 +3,8 @@ use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
     BoundConversion, BoundFit, ColorToNumber, FrequencyUnit, KindStep, NormalizedToNumber,
-    REC_709_LUMINANCE_WEIGHTS, RadianceToColor, Rounding, SlotType, TimeUnit, TypeKind, WireReading,
+    REC_709_LUMINANCE_WEIGHTS, RadianceToColor, Rounding, SlotType, TimeUnit, TypeKind,
+    WireReading,
 };
 use utils::ImageSize;
 
