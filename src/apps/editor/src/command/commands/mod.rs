@@ -159,8 +159,8 @@ pub enum SceneToRun {
     Scene(SceneId),
 }
 
-/// What a node is placed from: a scene it runs, or a node of the graph's
-/// own, by its id in the nodes menu (`coollab_formats::input_output_entries`).
+/// What a UiNode is placed from: a scene it runs, or a UiNode of the scene's
+/// own, by its id (`coollab_formats::input_output_entries`).
 /// Written as a [`SceneToRun`], or `{ "input_output": "input.number" }`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

@@ -101,7 +101,7 @@ fn load_scene_library() -> SceneLibrary {
 pub enum LibraryFileChange {
     /// With what loaded differently from what the file asked for.
     Upsert {
-        entry: LibraryEntry,
+        entry: Box<LibraryEntry>,
         warnings: Vec<Error>,
     },
     Remove(LibraryEntryId),
@@ -160,7 +160,10 @@ pub fn read_library_file_changes(
                 with_sidecar_to_read.insert(path.clone(), id.clone());
                 match LibraryEntry::read(root, &id) {
                     Ok((entry, warnings)) => {
-                        changes.push(LibraryFileChange::Upsert { entry, warnings });
+                        changes.push(LibraryFileChange::Upsert {
+                            entry: Box::new(entry),
+                            warnings,
+                        });
                     }
                     Err(error) => changes.push(LibraryFileChange::Invalid {
                         id,
@@ -281,7 +284,7 @@ pub fn apply_library_file_changes(
     for change in changes {
         match change {
             LibraryFileChange::Upsert { entry, .. } => {
-                scene_library.add_or_replace_entry(entry);
+                scene_library.add_or_replace_entry(*entry);
             }
             LibraryFileChange::Remove(id) => scene_library.remove_entry(&id),
             // One that does not parse is reported by the caller.

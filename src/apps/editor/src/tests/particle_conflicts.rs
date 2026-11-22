@@ -533,10 +533,11 @@ fn a_rule_completing_a_wire_turns_off_what_conflicts() {
     editor.node(AddNodeCompletingWire {
         placing: entry_id("sphere.clbparticlerule").into(),
         pos: Pos2::new(300.0, 0.0),
-        dangling: DanglingWire::FromOutputs(vec![OutPin {
+        dangling: DanglingWire::FromOutput(OutPin {
             node: value,
             output: output_id(GRAPH_UI_NODE_PIN),
-        }]),
+        }),
+        input: None,
     });
     editor.settle();
     assert!(!drives_position(&editor, click));

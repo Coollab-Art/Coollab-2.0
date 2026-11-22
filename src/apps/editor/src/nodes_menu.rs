@@ -2,7 +2,7 @@ use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
 use crate::document::{Document, PlacingRule, SceneId};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
-use crate::placeable::{self, PlaceableEntry};
+use crate::placeable::{self, Fit, PlaceableEntry};
 use compiler::particles::ReflectedRule;
 use coollab_formats::RuleId;
 use coollab_scenes::{GroupBox, SceneLibrary};
@@ -69,6 +69,7 @@ fn nodes_menu(
     library: &SceneLibrary,
     document: &Document,
     into: SceneId,
+    context: &NodesMenuContext,
 ) -> Option<Placing> {
     // The menu's choice, kept while it is closed.
     let source_id = ui.id().with("nodes_menu_source");
@@ -85,7 +86,7 @@ fn nodes_menu(
     // Categories.md`.
     let entries = placeable::entries(document, library, into);
     let offered: Vec<&PlaceableEntry> = (entries.iter())
-        .filter(|entry| entry.placeable_here.is_ok())
+        .filter(|entry| matches!(entry.fit(document, context), Fit::Fits { .. }))
         .filter(|entry| match source {
             Source::Library => matches!(entry.placing, Placing::Scene(SceneToRun::Library(_))),
             Source::Project => entry.is_the_project_s(),
@@ -290,14 +291,17 @@ pub fn show_nodes_menu_modal(
     }
     let size = ctx.content_rect().size() * SCREEN_FRACTION;
 
-    let Some(into) = request.as_ref().map(|request| request.scene) else {
+    let Some((into, context)) = request
+        .as_ref()
+        .map(|request| (request.scene, request.context))
+    else {
         return;
     };
     let mut picked = None;
     let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
         ui.set_width(size.x);
         ui.set_height(size.y);
-        if let Some(placing) = nodes_menu(ui, scene_library, document, into) {
+        if let Some(placing) = nodes_menu(ui, scene_library, document, into, &context) {
             picked = Some(placing);
             ui.close();
         }
@@ -325,6 +329,7 @@ pub fn show_nodes_menu_modal(
                 placing,
                 pos: at,
                 dangling,
+                input: None,
             })
         }
         NodesMenuContext::InsertIntoWire(wire) => {
@@ -332,6 +337,7 @@ pub fn show_nodes_menu_modal(
                 placing,
                 wire,
                 center: at,
+                input: None,
             })
         }
     }

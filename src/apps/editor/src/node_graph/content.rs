@@ -10,7 +10,8 @@
 
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    Document, EntryInProject, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind,
+    Document, EntryInProject, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, input_id,
+    output_id,
 };
 use crate::preview_profile::PreviewProfile;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
@@ -267,10 +268,16 @@ impl NodeContent for GraphContent<'_> {
         self.document.projected_plug(*wire)?.badge.as_deref()
     }
 
-    /// A UiNode dropped on a wire takes the wire into its image input and hands
-    /// its image on. A UiNode with no image input cannot sit on a wire.
+    /// A UiNode dropped on a wire takes the wire into its first main input
+    /// and hands its main output on. One with neither cannot sit on a wire.
     fn splice_pins(&mut self, node: &UiNode) -> Option<(InputId, OutputId)> {
-        Some((node.primary_image_input()?, node.image_output()?))
+        let interface = node.interface()?;
+        let input = interface.main_inputs().into_iter().next()?;
+        let output = interface.main_outputs().into_iter().next()?;
+        Some((
+            input_id(input.contract.id.as_str()),
+            output_id(output.contract.id.as_str()),
+        ))
     }
 }
 

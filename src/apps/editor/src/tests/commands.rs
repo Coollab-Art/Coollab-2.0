@@ -50,7 +50,8 @@ fn a_node_added_on_a_dangling_wire_is_wired_to_it() {
     let added = editor.node(graph::AddNodeCompletingWire {
         placing: entry_id("post.fs").into(),
         pos: Pos2::new(300.0, 0.0),
-        dangling: DanglingWire::FromOutputs(vec![image_output(generator)]),
+        dangling: DanglingWire::FromOutput(image_output(generator)),
+        input: None,
     });
 
     assert_eq!(

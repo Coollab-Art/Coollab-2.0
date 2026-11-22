@@ -1021,7 +1021,7 @@ mod tests {
         }
         .apply(&mut document)
         .unwrap();
-        assert!(document.node(id).unwrap().payload.image_output().is_some());
+        assert!(document.node(id).unwrap().payload.interface().is_some_and(|interface| !interface.outputs.is_empty()));
 
         let key = |document: &Document| {
             let scene = document.scene_of(id).unwrap();

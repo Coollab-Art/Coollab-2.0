@@ -764,7 +764,11 @@ mod tests {
                 .map(|slot| slot.contract.id.as_str())
                 .collect();
             assert_eq!(inputs, ["source"]);
-            assert!(payload.image_output().is_some());
+            assert!(
+                payload
+                    .interface()
+                    .is_some_and(|interface| !interface.outputs.is_empty())
+            );
             assert_eq!(document.graph_of(placed).unwrap().wires().len(), 1);
             compile_preview(&document, placed).unwrap();
         }

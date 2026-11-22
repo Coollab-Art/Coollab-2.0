@@ -5,20 +5,21 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput,
     CommandQueue, Risk, StaticRisk,
 };
-use crate::document::{
-    Edit, EntryInProject, NodeId, UiNode, image_output_of, primary_image_input_of,
-};
-use crate::node_graph::GraphContent;
+use crate::document::{Edit, EntryInProject, NodeId, UiNode, input_id, output_id};
+use crate::node_graph::{GraphContent, NodesMenuContext};
+use crate::placeable::{Fit, fit};
 use egui::{Pos2, Rect};
 use egui_noodle::Wire;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use slots::SlotId;
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result};
 
-/// Place a new node in the middle of a wire: the wire's source feeds its
-/// image input, its image feeds the wire's old target, and the nodes on
-/// either side slide apart to make room. One undo entry for all of it.
+/// Place a new node in the middle of a wire: the wire's source feeds one of
+/// its main inputs, its main output feeds the wire's old target
+/// (`placeable::fit`), and the nodes on either side slide apart to make room.
+/// One undo entry for all of it.
 #[derive(Deserialize, JsonSchema)]
 pub struct InsertNodeIntoWire {
     pub placing: Placing,
@@ -27,23 +28,42 @@ pub struct InsertNodeIntoWire {
     /// Graph space; the node is centred on it - the `+` that was clicked.
     #[schemars(with = "schema::Xy")]
     pub center: Pos2,
+    /// The main input the wire's source feeds, of those accepting it (a
+    /// transition's From or To); the first one when left out.
+    #[serde(default)]
+    pub input: Option<SlotId>,
+}
+
+impl InsertNodeIntoWire {
+    /// The input and the output of the node to wire, if the entry fits the
+    /// wire; why not otherwise.
+    fn pins(&self, ctx: &CommandContext) -> Result<(SlotId, SlotId)> {
+        let interface = (self.placing.interface(ctx))
+            .with_context(|| format!("{} is gone", self.placing.name()))?;
+        let context = NodesMenuContext::InsertIntoWire(self.wire);
+        let (inputs, output) = match fit(ctx.document, &interface, &context) {
+            Fit::Fits { inputs, output } => (inputs, output),
+            Fit::DoesNotFit(error) => {
+                return Err(error
+                    .context(format!("{} cannot sit on the wire", self.placing.name()))
+                    .fix("place it beside the wire instead"));
+            }
+        };
+        let input = match &self.input {
+            Some(input) => (inputs.contains(input))
+                .then(|| input.clone())
+                .with_context(|| format!("its input '{input}' does not accept the wire"))?,
+            None => (inputs.into_iter().next())
+                .internal_context("an entry fitting a wire with no input accepting it")?,
+        };
+        let output = output.internal_context("an entry fitting a wire with no output plugging")?;
+        Ok((input, output))
+    }
 }
 
 impl Command for InsertNodeIntoWire {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let pins = self.placing.interface(ctx).map(|interface| {
-            (
-                primary_image_input_of(&interface),
-                image_output_of(&interface),
-            )
-        });
-        let Some((Some(image_input), Some(image_output))) = pins else {
-            // `availability` refuses this; reaching it means it was skipped.
-            return Err(utils::internal_error!(
-                "splicing {} into a wire, but it is gone or has no image input or no image output",
-                self.placing.name()
-            ));
-        };
+        let (input, output) = self.pins(ctx)?;
         let scene = ctx
             .document
             .scene_of(self.wire.to.node)
@@ -98,7 +118,8 @@ impl Command for InsertNodeIntoWire {
             kind,
             pos: rect.min,
         })?;
-        for edit in splice_edits(ctx.document, self.wire, id, image_input, image_output) {
+        let (input, output) = (input_id(input.as_str()), output_id(output.as_str()));
+        for edit in splice_edits(ctx.document, self.wire, id, input, output) {
             ctx.apply(edit)?;
         }
         ctx.node_graph.select_only(id);
@@ -106,18 +127,15 @@ impl Command for InsertNodeIntoWire {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(interface) = self.placing.interface(ctx) else {
-            return self.placing.require(ctx);
-        };
-        if primary_image_input_of(&interface).is_none() || image_output_of(&interface).is_none() {
-            return Availability::Unavailable {
-                reason: format!(
-                    "{} does not take an image and hand one on, so it cannot sit on a wire - place it beside the wire instead",
-                    self.placing.name()
-                ),
-            };
+        if let unavailable @ Availability::Unavailable { .. } = self.placing.require(ctx) {
+            return unavailable;
         }
-        require_wire(ctx, self.wire)
+        require_wire(ctx, self.wire).and_then(|| match self.pins(ctx) {
+            Ok(_) => Availability::Available,
+            Err(error) => Availability::Unavailable {
+                reason: error.to_string(),
+            },
+        })
     }
 
     fn display_name(&self) -> String {

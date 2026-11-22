@@ -15,8 +15,8 @@ use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use slots::prelude::Value;
 use slots::{
-    ArchetypePart, BoundTypes, FunctionSlot, InputSlot, Interface, OutputSlot, Placement, Role,
-    Side, SlotId, SlotPath, SlotType,
+    BoundTypes, FunctionSlot, InputSlot, Interface, OutputSlot, Placement, Role, Side, SlotId,
+    SlotPath, SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -581,17 +581,6 @@ impl UiNode {
             self.push_pins(member, member_label, member_type, id_of, pins);
         }
     }
-
-    /// The pin an image wire plugs into - see [`primary_image_input_of`].
-    pub fn primary_image_input(&self) -> Option<InputId> {
-        primary_image_input_of(self.interface.as_deref()?)
-    }
-
-    /// The pin an image wire leaves from. `None` for a UiNode producing no
-    /// image.
-    pub fn image_output(&self) -> Option<OutputId> {
-        image_output_of(self.interface.as_deref()?)
-    }
 }
 
 fn find_pin_type<Id>(pins: Vec<Pin<Id>>, path: &SlotPath) -> Option<SlotType> {
@@ -618,38 +607,6 @@ pub fn own_value_input() -> InputId {
 /// An output pin's id, by the same rule as [`input_id`].
 pub fn output_id(name: &str) -> OutputId {
     OutputId(utils::stable_hash(name))
-}
-
-/// Where a wire dropped on a UiNode *about to be placed* would land, for the
-/// `interface` of the scene it would place. A placed one answers for itself -
-/// see [`UiNode::primary_image_input`].
-///
-/// The input its archetype modifies (an effect's input, a transition's
-/// "from"), else its first image input: a post-process's image is what a wire
-/// carries, and it is not always declared first. `None` for a UiNode that takes
-/// no image.
-pub fn primary_image_input_of(interface: &Interface) -> Option<InputId> {
-    interface
-        .input_playing(ArchetypePart::ModifierInput)
-        .or_else(|| interface.input_playing(ArchetypePart::TransitionFrom))
-        .filter(|pin| pin.contract.slot_type().is_image())
-        .or_else(|| {
-            interface
-                .inputs
-                .iter()
-                .find(|pin| pin.contract.slot_type().is_image())
-        })
-        .map(|pin| input_id(pin.contract.id.as_str()))
-}
-
-/// The pin an image wire would leave a UiNode placing a scene of `interface`
-/// by - see [`primary_image_input_of`].
-pub fn image_output_of(interface: &Interface) -> Option<OutputId> {
-    interface
-        .outputs
-        .iter()
-        .find(|output| output.contract.slot_type().is_image())
-        .map(|output| output_id(output.contract.id.as_str()))
 }
 
 /// Whether `value` is exactly of `pin`'s type ([`DataType::holds`]), as the

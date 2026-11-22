@@ -5,7 +5,10 @@
 use super::{Document, GraphSource, NodeId, input_id};
 use crate::wire_conversion::short_label;
 use egui_noodle::{InPin, OutPin, Wire};
-use slots::{Conversion, Offer, PlugEnd, PlugInto, QuickFix, SlotId};
+use slots::{
+    Conversion, InputSlot, Interface, Offer, OutputSlot, PlugEnd, PlugInto, QuickFix, SlotId,
+    SlotPath,
+};
 use utils::{Error, user_error};
 
 /// What a wire from an output into an input takes.
@@ -103,6 +106,42 @@ impl Document {
             .is_some_and(|graph| graph.stored_wires.iter().any(|wire| wire.to == to))
     }
 
+    /// What wiring `from` into the input `input` of a UiNode of `interface`
+    /// not placed yet takes, nothing else wired into it.
+    pub fn plug_into_unplaced(
+        &self,
+        from: OutPin<NodeId>,
+        interface: &Interface,
+        input: &InputSlot,
+    ) -> WirePlug {
+        let Some(producer) = self.node(from.node).map(|node| &node.payload) else {
+            return WirePlug::Unknown;
+        };
+        let (Some(from_interface), Some(output)) = (
+            producer.interface.as_deref(),
+            producer.output_pin(from.output),
+        ) else {
+            return WirePlug::Unknown;
+        };
+        let from_end = PlugEnd::of_output(
+            &output.slot_type,
+            from_interface.output_contract_at(&output.path),
+        );
+        let path = SlotPath::of_slot(input.contract.id.clone());
+        (interface.plug_into(&path, input.label(), from_end, |_| None)).into()
+    }
+
+    /// What wiring the output `output` of a UiNode not placed yet into `to`
+    /// takes.
+    pub fn plug_unplaced_into(&self, output: &OutputSlot, to: InPin<NodeId>) -> WirePlug {
+        let slot_type = output.contract.slot_type();
+        let from_end = PlugEnd::of_output(&slot_type, Some(&output.contract));
+        match self.graph_source_of(to.node) {
+            Some(graph) => graph.plug_end_into(from_end, to),
+            None => WirePlug::Unknown,
+        }
+    }
+
     fn graph_source_of(&self, node: NodeId) -> Option<&GraphSource> {
         self.scene(self.scene_of(node)?)?.graph_source()
     }
@@ -115,18 +154,30 @@ impl GraphSource {
     /// into yet stays at the type it declares, so a wire into one input is
     /// not refused for another left to wire.
     pub(super) fn compute_plug(&self, from: OutPin<NodeId>, to: InPin<NodeId>) -> WirePlug {
-        let (Some(producer), Some(consumer)) = (
-            self.graph.node(from.node).map(|node| &node.payload),
-            self.graph.node(to.node).map(|node| &node.payload),
+        let Some(producer) = self.graph.node(from.node).map(|node| &node.payload) else {
+            return WirePlug::Unknown;
+        };
+        let (Some(from_interface), Some(output)) = (
+            producer.interface.as_deref(),
+            producer.output_pin(from.output),
         ) else {
             return WirePlug::Unknown;
         };
-        let (Some(from_interface), Some(to_interface)) =
-            (producer.interface.as_deref(), consumer.interface.as_deref())
-        else {
+        let from_end = PlugEnd::of_output(
+            &output.slot_type,
+            from_interface.output_contract_at(&output.path),
+        );
+        self.plug_end_into(from_end, to)
+    }
+
+    /// What wiring an output of `from` into `to`, its UiNode in this graph,
+    /// takes: [`Self::compute_plug`] for an output no UiNode of the graph
+    /// gives yet (an entry the nodes menu offers).
+    pub(super) fn plug_end_into(&self, from: PlugEnd<'_>, to: InPin<NodeId>) -> WirePlug {
+        let Some(consumer) = self.graph.node(to.node).map(|node| &node.payload) else {
             return WirePlug::Unknown;
         };
-        let Some(output) = producer.output_pin(from.output) else {
+        let Some(to_interface) = consumer.interface.as_deref() else {
             return WirePlug::Unknown;
         };
         let Some(input) = consumer.input_pin(to.input) else {
@@ -134,7 +185,7 @@ impl GraphSource {
             // wire refuses it, as the compile's does.
             let refused = consumer.scene_input(to.input).and_then(|slot| {
                 to_interface
-                    .placement(|id| (*id == slot.contract.id).then(|| output.slot_type.clone()))
+                    .placement(|id| (*id == slot.contract.id).then(|| from.slot_type.clone()))
                     .err()
             });
             return match refused {
@@ -145,10 +196,6 @@ impl GraphSource {
                 None => WirePlug::Unknown,
             };
         };
-        let from_end = PlugEnd::of_output(
-            &output.slot_type,
-            from_interface.output_contract_at(&output.path),
-        );
         let wired = |slot: &SlotId| {
             let source = (self.graph)
                 .sources_of(InPin {
@@ -160,7 +207,7 @@ impl GraphSource {
             Some(producer.output_pin(source.output)?.slot_type)
         };
         to_interface
-            .plug_into(&input.path, &input.label, from_end, wired)
+            .plug_into(&input.path, &input.label, from, wired)
             .into()
     }
 

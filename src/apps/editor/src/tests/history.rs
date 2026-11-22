@@ -128,6 +128,7 @@ fn inserting_a_node_into_a_wire_undoes_in_one_step() {
         placing: entry_id("float_then_image.fs").into(),
         wire: wire(a, c, "input_image"),
         center: Pos2::new(100.0, 0.0),
+        input: None,
     });
     assert_eq!(
         wires(&editor),

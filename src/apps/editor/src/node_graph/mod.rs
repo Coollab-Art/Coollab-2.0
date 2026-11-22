@@ -262,8 +262,8 @@ impl NodeGraphState {
                 CanvasEvent::WireDropped { from, pos } => {
                     commands.push(commands::nodes_menu::Open {
                         context: NodesMenuContext::CompleteWire(match from {
-                            AnyPin::Out(pin) => DanglingWire::FromOutputs(vec![pin]),
-                            AnyPin::In(pin) => DanglingWire::ToInputs(vec![pin]),
+                            AnyPin::Out(pin) => DanglingWire::FromOutput(pin),
+                            AnyPin::In(pin) => DanglingWire::ToInput(pin),
                         }),
                         at: Some(pos),
                     });
@@ -670,7 +670,7 @@ pub struct NodesMenuRequest {
 }
 
 /// What a UiNode picked from the menu does once placed.
-#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, serde::Deserialize, schemars::JsonSchema)]
 pub enum NodesMenuContext {
     /// Just placed - a right-click on empty canvas, or the palette.
     Place,
@@ -681,11 +681,21 @@ pub enum NodesMenuContext {
 }
 
 /// A wire dropped in empty space, waiting for a UiNode to land on its loose end.
-/// Several pins so a bundle of wires picked up together can be completed at once.
-#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, serde::Deserialize, schemars::JsonSchema)]
 pub enum DanglingWire {
-    /// Dragged from output pins: they feed the new UiNode's image input.
-    FromOutputs(#[schemars(with = "Vec<crate::command::schema::OutPin>")] Vec<OutPin<NodeId>>),
-    /// Dragged from input pins: the new UiNode's output feeds them.
-    ToInputs(#[schemars(with = "Vec<crate::command::schema::InPin>")] Vec<InPin<NodeId>>),
+    /// Dragged from an output pin: it feeds one of the new UiNode's main
+    /// inputs.
+    FromOutput(#[schemars(with = "crate::command::schema::OutPin")] OutPin<NodeId>),
+    /// Dragged from an input pin: the new UiNode's main output feeds it.
+    ToInput(#[schemars(with = "crate::command::schema::InPin")] InPin<NodeId>),
+}
+
+impl DanglingWire {
+    /// The UiNode it hangs from.
+    pub fn node(&self) -> NodeId {
+        match self {
+            DanglingWire::FromOutput(pin) => pin.node,
+            DanglingWire::ToInput(pin) => pin.node,
+        }
+    }
 }
