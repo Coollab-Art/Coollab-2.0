@@ -1,7 +1,5 @@
 use super::{click_label, is_shown};
-use crate::command::commands;
 use crate::test_harness::TestEditor;
-use egui::accesskit::Role;
 use egui::{Key, Modifiers};
 use egui_kittest::kittest::{NodeT, Queryable};
 
@@ -20,17 +18,8 @@ fn a_opens_the_nodes_menu() {
 #[test]
 fn a_does_nothing_while_typing() {
     let mut editor = TestEditor::new();
-    editor
-        .run_command(commands::image_export_dialog::Open)
-        .unwrap();
-    // The dialog's, drawn over the Inspector's fields.
-    editor
-        .ui()
-        .get_all_by_role(Role::TextInput)
-        .last()
-        .unwrap()
-        .focus();
-    editor.settle();
+    // The Inspector's, showing the scene while nothing is selected.
+    editor.focus_text_field("Add a keyword");
 
     editor.ui().key_press(Key::A);
     editor.settle();
@@ -41,17 +30,8 @@ fn a_does_nothing_while_typing() {
 #[test]
 fn the_palette_opens_while_typing() {
     let mut editor = TestEditor::new();
-    editor
-        .run_command(commands::image_export_dialog::Open)
-        .unwrap();
-    // The dialog's, drawn over the Inspector's fields.
-    editor
-        .ui()
-        .get_all_by_role(Role::TextInput)
-        .last()
-        .unwrap()
-        .focus();
-    editor.settle();
+    // The Inspector's, showing the scene while nothing is selected.
+    editor.focus_text_field("Add a keyword");
 
     editor
         .ui()

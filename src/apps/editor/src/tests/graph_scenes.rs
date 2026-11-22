@@ -177,7 +177,7 @@ fn an_input_pasted_beside_itself_gets_an_id_of_its_own() {
     assert_ne!(inputs[1], "number");
 }
 
-/// Adds the UiNode of a graph's own of the id `id` in the nodes menu to
+/// Adds the UiNode intrinsic to a scene of the id `id` in the nodes menu to
 /// `scene`.
 fn add_own(editor: &mut TestEditor, scene: SceneId, id: &str, pos: Pos2) -> NodeId {
     editor.node(AddNode {
@@ -187,7 +187,7 @@ fn add_own(editor: &mut TestEditor, scene: SceneId, id: &str, pos: Pos2) -> Node
     })
 }
 
-/// `from`'s one pin, of a UiNode of a graph's own, into `to`'s input `input`.
+/// `from`'s one pin, of a UiNode intrinsic to a scene, into `to`'s input `input`.
 fn wire_from_own(editor: &mut TestEditor, from: NodeId, to: NodeId, input: &str) {
     editor
         .run_command(Connect {

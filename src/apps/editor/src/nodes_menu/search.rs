@@ -5,27 +5,48 @@
 use super::{MenuAction, MenuEntry, MenuMemory, MenuView};
 use crate::widgets::{Enabled, add_enabled};
 use coollab_scenes::{EntrySpot, GroupBox, SecondaryTab};
-use utils::{ranked_by_similarity, similarity};
+use scene_format::EntryMetadata;
+use utils::{Error, ranked_by_similarity, similarity};
 
 const NAME_WEIGHT: f64 = 1.0;
 /// Slightly less than the name, so an exact name wins a tie.
 const KEYWORD_WEIGHT: f64 = 0.9;
 /// A tab's or a category's name, and a secondary tab's synonyms.
-const PLACE_WEIGHT: f64 = 0.6;
-const THRESHOLD: f64 = 0.5;
+const SPOT_WEIGHT: f64 = 0.6;
+/// The weighted similarity below which an entry is not listed.
+const MIN_SIMILARITY: f64 = 0.5;
 
 /// The ranked list for `memory`'s query: Enter places the selected fitting
 /// result, the arrows move the selection over the fitting ones only.
-pub(super) fn search(
+pub(super) fn show_search_results(
     ui: &mut egui::Ui,
     view: &MenuView,
     entries: &[MenuEntry],
     memory: &mut MenuMemory,
 ) -> Option<MenuAction> {
     let query = memory.query.trim().to_owned();
-    let ranked = ranked_by_similarity(&query, entries.iter(), |entry| keys(entry), THRESHOLD);
-    let (fitting, greyed): (Vec<&MenuEntry>, Vec<&MenuEntry>) =
-        ranked.into_iter().partition(|entry| entry.fits());
+    if memory.selected_for != query {
+        memory.selected = 0;
+        memory.selected_for.clone_from(&query);
+    }
+    let ranked = ranked_by_similarity(
+        &query,
+        entries.iter(),
+        |entry| {
+            (entry.search_keys.iter())
+                .map(|(key, weight)| (key.as_str(), *weight))
+                .collect()
+        },
+        MIN_SIMILARITY,
+    );
+    let mut fitting: Vec<&MenuEntry> = Vec::new();
+    let mut greyed: Vec<(&MenuEntry, &Error)> = Vec::new();
+    for entry in ranked {
+        match &entry.fit {
+            Ok(_) => fitting.push(entry),
+            Err(why) => greyed.push((entry, why)),
+        }
+    }
     if fitting.is_empty() && greyed.is_empty() {
         ui.weak("Nothing matches.");
         return None;
@@ -53,13 +74,13 @@ pub(super) fn search(
         .id_salt("nodes_menu_search")
         .show(ui, |ui| {
             for (index, entry) in fitting.iter().enumerate() {
-                let (path, others) = paths(&query, entry);
+                let (path, others) = shown_and_other_paths(&query, entry);
                 let text = format!("{}    {path}", entry.name);
                 let row = ui.add(egui::Button::selectable(index == memory.selected, text));
                 row.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &entry.name)
                 });
-                view.hover(&row, entry, Some(&others));
+                view.show_hover(&row, entry, Some(&others));
                 if row.clicked() {
                     action = Some(place(entry));
                 }
@@ -67,16 +88,14 @@ pub(super) fn search(
             if !fitting.is_empty() && !greyed.is_empty() {
                 ui.separator();
             }
-            for entry in greyed {
-                let (path, _) = paths(&query, entry);
-                let why = match &entry.fit {
-                    Err(error) => error.to_string(),
-                    Ok(_) => String::new(),
-                };
+            for (entry, why) in greyed {
+                let (path, _) = shown_and_other_paths(&query, entry);
                 let text = format!("{}    {path}", entry.name);
                 let row = add_enabled(
                     ui,
-                    Enabled::No { why },
+                    Enabled::No {
+                        why: why.to_string(),
+                    },
                     egui::Button::selectable(false, text),
                 );
                 row.widget_info(|| {
@@ -94,23 +113,24 @@ fn place(entry: &MenuEntry) -> MenuAction {
     }
 }
 
-/// What a search finds `entry` by, each with its weight.
-fn keys(entry: &MenuEntry) -> Vec<(String, f64)> {
-    let mut keys = vec![(entry.name.clone(), NAME_WEIGHT)];
-    keys.extend((entry.metadata.keywords.iter()).map(|keyword| (keyword.clone(), KEYWORD_WEIGHT)));
-    for spot in &entry.spots {
-        keys.extend(
-            place_names(spot)
-                .into_iter()
-                .map(|name| (name, PLACE_WEIGHT)),
-        );
+/// What a search finds an entry by, each with its weight: its name, its
+/// keywords, and the names of its spots.
+pub(super) fn search_keys(
+    name: &str,
+    metadata: &EntryMetadata,
+    spots: &[EntrySpot],
+) -> Vec<(String, f64)> {
+    let mut keys = vec![(name.to_owned(), NAME_WEIGHT)];
+    keys.extend((metadata.keywords.iter()).map(|keyword| (keyword.clone(), KEYWORD_WEIGHT)));
+    for spot in spots {
+        keys.extend(spot_names(spot).into_iter().map(|name| (name, SPOT_WEIGHT)));
     }
     keys
 }
 
 /// The names of `spot`'s tabs and category, and its secondary tab's
-/// synonyms: what a search may name the place by.
-fn place_names(spot: &EntrySpot) -> Vec<String> {
+/// synonyms: what a search may name the spot by.
+fn spot_names(spot: &EntrySpot) -> Vec<String> {
     let mut names = vec![spot.main_tab.label().to_owned()];
     if let Some(secondary) = spot.secondary_tab {
         names.push(secondary.label().to_owned());
@@ -139,11 +159,11 @@ fn synonyms(secondary: SecondaryTab) -> &'static [&'static str] {
     }
 }
 
-/// The path `entry` is shown with - the place whose name `query` matches
+/// The path `entry` is shown with - the spot whose name `query` matches
 /// best, else its first - and its other paths.
-fn paths(query: &str, entry: &MenuEntry) -> (String, Vec<String>) {
+fn shown_and_other_paths(query: &str, entry: &MenuEntry) -> (String, Vec<String>) {
     let score = |spot: &EntrySpot| {
-        (place_names(spot).iter())
+        (spot_names(spot).iter())
             .map(|name| similarity(query, name))
             .fold(0.0, f64::max)
     };
@@ -164,7 +184,7 @@ fn paths(query: &str, entry: &MenuEntry) -> (String, Vec<String>) {
     }
 }
 
-/// "Images > Generators > Blur".
+/// "Images > Modifiers > Glitch".
 fn path_of(spot: &EntrySpot) -> String {
     let mut parts = vec![spot.main_tab.label().to_owned()];
     parts.extend(

@@ -1,8 +1,8 @@
-//! Ranking candidate names against a mistyped one, so an error can list what the
-//! caller could have written instead, likeliest first - every by-name lookup in
-//! the compiler (pins, shader outputs, vertex attributes, bindings), the test
-//! runner's `--test`/`--group` filters - and ranking what a search box lists
-//! ([`ranked_by_similarity`]).
+//! Fuzzy ranking of names against a query: what a search box lists
+//! ([`ranked_by_similarity`]), and the candidates for a mistyped name, so an
+//! error can list what the caller could have written instead, likeliest
+//! first - every by-name lookup in the compiler (pins, shader outputs, vertex
+//! attributes, bindings), the test runner's `--test`/`--group` filters.
 
 use rapidfuzz::fuzz::ratio;
 use std::cmp::Ordering;

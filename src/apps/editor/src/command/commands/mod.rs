@@ -26,6 +26,7 @@ pub mod process;
 pub mod profiler;
 pub mod project;
 pub mod render;
+mod reveal_file;
 pub mod runtime;
 pub mod scene;
 pub mod table;
@@ -39,7 +40,7 @@ use crate::document::{
     PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
 use coollab_formats::intrinsic_ui_node_entry;
-use coollab_scenes::LibraryEntryId;
+use coollab_scenes::{LibraryEntryId, MainTab};
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
 use schemars::JsonSchema;
@@ -257,7 +258,8 @@ impl Placing {
                 Some(_) => Availability::Available,
                 None => Availability::Unavailable {
                     reason: format!(
-                        "no node of a graph's own has the id {id} - the nodes menu's Graph tab lists them"
+                        "no node intrinsic to a scene has the id {id} - the nodes menu's {} tab lists them",
+                        MainTab::InputsAndOutputs.label()
                     ),
                 },
             },
@@ -308,7 +310,7 @@ fn add_copy(ctx: &mut CommandContext, scene: PortableScene) -> Result<SceneId> {
 
 /// What placing `placing` in the authored scene `scene` puts there: a UiNode
 /// running the project's copy of a library entry, or a scene of the
-/// project, or placing a particle rule, or a UiNode of the graph's own, an
+/// project, or placing a particle rule, or a UiNode intrinsic to the scene, an
 /// Input or an Output declaring an id no other of `scene` declares. A user
 /// error on what a scene of its kind may not hold (`UiNodeKind::may_be_placed_in`).
 fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> Result<UiNodeKind> {
@@ -322,8 +324,11 @@ fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> R
         }
         Placing::Intrinsic(id) => {
             let entry = intrinsic_ui_node_entry(id)
-                .with_context(|| format!("no node of a graph's own has the id {id}"))
-                .fix("pick one in the nodes menu's Graph tab")?;
+                .with_context(|| format!("no node intrinsic to a scene has the id {id}"))
+                .fix(format!(
+                    "pick one in the nodes menu's {} tab",
+                    MainTab::InputsAndOutputs.label()
+                ))?;
             ctx.document.with_slot_id_free_in(scene, entry.kind.clone())
         }
     };

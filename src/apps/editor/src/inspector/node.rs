@@ -278,29 +278,21 @@ fn filter_editor(
             commands.push(set_filter(sources, filter.condition.clone()));
         }
     }
-    let typing = egui::Id::new(("inspector_filter_condition", id));
     let condition = filter.condition.clone().unwrap_or_default();
-    let mut text: String = ui
-        .data(|data| data.get_temp(typing))
-        .unwrap_or_else(|| condition.clone());
-    let response = ui
+    let (response, committed) = ui
         .horizontal(|ui| {
             ui.label("When");
-            widgets::text_field(
+            widgets::text_field_committed_on_blur(
                 ui,
-                egui::TextEdit::singleline(&mut text),
+                egui::Id::new(("inspector_filter_condition", id)),
+                &condition,
                 "always, or a condition such as age > 2.0",
             )
         })
-        .inner
-        .on_hover_text("A WGSL boolean expression over the particle's attributes, each named as rule code names it - position, velocity, age, lifetime, color, radius, opacity... - and over the columns its Spawn from Table nodes copy into their particles, by their name.");
-    if response.lost_focus() {
-        ui.data_mut(|data| data.remove::<String>(typing));
-        if text.trim() != condition {
-            commands.push(set_filter(filter.sources.clone(), Some(text)));
-        }
-    } else if response.has_focus() {
-        ui.data_mut(|data| data.insert_temp(typing, text));
+        .inner;
+    response.on_hover_text("A WGSL boolean expression over the particle's attributes, each named as rule code names it - position, velocity, age, lifetime, color, radius, opacity... - and over the columns its Spawn from Table nodes copy into their particles, by their name.");
+    if let Some(text) = committed {
+        commands.push(set_filter(filter.sources.clone(), Some(text)));
     }
 }
 
@@ -319,14 +311,7 @@ fn per_compile<T: Clone + Send + Sync + 'static>(
         return compute();
     };
     let id = egui::Id::new(("inspector_per_compile", what, scene));
-    if let Some((cached_key, cached)) = ui.data(|data| data.get_temp::<(u64, T)>(id))
-        && cached_key == key
-    {
-        return cached;
-    }
-    let computed = compute();
-    ui.data_mut(|data| data.insert_temp(id, (key, computed.clone())));
-    computed
+    widgets::cached(ui.ctx(), id, key, compute)
 }
 
 /// The minimum rate a particle scene steps at, of its input at `input_hz`
@@ -357,26 +342,18 @@ fn hertz(rate_hz: f64) -> String {
 /// `graph.set_label` once the field loses the keyboard: each keystroke
 /// would rename the scene's input, and recompile.
 fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueue) {
-    let typing = egui::Id::new(("inspector_label", id));
-    let mut text: String = ui
-        .data(|data| data.get_temp(typing))
-        .unwrap_or_else(|| label.to_owned());
-    let response = ui
+    let (_, committed) = ui
         .horizontal(|ui| {
             ui.label("Label");
-            ui.text_edit_singleline(&mut text)
+            let draft_id = egui::Id::new(("inspector_label", id));
+            widgets::text_field_committed_on_blur(ui, draft_id, label, "Label")
         })
         .inner;
-    if response.lost_focus() {
-        ui.data_mut(|data| data.remove::<String>(typing));
-        if text.trim() != label && !text.trim().is_empty() {
-            commands.push(graph::SetLabel {
-                node: id,
-                label: text,
-            });
-        }
-    } else if response.has_focus() {
-        ui.data_mut(|data| data.insert_temp(typing, text));
+    if let Some(text) = committed.filter(|text| !text.trim().is_empty()) {
+        commands.push(graph::SetLabel {
+            node: id,
+            label: text,
+        });
     }
 }
 

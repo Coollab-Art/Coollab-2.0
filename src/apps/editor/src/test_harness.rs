@@ -181,21 +181,29 @@ impl TestEditor {
         &self.harness
     }
 
-    /// Types `text` into the empty text field showing `placeholder` (egui
-    /// gives a field its placeholder only while it is empty), focusing it
-    /// first, and fails unless the field then holds `text`: input no widget
-    /// has the focus for is dropped silently.
+    /// Types `text` into the empty text field showing `placeholder`,
+    /// focusing it first, and fails unless the field then holds `text`: input
+    /// no widget has the focus for is dropped silently.
     pub fn type_into(&mut self, placeholder: &str, text: &str) {
+        self.focus_text_field(placeholder);
+        self.focused_text_field().type_text(text);
+        self.settle();
+        let typed = self.focused_text_field().value().unwrap_or_default();
+        assert_eq!(
+            typed, text,
+            "the field \"{placeholder}\" missed some of the text"
+        );
+    }
+
+    /// Gives the keyboard to the empty text field showing `placeholder` (egui
+    /// gives a field its placeholder only while it is empty).
+    pub fn focus_text_field(&mut self, placeholder: &str) {
         self.harness
             .get_by(|node| {
                 node.role() == Role::TextInput && node.placeholder() == Some(placeholder)
             })
             .focus();
         self.settle();
-        self.focused_text_field().type_text(text);
-        self.settle();
-        let typed = self.focused_text_field().value().unwrap_or_default();
-        assert_eq!(typed, text, "the field \"{placeholder}\" missed some of the text");
     }
 
     /// The text field with the focus. Panics when none has it.

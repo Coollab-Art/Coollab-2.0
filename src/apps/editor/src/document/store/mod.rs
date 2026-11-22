@@ -257,7 +257,16 @@ pub(super) fn set_folder(doc: &LoroDoc, id: SceneId, folder: Option<&str>) -> Re
 }
 
 pub(super) fn set_metadata(doc: &LoroDoc, id: SceneId, metadata: &EntryMetadata) -> Result<()> {
-    write_metadata(&child_map_or_inserted(&scene(doc, id)?, METADATA)?, metadata)
+    write_metadata(
+        &child_map_or_inserted(&scene(doc, id)?, METADATA)?,
+        metadata,
+    )
+}
+
+/// The categories, keywords and description of the scene `id`.
+pub(super) fn metadata(doc: &LoroDoc, id: SceneId) -> Result<EntryMetadata> {
+    let map = scene_child(doc, id, METADATA)?;
+    Ok(from_loro::<MetadataFields>(map.get_deep_value())?.into())
 }
 
 /// `metadata` written into the map of a scene's metadata, changing only
@@ -265,9 +274,16 @@ pub(super) fn set_metadata(doc: &LoroDoc, id: SceneId, metadata: &EntryMetadata)
 /// text edited where it changed.
 fn write_metadata(map: &LoroMap, metadata: &EntryMetadata) -> Result<()> {
     let context = "could not write a scene's metadata";
-    for (key, values) in [(CATEGORIES, &metadata.categories), (KEYWORDS, &metadata.keywords)] {
+    for (key, values) in [
+        (CATEGORIES, &metadata.categories),
+        (KEYWORDS, &metadata.keywords),
+    ] {
         let set = child_map_or_inserted(map, key)?;
-        for stored in set.keys().map(|stored| stored.to_string()).collect::<Vec<_>>() {
+        for stored in set
+            .keys()
+            .map(|stored| stored.to_string())
+            .collect::<Vec<_>>()
+        {
             if !values.contains(&stored) {
                 set.delete(&stored).internal_context(context)?;
             }
@@ -284,8 +300,11 @@ fn write_metadata(map: &LoroMap, metadata: &EntryMetadata) -> Result<()> {
             .insert_container(DESCRIPTION, LoroText::new())
             .internal_context(context)?,
     };
-    (description.update(metadata.description.as_deref().unwrap_or(""), Default::default()))
-        .internal_context(context)
+    (description.update(
+        metadata.description.as_deref().unwrap_or(""),
+        Default::default(),
+    ))
+    .internal_context(context)
 }
 
 /// What the scene at `id` holds and where it came from replaced: the newer
@@ -422,7 +441,8 @@ struct MetadataFields {
 }
 
 impl From<MetadataFields> for EntryMetadata {
-    /// Its sets in order of their values: who added which first is not kept.
+    /// Categories and keywords come out sorted: the order they were added in
+    /// is not stored.
     fn from(fields: MetadataFields) -> Self {
         EntryMetadata {
             categories: fields.categories.into_keys().collect(),

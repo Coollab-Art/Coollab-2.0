@@ -1,6 +1,5 @@
 //! Where group boxes of one width go: each, in order, at the bottom of the
-//! column whose bottom is highest, so expanding a box pushes down only its
-//! own column and the boxes after it.
+//! shortest column, so expanding a box moves only the boxes after it.
 
 /// Where a box goes: its column, and its top within it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,7 +34,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_box_goes_in_the_highest_column() {
+    fn each_box_goes_in_the_shortest_column() {
         let (placed, height) = masonry(&[100.0, 50.0, 30.0, 30.0], 2, 10.0);
         let columns: Vec<usize> = placed.iter().map(|placed| placed.column).collect();
         assert_eq!(columns, [0, 1, 1, 1]);

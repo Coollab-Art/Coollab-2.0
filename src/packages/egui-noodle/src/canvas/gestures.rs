@@ -3,7 +3,7 @@
 //! `input`; the snapping a node drag goes through lives in `snap`.
 
 use super::{Canvas, CanvasEvent, CanvasStyle, NodeContent, NodeMove, Selection, snap::Guide};
-use crate::{AnyPin, Graph, InPin, MovePhase, NodeIdentifier, OutPin, Wire};
+use crate::{AnyPin, Graph, InPin, InputId, MovePhase, NodeIdentifier, OutPin, OutputId, Wire};
 use egui::{Modifiers, Pos2, Rect, Response, Vec2};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -98,13 +98,13 @@ impl<I: NodeIdentifier> Gesture<I> {
     }
 }
 
-/// The wire under a dragged node, and whether the node can go into it.
+/// The wire under a dragged node, and the pins the node goes into it by.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct InsertTarget<I> {
     pub wire: Wire<I>,
-    /// False when the node has no pins to splice with: the wire is shown as
-    /// refusing, and releasing does nothing.
-    pub valid: bool,
+    /// `None` when the node can't go into it: the wire is shown as refusing,
+    /// and releasing does nothing.
+    pub pins: Option<(InputId, OutputId)>,
 }
 
 /// What is under the pointer while nothing is being dragged.
@@ -219,7 +219,7 @@ impl<I: NodeIdentifier> Canvas<I> {
 
     /// The wire a dragged node is over, when exactly one node is dragged and
     /// the alt modifier is not held down - alt is "move past this wire".
-    /// Valid when the node has splice pins and `content` lets it go there.
+    /// Its pins are those `content` splices the node by.
     pub(super) fn insert_target_under<N, C: NodeContent<Node = N, Id = I>>(
         &self,
         graph: &Graph<N, I>,
@@ -237,12 +237,9 @@ impl<I: NodeIdentifier> Canvas<I> {
             .layout
             .wire_at(pointer, style.wire_hit_slack)
             .filter(|wire| wire.from.node != node && wire.to.node != node)?;
-        let has_pins =
-            (self.layout.nodes.get(&node)).is_some_and(|layout| layout.splice_pins.is_some());
-        let valid = has_pins
-            && (graph.node(node))
-                .is_some_and(|dragged| content.may_splice(node, &dragged.payload, &wire));
-        Some(InsertTarget { wire, valid })
+        let pins = (graph.node(node))
+            .and_then(|dragged| content.splice_pins_onto(node, &dragged.payload, &wire));
+        Some(InsertTarget { wire, pins })
     }
 
     /// One frame of a node drag: a `NodesMoved` naming every dragged node,
@@ -276,10 +273,12 @@ impl<I: NodeIdentifier> Canvas<I> {
         if phase != MovePhase::Finished {
             return;
         }
-        if let Some(InsertTarget { wire, valid: true }) = insert_target
+        if let Some(InsertTarget {
+            wire,
+            pins: Some((input, output)),
+        }) = insert_target
             && let Some((&node, _)) = targets.iter().next()
             && let Some(node_layout) = self.layout.nodes.get(&node)
-            && let Some((input, output)) = node_layout.splice_pins
             && let Some(input_layout) = node_layout.inputs.iter().find(|pin| pin.id == input)
         {
             events.push(CanvasEvent::NodeDroppedOnWire {

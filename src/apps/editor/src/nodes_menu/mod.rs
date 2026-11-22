@@ -9,10 +9,10 @@ mod tile;
 
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, PlacingRule, SceneId};
+use crate::document::{Document, EntryInProject, PlacingRule, SceneId};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use crate::placeable::{self, Fits};
-use crate::widgets::{TabsDirection, tabs, text_field};
+use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::ReflectedRule;
 use coollab_formats::{AuthoredSceneKind, RuleId, UiNodeKind, intrinsic_ui_node_entry};
 use coollab_scenes::{
@@ -23,7 +23,7 @@ use egui_phosphor::regular as icons;
 use masonry::masonry;
 use scene_format::EntryMetadata;
 use slots::{Interface, SlotId, SlotType};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
 use tile::{TILE_HEIGHT, TILE_WIDTH, Tile};
@@ -54,8 +54,10 @@ struct MenuEntry {
     /// opened for.
     fit: Result<Fits>,
     /// The project holds it as its own: its tile carries a badge.
-    is_the_project_s: bool,
+    belongs_to_project: bool,
     has_file: bool,
+    /// What a search finds it by ([`search::search_keys`]).
+    search_keys: Vec<(String, f64)>,
     /// The label of each input it has, for its pin buttons.
     input_labels: BTreeMap<SlotId, String>,
     /// For a UiNode intrinsic to the scene, its row of the Inputs & Outputs
@@ -118,7 +120,7 @@ impl MenuEntry {
 
 /// What the menu's entries were worked out for.
 #[derive(Clone, PartialEq)]
-struct ModelKey {
+struct EntriesKey {
     document: u64,
     library: u64,
     into: SceneId,
@@ -133,7 +135,11 @@ struct MenuMemory {
     query: String,
     /// The fitting search result Enter places.
     selected: usize,
-    main_tab_by_scene_kind: BTreeMap<bool, MainTab>,
+    /// The query `selected` was picked among: typing more selects the top
+    /// result again.
+    selected_for: String,
+    /// `None` for a scene no user authors.
+    main_tab_by_scene_kind: HashMap<Option<AuthoredSceneKind>, MainTab>,
     secondary_tab_by_main_tab: BTreeMap<MainTab, SecondaryTab>,
     expanded: BTreeSet<(MainTab, Option<SecondaryTab>, GroupBox)>,
 }
@@ -161,16 +167,18 @@ pub fn show_nodes_menu_modal(
     };
     let entries = cached_entries(ctx, document, scene_library, scene, context);
     let memory_id = egui::Id::new("nodes_menu_memory");
-    let mut memory: MenuMemory = ctx.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+    let mut memory: MenuMemory = ctx
+        .data(|data| data.get_temp(memory_id))
+        .unwrap_or_default();
     let just_opened = memory.opened_for != Some((scene, at));
     if just_opened {
         memory.opened_for = Some((scene, at));
         memory.query.clear();
         memory.selected = 0;
     }
-    let is_particles = (document.scene(scene))
-        .and_then(crate::document::EntryInProject::authored_kind)
-        == Some(AuthoredSceneKind::Particles);
+    let scene_kind = document
+        .scene(scene)
+        .and_then(EntryInProject::authored_kind);
     let size = ctx.content_rect().size() * SCREEN_FRACTION;
     let mut action = None;
     let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
@@ -191,10 +199,12 @@ pub fn show_nodes_menu_modal(
             into: scene,
         };
         action = match memory.query.trim().is_empty() {
-            true => view.browse(ui, &entries, &mut memory, is_particles),
-            false => search::search(ui, &view, &entries, &mut memory),
+            true => view.browse(ui, &entries, &mut memory, scene_kind),
+            false => search::show_search_results(ui, &view, &entries, &mut memory),
         };
     });
+    // The back button is where a mouse says "dismiss", and egui's Modal only
+    // knows about Escape and clicking outside.
     let dismissed = ctx.input(|input| input.pointer.button_pressed(egui::PointerButton::Extra1));
     let closing = action.is_some() || response.should_close() || dismissed;
     if closing {
@@ -260,44 +270,49 @@ fn cached_entries(
     into: SceneId,
     context: NodesMenuContext,
 ) -> Arc<Vec<MenuEntry>> {
-    let key = ModelKey {
+    let key = EntriesKey {
         document: document.revision(),
         library: library.revision(),
         into,
         context,
     };
-    let id = egui::Id::new("nodes_menu_entries");
-    let cached: Option<(ModelKey, Arc<Vec<MenuEntry>>)> = ctx.data(|data| data.get_temp(id));
-    if let Some((cached_key, entries)) = cached
-        && cached_key == key
-    {
-        return entries;
-    }
-    let entries: Vec<MenuEntry> = placeable::entries(document, library, into)
+    cached(ctx, egui::Id::new("nodes_menu_entries"), key, || {
+        Arc::new(menu_entries(document, library, into, context))
+    })
+}
+
+fn menu_entries(
+    document: &Document,
+    library: &SceneLibrary,
+    into: SceneId,
+    context: NodesMenuContext,
+) -> Vec<MenuEntry> {
+    placeable::entries(document, library, into)
         .into_iter()
         .map(|entry| MenuEntry {
             fit: entry.fit(document, context),
-            is_the_project_s: entry.is_the_project_s(),
+            belongs_to_project: entry.belongs_to_project(),
             has_file: placeable::file_of(document, library, &entry.placing).is_some(),
+            search_keys: search::search_keys(entry.name, entry.metadata, &entry.spots),
             input_labels: (entry.interface.iter())
                 .flat_map(|interface| interface.inputs.iter())
                 .map(|input| (input.contract.id.clone(), input.label().to_owned()))
                 .collect(),
-            intrinsic: intrinsic_place(&entry.placing, entry.interface.as_deref()),
+            intrinsic: intrinsic_grid_cell(&entry.placing, entry.interface.as_deref()),
             name: entry.name.to_owned(),
             metadata: entry.metadata.clone(),
             spots: entry.spots.into_owned(),
             placing: entry.placing,
         })
-        .collect();
-    let entries = Arc::new(entries);
-    ctx.data_mut(|data| data.insert_temp(id, (key, entries.clone())));
-    entries
+        .collect()
 }
 
 /// The row and the column of the Inputs & Outputs grid listing `placing`,
 /// a UiNode intrinsic to the scene, of `interface`.
-fn intrinsic_place(placing: &Placing, interface: Option<&Interface>) -> Option<(IntrinsicRow, SlotType)> {
+fn intrinsic_grid_cell(
+    placing: &Placing,
+    interface: Option<&Interface>,
+) -> Option<(IntrinsicRow, SlotType)> {
     let Placing::Intrinsic(id) = placing else {
         return None;
     };
@@ -305,7 +320,12 @@ fn intrinsic_place(placing: &Placing, interface: Option<&Interface>) -> Option<(
     let interface = interface?;
     let pin_type = (interface.outputs.first())
         .map(|output| output.contract.slot_type())
-        .or_else(|| interface.inputs.first().map(|input| input.contract.slot_type()))?;
+        .or_else(|| {
+            interface
+                .inputs
+                .first()
+                .map(|input| input.contract.slot_type())
+        })?;
     Some((row, pin_type))
 }
 
@@ -324,7 +344,7 @@ impl MenuView<'_> {
         ui: &mut egui::Ui,
         entries: &[MenuEntry],
         memory: &mut MenuMemory,
-        is_particles: bool,
+        scene_kind: Option<AuthoredSceneKind>,
     ) -> Option<MenuAction> {
         let fitting: Vec<&MenuEntry> = entries.iter().filter(|entry| entry.fits()).collect();
         let main_tabs: Vec<MainTab> = (MainTab::iter())
@@ -334,11 +354,12 @@ impl MenuView<'_> {
             ui.weak("Nothing fits here.");
             return None;
         };
+        let is_particles = scene_kind == Some(AuthoredSceneKind::Particles);
         let default = match is_particles && main_tabs.contains(&MainTab::Particles) {
             true => MainTab::Particles,
             false => first,
         };
-        let mut main_tab = (memory.main_tab_by_scene_kind.get(&is_particles))
+        let mut main_tab = (memory.main_tab_by_scene_kind.get(&scene_kind))
             .copied()
             .filter(|tab| main_tabs.contains(tab))
             .unwrap_or(default);
@@ -352,16 +373,16 @@ impl MenuView<'_> {
             });
             ui.separator();
             ui.vertical(|ui| {
-                action = self.main_tab(ui, &fitting, main_tab, memory);
+                action = self.show_main_tab(ui, &fitting, main_tab, memory);
             });
         });
-        memory.main_tab_by_scene_kind.insert(is_particles, main_tab);
+        memory.main_tab_by_scene_kind.insert(scene_kind, main_tab);
         action
     }
 
     /// The main tab `main_tab`: Images by secondary tab, then each tab its
     /// group boxes, or one flat grid.
-    fn main_tab(
+    fn show_main_tab(
         &self,
         ui: &mut egui::Ui,
         fitting: &[&MenuEntry],
@@ -439,10 +460,8 @@ impl MenuView<'_> {
             ui.vertical(|ui| {
                 ui.add_space(row_height / 3.0);
                 for row in &rows {
-                    let (rect, _) = ui.allocate_exact_size(
-                        egui::vec2(120.0, row_height),
-                        egui::Sense::hover(),
-                    );
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(120.0, row_height), egui::Sense::hover());
                     ui.painter().text(
                         rect.left_center(),
                         egui::Align2::LEFT_CENTER,
@@ -469,8 +488,8 @@ impl MenuView<'_> {
                                     .map(|(entry, _, _)| *entry);
                                 match cell {
                                     Some(entry) => {
-                                        let tile = Tile::show(ui, entry, false);
-                                        self.hover(&tile.response, entry, None);
+                                        let tile = Tile::show(ui, entry);
+                                        self.show_hover(&tile.response, entry, None);
                                         if let Some(picked) = tile.action(entry) {
                                             action = Some(picked);
                                         }
@@ -491,8 +510,8 @@ impl MenuView<'_> {
         action
     }
 
-    /// `boxes` packed as a masonry: every box as wide, each in the column
-    /// whose bottom is highest. The box with no group box is the tab's one
+    /// `boxes` packed as a masonry: every box as wide, each in the shortest
+    /// column. The box with no group box is the tab's one
     /// flat grid.
     fn group_boxes(
         &self,
@@ -529,7 +548,9 @@ impl MenuView<'_> {
         for (((group_box, entries), layout), placed) in boxes.iter().zip(&layouts).zip(placed) {
             let min = origin + egui::vec2(placed.column as f32 * (box_width + BOX_GAP), placed.top);
             let rect = egui::Rect::from_min_size(min, egui::vec2(box_width, layout.height));
-            let builder = egui::UiBuilder::new().id_salt(("group_box", group_box)).max_rect(rect);
+            let builder = egui::UiBuilder::new()
+                .id_salt(("group_box", group_box))
+                .max_rect(rect);
             let mut child = ui.new_child(builder);
             child.set_clip_rect(rect.intersect(painted.intersect(ui.clip_rect())));
             let shown = self.group_box(&mut child, group_box.as_ref(), entries, layout);
@@ -584,8 +605,8 @@ impl MenuView<'_> {
                 if index % TILES_ACROSS == 0 && index != 0 {
                     ui.end_row();
                 }
-                let tile = Tile::show(ui, entry, false);
-                self.hover(&tile.response, entry, None);
+                let tile = Tile::show(ui, entry);
+                self.show_hover(&tile.response, entry, None);
                 if let Some(picked) = tile.action(entry) {
                     event = BoxEvent::Action(picked);
                 }
@@ -617,7 +638,12 @@ impl MenuView<'_> {
     /// On hover of `entry`'s tile: its description, rendered as markdown,
     /// its other places in the menu (`other_paths`), and for a particle rule
     /// what placing it would turn off or write over.
-    fn hover(&self, response: &egui::Response, entry: &MenuEntry, other_paths: Option<&[String]>) {
+    fn show_hover(
+        &self,
+        response: &egui::Response,
+        entry: &MenuEntry,
+        other_paths: Option<&[String]>,
+    ) {
         let rule = rule_of(self.library, self.document, &entry.placing);
         let has_something = entry.metadata.description.is_some()
             || other_paths.is_some_and(|paths| !paths.is_empty())
@@ -737,8 +763,9 @@ fn fade_out(ui: &egui::Ui, top: f32, height: f32) {
     ui.painter().add(mesh);
 }
 
-/// The rule `placing` places, reflected, and the version that keys what is
-/// worked out of it; `None` for anything else.
+/// The rule `placing` places, reflected, and a key changing whenever it
+/// may have, which only keys the cache of what is worked out of it; `None`
+/// for anything else.
 fn rule_of(
     library: &SceneLibrary,
     document: &Document,
@@ -759,29 +786,22 @@ fn rule_of(
     }
 }
 
-/// What placing `rule` in the particle scene `into` would turn off or write
-/// over, never greyed out, as the most recent change wins. `rule` is told
-/// from `version`, its entry's, which keys what is worked out once per
-/// change of `into`.
+/// What placing `rule` in the particle scene `into` would turn off or
+/// override: a warning only, since the most recent change wins. Worked out
+/// once per `rule_key` and compile of `into`.
 fn rule_placing_notes(
     ui: &mut egui::Ui,
     document: &Document,
     into: SceneId,
-    (rule, version): (Arc<ReflectedRule>, u64),
+    (rule, rule_key): (Arc<ReflectedRule>, u64),
 ) {
-    let key = (version, document.compiled_scene_key(into).ok());
-    let placing_id = egui::Id::new(("nodes_menu_rule_placing", version));
-    let cached: Option<(PlacingKey, PlacingRule)> = ui.data(|data| data.get_temp(placing_id));
-    let placing = match cached {
-        Some((cached_key, placing)) if cached_key == key => placing,
-        _ => {
-            // Nothing to say when the scene does not project, which its
-            // compile reports.
-            let placing = document.placing_rule(into, &rule).unwrap_or_default();
-            ui.data_mut(|data| data.insert_temp(placing_id, (key, placing.clone())));
-            placing
-        }
-    };
+    let key = (rule_key, document.compiled_scene_key(into).ok());
+    let id = egui::Id::new(("nodes_menu_rule_placing", rule_key));
+    // Nothing to say when the scene does not project, which its compile
+    // reports.
+    let placing: PlacingRule = cached(ui.ctx(), id, key, || {
+        document.placing_rule(into, &rule).unwrap_or_default()
+    });
     if !placing.turns_off.is_empty() || !placing.overrides.is_empty() {
         ui.separator();
     }
@@ -798,7 +818,3 @@ fn rule_placing_notes(
         );
     }
 }
-
-/// What a rule's hover was worked out against: its entry's version, and its
-/// scene's compile key.
-type PlacingKey = (u64, Option<u64>);

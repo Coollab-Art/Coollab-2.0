@@ -4,12 +4,12 @@
 
 use super::{Document, GraphSource, NodeId, input_id};
 use crate::wire_conversion::short_label;
-use egui_noodle::{InPin, OutPin, Wire};
+use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::{
     Conversion, InputSlot, Interface, Offer, OutputSlotContract, PlugEnd, PlugInto, QuickFix,
     SlotId, SlotPath, SlotType,
 };
-use utils::{Error, user_error};
+use utils::{Error, Result, user_error};
 
 /// What a wire from an output into an input takes.
 #[derive(Clone, Debug)]
@@ -66,6 +66,14 @@ impl WirePlug {
         self.plugs() || matches!(self, WirePlug::Unknown)
     }
 
+    /// Why it is refused; `Ok` when [`Self::plugs_or_unknown`].
+    pub fn verify_plugs_or_unknown(self) -> Result<()> {
+        match self {
+            WirePlug::Refused { error, .. } => Err(error),
+            WirePlug::Allowed(_) | WirePlug::RowsRead | WirePlug::Unknown => Ok(()),
+        }
+    }
+
     /// Whether it is known to plug: allowed, or reading rows.
     pub fn plugs(&self) -> bool {
         match self {
@@ -89,6 +97,22 @@ impl Document {
             Some(graph) => graph.compute_plug(from, to),
             None => WirePlug::Unknown,
         }
+    }
+
+    /// Why the UiNode `node` can't be spliced into `wire` through `input` and
+    /// `output`: the wire's source must plug into `input`, and `output` into
+    /// the wire's target.
+    pub fn verify_splice(
+        &self,
+        node: NodeId,
+        wire: Wire<NodeId>,
+        input: InputId,
+        output: OutputId,
+    ) -> Result<()> {
+        self.compute_plug(wire.from, InPin { node, input })
+            .verify_plugs_or_unknown()?;
+        self.compute_plug(OutPin { node, output }, wire.to)
+            .verify_plugs_or_unknown()
     }
 
     /// What the wire `wire`, shown, takes, as the projection keeps it;

@@ -27,6 +27,9 @@ pub(super) struct Touched {
     pub wires: BTreeMap<SceneId, BTreeSet<InPin<NodeId>>>,
     /// The authored tables whose rows - their cells, their order - changed.
     pub table_rows: BTreeSet<SceneId>,
+    /// The scenes whose categories, keywords or description changed: only
+    /// where the menus list them follows.
+    pub metadata: BTreeSet<SceneId>,
     pub assets: bool,
     pub sessions: bool,
     pub missing: bool,
@@ -40,6 +43,7 @@ impl Touched {
             && self.nodes.is_empty()
             && self.wires.is_empty()
             && self.table_rows.is_empty()
+            && self.metadata.is_empty()
             && !self.assets
             && !self.sessions
             && !self.missing
@@ -78,8 +82,11 @@ impl Touched {
                 }
             }
             // A table's columns are what its interface is derived from.
-            ["scenes", scene] | ["scenes", scene, "columns" | "column_order" | "metadata", ..] => {
+            ["scenes", scene] | ["scenes", scene, "columns" | "column_order", ..] => {
                 self.scenes.insert(parse(scene)?);
+            }
+            ["scenes", scene, "metadata", ..] => {
+                self.metadata.insert(parse(scene)?);
             }
             ["scenes", scene, "rows" | "row_order", ..] => {
                 self.table_rows.insert(parse(scene)?);

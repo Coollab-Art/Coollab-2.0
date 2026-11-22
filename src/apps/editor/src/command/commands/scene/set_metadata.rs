@@ -15,7 +15,6 @@ use utils::Result;
 #[serde(deny_unknown_fields)]
 pub struct SetMetadata {
     pub scene: SceneId,
-    #[schemars(with = "serde_json::Value")]
     pub metadata: EntryMetadata,
 }
 
@@ -33,7 +32,7 @@ impl Command for SetMetadata {
     }
 
     fn display_name(&self) -> String {
-        "Set the scene's categories and keywords".to_owned()
+        "Set the scene's categories, keywords and description".to_owned()
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

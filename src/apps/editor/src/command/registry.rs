@@ -145,7 +145,7 @@ registry! {
     entry!(history::end_entry::EndEntry),
     entry!(history::batch::Batch),
     entry!(nodes_menu::open::Open),
-    entry!(nodes_menu::reveal::RevealEntryFile),
+    entry!(nodes_menu::reveal_entry_file::RevealEntryFile),
     entry!(palette::open::Open),
     entry!(palette::close::Close),
     entry!(preview::screenshot::Screenshot),

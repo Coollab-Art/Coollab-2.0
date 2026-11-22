@@ -60,8 +60,8 @@ fn a_particle_scene_opens_on_particles() {
     );
 }
 
-/// A search finds an entry by a category of its, and by a keyword - "+"
-/// for an entry declaring it.
+/// A search finds an entry by one of its categories, and by a keyword it
+/// declares (`+`).
 #[test]
 fn a_search_finds_an_entry_by_category_and_by_keyword() {
     let mut editor = TestEditor::new();

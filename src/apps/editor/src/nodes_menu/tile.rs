@@ -4,6 +4,7 @@
 
 use super::{MenuAction, MenuEntry};
 use slots::SlotId;
+use utils::stable_hash;
 
 pub const TILE_WIDTH: f32 = 120.0;
 const THUMBNAIL_SIZE: f32 = TILE_WIDTH;
@@ -20,60 +21,47 @@ pub struct Tile {
 }
 
 impl Tile {
-    /// `entry`'s tile; `greyed` for one that doesn't fit, which can't be
-    /// picked.
-    pub fn show(ui: &mut egui::Ui, entry: &MenuEntry, greyed: bool) -> Self {
-        let sense = match greyed {
-            true => egui::Sense::hover(),
-            false => egui::Sense::click(),
-        };
-        let (rect, response) = ui.allocate_exact_size(egui::vec2(TILE_WIDTH, TILE_HEIGHT), sense);
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, !greyed, &entry.name)
-        });
+    pub fn show(ui: &mut egui::Ui, entry: &MenuEntry) -> Self {
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(TILE_WIDTH, TILE_HEIGHT), egui::Sense::click());
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &entry.name));
         let thumbnail = egui::Rect::from_min_size(rect.min, egui::Vec2::splat(THUMBNAIL_SIZE));
         // Placeholder until scenes carry real thumbnails (see `Roadmap
-        // Dev.md`, "Generate node thumbnails"). The hue is derived from the
-        // name so an entry keeps the same swatch between frames and is easy to
-        // re-find.
-        let hue = utils::stable_hash(&entry.name) as f32 / u64::MAX as f32;
-        let mut color = egui::Color32::from(egui::ecolor::Hsva::new(hue, 0.5, 0.35, 1.0));
-        if greyed {
-            color = color.gamma_multiply(0.35);
-        }
+        // Dev.md`, "Thumbnails"). The hue is derived from the name so an entry
+        // keeps the same swatch between frames and is easy to re-find.
+        let hue = stable_hash(&entry.name) as f32 / u64::MAX as f32;
+        let color = egui::Color32::from(egui::ecolor::Hsva::new(hue, 0.5, 0.35, 1.0));
         ui.painter().rect_filled(thumbnail, 4.0, color);
-        if entry.is_the_project_s {
+        if entry.belongs_to_project {
             let center =
                 thumbnail.right_top() + egui::vec2(-2.0 * BADGE_RADIUS, 2.0 * BADGE_RADIUS);
             let badge = ui.visuals().selection.stroke.color;
             ui.painter().circle_filled(center, BADGE_RADIUS, badge);
         }
-        let text_color = match greyed {
-            true => ui.visuals().weak_text_color(),
-            false => ui.visuals().text_color(),
-        };
         ui.painter().text(
             egui::pos2(rect.center().x, thumbnail.bottom() + 4.0),
             egui::Align2::CENTER_TOP,
             &entry.name,
             egui::TextStyle::Body.resolve(ui.style()),
-            text_color,
+            ui.visuals().text_color(),
         );
         let mut picked_input = None;
         let choices = entry.pin_choices();
-        if !greyed && !choices.is_empty() {
+        if !choices.is_empty() {
             let row = egui::Rect::from_min_max(
                 egui::pos2(thumbnail.left() + 4.0, thumbnail.bottom() - 24.0),
                 thumbnail.right_bottom(),
             );
-            ui.scope_builder(egui::UiBuilder::new().max_rect(row), |ui| {
-                ui.horizontal(|ui| {
-                    for (input, label) in choices {
-                        if ui.small_button(label).clicked() {
-                            picked_input = Some(input);
-                        }
+            // A child: drawn over the tile, it takes no cell of the grid
+            // holding it.
+            let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(row));
+            buttons.horizontal(|ui| {
+                for (input, label) in choices {
+                    if ui.small_button(label).clicked() {
+                        picked_input = Some(input);
                     }
-                });
+                }
             });
         }
         let mut reveal = false;

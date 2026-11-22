@@ -1,12 +1,12 @@
 //! The shown scene's properties, with nothing selected: its name, and what
 //! the nodes menu files and finds it by - its categories, suggested from the
-//! entries sharing its place in the menu, and its keywords.
+//! entries sharing its spots in the menu, and its keywords.
 
 use crate::command::CommandQueue;
 use crate::command::commands::scene;
-use crate::document::{Document, SceneId};
+use crate::document::{Document, EntryInProject, SceneId};
 use crate::placeable;
-use crate::widgets::{open_set_field, text_field};
+use crate::widgets::{cached, chips_field, text_field_committed_on_blur};
 use coollab_scenes::{EntrySpot, GroupBox, SceneLibrary};
 use egui::Ui;
 use scene_format::EntryMetadata;
@@ -23,86 +23,81 @@ pub fn show_scene(
         return;
     };
     ui.heading("Scene");
-    let name_id = ui.id().with(("scene_name", id));
-    let mut name: String = ui
-        .data(|data| data.get_temp(name_id))
-        .unwrap_or_else(|| shown.name().to_owned());
-    let field = text_field(ui, egui::TextEdit::singleline(&mut name), "Name");
-    if field.lost_focus() && name.trim() != shown.name() && !name.trim().is_empty() {
-        commands.push(scene::Rename {
-            scene: id,
-            name: name.trim().to_owned(),
-        });
-    }
-    match field.has_focus() {
-        true => ui.data_mut(|data| {
-            data.insert_temp(name_id, name);
-        }),
-        false => ui.data_mut(|data| {
-            data.remove::<String>(name_id);
-        }),
-    }
+    name_field(ui, shown, id, commands);
     let metadata = shown.metadata();
-    let set = |metadata: EntryMetadata| scene::SetMetadata {
+    let set_metadata = |metadata: EntryMetadata| scene::SetMetadata {
         scene: id,
         metadata,
     };
     ui.label("Categories");
-    // Worked out again only when the document or the library changed.
     let key = (document.revision(), library.revision(), id);
-    let cache_id = ui.id().with("category_suggestions");
-    let cached: Option<((u64, u64, SceneId), Vec<String>)> =
-        ui.data(|data| data.get_temp(cache_id));
-    let suggestions = match cached {
-        Some((cached_key, suggestions)) if cached_key == key => suggestions,
-        _ => {
-            let suggestions = category_suggestions(document, library, id);
-            ui.data_mut(|data| data.insert_temp(cache_id, (key, suggestions.clone())));
-            suggestions
-        }
-    };
-    if let Some(categories) = open_set_field(
+    let suggestions = cached(ui.ctx(), ui.id().with("category_suggestions"), key, || {
+        category_suggestions(document, library, id)
+    });
+    if let Some(categories) = chips_field(
         ui,
         ("categories", id),
         &metadata.categories,
         &suggestions,
         "Add a category",
     ) {
-        commands.push(set(EntryMetadata {
+        commands.push(set_metadata(EntryMetadata {
             categories,
             ..metadata.clone()
         }));
     }
     ui.label("Keywords");
-    if let Some(keywords) = open_set_field(
+    if let Some(keywords) = chips_field(
         ui,
         ("keywords", id),
         &metadata.keywords,
         &[],
         "Add a keyword",
     ) {
-        commands.push(set(EntryMetadata {
+        commands.push(set_metadata(EntryMetadata {
             keywords,
             ..metadata.clone()
         }));
     }
+    let in_name = metadata.keywords_in_name(shown.name());
+    if !in_name.is_empty() {
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            format!(
+                "Already found by its name: {}. A keyword is another word a search would use",
+                in_name.join(", ")
+            ),
+        );
+    }
 }
 
-/// The categories of the entries sharing the scene's place in the nodes
-/// menu - its main tab and secondary tab - most used first.
+/// The scene's name, renamed once the field loses the keyboard.
+fn name_field(ui: &mut Ui, shown: &EntryInProject, id: SceneId, commands: &mut CommandQueue) {
+    let draft_id = ui.id().with(("scene_name", id));
+    let (_, committed) = text_field_committed_on_blur(ui, draft_id, shown.name(), "Name");
+    if let Some(name) = committed.filter(|name| !name.trim().is_empty()) {
+        commands.push(scene::Rename {
+            scene: id,
+            name: name.trim().to_owned(),
+        });
+    }
+}
+
+/// The categories of the entries sharing one of the scene's spots in the
+/// nodes menu - its main tab and secondary tab - most used first.
 fn category_suggestions(document: &Document, library: &SceneLibrary, id: SceneId) -> Vec<String> {
-    let places: Vec<&EntrySpot> = (document.entries().spots.get(&id))
+    let spots: Vec<&EntrySpot> = (document.entries().spots.get(&id))
         .into_iter()
         .flatten()
         .collect();
-    let shares_a_place = |spot: &EntrySpot| {
-        (places.iter()).any(|place| {
-            place.main_tab == spot.main_tab && place.secondary_tab == spot.secondary_tab
+    let shares_a_spot = |other: &EntrySpot| {
+        (spots.iter()).any(|spot| {
+            spot.main_tab == other.main_tab && spot.secondary_tab == other.secondary_tab
         })
     };
     let mut counted: BTreeMap<String, usize> = BTreeMap::new();
     for entry in placeable::entries(document, library, id) {
-        for spot in entry.spots.iter().filter(|spot| shares_a_place(spot)) {
+        for spot in entry.spots.iter().filter(|spot| shares_a_spot(spot)) {
             if let Some(GroupBox::Category(category)) = &spot.group_box {
                 *counted.entry(category.clone()).or_default() += 1;
             }

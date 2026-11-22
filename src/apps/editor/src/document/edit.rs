@@ -953,7 +953,7 @@ mod tests {
     #[test]
     fn two_peers_adding_a_keyword_at_once_both_keep_theirs() {
         let mut first = Document::new();
-        let scene = super::tests::scene(&mut first);
+        let scene = scene(&mut first);
         let mut second = Document::new();
         second.import(&[first.export()]).unwrap();
         for (document, keyword, description) in [

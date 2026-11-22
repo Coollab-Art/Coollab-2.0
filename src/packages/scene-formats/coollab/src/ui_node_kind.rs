@@ -67,7 +67,7 @@ pub enum UiNodeKind {
     TableOfParticles(TableOfParticlesDeclaration),
 }
 
-/// The id of the one pin of every UiNode of the graph's own: an Output's
+/// The id of the one pin of every UiNode intrinsic to a scene: an Output's
 /// input pin, the output pin of the others. The same for every kind, so a
 /// kind replaced by another keeps its wires.
 pub const GRAPH_UI_NODE_PIN: &str = "value";
@@ -173,7 +173,7 @@ impl TableUse {
         }
     }
 
-    /// The UiNode of a graph's own using a Table as this.
+    /// The UiNode intrinsic to a scene using a Table as this.
     pub fn kind(self) -> UiNodeKind {
         UiNodeKind::TableOfParticles(TableOfParticlesDeclaration { table_use: self })
     }
@@ -316,12 +316,12 @@ impl UiNodeKind {
         self
     }
 
-    /// The scene it places; `None` for a UiNode of the graph's own.
+    /// The scene it places; `None` for a UiNode intrinsic to the scene.
     pub fn scene(&self) -> Option<SceneId> {
         self.as_scene_call().map(|call| call.scene)
     }
 
-    /// The call it is; `None` for a UiNode of the graph's own.
+    /// The call it is; `None` for a UiNode intrinsic to the scene.
     pub fn as_scene_call(&self) -> Option<&SceneCall> {
         let UiNodeKind::Scene(call) = self else {
             return None;
@@ -357,7 +357,7 @@ impl UiNodeKind {
         self
     }
 
-    /// The slots of a UiNode of the graph's own, as the interface of a scene
+    /// The slots of a UiNode intrinsic to the scene, as the interface of a scene
     /// it would place: an Output's one input pin, the one output pin of the
     /// others, each [`GRAPH_UI_NODE_PIN`], and the input no wire feeds of a
     /// Value and of an Input of a value ([`VALUE_INPUT`]), and the one input
@@ -777,7 +777,7 @@ fn output_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<OutputSl
     Ok(slot)
 }
 
-/// A UiNode of a graph's own the user places, as the nodes menu offers it.
+/// A UiNode intrinsic to a scene the user places, as the nodes menu offers it.
 pub struct IntrinsicUiNodeEntry {
     /// What a command names it by: "value.number", "input.image",
     /// "input.current_time". Stable, unlike its name.
@@ -787,7 +787,7 @@ pub struct IntrinsicUiNodeEntry {
     pub kind: UiNodeKind,
 }
 
-/// The UiNodes of a graph's own the user places: a Value per value type,
+/// The UiNodes intrinsic to a scene the user places: a Value per value type,
 /// named by it ("Number"); an Input per value type and Image ("Number
 /// Input"), then the inherited inputs ("Time Input"); an Output per value
 /// type and Image ("Number Output"); a particle scene's Table of particles,
@@ -875,7 +875,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
     entries
 }
 
-/// The entry of the UiNode of a graph's own whose
+/// The entry of the UiNode intrinsic to a scene whose
 /// [`IntrinsicUiNodeEntry::id`] is `id`.
 pub fn intrinsic_ui_node_entry(id: &str) -> Option<&'static IntrinsicUiNodeEntry> {
     intrinsic_ui_node_entries()

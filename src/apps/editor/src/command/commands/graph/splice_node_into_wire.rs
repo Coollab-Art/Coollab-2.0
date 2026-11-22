@@ -5,7 +5,6 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Document, Edit, NodeId};
-use crate::node_graph::splice_fits;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -55,7 +54,7 @@ impl Command for SpliceNodeIntoWire {
             .and_then(|| require_wire(ctx, self.wire))
             .and_then(|| {
                 let fits =
-                    splice_fits(ctx.document, self.node, &self.wire, self.input, self.output);
+                    (ctx.document).verify_splice(self.node, self.wire, self.input, self.output);
                 Availability::from(&fits)
             })
     }

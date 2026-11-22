@@ -381,13 +381,13 @@ impl UiNode {
         self.kind.entries()
     }
 
-    /// The scene it places; `None` for a UiNode of the graph's own.
+    /// The scene it places; `None` for a UiNode intrinsic to the scene.
     pub fn scene(&self) -> Option<SceneId> {
         self.kind.scene()
     }
 
     /// The scene picked for each function slot of its scene; none for a
-    /// UiNode of the graph's own.
+    /// UiNode intrinsic to the scene.
     pub fn picks(&self) -> &BTreeMap<SlotId, SceneId> {
         static NO_PICKS: BTreeMap<SlotId, SceneId> = BTreeMap::new();
         self.kind

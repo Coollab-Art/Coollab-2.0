@@ -59,7 +59,7 @@ A wire never connects a node to itself. Whether two pins are compatible beyond t
 | --- | --- |
 | Hover a wire, click its `+` | Ask the application for a node to splice into the wire at that point |
 | Double-click a wire | The same, at the pointer |
-| Drag a node onto a wire and release | Splice the node into the wire; the wire lights up while you hover it, and shows in the cut colour if the node has no pins to splice with |
+| Drag a node onto a wire and release | Splice the node into the wire; the wire lights up while you hover it, and shows in the cut colour if the node can't go into it (no pins to splice with, or the application refuses that wire) |
 | While dragging: hold Alt | Move past wires without splicing |
 
 After an insert, the nodes downstream slide right and the nodes upstream slide left, as far as needed for the new node to overlap neither.

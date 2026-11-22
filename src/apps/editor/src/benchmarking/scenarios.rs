@@ -196,18 +196,20 @@ fn type_and_erase(
     placeholder: &str,
 ) -> Result<ScenarioMeasurements> {
     editor.type_into(placeholder, "o");
-    let mut typed = true;
+    let mut holds_letter = true;
+    // Raw input, which the field has the focus for: no AccessKit query in the
+    // frames measured.
     let measurements = sampler.measure(|| {
-        if typed {
+        if holds_letter {
             editor.ui().key_press(Key::Backspace);
         } else {
-            editor.focused_text_field().type_text("o");
+            editor.ui().event(Event::Text("o".to_owned()));
         }
-        typed = !typed;
+        holds_letter = !holds_letter;
         editor.step();
     })?;
     let left = editor.focused_text_field().value().unwrap_or_default();
-    let expected = if typed { "o" } else { "" };
+    let expected = if holds_letter { "o" } else { "" };
     assert_eq!(left, expected, "a keystroke missed the field");
     Ok(measurements)
 }

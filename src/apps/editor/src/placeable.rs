@@ -5,7 +5,7 @@
 //! older one only serves the UiNodes already placing it.
 
 use crate::command::commands::{Placing, SceneToRun};
-use crate::document::{Document, NodeId, Origin, SceneId, WirePlug};
+use crate::document::{Document, NodeId, Origin, SceneId};
 use crate::node_graph::NodesMenuContext;
 use coollab_formats::intrinsic_ui_node_entries;
 use coollab_scenes::{EntrySpot, LibraryEntryId, SceneLibrary, intrinsic_ui_node_spot};
@@ -42,7 +42,7 @@ pub struct PlaceableEntry<'a> {
 impl PlaceableEntry<'_> {
     /// Whether the project holds it as its own: a scene the user made or a
     /// file they brought in, never a library copy.
-    pub fn is_the_project_s(&self) -> bool {
+    pub fn belongs_to_project(&self) -> bool {
         matches!(self.placing, Placing::Scene(SceneToRun::Scene(_)))
     }
 
@@ -137,14 +137,16 @@ fn inputs_accepting(
     let mut first_refusal = None;
     let mut accepting = Vec::new();
     for input in interface.main_inputs() {
-        let plug = document.plug_output_into_entry(from, interface, input);
-        if plug.plugs_or_unknown() {
-            accepting.push(input.contract.id.clone());
-            if interface.archetype().is_none() {
-                break;
+        match (document.plug_output_into_entry(from, interface, input)).verify_plugs_or_unknown() {
+            Ok(()) => {
+                accepting.push(input.contract.id.clone());
+                if interface.archetype().is_none() {
+                    break;
+                }
             }
-        } else if let WirePlug::Refused { error, .. } = plug {
-            first_refusal.get_or_insert(error);
+            Err(error) => {
+                first_refusal.get_or_insert(error);
+            }
         }
     }
     match accepting.is_empty() {
@@ -179,11 +181,13 @@ fn output_plugging(
         else {
             continue;
         };
-        let plug = document.plug_entry_output_into(slot_type, &output.contract, to);
-        if plug.plugs_or_unknown() {
-            return Ok(output.contract.id.clone());
-        } else if let WirePlug::Refused { error, .. } = plug {
-            first_refusal.get_or_insert(error);
+        match (document.plug_entry_output_into(slot_type, &output.contract, to))
+            .verify_plugs_or_unknown()
+        {
+            Ok(()) => return Ok(output.contract.id.clone()),
+            Err(error) => {
+                first_refusal.get_or_insert(error);
+            }
         }
     }
     Err(first_refusal.unwrap_or_else(|| user_error!("it gives nothing that wire takes")))
@@ -252,12 +256,13 @@ pub fn file_of(document: &Document, library: &SceneLibrary, placing: &Placing) -
     match placing {
         Placing::Scene(SceneToRun::Library(id)) => {
             let LibraryEntryId::File {
-                library: folder, ..
+                library: folder,
+                path,
             } = id
             else {
                 return None;
             };
-            id.path_in(library.root(*folder)?).ok()
+            Some(library.root(*folder)?.join(path))
         }
         Placing::Scene(SceneToRun::Scene(id)) => match document.scene(*id)?.origin()? {
             Origin::File { path, .. } => Some(path.clone()),

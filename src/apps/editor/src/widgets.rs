@@ -1,7 +1,8 @@
-//! Our forms of the egui calls whose plain form makes a UI mistake easy: a
-//! disabled widget that doesn't say why, a placeholder that reads as text
-//! already typed in. The editor's `clippy.toml` forbids the plain forms, so
-//! nobody has to remember these.
+//! The editor's own widgets: our forms of the egui calls whose plain form
+//! makes a UI mistake easy - a disabled widget that doesn't say why, a
+//! placeholder that reads as text already typed in - which the editor's
+//! `clippy.toml` forbids, so nobody has to remember these; and the widgets
+//! egui lacks.
 
 use crate::theme::with_alpha;
 use egui::{Response, RichText, TextEdit, Ui, Widget};
@@ -74,6 +75,49 @@ pub fn text_field(ui: &mut Ui, text_edit: TextEdit<'_>, placeholder: &str) -> Re
     .inner
 }
 
+/// A text field editing `stored` without committing each keystroke: the
+/// draft is kept in egui's memory under `draft_id` while the field has the
+/// focus. Returns, once it loses it, the text typed when it differs from
+/// `stored`.
+pub fn text_field_committed_on_blur(
+    ui: &mut Ui,
+    draft_id: egui::Id,
+    stored: &str,
+    placeholder: &str,
+) -> (Response, Option<String>) {
+    let mut text: String = ui
+        .data(|data| data.get_temp(draft_id))
+        .unwrap_or_else(|| stored.to_owned());
+    let response = text_field(ui, TextEdit::singleline(&mut text), placeholder);
+    let mut committed = None;
+    if response.lost_focus() {
+        ui.data_mut(|data| data.remove::<String>(draft_id));
+        if text.trim() != stored {
+            committed = Some(text);
+        }
+    } else if response.has_focus() {
+        ui.data_mut(|data| data.insert_temp(draft_id, text));
+    }
+    (response, committed)
+}
+
+/// What `compute` gives, worked out again only when `key` differs from the
+/// one it was last worked out for under `id`, kept in egui's memory.
+pub fn cached<K, T>(ctx: &egui::Context, id: egui::Id, key: K, compute: impl FnOnce() -> T) -> T
+where
+    K: Clone + PartialEq + Send + Sync + 'static,
+    T: Clone + Send + Sync + 'static,
+{
+    if let Some((cached_key, cached)) = ctx.data(|data| data.get_temp::<(K, T)>(id))
+        && cached_key == key
+    {
+        return cached;
+    }
+    let computed = compute();
+    ctx.data_mut(|data| data.insert_temp(id, (key, computed.clone())));
+    computed
+}
+
 /// Which way a row of [`tabs`] runs.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TabsDirection {
@@ -86,12 +130,12 @@ pub enum TabsDirection {
 pub fn tabs<T: PartialEq + Copy>(
     ui: &mut Ui,
     selected: &mut T,
-    tabs: &[(T, &str)],
+    labelled_tabs: &[(T, &str)],
     direction: TabsDirection,
 ) {
     const BAR_WIDTH: f32 = 2.0;
     let mut show = |ui: &mut Ui| {
-        for (tab, label) in tabs {
+        for (tab, label) in labelled_tabs {
             let is_selected = *selected == *tab;
             let text = match is_selected {
                 true => RichText::new(*label).strong(),
@@ -128,11 +172,11 @@ pub fn tabs<T: PartialEq + Copy>(
     }
 }
 
-/// Values picked from an open set: each a chip with a button removing it,
-/// then a field adding what is typed on Enter, the `suggestions` closest to
-/// it offered below while it has focus. The values once changed; `None`
-/// while they are not.
-pub fn open_set_field(
+/// Values picked from an open set, as chips: each with a button removing
+/// it, then a field adding what is typed on Enter, the `suggestions` closest
+/// to it offered below while it has focus. Returns the new values on the
+/// frame they change, `None` otherwise.
+pub fn chips_field(
     ui: &mut Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
     values: &[String],
@@ -140,6 +184,7 @@ pub fn open_set_field(
     placeholder: &str,
 ) -> Option<Vec<String>> {
     const SUGGESTIONS_SHOWN: usize = 6;
+    const MIN_SIMILARITY: f64 = 0.5;
     let id = ui.id().with(id_salt);
     let mut changed = None;
     ui.horizontal_wrapped(|ui| {
@@ -179,7 +224,7 @@ pub fn open_set_field(
                 &draft,
                 unpicked,
                 |suggestion| vec![(suggestion.as_str(), 1.0)],
-                0.5,
+                MIN_SIMILARITY,
             )
             .into_iter()
             .take(SUGGESTIONS_SHOWN)

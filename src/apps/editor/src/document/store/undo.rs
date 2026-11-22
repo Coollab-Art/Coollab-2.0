@@ -50,9 +50,9 @@ pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers
         {
             keep_other_changes_in(&old_wires, &wires, me)?;
         }
-        // A category or a keyword a teammate added or removed; their edit
-        // of the description's text is lost with mine, as a deleted
-        // UiNode's.
+        // Keeps a category or a keyword a teammate added or removed; their
+        // edits to the description are undone along with mine, as a deleted
+        // UiNode's changes are.
         if let (Some(old_metadata), Some(metadata)) =
             (child_map(&old_scene, METADATA), child_map(&scene, METADATA))
         {

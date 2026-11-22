@@ -13,14 +13,14 @@ mod content;
 mod scene_bar;
 mod style;
 
-pub use content::{GraphContent, PerformanceBadges, splice_fits};
+pub use content::{GraphContent, PerformanceBadges};
 
-use crate::placeable::WireToFit;
 use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{Document, NodeId, Pin, PinKind, SceneId, UiNode, WirePlug};
 use crate::errors::{Errors, take_highlighted_nodes};
+use crate::placeable::WireToFit;
 use crate::project::{Origins, PlaceAt};
 use crate::theme::Palette;
 use crate::widgets::{self, Enabled};

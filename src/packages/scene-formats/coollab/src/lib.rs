@@ -33,7 +33,8 @@ pub use particle_rule::{
 pub use particle_scene::{ParticleRules, ParticleScene};
 pub use ui_node_kind::{
     AuthoredSceneKind, EntryKind, GRAPH_UI_NODE_PIN, InheritedInputDeclaration, InputDeclaration,
-    OutputDeclaration, IntrinsicUiNodeEntry, RuleCall, SceneCall, ShownKind, TableOfParticlesDeclaration,
-    TableUse, UiNodeKind, VALUE_INPUT, ValueDeclaration, inherited_input_name, intrinsic_ui_node_entry,
-    intrinsic_ui_node_entries, own_ui_node_value_key, value_input_id,
+    IntrinsicUiNodeEntry, OutputDeclaration, RuleCall, SceneCall, ShownKind,
+    TableOfParticlesDeclaration, TableUse, UiNodeKind, VALUE_INPUT, ValueDeclaration,
+    inherited_input_name, intrinsic_ui_node_entries, intrinsic_ui_node_entry,
+    own_ui_node_value_key, value_input_id,
 };

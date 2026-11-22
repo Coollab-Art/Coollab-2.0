@@ -159,14 +159,10 @@ pub(super) fn wire_highlight<I: NodeIdentifier>(
             return Some(WireHighlight::Restroke(style.wire_cut_stroke.color));
         }
         Gesture::DraggingNodes {
-            insert_target:
-                Some(InsertTarget {
-                    wire: target,
-                    valid,
-                }),
+            insert_target: Some(InsertTarget { wire: target, pins }),
             ..
         } if *target == wire => {
-            return Some(WireHighlight::Restroke(if *valid {
+            return Some(WireHighlight::Restroke(if pins.is_some() {
                 highlight(drawn.color)
             } else {
                 style.wire_cut_stroke.color

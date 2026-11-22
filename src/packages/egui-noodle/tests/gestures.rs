@@ -20,6 +20,8 @@ struct Content<'a> {
     value: &'a mut f32,
     /// Answers `may_connect` for every pair.
     wires_allowed: bool,
+    /// Whether a node goes into any wire it is dragged over.
+    splices_allowed: bool,
     /// What every wire's badge reads.
     badge: Option<&'a str>,
 }
@@ -60,6 +62,17 @@ impl NodeContent for Content<'_> {
     fn wire_badge(&mut self, _wire: &Wire<u32>) -> Option<&str> {
         self.badge
     }
+
+    fn splice_pins_onto(
+        &mut self,
+        _id: u32,
+        node: &(),
+        _wire: &Wire<u32>,
+    ) -> Option<(InputId, OutputId)> {
+        self.splices_allowed
+            .then(|| self.splice_pins(node))
+            .flatten()
+    }
 }
 
 struct App {
@@ -73,6 +86,8 @@ struct App {
     only_finished_moves: bool,
     /// What `Content::may_connect` answers.
     wires_allowed: bool,
+    /// Whether a node goes into any wire it is dragged over.
+    splices_allowed: bool,
     /// What every wire's badge reads.
     badge: Option<&'static str>,
 }
@@ -147,6 +162,7 @@ fn harness_with(nodes: &[(u32, Pos2)], wires: &[Wire<u32>]) -> Harness<'static, 
                     &mut Content {
                         value: &mut app.value,
                         wires_allowed: app.wires_allowed,
+                        splices_allowed: app.splices_allowed,
                         badge: app.badge,
                     },
                     &CanvasStyle::default(),
@@ -172,6 +188,7 @@ fn harness_with(nodes: &[(u32, Pos2)], wires: &[Wire<u32>]) -> Harness<'static, 
                 value: 0.0,
                 only_finished_moves: false,
                 wires_allowed: true,
+                splices_allowed: true,
                 badge: None,
             },
         );
@@ -496,6 +513,22 @@ fn a_node_dropped_on_a_wire_is_spliced_into_it_unless_alt_is_held() {
         });
         assert_eq!(spliced, splices, "with {modifiers:?}");
     }
+}
+
+/// The application refuses the node on that wire: releasing splices nothing.
+#[test]
+fn a_node_the_application_refuses_on_a_wire_is_not_spliced() {
+    let mut harness = harness_with_wire();
+    harness.state_mut().splices_allowed = false;
+    let grab = header(&harness, BELOW);
+    let target = on_wire(&harness, wire(LEFT, RIGHT));
+
+    drag(&mut harness, grab, target);
+
+    assert!(!emitted(&harness, |event| matches!(
+        event,
+        CanvasEvent::NodeDroppedOnWire { .. }
+    )));
 }
 
 /// Which node would take the wire's place is ambiguous with several.

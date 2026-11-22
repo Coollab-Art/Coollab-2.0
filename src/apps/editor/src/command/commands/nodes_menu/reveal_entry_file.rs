@@ -1,5 +1,5 @@
 use crate::command::commands::Placing;
-use crate::command::commands::log::reveal::RevealFile;
+use crate::command::commands::reveal_file::RevealFile;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
@@ -22,7 +22,8 @@ impl Command for RevealEntryFile {
             .with_context(|| format!("{} was read from no file", self.placing.name()))?;
         let handle = ctx.tasks.spawn(RevealFile {
             file,
-            what: format!("the file of {}", self.placing.name()),
+            subject: format!("the file of {}", self.placing.name()),
+            fix: "open its folder yourself".to_owned(),
         })?;
         Ok(CommandCompletion::Pending(handle))
     }

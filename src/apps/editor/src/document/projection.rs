@@ -110,7 +110,15 @@ impl Document {
         for &scene in &touched.table_rows {
             self.project_table(scene)?;
         }
-        // Only an authored scene's graph changed: its interface may have.
+        for &scene in &touched.metadata {
+            let metadata = store::metadata(&self.loro, scene)?;
+            if let Some(projected) = self.scenes.get_mut(&scene) {
+                projected.metadata = metadata;
+            }
+        }
+        // An authored scene's graph, whose interface may have changed, or
+        // a scene's metadata.
+        scenes_to_derive.extend(&touched.metadata);
         self.refresh_spots(Some(&scenes_to_derive));
         Ok(changes)
     }
