@@ -6,6 +6,7 @@ use crate::document::{Edit, NodeId, input_id, pin_takes};
 use runtime::operations::prelude::DataType;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use slots::SlotId;
 use slots::prelude::Value;
 use utils::Result;
 
@@ -21,7 +22,7 @@ pub struct SetPinValue {
     pub node: NodeId,
     /// The input's id, as its scene declares it: `own_value` for a Value
     /// UiNode's value or an Input UiNode's default.
-    pub pin: String,
+    pub pin: SlotId,
     /// `{"Number": 0.5}`, `{"Integer": 2}`, `{"Vector2": [0.1, 0.2]}`... `null`
     /// puts the pin back to its default.
     pub value: Option<Value>,
@@ -38,7 +39,7 @@ impl SetPinValue {
 
 impl Command for SetPinValue {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let input = input_id(&self.pin);
+        let input = input_id(self.pin.as_str());
         ctx.apply(Edit::SetPinValue {
             id: self.node,
             input,
@@ -51,7 +52,7 @@ impl Command for SetPinValue {
         let Some(node) = ctx.document.node(self.node) else {
             return super::require_nodes(ctx, [&self.node]);
         };
-        let Some(pin) = node.payload.scene_input(input_id(&self.pin)) else {
+        let Some(pin) = node.payload.scene_input(input_id(self.pin.as_str())) else {
             return Availability::Unavailable {
                 reason: format!("node {} has no pin named \"{}\"", self.node, self.pin),
             };

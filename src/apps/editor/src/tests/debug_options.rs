@@ -5,6 +5,7 @@ use crate::debug_options::{LOG_RECOMPILES, TASKS_MONITOR, VALUE_CHANGES, label};
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
+use slots::SlotId;
 use slots::prelude::{NumberValue, Value};
 
 fn switch_on(editor: &mut TestEditor, id: &str) {
@@ -65,7 +66,7 @@ fn the_value_changes_window_lists_a_value_set_on_a_pin() {
     editor
         .run_command(graph::SetPinValue {
             node,
-            pin: "amount".to_owned(),
+            pin: SlotId::new("amount").unwrap(),
             value: Some(Value::Number(NumberValue(0.75))),
         })
         .unwrap();

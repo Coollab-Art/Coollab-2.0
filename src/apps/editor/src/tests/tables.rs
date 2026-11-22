@@ -693,7 +693,7 @@ fn a_built_in_scene_keeps_the_first_rows_of_a_table() {
     editor
         .run_command(SetPinValue {
             node: first_rows,
-            pin: "count".to_owned(),
+            pin: SlotId::new("count").unwrap(),
             value: Some(Value::Integer(IntegerValue(2))),
         })
         .unwrap();
@@ -739,7 +739,7 @@ fn sort_is_bound_to_each_table_it_is_placed_on() {
         editor
             .run_command(SetPinValue {
                 node: sorts_words,
-                pin: pin.to_owned(),
+                pin: SlotId::new(pin).unwrap(),
                 value: Some(value),
             })
             .unwrap();
@@ -780,7 +780,7 @@ fn a_built_in_scene_is_there_again_after_a_restart() {
     editor
         .run_command(SetPinValue {
             node: first_rows,
-            pin: "count".to_owned(),
+            pin: SlotId::new("count").unwrap(),
             value: Some(Value::Integer(IntegerValue(1))),
         })
         .unwrap();

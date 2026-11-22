@@ -59,7 +59,7 @@ use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
 use runtime::ValueKey;
 use scene_format::CallableScenes;
 use slots::prelude::Value;
-use slots::{Interface, SlotId, SlotPath};
+use slots::{InputSlot, Interface, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
@@ -557,6 +557,34 @@ impl Document {
             scene: self.scene_of(node)?,
             node,
             slot: SlotPath::of_slot(pin.clone()),
+        })
+    }
+
+    /// The inputs of the UiNode `node` a wire feeds.
+    pub fn wired_inputs(&self, node: NodeId) -> BTreeSet<InputId> {
+        (self.graph_of(node).into_iter())
+            .flat_map(|graph| graph.wires())
+            .filter(|wire| wire.to.node == node)
+            .map(|wire| wire.to.input)
+            .collect()
+    }
+
+    /// Whether the input `slot` of the UiNode `node` is used, as its
+    /// `used_when` says from the values of the inputs it reads: a wired
+    /// one's is unknown, which counts as holding.
+    pub fn is_input_used(&self, node: NodeId, slot: &InputSlot) -> bool {
+        let Some(condition) = &slot.contract.used_when else {
+            return true;
+        };
+        let placed = self.node(node).map(|placed| &placed.payload);
+        let wired = self.wired_inputs(node);
+        condition.holds(&|controller: &SlotId| {
+            let input = input_id(controller.as_str());
+            if wired.contains(&input) {
+                return None;
+            }
+            let placed = placed?;
+            (placed.pin_value(input)).or_else(|| placed.scene_input(input)?.default.as_ref())
         })
     }
 

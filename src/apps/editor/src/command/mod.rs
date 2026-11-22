@@ -45,17 +45,23 @@ use crate::settings::Settings;
 use crate::toasts::Toasts;
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
 use coollab_scenes::SceneLibrary;
+use egui::Ui;
 use egui_noodle::InPin;
-use serde::Serialize;
+use runtime::{CounterSnapshot, ValueKey};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize, Serializer};
+use slots::SlotId;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::mem::take;
 use std::time::Duration;
 use tasks::{
-    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey, UserCancel,
-    Visibility, WhenUnwanted,
+    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey, Tasks,
+    UserCancel, Visibility, WhenUnwanted,
 };
 use tokio::sync::oneshot;
-use utils::{Error, Result};
+use utils::{Error, Result, internal_error};
 use winit::window::Window;
 
 /// One thing the user can do. Implemented once per action, one file each, in
@@ -147,10 +153,7 @@ pub enum CommandOutput {
 // By hand, so an image goes over the wire as base64 text with its type named,
 // which is what an HTTP client and an MCP client can both use as they are.
 impl Serialize for CommandOutput {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         use base64::Engine;
         use serde::ser::{SerializeMap, SerializeSeq};
         match self {
@@ -190,16 +193,15 @@ impl Serialize for CommandOutput {
 /// preview can be read back", not on the runtime.
 pub trait PreviewSource {
     fn has_preview(&self) -> bool;
-    /// Whether a compile has landed: what restarting the preview needs.
+    /// Whether a compile has landed.
     fn has_simulation(&self) -> bool;
-    /// Whether the preview's simulation reads the value `key`: what
-    /// triggering an Event needs.
-    fn reads_value(&self, key: &runtime::ValueKey) -> bool;
+    /// Whether the preview's simulation reads the value `key`.
+    fn reads_value(&self, key: &ValueKey) -> bool;
     /// The task that hands back a PNG of the last rendered frame, whose
     /// readback is submitted now.
     fn last_frame(&mut self) -> Result<GraphPng>;
     /// What the preview's runtime counted since launch.
-    fn counter_snapshot(&self) -> runtime::CounterSnapshot;
+    fn counter_snapshot(&self) -> CounterSnapshot;
 }
 
 /// How the running server can be reached, for `process.status`. `None` until
@@ -361,7 +363,7 @@ impl Task for FrameAnswer {
 
     async fn run(self, _task: TaskContext) -> Result<CommandOutput> {
         self.output.await.unwrap_or_else(|_| {
-            Err(utils::internal_error!(
+            Err(internal_error!(
                 "a command's frame answer was dropped without an answer"
             ))
         })
@@ -402,13 +404,13 @@ pub struct Coalesce {
 /// Names the *property being changed*, not the object and not the command:
 /// moving a node and selecting it never merge, while every command that moves
 /// the same set of nodes does.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 pub enum CoalesceKey {
     NodePositions(BTreeSet<NodeId>),
     /// A pin, by its name.
     PinValue {
         node: NodeId,
-        pin: String,
+        pin: SlotId,
     },
     /// The conversion of the wire into this input.
     WireConversion(#[schemars(with = "schema::InPin")] InPin<NodeId>),
@@ -445,7 +447,7 @@ pub struct CommandContext<'a> {
     pub server: Option<ServerInfo>,
     /// The task system, for the `tasks.*` commands and for a command that
     /// starts background work.
-    pub tasks: &'a tasks::Tasks,
+    pub tasks: &'a Tasks,
     /// Where a command reports what went wrong, and what `errors.list`
     /// reads, so a client driving the editor sees the same failures the
     /// user does.
@@ -472,8 +474,8 @@ pub struct CommandContext<'a> {
     /// Restart the preview once this frame's commands have run.
     pub restart_requested: bool,
     /// The Events of the preview's simulation to trigger once this frame's
-    /// commands have run, for its next step.
-    pub events_to_trigger: Vec<runtime::ValueKey>,
+    /// commands have run, for its next frame (its first step).
+    pub events_to_trigger: Vec<ValueKey>,
     /// `window.screenshot`s waiting for this frame to be painted.
     window_captures: Vec<WindowCaptureSender>,
     /// `window.ui_tree`s and `window.click`s waiting for the next frame's
@@ -484,7 +486,7 @@ pub struct CommandContext<'a> {
     /// For measuring a UiNode before it exists (`Canvas::measure_node`) and
     /// for the clock coalescing runs on. An egui `Ui`, so commands execute
     /// inside the frame, after the widgets that issued them.
-    pub ui: &'a mut egui::Ui,
+    pub ui: &'a mut Ui,
     /// The open project. Switching to another is a task's, once it has read
     /// the folder; settling a conflict changes its session.
     pub projects: &'a mut Projects,
@@ -517,7 +519,7 @@ impl<'a> CommandContext<'a> {
         feedback: &'a mut Feedback,
         settings: &'a mut Settings,
         server: Option<ServerInfo>,
-        tasks: &'a tasks::Tasks,
+        tasks: &'a Tasks,
         errors: &'a mut Errors,
         toasts: &'a mut Toasts,
         log: Option<&'a LogSession>,
@@ -525,7 +527,7 @@ impl<'a> CommandContext<'a> {
         resource_monitor: &'a ResourceMonitor,
         preview_profile: &'a PreviewProfile,
         frame_times: &'a EditorFrameTimes,
-        ui: &'a mut egui::Ui,
+        ui: &'a mut Ui,
         projects: &'a mut Projects,
         origins: &'a Origins,
         dialog_parent: Option<&'a Window>,
@@ -580,7 +582,7 @@ impl<'a> CommandContext<'a> {
     /// or the others disabled, in its undo entry, and a notice listing each
     /// (`Document::particle_conflict_resolution`).
     fn resolve_particle_conflicts(&mut self) -> Result<()> {
-        let changes = std::mem::take(&mut self.particle_changes);
+        let changes = take(&mut self.particle_changes);
         let resolution = self.document.particle_conflict_resolution(&changes)?;
         for edit in resolution.edits {
             edit.apply(self.document)?;
@@ -641,18 +643,18 @@ impl<'a> CommandContext<'a> {
 
     /// What the frame's commands asked to capture, for the preview to do.
     pub fn take_capture_requests(&mut self) -> Vec<CaptureRequest> {
-        std::mem::take(&mut self.capture_requests)
+        take(&mut self.capture_requests)
     }
 
     /// The `window.screenshot`s the frame's commands asked for, for its
     /// paint to answer.
     pub fn take_window_captures(&mut self) -> Vec<WindowCaptureSender> {
-        std::mem::take(&mut self.window_captures)
+        take(&mut self.window_captures)
     }
 
     /// The UI descriptions and clicks the frame's commands asked for.
     pub fn take_ui_tree_requests(&mut self) -> Vec<UiTreeRequest> {
-        std::mem::take(&mut self.ui_tree_requests)
+        take(&mut self.ui_tree_requests)
     }
 
     /// Found in the next frame's tree, clicked in the frame after it, and
@@ -749,8 +751,9 @@ pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<Co
     }
 }
 
-/// Builds an argument-less command, to judge it.
-type BuildCommand = fn() -> Box<dyn Command>;
+/// A command a button shows: its id, and a hash of its arguments when it
+/// takes some.
+type ShownKey = (&'static str, Option<u64>);
 
 /// Where widgets and the canvas put the commands they issue, for the app to
 /// run once the frame's UI is built. Widgets never hold the history or the
@@ -763,9 +766,9 @@ type BuildCommand = fn() -> Box<dyn Command>;
 pub struct CommandQueue {
     commands: Vec<Box<dyn Command>>,
     /// The commands a button showed this frame, to judge.
-    shown: Vec<(&'static str, BuildCommand)>,
-    /// What the last judging found, by command id.
-    availability: HashMap<&'static str, Availability>,
+    shown: Vec<(ShownKey, Box<dyn Command>)>,
+    /// What the last judging found.
+    availability: HashMap<ShownKey, Availability>,
 }
 
 impl CommandQueue {
@@ -778,27 +781,38 @@ impl CommandQueue {
     }
 
     pub fn drain(&mut self) -> Vec<Box<dyn Command>> {
-        std::mem::take(&mut self.commands)
+        take(&mut self.commands)
     }
 
     /// A button shows the argument-less command `C`: judge whether it can
     /// run, for the next frame. `None` until it has been judged once.
     pub fn shown<C: Command + CommandId + Default + 'static>(&mut self) -> Option<&Availability> {
-        fn build<C: Command + Default + 'static>() -> Box<dyn Command> {
-            Box::new(C::default())
-        }
-        self.shown.push((C::ID, build::<C>));
-        self.availability.get(C::ID)
+        self.judge_next((C::ID, None), Box::new(C::default()))
+    }
+
+    /// [`Self::shown`] for a command taking arguments, judged with them.
+    pub fn shown_with<C: Command + CommandId + Hash + 'static>(
+        &mut self,
+        command: C,
+    ) -> Option<&Availability> {
+        let mut hasher = DefaultHasher::new();
+        command.hash(&mut hasher);
+        self.judge_next((C::ID, Some(hasher.finish())), Box::new(command))
+    }
+
+    fn judge_next(&mut self, key: ShownKey, command: Box<dyn Command>) -> Option<&Availability> {
+        self.shown.push((key, command));
+        self.availability.get(&key)
     }
 
     /// Judges the commands shown this frame. Returns whether one changed,
     /// for the buttons to be drawn again.
     pub fn judge_shown(&mut self, ctx: &CommandContext) -> bool {
         let mut changed = false;
-        for (id, build) in std::mem::take(&mut self.shown) {
-            let availability = build().availability(ctx);
-            if self.availability.get(id) != Some(&availability) {
-                self.availability.insert(id, availability);
+        for (key, command) in take(&mut self.shown) {
+            let availability = command.availability(ctx);
+            if self.availability.get(&key) != Some(&availability) {
+                self.availability.insert(key, availability);
                 changed = true;
             }
         }

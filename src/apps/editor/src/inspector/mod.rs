@@ -5,9 +5,7 @@
 //! function slots; a Value UiNode its label, its value and the range a drag
 //! of it spans, an Input its label, default and range, an Output its label.
 //! A Value's value and an Input's default are inputs of their own nobody
-//! wires (`coollab_formats::VALUE_INPUT`), edited like any other. An Event
-//! input left unwired has a button triggering it for the preview's next
-//! frame, which edits nothing of the project. A hint
+//! wires (`coollab_formats::VALUE_INPUT`), edited like any other. A hint
 //! when nothing, or several things, are selected.
 
 mod node;
@@ -20,7 +18,6 @@ use crate::node_graph::NodeGraphState;
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
 use node::show_node;
-use runtime::ValueStore;
 use wire::show_wire;
 
 pub fn show_inspector(
@@ -28,13 +25,12 @@ pub fn show_inspector(
     document: &Document,
     node_graph: &NodeGraphState,
     library: &SceneLibrary,
-    preview_values: Option<&ValueStore>,
     commands: &mut CommandQueue,
 ) {
     let selection = node_graph.canvas.selection();
     match (selection.nodes.first(), selection.wires.first()) {
         (Some(node), None) if selection.nodes.len() == 1 => {
-            show_node(ui, document, library, preview_values, *node, commands);
+            show_node(ui, document, library, *node, commands);
         }
         (None, Some(wire)) if selection.wires.len() == 1 => {
             show_wire(ui, document, *wire, commands);

@@ -8,25 +8,24 @@ use runtime::ValueKey;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
-use slots::prelude::Value;
 use utils::{OptionExt, Result};
 
 /// Trigger an Event input of a node nothing is wired into, an Event Value
-/// node's value among them, for the preview's next frame alone: what its
-/// button in the Inspector sends. A moment, not a value: nothing of the
-/// project changes, and there is nothing to undo.
-#[derive(Deserialize, JsonSchema)]
+/// node's value among them, for the preview's next frame (its first step).
+/// A moment, not a value: nothing of the project changes, and there is
+/// nothing to undo.
+#[derive(Clone, Hash, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TriggerEvent {
     pub node: NodeId,
     /// The input's id, as its scene declares it: `own_value` for a Value
     /// node's value or an Input node's default.
-    pub pin: String,
+    pub pin: SlotId,
 }
 
 impl TriggerEvent {
     fn key(&self, document: &Document) -> Option<ValueKey> {
-        document.unwired_input_key(self.node, &SlotId::new(&self.pin).ok()?)
+        document.unwired_input_key(self.node, &self.pin)
     }
 }
 
@@ -46,17 +45,22 @@ impl Command for TriggerEvent {
         let Some(node) = ctx.document.node(self.node) else {
             return require_nodes(ctx, [&self.node]);
         };
-        let Some(pin) = node.payload.scene_input(input_id(&self.pin)) else {
+        let Some(pin) = node.payload.scene_input(input_id(self.pin.as_str())) else {
             return Availability::Unavailable {
                 reason: format!("node {} has no pin named \"{}\"", self.node, self.pin),
             };
         };
-        if !matches!(pin.default, Some(Value::Event(_))) {
+        let slot_type = pin.contract.slot_type();
+        if !slot_type.is_event() {
+            return Availability::Unavailable {
+                reason: format!("pin \"{}\" takes a {slot_type}, not an Event", self.pin),
+            };
+        }
+        if !ctx.document.is_input_used(self.node, pin) {
             return Availability::Unavailable {
                 reason: format!(
-                    "pin \"{}\" takes a {}, not an Event",
-                    self.pin,
-                    pin.contract.slot_type()
+                    "pin \"{}\" of node {} is unused: what it changes is not driven. Turn on the toggle driving it to use it",
+                    self.pin, self.node
                 ),
             };
         }

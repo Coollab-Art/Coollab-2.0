@@ -31,13 +31,17 @@ use crate::tabs::TabViewerImpl;
 use crate::toasts::show_toasts;
 use crate::whos_here::show_whos_here;
 use crate::widgets::{self, Enabled};
-use egui::{Button, Key, Modifiers};
-use runtime::{Simulation, WriteOrigin};
+use egui::{
+    Align, Button, Context, Key, Layout, MenuBar, Modifiers, Panel, RichText, Ui, UiBuilder,
+    ViewportCommand,
+};
+use runtime::Simulation;
+use std::mem::take;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tasks::{Budget, Lane, TaskEnd};
-use utils::{Error, internal_error, user_error};
+use utils::{Error, display_filename, internal_error, unsupported_error, user_error};
 use web_time::Instant;
 
 /// How much of a frame the Main lane may take. Arbitrary: enough to apply a
@@ -146,7 +150,7 @@ impl EditorState {
         }
         self.apply_finished_compile();
         let rendered = debug_options::or_pretend(&FAULT_RENDER, self.render_preview(), || {
-            utils::internal_error!("a pretend render error, from the Debug menu")
+            internal_error!("a pretend render error, from the Debug menu")
         });
         // Located on the UiNode whose call failed, as a compile error is.
         match rendered {
@@ -166,7 +170,7 @@ impl EditorState {
         let warning = Error::merged("the preview renders with warnings", warnings);
         let warning =
             debug_options::or_pretend(&FAULT_RENDER_WARNING, warning.map_or(Ok(()), Err), || {
-                utils::unsupported_error!(
+                unsupported_error!(
                     "a pretend unsupported feature, from the Debug menu: the render is degraded"
                 )
             });
@@ -192,7 +196,7 @@ impl EditorState {
             &FAULT_GPU_DEVICE,
             self.gpu_lane.runtime.poll_device(),
             || {
-                utils::user_error!("the GPU device was lost (pretend, from the Debug menu)")
+                user_error!("the GPU device was lost (pretend, from the Debug menu)")
                     .fix("turn off Fault: Gpu device lost in the Debug menu")
             },
         );
@@ -201,7 +205,7 @@ impl EditorState {
             &FAULT_AUDIO_DEVICE,
             self.gpu_lane.runtime.audio_failure().map_or(Ok(()), Err),
             || {
-                utils::user_error!("the audio input can't be opened (pretend, from the Debug menu)")
+                user_error!("the audio input can't be opened (pretend, from the Debug menu)")
                     .fix("turn off Fault: Audio device in the Debug menu")
             },
         );
@@ -212,14 +216,14 @@ impl EditorState {
     /// Builds the whole UI for one frame, then runs every command the frame
     /// asked for.
     #[tracing::instrument(skip_all)]
-    pub fn ui(&mut self, ui: &mut egui::Ui) {
+    pub fn ui(&mut self, ui: &mut Ui) {
         self.frame_times.enter(Phase::Ui);
         let began = Instant::now();
         self.ui_untimed(ui);
         self.frame_times.add_phase_time(Phase::Ui, began.elapsed());
     }
 
-    fn ui_untimed(&mut self, ui: &mut egui::Ui) {
+    fn ui_untimed(&mut self, ui: &mut Ui) {
         if let Some(recording) = &self.scope_recordings.performance_recording {
             // An idle editor runs no frame: its countdown and its stop need one.
             let time_left = recording.time_left(self.tasks.now());
@@ -280,8 +284,8 @@ impl EditorState {
         });
         let preview_captures = &mut self.preview_captures;
         let command_log = &mut self.command_log;
-        egui::Panel::top("menu_bar").show(ui, |ui| {
-            egui::MenuBar::new().ui(ui, |ui| {
+        Panel::top("menu_bar").show(ui, |ui| {
+            MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
                     show_file_menu(ui, commands, projects, settings)
                 });
@@ -300,9 +304,9 @@ impl EditorState {
                     )
                 });
                 if let Some(project) = &projects.current {
-                    ui.label(egui::RichText::new(project.name()).weak());
+                    ui.label(RichText::new(project.name()).weak());
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     debug_menu.show(ui, commands);
                     show_errors_menu(ui, errors);
                     if let Some(project) = &projects.current {
@@ -356,7 +360,6 @@ impl EditorState {
             node_graph,
             document,
             library: scene_library,
-            preview_values,
             commands,
             preview_texture,
             preview_size,
@@ -419,7 +422,7 @@ impl EditorState {
         if palette.is_open() {
             // Each row is judged against the editor as it stands, with
             // its own `Ui` so the palette can be drawn with this one.
-            let mut judging_ui = ui.new_child(egui::UiBuilder::new().invisible());
+            let mut judging_ui = ui.new_child(UiBuilder::new().invisible());
             let ctx = CommandContext::new(
                 document,
                 scene_library,
@@ -523,12 +526,14 @@ impl EditorState {
         if ctx.recompile_requested {
             *last_compiled = None;
         }
-        let events_to_trigger = std::mem::take(&mut ctx.events_to_trigger);
+        // Taken while `ctx` still borrows the GPU lane. A restart keeps the
+        // value store: they fire in the restarted simulation.
+        let events_to_trigger = take(&mut ctx.events_to_trigger);
         if ctx.restart_requested {
             self.gpu_lane.restart_preview();
         }
         for key in events_to_trigger {
-            if let Err(error) = self.gpu_lane.trigger_event(key, WriteOrigin::Ui) {
+            if let Err(error) = self.gpu_lane.trigger_event(key) {
                 self.errors.report(error, None);
             }
         }
@@ -554,7 +559,7 @@ impl EditorState {
         for task in self.tasks.take_unread_failures() {
             let error = task
                 .error
-                .unwrap_or_else(|| utils::internal_error!("the task failed without saying why"));
+                .unwrap_or_else(|| internal_error!("the task failed without saying why"));
             self.errors
                 .report(error.context(format!("'{}' failed", task.name)), None);
         }
@@ -603,7 +608,7 @@ impl EditorState {
 /// lasted. Their end wakes a frame itself (the tasks' wake hook); the spinner
 /// is owed one once either has lasted long enough to show it.
 fn spinner(
-    ctx: &egui::Context,
+    ctx: &Context,
     compiling_for: Option<Duration>,
     loading_for: Option<Duration>,
 ) -> Option<Busy> {
@@ -626,7 +631,7 @@ fn spinner(
 /// About, the two ways to write to us, the log they send, and the
 /// performance report a bug report can carry.
 fn show_help_menu(
-    ui: &mut egui::Ui,
+    ui: &mut Ui,
     commands: &mut CommandQueue,
     performance_recording: Option<&PerformanceRecording>,
     now: web_time::Instant,
@@ -677,7 +682,7 @@ fn open_feedback(kind: FeedbackKind) -> commands::feedback::Open {
 }
 
 fn show_file_menu(
-    ui: &mut egui::Ui,
+    ui: &mut Ui,
     commands: &mut CommandQueue,
     projects: &Projects,
     settings: &Settings,
@@ -695,7 +700,7 @@ fn show_file_menu(
             ui.weak("No other project yet");
         }
         for folder in recent {
-            if ui.button(utils::display_filename(folder)).clicked() {
+            if ui.button(display_filename(folder)).clicked() {
                 commands.push(commands::project::Open {
                     path: folder.clone(),
                 });
@@ -731,11 +736,7 @@ fn show_file_menu(
 /// Cut, copy and paste go through egui, as Ctrl+X/C/V do, so the canvas
 /// handles them in one place - a paste needs the clipboard's text, which only
 /// egui can read.
-fn show_clipboard_menu(
-    ui: &mut egui::Ui,
-    node_graph: &NodeGraphState,
-    commands: &mut CommandQueue,
-) {
+fn show_clipboard_menu(ui: &mut Ui, node_graph: &NodeGraphState, commands: &mut CommandQueue) {
     let selection = &node_graph.canvas.selection().nodes;
     let has_selection = || Enabled::when(!selection.is_empty(), "Select a node first.");
     let ctx = ui.ctx().clone();
@@ -743,24 +744,14 @@ fn show_clipboard_menu(
     // Requested as the keys would, so the focused text field, if any, is the
     // one that cuts, copies or pastes - and Paste is how the text arrives.
     let requests = [
-        (
-            "Cut",
-            Key::X,
-            has_selection(),
-            egui::ViewportCommand::RequestCut,
-        ),
+        ("Cut", Key::X, has_selection(), ViewportCommand::RequestCut),
         (
             "Copy",
             Key::C,
             has_selection(),
-            egui::ViewportCommand::RequestCopy,
+            ViewportCommand::RequestCopy,
         ),
-        (
-            "Paste",
-            Key::V,
-            Enabled::Yes,
-            egui::ViewportCommand::RequestPaste,
-        ),
+        ("Paste", Key::V, Enabled::Yes, ViewportCommand::RequestPaste),
     ];
     for (label, key, enabled, request) in requests {
         let button = Button::new(label).shortcut_text(shortcut(key));
@@ -778,7 +769,7 @@ impl EditorState {
         self.feedback.performance_bundle = Some(bundle);
         let dialog = &mut self.feedback.dialog;
         let mut draft = match dialog.open {
-            true => std::mem::take(&mut dialog.draft),
+            true => take(&mut dialog.draft),
             false => Draft::default(),
         };
         draft.kind = FeedbackKind::Bug;

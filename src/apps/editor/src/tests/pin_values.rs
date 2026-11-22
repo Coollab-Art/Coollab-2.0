@@ -9,6 +9,7 @@ use crate::document::test_support::POST_PROCESS_WITH_FLOAT;
 use crate::errors::StatusKey;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
+use slots::SlotId;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use std::collections::BTreeSet;
 
@@ -16,7 +17,7 @@ fn set_amount(editor: &mut TestEditor, node: NodeId, value: Option<Value>) {
     editor
         .run_command(graph::SetPinValue {
             node,
-            pin: "amount".to_owned(),
+            pin: SlotId::new("amount").unwrap(),
             value,
         })
         .unwrap();
@@ -77,7 +78,7 @@ fn a_value_that_does_not_fit_the_pin_is_refused() {
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     let set = |pin: &str, value: Value| graph::SetPinValue {
         node,
-        pin: pin.to_owned(),
+        pin: SlotId::new(pin).unwrap(),
         value: Some(value),
     };
     for command in [

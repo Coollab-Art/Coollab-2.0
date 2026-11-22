@@ -131,7 +131,7 @@ fn a_graph_scene_runs_inside_another_with_the_value_set_on_its_input() {
     editor
         .run_command(SetPinValue {
             node: placed,
-            pin: "number".to_owned(),
+            pin: SlotId::new("number").unwrap(),
             value: Some(Value::Number(NumberValue(3.0))),
         })
         .unwrap();
@@ -228,7 +228,7 @@ fn set_number(editor: &mut TestEditor, node: NodeId, number: f64) {
     editor
         .run_command(SetPinValue {
             node,
-            pin: VALUE_INPUT.to_owned(),
+            pin: SlotId::new(VALUE_INPUT).unwrap(),
             value: Some(Value::Number(NumberValue(number))),
         })
         .unwrap();
@@ -425,7 +425,7 @@ fn a_placed_scene_keeps_the_default_it_was_placed_with() {
     editor
         .run_command(SetPinValue {
             node: placed,
-            pin: "number".to_owned(),
+            pin: SlotId::new("number").unwrap(),
             value: None,
         })
         .unwrap();

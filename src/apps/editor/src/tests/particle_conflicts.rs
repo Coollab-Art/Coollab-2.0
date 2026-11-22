@@ -143,7 +143,7 @@ fn a_toggle_turned_on_turns_the_others_off() {
     editor
         .run_command(SetPinValue {
             node: click,
-            pin: "drive_position".to_owned(),
+            pin: SlotId::new("drive_position").unwrap(),
             value: Some(Value::Bool(BoolValue(true))),
         })
         .unwrap();
@@ -224,7 +224,7 @@ fn a_toggle_recompiles_and_a_value_does_not() {
     editor
         .run_command(SetPinValue {
             node: spray,
-            pin: "speed".to_owned(),
+            pin: SlotId::new("speed").unwrap(),
             value: Some(Value::Number(NumberValue(3.0))),
         })
         .unwrap();
@@ -233,7 +233,7 @@ fn a_toggle_recompiles_and_a_value_does_not() {
     editor
         .run_command(SetPinValue {
             node: spray,
-            pin: "drive_velocity".to_owned(),
+            pin: SlotId::new("drive_velocity").unwrap(),
             value: Some(Value::Bool(BoolValue(false))),
         })
         .unwrap();
@@ -325,7 +325,7 @@ fn an_input_is_greyed_while_what_it_reaches_is_not_driven() {
     editor
         .run_command(SetPinValue {
             node: sized,
-            pin: "drive_radius".to_owned(),
+            pin: SlotId::new("drive_radius").unwrap(),
             value: Some(Value::Bool(BoolValue(false))),
         })
         .unwrap();
@@ -557,7 +557,7 @@ fn a_toggle_recompiles_the_shown_particle_scene() {
     editor
         .run_command(SetPinValue {
             node: spray,
-            pin: "drive_velocity".to_owned(),
+            pin: SlotId::new("drive_velocity").unwrap(),
             value: Some(Value::Bool(BoolValue(false))),
         })
         .unwrap();

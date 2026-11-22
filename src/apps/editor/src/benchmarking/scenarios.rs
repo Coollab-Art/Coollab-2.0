@@ -11,6 +11,7 @@ use crate::document::test_support::{entry_id, image_output, input};
 use crate::test_harness::TestEditor;
 use benchmark::ScenarioMeasurements;
 use egui::{Event, Key, Modifiers, MouseWheelUnit, Pos2, Vec2};
+use slots::SlotId;
 use slots::prelude::{NumberValue, Value};
 use std::collections::BTreeSet;
 use utils::{DebugOptionKind, Result};
@@ -118,13 +119,14 @@ fn set_pin_value_until_shown(sampler: &Sampler) -> Result<ScenarioMeasurements> 
         pos: Pos2::ZERO,
     });
     editor.settle();
+    let amount = SlotId::new("amount")?;
     let mut sample = 0_u32;
     sampler.measure(|| {
         sample += 1;
         editor
             .run_command(SetPinValue {
                 node,
-                pin: "amount".to_owned(),
+                pin: amount.clone(),
                 value: Some(Value::Number(NumberValue(f64::from(sample % 100) / 100.0))),
             })
             .expect("the amount pin takes a float");

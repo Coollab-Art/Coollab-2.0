@@ -1,12 +1,15 @@
-//! A button or menu item that stands on its own: it issues one command that
-//! takes no arguments, named by its type, and shows the chords bound to it.
-//! A button that is one row of a list - a palette row - is
-//! tied to its item, carries it as an argument and has no chord, so it pushes
-//! its command directly instead. See `191-Command Buttons and Key Bindings.md`.
+//! A button or menu item that issues one command and is greyed, with why on
+//! hover, while the command can't run. One that stands on its own issues a
+//! command that takes no arguments, named by its type, and shows the chords
+//! bound to it (`command_button`). One tied to its item - an input of the
+//! Inspector - carries the item as the command's arguments and has no chord
+//! (`command_button_with`); a list judging its rows itself, the palette,
+//! pushes its command directly. See `191-Command Buttons and Key Bindings.md`.
 
 use crate::command::{Availability, Command, CommandId, CommandQueue, keymap};
 use crate::widgets::{self, Enabled};
 use egui::{Button, Response, Ui};
+use std::hash::Hash;
 
 /// `button` with the command's chords as its shortcut text, issuing the
 /// command when clicked. Greyed, with why on hover, while the command can't
@@ -17,15 +20,26 @@ pub fn command_button<C: Command + CommandId + Default + 'static>(
     commands: &mut CommandQueue,
     button: Button,
 ) -> Response {
-    let enabled = match commands.shown::<C>() {
-        Some(Availability::Unavailable { reason }) => Enabled::No {
-            why: reason.clone(),
-        },
-        Some(Availability::Available) | None => Enabled::Yes,
-    };
+    let enabled = enabled(commands.shown::<C>());
     let response = widgets::add_enabled(ui, enabled, with_chords(ui, button, C::ID));
     if response.clicked() {
         commands.push(C::default());
+    }
+    response
+}
+
+/// `button` issuing `command`, which takes arguments, greyed as
+/// [`command_button`] greys it.
+pub fn command_button_with<C: Command + CommandId + Hash + Clone + 'static>(
+    ui: &mut Ui,
+    commands: &mut CommandQueue,
+    button: Button,
+    command: C,
+) -> Response {
+    let enabled = enabled(commands.shown_with(command.clone()));
+    let response = widgets::add_enabled(ui, enabled, button);
+    if response.clicked() {
+        commands.push(command);
     }
     response
 }
@@ -36,5 +50,14 @@ pub fn with_chords<'a>(ui: &Ui, button: Button<'a>, command_id: &str) -> Button<
     match keymap::chords_label(ui.ctx(), command_id) {
         Some(chords) => button.shortcut_text(chords),
         None => button,
+    }
+}
+
+fn enabled(availability: Option<&Availability>) -> Enabled {
+    match availability {
+        Some(Availability::Unavailable { reason }) => Enabled::No {
+            why: reason.clone(),
+        },
+        Some(Availability::Available) | None => Enabled::Yes,
     }
 }

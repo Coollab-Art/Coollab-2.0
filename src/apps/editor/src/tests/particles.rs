@@ -630,7 +630,7 @@ fn place_particles_previewed(
     editor
         .run_command(graph::SetPinValue {
             node: placed,
-            pin: MIN_RATE_INPUT.to_owned(),
+            pin: SlotId::new(MIN_RATE_INPUT).unwrap(),
             value: Some(Value::Frequency(FrequencyValue(min_rate))),
         })
         .unwrap();

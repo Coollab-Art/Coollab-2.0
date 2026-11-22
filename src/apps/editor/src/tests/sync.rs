@@ -22,6 +22,7 @@ use crate::test_harness::TestEditor;
 use crate::whos_here::live_persons;
 use egui::{Pos2, Vec2};
 use loro::{ExportMode, LoroDoc};
+use slots::SlotId;
 use slots::prelude::{NumberValue, Value};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -897,7 +898,7 @@ fn a_pin_value_both_set_is_offered_and_settled() {
     editor
         .run_command(graph::SetPinValue {
             node,
-            pin: "amount".to_owned(),
+            pin: SlotId::new("amount").unwrap(),
             value: Some(Value::Number(NumberValue(0.25))),
         })
         .unwrap();

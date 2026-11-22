@@ -478,10 +478,11 @@ impl EditorState {
                 .values_mut()
                 .set(key, value.into_owned(), WriteOrigin::Document)
             {
+                Ok(SetOutcome::Queued | SetOutcome::Ignored) => {}
                 // A key names the input, not its type: one compiled before
                 // the input changed type waits for the compile already under
                 // way, which declares it anew.
-                Ok(SetOutcome::Queued | SetOutcome::TypeChanged) => {}
+                Ok(SetOutcome::TypeChanged) => {}
                 Err(error) => {
                     misfits.insert(node, error);
                 }
@@ -724,16 +725,16 @@ impl GpuLane {
     }
 
     /// Triggers the Event `key` of the preview's simulation for its next
-    /// step alone: a moment, not a value, so nothing of the document. What a
-    /// button, and later a MIDI or OSC mapping, calls.
-    pub(super) fn trigger_event(&mut self, key: ValueKey, origin: WriteOrigin) -> Result<()> {
+    /// frame (its first step).
+    pub(super) fn trigger_event(&mut self, key: ValueKey) -> Result<()> {
         let simulation = (self.simulation.as_mut())
             .with_internal_context(|| format!("triggering {key} with nothing compiled"))?;
         let trigger = Value::Event(EventValue::triggered_if(true));
-        match simulation.values_mut().set(key, trigger, origin)? {
+        match simulation.values_mut().set(key, trigger, WriteOrigin::Ui)? {
+            SetOutcome::Queued | SetOutcome::Ignored => Ok(()),
             // Its input stopped taking an Event since: the compile under way
             // drops it.
-            SetOutcome::Queued | SetOutcome::TypeChanged => Ok(()),
+            SetOutcome::TypeChanged => Ok(()),
         }
     }
 }

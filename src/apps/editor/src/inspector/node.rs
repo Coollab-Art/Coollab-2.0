@@ -3,22 +3,19 @@ use super::value_widgets::{is_edited_by_drags, range_drags, value_widget};
 use crate::command::commands::graph::scenes_fitting;
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
+use crate::command_button::command_button_with;
 use crate::document::{Document, NodeId, SceneId, UiNode, UiNodeKind, input_id};
 use crate::widgets::{self, Enabled};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
-use egui_noodle::InputId;
-use runtime::ValueStore;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{EditingSpec, SlotId};
-use std::collections::BTreeSet;
 
 pub(super) fn show_node(
     ui: &mut Ui,
     document: &Document,
     library: &SceneLibrary,
-    preview_values: Option<&ValueStore>,
     id: NodeId,
     commands: &mut CommandQueue,
 ) {
@@ -50,7 +47,7 @@ pub(super) fn show_node(
         }
         UiNodeKind::Value(value) => {
             label_editor(ui, id, &value.label, commands);
-            value_grid(ui, document, preview_values, id, node, commands);
+            value_grid(ui, document, id, node, commands);
             return editing_spec_editor(ui, id, node, &value.editing_spec, commands);
         }
         UiNodeKind::Input(input) => {
@@ -62,7 +59,7 @@ pub(super) fn show_node(
             if !input.takes_a_value() {
                 return hint(ui, "Only a wire gives it: it has no default to set.");
             }
-            value_grid(ui, document, preview_values, id, node, commands);
+            value_grid(ui, document, id, node, commands);
             return editing_spec_editor(ui, id, node, &input.editing_spec, commands);
         }
         UiNodeKind::Output(output) => {
@@ -83,7 +80,7 @@ pub(super) fn show_node(
         return hint(ui, "Its scene does not load: nothing to set.");
     }
     show_picks(ui, document, library, id, node, commands);
-    let shown = value_grid(ui, document, preview_values, id, node, commands);
+    let shown = value_grid(ui, document, id, node, commands);
     if shown == 0 && node.function_slots().next().is_none() {
         hint(
             ui,
@@ -96,36 +93,18 @@ pub(super) fn show_node(
 /// editing spec, issuing `graph.set_pin_value`, coalesced while dragged: a
 /// placed scene's inputs, a Value's value, an Input's default. One its
 /// `used_when` says is unused is greyed out; a particle scene's minimum
-/// rate says the rate it applies. An Event shows a button triggering it,
-/// enabled while the preview reads it. Returns how many it shows.
+/// rate says the rate it applies. An Event shows a button triggering it
+/// for the preview's next frame (its first step). Returns how many it
+/// shows.
 fn value_grid(
     ui: &mut Ui,
     document: &Document,
-    preview_values: Option<&ValueStore>,
     id: NodeId,
     node: &UiNode,
     commands: &mut CommandQueue,
 ) -> usize {
     let mut shown = 0;
-    let wired: BTreeSet<InputId> = document
-        .graph_of(id)
-        .map(|graph| {
-            graph
-                .wires()
-                .iter()
-                .filter(|wire| wire.to.node == id)
-                .map(|wire| wire.to.input)
-                .collect()
-        })
-        .unwrap_or_default();
-    // What a condition reads: unknown for a wired input.
-    let value_of = |controller: &SlotId| -> Option<&Value> {
-        let input = input_id(controller.as_str());
-        if wired.contains(&input) {
-            return None;
-        }
-        (node.pin_value(input)).or_else(|| node.scene_input(input)?.default.as_ref())
-    };
+    let wired = document.wired_inputs(id);
     let rules_min_rate = (node.scene())
         .filter(|scene| {
             document
@@ -151,22 +130,17 @@ fn value_grid(
                 };
                 shown += 1;
                 ui.label(slot.label());
-                let pin = slot.contract.id.to_string();
-                let widget_id = egui::Id::new(("inspector_value", id, &pin));
-                let used = (slot.contract.used_when.as_ref())
-                    .is_none_or(|condition| condition.holds(&value_of));
-                let enabled = Enabled::when(
-                    used,
-                    "Unused: what it changes is not driven. Turn on the toggle driving it to use it.",
-                );
-                if let Value::Event(_) = &*value {
-                    let read = (document.unwired_input_key(id, &slot.contract.id))
-                        .zip(preview_values)
-                        .is_some_and(|(key, values)| values.declaration(&key).is_some());
-                    trigger_button(ui, enabled, read, id, pin, commands);
+                let pin = &slot.contract.id;
+                if slot.contract.slot_type().is_event() {
+                    trigger_button(ui, id, pin, commands);
                     ui.end_row();
                     continue;
                 }
+                let widget_id = egui::Id::new(("inspector_value", id, pin));
+                let enabled = Enabled::when(
+                    document.is_input_used(id, slot),
+                    "Unused: what it changes is not driven. Turn on the toggle driving it to use it.",
+                );
                 let widget = widgets::enabled_scope(ui, enabled, |ui| {
                     value_widget(ui, widget_id, &value, &slot.editing_spec)
                 });
@@ -180,7 +154,10 @@ fn value_grid(
                     }
                     if released {
                         commands.push(history::EndEntry {
-                            key: CoalesceKey::PinValue { node: id, pin },
+                            key: CoalesceKey::PinValue {
+                                node: id,
+                                pin: pin.clone(),
+                            },
                         });
                     }
                 }
@@ -200,30 +177,15 @@ fn value_grid(
     shown
 }
 
-/// The button triggering the Event `pin` of `id` for the preview's next
-/// frame: an Event is a moment, which no widget edits as a value. Disabled
-/// while unused (`enabled`) or while the preview does not `read` it.
-fn trigger_button(
-    ui: &mut Ui,
-    enabled: Enabled,
-    read: bool,
-    id: NodeId,
-    pin: String,
-    commands: &mut CommandQueue,
-) {
-    let enabled = match enabled {
-        Enabled::Yes => Enabled::when(
-            read,
-            "The preview does not read it: preview a scene running this node.",
-        ),
-        unused => unused,
+/// The button issuing `preview.trigger_event` on the input `pin` of `id`,
+/// greyed while the command can't run.
+fn trigger_button(ui: &mut Ui, id: NodeId, pin: &SlotId, commands: &mut CommandQueue) {
+    let trigger = preview::TriggerEvent {
+        node: id,
+        pin: pin.clone(),
     };
-    if widgets::add_enabled(ui, enabled, egui::Button::new("Trigger"))
-        .on_hover_text("Fires the event for the preview's next frame.")
-        .clicked()
-    {
-        commands.push(preview::TriggerEvent { node: id, pin });
-    }
+    command_button_with(ui, commands, egui::Button::new("Trigger"), trigger)
+        .on_hover_text("Fires the event for the preview's next frame (its first step).");
 }
 
 /// Each column of the Table into the population `id` a rule writes over,
