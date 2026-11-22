@@ -15,6 +15,7 @@ use compiler::particles::{
     reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use glam::DVec2;
 use runtime::NodeId;
@@ -89,9 +90,7 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
     let sprites = {
         let mut sprites = DtnParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
-        sprites
-            .hardness
-            .connect(graph.add_node(DtnConstant::new(DtnParticleSprites::DEFAULT_HARDNESS)));
+        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
     };
     graph.set_output(sprites);

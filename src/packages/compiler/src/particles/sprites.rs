@@ -258,6 +258,7 @@ fn main(
 mod tests {
     use super::*;
     use crate::data_graph::DataGraph;
+    use crate::plug_unwired_value_inputs_with_constants;
     use crate::test_utils::compile_blocking;
     use slots::{Member, SlotId, SlotType, TypeKind};
 
@@ -277,8 +278,7 @@ mod tests {
         let rows = graph.add_parameter_dyn("rows", DataType::Slot(table.slot_type()));
         let mut sprites = DtnParticleSprites::new(table).unwrap();
         sprites.particles.connect(rows).unwrap();
-        (sprites.hardness)
-            .connect(graph.add_node(DtnConstant::new(DtnParticleSprites::DEFAULT_HARDNESS)));
+        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites).unwrap();
         let image = graph.add_node(sprites);
         graph.set_output(image);
         compile_blocking(Box::new(graph)).unwrap();

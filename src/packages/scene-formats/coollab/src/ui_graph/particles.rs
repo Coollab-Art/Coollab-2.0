@@ -19,14 +19,17 @@ use crate::{UiNodeKind, sort_in_interface_order};
 use compiler::BoundSlots;
 use compiler::data_graph::{DataGraph, DataNode};
 use compiler::image::flat_color_image;
-use compiler::ir::{DtnConstant, DtnConstantDyn};
+use compiler::ir::DtnConstant;
 use compiler::particles::{
     AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleTableSpawner, ReflectedRule, Writer, drive_toggle_id,
     highest_min_rate,
 };
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction, produced_slot_type};
-use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_stored_reads};
+use compiler::{
+    plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_constants,
+    plug_unwired_value_inputs_with_stored_reads,
+};
 use runtime::operations::prelude::DtyFrequency;
 use runtime::{NodeId, ValueKey};
 use scene_format::CallableScenes;
@@ -906,16 +909,7 @@ fn place_implicit_renderer(
     let mut node = renderer.data_node(&BoundSlots::of_types(placement.bound_types))?;
     node.input_pin(particles_id.as_str())?.connect(particles)?;
     // Nothing edits them: each other input is its default, a constant.
-    for input in interface.positional_inputs() {
-        let id = &input.contract.id;
-        if id == particles_id {
-            continue;
-        }
-        let default = (input.default.clone())
-            .with_internal_context(|| format!("the renderer's input `{id}` has no default"))?;
-        let default = graph.add_node(DtnConstantDyn::new(default));
-        node.input_pin(id.as_str())?.connect(default)?;
-    }
+    plug_unwired_value_inputs_with_constants(graph, &mut *node)?;
     let (index, _) = image_output(&interface).internal_context("a renderer outputs no image")?;
     graph.add_erased_node(node).at(index)
 }

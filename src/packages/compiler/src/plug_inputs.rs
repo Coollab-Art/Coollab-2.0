@@ -2,7 +2,7 @@
 //!
 //! Compiled DataNodes expose their value inputs (ISF INPUTS, ...) as input pins
 //! and never decide who feeds them - that's the caller's call: an upstream DataNode,
-//! a constant, or (via these helpers) a read of an entry of the simulation's
+//! or (via these helpers) a constant at the pin's default, a read of an entry of the simulation's
 //! value store, which the user can edit and drive with MIDI/OSC, or an input
 //! of the graph itself, which its caller or driver gives. See
 //! `133-ISF Inputs as Boundary Ports.md`.
@@ -16,7 +16,7 @@
 //! rule today; a `compiler-helpers` crate would.
 
 use crate::data_graph::{DataGraph, DataNode};
-use crate::ir::DtnStoredReadDyn;
+use crate::ir::{DtnConstantDyn, DtnStoredReadDyn};
 use crate::pin::IntoOutputPin;
 use runtime::{EntryDeclaration, ValueKey};
 use utils::Result;
@@ -63,6 +63,28 @@ pub fn forward_unwired_value_inputs(graph: &mut DataGraph, node: &mut dyn DataNo
         if pin.from().is_none() && !pin.is_inherited() && pin.default_value().is_some() {
             graph.forward_input(pin)?;
         }
+    }
+    Ok(())
+}
+
+/// Plug every still-unwired value input of `node` with a constant at its
+/// default, a DataNode added to `graph`: for a caller nothing edits, which
+/// wants each input it leaves alone at the value its DataNode suggests. Call
+/// before appending `node` to the graph. Pins without a default are left
+/// alone, as [`plug_unwired_value_inputs_with_stored_reads`] leaves them.
+pub fn plug_unwired_value_inputs_with_constants(
+    graph: &mut DataGraph,
+    node: &mut dyn DataNode,
+) -> Result<()> {
+    for pin in node.input_pins_mut() {
+        if pin.from().is_some() || pin.is_inherited() {
+            continue;
+        }
+        let Some(default) = pin.default_value() else {
+            continue;
+        };
+        let constant = graph.add_node(DtnConstantDyn::new(default.clone()));
+        pin.connect(constant)?;
     }
     Ok(())
 }
@@ -198,6 +220,25 @@ mod tests {
             .collect();
         assert_eq!(forwarded, [("amount", Some(&default))]);
         assert!(node.input_pins()[0].from().is_some());
+    }
+
+    /// A pin with a default gets a constant; a bare enum has none to give,
+    /// and an image never carries one.
+    #[test]
+    fn only_a_value_input_with_a_default_gets_a_constant() {
+        let mut node = node_with_ports([
+            InputPin::new_typed("amount", DataType::NUMBER),
+            InputPin::new_typed("mode", DataType::ENUM),
+        ]);
+        node.add_parameter::<DtyColorImage>("image");
+
+        let mut parent = DataGraph::new();
+        plug_unwired_value_inputs_with_constants(&mut parent, &mut node).unwrap();
+
+        let plugged: Vec<bool> = (node.input_pins().iter())
+            .map(|pin| pin.from().is_some())
+            .collect();
+        assert_eq!(plugged, [true, false, false]);
     }
 
     /// The factory sees each unwired image pin's name, so a caller can feed

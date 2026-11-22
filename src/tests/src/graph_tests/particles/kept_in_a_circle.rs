@@ -11,6 +11,7 @@ use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use compiler::ir::*;
 use compiler::particles::DtnParticleSprites;
 use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::plug_unwired_value_inputs_with_constants;
 use compiler::table::DtnRowCount;
 use slots::prelude::*;
 use slots::{Bundle, ElementRole, Encoding, FloatWidth, IntWidth, Member, Role, SlotId, SlotType};
@@ -24,9 +25,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let sprites = {
         let mut sprites = DtnParticleSprites::new(table)?;
         sprites.particles.connect(kept)?;
-        sprites
-            .hardness
-            .connect(graph.add_node(DtnConstant::new(DtnParticleSprites::DEFAULT_HARDNESS)));
+        plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
     };
     graph.set_output(sprites);
