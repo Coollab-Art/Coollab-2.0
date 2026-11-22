@@ -2,8 +2,9 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    Accepts, Condition, Domain, EditingSpec, InputSlot, InputSlotContract, Interface, OptionId,
-    Shape, SimpleType, SlotId, TypeKind,
+    Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Condition, Domain, EditingSpec,
+    Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, OptionId, Shape, SimpleType,
+    SlotId, TypeKind,
 };
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
@@ -67,11 +68,10 @@ pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>
 
 impl DeclaredInput {
     fn slot(&self) -> Result<InputSlot> {
-        if self.slot_type.shape() != Shape::Single {
-            return Err(unsupported_error!(
-                "a declared input of shape {:?}",
-                self.slot_type.shape()
-            ));
+        match self.slot_type.shape() {
+            Shape::Single => {}
+            Shape::Image => return self.image_slot(),
+            shape => return Err(unsupported_error!("a declared input of shape {shape:?}")),
         }
         let mut contract = InputSlotContract::new(
             self.id.clone(),
@@ -97,6 +97,40 @@ impl DeclaredInput {
             kind => (self.default_value(*kind)?, self.editing.clone()),
         };
         let mut slot = InputSlot::new(contract).with_default(default, editing_spec);
+        slot.label = self.label.clone();
+        slot.description = self.description.clone();
+        Ok(slot)
+    }
+
+    /// An image: no default, domain, options nor editing, which only a value has.
+    fn image_slot(&self) -> Result<InputSlot> {
+        if self.slot_type.kind() != &TypeKind::Color {
+            return Err(unsupported_error!(
+                "a declared image of {:?}",
+                self.slot_type.kind()
+            ));
+        }
+        if self.default.is_some()
+            || self.domain.is_some()
+            || !self.options.is_empty()
+            || !is_default_editing(&self.editing)
+        {
+            return Err(user_error!(
+                "an image declares a default, a domain, options or how it is edited"
+            )
+            .fix("remove them: an image is wired in, never typed"));
+        }
+        let alpha = match self.slot_type.wrappers().with_alpha {
+            true => AlphaEncoding::Straight,
+            false => AlphaEncoding::Opaque,
+        };
+        let mut contract = InputSlotContract::new(
+            self.id.clone(),
+            self.slot_type.clone(),
+            Accepts::only(declared_image_encoding(alpha)),
+        );
+        contract.used_when = self.used_when.clone();
+        let mut slot = InputSlot::new(contract);
         slot.label = self.label.clone();
         slot.description = self.description.clone();
         Ok(slot)
@@ -141,6 +175,16 @@ impl DeclaredInput {
                 as_string: option.as_str().to_owned(),
             })
             .collect()
+    }
+}
+
+/// What the code of a file reads a colour image it declares as: linear light, its alpha `alpha`
+/// (straight, or none), in 32-bit floats, as exact as the image it was converted from.
+pub fn declared_image_encoding(alpha: AlphaEncoding) -> Encoding {
+    Encoding::Color {
+        storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
+        space: ColorSpace::LinearSrgb,
+        alpha,
     }
 }
 
@@ -234,6 +278,27 @@ mod tests {
     fn an_unknown_key_is_refused() {
         let misspelt = r#"[{"id": "gain", "type": {"kind": "Number"}, "defualt": 1}]"#;
         assert!(serde_json::from_str::<Vec<DeclaredInput>>(misspelt).is_err());
+    }
+
+    #[test]
+    fn an_image_is_read_in_linear_light_with_no_default() {
+        let declared = read(
+            r#"[{"id": "picture", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}}]"#,
+        );
+        let slots = declared_input_slots(&declared).unwrap();
+        assert_eq!(slots[0].default, None);
+        assert_eq!(
+            slots[0].contract.simple().unwrap().accepts,
+            Accepts::only(declared_image_encoding(AlphaEncoding::Straight))
+        );
+    }
+
+    #[test]
+    fn an_image_with_a_default_is_refused() {
+        let declared = read(
+            r#"[{"id": "picture", "type": {"kind": "Color", "shape": "Image"}, "default": 1}]"#,
+        );
+        assert!(declared_input_slots(&declared).is_err());
     }
 
     fn read(json: &str) -> Vec<DeclaredInput> {
