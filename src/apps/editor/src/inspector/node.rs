@@ -260,7 +260,7 @@ fn filter_editor(
     };
     ui.separator();
     ui.label(RichText::new("Filter").strong())
-        .on_hover_text("For the particles it leaves out, its stages are skipped: a force adds nothing, an Init leaves the attribute as it was.");
+        .on_hover_text("For the particles it leaves out, a rule's stages are skipped - a force adds nothing, an Init leaves the attribute as it was - and a renderer draws nothing.");
     // Unknown when its graph does not project, which its compile reports.
     let sources = per_compile(ui, document, scene, "particle_sources", || {
         document.particle_sources(scene).unwrap_or_default()

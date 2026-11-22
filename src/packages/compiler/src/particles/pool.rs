@@ -11,6 +11,7 @@
 //! accumulator its frame's first step empties. See `278-Particle Pool.md`, and for the deaths
 //! Table and the Table spawners' presizing, `283-Spawn from Table and Deaths Table.md`.
 
+use super::drawn::{DrawnSources, drawn_contract, drawn_output_id, drawn_particles, drawn_roles};
 use super::kernels::{
     ADDED, ALIVE, ALIVE_COUNT, BIRTHS, BIRTHS_PRESIZED, COPIED_COUNT, COUNTERS, DEAD, DEAD_COUNT,
     DEATHS_COUNT, FIRST_SLOT, FRAME_START, GROWN_BY, Kernel, NEXT_ALIVE, NEXT_ALIVE_COUNT,
@@ -23,7 +24,9 @@ use super::system::{
     rule_argument, seconds, takes_field,
 };
 use super::system_plan::sorted;
-use super::{AttributeKey, Dimension, ParticleSystemPlan, SpawnSource, Storage, SystemSource};
+use super::{
+    AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, SpawnSource, Storage, SystemSource,
+};
 use crate::data_graph::{DataGraph, DataNode};
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
 use crate::ir::*;
@@ -41,7 +44,7 @@ use slots::{
 };
 use std::collections::HashMap;
 use std::num::{NonZeroU32, NonZeroUsize};
-use utils::{OptionExt, Result, ResultExt};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// How many slots a pool starts with, unless it is told otherwise.
 pub const DEFAULT_INITIAL_CAPACITY: NonZeroU32 = NonZeroU32::MIN.saturating_add(1023);
@@ -178,6 +181,8 @@ pub(super) struct PoolParts<'a> {
     pub table_spawners: &'a [PoolTableSpawner],
     /// The Table spawner whose role-less columns the output Table forwards, by its index.
     pub forwarding: Option<usize>,
+    /// The filters of its renderers drawing some of its particles alone.
+    pub drawn: &'a [ParticleFilter],
     pub initial_capacity: NonZeroU32,
     /// How often its steps run at least.
     pub min_rate: StepsRate,
@@ -306,10 +311,15 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
     states
         .just_finished
         .write(&mut graph, snapshot.just_finished);
+    // In its interface's order, which a call's outputs are matched by.
     graph.add_output("particles", steps.output_pin_named("particles")?);
     graph.add_output(DEATHS_OUTPUT, steps.output_pin_named(DEATHS_OUTPUT)?);
     let finished = states.just_finished.read(&mut graph, 0);
     graph.add_output("finished", finished);
+    for index in 0..parts.drawn.len() {
+        let id = drawn_output_id(index)?;
+        graph.add_output(id.as_str(), steps.output_pin_named(id.as_str())?);
+    }
     Ok(graph)
 }
 
@@ -333,6 +343,14 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
         Accepts::List(vec![Encoding::Event(BoolWidth::Native)]),
     ));
     let forwarded = parts.forwarded();
+    let output_table = pool_output_table(plan, dimension, forwarded)?;
+    let mut drawn = Vec::new();
+    for index in 0..parts.drawn.len() {
+        drawn.push(OutputSlot::new(drawn_contract(
+            drawn_output_id(index)?,
+            &drawn_roles(&output_table, dimension),
+        )?));
+    }
     Ok(Interface {
         // The rules' run-time inputs and the Tables come first, the outer callee's minimum rate
         // after them.
@@ -359,19 +377,18 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
                     .flatten(),
             )
             .collect(),
-        outputs: vec![
-            particles_output(
-                &pool_output_table(plan, dimension, forwarded)?,
-                plan,
-                forwarded,
-            )?,
+        outputs: [
+            particles_output(&output_table, plan, forwarded)?,
             deaths_output(&deaths_table(plan, dimension)?, plan)?,
             OutputSlot::new(OutputSlotContract::new(
                 SlotId::new(COUNTERS_OUTPUT)?,
                 SimpleType::shaped(TypeKind::Integer, Shape::Buffer),
                 Produces::Fixed(SLOT),
             )),
-        ],
+        ]
+        .into_iter()
+        .chain(drawn)
+        .collect(),
         functions: Vec::new(),
     })
 }
@@ -644,29 +661,68 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     }
 
     // The output half.
-    let particles = particle_table_output(&mut graph, parts, &states, &tables)?;
-    graph.add_output("particles", particles);
+    let (particles, spawners) = particle_table_output(&mut graph, parts, &states, &tables)?;
+    // In its interface's order, which a call's outputs are matched by.
+    graph.add_output("particles", particles.clone());
     let deaths = deaths_table_output(&mut graph, parts, &states)?;
     graph.add_output(DEATHS_OUTPUT, deaths);
     let counters = states.counters.read(&mut graph, 0)?;
     graph.add_output(COUNTERS_OUTPUT, counters);
+    let output_table = pool_output_table(parts.plan, parts.source.dimension, parts.forwarded())?;
+    for (index, filter) in parts.drawn.iter().enumerate() {
+        let sources = match (filter.sources.is_empty(), &spawners) {
+            (true, _) => DrawnSources::Folded(true),
+            (false, Some(column)) => DrawnSources::Column {
+                column: column.clone(),
+                passing: (parts.plan.births.iter().enumerate())
+                    .filter(|(_, birth)| filter.sources.contains(&birth.source.id()))
+                    .map(|(index, _)| index)
+                    .collect(),
+            },
+            (false, None) => {
+                return Err(internal_error!(
+                    "a renderer's source filter on a pool keeping no source"
+                ));
+            }
+        };
+        let drawn = drawn_particles(
+            &mut graph,
+            &output_table,
+            particles.clone(),
+            sources,
+            filter,
+            parts.source.dimension,
+        )?;
+        graph.add_output(drawn_output_id(index)?.as_str(), drawn);
+    }
     Ok(graph)
 }
 
 /// The particle Table: the stored roles' slots and the forwarded columns of the Table spawner at
-/// `parts.forwarding`, whose Table is among `tables`, gathered through the alive list.
+/// `parts.forwarding`, whose Table is among `tables`, gathered through the alive list; and the
+/// hidden source of each of its rows when the pool keeps it, gathered alike for its filtered
+/// renderers.
 fn particle_table_output(
     graph: &mut DataGraph,
     parts: &PoolParts,
     states: &StepStates,
     tables: &[OutputPin<TypedAtConstruction>],
-) -> Result<OutputPin<TypedAtConstruction>> {
+) -> Result<(
+    OutputPin<TypedAtConstruction>,
+    Option<OutputPin<TypedAtConstruction>>,
+)> {
     let alive_count = states.alive_count.read(graph, 0);
     let alive = states.alive.read(graph, 0)?;
     let forwarded = parts.forwarded();
     let output_table = pool_output_table(parts.plan, parts.source.dimension, forwarded)?;
+    let spawner = (parts.plan.attributes.iter())
+        .find(|attribute| {
+            attribute.key == AttributeKey::Spawner && attribute.storage != Storage::Folded
+        })
+        .map(|attribute| (attribute.key.clone(), attribute.encoding));
     let gathered: Vec<(AttributeKey, Encoding)> = (stored_roles(parts.plan).into_iter())
         .map(|(role, encoding)| (AttributeKey::Role(role), encoding))
+        .chain(spawner)
         .collect();
     let gather_kernel = gather_kernel(&gathered, &sorted(&parts.source.rules), forwarded)?;
     let state_of = |key: &AttributeKey| -> Result<&BufferState> {
@@ -734,7 +790,11 @@ fn particle_table_output(
         }
         graph.add_node(particles)
     };
-    Ok(particles.into_output_pin())
+    let spawners = (gathered.iter().zip(&gather_kernel.columns))
+        .find(|((key, _), _)| *key == AttributeKey::Spawner)
+        .map(|(_, (_, _, column))| gather.output_pin_named(column))
+        .transpose()?;
+    Ok((particles.into_output_pin(), spawners))
 }
 
 /// The deaths Table: the frame's deaths, copied out of the deaths buffers.

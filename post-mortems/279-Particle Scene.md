@@ -2,7 +2,7 @@
 
 *2026 November 21*
 
-Step 7a of the particle plan made particle systems something a user builds: a particle scene, a second authored scene kind next to the node graph, holding Rule UiNodes placed from the library, a "Particles from Table" UiNode, ordinary UiNodes wired into rule pins, and ~~one renderer~~ at most one renderer, the sprites drawing at their defaults where none is placed (since the step after 9a). Placed in a node graph it is a system (`ParticleScene`, lowered into one `DtnParticleSystem`). Rules came into the library and the project alongside scenes, which forced the question of what a rule is to the code that only knew scenes.
+Step 7a of the particle plan made particle systems something a user builds: a particle scene, a second authored scene kind next to the node graph, holding Rule UiNodes placed from the library, a "Particles from Table" UiNode, ordinary UiNodes wired into rule pins, and ~~one renderer~~ ~~at most one renderer~~ any number of renderers (since step 7c, their images added), the sprites drawing at their defaults where none is placed (since the step after 9a). Placed in a node graph it is a system (`ParticleScene`, lowered into one `DtnParticleSystem`). Rules came into the library and the project alongside scenes, which forced the question of what a rule is to the code that only knew scenes.
 
 ## Alternatives considered
 

@@ -1,6 +1,9 @@
 //! A particle system as a DataNode: its rules and its population, if any, in; its particle
 //! Table out.
 
+use super::drawn::{
+    DrawnSources, drawn_contract, drawn_output_id, drawn_particles, drawn_roles, drawn_table,
+};
 use super::kernels::{
     BoundInput, Kernel, PLACEMENT, ROW_COUNT, STEP, population_birth, population_columns,
     rule_input_name, seed_kernel, update_kernel,
@@ -10,6 +13,7 @@ use super::pool::{
     pool_outputs,
 };
 use super::roles::{AtBirth, column_playing, role_at_birth};
+use super::system_plan::drawn_reads;
 use super::{
     AttributeKey, Composition, Conflict, Dimension, Mode, ParticleFilter, ParticleSystemPlan,
     Population, ReflectedRule, RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner,
@@ -100,6 +104,9 @@ pub struct ParticleSources {
     /// At most one plans: two are a conflict (`Conflict::TwoPopulations`).
     pub populations: Vec<ParticlePopulation>,
     pub table_spawners: Vec<ParticleTableSpawner>,
+    /// The filters of the renderers drawing some of its particles alone, each giving the Table of
+    /// those (`DtnParticleSystem::drawn_output`).
+    pub drawn: Vec<ParticleFilter>,
 }
 
 /// Particles stepped by their rules, in one of two modes its rules decide. A **fixed
@@ -154,6 +161,8 @@ pub struct DtnParticleSystem {
     plan: ParticleSystemPlan,
     #[data_node(pin_group)]
     mode: SystemMode,
+    /// The filters of the renderers drawing some of its particles alone.
+    drawn: Vec<ParticleFilter>,
 }
 
 /// What a system's mode needs to build its callee.
@@ -206,6 +215,7 @@ impl DtnParticleSystem {
             populations,
             &table_spawners,
             forwarding,
+            &sources.drawn,
         )))
     }
 
@@ -220,6 +230,7 @@ impl DtnParticleSystem {
             populations,
             &table_spawners,
             forwarding,
+            &sources.drawn,
         ))
     }
 
@@ -275,6 +286,7 @@ impl DtnParticleSystem {
             mut rules,
             populations,
             mut table_spawners,
+            drawn,
         } = sources;
         rules.sort_by_key(|rule| rule.id);
         table_spawners.sort_by_key(|spawner| spawner.id);
@@ -286,6 +298,7 @@ impl DtnParticleSystem {
             read_populations,
             &table_spawners,
             forwarding,
+            &drawn,
         ))?;
         let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
             rule_slots(&rules, dimension)?.into_iter().unzip();
@@ -408,6 +421,14 @@ impl DtnParticleSystem {
                 ))
             })
             .collect::<Result<_>>()?;
+        // A Table per filtered renderer, of the roles a renderer reads.
+        let mut outputs = outputs;
+        for index in 0..drawn.len() {
+            outputs.push(OutputSlot::new(drawn_contract(
+                drawn_output_id(index)?,
+                &drawn_roles(&output_table, dimension),
+            )?));
+        }
         let interface = Interface {
             inputs: (population_input.into_iter())
                 .chain(rule_slots)
@@ -447,6 +468,7 @@ impl DtnParticleSystem {
             rules,
             plan,
             mode,
+            drawn,
         })
     }
 
@@ -526,9 +548,26 @@ impl DtnParticleSystem {
         &self.output_table
     }
 
-    /// What it outputs: its particle Table, and for a pool, the event of its finishing.
-    pub fn outputs(&self) -> &[OutputSlot] {
-        &self.interface.outputs
+    /// What it outputs for its author to read: its particle Table, and for a pool, its deaths
+    /// Table and the event of its finishing. Its filtered renderers' Tables are left out
+    /// ([`Self::drawn_output`]).
+    pub fn outputs(&self) -> Vec<OutputSlot> {
+        let drawn: Vec<SlotId> = (0..self.drawn.len())
+            .filter_map(|index| drawn_output_id(index).ok())
+            .collect();
+        (self.interface.outputs.iter())
+            .filter(|output| !drawn.contains(&output.contract.id))
+            .cloned()
+            .collect()
+    }
+
+    /// The name of its output of the Table of the particles passing the filter at `index` of its
+    /// sources' `drawn`, and that Table's type: the roles a renderer reads.
+    pub fn drawn_output(&self, index: usize) -> Result<(SlotId, Table)> {
+        Ok((
+            drawn_output_id(index)?,
+            drawn_table(&drawn_roles(&self.output_table, self.dimension))?,
+        ))
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
@@ -554,6 +593,7 @@ impl DtnParticleSystem {
                 vec![population_source(population.id, roles)],
                 &[],
                 None,
+                &self.drawn,
             ),
             SystemMode::Pool {
                 table_spawners,
@@ -564,6 +604,7 @@ impl DtnParticleSystem {
                 Vec::new(),
                 table_spawners,
                 *forwarding,
+                &self.drawn,
             ),
         };
         match &self.mode {
@@ -582,6 +623,7 @@ impl DtnParticleSystem {
                 interface: &self.interface,
                 bound_types: &self.bound_types,
                 rule_input_owners: &self.rule_input_owners,
+                drawn: &self.drawn,
             }),
             SystemMode::Pool {
                 table_spawners,
@@ -594,6 +636,7 @@ impl DtnParticleSystem {
                 rule_input_owners: &self.rule_input_owners,
                 table_spawners,
                 forwarding: *forwarding,
+                drawn: &self.drawn,
                 initial_capacity: self.initial_capacity,
                 min_rate: match self.min_rate_input {
                     Some(_) => StepsRate::Input {
@@ -895,6 +938,7 @@ fn system_source<'a>(
     populations: Vec<Population>,
     table_spawners: &[PoolTableSpawner],
     forwarding: Option<usize>,
+    drawn: &[ParticleFilter],
 ) -> SystemSource<'a> {
     SystemSource {
         dimension,
@@ -910,7 +954,8 @@ fn system_source<'a>(
         table_spawners: (table_spawners.iter().enumerate())
             .map(|(index, spawner)| spawner.source(forwarding == Some(index)))
             .collect(),
-        external_reads: Vec::new(),
+        // What its filtered renderers test.
+        external_reads: drawn.iter().flat_map(drawn_reads).collect(),
     }
 }
 
@@ -1127,6 +1172,7 @@ struct CalleeParts<'a> {
     bound_types: &'a BoundTypes,
     /// Which rule each run-time input is of, in the interface's order.
     rule_input_owners: &'a [(NodeId, SlotId)],
+    drawn: &'a [ParticleFilter],
 }
 
 /// The callee: its step half reads each attribute's state 1 step ago, updates it with the update
@@ -1286,7 +1332,23 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         }
         graph.add_node(bundle)
     };
-    graph.set_output(particles);
+    let particles = particles.into_output_pin();
+    // In its interface's order, which a call's outputs are matched by.
+    graph.add_output("particles", particles.clone());
+    // Its one source is its population.
+    let population = population_birth(parts.plan)?.source.id();
+    for (index, filter) in parts.drawn.iter().enumerate() {
+        let passes = filter.sources.is_empty() || filter.sources.contains(&population);
+        let drawn = drawn_particles(
+            &mut graph,
+            parts.output_table,
+            particles.clone(),
+            DrawnSources::Folded(passes),
+            filter,
+            parts.source.dimension,
+        )?;
+        graph.add_output(drawn_output_id(index)?.as_str(), drawn);
+    }
     Ok(graph)
 }
 
@@ -1763,6 +1825,62 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
         assert!(outputs.output_pin_named("finished").is_ok());
         graph.set_output(outputs.output_pin_named("particles").unwrap());
         compile_blocking(Box::new(graph)).unwrap();
+    }
+
+    /// A filtered renderer's Table, of a pool by its source and a condition, and of a fixed
+    /// population by a condition, codegens beside the particle Table, and is no output its author
+    /// reads among the others.
+    #[test]
+    fn a_filtered_renderer_s_table_compiles_in_both_modes() {
+        let filter = |sources: Vec<NodeId>| ParticleFilter {
+            sources,
+            condition: Some("position.y > 0.0".to_owned()),
+        };
+        let pool = DtnParticleSystem::new(
+            Dimension::Two,
+            ParticleSources {
+                rules: vec![instance(1, SPRAY, "speed", None)],
+                drawn: vec![filter(vec![NodeId::new(0, 1)]), filter(Vec::new())],
+                ..ParticleSources::default()
+            },
+            MinRateFrom::Rules,
+        )
+        .unwrap();
+        let table = words();
+        let fixed = DtnParticleSystem::new(
+            Dimension::Two,
+            ParticleSources {
+                rules: vec![instance(1, GRAVITY, "strength", None)],
+                populations: vec![ParticlePopulation {
+                    id: NodeId::new(0, 3),
+                    table: table.clone(),
+                }],
+                drawn: vec![filter(vec![NodeId::new(0, 3)])],
+                ..ParticleSources::default()
+            },
+            MinRateFrom::Rules,
+        )
+        .unwrap();
+        for (mut system, rule, slot) in [(pool, 1, "speed"), (fixed, 1, "strength")] {
+            let mut graph = DataGraph::new();
+            if let Ok(population) = system.population() {
+                population
+                    .connect(
+                        graph.add_parameter_dyn("population", DataType::Slot(table.slot_type())),
+                    )
+                    .unwrap();
+            }
+            system
+                .rule_input(NodeId::new(0, rule), &SlotId::new(slot).unwrap())
+                .unwrap()
+                .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+                .unwrap();
+            let (drawn, _) = system.drawn_output(0).unwrap();
+            assert!(!(system.outputs().iter()).any(|output| output.contract.id == drawn));
+            let outputs = graph.add_node(system);
+            graph.set_output(outputs.output_pin_named(drawn.as_str()).unwrap());
+            compile_blocking(Box::new(graph)).unwrap();
+        }
     }
 
     const CLICK: &str = r"

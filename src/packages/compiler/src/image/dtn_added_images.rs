@@ -1,0 +1,80 @@
+use crate::data_graph::*;
+use crate::gpu_helpers::{DtnFullscreenPass, TextureReads};
+use crate::ir::*;
+use crate::pin::*;
+use runtime::operations::prelude::{DataType, DtyColorImage};
+use runtime::texture_format_of;
+use slots::{Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth};
+use utils::Result;
+
+/// The light of two images added, pixel by pixel, at the size of `a`, in linear light and floats:
+/// several particle renderers' images composed into one, in no order, as their additive
+/// blending would have drawn them into one image. Opaque.
+#[derive(Debug, Clone, DataNode)]
+pub struct DtnAddedImages {
+    pub label: Option<String>,
+    pub a: InputPin<DtyColorImage>,
+    pub b: InputPin<DtyColorImage>,
+}
+
+impl DtnAddedImages {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("image", DataType::COLOR_IMAGE)]
+    }
+}
+
+/// What it adds in and draws into: linear light, in floats, past 1 where light adds up.
+const ADDED_ENCODING: Encoding = Encoding::Color {
+    storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
+    space: ColorSpace::LinearSrgb,
+    alpha: AlphaEncoding::Opaque,
+};
+
+const ADDED_FRAGMENT: &str = r"
+@group(0) @binding(0) var a: texture_2d<f32>;
+@group(0) @binding(1) var b: texture_2d<f32>;
+
+@fragment
+fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let texel = vec2<i32>(position.xy);
+    let b_texel = min(texel, vec2<i32>(textureDimensions(b)) - 1);
+    let sum = textureLoad(a, texel, 0).rgb + textureLoad(b, b_texel, 0).rgb;
+    return vec4f(sum, 1.0);
+}
+";
+
+impl TypedDataNode for DtnAddedImages {
+    type Outputs = Result<OutputPin<DtyColorImage>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
+        let a = self.a.require_producer()?;
+        let b = self.b.require_producer()?;
+        let color_attachment = {
+            let image = {
+                let mut image = DtnUninitializedImage::new(ADDED_ENCODING)?;
+                image.size.connect(graph.add_node(DtnImageSize::new(a)));
+                graph.add_node(image)
+            };
+            let mut attachment = DtnColorAttachment::new();
+            attachment.image.connect(image)?;
+            graph.add_node(attachment)
+        };
+        let accepts = || Accepts::only(ADDED_ENCODING);
+        let mut pass = DtnFullscreenPass::new(
+            ADDED_FRAGMENT,
+            texture_format_of(&ADDED_ENCODING)?,
+            TextureReads::ByName(vec![
+                ("a".to_owned(), accepts()),
+                ("b".to_owned(), accepts()),
+            ]),
+        )?;
+        pass.label = Some(self.label.unwrap_or_else(|| "added images".into()));
+        pass.color_attachment.connect(color_attachment);
+        pass.input_pin("a")?.connect(a)?;
+        pass.input_pin("b")?.connect(b)?;
+        graph.add_node(pass)?.try_typed()
+    }
+}

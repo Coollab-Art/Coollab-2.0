@@ -286,13 +286,17 @@ impl Document {
         )
     }
 
-    /// Whether the UiNode `id` takes a filter: a rule spawning nothing.
+    /// Whether the UiNode `id` takes a filter: a rule spawning nothing, or a
+    /// renderer, of a particle scene.
     pub fn takes_a_filter(&self, id: NodeId) -> bool {
-        let Some(node) = self.node(id) else {
+        let in_particle_scene = (self.scene_of(id))
+            .and_then(|scene| self.scene(scene))
+            .is_some_and(|scene| scene.dimension().is_some());
+        let Some(node) = self.node(id).filter(|_| in_particle_scene) else {
             return false;
         };
         let rules = self.entries().particle_rules(node.payload.kind().rule());
-        ui_graph::takes_a_filter(node.payload.kind(), &rules)
+        ui_graph::takes_a_filter(node.payload.kind(), self.callable_scenes(), &rules)
     }
 
     /// The particle scene `scene` as its system is told from; `None` for a

@@ -6,6 +6,7 @@
 //! `274-Particle Rule Files.md`.
 
 mod dimension;
+mod drawn;
 mod filter;
 mod generated;
 mod kernels;

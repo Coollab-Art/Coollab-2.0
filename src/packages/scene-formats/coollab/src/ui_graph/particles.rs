@@ -18,19 +18,21 @@ use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{TableUse, UiNodeKind, sort_in_interface_order};
 use compiler::BoundSlots;
 use compiler::data_graph::{DataGraph, DataNode};
-use compiler::image::flat_color_image;
+use compiler::image::{DtnAddedImages, flat_color_image};
 use compiler::ir::DtnConstant;
 use compiler::particles::{
-    AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, ParticleSources, ParticleTableSpawner, ReflectedRule, StageKind, Writer,
-    drive_toggle_id, highest_min_rate,
+    AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ParticleFilter,
+    ParticlePopulation, ParticleRuleInstance, ParticleSources, ParticleTableSpawner, ReflectedRule,
+    StageKind, Writer, drive_toggle_id, highest_min_rate,
 };
-use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction, produced_slot_type};
+use compiler::pin::{
+    IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction, produced_slot_type,
+};
 use compiler::{
     plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_constants,
     plug_unwired_value_inputs_with_stored_reads,
 };
-use runtime::operations::prelude::DtyFrequency;
+use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
 use runtime::{NodeId, ValueKey};
 use scene_format::CallableScenes;
 use slots::prelude::{BoolValue, ColorValue, FrequencyValue, Value};
@@ -81,8 +83,13 @@ pub(super) struct ParticleSystemUiNodes {
     /// `errors`).
     pub table_spawners: Vec<(UiNodeIndex, ParticleTableSpawner)>,
     pub renderers: Vec<UiNodeIndex>,
+    /// The renderers among them drawing some particles alone, each with its
+    /// filter: the n-th draws its system's n-th drawn Table
+    /// (`DtnParticleSystem::drawn_output`).
+    pub drawn: Vec<(UiNodeIndex, ParticleFilter)>,
     /// A rule that does not load or compile in the scene's dimension, a
-    /// population or a Table spawner of no Table, a renderer beside another.
+    /// population or a Table spawner of no Table, a filter's condition that
+    /// does not compile.
     pub errors: Vec<Error>,
 }
 
@@ -93,6 +100,7 @@ impl ParticleSystemUiNodes {
             populations: Vec::new(),
             table_spawners: Vec::new(),
             renderers: Vec::new(),
+            drawn: Vec::new(),
             errors: Vec::new(),
         };
         for (index, node) in parts.ui_graph.nodes.iter().enumerate() {
@@ -135,6 +143,12 @@ impl ParticleSystemUiNodes {
                 UiNodeKind::Scene(call) => {
                     if draws_particles(parts.ui_graph, parts.scenes, index, call.scene) {
                         system.renderers.push(index);
+                        if !node.filter.lets_every_particle_pass() {
+                            match node.filter.verify(parts.dimension) {
+                                Ok(()) => system.drawn.push((index, node.filter.clone())),
+                                Err(error) => system.errors.push(at_node(node)(error)),
+                            }
+                        }
                     }
                 }
                 UiNodeKind::Input(_)
@@ -142,17 +156,6 @@ impl ParticleSystemUiNodes {
                 | UiNodeKind::Output(_)
                 | UiNodeKind::Value(_) => {}
             }
-        }
-        // TODO(Particles) several renderers, their images composed (additively,
-        // then with weighted blended OIT, step 10).
-        if let [_, second, ..] = system.renderers[..]
-            && let Some(node) = parts.ui_graph.nodes.get(second.0)
-        {
-            system.errors.push(
-                user_error!("the particle scene draws with several renderers")
-                    .fix("keep one: a particle scene draws with one renderer for now")
-                    .attach(node.id),
-            );
         }
         system
     }
@@ -165,16 +168,24 @@ impl ParticleSystemUiNodes {
         }
     }
 
-    /// What draws its particles: the renderer placed in it, else the sprite
-    /// renderer at its defaults.
-    // TODO(Particles) 7c: the renderers a pack brings with "include renderers" count as placed, and
-    // a pack's own implicit renderer never comes along into its host: the host draws with its
+    /// What draws its particles: the renderers placed in it, each with the
+    /// index of the drawn Table it draws when it draws some particles alone,
+    /// else the sprite renderer at its defaults.
+    // TODO(Particles) the renderers a pack brings with "include renderers" count as placed, and a
+    // pack's own implicit renderer never comes along into its host: the host draws with its
     // default only when neither it nor any of its packs places a renderer.
     fn renderer(&self) -> Renderer {
-        match self.renderers.first() {
-            Some(&index) => Renderer::Placed(index),
-            None => Renderer::Implicit,
+        if self.renderers.is_empty() {
+            return Renderer::Implicit;
         }
+        Renderer::Placed(
+            (self.renderers.iter())
+                .map(|index| {
+                    let drawn = (self.drawn.iter()).position(|(drawn, _)| drawn == index);
+                    (*index, drawn)
+                })
+                .collect(),
+        )
     }
 
     /// What makes its system's particles, and steps them.
@@ -188,6 +199,9 @@ impl ParticleSystemUiNodes {
                 .collect(),
             table_spawners: (self.table_spawners.iter())
                 .map(|(_, spawner)| spawner.clone())
+                .collect(),
+            drawn: (self.drawn.iter())
+                .map(|(_, filter)| filter.clone())
                 .collect(),
         }
     }
@@ -203,8 +217,12 @@ impl ParticleSystemUiNodes {
 
 /// What draws a particle scene's particles (`ParticleSystemUiNodes::renderer`).
 enum Renderer {
-    /// The renderer UiNode at this index.
-    Placed(UiNodeIndex),
+    /// The renderer UiNodes at these indices, all drawing into the scene's
+    /// one image, in no order: each with the index of the drawn Table it
+    /// draws, `None` drawing every particle.
+    // TODO(Particles) alpha blending composed in any order, once step 11's forward pass brings
+    // order-independent transparency: the images are added, which only additive renderers draw.
+    Placed(Vec<(UiNodeIndex, Option<usize>)>),
     /// No UiNode: [`default_particle_renderer`] at all its defaults.
     Implicit,
 }
@@ -330,13 +348,17 @@ pub fn particle_sources(ui_graph: &UiGraph, rules: &ParticleRules) -> Vec<NodeId
         .collect()
 }
 
-/// Whether a UiNode of `kind`, in a particle scene of `rules`, takes a
-/// filter: a rule spawning nothing - a spawner has no particle to test yet.
-pub fn takes_a_filter(kind: &UiNodeKind, rules: &ParticleRules) -> bool {
+/// Whether a UiNode of `kind`, in a particle scene of `rules` placing
+/// `scenes`, takes a filter: a rule spawning nothing - a spawner has no
+/// particle to test yet - or a renderer of particles, which draws only the
+/// particles passing it while it draws the scene's.
+pub fn takes_a_filter(kind: &UiNodeKind, scenes: &CallableScenes, rules: &ParticleRules) -> bool {
     match kind {
         UiNodeKind::Rule(call) => !spawns(rules, call.entry),
+        UiNodeKind::Scene(call) => (scenes.interface(call.scene))
+            .and_then(|interface| renderer_table_input(interface))
+            .is_some(),
         UiNodeKind::TableOfParticles(_)
-        | UiNodeKind::Scene(_)
         | UiNodeKind::Input(_)
         | UiNodeKind::InheritedInput(_)
         | UiNodeKind::Output(_)
@@ -474,12 +496,19 @@ pub(crate) fn particle_scene_interface(parts: ParticleSceneParts) -> Result<Inte
     let system_nodes = ParticleSystemUiNodes::of(parts).verified()?;
     let system = particle_system(parts, &system_nodes)?;
     inputs.push(min_rate_slot()?);
-    let mut outputs = system.outputs().to_vec();
+    let mut outputs = system.outputs();
     let mut roles = inherited_roles(parts.ui_graph, parts.scenes, &system_nodes.all())?;
     // A placed renderer's roles are its UiNode's, among `roles`.
     let renderer_roles: Vec<InheritedRole> = match system_nodes.renderer() {
-        Renderer::Placed(renderer) => {
-            outputs.push(renderer_image(parts, renderer)?);
+        // Its renderers' images added into one, of the first's type.
+        Renderer::Placed(renderers) => {
+            let (first, _) = renderers
+                .first()
+                .internal_context("no renderer placed among the placed ones")?;
+            for (renderer, _) in &renderers[1..] {
+                renderer_image(parts, *renderer)?;
+            }
+            outputs.push(renderer_image(parts, *first)?);
             Vec::new()
         }
         Renderer::Implicit => {
@@ -778,19 +807,35 @@ fn lower_particles(
             .internal_context("a Table spawner leaving columns out is no UiNode's")?;
         warnings.push(at_node(node_at(ui_graph, *index)?)(warning));
     }
+    let drawn_ids: Vec<SlotId> = (0..system_nodes.drawn.len())
+        .map(|index| Ok(system.drawn_output(index)?.0))
+        .collect::<Result<_>>()?;
     let system_outputs = graph.add_node(system);
     let particles = system_outputs.output_pin_named(PARTICLES_OUTPUT)?;
+    let drawn: Vec<OutputPin<TypedAtConstruction>> = (drawn_ids.iter())
+        .map(|id| system_outputs.output_pin_named(id.as_str()))
+        .collect::<Result<_>>()?;
     let mut outputs: Vec<(SlotId, OutputPin<TypedAtConstruction>)> = (system_outputs.iter())
         .map(|(name, producer)| Ok((SlotId::new(name)?, producer.clone())))
         .collect::<Result<_>>()?;
     let image = match system_nodes.renderer() {
-        Renderer::Placed(renderer) => {
-            let node = node_at(ui_graph, renderer)?;
-            let (image, warned) =
-                place_renderer(parts, &mut graph, &producers, renderer, particles)
-                    .map_err(at_node(node))?;
-            warnings.extend(warned.into_iter().map(at_node(node)));
-            image
+        Renderer::Placed(renderers) => {
+            let mut images = Vec::new();
+            for (renderer, drawn_index) in renderers {
+                let drawn_particles = match drawn_index {
+                    Some(index) => (drawn.get(index))
+                        .internal_context("a filtered renderer without its drawn Table")?
+                        .clone(),
+                    None => particles.clone(),
+                };
+                let node = node_at(ui_graph, renderer)?;
+                let (image, warned) =
+                    place_renderer(parts, &mut graph, &producers, renderer, drawn_particles)
+                        .map_err(at_node(node))?;
+                warnings.extend(warned.into_iter().map(at_node(node)));
+                images.push(image);
+            }
+            added_images(&mut graph, images)?
         }
         Renderer::Implicit => place_implicit_renderer(&mut graph, particles)?,
     };
@@ -931,6 +976,21 @@ fn place_renderer(
         .clone();
     let image = graph.add_node(node).output_pin_named(image_id.as_str())?;
     Ok((image, warnings))
+}
+
+/// The light of `images`, renderers' images, added into one.
+fn added_images(
+    graph: &mut DataGraph,
+    images: Vec<OutputPin<TypedAtConstruction>>,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let mut images = images.into_iter();
+    let first = images.next().internal_context("no image to add")?;
+    images.try_fold(first, |sum, image| {
+        let mut added = DtnAddedImages::new();
+        added.a.connect(sum.try_typed::<DtyColorImage>()?);
+        added.b.connect(image.try_typed::<DtyColorImage>()?);
+        Ok(graph.add_node(added).into_output_pin())
+    })
 }
 
 /// [`default_particle_renderer`] into the graph at all its defaults, drawing
@@ -1160,6 +1220,38 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
             build_particle_preview_graph(&ui_graph, &scenes, &rules, Dimension::Two).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         compile(graph);
+    }
+
+    /// Two renderers each drawing the particles passing its filter draw into
+    /// the scene's one image, which its preview shows; a condition that does
+    /// not compile is the user's error, on its renderer.
+    #[test]
+    fn two_filtered_renderers_draw_into_one_image() {
+        let mut ui_graph = graph(vec![
+            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+            UiNodeKind::Scene(SceneCall::new(SPRITES)),
+            UiNodeKind::Scene(SceneCall::new(SPRITES)),
+        ]);
+        for (index, condition) in [(1, "position.x < 0.0"), (2, "position.x >= 0.0")] {
+            ui_graph.nodes[index].filter.condition = Some(condition.to_owned());
+        }
+        let both = interface(&ui_graph).unwrap();
+        let images = (both.outputs.iter())
+            .filter(|output| output.contract.slot_type().is_image())
+            .count();
+        assert_eq!(images, 1);
+        let (graph, warnings) =
+            build_particle_preview_graph(&ui_graph, &scenes(), &rules(), Dimension::Two).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        compile(graph);
+
+        ui_graph.nodes[2].filter.condition = Some("position.x >=".to_owned());
+        let error = interface(&ui_graph).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+        assert_eq!(
+            error.find_all::<NodeId>().last().copied(),
+            Some(&NodeId::new(0, 3))
+        );
     }
 
     /// `nodes` after a Table of words, wired into each population and Table

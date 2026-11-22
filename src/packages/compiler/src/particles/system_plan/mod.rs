@@ -704,6 +704,11 @@ pub(super) fn filter_reads(filter: &ParticleFilter, kind: StageKind) -> Vec<Attr
     reads
 }
 
+/// What a renderer's `filter` tests: its condition's roles, and each particle's source.
+pub(super) fn drawn_reads(filter: &ParticleFilter) -> Vec<AttributeKey> {
+    filter_reads(filter, StageKind::Force)
+}
+
 pub(super) fn attribute_key(rule: &RuleInstance, field: &Field) -> Option<AttributeKey> {
     match field {
         Field::Role(role) => Some(AttributeKey::Role(*role)),
