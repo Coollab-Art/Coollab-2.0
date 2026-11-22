@@ -239,7 +239,7 @@ pub fn sort_in_interface_order<T>(items: &mut [T], key_of: impl Fn(&T) -> (&str,
 /// reads, sorted by id: those of each UiNode they depend on, and of
 /// themselves - a Time, Date or Render Size
 /// Input reading one, a placed scene's role inputs no wire overrides, the
-/// render size where an image input of one is plugged with black, the
+/// render size where an image input of one is plugged transparent, the
 /// parts of the clock a UiNode at a rate of its own steps by
 /// (`UpdateRate::clock_roles`). Its graph declares them
 /// before lowering any UiNode, in this order, so the parameters its calls

@@ -8,7 +8,7 @@ use compiler::{
     convert_image_with, convert_with, plug_unwired_image_inputs_with,
     plug_unwired_value_inputs_with_stored_reads,
 };
-use runtime::operations::prelude::DataType;
+use runtime::operations::prelude::{DataType, DtyColorImage};
 use runtime::{NodeId, ValueKey};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::ColorValue;
@@ -30,14 +30,18 @@ pub(super) fn connect_and_plug(
     wiring: &NodeWires,
 ) -> Result<Vec<Error>> {
     let warnings = connect_inputs(graph, node, wiring)?;
-    plug_unwired_image_inputs_with(graph, node, |graph, _| {
-        let size = graph.render_size();
-        flat_color_image(graph, size, ColorValue::BLACK)
-    })?;
+    plug_unwired_image_inputs_with(graph, node, |graph, _| unwired_image(graph))?;
     plug_unwired_value_inputs_with_stored_reads(graph, node, |pin| {
         Ok(wiring.unwired_input_key(SlotPath::of_slot(SlotId::new(pin)?)))
     })?;
     Ok(warnings)
+}
+
+/// What an image input nothing is wired into reads: transparent at the
+/// render size, as every scene's background is.
+pub(super) fn unwired_image(graph: &mut DataGraph) -> OutputPin<DtyColorImage> {
+    let size = graph.render_size();
+    flat_color_image(graph, size, ColorValue::TRANSPARENT)
 }
 
 /// What a wire into a UiNode carries: its producer, what the output it

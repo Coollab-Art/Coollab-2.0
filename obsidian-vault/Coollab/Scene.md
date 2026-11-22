@@ -84,7 +84,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 ## Building a scene: deferred UX, from step 10b of the slots plan
 
 - A phantom output link: a scene with no Output UiNode shows an empty preview with a hint today. Better: the editor takes the last image of the chain as the output, drawn as a phantom link to an Output UiNode it creates on its own. The link isn't really there, so adding a UiNode at the end of the chain isn't hindered: the link then starts from the new end. To design as its own UX.
-- An Output UiNode freshly placed, nothing wired into it yet, shows a hint rather than the compile's "nothing is wired into the output" error. Placed in another scene, the same Output is an error on the UiNode placing it: should a graph scene with an unwired Output give nothing on that output instead, the way an unwired image input gives black?
+- An Output UiNode freshly placed, nothing wired into it yet, shows a hint rather than the compile's "nothing is wired into the output" error. Placed in another scene, the same Output is an error on the UiNode placing it: should a graph scene with an unwired Output give nothing on that output instead, the way an unwired image input gives transparent?
 
 ## Design friction, from step 10b items 4-7 (Values, Inputs, the preview)
 

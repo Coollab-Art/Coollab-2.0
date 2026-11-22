@@ -277,7 +277,7 @@ struct Lowered {
 /// Each UiNode calls its scene, which compiles with the graph, the first time
 /// a compile reaches it, and once for every compile against the same
 /// `scenes`. Input pins the user left unwired are filled in here: image pins
-/// with black, value pins with a read of their entry of the value store,
+/// transparent, value pins with a read of their entry of the value store,
 /// which the user can then drive.
 /// Also what each UiNode's scene loaded differently from what it asked for.
 /// Every error and warning of a UiNode, here or in the compile, carries the

@@ -1,5 +1,5 @@
 use super::wiring::{
-    NodeWires, Target, ancestors, connect_and_plug, converted_producer, wires_into,
+    NodeWires, Target, ancestors, connect_and_plug, converted_producer, unwired_image, wires_into,
 };
 use super::{
     InputsFrom, UiGraph, UiNode, UiNodeIndex, interface_of, node_at, renderer_table_input,
@@ -10,7 +10,6 @@ use crate::{
     own_ui_node_value_key,
 };
 use compiler::data_graph::DataGraph;
-use compiler::image::flat_color_image;
 use compiler::ir::{DtnConstant, DtnForEachRow, DtnStoredReadDyn};
 use compiler::pin::{
     IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction, produced_slot_type,
@@ -19,7 +18,6 @@ use compiler::{BoundFunction, BoundSlots, convert_implicitly};
 use runtime::EntryDeclaration;
 use runtime::operations::prelude::DataType;
 use scene_format::{CallableScenes, SceneId};
-use slots::prelude::ColorValue;
 use slots::{Accepts, BoundTypes, Interface, Placement, Shape, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
@@ -84,7 +82,7 @@ pub(super) fn place_ui_node(
 }
 
 /// What the Input UiNode at `index`, declaring `input`, gives with nothing
-/// to feed it, its graph shown on its own: an image black, a value the
+/// to feed it, its graph shown on its own: an image transparent, a value the
 /// default set on it ([`read_own_value_slot`]).
 fn input_default(
     ui_graph: &UiGraph,
@@ -94,8 +92,7 @@ fn input_default(
     input: &InputDeclaration,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     if input.slot_type.is_image() {
-        let size = graph.render_size();
-        return Ok(flat_color_image(graph, size, ColorValue::BLACK).into_output_pin());
+        return Ok(unwired_image(graph).into_output_pin());
     }
     read_own_value_slot(ui_graph, scenes, graph, index, &input.label)
 }

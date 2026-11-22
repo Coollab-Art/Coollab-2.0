@@ -1,6 +1,7 @@
 //! The node graph format: a graph scene's own UiNodes, a graph scene placed in
 //! another, the implicit map of a Table over a UiNode taking one value, and
-//! what a wire between two scenes does to the colours it carries.
+//! what a wire between two scenes does to the colours it carries, and what an
+//! image input nothing is wired into reads.
 
 use crate::coollab_tests;
 
@@ -11,5 +12,9 @@ coollab_tests!(
     input_value_output,
     overshoot_between_isfs,
     placed_graph_scene,
-    time_from_the_placing_graph
+    time_from_the_placing_graph,
+    unwired_image_input {
+        test_unwired_scene_input,
+        test_input_ui_node
+    }
 );

@@ -8,7 +8,7 @@
 
 use super::place::bound_slots_of;
 use super::wiring::{
-    NodeWires, Target, ancestors, connect_and_plug, converted_producer, wires_into,
+    NodeWires, Target, ancestors, connect_and_plug, converted_producer, unwired_image, wires_into,
 };
 use super::{InputsFrom, UiGraph, UiNode, UiNodeIndex, lower, node_at, upstream_of};
 use crate::built_in::default_particle_renderer;
@@ -18,7 +18,7 @@ use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{RuleId, TableUse, UiNodeKind, sort_in_interface_order};
 use compiler::BoundSlots;
 use compiler::data_graph::{DataGraph, DataNode};
-use compiler::image::{ADDED_LIGHT_ENCODING, DtnAddedImages, flat_color_image};
+use compiler::image::{ADDED_LIGHT_ENCODING, DtnAddedImages};
 use compiler::ir::DtnConstant;
 use compiler::particles::{
     AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ParticleFilter,
@@ -35,7 +35,7 @@ use compiler::{
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
 use runtime::{NodeId, ValueKey};
 use scene_format::CallableScenes;
-use slots::prelude::{BoolValue, ColorValue, FrequencyValue, Value};
+use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
     Accepts, Archetype, ArchetypePart, Domain, EditingSpec, ElementRole, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, Interface, OutputContent, OutputSlot, Produces,
@@ -899,8 +899,8 @@ fn lower_particles(
     })
 }
 
-/// Plugs each input of `system`'s rules nothing is wired into: an image with
-/// black at the render size, a value with the entry of the value store its
+/// Plugs each input of `system`'s rules nothing is wired into: an image
+/// transparent at the render size, a value with the entry of the value store its
 /// UiNode's input is keyed by, as any UiNode's.
 fn plug_unwired_rule_inputs(
     ui_graph: &UiGraph,
@@ -913,10 +913,7 @@ fn plug_unwired_rule_inputs(
             Some((pin.name().to_owned(), (rule, slot.clone())))
         })
         .collect();
-    plug_unwired_image_inputs_with(graph, system, |graph, _| {
-        let size = graph.render_size();
-        flat_color_image(graph, size, ColorValue::BLACK)
-    })?;
+    plug_unwired_image_inputs_with(graph, system, |graph, _| unwired_image(graph))?;
     plug_unwired_value_inputs_with_stored_reads(graph, system, |pin| {
         let (node, slot) = owners.get(pin).with_internal_context(|| {
             format!("the particle system's input '{pin}' is no rule's")
