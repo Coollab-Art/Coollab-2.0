@@ -78,6 +78,8 @@ pub enum StatusKey {
     /// offered: on every UiNode running it.
     Origin(SceneId),
     HttpServer,
+    /// The window's surface gives no texture to draw the UI on.
+    WindowSurface,
     /// The preview runs slowly, and the preview's own work is why: the
     /// project is heavy for this machine.
     SlowPreview,

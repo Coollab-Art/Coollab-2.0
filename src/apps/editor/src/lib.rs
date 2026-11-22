@@ -169,7 +169,7 @@ pub fn run() {
         directories,
         port: port_argument(),
         window_mode: window_mode_argument(),
-        last_hidden_frame: None,
+        last_paced_frame: None,
         quitting_since: None,
         accesskit_proxy: event_loop.create_proxy(),
     };
@@ -194,9 +194,11 @@ struct App {
     /// Where the HTTP server starts looking for a free port; `--port N`.
     port: Option<u16>,
     window_mode: WindowMode,
-    /// When a hidden window last ran a frame. A hidden window gets no
-    /// `RedrawRequested`, so the app paces its frames itself.
-    last_hidden_frame: Option<Instant>,
+    /// When a window off screen last ran a frame. Nothing paces its frames -
+    /// a hidden window gets no `RedrawRequested`, and a covered or minimized
+    /// one's surface refuses a texture at once rather than waiting for the
+    /// display - so the app paces them itself.
+    last_paced_frame: Option<Instant>,
     /// When the window disappeared for quitting, while the work that must
     /// finish does.
     quitting_since: Option<Instant>,
@@ -310,15 +312,23 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 event_loop.exit();
                 return;
             }
-        } else if self.window_mode == WindowMode::Visible {
+        } else if state.is_on_screen() {
+            // The redraws pace the frames. A deadline left from when the
+            // window was off screen would, once past, wake the loop at once,
+            // again and again.
+            event_loop.set_control_flow(ControlFlow::Wait);
             return;
         }
         if self
-            .last_hidden_frame
+            .last_paced_frame
             .is_none_or(|last| now.duration_since(last) >= FRAME_INTERVAL)
         {
             state.render();
-            self.last_hidden_frame = Some(now);
+            self.last_paced_frame = Some(now);
+            if state.is_on_screen() {
+                // Back on screen: the display paces the frames again.
+                state.window.request_redraw();
+            }
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(now + FRAME_INTERVAL));
     }
@@ -361,6 +371,14 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
             }
             WindowEvent::RedrawRequested => {
                 state.render();
+                // Off screen, `about_to_wait` paces the frames: asking for
+                // the next one at once would spin.
+                if state.is_on_screen() {
+                    state.window.request_redraw();
+                }
+            }
+            WindowEvent::Occluded(occluded) => {
+                state.set_occluded(occluded);
                 state.window.request_redraw();
             }
             _ => {}

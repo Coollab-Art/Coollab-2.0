@@ -3,11 +3,12 @@
 
 use egui_winit::accesskit_winit;
 use std::sync::Arc;
-use utils::{ImageSize, Result, ResultExt};
+use utils::{ImageSize, Result, ResultExt, internal_error};
 use winit::window::Window;
 
 use crate::command::commands;
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
+use crate::errors::StatusKey;
 use runtime::{Runtime, configure_default_surface, request_gpu};
 
 /// Whether the window is on screen. A hidden one draws nothing to its
@@ -22,9 +23,18 @@ pub struct EditorWindow {
     editor: EditorState,
     pub window: Arc<Window>,
     window_mode: WindowMode,
+    /// What makes the surface again when it is lost.
+    instance: wgpu::Instance,
     device: wgpu::Device,
     surface: wgpu::Surface<'static>,
     surface_config: wgpu::SurfaceConfiguration,
+    /// The OS said the window is covered or minimized
+    /// (`WindowEvent::Occluded`, on macOS and X11).
+    occluded: bool,
+    /// The surface's last frame was refused as unseen (`Occluded` on macOS,
+    /// where wgpu asks the window) or not given in time: tried again at the
+    /// paced frames' rate until one is given.
+    surface_unseen: bool,
     egui_ctx: egui::Context,
     pub egui_winit_state: egui_winit::State,
     /// A screen reader or another assistive technology is reading the UI, so
@@ -93,9 +103,12 @@ impl EditorWindow {
             editor,
             window,
             window_mode,
+            instance,
             device,
             surface,
             surface_config,
+            occluded: false,
+            surface_unseen: false,
             egui_ctx,
             egui_winit_state,
             assistive_technology_attached: false,
@@ -108,6 +121,28 @@ impl EditorWindow {
             self.surface_config.height = size.height;
             self.surface.configure(&self.device, &self.surface_config);
         }
+    }
+
+    /// The OS covered or minimized the window, or showed it again.
+    pub fn set_occluded(&mut self, occluded: bool) {
+        self.occluded = occluded;
+    }
+
+    /// Whether the frames are drawn on screen, the display pacing them. When
+    /// not, nothing waits for the display, so the app paces them itself.
+    pub fn is_on_screen(&self) -> bool {
+        self.may_draw() && !self.surface_unseen
+    }
+
+    /// Whether this frame asks the surface for a texture to draw on: a
+    /// minimized window has no surface, and a hidden one - or one quitting,
+    /// already gone from the screen - has nobody to show it to. A window
+    /// capture needs neither.
+    fn may_draw(&self) -> bool {
+        self.window_mode == WindowMode::Visible
+            && !self.editor.is_quitting()
+            && !self.occluded
+            && self.window.is_minimized() != Some(true)
     }
 
     /// One frame of the editor, put on the window's surface.
@@ -129,17 +164,10 @@ impl EditorWindow {
             &self.window,
             std::mem::take(&mut full_output.platform_output),
         );
-        // A minimized window has no surface to draw on, and a hidden one -
-        // or one quitting, already gone from the screen - has nobody to show
-        // it to. A window capture needs neither.
-        let shown = self.window_mode == WindowMode::Visible && !self.editor.is_quitting();
-        let surface_texture = match shown {
-            false => None,
-            true => match self.surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(texture)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => Some(texture),
-                _ => None,
-            },
+        let surface_texture = if self.may_draw() {
+            self.surface_texture()
+        } else {
+            None
         };
         self.editor.paint(
             &self.egui_ctx,
@@ -151,6 +179,52 @@ impl EditorWindow {
                 size_in_pixels: [self.surface_config.width, self.surface_config.height],
             },
         );
+    }
+
+    /// The surface's next texture, when it gives one. A surface outdated (a
+    /// display changed) is configured again and a lost one made again, for
+    /// the next frame to draw on.
+    fn surface_texture(&mut self) -> Option<wgpu::SurfaceTexture> {
+        let mut texture = None;
+        let mut unseen = false;
+        let mut failed = None;
+        match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(acquired)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(acquired) => texture = Some(acquired),
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                unseen = true;
+            }
+            wgpu::CurrentSurfaceTexture::Outdated => self.configure_surface(),
+            wgpu::CurrentSurfaceTexture::Lost => failed = self.recreate_surface().err(),
+            wgpu::CurrentSurfaceTexture::Validation => {
+                failed = Some(internal_error!(
+                    "the window's surface gave no texture to draw the UI on: wgpu raised a validation error"
+                ));
+            }
+        }
+        self.surface_unseen = unseen;
+        match failed {
+            Some(error) => self
+                .editor
+                .errors
+                .set_status(StatusKey::WindowSurface, error, None),
+            None => self.editor.errors.clear_status(&StatusKey::WindowSurface),
+        }
+        texture
+    }
+
+    fn configure_surface(&mut self) {
+        let size = self.window.inner_size();
+        self.resize(size);
+    }
+
+    fn recreate_surface(&mut self) -> Result<()> {
+        self.surface = self
+            .instance
+            .create_surface(self.window.clone())
+            .context("could not make the window's surface again, once lost")?;
+        self.configure_surface();
+        Ok(())
     }
 
     /// What closing the window does: `process.quit`, run with the next frame.
