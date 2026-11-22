@@ -1,6 +1,7 @@
 //! The Table of the particles a filtered renderer draws: a system's particle Table compacted to the
 //! particles passing the renderer's filter, so two renderers' filters may overlap (a particle drawn
-//! as a sprite and as a glow).
+//! as a sprite and as a glow), and a renderer stays a scene drawing a Table, knowing no index list
+//! (`285-Particle Filters and Several Renderers.md`).
 
 use super::filter::{CONDITION, source_test};
 use super::{

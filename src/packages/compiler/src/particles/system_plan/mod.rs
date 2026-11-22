@@ -243,7 +243,8 @@ pub enum Conflict {
     TwoPopulations(Vec<NodeId>),
 }
 
-/// The conflicts left in `source`; none for a system to compile.
+/// The conflicts left in `source`; none for a system to compile. Only Init separates writers by
+/// their filters' sources (`285-Particle Filters and Several Renderers.md`).
 pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
     let mut conflicts = Vec::new();
     if source.populations.len() > 1 {
@@ -773,7 +774,8 @@ pub(super) fn filter_reads(
 /// (`AttributeKey::Source`): its own, whatever the system's other sources, so a recompile adding
 /// or removing one keeps every living particle's; stable across runs (`utils::stable_hash`).
 /// Never 0, which a particle born before the attribute existed holds: of no source a filter
-/// names.
+/// names. Never the source's index, which a recompile shifts
+/// (`285-Particle Filters and Several Renderers.md`).
 pub fn source_hash(source: NodeId) -> u32 {
     let hash = utils::stable_hash(&source.to_string());
     #[expect(

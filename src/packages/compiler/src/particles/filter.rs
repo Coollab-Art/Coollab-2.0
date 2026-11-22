@@ -136,7 +136,7 @@ fn condition_function(condition: &str, parameters: &[(AttributeKey, Encoding)]) 
 
 /// The function `module` declares, a condition's: a user error when it declares anything else, or
 /// its body is more than its `return` - a condition closing the function early
-/// (`true; } fn main() -> bool { return true`).
+/// (`true; } fn main() -> bool { return true`) (`285-Particle Filters and Several Renderers.md`).
 fn condition_function_of(module: &Module) -> Result<(Handle<Function>, &Function)> {
     let more_than_an_expression =
         || user_error!("the filter's condition is more than an expression").fix(WRITE_A_CONDITION);
@@ -174,7 +174,8 @@ fn lowers_an_expression(statement: &Statement) -> bool {
     }
 }
 
-/// Whether `function` reads its argument at `index`.
+/// Whether `function` reads its argument at `index`: naga says what a condition reads, never a
+/// tokenizer guessing WGSL's lexing (`285-Particle Filters and Several Renderers.md`).
 fn reads_argument(function: &Function, info: &FunctionInfo, index: usize) -> bool {
     (function.expressions.iter()).any(|(handle, expression)| match expression {
         Expression::FunctionArgument(argument) => {
