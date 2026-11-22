@@ -197,7 +197,8 @@ pub fn create(folder: &Path, manifest: &Manifest, snapshot: Option<&Snapshot>) -
 }
 
 /// The files of a new project holding what `loro` holds now, by their path
-/// in its folder: what a bug report sends, for us to open.
+/// in its folder: what a bug report sends, for us to open
+/// (`286-Bug Report Project.md`).
 pub fn copy_files(loro: &LoroDoc, id: String) -> Result<Vec<(PathBuf, Vec<u8>)>> {
     let snapshot = Snapshot::of_state(loro)?;
     Ok(vec![

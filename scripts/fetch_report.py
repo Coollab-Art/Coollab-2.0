@@ -11,7 +11,7 @@ deletes the report, from the bucket and here.
 Reads a read-only R2 API token from the environment: `COOLLAB_R2_ACCOUNT_ID`,
 `COOLLAB_R2_ACCESS_KEY_ID`, `COOLLAB_R2_SECRET_ACCESS_KEY`; `--delete` alone
 uses a read-write one, `COOLLAB_R2_WRITE_ACCESS_KEY_ID` and
-`COOLLAB_R2_WRITE_SECRET_ACCESS_KEY`. On Windows, a
+`COOLLAB_R2_WRITE_SECRET_ACCESS_KEY` (`287-Reading Bug Reports.md`). On Windows, a
 variable set for the user but not yet seen by this process (the editor was
 not restarted since) is read from the registry.
 """

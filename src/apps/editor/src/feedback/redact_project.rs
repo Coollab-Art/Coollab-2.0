@@ -2,7 +2,7 @@
 //! the home folder in its paths reads `~`, and the people who edited it -
 //! "Jules (laptop)", their OS user and machine names by default - read
 //! "Person 1", "Person 2". The project still opens: its files were not sent
-//! anyway, and a person's name is only shown.
+//! anyway, and a person's name is only shown (`286-Bug Report Project.md`).
 
 use crate::logging::redact_home;
 use loro::{Container, LoroDoc, LoroValue, UpdateOptions, ValueOrContainer};
