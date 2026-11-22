@@ -10,7 +10,7 @@ use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
 use slots::prelude::{FrequencyValue, Value};
-use slots::{EditingSpec, SlotId};
+use slots::{ArchetypePart, EditingSpec, SlotId};
 
 pub(super) fn show_node(
     ui: &mut Ui,
@@ -59,6 +59,7 @@ pub(super) fn show_node(
         }
         UiNodeKind::Input(input) => {
             label_editor(ui, id, &input.label, commands);
+            part_hint(ui, input.archetype_part);
             hint(
                 ui,
                 "An input of the scene: the nodes placing the scene show a pin for it, starting at its default.",
@@ -71,6 +72,7 @@ pub(super) fn show_node(
         }
         UiNodeKind::Output(output) => {
             label_editor(ui, id, &output.label, commands);
+            part_hint(ui, output.archetype_part);
             return hint(
                 ui,
                 "An output of the scene: what is wired into it, it gives.",
@@ -92,6 +94,20 @@ pub(super) fn show_node(
         hint(
             ui,
             "Nothing to set: each of its inputs is wired, or takes what only a wire gives.",
+        );
+    }
+}
+
+/// The part of its scene's archetype an Input or an Output plays, which
+/// keeps it in its scene; nothing for one playing none.
+fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
+    if let Some(part) = part {
+        hint(
+            ui,
+            &format!(
+                "{}: it makes the scene what it is, so it can't be deleted.",
+                part.label()
+            ),
         );
     }
 }

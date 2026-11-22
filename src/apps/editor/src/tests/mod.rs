@@ -28,6 +28,7 @@ mod project;
 mod quit;
 mod runtime;
 mod scenes;
+mod templates;
 mod settings;
 mod split_pins;
 mod sync;

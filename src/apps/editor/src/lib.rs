@@ -90,6 +90,7 @@ mod whos_here;
 mod widgets;
 mod wire_conversion;
 
+use coollab_formats::GraphTemplate;
 use egui_winit::accesskit_winit;
 use std::sync::Arc;
 use std::time::Duration;
@@ -244,6 +245,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 window: Some(window.clone()),
                 watch_for_freezes: true,
                 clock: None,
+                first_scene: Some(GraphTemplate::ImageGenerator),
             };
             EditorWindow::new(window.clone(), self.window_mode, environment)
         })();

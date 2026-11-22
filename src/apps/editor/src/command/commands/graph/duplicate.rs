@@ -48,7 +48,8 @@ impl Command for Duplicate {
             .iter()
             .find_map(|node| ctx.document.scene_of(*node))
             .internal_context("duplicating nodes of no scene, which availability refuses")?;
-        let portable = PortableNodes::of(ctx.document, &nodes, project_folder(ctx));
+        let portable =
+            PortableNodes::of(ctx.document, &nodes, project_folder(ctx)).without_archetype_parts();
         let height = height(ctx, &portable);
         let added = add_portable_nodes(ctx, portable, scene, egui::vec2(0.0, height + GAP))?;
 

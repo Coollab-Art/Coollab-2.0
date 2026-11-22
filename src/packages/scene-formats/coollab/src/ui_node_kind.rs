@@ -116,7 +116,7 @@ impl AuthoredSceneKind {
 /// What a node graph scene is made from: the Input and Output UiNodes playing
 /// its archetype's parts, locked for its whole life. Nothing stores it: the
 /// parts its UiNodes play say what the scene is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema, strum::EnumIter)]
 #[serde(rename_all = "snake_case")]
 pub enum GraphTemplate {
     ImageGenerator,

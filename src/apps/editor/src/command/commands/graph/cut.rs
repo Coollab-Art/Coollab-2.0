@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use utils::Result;
 
 /// Put nodes on the clipboard, as `graph.copy` does, and remove them with
-/// their wires.
+/// their wires, but for those playing the scene's part, which stay.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Cut {
@@ -31,7 +31,13 @@ impl Command for Cut {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        super::require_some_nodes(ctx, &self.nodes)
+        match super::require_some_nodes(ctx, &self.nodes) {
+            Availability::Available => {
+                let nodes: Vec<NodeId> = self.nodes.iter().copied().collect();
+                super::require_some_unlocked(ctx, &nodes)
+            }
+            unavailable @ Availability::Unavailable { .. } => unavailable,
+        }
     }
 
     fn display_name(&self) -> String {

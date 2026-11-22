@@ -470,6 +470,26 @@ impl fmt::Display for ArchetypePart {
 }
 
 impl ArchetypePart {
+    /// What the user reads it as: "Transition: From".
+    pub fn label(self) -> &'static str {
+        match self {
+            ArchetypePart::GeneratorOutput => "Generator: Output",
+            ArchetypePart::ModifierInput => "Modifier: Input",
+            ArchetypePart::ModifierOutput => "Modifier: Output",
+            ArchetypePart::RendererInput => "Renderer: Input",
+            ArchetypePart::RendererOutput => "Renderer: Output",
+            ArchetypePart::AnalyzerInput => "Analyzer: Input",
+            ArchetypePart::SinkInput => "Sink: Input",
+            ArchetypePart::TransitionFrom => "Transition: From",
+            ArchetypePart::TransitionTo => "Transition: To",
+            ArchetypePart::TransitionProgress => "Transition: Progress",
+            ArchetypePart::TransitionOutput => "Transition: Output",
+            ArchetypePart::BlendOver => "Blend: Over",
+            ArchetypePart::BlendUnder => "Blend: Under",
+            ArchetypePart::BlendOutput => "Blend: Output",
+        }
+    }
+
     pub fn side(self) -> Side {
         match self {
             ArchetypePart::ModifierInput

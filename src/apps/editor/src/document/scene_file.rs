@@ -102,6 +102,16 @@ impl SceneFile {
 }
 
 impl PortableNodes {
+    /// The same UiNodes, none playing a part of its graph's archetype: what
+    /// a paste or a duplicate adds, so a scene never gains a second Input of
+    /// its template's. A scene file keeps its parts.
+    pub fn without_archetype_parts(mut self) -> Self {
+        for node in &mut self.nodes {
+            node.kind = node.kind.clone().without_archetype_part();
+        }
+        self
+    }
+
     /// The UiNodes `nodes` of `document` - those still in it - with the wires
     /// between them, hidden ones included. The files they use are in the
     /// project at `folder`.

@@ -3,21 +3,13 @@
 
 use super::{connect, place, undo, wires};
 use crate::command::commands::scene;
-use crate::command::{CommandCompletion, CommandOutput};
-use crate::document::{AuthoredSceneSpec, SceneId};
+use crate::command::CommandCompletion;
+use crate::document::SceneId;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 
 fn add_scene(editor: &mut TestEditor) -> SceneId {
-    let completion = editor
-        .run_command(scene::Add {
-            spec: AuthoredSceneSpec::Graph,
-        })
-        .unwrap();
-    let CommandCompletion::Done(CommandOutput::Json(json)) = completion else {
-        panic!("expected the scene's id, got {completion:?}");
-    };
-    serde_json::from_value(json["scene"].clone()).unwrap()
+    editor.add_blank_graph_scene()
 }
 
 fn node_count(editor: &TestEditor, scene: SceneId) -> usize {

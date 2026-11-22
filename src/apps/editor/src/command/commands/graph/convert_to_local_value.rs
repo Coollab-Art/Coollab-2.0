@@ -27,6 +27,14 @@ impl Command for ConvertToLocalValue {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match available_node(ctx, self.node) {
+            Ok((_, UiNodeKind::Input(input))) if input.archetype_part.is_some() => {
+                Availability::Unavailable {
+                    reason: format!(
+                        "the input '{}' plays the scene's part, so it stays an Input: make another scene from another template instead",
+                        input.label
+                    ),
+                }
+            }
             Ok((_, UiNodeKind::Input(input))) if input.takes_a_value() => Availability::Available,
             Ok((_, UiNodeKind::Input(input))) => Availability::Unavailable {
                 reason: format!(

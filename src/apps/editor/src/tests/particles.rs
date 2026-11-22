@@ -6,6 +6,7 @@
 
 use super::is_shown;
 use super::preview::export;
+use crate::command::commands::scene::AddedScene;
 use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::runtime::ReadCounters;
@@ -14,7 +15,7 @@ use crate::command::commands::{canvas, nodes_menu, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
 use crate::document::{
-    AuthoredSceneSpec, NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id,
+    NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id,
 };
 use crate::errors::StatusKey;
 use crate::node_graph::NodesMenuContext;
@@ -40,7 +41,7 @@ fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
     editor.expect_errors_carrying::<ParticleHint>();
     editor
         .run_command(scene::Add {
-            spec: AuthoredSceneSpec::Particles {
+            scene: AddedScene::Particles {
                 dimension: Dimension::Two,
             },
         })
@@ -309,8 +310,8 @@ fn an_empty_particle_scene_compiles_nothing_and_errs_nothing() {
 }
 
 /// Inside a particle scene, a renderer draws the scene's particles: its
-/// input of them is drawn as an inherited one, a wire into it is refused,
-/// and previewing the renderer on its own shows the whole scene, its spray
+/// input of them is drawn as an inherited one, which takes no number, and
+/// previewing the renderer on its own shows the whole scene, its spray
 /// animating, with no error.
 #[test]
 fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
@@ -359,6 +360,43 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
             node: Some(sprites),
         })
         .unwrap();
+    assert!(editor.errors.status(&StatusKey::Compile).is_none());
+}
+
+/// A Table wired into a renderer's particles input makes it an ordinary
+/// UiNode drawing that Table: the wire is accepted, and the scene still
+/// draws its particles, with its implicit sprites.
+#[test]
+fn a_wire_into_a_renderer_s_particles_input_is_accepted() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
+    let sprites_scene = (built_in_scenes().iter())
+        .find(|scene| scene.id == "particles.sprites")
+        .unwrap();
+    let sprites = editor.node(AddNode {
+        placing: LibraryEntryId::built_in(sprites_scene).into(),
+        scene: particles,
+        pos: Pos2::ZERO,
+    });
+    let table = new_table_of_positions(&mut editor, particles);
+    let wire = graph::Connect {
+        from: OutPin {
+            node: table,
+            output: output_id("table"),
+        },
+        to: InPin {
+            node: sprites,
+            input: input_id("particles"),
+        },
+        quick_fix: None,
+    };
+    let completion = editor.run_command(wire).unwrap();
+    assert!(!matches!(completion, CommandCompletion::Unavailable { .. }));
+    let wired = (editor.document().scene_graph(particles).unwrap().wires().iter())
+        .any(|wire| wire.from.node == table && wire.to.node == sprites);
+    assert!(wired);
+    editor.settle();
     assert!(editor.errors.status(&StatusKey::Compile).is_none());
 }
 
@@ -655,10 +693,7 @@ fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
         scene: particles,
         pos: Pos2::ZERO,
     });
-    let answer = editor.run_command_json(scene::Add {
-        spec: AuthoredSceneSpec::Graph,
-    });
-    let inner: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
+    let inner = editor.add_blank_graph_scene();
     let placed = place_particles_previewed(&mut editor, inner, particles, -1.0);
     let output = editor.node(AddNode {
         placing: Placing::OwnUiNode("output.image".to_owned()),
@@ -808,10 +843,7 @@ fn a_particle_scene_with_no_renderer_draws_its_particles_as_sprites() {
     assert!(lit, "the preview shows no particle");
 
     // The Table alone, drawn by a renderer outside the scene.
-    let answer = editor.run_command_json(scene::Add {
-        spec: AuthoredSceneSpec::Graph,
-    });
-    let graph: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
+    let graph = editor.add_blank_graph_scene();
     editor.run_command(scene::Show { scene: graph }).unwrap();
     let placed = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(particles)),
@@ -889,10 +921,7 @@ fn render_passes_over_frames(editor: &mut TestEditor) -> u64 {
 /// A new graph scene, shown, placing `particles` with its image wired to
 /// its output.
 fn graph_scene_showing(editor: &mut TestEditor, particles: SceneId) -> SceneId {
-    let answer = editor.run_command_json(scene::Add {
-        spec: AuthoredSceneSpec::Graph,
-    });
-    let graph: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
+    let graph = editor.add_blank_graph_scene();
     editor.run_command(scene::Show { scene: graph }).unwrap();
     let placed = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(particles)),
@@ -923,6 +952,33 @@ fn graph_scene_showing(editor: &mut TestEditor, particles: SceneId) -> SceneId {
 /// A new table in `particles`, of one row whose column `at` plays the
 /// particles' position, wired into "Particles from Table".
 fn table_into_a_population(editor: &mut TestEditor, particles: SceneId) {
+    let table_node = new_table_of_positions(editor, particles);
+    let population = editor.node(AddNode {
+        placing: Placing::OwnUiNode("particles.from_table".to_owned()),
+        scene: particles,
+        pos: Pos2::ZERO,
+    });
+    editor
+        .run_command(graph::Connect {
+            from: OutPin {
+                node: table_node,
+                output: output_id("table"),
+            },
+            to: InPin {
+                node: population,
+                input: input_id(GRAPH_UI_NODE_PIN),
+            },
+            quick_fix: None,
+        })
+        .unwrap();
+    editor.settle();
+    // Nothing was wired into it before the wire.
+    assert!(editor.take_error().is_some());
+}
+
+/// The UiNode of a new table in `particles`, of one row whose column `at`
+/// plays the particles' position.
+fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId {
     let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
         .run_command(table::New {
             place_at: Some(PlaceAt {
@@ -959,29 +1015,8 @@ fn table_into_a_population(editor: &mut TestEditor, particles: SceneId) {
             at: None,
         })
         .unwrap();
-    let table_node = (editor.document().nodes())
+    (editor.document().nodes())
         .find(|(_, node)| node.payload.scene() == Some(table))
         .map(|(id, _)| id)
-        .unwrap();
-    let population = editor.node(AddNode {
-        placing: Placing::OwnUiNode("particles.from_table".to_owned()),
-        scene: particles,
-        pos: Pos2::ZERO,
-    });
-    editor
-        .run_command(graph::Connect {
-            from: OutPin {
-                node: table_node,
-                output: output_id("table"),
-            },
-            to: InPin {
-                node: population,
-                input: input_id(GRAPH_UI_NODE_PIN),
-            },
-            quick_fix: None,
-        })
-        .unwrap();
-    editor.settle();
-    // Nothing was wired into it before the wire.
-    assert!(editor.take_error().is_some());
+        .unwrap()
 }

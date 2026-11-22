@@ -14,6 +14,8 @@ use utils::Result;
 /// out of `A -> B -> C` leaves `A -> C`. The canvas works the bridges out
 /// (`Graph::bridges_over`); nodes and wires already gone are skipped rather
 /// than refused, since a delete of what is left is still what was meant.
+/// The nodes playing the scene's part (its template's Inputs and Outputs)
+/// stay, with what they feed.
 #[derive(Deserialize, JsonSchema)]
 pub struct Delete {
     pub nodes: Vec<NodeId>,
@@ -33,13 +35,15 @@ impl Command for Delete {
         Ok(CommandOutput::Nothing.into())
     }
 
-    fn availability(&self, _ctx: &CommandContext) -> Availability {
+    fn availability(&self, ctx: &CommandContext) -> Availability {
         if self.nodes.is_empty() && self.wires.is_empty() {
-            Availability::Unavailable {
+            return Availability::Unavailable {
                 reason: "nothing is selected - select a node or a wire first".to_owned(),
-            }
-        } else {
-            Availability::Available
+            };
+        }
+        match self.wires.is_empty() {
+            true => super::require_some_unlocked(ctx, &self.nodes),
+            false => Availability::Available,
         }
     }
 

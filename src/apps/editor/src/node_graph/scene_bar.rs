@@ -1,10 +1,9 @@
 //! The row of scene tabs above the canvas: click to show one, double-click to
-//! rename it, `x` to delete it, `+` to add one, asking its kind. At its end,
+//! rename it, `x` to delete it, `+` to add one, asking its template. At its end,
 //! the toggle of the UiNodes' performance badges.
 
 use crate::command::{CommandQueue, commands};
-use crate::document::{AuthoredSceneSpec, Document, SceneId};
-use compiler::particles::Dimension;
+use crate::document::{Document, SceneId};
 use egui::{Key, Ui};
 
 pub(super) fn show(
@@ -53,15 +52,9 @@ pub(super) fn show(
             }
         }
         ui.menu_button("+", |ui| {
-            for spec in [
-                AuthoredSceneSpec::Graph,
-                // TODO(Particles) a 3D particle scene, once a 3D renderer draws one.
-                AuthoredSceneSpec::Particles {
-                    dimension: Dimension::Two,
-                },
-            ] {
-                if ui.button(spec.kind().label()).clicked() {
-                    commands.push(commands::scene::Add { spec });
+            for scene in commands::scene::AddedScene::offered() {
+                if ui.button(scene.label()).clicked() {
+                    commands.push(commands::scene::Add { scene });
                     ui.close();
                 }
             }

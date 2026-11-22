@@ -34,6 +34,7 @@ mod ui_automation;
 pub(crate) use graph::{PreviewClock, first_image, role_values};
 pub use painting::PaintTarget;
 
+use coollab_formats::GraphTemplate;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -126,6 +127,10 @@ pub struct EditorEnvironment {
     /// Where the task system's "now" comes from: a test drives it by hand.
     /// `None` is the system's clock.
     pub clock: Option<tasks::Clock>,
+    /// What the scene a project with none is given is made from: an image
+    /// generator, the scene every new project starts with. `None` leaves it
+    /// empty, the blank canvas a test places its own UiNodes on.
+    pub first_scene: Option<GraphTemplate>,
 }
 
 /// What the files a project uses were looked for at: the project, the
@@ -202,6 +207,8 @@ pub struct EditorState {
     /// An import asking the user what to do with its big files.
     large_import: Option<LargeImport>,
     tasks: Tasks,
+    /// What a project with no scene is given ([`EditorEnvironment::first_scene`]).
+    first_scene: Option<GraphTemplate>,
     /// The preview's compile in flight, until the frame that applies it.
     compiling: Option<Compiling>,
     /// The UiNodes of the graph the preview's simulation was compiled from:
@@ -299,6 +306,7 @@ impl EditorState {
             window,
             watch_for_freezes,
             clock,
+            first_scene,
         } = environment;
         let scene_library = scene_library.with_user_root(&directories.library);
         let device = runtime.gpu().device.clone();
@@ -452,6 +460,7 @@ impl EditorState {
             project_watch: None,
             watch_looked_for_at: None,
             tasks,
+            first_scene,
             compiling: None,
             simulated_node_ids: Vec::new(),
             gpu_lane: GpuLane {

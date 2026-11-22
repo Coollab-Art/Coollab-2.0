@@ -11,7 +11,7 @@ pub(in crate::command) mod show;
 pub(in crate::command) mod update_all_from_origin;
 pub(in crate::command) mod update_from_origin;
 
-pub use add::Add;
+pub use add::{Add, AddedScene, template_ui_nodes};
 pub use add_exported::AddExported;
 pub use delete::Delete;
 pub use export::Export;

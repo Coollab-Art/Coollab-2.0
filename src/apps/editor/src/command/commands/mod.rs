@@ -35,10 +35,9 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, AuthoredSceneSpec, Edit, NewVersion, NodeId, PortableAsset,
+    AssetFile, AssetId, AssetPlan, Edit, NewVersion, NodeId, PortableAsset,
     PortableNodes, PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
-use compiler::particles::Dimension;
 use coollab_formats::own_ui_node;
 use coollab_scenes::LibraryEntryId;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -65,15 +64,6 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(process::Status),
         Box::new(process::Quit),
         Box::new(project::New),
-        Box::new(scene::Add {
-            spec: AuthoredSceneSpec::Graph,
-        }),
-        // TODO(Particles) a 3D particle scene, once a 3D renderer draws one.
-        Box::new(scene::Add {
-            spec: AuthoredSceneSpec::Particles {
-                dimension: Dimension::Two,
-            },
-        }),
         Box::new(table::New::default()),
         Box::new(scene::UpdateAllFromOrigin),
         Box::new(scene::ExportDialog),
@@ -95,6 +85,9 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(feedback::Open::default()),
         Box::new(tasks::StartDummy::default()),
     ];
+    for scene in scene::AddedScene::offered() {
+        palette_commands.push(Box::new(scene::Add { scene }));
+    }
     for option in crate::debug_options::all_options() {
         for value in [true, false] {
             palette_commands.push(Box::new(debug_options::Set {

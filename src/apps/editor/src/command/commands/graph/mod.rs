@@ -114,34 +114,68 @@ fn available_wire(
 }
 
 /// The edits that remove the UiNodes `nodes` - each with every wire touching
-/// it - plus `wires`, then close the chains they sat in with `bridges`.
+/// it - plus `wires`, then close the chains they sat in with `bridges`. A
+/// locked UiNode stays (`UiNodeKind::is_locked`), and so does every wire it
+/// feeds: a bridge landing on an input it still feeds is dropped.
 fn delete_edits(
     document: &Document,
     nodes: &[NodeId],
     wires: &[Wire<NodeId>],
     bridges: &[Wire<NodeId>],
 ) -> Vec<Edit> {
-    let mut edits: Vec<Edit> = wires
+    let removed: Vec<NodeId> = (nodes.iter().copied())
+        .filter(|node| document.contains(*node) && !is_locked(document, *node))
+        .collect();
+    let removed_wires: Vec<Wire<NodeId>> = wires
         .iter()
         .filter(|wire| {
-            !nodes.contains(&wire.from.node)
-                && !nodes.contains(&wire.to.node)
+            !removed.contains(&wire.from.node)
+                && !removed.contains(&wire.to.node)
                 && document
                     .graph_of(wire.to.node)
                     .is_some_and(|graph| graph.wires().contains(wire))
         })
-        .map(|wire| Edit::RemoveWire(*wire))
+        .copied()
         .collect();
-    edits.extend(
-        nodes
-            .iter()
-            .filter(|node| document.contains(**node))
-            .map(|node| Edit::RemoveNode(*node)),
-    );
+    let mut edits: Vec<Edit> = removed_wires.iter().map(|wire| Edit::RemoveWire(*wire)).collect();
+    edits.extend(removed.iter().map(|node| Edit::RemoveNode(*node)));
     // A bridge lands on the input the removed UiNode used to feed, which the
-    // wires above just freed.
-    edits.extend(bridges.iter().map(|bridge| Edit::AddWire(*bridge)));
+    // wires above just freed - unless a UiNode that stays still feeds it.
+    let still_fed = |bridge: &Wire<NodeId>| {
+        document.graph_of(bridge.to.node).is_some_and(|graph| {
+            graph.wires().iter().any(|wire| {
+                wire.to == bridge.to
+                    && !removed.contains(&wire.from.node)
+                    && !removed_wires.contains(wire)
+            })
+        })
+    };
+    edits.extend(
+        (bridges.iter())
+            .filter(|bridge| !still_fed(bridge))
+            .map(|bridge| Edit::AddWire(*bridge)),
+    );
     edits
+}
+
+/// Whether the UiNode `node` plays a part of its graph's archetype, which
+/// no delete, cut or conversion takes away.
+fn is_locked(document: &Document, node: NodeId) -> bool {
+    (document.node(node)).is_some_and(|placed| placed.payload.kind().is_locked())
+}
+
+/// Unavailable when every one of `nodes` still in the document is locked:
+/// what a delete or a cut of them would leave untouched.
+fn require_some_unlocked(ctx: &CommandContext, nodes: &[NodeId]) -> Availability {
+    let present: Vec<NodeId> = (nodes.iter().copied())
+        .filter(|node| ctx.document.contains(*node))
+        .collect();
+    if !present.is_empty() && present.iter().all(|node| is_locked(ctx.document, *node)) {
+        return Availability::Unavailable {
+            reason: "these nodes play the scene's part (its main inputs and outputs) and stay: make another scene from another template instead".to_owned(),
+        };
+    }
+    Availability::Available
 }
 
 /// Available while any of the UiNodes `nodes` is still in the document:

@@ -70,11 +70,11 @@ pub struct UiNode {
     /// What errors and profiles call it: its name and its id. Display only;
     /// what keys its unwired pins' values is its id. Set with `interface`.
     pub(super) instance_label: String,
-    /// The input the scene it is placed in feeds itself, no wire: a
-    /// renderer's particles, in a particle scene
+    /// The input the scene it is placed in feeds itself while no wire does:
+    /// a renderer's particles, in a particle scene
     /// (`coollab_formats::ui_graph::particles_input`). Drawn as an inherited
-    /// input is, and refused a wire (`Document::compute_plug`). Set with
-    /// `interface`.
+    /// input is; a wire into it makes the UiNode an ordinary one, drawing
+    /// what is wired (`draws_particles`). Set with `interface`.
     pub(super) implicit_input: Option<SlotId>,
 }
 
@@ -148,7 +148,7 @@ pub enum PinKind {
     Split,
     /// A slot the scene placing it feeds: one playing an inherited role, on
     /// Auto unless a wire overrides it - see [`UiNode::inherited_inputs`] -
-    /// or an implicit input, which no wire overrides - see
+    /// or an implicit input, filled by its scene unless a wire feeds it - see
     /// [`UiNode::is_implicit_input`].
     Inherited,
 }

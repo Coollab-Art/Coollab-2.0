@@ -28,7 +28,7 @@ pub struct Paste {
 
 impl Command for Paste {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let nodes = PortableNodes::from_clipboard_text(&self.text)?;
+        let nodes = PortableNodes::from_clipboard_text(&self.text)?.without_archetype_parts();
         let offset = nodes
             .top_left()
             .map_or(egui::Vec2::ZERO, |top_left| self.at - top_left);
