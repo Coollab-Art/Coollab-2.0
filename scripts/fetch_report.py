@@ -5,10 +5,13 @@ website's `functions/api/feedback.js` stores them in.
 folder into `private/reports/<id>/`, unpacks its gzipped parts next to them
 and its project into `project/`, a folder the editor opens (with a cap: the
 size a gzip or a zip says it unpacks to can be faked) and prints its
-`report.json`. Without an id, it lists the latest reports.
+`report.json`. Without an id, it lists the latest reports. `--delete <id>`
+deletes the report, from the bucket and here.
 
 Reads a read-only R2 API token from the environment: `COOLLAB_R2_ACCOUNT_ID`,
-`COOLLAB_R2_ACCESS_KEY_ID`, `COOLLAB_R2_SECRET_ACCESS_KEY`. On Windows, a
+`COOLLAB_R2_ACCESS_KEY_ID`, `COOLLAB_R2_SECRET_ACCESS_KEY`; `--delete` alone
+uses a read-write one, `COOLLAB_R2_WRITE_ACCESS_KEY_ID` and
+`COOLLAB_R2_WRITE_SECRET_ACCESS_KEY`. On Windows, a
 variable set for the user but not yet seen by this process (the editor was
 not restarted since) is read from the registry.
 """
@@ -21,6 +24,7 @@ import hmac
 import json
 import os
 import re
+import shutil
 import sys
 import urllib.error
 import urllib.parse
@@ -43,14 +47,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("id", nargs="?", help="the report's id, e.g. 2026-10-18-1a2b3c4d; omit it to list the latest")
     parser.add_argument("--latest", type=int, default=10, help="how many reports to list without an id")
+    parser.add_argument("--delete", action="store_true", help="delete the report from the bucket, and its local copy")
     args = parser.parse_args()
 
     client = R2Client(environment("COOLLAB_R2_ACCOUNT_ID"), environment("COOLLAB_R2_ACCESS_KEY_ID"), environment("COOLLAB_R2_SECRET_ACCESS_KEY"))
     if args.id is None:
+        if args.delete:
+            sys.exit("--delete takes the id of the one report to delete")
         list_latest(client, args.latest)
+        return
+    if not REPORT_ID.match(args.id):
+        sys.exit(f"{args.id!r} is not a report id, which looks like 2026-10-18-1a2b3c4d")
+    if args.delete:
+        writer = R2Client(environment("COOLLAB_R2_ACCOUNT_ID"), environment("COOLLAB_R2_WRITE_ACCESS_KEY_ID"), environment("COOLLAB_R2_WRITE_SECRET_ACCESS_KEY"))
+        delete(client, writer, args.id)
     else:
-        if not REPORT_ID.match(args.id):
-            sys.exit(f"{args.id!r} is not a report id, which looks like 2026-10-18-1a2b3c4d")
         download(client, args.id)
 
 
@@ -86,6 +97,22 @@ def download(client, report_id):
         print(f"Its project opens in the editor: {folder / 'project' / 'project.coollab'}")
     print()
     print((folder / "report.json").read_text(encoding="utf-8"))
+
+
+def delete(client, writer, report_id):
+    """Deletes every object of the report's folder - and nothing else: the
+    folder is named by an id checked whole - then its local copy."""
+    keys = client.list_keys(f"{report_id}/")
+    if not keys:
+        sys.exit(f"no report {report_id} in the bucket")
+    for key in keys:
+        writer.request(key, {}, method="DELETE")
+    if client.list_keys(f"{report_id}/"):
+        sys.exit(f"{report_id} is still in the bucket after deleting it")
+    local = OUTPUT_FOLDER / report_id
+    if local.is_dir():
+        shutil.rmtree(local)
+    print(f"Deleted {report_id}: {', '.join(key.removeprefix(f'{report_id}/') for key in keys)}")
 
 
 def unpack_project(path, into):
@@ -148,14 +175,14 @@ class R2Client:
     def texts(page, path):
         return [element.text for element in page.findall(path, S3_NAMESPACE)]
 
-    def request(self, key, query):
+    def request(self, key, query, method="GET"):
         path = "/" + urllib.parse.quote(f"{BUCKET}/{key}" if key else BUCKET, safe="/-_.~")
         query_string = "&".join(f"{quote(name)}={quote(value)}" for name, value in sorted(query.items()))
         now = datetime.datetime.now(datetime.timezone.utc)
         timestamp = now.strftime("%Y%m%dT%H%M%SZ")
         headers = {"host": self.host, "x-amz-content-sha256": hashlib.sha256(b"").hexdigest(), "x-amz-date": timestamp}
         signed_headers = ";".join(sorted(headers))
-        canonical_request = "\n".join(["GET", path, query_string, *(f"{name}:{headers[name]}" for name in sorted(headers)), "", signed_headers, headers["x-amz-content-sha256"]])
+        canonical_request = "\n".join([method, path, query_string, *(f"{name}:{headers[name]}" for name in sorted(headers)), "", signed_headers, headers["x-amz-content-sha256"]])
         scope = f"{now:%Y%m%d}/auto/s3/aws4_request"
         string_to_sign = "\n".join(["AWS4-HMAC-SHA256", timestamp, scope, hashlib.sha256(canonical_request.encode()).hexdigest()])
         key_bytes = f"AWS4{self.secret_access_key}".encode()
@@ -165,10 +192,10 @@ class R2Client:
         headers["authorization"] = f"AWS4-HMAC-SHA256 Credential={self.access_key_id}/{scope}, SignedHeaders={signed_headers}, Signature={signature}"
         url = f"https://{self.host}{path}" + (f"?{query_string}" if query_string else "")
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=headers)) as response:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers, method=method)) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
-            sys.exit(f"R2 refused GET {key or BUCKET}: {error.code} {error.read().decode(errors='replace')}")
+            sys.exit(f"R2 refused {method} {key or BUCKET}: {error.code} {error.read().decode(errors='replace')}")
 
 
 def quote(text):

@@ -31,6 +31,11 @@ Read the code at the report's commit (`git show <commit>:<path>`), not at HEAD: 
 
 Test first, as for any bug (`guidelines/testing.md`): the test reproduces the report's case.
 
-## 6. Report back
+## 6. Report back, then delete
 
-What the report said, the cause, the fix (its commits) - or why it didn't reproduce. If the report has an `email`, tell the user, so they can answer it; never write to it yourself. Deleting a report a user asked to have deleted is the user's, in the R2 dashboard (`website/README.md`).
+What the report said, the cause, the fix (its commits) - or why it didn't reproduce. If the report has an `email`, write it out in the conversation: deleting the report deletes it, and the user writes to them; never write to it yourself.
+
+A handled report is deleted, so the bucket holds only what is left to do - `python -I scripts/fetch_report.py --delete <id>`, after asking the user, since nothing brings it back:
+
+- **Fixed**: the fix's commit names the report's id, which is all that stays of it (`git log --grep <id>`). Its duplicates go with it.
+- **Not reproduced, or not to be fixed**: only once the user says they answered the reporter.
