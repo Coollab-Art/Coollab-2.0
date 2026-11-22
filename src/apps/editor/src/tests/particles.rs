@@ -216,7 +216,8 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<LibraryEntryId> {
 /// What the menu does not offer, a command placing it is refused too.
 #[test]
 fn a_node_graph_refuses_a_rule() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let graph = editor.shown_scene();
     let placed = editor.run_command(AddNode {
         placing: entry_id(SPRAY).into(),
@@ -225,7 +226,7 @@ fn a_node_graph_refuses_a_rule() {
     });
     assert!(placed.is_err());
     editor.take_error();
-    assert!(editor.document().nodes().next().is_none());
+    assert!(editor.shown_graph().nodes().next().is_none());
 }
 
 /// A rule file edited in the library is offered as an update of its copy,
@@ -294,12 +295,13 @@ fn a_rule_file_dropped_on_a_particle_scene_places_a_rule() {
 /// Dropped on a node graph, which holds no rule, it is refused.
 #[test]
 fn a_rule_file_dropped_on_a_node_graph_is_refused() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let graph = editor.shown_scene();
     drop_spray_file(&mut editor, graph);
     let error = editor.take_error().unwrap();
     assert_eq!(error.kind(), utils::ErrorKind::User);
-    assert!(editor.document().nodes().next().is_none());
+    assert!(editor.shown_graph().nodes().next().is_none());
 }
 
 /// A fresh particle scene makes no particles yet: the preview shows a hint,
@@ -840,7 +842,8 @@ fn a_particle_scene_wired_to_a_graph_output_renders() {
 /// its own, its image unread.
 #[test]
 fn a_particle_scene_with_no_renderer_draws_its_particles_as_sprites() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
     let implicit_draws = render_passes_over_frames(&mut editor);

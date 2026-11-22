@@ -95,7 +95,8 @@ fn preview_ran_ops(editor: &TestEditor) -> bool {
 
 #[test]
 fn nodes_off_screen_draw_nothing() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let on_screen = place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
     let shapes_before = shape_count(&editor);
@@ -104,7 +105,7 @@ fn nodes_off_screen_draw_nothing() {
     place(&mut editor, "generator.fs", far);
     for round in 1..=8 {
         let off_screen: BTreeSet<NodeId> = editor
-            .document()
+            .shown_graph()
             .nodes()
             .map(|(id, _)| id)
             .filter(|id| *id != on_screen)
@@ -119,7 +120,7 @@ fn nodes_off_screen_draw_nothing() {
         })
         .unwrap();
     editor.settle();
-    let off_screen_nodes = editor.document().nodes().count() - 1;
+    let off_screen_nodes = editor.shown_graph().nodes().count() - 1;
     assert_eq!(off_screen_nodes, 256);
     let shapes_after = shape_count(&editor);
     assert!(

@@ -43,7 +43,8 @@ fn splicing_a_node_into_a_wire_routes_the_wire_through_it_in_one_undo() {
 
 #[test]
 fn a_node_added_on_a_dangling_wire_is_wired_to_it() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
 
     let added = editor.node(graph::AddNodeCompletingWire {
@@ -82,7 +83,8 @@ fn nudging_moves_by_the_delta_and_undoes() {
 /// selection, previewing a node moves it, and nothing lands in the history.
 #[test]
 fn selecting_and_previewing_a_node_leave_no_undo_entry() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     let second = place(&mut editor, "generator.fs", Pos2::new(300.0, 0.0));
 

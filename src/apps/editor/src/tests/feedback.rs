@@ -56,7 +56,8 @@ fn a_preview_holds_what_would_be_sent() {
 /// other.
 #[test]
 fn a_bug_report_s_project_opens_and_is_edited() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
     let files = ProjectToSend::of(editor.document())
@@ -76,11 +77,11 @@ fn a_bug_report_s_project_opens_and_is_edited() {
             path: folder.path().join(MANIFEST),
         })
         .unwrap();
-    assert_eq!(editor.document().graph().nodes().count(), 1);
+    assert_eq!(editor.shown_graph().nodes().count(), 1);
     place(&mut editor, "generator.fs", Pos2::new(100.0, 0.0));
     editor.settle();
     let editor = editor.restart();
-    assert_eq!(editor.document().graph().nodes().count(), 2);
+    assert_eq!(editor.shown_graph().nodes().count(), 2);
 }
 
 /// A report says something: an empty one is refused, not sent.

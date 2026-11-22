@@ -272,7 +272,8 @@ fn doubled_value(editor: &mut TestEditor) -> (NodeId, NodeId) {
 /// of its own input.
 #[test]
 fn a_value_s_edit_does_not_recompile() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let (value, _) = doubled_value(&mut editor);
     assert_eq!(previewed_number(&mut editor), 3.0);
     let (before, compiles) = (compile_key_of(&editor, value), editor.compiles_ended());
@@ -291,7 +292,8 @@ fn a_value_s_edit_does_not_recompile() {
 /// Value's: editing it recompiles nothing.
 #[test]
 fn editing_the_default_of_the_shown_scene_s_input_does_not_recompile() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let scene = editor.shown_scene();
     let x = add_own(&mut editor, scene, "input.number", Pos2::ZERO);
     set_number(&mut editor, x, 1.0);
@@ -461,7 +463,8 @@ fn a_wire_into_a_value_s_own_input_is_refused() {
 /// and back: the value and the wires hold.
 #[test]
 fn converting_a_value_to_an_input_and_back_keeps_its_value_and_wires() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let (value, _) = doubled_value(&mut editor);
     let wires = super::wires(&editor);
     let kind = |editor: &TestEditor| {
@@ -573,7 +576,8 @@ fn an_unused_input_shows_its_hint() {
 /// UiNode until "Preview the output".
 #[test]
 fn preview_this_node_then_the_output() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let (value, output) = doubled_value(&mut editor);
     assert_eq!(super::previewed_ui_node(&editor), Some(output));
     assert_eq!(previewed_number(&mut editor), 3.0);
@@ -593,7 +597,8 @@ fn preview_this_node_then_the_output() {
 /// picked.
 #[test]
 fn the_preview_shows_the_output_picked() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let (value, twice) = doubled_value(&mut editor);
     let scene = editor.shown_scene();
     // Labelled "Number" too: after the first by its id, minted again.
@@ -621,7 +626,8 @@ fn the_preview_shows_the_output_picked() {
 /// nothing is wrong with a scene not finished yet.
 #[test]
 fn a_scene_with_no_output_shows_a_hint_and_no_error() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let scene = editor.shown_scene();
     add_own(&mut editor, scene, "value.number", Pos2::ZERO);
     editor.settle();

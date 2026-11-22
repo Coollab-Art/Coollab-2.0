@@ -20,7 +20,8 @@ use utils::{Error, Result};
 
 impl EditorState {
     /// A node graph holding nothing, off the history, shown: what a test
-    /// builds a graph of its own in, which no template makes.
+    /// builds a graph of its own in, which no template makes, and the empty
+    /// canvas a test places its UiNodes on beside the project's first scene.
     #[cfg(test)]
     pub fn add_blank_graph_scene(&mut self) -> SceneId {
         let id = new_scene_id().unwrap();
@@ -36,18 +37,6 @@ impl EditorState {
         self.document.apply_unrecorded(vec![blank]).unwrap();
         self.node_graph.show_scene(id);
         id
-    }
-
-    /// Removes the shown scene's UiNodes - the template's, in a new project -
-    /// without recording an undo step: the empty canvas a test places its own
-    /// UiNodes on, in the project's only scene.
-    #[cfg(test)]
-    pub fn empty_the_shown_scene(&mut self) {
-        let scene = self.node_graph.shown_scene(&self.document).unwrap();
-        let removals = (self.document.scene_graph(scene).unwrap().nodes())
-            .map(|(id, _)| Edit::RemoveNode(id))
-            .collect();
-        self.document.apply_unrecorded(removals).unwrap();
     }
 
     /// Replaces the document with the project in `folder`, which holds

@@ -60,7 +60,7 @@ fn every_change_is_there_after_a_restart() {
     let wired = wires(&editor);
 
     let editor = editor.restart();
-    let graph = editor.document().graph();
+    let graph = editor.shown_graph();
     assert!(graph.contains(generator) && graph.contains(post));
     assert_eq!(graph.node(node).unwrap().pos, Pos2::new(40.0, 50.0));
     assert_eq!(wires(&editor), wired);
@@ -84,7 +84,7 @@ fn a_change_cut_short_by_a_crash_is_lost_with_a_warning() {
     std::fs::write(segment(&editor), bytes).unwrap();
 
     let mut editor = editor.restart();
-    assert!(editor.document().graph().contains(kept));
+    assert!(editor.shown_graph().contains(kept));
     let warning = editor.take_error().unwrap();
     assert_eq!(warning.kind(), utils::ErrorKind::User);
     assert!(editor.take_error().is_none());
@@ -136,7 +136,7 @@ fn a_damaged_project_is_not_opened() {
         "a new project was started instead"
     );
     // Its template's Output alone.
-    assert_eq!(editor.document().graph().nodes().count(), 1);
+    assert_eq!(editor.shown_graph().nodes().count(), 1);
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn a_new_project_holds_only_its_template_and_the_last_one_stays_recent() {
 
     editor.run_command(project::New).unwrap();
     // Its template's Output alone.
-    assert_eq!(editor.document().graph().nodes().count(), 1);
+    assert_eq!(editor.shown_graph().nodes().count(), 1);
     assert_ne!(folder(&editor), first);
     assert_eq!(editor.settings().recent_projects[0], first);
 
@@ -157,7 +157,7 @@ fn a_new_project_holds_only_its_template_and_the_last_one_stays_recent() {
             path: first.join(MANIFEST),
         })
         .unwrap();
-    assert_eq!(editor.document().graph().nodes().count(), 2);
+    assert_eq!(editor.shown_graph().nodes().count(), 2);
 }
 
 /// A new project is written by its first change: one left untouched leaves
@@ -208,7 +208,7 @@ fn saving_an_untitled_project_as_moves_it() {
     let editor = editor.restart();
     assert_eq!(folder(&editor), saved);
     // Beside the template's Output.
-    assert_eq!(editor.document().graph().nodes().count(), 3);
+    assert_eq!(editor.shown_graph().nodes().count(), 3);
     assert!(!editor.settings().recent_projects.contains(&untitled));
 }
 

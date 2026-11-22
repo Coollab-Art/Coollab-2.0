@@ -601,7 +601,7 @@ fn a_wire_into_a_node_a_teammate_deleted_is_left_out() {
     editor.step_until("the deletion shows", |editor| {
         !editor.document().contains(post)
     });
-    assert!(editor.document().graph().wires().is_empty());
+    assert!(editor.shown_graph().wires().is_empty());
     editor.settle();
 }
 

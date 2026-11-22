@@ -112,7 +112,8 @@ fn a_big_file_waits_for_the_users_answer() {
 /// it again, keyed by its version (`Runtime::files_changed`).
 #[test]
 fn a_changed_linked_file_shows_without_a_recompile() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     editor
         .run_command(user_settings::Set {
             id: "import_ask_above_in_megabytes".to_owned(),
@@ -134,7 +135,7 @@ fn a_changed_linked_file_shows_without_a_recompile() {
         })
         .unwrap();
     editor.settle();
-    let node = editor.document().nodes().next().unwrap().0;
+    let node = editor.shown_graph().nodes().next().unwrap().0;
     assert_eq!(
         render(&mut editor, node)[(2, 2)],
         image::Rgba([255, 0, 0, 255])
@@ -212,7 +213,7 @@ fn a_dropped_file_is_placed_where_it_lands() {
     editor.settle();
     let (image, _) = editor.document().images().next().unwrap();
     let placed = editor
-        .document()
+        .shown_graph()
         .nodes()
         .find(|(_, node)| {
             matches!(node.payload.kind(), UiNodeKind::Scene(node) if node.scene == image)
@@ -253,14 +254,15 @@ fn import_and_place(editor: &mut TestEditor, path: &Path) -> NodeId {
         })
         .unwrap();
     editor.settle();
-    editor.document().nodes().next().unwrap().0
+    editor.shown_graph().nodes().next().unwrap().0
 }
 
 /// The file an image came from changing offers its update; the update
 /// brings the new pixels.
 #[test]
 fn a_changed_file_offers_its_update() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let picked = tempfile::tempdir().unwrap();
     let path = picked.path().join("painting.png");
     red_png(&path);
@@ -288,7 +290,8 @@ fn a_changed_file_offers_its_update() {
 /// A scene that follows its file takes each new version at once.
 #[test]
 fn a_scene_following_its_file_updates_by_itself() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let picked = tempfile::tempdir().unwrap();
     let path = picked.path().join("painting.png");
     red_png(&path);
@@ -323,7 +326,8 @@ fn a_scene_following_its_file_updates_by_itself() {
 /// on, though the ISF itself did not change.
 #[test]
 fn a_relinked_image_of_an_isf_is_read_anew() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let picked = tempfile::tempdir().unwrap();
     red_png(&picked.path().join("noise.png"));
     let isf = picked.path().join("textured.fs");
@@ -359,7 +363,8 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
 /// the UiNodes using it.
 #[test]
 fn a_missing_file_is_reported_once_on_its_nodes() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let picked = tempfile::tempdir().unwrap();
     let path = picked.path().join("painting.png");
     red_png(&path);
@@ -419,7 +424,8 @@ fn place_then_break_origin(
 fn an_origin_that_cannot_be_read_is_a_status_until_it_reads_again() {
     const IMPORTS_NOTHING_THERE: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "gone": { "PATH": "gone.png" } } }*/
 void main() { gl_FragColor = IMG_NORM_PIXEL(gone, vec2(0.5)); }"#;
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let picked = tempfile::tempdir().unwrap();
     let (path, node, scene) =
         place_then_break_origin(&mut editor, picked.path(), IMPORTS_NOTHING_THERE);

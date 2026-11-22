@@ -25,8 +25,9 @@ fn paste(editor: &mut TestEditor, text: &str, at: Pos2) -> CommandCompletion {
         .unwrap()
 }
 
+/// The shown scene's.
 fn all_nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
-    editor.document().nodes().map(|(id, _)| id).collect()
+    editor.shown_graph().nodes().map(|(id, _)| id).collect()
 }
 
 fn selection(editor: &TestEditor) -> BTreeSet<NodeId> {
@@ -67,14 +68,15 @@ fn pasted_nodes_come_back_under_new_ids_with_their_wires() {
 /// The clipboard carries the scenes the UiNodes run.
 #[test]
 fn nodes_paste_into_another_project() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let (generator, post) = chain(&mut editor);
     let text = text_of(&mut editor, &[generator, post]);
 
     editor.run_command(project::New).unwrap();
-    editor.empty_the_shown_scene();
+    editor.add_blank_graph_scene();
     paste(&mut editor, &text, Pos2::ZERO);
-    assert_eq!(editor.document().nodes().count(), 2);
+    assert_eq!(editor.shown_graph().nodes().count(), 2);
     assert_eq!(editor.document().isfs().count(), 2);
     assert!(
         editor
@@ -87,7 +89,8 @@ fn nodes_paste_into_another_project() {
 
 #[test]
 fn cut_removes_the_nodes_and_a_paste_brings_them_back() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let (generator, post) = chain(&mut editor);
     let text = text_of(&mut editor, &[generator, post]);
     editor
@@ -95,10 +98,10 @@ fn cut_removes_the_nodes_and_a_paste_brings_them_back() {
             nodes: [generator, post].into(),
         })
         .unwrap();
-    assert_eq!(editor.document().nodes().count(), 0);
+    assert_eq!(editor.shown_graph().nodes().count(), 0);
 
     paste(&mut editor, &text, Pos2::ZERO);
-    assert_eq!(editor.document().nodes().count(), 2);
+    assert_eq!(editor.shown_graph().nodes().count(), 2);
     assert_eq!(wires(&editor).len(), 1);
 }
 
@@ -153,12 +156,13 @@ fn a_duplicate_is_fed_like_its_original() {
 /// Ctrl+V on the canvas pastes what the event carries.
 #[test]
 fn a_paste_event_pastes_on_the_canvas() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let (generator, post) = chain(&mut editor);
     let text = text_of(&mut editor, &[generator, post]);
     editor.ui().event(egui::Event::Paste(text));
     editor.settle();
-    assert_eq!(editor.document().nodes().count(), 4);
+    assert_eq!(editor.shown_graph().nodes().count(), 4);
 }
 
 /// Ctrl+D duplicates the selection below its drawn box, not overlapping it.
@@ -184,7 +188,8 @@ fn ctrl_d_duplicates_the_selection_below_itself() {
 /// A pasted image comes with its file, into another project too.
 #[test]
 fn an_image_pasted_into_another_project_brings_its_file() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let picked = tempfile::tempdir().unwrap();
     let path = picked.path().join("red.png");
     image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
@@ -207,7 +212,7 @@ fn an_image_pasted_into_another_project_brings_its_file() {
     drop(picked);
 
     editor.run_command(project::New).unwrap();
-    editor.empty_the_shown_scene();
+    editor.add_blank_graph_scene();
     paste(&mut editor, &text, Pos2::ZERO);
     editor.settle();
     let pasted = all_nodes(&editor).into_iter().next().unwrap();

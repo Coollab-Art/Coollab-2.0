@@ -108,13 +108,9 @@ fn previewed_ui_node(editor: &TestEditor) -> Option<NodeId> {
     editor.node_graph().previewed_ui_node(editor.document())
 }
 
+/// The shown scene's.
 fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
-    editor
-        .document()
-        .graph()
-        .nodes()
-        .map(|(id, _)| id)
-        .collect()
+    editor.shown_graph().nodes().map(|(id, _)| id).collect()
 }
 
 /// The wires of every scene.

@@ -81,15 +81,6 @@ impl TestEditor {
         Self::with_user_data(tempfile::tempdir().unwrap())
     }
 
-    /// An editor whose project's scene holds nothing, not even its
-    /// template's UiNodes: the canvas a test places its own UiNodes on.
-    #[cfg(test)]
-    pub fn with_empty_scene() -> Self {
-        let mut editor = Self::new();
-        editor.empty_the_shown_scene();
-        editor
-    }
-
     fn with_user_data(user_data: TempDir) -> Self {
         // A test that failed while holding it leaves nothing behind that the
         // next one depends on: every editor resets the debug options.
@@ -301,6 +292,24 @@ impl TestEditor {
     }
 
     /// The scene the Nodes tab shows.
+    /// [`EditorState::add_blank_graph_scene`], drawn once, so the canvas
+    /// shows it where a test points.
+    #[cfg(test)]
+    pub fn add_blank_graph_scene(&mut self) -> SceneId {
+        let scene = (**self).add_blank_graph_scene();
+        self.settle();
+        scene
+    }
+
+    /// The graph of the scene the canvas shows: what a test places its
+    /// UiNodes in.
+    pub fn shown_graph(&self) -> &egui_noodle::Graph<crate::document::UiNode, NodeId> {
+        let scene = self.shown_scene();
+        self.document()
+            .scene_graph(scene)
+            .expect("the shown scene is a graph")
+    }
+
     pub fn shown_scene(&self) -> SceneId {
         self.node_graph()
             .shown_scene(self.document())

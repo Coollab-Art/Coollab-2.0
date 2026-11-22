@@ -13,7 +13,8 @@ fn open_and_type(editor: &mut TestEditor, query: &str) {
 
 #[test]
 fn enter_runs_the_best_match() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     place(&mut editor, "generator.fs", Pos2::ZERO);
 
     open_and_type(&mut editor, "Undo");

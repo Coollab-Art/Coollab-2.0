@@ -577,8 +577,7 @@ fn argument_less_commands_are_unavailable_with_no_table_shown() {
 /// The UiNode placing `scene`.
 pub(super) fn node_placing(editor: &TestEditor, scene: SceneId) -> NodeId {
     editor
-        .document()
-        .graph()
+        .shown_graph()
         .nodes()
         .find(|(_, node)| node.payload.scene() == Some(scene))
         .unwrap()
@@ -860,8 +859,7 @@ fn a_table_into_an_input_of_a_table_draws_its_wire_single() {
     let mut editor = TestEditor::new();
     let (table, first_rows) = first_rows_of_a_new_table(&mut editor);
     let wire = editor
-        .document()
-        .graph()
+        .shown_graph()
         .wires()
         .iter()
         .copied()

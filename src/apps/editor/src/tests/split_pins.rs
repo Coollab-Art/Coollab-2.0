@@ -148,7 +148,8 @@ fn only_a_drawn_bundle_pin_splits() {
 /// Copied and pasted, a UiNode keeps its split pins.
 #[test]
 fn a_pasted_node_keeps_its_split_pins() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let node = table_node(&mut editor);
     editor
         .run_command(SplitPin {
@@ -160,8 +161,7 @@ fn a_pasted_node_keeps_its_split_pins() {
     editor.paste_copy_of([node].into(), Pos2::new(0.0, 300.0));
 
     let pasted = editor
-        .document()
-        .graph()
+        .shown_graph()
         .nodes()
         .map(|(id, _)| id)
         .find(|id| *id != node)

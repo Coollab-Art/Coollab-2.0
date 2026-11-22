@@ -28,7 +28,8 @@ fn a_new_project_has_one_scene() {
 
 #[test]
 fn each_scene_keeps_its_nodes_across_a_restart() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let first = editor.shown_scene();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     let second = editor.add_blank_graph_scene();
@@ -100,7 +101,8 @@ fn undo_shows_the_scene_it_changed() {
 /// scene comes back whole, running copies the new project shares.
 #[test]
 fn an_exported_scene_is_imported_into_another_project() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let scene = editor.shown_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
@@ -172,7 +174,8 @@ fn an_exported_scene_keeps_the_metadata_of_its_copies() {
 /// another machine - the original project gone - its image still shows.
 #[test]
 fn an_exported_scene_carries_its_files() {
-    let mut editor = TestEditor::with_empty_scene();
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
     let scene = editor.shown_scene();
     let picked = tempfile::tempdir().unwrap();
     let image = picked.path().join("red.png");
@@ -209,10 +212,10 @@ fn an_exported_scene_carries_its_files() {
 
     editor.run_command(project::New).unwrap();
     std::fs::remove_dir_all(old_project).unwrap();
-    editor.empty_the_shown_scene();
+    editor.add_blank_graph_scene();
     editor.run_command(scene::Import { path }).unwrap();
     editor.settle();
-    let node = editor.document().nodes().next().unwrap().0;
+    let node = editor.shown_graph().nodes().next().unwrap().0;
     assert_eq!(
         super::library_copies::render(&mut editor, node)[(2, 2)],
         image::Rgba([255, 0, 0, 255])
