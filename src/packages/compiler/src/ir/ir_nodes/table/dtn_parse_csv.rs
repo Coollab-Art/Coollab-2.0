@@ -31,7 +31,8 @@ impl DtnParseCsv {
         vec![OutputPinSpec::new("output", self.data_type())]
     }
 
-    pub(crate) fn schema(&self) -> &[CsvColumn] {
+    /// What `csv_header` writes the header of.
+    pub fn schema(&self) -> &[CsvColumn] {
         &self.schema
     }
 }

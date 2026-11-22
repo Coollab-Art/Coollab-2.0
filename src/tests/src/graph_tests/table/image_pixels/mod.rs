@@ -1,17 +1,19 @@
-//! `DtnImagePixels` on the eight pixels of `test_pixels.png` (4x2: opaque white, red, black half
-//! transparent and transparent black on top; opaque green, blue, black and transparent white
-//! below), each variant keeping them another way: those with any opacity by default, the mostly
-//! opaque ones, the bright ones and those that are not dark, all of them, every other pixel of
-//! every other row, and none - nothing is brighter than white. Each row's `position` is its
-//! pixel's centre, the image 2 units tall: x at -1.5, -0.5, 0.5, 1.5, y at 0.5 and -0.5; its
-//! `color` the pixel's, linear, its alpha straight. The rows come in reading order on every run:
-//! the GPU writes each row of pixels from where the rows above end. The Table is read back whole,
-//! so its rows are known on the CPU.
+//! `DtnImagePixels` on the eight pixels of `test_pixels.png` (4x2: opaque white, red, yellow and
+//! transparent black on top; opaque green, blue, black and transparent white below), each variant
+//! keeping them another way: those with any opacity by default, the bright ones and those that are
+//! not dark, all of them, every other pixel of every other row, and none - nothing is more opaque
+//! than opaque. Every channel is 0 or 255, which converts to exactly 0 or 1 on every GPU, so the
+//! CSVs compare exactly; a brightness threshold sits far from the luminances it splits. Each
+//! row's `position` is its pixel's centre, the image 2 units tall: x at -1.5, -0.5, 0.5, 1.5, y
+//! at 0.5 and -0.5; its `color` the pixel's, linear, its alpha straight. The rows come in reading
+//! order on every run: the GPU writes each row of pixels from where the rows above end. The Table
+//! is read back whole, so its rows are known on the CPU.
 
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::image::{DtnImagePixels, DtyKeepPixelsBy, KeepPixelsBy};
 use compiler::ir::*;
+use runtime::operations::csv_header;
 use runtime::operations::prelude::*;
 use slots::prelude::*;
 use slots::{EditingSpec, EnumValueBridge};
@@ -61,7 +63,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let mut read = DtnMatchOption::new(
             table_type.clone(),
             table_type.clone(),
-            Box::new(as_it_is(table_type)),
+            Box::new(identity(table_type)),
             Box::new(empty()?),
         );
         read.option.connect(read_back)?;
@@ -72,23 +74,22 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// The Table it is called with.
-fn as_it_is(table_type: DataType) -> DataGraph {
+fn identity(table_type: DataType) -> DataGraph {
     let mut graph = DataGraph::new();
     let table = graph.add_parameter_dyn("table", table_type);
     graph.set_output(table);
     graph
 }
 
-/// The pixels' Table with no row, which nothing is read back as before the readback lands - a
-/// test, awaiting it, never shows it.
+/// What the Table reads as before its readback lands; a test waits for the readback, so it
+/// never shows this.
 fn empty() -> Result<DataGraph> {
     let mut graph = DataGraph::new();
     let mut parse = DtnParseCsv::new(DtnImagePixels::table()?)?;
+    let header = csv_header(parse.schema())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(
-            b"position_x,position_y,color_x,color_y,color_z,color_w".to_vec(),
-        ))));
+        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(header.into_bytes()))));
     let empty = graph.add_node(parse);
     graph.set_output(empty);
     Ok(graph)

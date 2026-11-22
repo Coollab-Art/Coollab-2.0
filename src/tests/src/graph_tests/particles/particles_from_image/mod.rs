@@ -112,7 +112,8 @@ fn pixels(graph: &mut DataGraph) -> Result<OutputPin<TypedAtConstruction>> {
     };
     let mut pixels = DtnImagePixels::new()?;
     pixels.image.connect(image)?;
-    // Every opaque pixel: the option's index along with its label, which the shader reads.
+    // The default option, Alpha, keeps every opaque pixel. `default_value` carries the
+    // option's index, which the shader reads.
     let by_alpha = KeepPixelsBy::default_value().unwrap();
     pixels.keep_by.connect(
         graph

@@ -61,14 +61,16 @@ fn save(dir: &Path, file_name: &str, image: &RgbaImage) {
 }
 
 /// Eight pixels told apart by which of them each way of keeping pixels keeps
-/// (`DtnImagePixels`): opaque white, red, green, blue and black, black half
-/// transparent, and two transparent ones, black and white.
+/// (`DtnImagePixels`): opaque white, red, yellow, green, blue and black, and
+/// two transparent ones, black and white. Every channel 0 or 255, which every
+/// GPU converts to exactly 0 or 1, so the CSVs a test writes of them compare
+/// exactly.
 fn pixels() -> RgbaImage {
     let mut image = RgbaImage::new(4, 2);
     for (x, y, color) in [
         (0, 0, WHITE),
         (1, 0, RED),
-        (2, 0, Rgba([0, 0, 0, 128])),
+        (2, 0, YELLOW),
         (3, 0, Rgba([0, 0, 0, 0])),
         (0, 1, GREEN),
         (1, 1, BLUE),

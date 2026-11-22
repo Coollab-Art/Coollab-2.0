@@ -1,16 +1,14 @@
 [
   // Every pixel with any opacity: all but the two transparent ones.
   { name: "opaque" },
-  // The half transparent black left out too.
-  { name: "mostly_opaque", inputs: { threshold: 0.6 } },
-  // White and green.
+  // White, yellow and green.
   { name: "bright", inputs: { keep_by: "Brightness", threshold: 0.5 } },
   // Red too, but not blue nor black.
   { name: "not_dark", inputs: { keep_by: "Brightness", threshold: 0.1 } },
   // The eight, the transparent ones included, whatever the threshold.
   { name: "all", inputs: { keep_by: "All", threshold: 2 } },
-  // The top row's first and third pixels: white, and the half transparent black.
+  // The top row's first and third pixels: white and yellow.
   { name: "every_other", inputs: { stride: 2 } },
-  // Nothing is brighter than white.
-  { name: "none", inputs: { keep_by: "Brightness", threshold: 1 } },
+  // Nothing is more opaque than opaque.
+  { name: "none", inputs: { threshold: 1 } },
 ]
