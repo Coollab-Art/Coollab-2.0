@@ -1445,6 +1445,7 @@ mod scenes_of_numbers {
                 label: label.to_owned(),
                 slot_type: SlotType::single(TypeKind::Number),
                 editing_spec: EditingSpec::default(),
+                archetype_part: None,
             };
             ui_node_of(UiNodeKind::Input(input), &format!("{label} input"))
         }
@@ -1454,6 +1455,7 @@ mod scenes_of_numbers {
                 id: super::id(label),
                 label: label.to_owned(),
                 slot_type: SlotType::single(kind),
+                archetype_part: None,
             };
             ui_node_of(UiNodeKind::Output(output), &format!("{label} output"))
         }
@@ -1646,6 +1648,7 @@ mod scenes_of_numbers {
                 id: super::id("image"),
                 label: "image".to_owned(),
                 slot_type: SlotType::RADIANCE_IMAGE,
+                archetype_part: None,
             };
             ui_node_of(UiNodeKind::Output(output), "image output")
         }
@@ -1656,6 +1659,7 @@ mod scenes_of_numbers {
                 label: "source".to_owned(),
                 slot_type: SlotType::RADIANCE_IMAGE,
                 editing_spec: EditingSpec::default(),
+                archetype_part: None,
             };
             ui_node_of(UiNodeKind::Input(input), "source input")
         }
@@ -1913,6 +1917,7 @@ mod scenes_of_numbers {
                     id: super::id("image"),
                     label: "image".to_owned(),
                     slot_type: SlotType::RADIANCE_IMAGE,
+                    archetype_part: None,
                 };
                 ui_node_of(UiNodeKind::Output(output), "image output")
             };

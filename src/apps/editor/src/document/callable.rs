@@ -602,6 +602,7 @@ mod tests {
                 label: label.to_owned(),
                 slot_type: SlotType::RADIANCE_IMAGE,
                 editing_spec: EditingSpec::default(),
+                archetype_part: None,
             })
         }
 
@@ -610,6 +611,7 @@ mod tests {
                 id: SlotId::new(label).unwrap(),
                 label: label.to_owned(),
                 slot_type: SlotType::RADIANCE_IMAGE,
+                archetype_part: None,
             })
         }
 
@@ -821,6 +823,7 @@ mod tests {
                 label: "speed".to_owned(),
                 slot_type: SlotType::single(TypeKind::Number),
                 editing_spec: EditingSpec::default(),
+                archetype_part: None,
             };
             let input = add(
                 &mut document,
@@ -881,6 +884,7 @@ mod tests {
                     label: "speed".to_owned(),
                     slot_type: SlotType::single(TypeKind::Number),
                     editing_spec: EditingSpec::default(),
+                    archetype_part: None,
                 }),
             );
             let set_default = |document: &mut Document, value: f64| {

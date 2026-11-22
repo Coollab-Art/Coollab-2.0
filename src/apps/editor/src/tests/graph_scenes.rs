@@ -164,6 +164,7 @@ fn an_input_pasted_beside_itself_gets_an_id_of_its_own() {
         label: "Number".to_owned(),
         slot_type: SlotType::single(TypeKind::Number),
         editing_spec: EditingSpec::default(),
+        archetype_part: None,
     };
     paste(&mut editor, doubling, UiNodeKind::Input(x));
     let inputs: Vec<String> = editor

@@ -82,6 +82,7 @@ fn number_input(label: &str) -> Result<InputDeclaration> {
         label: label.to_owned(),
         slot_type: SlotType::single(TypeKind::Number),
         editing_spec: EditingSpec::default(),
+        archetype_part: None,
     })
 }
 
@@ -99,6 +100,7 @@ fn image_output() -> Result<OutputDeclaration> {
         id: SlotId::new("image")?,
         label: "image".to_owned(),
         slot_type: SlotType::RADIANCE_IMAGE,
+        archetype_part: None,
     })
 }
 

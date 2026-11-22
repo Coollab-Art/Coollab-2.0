@@ -79,6 +79,7 @@ fn image_output() -> Result<OutputDeclaration> {
         id: SlotId::new("image")?,
         label: "image".to_owned(),
         slot_type: SlotType::RADIANCE_IMAGE,
+        archetype_part: None,
     })
 }
 

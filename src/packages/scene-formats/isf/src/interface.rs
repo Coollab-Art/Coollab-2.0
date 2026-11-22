@@ -134,9 +134,11 @@ fn output_part(archetype: Archetype) -> ArchetypePart {
     match archetype {
         Archetype::Transition => ArchetypePart::TransitionOutput,
         Archetype::Modifier => ArchetypePart::ModifierOutput,
-        Archetype::Generator | Archetype::Analyzer | Archetype::Sink | Archetype::Blend => {
-            ArchetypePart::GeneratorOutput
-        }
+        Archetype::Generator
+        | Archetype::Renderer
+        | Archetype::Analyzer
+        | Archetype::Sink
+        | Archetype::Blend => ArchetypePart::GeneratorOutput,
     }
 }
 

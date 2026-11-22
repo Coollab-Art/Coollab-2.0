@@ -479,6 +479,7 @@ fn an_input_is_never_minted_the_id_of_the_minimum_rate() {
         label: MIN_RATE_INPUT.to_owned(),
         slot_type: SlotType::single(TypeKind::Frequency),
         editing_spec: EditingSpec::default(),
+        archetype_part: None,
     });
     let minted = editor.document().with_slot_id_free_in(particles, input);
     assert_ne!(minted.slot_id().map(SlotId::as_str), Some(MIN_RATE_INPUT));

@@ -28,9 +28,6 @@ pub enum Role {
     /// The speaker a column of an audio Table feeds, or what is computed
     /// per column (a channel's volume).
     Channel(ChannelRole),
-    /// The Table of the particles a renderer draws: inside a particle scene,
-    /// its system's particle Table, wired implicitly.
-    Particles,
 }
 
 /// The canonical parts of an element, which DataNodes find a Table's columns by.
@@ -135,6 +132,10 @@ pub enum ArchetypePart {
     GeneratorOutput,
     ModifierInput,
     ModifierOutput,
+    /// What a renderer makes visible: something that isn't an image.
+    RendererInput,
+    /// The image a renderer draws its input as.
+    RendererOutput,
     AnalyzerInput,
     SinkInput,
     TransitionFrom,
@@ -148,10 +149,17 @@ pub enum ArchetypePart {
 
 /// What a scene is, derived from the archetype parts its slots play, never
 /// stored: a transition is any scene that has all four transition parts.
+/// The parts are declared, never derived from comparing types: an any-colour
+/// modifier gives a Color for a Radiance, and a generic output's type is
+/// only known once bound.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Archetype {
     Generator,
+    /// Gives back the type it takes, so modifiers chain.
     Modifier,
+    /// Takes something that isn't an image and gives an image: makes it
+    /// visible (particles drawn as sprites). The mirror of an analyzer.
+    Renderer,
     Analyzer,
     Sink,
     Transition,
@@ -199,8 +207,7 @@ impl Role {
             | Role::MotionVectors
             | Role::Archetype(_)
             | Role::Element(_)
-            | Role::Channel(_)
-            | Role::Particles => None,
+            | Role::Channel(_) => None,
         }
     }
 
@@ -211,8 +218,7 @@ impl Role {
             | Role::Seed
             | Role::Mask
             | Role::Intensity
-            | Role::RequestExit
-            | Role::Particles => Some(Side::Input),
+            | Role::RequestExit => Some(Side::Input),
             Role::Finished => Some(Side::Output),
             Role::SurfaceNormal | Role::MotionVectors | Role::Element(_) | Role::Channel(_) => None,
             Role::Archetype(part) => Some(part.side()),
@@ -225,9 +231,6 @@ impl Role {
     pub fn accepts(&self, slot_type: &SlotType) -> bool {
         if let Role::Archetype(_) | Role::Element(_) = self {
             return true;
-        }
-        if let Role::Particles = self {
-            return matches!(slot_type, SlotType::Bundle { .. });
         }
         let Some(simple) = slot_type.as_simple() else {
             return false;
@@ -253,7 +256,6 @@ impl Role {
                     && *simple.kind() == TypeKind::Number
             }
             Role::Archetype(_) | Role::Element(_) => true,
-            Role::Particles => false,
         }
     }
 }
@@ -401,7 +403,6 @@ impl fmt::Display for Role {
             Role::Archetype(part) => part.fmt(formatter),
             Role::Element(part) => write!(formatter, "element.{}", part.slot_id()),
             Role::Channel(channel) => write!(formatter, "channel.{}", channel.slot_id()),
-            Role::Particles => formatter.write_str("particles"),
         }
     }
 }
@@ -453,6 +454,8 @@ impl fmt::Display for ArchetypePart {
             ArchetypePart::GeneratorOutput => "generator.output",
             ArchetypePart::ModifierInput => "modifier.input",
             ArchetypePart::ModifierOutput => "modifier.output",
+            ArchetypePart::RendererInput => "renderer.input",
+            ArchetypePart::RendererOutput => "renderer.output",
             ArchetypePart::AnalyzerInput => "analyzer.input",
             ArchetypePart::SinkInput => "sink.input",
             ArchetypePart::TransitionFrom => "transition.from",
@@ -470,6 +473,7 @@ impl ArchetypePart {
     pub fn side(self) -> Side {
         match self {
             ArchetypePart::ModifierInput
+            | ArchetypePart::RendererInput
             | ArchetypePart::AnalyzerInput
             | ArchetypePart::SinkInput
             | ArchetypePart::TransitionFrom
@@ -479,6 +483,7 @@ impl ArchetypePart {
             | ArchetypePart::BlendUnder => Side::Input,
             ArchetypePart::GeneratorOutput
             | ArchetypePart::ModifierOutput
+            | ArchetypePart::RendererOutput
             | ArchetypePart::TransitionOutput
             | ArchetypePart::BlendOutput => Side::Output,
         }
@@ -491,6 +496,7 @@ impl Archetype {
         match self {
             Archetype::Generator => &[ArchetypePart::GeneratorOutput],
             Archetype::Modifier => &[ArchetypePart::ModifierInput, ArchetypePart::ModifierOutput],
+            Archetype::Renderer => &[ArchetypePart::RendererInput, ArchetypePart::RendererOutput],
             Archetype::Analyzer => &[ArchetypePart::AnalyzerInput],
             Archetype::Sink => &[ArchetypePart::SinkInput],
             Archetype::Transition => &[
@@ -515,6 +521,7 @@ impl Archetype {
             Archetype::Transition,
             Archetype::Blend,
             Archetype::Modifier,
+            Archetype::Renderer,
             Archetype::Generator,
             Archetype::Analyzer,
             Archetype::Sink,
@@ -553,6 +560,23 @@ mod tests {
             ArchetypePart::GeneratorOutput,
         ];
         assert_eq!(Archetype::of(&modifier), Some(Archetype::Modifier));
+    }
+
+    #[test]
+    fn a_renderer_is_neither_a_modifier_nor_a_generator() {
+        let renderer = [ArchetypePart::RendererInput, ArchetypePart::RendererOutput];
+        assert_eq!(Archetype::of(&renderer), Some(Archetype::Renderer));
+        let with_a_generator_output = [
+            ArchetypePart::RendererInput,
+            ArchetypePart::RendererOutput,
+            ArchetypePart::GeneratorOutput,
+        ];
+        assert_eq!(
+            Archetype::of(&with_a_generator_output),
+            Some(Archetype::Renderer)
+        );
+        let half = [ArchetypePart::RendererInput, ArchetypePart::ModifierOutput];
+        assert_eq!(Archetype::of(&half), None);
     }
 
     #[test]

@@ -142,7 +142,7 @@ const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
     },
 };
 
-/// The input of a renderer's particles, playing `Role::Particles`.
+/// The input of a renderer's particles, playing `ArchetypePart::RendererInput`.
 const PARTICLES_INPUT: &str = "particles";
 
 /// What draws a particle scene's particles when no renderer is placed in it,
@@ -264,10 +264,20 @@ fn any_table(id: &str) -> Result<InputSlotContract> {
     )
 }
 
+/// The Table a table operation modifies, its generic input `table`.
+fn modified_table() -> Result<InputSlotContract> {
+    Ok(any_table("table")?.with_role(Role::Archetype(ArchetypePart::ModifierInput)))
+}
+
+/// The Table a table operation gives back, modified.
+fn modified(output: OutputSlotContract) -> OutputSlotContract {
+    output.with_role(Role::Archetype(ArchetypePart::ModifierOutput))
+}
+
 /// Any Table, and how many of its rows to keep; the same Table out.
 fn keep_first_rows_interface() -> Result<Interface> {
-    let table = any_table("table")?;
-    let kept = OutputSlotContract::same_as(SlotId::new("kept")?, &table);
+    let table = modified_table()?;
+    let kept = modified(OutputSlotContract::same_as(SlotId::new("kept")?, &table));
     let count = InputSlot::new(InputSlotContract::new(
         SlotId::new("count")?,
         SimpleType::single(TypeKind::Integer),
@@ -287,8 +297,8 @@ fn keep_first_rows_interface() -> Result<Interface> {
 // an editing spec can follow what a generic input is bound to: until
 // then the user types the column's id.
 fn sort_interface() -> Result<Interface> {
-    let table = any_table("table")?;
-    let sorted = OutputSlotContract::same_as(SlotId::new("sorted")?, &table);
+    let table = modified_table()?;
+    let sorted = modified(OutputSlotContract::same_as(SlotId::new("sorted")?, &table));
     let key = InputSlot::new(InputSlotContract::new(
         SlotId::new("key")?,
         SimpleType::single(TypeKind::Text),
@@ -314,8 +324,8 @@ fn sort_interface() -> Result<Interface> {
 /// Any Table, and a predicate picked among the scenes reading a row of it
 /// and giving a Bool; the same Table out.
 fn filter_interface() -> Result<Interface> {
-    let table = any_table("table")?;
-    let kept = OutputSlotContract::same_as(SlotId::new("kept")?, &table);
+    let table = modified_table()?;
+    let kept = modified(OutputSlotContract::same_as(SlotId::new("kept")?, &table));
     let predicate = FunctionSlot::new(
         SlotId::new("predicate")?,
         DtnFilterRows::predicate_constraint()?,
@@ -329,9 +339,13 @@ fn filter_interface() -> Result<Interface> {
 
 /// Two Tables; the first with the columns of the second out.
 fn add_columns_interface() -> Result<Interface> {
-    let table = any_table("table")?;
+    let table = modified_table()?;
     let added = any_table("added")?;
-    let merged = OutputSlotContract::columns_added(SlotId::new("merged")?, &table, &added)?;
+    let merged = modified(OutputSlotContract::columns_added(
+        SlotId::new("merged")?,
+        &table,
+        &added,
+    )?);
     Ok(Interface {
         inputs: vec![InputSlot::new(table), InputSlot::new(added)],
         outputs: vec![OutputSlot::new(merged)],
@@ -343,7 +357,8 @@ fn add_columns_interface() -> Result<Interface> {
 /// its image; the image out. Inside a particle scene, its particles are its
 /// system's.
 fn particle_sprites_interface() -> Result<Interface> {
-    let particles = any_table(PARTICLES_INPUT)?.with_role(Role::Particles);
+    let particles =
+        any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::RendererInput));
     let hardness = InputSlot::new(InputSlotContract::new(
         SlotId::new("hardness")?,
         SimpleType::single(TypeKind::Normalized),
@@ -358,7 +373,7 @@ fn particle_sprites_interface() -> Result<Interface> {
         SimpleType::COLOR_IMAGE,
         Produces::Fixed(Encoding::SRGB_U8_STRAIGHT),
     )
-    .with_role(Role::Archetype(ArchetypePart::GeneratorOutput));
+    .with_role(Role::Archetype(ArchetypePart::RendererOutput));
     Ok(Interface {
         inputs: vec![
             InputSlot::new(particles),
@@ -574,6 +589,17 @@ mod tests {
                 assert!(interface.is_generic(), "{} takes any Table", scene.id);
             }
         }
+    }
+
+    /// A table operation gives back the Table it takes, and Sprites makes
+    /// particles visible.
+    #[test]
+    fn the_table_operations_are_modifiers_and_sprites_a_renderer() {
+        let archetype = |scene: &BuiltInScene| scene.interface().unwrap().signature().archetype();
+        for scene in [&KEEP_FIRST_ROWS, &SORT, &FILTER, &ADD_COLUMNS] {
+            assert_eq!(archetype(scene), Some(slots::Archetype::Modifier), "{}", scene.id);
+        }
+        assert_eq!(archetype(&PARTICLE_SPRITES), Some(slots::Archetype::Renderer));
     }
 
     #[test]

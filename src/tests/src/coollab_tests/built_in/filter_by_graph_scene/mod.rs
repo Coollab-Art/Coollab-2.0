@@ -112,6 +112,7 @@ fn number_input(label: &str) -> Result<InputDeclaration> {
         label: label.to_owned(),
         slot_type: SlotType::single(TypeKind::Number),
         editing_spec: EditingSpec::default(),
+        archetype_part: None,
     })
 }
 
@@ -128,6 +129,7 @@ fn bool_output(label: &str) -> Result<OutputDeclaration> {
         id: SlotId::new(label)?,
         label: label.to_owned(),
         slot_type: SlotType::single(TypeKind::Bool),
+        archetype_part: None,
     })
 }
 

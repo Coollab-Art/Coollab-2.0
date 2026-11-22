@@ -85,6 +85,7 @@ fn image_input() -> Result<InputDeclaration> {
         label: "source".to_owned(),
         slot_type: SlotType::RADIANCE_IMAGE,
         editing_spec: EditingSpec::default(),
+        archetype_part: None,
     })
 }
 
@@ -93,6 +94,7 @@ fn image_output() -> Result<OutputDeclaration> {
         id: SlotId::new("image")?,
         label: "image".to_owned(),
         slot_type: SlotType::RADIANCE_IMAGE,
+        archetype_part: None,
     })
 }
 
