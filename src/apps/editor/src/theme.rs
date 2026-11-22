@@ -1,12 +1,32 @@
 use crate::color_emoji;
 use egui::style::*;
 use egui::{Color32, FontData, FontDefinitions, FontFamily, Shadow, Stroke};
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+
+/// The editor's look: a user setting (`user_settings.set_theme`).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl Theme {
+    pub fn palette(self) -> Palette {
+        match self {
+            Theme::Dark => Palette::dark(),
+            Theme::Light => Palette::light(),
+        }
+    }
+}
 
 /// The 8 base colors that control the entire theme.
 /// Derived from Coollab v1's color category system.
 #[derive(Clone, Copy)]
-#[expect(dead_code, reason = "some palette slots aren't consumed yet")]
 pub struct Palette {
     pub background: Color32,
     pub medium: Color32,
@@ -32,10 +52,6 @@ impl Palette {
         }
     }
 
-    #[expect(
-        dead_code,
-        reason = "the light theme is wired up but has no UI toggle yet"
-    )]
     pub fn light() -> Self {
         Self {
             background: Color32::from_rgb(228, 233, 232),

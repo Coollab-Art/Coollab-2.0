@@ -1,0 +1,216 @@
+//! The colour of each family of types, which a pin takes, and later a
+//! UiNode's header: one hue per family, told apart under colour blindness,
+//! stepped for each theme. Chosen by search, with the validator the test
+//! below runs.
+
+use crate::theme::Theme;
+use coollab_scenes::{MainTab, main_tab_of};
+use egui::Color32;
+use slots::SlotType;
+
+/// What a type is for the user, matching the nodes menu's main tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumIter)]
+pub enum Family {
+    /// Any image, and a single colour.
+    Images,
+    /// Text, rich text, a path, an option of a list.
+    Text,
+    /// Every other single value: numbers, vectors, time, Bool.
+    Math,
+    Events,
+    Tables,
+    /// What contributes to a particle system: no type, but a family of
+    /// UiNodes.
+    Particles,
+    /// A generic pin no type is bound to yet.
+    Unbound,
+}
+
+/// The family of `slot_type`.
+pub fn family_of(slot_type: &SlotType) -> Family {
+    match main_tab_of(slot_type) {
+        MainTab::Images => Family::Images,
+        MainTab::Text => Family::Text,
+        MainTab::Math => Family::Math,
+        MainTab::Events => Family::Events,
+        MainTab::Tables => Family::Tables,
+        // Never the type's: kept for the UiNodes listed there.
+        MainTab::Particles => Family::Particles,
+        MainTab::InputsAndOutputs => Family::Unbound,
+    }
+}
+
+impl Family {
+    pub fn color(self, theme: Theme) -> Color32 {
+        let rgb = |hex: u32| Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
+        match (self, theme) {
+            (Family::Images, Theme::Dark) => rgb(0x72daff),
+            (Family::Images, Theme::Light) => rgb(0x018fb3),
+            (Family::Text, Theme::Dark) => rgb(0xc98de2),
+            (Family::Text, Theme::Light) => rgb(0x733b89),
+            (Family::Math, Theme::Dark) => rgb(0x57c19b),
+            (Family::Math, Theme::Light) => rgb(0x00654a),
+            (Family::Events, Theme::Dark) => rgb(0xdd5137),
+            (Family::Events, Theme::Light) => rgb(0xad2001),
+            (Family::Tables, Theme::Dark) => rgb(0xffbd24),
+            (Family::Tables, Theme::Light) => rgb(0x9b7105),
+            (Family::Particles, Theme::Dark) => rgb(0x5f7af1),
+            (Family::Particles, Theme::Light) => rgb(0x4c63d8),
+            (Family::Unbound, Theme::Dark) => rgb(0x868686),
+            (Family::Unbound, Theme::Light) => rgb(0x7a7a7a),
+        }
+    }
+}
+
+/// Black or white, whichever reads better on `fill`: the higher WCAG
+/// contrast ratio.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the UiNodes' headers take it next, coloured by family"
+    )
+)]
+pub fn title_color(fill: Color32) -> Color32 {
+    let on_black = contrast_ratio(relative_luminance(fill), 0.0);
+    let on_white = contrast_ratio(relative_luminance(fill), 1.0);
+    match on_black >= on_white {
+        true => Color32::BLACK,
+        false => Color32::WHITE,
+    }
+}
+
+/// How many dots a pin of `slot_type` shows: the dimension of a single
+/// Math value, 0 for anything else.
+pub fn pin_dots(slot_type: &SlotType) -> u8 {
+    match (family_of(slot_type), slot_type.single_kind()) {
+        (Family::Math, Some(kind)) => kind.component_count().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+fn relative_luminance(color: Color32) -> f64 {
+    let [r, g, b] = linear_rgb(color);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+fn contrast_ratio(a: f64, b: f64) -> f64 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+fn linear_rgb(color: Color32) -> [f64; 3] {
+    let channel = |value: u8| {
+        let encoded = f64::from(value) / 255.0;
+        match encoded <= 0.04045 {
+            true => encoded / 12.92,
+            false => ((encoded + 0.055) / 1.055).powf(2.4),
+        }
+    };
+    [channel(color.r()), channel(color.g()), channel(color.b())]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slots::{Shape, SimpleType, TypeKind};
+    use strum::IntoEnumIterator;
+
+    /// Machado, Oliveira & Fernandes (2009) at severity 1, on linear RGB.
+    const PROTAN: [[f64; 3]; 3] = [
+        [0.152286, 1.052583, -0.204868],
+        [0.114503, 0.786281, 0.099216],
+        [-0.003882, -0.048116, 1.051998],
+    ];
+    const DEUTAN: [[f64; 3]; 3] = [
+        [0.367322, 0.860646, -0.227968],
+        [0.280085, 0.672501, 0.047413],
+        [-0.011820, 0.042940, 0.968881],
+    ];
+    const TRITAN: [[f64; 3]; 3] = [
+        [1.255528, -0.076749, -0.178779],
+        [-0.078411, 0.930809, 0.147602],
+        [0.004733, 0.691367, 0.303900],
+    ];
+    const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+    fn seen(color: Color32, vision: &[[f64; 3]; 3]) -> [f64; 3] {
+        let rgb = linear_rgb(color);
+        vision.map(|row| (row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]).clamp(0.0, 1.0))
+    }
+
+    fn oklab([r, g, b]: [f64; 3]) -> [f64; 3] {
+        let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+        let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+        let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+        [
+            0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+        ]
+    }
+
+    /// OKLab distance, x100.
+    fn distance(a: Color32, b: Color32, vision: &[[f64; 3]; 3]) -> f64 {
+        let [a, b] = [oklab(seen(a, vision)), oklab(seen(b, vision))];
+        100.0 * ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    }
+
+    /// Any two families stay apart for normal vision and under each kind of
+    /// colour blindness: a pin of one is never mistaken for one of the
+    /// other.
+    #[test]
+    fn every_pair_of_families_stays_apart_under_colour_blindness() {
+        const MIN_DISTANCE: f64 = 8.0;
+        for theme in [Theme::Dark, Theme::Light] {
+            let families: Vec<Family> = Family::iter().collect();
+            for (index, a) in families.iter().enumerate() {
+                for b in &families[index + 1..] {
+                    for vision in [IDENTITY, PROTAN, DEUTAN, TRITAN] {
+                        let apart = distance(a.color(theme), b.color(theme), &vision);
+                        assert!(
+                            apart >= MIN_DISTANCE,
+                            "{a:?} and {b:?} in {theme:?}: {apart:.1}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A pin stands out of its theme's background.
+    #[test]
+    fn every_family_contrasts_with_its_background() {
+        for theme in [Theme::Dark, Theme::Light] {
+            let background = relative_luminance(theme.palette().background);
+            for family in Family::iter() {
+                let ratio = contrast_ratio(relative_luminance(family.color(theme)), background);
+                assert!(ratio >= 3.0, "{family:?} in {theme:?}: {ratio:.2}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_title_is_black_on_a_light_fill_and_white_on_a_dark_one() {
+        assert_eq!(
+            title_color(Color32::from_rgb(0xff, 0xbd, 0x24)),
+            Color32::BLACK
+        );
+        assert_eq!(
+            title_color(Color32::from_rgb(0x20, 0x20, 0x60)),
+            Color32::WHITE
+        );
+    }
+
+    #[test]
+    fn a_type_s_family_is_what_it_is_for() {
+        let single = |kind| SlotType::Simple(SimpleType::single(kind));
+        let image = SlotType::Simple(SimpleType::single(TypeKind::Number).in_shape(Shape::Image));
+        assert_eq!(family_of(&image), Family::Images);
+        assert_eq!(family_of(&single(TypeKind::Color)), Family::Images);
+        assert_eq!(family_of(&single(TypeKind::Duration)), Family::Math);
+        assert_eq!(family_of(&single(TypeKind::Bool)), Family::Math);
+        assert_eq!(family_of(&single(TypeKind::Event)), Family::Events);
+        assert_eq!(pin_dots(&single(TypeKind::Position2D)), 2);
+        assert_eq!(pin_dots(&image), 0);
+    }
+}

@@ -35,6 +35,7 @@ impl NodeContent for Content<'_> {
             id: InputId(0),
             label: "in".to_owned(),
             color: Color32::GRAY,
+            dots: 0,
             policy: ConnectionPolicy::Single,
         }]
     }
@@ -44,6 +45,7 @@ impl NodeContent for Content<'_> {
             id: OutputId(0),
             label: "out".to_owned(),
             color: Color32::GRAY,
+            dots: 0,
         }]
     }
 

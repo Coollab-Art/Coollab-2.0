@@ -22,7 +22,7 @@ use crate::document::{Document, NodeId, Pin, PinKind, SceneId, UiNode, WirePlug}
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::placeable::WireToFit;
 use crate::project::{Origins, PlaceAt};
-use crate::theme::Palette;
+use crate::theme::{Palette, Theme};
 use crate::widgets::{self, Enabled};
 use coollab_formats::sort_in_interface_order;
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
@@ -38,6 +38,8 @@ pub struct NodeGraphState {
     /// The shown scene's: its pan, zoom and selection.
     pub canvas: Canvas<NodeId>,
     pub style: CanvasStyle,
+    /// What `style` and the type colours are for.
+    pub theme: Theme,
     /// The last UiNode selected on its own. A multi-selection names no
     /// single UiNode, so it changes nothing.
     last_single_selection: Option<NodeId>,
@@ -101,6 +103,7 @@ impl NodeGraphState {
         Self {
             canvas: Canvas::new(),
             style: v1_style(&Palette::dark()),
+            theme: Theme::Dark,
             last_single_selection: None,
             previewed: Previewed::default(),
             shown: None,
@@ -109,6 +112,12 @@ impl NodeGraphState {
             pin_menu: None,
             quick_fix_menu: None,
         }
+    }
+
+    /// The canvas's look and the type colours, for `theme`.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.style = v1_style(&theme.palette());
+        self.theme = theme;
     }
 
     /// The scene the canvas shows: the one last shown while it exists, the
@@ -248,6 +257,7 @@ impl NodeGraphState {
                 errors.node_errors(),
                 take_highlighted_nodes(ui.ctx()),
                 performance_badges,
+                self.theme,
             ),
             &self.style,
         );

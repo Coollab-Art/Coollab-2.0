@@ -43,6 +43,7 @@ impl NodeContent for DemoContent {
                 id: InputId(index as u64),
                 label: label.to_string(),
                 color: pin_color(label),
+                dots: 0,
                 policy: ConnectionPolicy::Single,
             })
             .collect()
@@ -56,6 +57,7 @@ impl NodeContent for DemoContent {
                 id: OutputId(index as u64),
                 label: label.to_string(),
                 color: pin_color(label),
+                dots: 0,
             })
             .collect()
     }

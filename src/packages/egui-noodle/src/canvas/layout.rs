@@ -42,6 +42,7 @@ pub struct InputPinLayout {
     /// The drawn pin, not the grab area.
     pub rect: Rect,
     pub color: Color32,
+    pub dots: u8,
     pub policy: ConnectionPolicy,
 }
 
@@ -51,6 +52,7 @@ pub struct OutputPinLayout {
     /// The drawn pin, not the grab area.
     pub rect: Rect,
     pub color: Color32,
+    pub dots: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -128,17 +130,22 @@ impl NodeLayout {
 
     /// What colour a pin of this node was drawn in.
     pub fn pin_color<I>(&self, pin: AnyPin<I>) -> Option<Color32> {
+        self.pin_look(pin).map(|(color, _)| color)
+    }
+
+    /// The pin's fill and its dots.
+    pub fn pin_look<I>(&self, pin: AnyPin<I>) -> Option<(Color32, u8)> {
         match pin {
             AnyPin::In(pin) => self
                 .inputs
                 .iter()
                 .find(|layout| layout.id == pin.input)
-                .map(|layout| layout.color),
+                .map(|layout| (layout.color, layout.dots)),
             AnyPin::Out(pin) => self
                 .outputs
                 .iter()
                 .find(|layout| layout.id == pin.output)
-                .map(|layout| layout.color),
+                .map(|layout| (layout.color, layout.dots)),
         }
     }
 
@@ -310,6 +317,10 @@ impl<I: NodeIdentifier> GraphLayout<I> {
     pub fn pin_color(&self, pin: AnyPin<I>) -> Option<Color32> {
         self.nodes.get(&pin.node())?.pin_color(pin)
     }
+
+    pub fn pin_look(&self, pin: AnyPin<I>) -> Option<(Color32, u8)> {
+        self.nodes.get(&pin.node())?.pin_look(pin)
+    }
 }
 
 #[cfg(test)]
@@ -402,12 +413,14 @@ mod tests {
                 id: InputId(0),
                 rect: Rect::from_center_size(pos2(0.0, 20.0), vec2(8.0, 8.0)),
                 color: Color32::WHITE,
+                dots: 0,
                 policy: ConnectionPolicy::Single,
             },
             InputPinLayout {
                 id: InputId(1),
                 rect: Rect::from_center_size(pos2(0.0, 30.0), vec2(8.0, 8.0)),
                 color: Color32::WHITE,
+                dots: 0,
                 policy: ConnectionPolicy::Single,
             },
         ];

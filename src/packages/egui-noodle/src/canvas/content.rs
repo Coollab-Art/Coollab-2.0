@@ -129,6 +129,9 @@ pub struct InputSpec {
     pub label: String,
     /// The pin's fill.
     pub color: Color32,
+    /// Small dots drawn inside the pin, 0 for none: a count the
+    /// application gives meaning to (a value's dimension, say).
+    pub dots: u8,
     pub policy: ConnectionPolicy,
 }
 
@@ -136,4 +139,6 @@ pub struct OutputSpec {
     pub id: OutputId,
     pub label: String,
     pub color: Color32,
+    /// As an input's ([`InputSpec::dots`]).
+    pub dots: u8,
 }

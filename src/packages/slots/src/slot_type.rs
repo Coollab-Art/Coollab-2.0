@@ -1080,6 +1080,53 @@ impl TypeKind {
                 .any(|superkind| superkind.is_subkind_of(other))
     }
 
+    /// How many numbers a value of it is, for a kind made of numbers a pin
+    /// shows the dimension of: 1 for a scalar, 2 or 3 for a vector; `None`
+    /// for any other.
+    pub fn component_count(self) -> Option<u8> {
+        match self {
+            TypeKind::Number
+            | TypeKind::Integer
+            | TypeKind::Normalized
+            | TypeKind::SignedNormalized
+            | TypeKind::Bool
+            | TypeKind::Angle
+            | TypeKind::Phase
+            | TypeKind::Length
+            | TypeKind::Rotation2D
+            | TypeKind::Frequency
+            | TypeKind::TimePoint
+            | TypeKind::Duration
+            | TypeKind::Date
+            | TypeKind::Depth
+            | TypeKind::RelativeDepth => Some(1),
+            TypeKind::Position2D
+            | TypeKind::Displacement2D
+            | TypeKind::Direction2D
+            | TypeKind::Size2D
+            | TypeKind::ImageSize
+            | TypeKind::Vector2
+            | TypeKind::IntVector2 => Some(2),
+            TypeKind::Position3D
+            | TypeKind::Direction3D
+            | TypeKind::Vector3
+            | TypeKind::IntVector3 => Some(3),
+            // TODO(Editor) the four-component and matrix kinds show no
+            // dimension yet: rare on a user's graph.
+            TypeKind::Vector4 | TypeKind::IntVector4 | TypeKind::Matrix3 | TypeKind::Matrix4 => {
+                None
+            }
+            TypeKind::Text
+            | TypeKind::RichText
+            | TypeKind::Path
+            | TypeKind::Enum
+            | TypeKind::Event
+            | TypeKind::Color
+            | TypeKind::Radiance
+            | TypeKind::ImageEncoding => None,
+        }
+    }
+
     /// The kinds it converts into directly, with a single sensible reading:
     /// the steps of a subtype conversion.
     pub fn superkinds(self) -> &'static [TypeKind] {
@@ -1531,5 +1578,14 @@ mod tests {
         );
         let missing = MemberPath::root().then(&SlotId::new("nope").unwrap());
         assert_eq!(outer.member_type(&missing), None);
+    }
+
+    #[test]
+    fn a_kind_counts_its_numbers() {
+        assert_eq!(TypeKind::Number.component_count(), Some(1));
+        assert_eq!(TypeKind::Duration.component_count(), Some(1));
+        assert_eq!(TypeKind::Position2D.component_count(), Some(2));
+        assert_eq!(TypeKind::Direction3D.component_count(), Some(3));
+        assert_eq!(TypeKind::Text.component_count(), None);
     }
 }

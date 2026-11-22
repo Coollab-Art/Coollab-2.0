@@ -186,6 +186,7 @@ registry! {
     entry!(debug_options::reset_all::ResetAll),
     entry!(user_settings::list::List),
     entry!(user_settings::set::Set),
+    entry!(user_settings::set_theme::SetTheme),
     entry!(machine_settings::list::List),
     entry!(machine_settings::set::Set),
     entry!(image_export_dialog::open::Open),

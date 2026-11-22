@@ -1,0 +1,4 @@
+- The nodes menu's Events tab will hold flow control, in the spirit of Unreal's: Once, Flip Flop, Gate, Do N, Sequence. Not built: today the tab only lists what takes or gives an Event.
+	- Several of them take one event and give several (Sequence's outputs, Flip Flop's A and B), which no archetype covers yet: they would list under the Events tab with no archetype, the menu's fallback of their first input and output. Does an archetype for them (a "router") earn its place, or is the fallback enough?
+	- They keep state between frames (Do N's count, Gate's open/closed, Flip Flop's side): how does that fit the runtime's plain ops, where an op keeps nothing between runs and what lasts is the simulation's state? See [[Runtime]].
+- Related: [[Nodes Menu, Categories]], [[Event]].

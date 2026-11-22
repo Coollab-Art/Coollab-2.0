@@ -159,6 +159,7 @@ mod tests {
                 id: InputId(0),
                 label: "in".to_owned(),
                 color: Color32::RED,
+                dots: 0,
                 policy: crate::ConnectionPolicy::Single,
             }]
         }
@@ -168,6 +169,7 @@ mod tests {
                 id: OutputId(0),
                 label: "out".to_owned(),
                 color: Color32::GREEN,
+                dots: 0,
             }]
         }
 

@@ -14,12 +14,14 @@ use crate::document::{
     input_id, output_id,
 };
 use crate::preview_profile::PreviewProfile;
-use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
+use crate::theme::Theme;
+use crate::type_colors::{family_of, pin_dots};
+use egui::{RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
     ConnectionPolicy, InPin, InputId, InputSpec, NodeContent, OutPin, OutputId, OutputSpec, Wire,
     WireLine,
 };
-use slots::{SlotType, TypeKind};
+
 use std::collections::BTreeMap;
 use std::time::Duration;
 use utils::{DurationSummary, in_milliseconds};
@@ -39,6 +41,8 @@ pub struct GraphContent<'a> {
     highlighted: Vec<NodeId>,
     /// What each UiNode's badge reads, while the performance setting is on.
     performance_badges: Option<PerformanceBadges<'a>>,
+    /// What the type colours are stepped for.
+    theme: Theme,
 }
 
 /// What the UiNodes' performance badges read.
@@ -57,6 +61,7 @@ impl<'a> GraphContent<'a> {
         node_errors: BTreeMap<NodeId, String>,
         highlighted: Vec<NodeId>,
         performance_badges: Option<PerformanceBadges<'a>>,
+        theme: Theme,
     ) -> Self {
         Self {
             document,
@@ -65,6 +70,7 @@ impl<'a> GraphContent<'a> {
             node_errors,
             highlighted,
             performance_badges,
+            theme,
         }
     }
 
@@ -140,7 +146,7 @@ impl NodeContent for GraphContent<'_> {
         node.input_pins()
             .into_iter()
             .map(|pin| {
-                let color = pin_color_for(&pin.slot_type);
+                let color = family_of(&pin.slot_type).color(self.theme);
                 InputSpec {
                     id: pin.id,
                     label: match pin.kind {
@@ -151,6 +157,7 @@ impl NodeContent for GraphContent<'_> {
                         PinKind::Inherited => color.gamma_multiply(INHERITED_PIN_OPACITY),
                         PinKind::Plain | PinKind::Split => color,
                     },
+                    dots: pin_dots(&pin.slot_type),
                     policy: ConnectionPolicy::Single,
                 }
             })
@@ -162,7 +169,8 @@ impl NodeContent for GraphContent<'_> {
             .into_iter()
             .map(|pin| OutputSpec {
                 id: pin.id,
-                color: pin_color_for(&pin.slot_type),
+                color: family_of(&pin.slot_type).color(self.theme),
+                dots: pin_dots(&pin.slot_type),
                 label: pin.label,
             })
             .collect()
@@ -319,35 +327,6 @@ impl NodeContent for GraphContent<'_> {
 
 /// How much of its colour an inherited input's pin keeps.
 const INHERITED_PIN_OPACITY: f32 = 0.35;
-
-const IMAGE_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0x00, 0xb0);
-const NUMBER_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0x00, 0x00);
-const BOOL_PIN_COLOR: Color32 = Color32::from_rgb(0x00, 0xb0, 0x00);
-const INTEGER_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0x70, 0x00);
-const VECTOR2_PIN_COLOR: Color32 = Color32::from_rgb(0x00, 0x70, 0xb0);
-const COLOR_PIN_COLOR: Color32 = Color32::from_rgb(0xff, 0xa5, 0x00);
-const OTHER_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0xb0, 0xb0);
-
-/// Keyed on the slot type, so it colours any UiNode's pins and not just an
-/// ISF's: an image of any kind, else a single value by its kind. A bound
-/// catch-all rather than an exhaustive list: most kinds have no colour of
-/// their own yet, and every one of them would land on the same arm.
-fn pin_color_for(slot_type: &SlotType) -> Color32 {
-    if slot_type.is_image() {
-        return IMAGE_PIN_COLOR;
-    }
-    let Some(kind) = slot_type.single_kind() else {
-        return OTHER_PIN_COLOR;
-    };
-    match kind {
-        TypeKind::Number => NUMBER_PIN_COLOR,
-        TypeKind::Bool => BOOL_PIN_COLOR,
-        TypeKind::Integer => INTEGER_PIN_COLOR,
-        TypeKind::Vector2 => VECTOR2_PIN_COLOR,
-        TypeKind::Color | TypeKind::Radiance => COLOR_PIN_COLOR,
-        _ => OTHER_PIN_COLOR,
-    }
-}
 
 /// "4.0 ms - 25%": the UiNode's typical time, and its share of a frame. A UiNode
 /// whose slow frames take more than twice its typical one, and noticeably

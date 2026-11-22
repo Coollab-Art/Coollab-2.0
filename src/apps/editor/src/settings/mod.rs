@@ -16,6 +16,7 @@ pub use save::{SaveSettingsFile, settings_saver};
 
 use crate::directories::Directories;
 use crate::random::random_id;
+use crate::theme::Theme;
 use persistence::Migration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -51,6 +52,8 @@ pub struct UserSettings {
     /// Show on each UiNode what it costs the preview: its typical time, and
     /// its share of the time a frame has on the display. `None` hides it.
     pub show_performance: Option<bool>,
+    /// `None` takes the dark one.
+    pub theme: Option<Theme>,
 }
 
 impl SettingsFile for UserSettings {
@@ -232,6 +235,10 @@ impl Settings {
     /// See [`UserSettings::import_ask_above_in_megabytes`].
     pub fn show_performance(&self) -> bool {
         self.user.show_performance.unwrap_or(false)
+    }
+
+    pub fn theme(&self) -> Theme {
+        self.user.theme.unwrap_or_default()
     }
 
     pub fn import_ask_above_in_megabytes(&self) -> u64 {

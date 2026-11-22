@@ -124,6 +124,7 @@ pub(super) fn draw_node<C: NodeContent>(
             id: input.id,
             rect: Rect::from_center_size(pos2(rect.left(), (to_graph * row.center()).y), pin_size),
             color: input.color,
+            dots: input.dots,
             policy: input.policy,
         })
         .collect();
@@ -134,6 +135,7 @@ pub(super) fn draw_node<C: NodeContent>(
             id: output.id,
             rect: Rect::from_center_size(pos2(rect.right(), (to_graph * row.center()).y), pin_size),
             color: output.color,
+            dots: output.dots,
         })
         .collect();
 
@@ -187,7 +189,7 @@ pub(super) fn draw_marks<I: NodeIdentifier>(
     }
     let pin_stroke = Stroke::new(style.pin_stroke.width * scale, style.pin_stroke.color);
     for (pin, rect) in layout.pins(id) {
-        let Some(color) = layout.pin_color(pin) else {
+        let Some((color, dots)) = layout.pin_look(pin) else {
             continue;
         };
         let (rect, color) = if marks.hovered_pin == Some(pin) {
@@ -200,6 +202,7 @@ pub(super) fn draw_marks<I: NodeIdentifier>(
             style.pin_shape,
             to_scaled * rect,
             color,
+            dots,
             pin_stroke,
         );
     }
@@ -210,12 +213,35 @@ pub(super) fn draw_pin(
     shape: PinShape,
     rect: Rect,
     fill: egui::Color32,
+    dots: u8,
     stroke: Stroke,
 ) {
     match shape {
         PinShape::Circle => painter.circle(rect.center(), rect.width() / 2.0, fill, stroke),
         PinShape::Square => painter.rect(rect, 0.0, fill, stroke, StrokeKind::Middle),
     };
+    draw_dots(painter, rect, fill, dots);
+}
+
+/// `dots` small dots in a row across the middle of `rect`, dark on a light
+/// fill and light on a dark one.
+fn draw_dots(painter: &egui::Painter, rect: Rect, fill: egui::Color32, dots: u8) {
+    if dots == 0 {
+        return;
+    }
+    let [r, g, b, _] = fill.to_normalized_gamma_f32();
+    let is_light = 0.299 * r + 0.587 * g + 0.114 * b > 0.5;
+    let ink = match is_light {
+        true => egui::Color32::from_black_alpha(200),
+        false => egui::Color32::from_white_alpha(220),
+    };
+    let radius = rect.width() * 0.1;
+    let step = rect.width() * 0.28;
+    let first = rect.center().x - step * f32::from(dots - 1) / 2.0;
+    for index in 0..dots {
+        let center = egui::pos2(first + step * f32::from(index), rect.center().y);
+        painter.circle_filled(center, radius, ink);
+    }
 }
 
 /// A lighter shade of a colour, for what the pointer is on.

@@ -303,6 +303,7 @@ mod layout_tests {
                     id: InputId(index as u64),
                     label: (*label).to_owned(),
                     color: Color32::RED,
+                    dots: 0,
                     policy: ConnectionPolicy::Single,
                 })
                 .collect()
@@ -313,6 +314,7 @@ mod layout_tests {
                 id: OutputId(0),
                 label: "image".to_owned(),
                 color: Color32::GREEN,
+                dots: 0,
             }]
         }
 

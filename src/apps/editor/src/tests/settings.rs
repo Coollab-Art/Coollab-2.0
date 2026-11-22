@@ -5,6 +5,7 @@ use crate::command::CommandCompletion;
 use crate::command::commands::{machine_settings, user_settings};
 use crate::settings::{MACHINE_ID_MIGRATIONS, MachineSettings, SettingsFile, UserSettings};
 use crate::test_harness::TestEditor;
+use crate::theme::Theme;
 use serde_json::json;
 use std::path::Path;
 
@@ -96,4 +97,25 @@ fn the_first_versions_files_still_load() {
             .unwrap()
             .unwrap();
     assert_eq!(id, "0123456789abcdef");
+}
+
+/// The theme switches back and forth, and the editor draws in it.
+#[test]
+fn the_theme_switches_and_the_editor_follows() {
+    let mut editor = TestEditor::new();
+    assert_eq!(editor.settings().theme(), Theme::Dark);
+    editor
+        .run_command(user_settings::SetTheme { theme: None })
+        .unwrap();
+    editor.settle();
+    assert_eq!(editor.settings().theme(), Theme::Light);
+    let light_panel = Theme::Light.palette().medium;
+    assert_eq!(
+        editor.ui().ctx.global_style().visuals.panel_fill,
+        light_panel
+    );
+    editor
+        .run_command(user_settings::SetTheme { theme: None })
+        .unwrap();
+    assert_eq!(editor.settings().theme(), Theme::Dark);
 }

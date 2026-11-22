@@ -28,6 +28,7 @@ use crate::project::{Project, Projects};
 use crate::settings::Settings;
 use crate::slow_preview::{PreviewFrame, SlowPreviewChange};
 use crate::tabs::TabViewerImpl;
+use crate::theme;
 use crate::toasts::show_toasts;
 use crate::whos_here::show_whos_here;
 use crate::widgets::{self, Enabled};
@@ -289,6 +290,11 @@ impl EditorState {
     }
 
     fn ui_untimed(&mut self, ui: &mut Ui) {
+        let chosen = self.settings.theme();
+        if chosen != self.node_graph.theme {
+            theme::apply(ui.ctx(), &chosen.palette());
+            self.node_graph.set_theme(chosen);
+        }
         // An idle editor runs no frame: a freeze waiting for the machine's
         // load to be sampled needs one to be judged.
         #[cfg(not(target_arch = "wasm32"))]

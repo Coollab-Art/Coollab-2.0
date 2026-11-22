@@ -150,7 +150,7 @@ impl EditorState {
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(theme::to_wgpu_color(
-                        theme::Palette::dark().background,
+                        self.settings.theme().palette().background,
                     )),
                     store: wgpu::StoreOp::Store,
                 },

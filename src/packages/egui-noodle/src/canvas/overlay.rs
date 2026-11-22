@@ -255,12 +255,13 @@ fn draw_pin_highlight<I: NodeIdentifier>(
     growth: f32,
     style: &CanvasStyle,
 ) {
-    if let (Some(rect), Some(color)) = (layout.pin_rect(pin), layout.pin_color(pin)) {
+    if let (Some(rect), Some((color, dots))) = (layout.pin_rect(pin), layout.pin_look(pin)) {
         node_ui::draw_pin(
             painter,
             style.pin_shape,
             rect.expand(style.pin_size * growth),
             highlight(color),
+            dots,
             style.pin_stroke,
         );
     }

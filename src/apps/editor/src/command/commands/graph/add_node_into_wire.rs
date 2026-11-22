@@ -73,6 +73,7 @@ impl Command for AddNodeIntoWire {
                 Default::default(),
                 Vec::new(),
                 None,
+                ctx.node_graph.theme,
             );
             ctx.node_graph.canvas.measure_node(
                 ctx.ui,
