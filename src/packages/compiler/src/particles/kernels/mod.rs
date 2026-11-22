@@ -4,8 +4,8 @@
 //! one particle per invocation.
 
 use super::generated::{
-    RandomSeed, built_in_functions_wgsl, is_image, parameter_stored_as, parameter_wgsl_type,
-    random_seed_wgsl, slot_parameter_functions_wgsl,
+    RandomSeed, RuleInputKind, built_in_functions_wgsl, parameter_stored_as, parameter_wgsl_type,
+    random_seed_wgsl, slot_bound_functions_wgsl,
 };
 use super::system_plan::{attribute_key, sorted, stage_written_fields};
 use super::{
@@ -18,6 +18,7 @@ use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
 use crate::pin::{OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::{PartNames, WgslComposer, WrittenNames};
 use runtime::NodeId;
+use runtime::operations::prelude::DtyCount;
 use slots::{Accepts, ElementRole, Encoding, InputSlot, SlotId};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use utils::{OptionExt, Result, ResultExt};
@@ -43,7 +44,7 @@ pub struct Kernel {
     pub wgsl: String,
     /// What it binds of the rules' inputs, one per input the stages it calls read: a field of the
     /// `parameters` uniform, after the step's own (`dt`, [`STEP`], [`PLACEMENT`]), or a texture.
-    pub parameters: Vec<ParameterField>,
+    pub bound_inputs: Vec<BoundInput>,
     /// The storage buffer of each stored attribute, by binding name.
     pub attribute_bindings: Vec<(AttributeKey, String)>,
     /// The population's columns a seeding kernel reads, by binding name.
@@ -53,16 +54,18 @@ pub struct Kernel {
 /// What a kernel binds of the input `slot` of the rule placed by `rule`: a field of the
 /// `parameters` uniform for a value, a texture for an image.
 #[derive(Clone, PartialEq, Debug)]
-pub struct ParameterField {
-    /// The field's, or the texture's binding's.
+pub struct BoundInput {
+    /// The name of the uniform field, or of the texture binding.
     pub name: String,
     pub rule: NodeId,
     pub slot: SlotId,
-    pub binding: ParameterBinding,
+    pub binding: InputBinding,
 }
 
+/// How a kernel binds an input, as its kind says (`RuleInputKind`).
 #[derive(Clone, PartialEq, Debug)]
-pub enum ParameterBinding {
+pub enum InputBinding {
+    /// A field of the `parameters` uniform.
     Uniform {
         /// What the field stores, when its WGSL type alone does not say it: a Bool's `u32`, a
         /// Color's `vec4<f32>` (`UniformFields::declare_uniform_field`).
@@ -72,7 +75,7 @@ pub enum ParameterBinding {
     Texture { accepts: Accepts },
 }
 
-impl ParameterField {
+impl BoundInput {
     /// Declares what the field stores on the pass `pass` dispatching its kernel, when its WGSL
     /// type alone does not say it, then connects its pin to `value`.
     pub fn connect(
@@ -80,7 +83,7 @@ impl ParameterField {
         pass: &mut DtnAllInOneComputePass,
         value: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
-        if let ParameterBinding::Uniform {
+        if let InputBinding::Uniform {
             stored_as: Some(encoding),
         } = self.binding
         {
@@ -93,18 +96,31 @@ impl ParameterField {
 impl Kernel {
     /// A pass dispatching it, labelled `label`, reading each image its rules sample as they
     /// accept it. Its pins are left to connect.
-    pub fn pass(&self, label: &str) -> Result<DtnAllInOneComputePass> {
-        let reads = (self.parameters.iter())
-            .filter_map(|parameter| match &parameter.binding {
-                ParameterBinding::Texture { accepts } => {
-                    Some((parameter.name.clone(), accepts.clone()))
-                }
-                ParameterBinding::Uniform { .. } => None,
+    pub fn unwired_pass(&self, label: &str) -> Result<DtnAllInOneComputePass> {
+        let reads = (self.bound_inputs.iter())
+            .filter_map(|input| match &input.binding {
+                InputBinding::Texture { accepts } => Some((input.name.clone(), accepts.clone())),
+                InputBinding::Uniform { .. } => None,
             })
             .collect();
         let mut pass = DtnAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads))
             .with_internal_context(|| format!("the {label} kernel:\n{}", self.wgsl))?;
         pass.label = Some(label.to_owned());
+        Ok(pass)
+    }
+
+    /// [`Self::unwired_pass`] of a kernel stepping or seeding a fixed population's particles, one
+    /// per invocation, its dispatch and its [`ROW_COUNT`] binding wired to `row_count`.
+    pub fn population_pass(
+        &self,
+        label: &str,
+        row_count: OutputPin<DtyCount>,
+    ) -> Result<DtnAllInOneComputePass> {
+        let mut pass = self.unwired_pass(label)?;
+        // The dispatch covers the capacity; the kernel stops at the count, known only on the GPU
+        // for a GPU-counted Table.
+        pass.invocation_count_x.connect(row_count);
+        pass.input_pin(ROW_COUNT)?.connect(row_count)?;
         Ok(pass)
     }
 }
@@ -193,15 +209,15 @@ fn is_called(rule: &RuleInstance, called: &CalledStages) -> bool {
     called.iter().any(|(id, _)| *id == rule.id)
 }
 
-/// How the kernels name the value input `slot` of the rule of index `rule_index` among the
+/// How the kernels name the run-time input `slot` of the rule of index `rule_index` among the
 /// system's rules sorted by id: apart from the other rules' inputs.
 pub(super) fn rule_input_name(rule_index: usize, slot: &SlotId) -> String {
     format!("rule{rule_index}_{slot}")
 }
 
 /// The kernel of `purpose`, whose entry point `entry_wgsl` writes. It composes only the rules in
-/// `called`, with only the inputs those stages read in its parameters, but each rule keeps its index among all
-/// the system's rules, so its inputs and custom attributes are named alike in every kernel.
+/// `called`, binding only the inputs those stages read, but each rule keeps its index among all the
+/// system's rules, so its inputs and custom attributes are named alike in every kernel.
 fn compose_kernel(
     source: &SystemSource,
     plan: &ParticleSystemPlan,
@@ -218,9 +234,9 @@ fn compose_kernel(
             continue;
         }
         let inputs = run_time_inputs(rule, source.dimension)?;
-        let slot_functions = slot_parameter_functions_wgsl(&inputs, |input| {
+        let slot_functions = slot_bound_functions_wgsl(&inputs, |input| {
             let slot = &input.contract.id;
-            (interface.parameters.iter())
+            (interface.bound_inputs.iter())
                 .any(|parameter| parameter.rule == rule.id && parameter.slot == *slot)
                 .then(|| rule_input_name(index, slot))
         })?;
@@ -257,7 +273,7 @@ fn compose_kernel(
     })?;
     Ok(Kernel {
         wgsl,
-        parameters: interface.parameters,
+        bound_inputs: interface.bound_inputs,
         attribute_bindings: interface.attribute_bindings,
         column_bindings: interface.column_bindings,
     })
@@ -274,7 +290,7 @@ fn run_time_inputs<'a>(rule: &'a RuleInstance, dimension: Dimension) -> Result<V
         .collect())
 }
 
-/// The prelude, its parameter fields and its storage bindings.
+/// The prelude, declaring every binding of the kernel, and what each stands for.
 fn kernel_interface(
     source: &SystemSource,
     plan: &ParticleSystemPlan,
@@ -283,7 +299,7 @@ fn kernel_interface(
     purpose: Purpose,
 ) -> Result<KernelInterface> {
     let mut wgsl = source.dimension.aliases_wgsl().to_owned();
-    let mut parameters = Vec::new();
+    let mut bound_inputs = Vec::new();
     // A seeding kernel runs once, outside any step: no time passes.
     let (mut fields, dt) = match purpose {
         Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn { .. } => {
@@ -316,22 +332,22 @@ fn kernel_interface(
                 continue;
             }
             let name = rule_input_name(index, &input.contract.id);
-            let binding = match is_image(input) {
-                true => {
+            let binding = match RuleInputKind::of(input) {
+                RuleInputKind::Image => {
                     textures.push(name.clone());
                     let accepts = (input.contract.simple())
                         .map(|simple| simple.accepts.clone())
                         .with_internal_context(|| format!("the image `{slot}` is a Bundle"))?;
-                    ParameterBinding::Texture { accepts }
+                    InputBinding::Texture { accepts }
                 }
-                false => {
+                RuleInputKind::Value => {
                     fields += &format!("    {name}: {},\n", parameter_wgsl_type(input)?);
-                    ParameterBinding::Uniform {
+                    InputBinding::Uniform {
                         stored_as: parameter_stored_as(input)?,
                     }
                 }
             };
-            parameters.push(ParameterField {
+            bound_inputs.push(BoundInput {
                 name,
                 rule: rule.id,
                 slot: input.contract.id.clone(),
@@ -407,7 +423,7 @@ fn kernel_interface(
     }
     Ok(KernelInterface {
         prelude: wgsl,
-        parameters,
+        bound_inputs,
         attribute_bindings,
         column_bindings,
     })
@@ -436,7 +452,7 @@ enum Purpose<'a> {
 
 struct KernelInterface {
     prelude: String,
-    parameters: Vec<ParameterField>,
+    bound_inputs: Vec<BoundInput>,
     attribute_bindings: Vec<(AttributeKey, String)>,
     column_bindings: Vec<(ElementRole, String)>,
 }
@@ -868,14 +884,14 @@ fn constrain(p: ConstrainIn) -> ConstrainOut {
         );
         assert_eq!(kernel.column_bindings.len(), 1);
         assert!(
-            (kernel.parameters.iter()).all(|parameter| parameter.rule == NodeId::new(0, 2)),
+            (kernel.bound_inputs.iter()).all(|parameter| parameter.rule == NodeId::new(0, 2)),
             "{:?}",
-            kernel.parameters
+            kernel.bound_inputs
         );
         assert!(
             update_kernel(&source, &plan)
                 .unwrap()
-                .parameters
+                .bound_inputs
                 .iter()
                 .all(|parameter| parameter.rule == NodeId::new(0, 1))
         );
@@ -892,7 +908,7 @@ fn constrain(p: ConstrainIn) -> ConstrainOut {
             instance(3, &fade),
         ]);
         // Fade never reads its input.
-        assert_eq!(kernel.parameters.len(), 2);
+        assert_eq!(kernel.bound_inputs.len(), 2);
         assert!(
             (kernel.attribute_bindings.iter())
                 .any(|(key, _)| *key == AttributeKey::Role(ElementRole::Position))
@@ -1036,7 +1052,7 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
             let kernel = spawn_kernel(&source, &plan, index).unwrap();
             verify_valid(&kernel);
             // The spawner's and the Init rules' inputs alone.
-            assert_eq!(kernel.parameters.len(), 1);
+            assert_eq!(kernel.bound_inputs.len(), 1);
         }
         let update = pool_update_kernel(&source, &plan).unwrap();
         verify_valid(&update);
@@ -1219,8 +1235,8 @@ fn evolve() -> EvolveOut { return EvolveOut(fade()); }
         let update = update_kernel_of(vec![instance(1, &born_moving)]);
         let taken = names(&update);
         assert!(!taken.iter().any(|name| name == STEP || name == PLACEMENT));
-        assert_eq!(update.parameters.len(), 1, "{:?}", update.parameters);
-        assert_eq!(update.parameters[0].slot.as_str(), "fade");
+        assert_eq!(update.bound_inputs.len(), 1, "{:?}", update.bound_inputs);
+        assert_eq!(update.bound_inputs[0].slot.as_str(), "fade");
 
         let spray = rule(RANDOM_SPRAY, "speed");
         let reads_speed_in_emit_only = rule(
@@ -1242,10 +1258,10 @@ struct SpawnOut { velocity: Vec }
             let plan = plan_particle_system(&source).unwrap();
             let spawn = spawn_kernel(&source, &plan, 0).unwrap();
             verify_valid(&spawn);
-            assert!(spawn.parameters.is_empty(), "{:?}", spawn.parameters);
+            assert!(spawn.bound_inputs.is_empty(), "{:?}", spawn.bound_inputs);
             let emit = emit_kernel(&source, &plan).unwrap();
             verify_valid(&emit);
-            assert_eq!(emit.parameters.len(), 1);
+            assert_eq!(emit.bound_inputs.len(), 1);
         }
     }
 

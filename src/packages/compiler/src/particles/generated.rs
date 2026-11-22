@@ -169,23 +169,32 @@ fn random_stream(rule: NodeId, stage: StageKind) -> u32 {
     folded
 }
 
-/// Whether `input` is an image, which rule code samples (`slot_function_names`).
-pub(super) fn is_image(input: &InputSlot) -> bool {
-    matches!(input.contract.slot_type(), SlotType::Simple(simple) if simple.shape() == Shape::Image)
+/// What a rule's run-time input is, which says how its code reads it and how a kernel binds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleInputKind {
+    /// A value with a default, read through a function named like it, a field of the kernel's
+    /// `parameters` uniform.
+    Value,
+    /// An image with no default, which its code samples, bound as a texture.
+    Image,
 }
 
-/// The functions rule code reads `input` through: a value's, named like it, returning it; an
-/// image's two, `sample_<id>(uv: vec2<f32>) -> vec4<f32>`, its colour at `uv` - from (0, 0) at
-/// its bottom left to (1, 1) at its top right, as ISF's normalized coordinates, y going up as in
-/// the 2D space - bilinearly filtered, clamped to its edges, and `uv_in_<id>(position:
-/// vec2<f32>) -> vec2<f32>`, the uv of a 2D position over the image placed as `DtnImagePixels`
-/// places its pixels: its height spanning y from -1 to 1, centred, its width as its aspect ratio
-/// takes it.
+impl RuleInputKind {
+    pub fn of(input: &InputSlot) -> Self {
+        match input.contract.slot_type() {
+            SlotType::Simple(simple) if simple.shape() == Shape::Image => Self::Image,
+            _ => Self::Value,
+        }
+    }
+}
+
+/// The functions rule code reads `input` through: a value's, named like it; an image's
+/// `sample_<id>` and `uv_in_<id>`.
 pub(super) fn slot_function_names(input: &InputSlot) -> Vec<String> {
     let id = &input.contract.id;
-    match is_image(input) {
-        true => vec![format!("sample_{id}"), format!("uv_in_{id}")],
-        false => vec![id.to_string()],
+    match RuleInputKind::of(input) {
+        RuleInputKind::Image => vec![format!("sample_{id}"), format!("uv_in_{id}")],
+        RuleInputKind::Value => vec![id.to_string()],
     }
 }
 
@@ -199,8 +208,13 @@ fn uv_in_{id}(position: vec2<f32>) -> vec2<f32> {{ return 0.5 * position + 0.5; 
     )
 }
 
-/// An image input's functions reading the texture `texture`. Filtered by hand from four texel
-/// loads rather than by a sampler, whose filtering differs from one GPU to the next
+/// An image input's functions reading the texture `texture`: `sample_<id>(uv: vec2<f32>) ->
+/// vec4<f32>`, its colour at `uv` - from (0, 0) at its bottom left to (1, 1) at its top right,
+/// as ISF's normalized coordinates, y going up as in the 2D space - bilinearly filtered, clamped
+/// to its edges, and `uv_in_<id>(position: vec2<f32>) -> vec2<f32>`, the uv of a 2D position
+/// over the image placed as `DtnImagePixels` places its pixels: its height spanning y from -1 to
+/// 1, centred, its width as its aspect ratio takes it. Filtered by hand from four texel loads
+/// rather than by a sampler, whose filtering differs from one GPU to the next
 /// (`guidelines/runtime.md`): a particle reads the same colour on every GPU.
 fn image_functions_wgsl(id: &str, texture: &str) -> String {
     format!(
@@ -226,13 +240,14 @@ fn uv_in_{id}(position: vec2<f32>) -> vec2<f32> {{
     )
 }
 
-/// The functions of each input returning its default, an image's sampling none: what reflection
-/// compiles a rule with. A kernel reads its parameters instead (`slot_parameter_functions_wgsl`).
+/// The functions of each input: a value's returning its default; an image's return a
+/// placeholder and are never called: what reflection compiles a rule with. A kernel reads what
+/// it binds instead (`slot_bound_functions_wgsl`).
 pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
     let mut wgsl = String::new();
     for input in inputs {
         let id = &input.contract.id;
-        if is_image(input) {
+        if RuleInputKind::of(input) == RuleInputKind::Image {
             wgsl += &unbound_image_functions_wgsl(id.as_str());
             continue;
         }
@@ -245,19 +260,19 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
 }
 
 /// The functions of each input, reading what the kernel binds of it, which `bound_name` names:
-/// a value input's field of the `parameters` uniform, an image input's texture - or returning
-/// its default, for an input no stage the kernel calls reads, which the kernel binds nothing of.
+/// a value's field of the `parameters` uniform, an image's texture - or as reflection compiles
+/// them, for an input no stage the kernel calls reads, which the kernel binds nothing of.
 /// A Bool and an Event are stored as a `u32`, which a uniform can hold. An Event reads whether it
 /// fired in this step: in a frame cut into substeps, the first only, which its call gives an
 /// untriggered event in the others (`OpCall`).
-pub(super) fn slot_parameter_functions_wgsl(
+pub(super) fn slot_bound_functions_wgsl(
     inputs: &[&InputSlot],
     bound_name: impl Fn(&InputSlot) -> Option<String>,
 ) -> Result<String> {
     let mut wgsl = String::new();
     for input in inputs {
         let id = &input.contract.id;
-        if is_image(input) {
+        if RuleInputKind::of(input) == RuleInputKind::Image {
             wgsl += &match bound_name(input) {
                 Some(texture) => image_functions_wgsl(id.as_str(), &texture),
                 None => unbound_image_functions_wgsl(id.as_str()),

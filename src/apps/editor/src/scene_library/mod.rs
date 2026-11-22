@@ -255,8 +255,8 @@ mod tests {
     use compiler::ir::{DtnConstantDyn, DtnEmbeddedFile, DtnParseCsv, UpdateRate};
     use compiler::particles::{
         Dimension, DtnParticleSystem, InitReach, MinRateFrom, ParticlePopulation,
-        ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInstance, StageKind,
-        SystemSource, plan_particle_system,
+        ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInputKind, RuleInstance,
+        StageKind, SystemSource, plan_particle_system,
     };
     use compiler::pin::IntoOutputPin;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
@@ -590,10 +590,11 @@ void main() { gl_FragColor = vec4(1.0); }
         for instance in &instances {
             let inputs = (instance.rule.inputs(Dimension::Two)).unwrap_or_default();
             for input in inputs.iter().filter(|input| !input.contract.compile_time) {
-                let value = match input.default.clone() {
-                    Some(default) => graph.add_node(DtnConstantDyn::new(default)),
-                    // An image, which has none.
-                    None => {
+                let value = match RuleInputKind::of(input) {
+                    RuleInputKind::Value => {
+                        graph.add_node(DtnConstantDyn::new(input.default.clone().unwrap()))
+                    }
+                    RuleInputKind::Image => {
                         let size = graph.render_size();
                         flat_color_image(&mut graph, size, ColorValue::BLACK).into_output_pin()
                     }

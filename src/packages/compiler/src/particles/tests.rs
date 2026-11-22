@@ -399,20 +399,25 @@ fn evolve() -> Out { return Out(sample_image(vec2<f32>(gain())), 1.0); }
     );
 }
 
-/// An image's generated functions may not clash with another input's; its id names no function,
-/// so it may be a built-in's.
+/// An image's generated functions may not clash with another input's.
 #[test]
-fn an_input_named_like_an_image_s_function_is_refused() {
-    let wgsl = r"
+fn an_input_named_like_an_image_function_is_refused() {
+    let clashing = r#"{"id": "sample_image", "type": {"kind": "Number"}, "default": 1.0}"#;
+    assert!(reflect(OPACITY_INIT, &[IMAGE, clashing], &[]).is_err());
+}
+
+/// An image's id names no function, so it may be a built-in's.
+#[test]
+fn an_image_may_be_named_like_a_built_in() {
+    let named_like_a_built_in =
+        r#"{"id": "dt", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}}"#;
+    assert!(reflect(OPACITY_INIT, &[named_like_a_built_in], &[]).is_ok());
+}
+
+const OPACITY_INIT: &str = r"
 struct Out { opacity: f32 }
 fn init() -> Out { return Out(1.0); }
 ";
-    let clashing = r#"{"id": "sample_image", "type": {"kind": "Number"}, "default": 1.0}"#;
-    assert!(reflect(wgsl, &[IMAGE, clashing], &[]).is_err());
-    let named_like_a_built_in =
-        r#"{"id": "dt", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}}"#;
-    assert!(reflect(wgsl, &[named_like_a_built_in], &[]).is_ok());
-}
 
 const GAIN_AND_STRENGTH: [&str; 2] = [
     GAIN,

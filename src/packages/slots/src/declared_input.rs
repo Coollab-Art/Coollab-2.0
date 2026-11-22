@@ -127,7 +127,7 @@ impl DeclaredInput {
         let mut contract = InputSlotContract::new(
             self.id.clone(),
             self.slot_type.clone(),
-            Accepts::only(declared_image_encoding(alpha)),
+            Accepts::only(linear_float_image_encoding(alpha)),
         );
         contract.used_when = self.used_when.clone();
         let mut slot = InputSlot::new(contract);
@@ -178,9 +178,10 @@ impl DeclaredInput {
     }
 }
 
-/// What the code of a file reads a colour image it declares as: linear light, its alpha `alpha`
-/// (straight, or none), in 32-bit floats, as exact as the image it was converted from.
-pub fn declared_image_encoding(alpha: AlphaEncoding) -> Encoding {
+/// A colour image in linear light, its alpha `alpha` (straight, or none), in 32-bit floats, as
+/// exact as the image it was converted from: what the code of a file reads an image it declares
+/// as.
+pub fn linear_float_image_encoding(alpha: AlphaEncoding) -> Encoding {
     Encoding::Color {
         storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
         space: ColorSpace::LinearSrgb,
@@ -281,16 +282,23 @@ mod tests {
     }
 
     #[test]
-    fn an_image_is_read_in_linear_light_with_no_default() {
+    fn an_image_has_straight_alpha_with_alpha_and_none_without() {
         let declared = read(
-            r#"[{"id": "picture", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}}]"#,
+            r#"[
+                {"id": "picture", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}},
+                {"id": "opaque", "type": {"kind": "Color", "shape": "Image"}}
+            ]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
-        assert_eq!(slots[0].default, None);
-        assert_eq!(
-            slots[0].contract.simple().unwrap().accepts,
-            Accepts::only(declared_image_encoding(AlphaEncoding::Straight))
-        );
+        let alpha = |slot: &InputSlot| {
+            let accepted = slot.contract.simple().unwrap().accepts.listed(&TypeKind::Color);
+            match accepted.unwrap().as_slice() {
+                [Encoding::Color { alpha, .. }] => *alpha,
+                other => panic!("an image accepting {other:?}"),
+            }
+        };
+        assert_eq!(alpha(&slots[0]), AlphaEncoding::Straight);
+        assert_eq!(alpha(&slots[1]), AlphaEncoding::Opaque);
     }
 
     #[test]

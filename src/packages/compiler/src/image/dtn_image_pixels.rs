@@ -7,7 +7,7 @@ use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
     Accepts, AlphaEncoding, BoundConversion, Bundle, ElementRole, Encoding, EnumValueBridge,
     FloatWidth, IntWidth, Member, Role, Rounding, SlotType, Table, TypeKind, WireReading,
-    declared_image_encoding,
+    linear_float_image_encoding,
 };
 use utils::Result;
 
@@ -68,7 +68,7 @@ impl DtnImagePixels {
 
     /// What it reads its image as: the components it gives.
     pub fn image_accepts() -> Accepts {
-        Accepts::only(declared_image_encoding(AlphaEncoding::Straight))
+        Accepts::only(linear_float_image_encoding(AlphaEncoding::Straight))
     }
 
     /// The Table it gives: `position`, `color`, each playing its role.
@@ -145,7 +145,7 @@ impl TypedDataNode for DtnImagePixels {
         };
         let threshold = self.threshold.require_producer()?;
         let reads = || TextureReads::ByName(vec![("image".to_owned(), Self::image_accepts())]);
-        let connect_common = |pass: &mut DtnAllInOneComputePass| -> Result<()> {
+        let connect_shared_inputs = |pass: &mut DtnAllInOneComputePass| -> Result<()> {
             pass.invocation_count_x.connect(rows);
             pass.input_pin("image")?.connect(image.clone())?;
             pass.input_pin("keep_by")?.connect(keep_by)?;
@@ -158,23 +158,23 @@ impl TypedDataNode for DtnImagePixels {
             let zeroed = graph.add_node(zeroed);
             let mut pass = DtnAllInOneComputePass::new(&count_wgsl(), reads())?;
             pass.label = Some(format!("{label} counted"));
-            connect_common(&mut pass)?;
+            connect_shared_inputs(&mut pass)?;
             pass.input_pin("row_counts")?.connect(zeroed)?;
             graph.add_node(pass)?.output_pin_named("row_counts")?
         };
         let written = {
             let mut pass = DtnAllInOneComputePass::new(&write_wgsl(), reads())?;
             pass.label = Some(format!("{label} written"));
-            connect_common(&mut pass)?;
+            connect_shared_inputs(&mut pass)?;
             pass.input_pin("row_counts")?.connect(row_counts)?;
             // Written up to the count, which counts them.
             for (binding, encoding) in COLUMN_BINDINGS.iter().zip(Self::COLUMN_ENCODINGS) {
                 let mut zeroed = DtnZeroedBuffer::new(encoding)?;
                 zeroed.length.connect(capacity);
                 pass.input_pin(binding)?.connect(graph.add_node(zeroed))?;
-                pass.buffer_counted_by(binding, PIXEL_COUNT)?;
+                pass.buffer_counted_by(binding, PIXEL_COUNT_BINDING)?;
             }
-            pass.input_pin(PIXEL_COUNT)?
+            pass.input_pin(PIXEL_COUNT_BINDING)?
                 .connect(graph.add_node(DtnConstant::new(IntegerValue(0))))?;
             graph.add_node(pass)?
         };
@@ -192,7 +192,7 @@ impl TypedDataNode for DtnImagePixels {
 /// The bindings of the write kernel's columns, in the Table's order.
 const COLUMN_BINDINGS: [&str; 2] = ["positions", "colors"];
 /// The write kernel's count of the pixels it wrote.
-const PIXEL_COUNT: &str = "pixel_count";
+const PIXEL_COUNT_BINDING: &str = "pixel_count";
 
 /// What both kernels declare: the image, the parameters, which pixels are kept, and how many
 /// rows and columns of pixels the stride leaves. One invocation per row of those.
@@ -262,7 +262,7 @@ fn write_wgsl() -> String {
 @group(0) @binding(2) var<storage, read> row_counts: array<u32>;
 @group(0) @binding(3) var<storage, read_write> positions: array<vec2<f32>>;
 @group(0) @binding(4) var<storage, read_write> colors: array<vec4<f32>>;
-@group(0) @binding(5) var<storage, read_write> {PIXEL_COUNT}: atomic<u32>;
+@group(0) @binding(5) var<storage, read_write> {PIXEL_COUNT_BINDING}: atomic<u32>;
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
@@ -289,7 +289,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         colors[slot] = color;
         slot += 1u;
     }}
-    atomicAdd(&{PIXEL_COUNT}, row_counts[row]);
+    atomicAdd(&{PIXEL_COUNT_BINDING}, row_counts[row]);
 }}
 "
     )

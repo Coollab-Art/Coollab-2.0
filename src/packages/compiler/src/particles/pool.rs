@@ -20,7 +20,7 @@ use super::kernels::{
 };
 use super::roles::column_contract;
 use super::system::{
-    BufferState, PoolTableSpawner, RuleValues, connect_random_seeds, forwarded_columns, rule_value,
+    BufferState, PoolTableSpawner, RuleArguments, connect_random_seeds, forwarded_columns, rule_argument,
     seconds, takes_field,
 };
 use super::system_plan::sorted;
@@ -168,12 +168,12 @@ fn role_contracts(table: &Table, plan: &ParticleSystemPlan) -> Result<Vec<Output
 pub(super) struct PoolParts<'a> {
     pub source: &'a SystemSource<'a>,
     pub plan: &'a ParticleSystemPlan,
-    /// The outer callee's: the rules' value inputs, then a Table per Table spawner, then the
+    /// The outer callee's: the rules' run-time inputs, then a Table per Table spawner, then the
     /// clock roles its steps read.
     pub interface: &'a Interface,
     /// The types each Table spawner's generic Table input is bound to.
     pub bound_types: &'a BoundTypes,
-    /// Which rule each value input is of, in the interface's order.
+    /// Which rule each run-time input is of, in the interface's order.
     pub rule_input_owners: &'a [(NodeId, SlotId)],
     /// In the interface's order.
     pub table_spawners: &'a [PoolTableSpawner],
@@ -194,7 +194,7 @@ impl PoolParts<'_> {
 pub(super) enum StepsRate {
     EveryFrame,
     Constant(FrequencyValue),
-    /// What its outer callee's [`MIN_RATE`] input gives, after the rules' value inputs and the
+    /// What its outer callee's [`MIN_RATE`] input gives, after the rules' run-time inputs and the
     /// Tables, never below `floor`, its rules' rate, when they ask for one.
     Input {
         floor: Option<FrequencyValue>,
@@ -212,7 +212,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
     let states = FrameStates::new(parts.initial_capacity);
     let step_interface = step_interface(&parts)?;
     let mut positional = positional.into_iter();
-    let rule_values: Vec<_> = positional
+    let rule_arguments: Vec<_> = positional
         .by_ref()
         .take(parts.rule_input_owners.len())
         .collect();
@@ -266,7 +266,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
             steps.floor_min_rate(graph.add_node(DtnConstant::new(floor)))?;
         }
         let slots = (parts.interface.positional_inputs()).map(|slot| slot.contract.id.clone());
-        for (slot, value) in slots.zip(rule_values.into_iter().chain(tables)) {
+        for (slot, value) in slots.zip(rule_arguments.into_iter().chain(tables)) {
             steps.input_pin(slot.as_str())?.connect(value)?;
         }
         steps.input_pin(CAPACITY)?.connect(capacity)?;
@@ -314,7 +314,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
     Ok(graph)
 }
 
-/// The inner callee's interface: the rules' value inputs, the Tables, the capacity, whether the
+/// The inner callee's interface: the rules' run-time inputs, the Tables, the capacity, whether the
 /// step is its frame's first - an Event, which its call gives untriggered after a frame's first
 /// step - the births presized for up to its frame, the frame delta its `dt` reads and, when a rule
 /// draws random numbers, the step index and the placement seeding them; its particle Table, its
@@ -335,7 +335,7 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
     ));
     let forwarded = parts.forwarded();
     Ok(Interface {
-        // The rules' value inputs and the Tables come first, the outer callee's minimum rate
+        // The rules' run-time inputs and the Tables come first, the outer callee's minimum rate
         // after them.
         inputs: (parts.interface.positional_inputs())
             .take(parts.rule_input_owners.len() + parts.table_spawners.len())
@@ -408,7 +408,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     let mut graph = DataGraph::new();
     let (positional, roles) = graph.declare_parameters(&interface.inputs, parts.bound_types)?;
     let mut positional = positional.into_iter();
-    let rule_values: RuleValues = (parts.rule_input_owners.iter().cloned())
+    let rule_arguments: RuleArguments = (parts.rule_input_owners.iter().cloned())
         .zip(positional.by_ref())
         .collect();
     let tables: Vec<_> = positional
@@ -439,7 +439,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     let kernel_inputs = KernelInputs {
         dt,
         roles: &roles,
-        rule_values: &rule_values,
+        rule_arguments: &rule_arguments,
     };
 
     // Grows, if it must.
@@ -812,24 +812,24 @@ fn count(graph: &mut DataGraph, value: i64) -> OutputPin<DtyCount> {
 }
 
 /// What a pool's kernels share: the step's duration, the roles seeding random streams when a
-/// rule draws random numbers, and the rules' value inputs.
+/// rule draws random numbers, and the rules' run-time inputs.
 struct KernelInputs<'a> {
     dt: OutputPin<DtyNumber>,
     roles: &'a RoleProducers,
-    rule_values: &'a RuleValues,
+    rule_arguments: &'a RuleArguments,
 }
 
 impl KernelInputs<'_> {
     /// A pass dispatching `kernel`, its `dt` and what seeds its random streams - unless no stage
     /// it runs reads them, which leaves it none - and its rules' inputs wired.
     fn pass(&self, kernel: &Kernel, label: &str) -> Result<DtnAllInOneComputePass> {
-        let mut pass = kernel.pass(label)?;
+        let mut pass = kernel.unwired_pass(label)?;
         if takes_field(&pass, "dt") {
             pass.input_pin("dt")?.connect(self.dt)?;
         }
         connect_random_seeds(&mut pass, |role| self.roles.producer_of(role))?;
-        for parameter in &kernel.parameters {
-            parameter.connect(&mut pass, rule_value(self.rule_values, parameter)?)?;
+        for input in &kernel.bound_inputs {
+            input.connect(&mut pass, rule_argument(self.rule_arguments, input)?)?;
         }
         Ok(pass)
     }

@@ -2,7 +2,7 @@
 //! Table out.
 
 use super::kernels::{
-    Kernel, PLACEMENT, ParameterField, ROW_COUNT, STEP, population_birth, population_columns,
+    Kernel, PLACEMENT, BoundInput, ROW_COUNT, STEP, population_birth, population_columns,
     rule_input_name, seed_kernel, update_kernel,
 };
 use super::pool::{
@@ -107,7 +107,7 @@ pub struct ParticleSources {
 /// spawners giving birth to a particle per row of their Table at each frame - give birth to
 /// particles, its kill rules kill them, in slots of buffers that grow as it needs (`pool.rs`).
 /// Its pins are its population's, if it has one (`population`), its Table spawners' Tables
-/// (`table_spawner`) and its rules' value inputs (`rule_input`); its outputs are the particle
+/// (`table_spawner`) and its rules' run-time inputs (`rule_input`); its outputs are the particle
 /// Table, each attribute a column of its role - a fixed population's role-less columns
 /// forwarded, and the numbers of a Table spawner's, through the row each particle was born of -
 /// and, for a pool, its deaths Table (`deaths`): the particles that died over the frame, as they
@@ -125,7 +125,7 @@ pub struct ParticleSources {
 #[data_node(no_default)]
 pub struct DtnParticleSystem {
     pub label: Option<String>,
-    /// The rules' value inputs, each named `rule<index>_<slot>` (`rule_input`).
+    /// The rules' run-time inputs, each named `rule<index>_<slot>` (`rule_input`).
     rule_inputs: Vec<InputPin<TypedAtConstruction>>,
     /// Each Table spawner's Table, in `SystemMode::Pool`'s order (`table_spawner`).
     table_inputs: Vec<InputPin<TypedAtConstruction>>,
@@ -145,7 +145,7 @@ pub struct DtnParticleSystem {
     /// it has no `min_rate_input`.
     min_rate: Option<FrequencyValue>,
     output_table: Table,
-    /// Which rule each value input is of, in `rule_inputs`' order.
+    /// Which rule each run-time input is of, in `rule_inputs`' order.
     rule_input_owners: Vec<(NodeId, SlotId)>,
     dimension: Dimension,
     /// By id.
@@ -499,7 +499,7 @@ impl DtnParticleSystem {
             .internal_context("a particle system whose rate is its rules' has no rate input")
     }
 
-    /// The pin of the value input `slot` of the rule placed by `rule`.
+    /// The pin of the run-time input `slot` of the rule placed by `rule`.
     pub fn rule_input(
         &mut self,
         rule: NodeId,
@@ -507,13 +507,13 @@ impl DtnParticleSystem {
     ) -> Result<&mut InputPin<TypedAtConstruction>> {
         let index = (self.rule_input_owners.iter())
             .position(|(owner, owned)| *owner == rule && owned == slot)
-            .with_internal_context(|| format!("the rule {rule} has no value input `{slot}`"))?;
+            .with_internal_context(|| format!("the rule {rule} has no run-time input `{slot}`"))?;
         self.rule_inputs
             .get_mut(index)
             .internal_context("a rule input without its pin")
     }
 
-    /// The rule placed by a UiNode, and which of its value inputs, the pin named `pin` is; `None`
+    /// The rule placed by a UiNode, and which of its run-time inputs, the pin named `pin` is; `None`
     /// for a pin of no rule's.
     pub fn rule_of_input(&self, pin: &str) -> Option<(NodeId, &SlotId)> {
         let index = (self.rule_inputs.iter()).position(|input| input.name == pin)?;
@@ -658,7 +658,7 @@ impl TypedDataNode for DtnParticleSystem {
     }
 }
 
-/// The call's argument pin for a rule's value input: its default, editing and label.
+/// The call's argument pin for a rule's run-time input: its label, and a value's default and editing.
 fn argument_pin(slot: &InputSlot) -> InputPin<TypedAtConstruction> {
     let mut pin = InputPin::new_typed(
         slot.contract.id.as_str(),
@@ -1087,7 +1087,7 @@ fn output_contract(
     ))
 }
 
-/// One input slot per value input of each rule in `dimension`, renamed `rule<index>_<slot>` apart
+/// One input slot per run-time input of each rule in `dimension`, renamed `rule<index>_<slot>` apart
 /// from the other rules', with which rule and slot each is.
 fn rule_slots(
     rules: &[ParticleRuleInstance],
@@ -1125,7 +1125,7 @@ struct CalleeParts<'a> {
     output_table: &'a Table,
     interface: &'a Interface,
     bound_types: &'a BoundTypes,
-    /// Which rule each value input is of, in the interface's order.
+    /// Which rule each run-time input is of, in the interface's order.
     rule_input_owners: &'a [(NodeId, SlotId)],
 }
 
@@ -1139,7 +1139,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     let population = positional
         .next()
         .internal_context("a particle system's callee takes its population first")?;
-    let rule_values: RuleValues = (parts.rule_input_owners.iter().cloned())
+    let rule_arguments: RuleArguments = (parts.rule_input_owners.iter().cloned())
         .zip(positional)
         .collect();
     let frame_delta = roles
@@ -1185,15 +1185,12 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     if let Some(placement) = roles.producer_of(&InheritedRole::Placement) {
         seed_arguments.push((PLACEMENT.to_owned(), placement));
     }
-    let init_parameters: Vec<&ParameterField> = (seed_kernels.iter())
-        .flat_map(|(_, _, kernel)| &kernel.parameters)
+    let init_inputs: Vec<&BoundInput> = (seed_kernels.iter())
+        .flat_map(|(_, _, kernel)| &kernel.bound_inputs)
         .collect();
-    for parameter in &init_parameters {
-        if !seed_arguments
-            .iter()
-            .any(|(name, _)| *name == parameter.name)
-        {
-            seed_arguments.push((parameter.name.clone(), rule_value(&rule_values, parameter)?));
+    for input in &init_inputs {
+        if !seed_arguments.iter().any(|(name, _)| *name == input.name) {
+            seed_arguments.push((input.name.clone(), rule_argument(&rule_arguments, input)?));
         }
     }
     // Seeded together, so an edit of one Init rule seeds the whole population again, never one
@@ -1247,16 +1244,14 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     let update = update_kernel(parts.source, parts.plan)?;
     if !states.is_empty() {
         let pass = {
-            let mut pass = update.pass("particle update")?;
-            pass.invocation_count_x.connect(row_count);
-            pass.input_pin(ROW_COUNT)?.connect(row_count)?;
+            let mut pass = update.population_pass("particle update", row_count)?;
             if takes_field(&pass, "dt") {
                 pass.input_pin("dt")?
                     .connect(seconds(&mut graph, frame_delta)?)?;
             }
             connect_random_seeds(&mut pass, |role| roles.producer_of(role))?;
-            for parameter in &update.parameters {
-                parameter.connect(&mut pass, rule_value(&rule_values, parameter)?)?;
+            for input in &update.bound_inputs {
+                input.connect(&mut pass, rule_argument(&rule_arguments, input)?)?;
             }
             for (key, binding) in &update.attribute_bindings {
                 let previous = attribute_producer(&mut graph, key, 1)?;
@@ -1302,20 +1297,20 @@ fn binding_of<'a>(kernel: &'a Kernel, key: &AttributeKey) -> Result<&'a str> {
         .with_internal_context(|| format!("the kernel binds no buffer of {key:?}"))
 }
 
-/// The call's argument for each rule's value input, by the rule and the input's slot.
-pub(super) type RuleValues = HashMap<(NodeId, SlotId), OutputPin<TypedAtConstruction>>;
+/// The call's argument for each rule's run-time input, by the rule and the input's slot.
+pub(super) type RuleArguments = HashMap<(NodeId, SlotId), OutputPin<TypedAtConstruction>>;
 
-/// What feeds `parameter`: the call's argument for its rule's input.
-pub(super) fn rule_value(
-    rule_values: &RuleValues,
-    parameter: &ParameterField,
+/// What feeds `input`: the call's argument for its rule's input.
+pub(super) fn rule_argument(
+    rule_arguments: &RuleArguments,
+    input: &BoundInput,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    (rule_values.get(&(parameter.rule, parameter.slot.clone())))
+    (rule_arguments.get(&(input.rule, input.slot.clone())))
         .cloned()
         .with_internal_context(|| {
             format!(
                 "no argument for the input `{}` of the rule {}",
-                parameter.slot, parameter.rule
+                input.slot, input.rule
             )
         })
 }
@@ -1361,15 +1356,13 @@ fn seed_graph(
     let (_, binding) = (kernel.attribute_bindings.first())
         .internal_context("a seeding kernel binding no attribute")?;
     let pass = {
-        let mut pass = kernel.pass("particle seed")?;
-        pass.invocation_count_x.connect(row_count);
-        pass.input_pin(ROW_COUNT)?.connect(row_count)?;
+        let mut pass = kernel.population_pass("particle seed", row_count)?;
         pass.input_pin(binding)?.connect(zeroed)?;
         for (_, name) in &kernel.column_bindings {
             pass.input_pin(name)?.connect(parameter(name)?)?;
         }
-        for field in &kernel.parameters {
-            field.connect(&mut pass, parameter(&field.name)?)?;
+        for input in &kernel.bound_inputs {
+            input.connect(&mut pass, parameter(&input.name)?)?;
         }
         connect_random_seeds(&mut pass, |role| match role {
             InheritedRole::Placement => parameter(PLACEMENT).ok(),

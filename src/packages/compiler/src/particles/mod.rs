@@ -19,6 +19,7 @@ mod taint;
 mod tests;
 
 pub use dimension::{Dimension, PerDimension};
+pub use generated::RuleInputKind;
 pub use reflect::{
     CustomAttribute, Field, ReflectedRule, Stage, StageKind, StageStruct, WriteMode,
     drive_toggle_id, reflect_rule,
