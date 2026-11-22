@@ -106,20 +106,26 @@ pub struct Report {
     pub about: Option<String>,
     /// A bug's session log, header (the system info) included.
     pub log: Option<String>,
-    /// A bug's node graph, as `document.dump` gives it, if the user sent it.
-    pub project: Option<serde_json::Value>,
+    /// A bug's project, if the user sent it: the files of a project folder
+    /// holding its document, by their path in it (`project::copy_files`).
+    /// Sent zipped: never in the report's JSON.
+    #[serde(skip)]
+    pub project: Option<ProjectFiles>,
     /// A bug's performance report, if the user sent it. Sent as its own
     /// gzipped field and saved as its own file: never in the report's JSON.
     #[serde(skip)]
     pub performance_bundle: Option<Arc<PerformanceBundle>>,
 }
 
+/// The files of a project folder, by their path in it.
+pub type ProjectFiles = Vec<(PathBuf, Vec<u8>)>;
+
 /// What a report is assembled from: what the UI thread knows, the log read
 /// off it.
 #[derive(Clone, Debug)]
 pub struct ReportParts {
     pub draft: Draft,
-    pub project: Option<serde_json::Value>,
+    pub project: Option<ProjectFiles>,
     /// The first part of the log to send, `None` for feedback or without a
     /// log file.
     pub log: Option<PathBuf>,
@@ -211,7 +217,7 @@ mod tests {
                 attach_project: true,
                 ..Draft::default()
             },
-            project: Some(serde_json::json!({ "nodes": [] })),
+            project: Some(vec![(PathBuf::from("project.coollab"), Vec::new())]),
             log: Some(log),
             performance_bundle: None,
         }

@@ -34,9 +34,8 @@ impl Command for Dump {
     }
 }
 
-/// The whole document as JSON: what `document.dump` answers, and the
-/// project a bug report sends.
-pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json::Value {
+/// The whole document as JSON: what `document.dump` answers.
+fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json::Value {
     let scenes: Vec<serde_json::Value> = document
         .authored_scenes()
         .map(|(id, scene, graph)| {

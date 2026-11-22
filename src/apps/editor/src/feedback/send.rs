@@ -1,7 +1,7 @@
 //! Posting a report to the website's endpoint. When that fails, the error
 //! carries the report, so the UI can offer to save it (`save_unsent.rs`).
 
-use super::compress::{MAX_COMPRESSED_LOG_BYTES, base64, gzip_log};
+use super::compress::{MAX_COMPRESSED_LOG_BYTES, base64, gzip_log, zip};
 use super::{FeedbackKind, Report, ReportParts};
 use crate::command::CommandOutput;
 use crate::editor_state::EditorState;
@@ -110,7 +110,8 @@ impl Task for SendReport {
     }
 }
 
-/// Posts the report as one JSON body, the log gzipped. Returns the report's
+/// Posts the report as one JSON body, the log gzipped and the project
+/// zipped. Returns the report's
 /// id, which the endpoint answers with.
 fn post(endpoint: &str, report: &Report) -> Result<String> {
     let body = serde_json::json!({
@@ -124,7 +125,11 @@ fn post(endpoint: &str, report: &Report) -> Result<String> {
             .as_deref()
             .map(|log| gzip_log(log, MAX_COMPRESSED_LOG_BYTES))
             .transpose()?,
-        "project": report.project,
+        "project_zip_base64": report
+            .project
+            .as_ref()
+            .map(|files| zip(files).map(|zipped| base64(&zipped)))
+            .transpose()?,
         "performance_gzip_base64": report
             .performance_bundle
             .as_ref()

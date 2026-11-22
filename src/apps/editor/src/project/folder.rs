@@ -157,8 +157,18 @@ impl Snapshot {
     /// Everything `loro` holds, named by its session and what it holds, so
     /// two sessions never write the same one.
     pub fn of(loro: &LoroDoc) -> Result<Self> {
+        Self::exported(loro, ExportMode::Snapshot)
+    }
+
+    /// What `loro` holds now, without the history that led there: a copy
+    /// sent away leaves behind what the user deleted.
+    pub fn of_state(loro: &LoroDoc) -> Result<Self> {
+        Self::exported(loro, ExportMode::shallow_snapshot(&loro.oplog_frontiers()))
+    }
+
+    fn exported(loro: &LoroDoc, mode: ExportMode) -> Result<Self> {
         let bytes = loro
-            .export(ExportMode::Snapshot)
+            .export(mode)
             .internal_context("could not export the project")?;
         let frontiers = utils::stable_hash(&format!("{:?}", loro.oplog_frontiers()));
         let file = ProjectFile::Snapshot {
@@ -184,6 +194,19 @@ pub fn create(folder: &Path, manifest: &Manifest, snapshot: Option<&Snapshot>) -
         snapshot.write(folder)?;
     }
     write_manifest(folder, manifest)
+}
+
+/// The files of a new project holding what `loro` holds now, by their path
+/// in its folder: what a bug report sends, for us to open.
+pub fn copy_files(loro: &LoroDoc, id: String) -> Result<Vec<(PathBuf, Vec<u8>)>> {
+    let snapshot = Snapshot::of_state(loro)?;
+    Ok(vec![
+        (snapshot.file.path(Path::new("")), snapshot.bytes),
+        (
+            PathBuf::from(MANIFEST),
+            persistence::encode_versioned(MANIFEST_MIGRATIONS, &Manifest::new(id))?,
+        ),
+    ])
 }
 
 /// Makes `folder` a project, whatever it holds already: a new project's

@@ -16,7 +16,8 @@ use utils::Result;
 
 /// What `feedback.send` would send for the same arguments, sending nothing:
 /// to show the user before asking whether to send it. The log, often long,
-/// comes as its size, its file and its last lines; the rest as is.
+/// comes as its size, its file and its last lines, the project and the
+/// performance report as their size; the rest as is.
 #[derive(Deserialize, JsonSchema)]
 pub struct Preview {
     #[serde(flatten)]
@@ -116,7 +117,9 @@ impl Task for PreviewReport {
             "version": report.version,
             "about": report.about,
             "log": log,
-            "project": report.project,
+            "project": report.project.as_ref().map(|files| json!({
+                "bytes": files.iter().map(|(_, bytes)| bytes.len()).sum::<usize>(),
+            })),
             "performance": report.performance_bundle.as_ref().map(|bundle| json!({
                 "recording_started_at": bundle.recording_started_at,
                 "bytes": bundle.json.len(),

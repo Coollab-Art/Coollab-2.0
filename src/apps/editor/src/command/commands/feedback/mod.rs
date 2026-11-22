@@ -14,15 +14,19 @@ pub use open_performance_report::OpenPerformanceReport;
 pub use preview::Preview;
 pub use send::Send;
 
-use crate::command::commands::document::document_json;
 use crate::command::{Availability, CommandContext};
 use crate::feedback::{Draft, FeedbackKind, ReportParts};
+use crate::project::copy_files;
+use crate::random::random_id;
 use utils::{OptionExt, Result};
 
 /// What a report is assembled from, as the editor stands now.
 fn report_parts(ctx: &CommandContext, draft: Draft) -> Result<ReportParts> {
-    let project = (draft.kind == FeedbackKind::Bug && draft.attach_project)
-        .then(|| document_json(ctx.document, ctx.node_graph));
+    let project = match draft.kind == FeedbackKind::Bug && draft.attach_project {
+        // A project of its own: opening it is never mistaken for the user's.
+        true => Some(copy_files(ctx.document.loro(), random_id()?)?),
+        false => None,
+    };
     let log = match (draft.kind, draft.crashed_session) {
         (FeedbackKind::Feedback, _) => None,
         (FeedbackKind::Bug, false) => ctx.log.map(|log| log.file.clone()),

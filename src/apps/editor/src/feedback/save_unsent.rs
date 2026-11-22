@@ -4,10 +4,10 @@
 #[cfg(test)]
 use super::FeedbackKind;
 use super::Report;
+use super::compress::{add_to_zip, zip_name};
 use super::links::{DISCORD, EMAIL};
 use crate::editor_state::EditorState;
 use crate::toasts::{Lifetime, Link};
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -123,13 +123,7 @@ fn write_zip(report: &Report, path: &PathBuf) -> Result<()> {
         .with_context(|| format!("could not create '{}'", path.display()))
         .map_err(|error| error.fix("choose another folder"))?;
     let mut zip = zip::ZipWriter::new(file);
-    let options = zip::write::SimpleFileOptions::default();
-    let mut add = |name: &str, content: &[u8]| -> Result<()> {
-        zip.start_file(name, options)
-            .internal_context("could not add a file to the report's .zip")?;
-        zip.write_all(content)
-            .with_context(|| format!("could not write '{}'", path.display()))
-    };
+    let mut add = |name: &str, content: &[u8]| add_to_zip(&mut zip, name, content);
     let mut message = format!("kind: {:?}\nversion: {}\n", report.kind, report.version);
     if let Some(email) = &report.email {
         message.push_str(&format!("email: {email}\n"));
@@ -143,10 +137,9 @@ fn write_zip(report: &Report, path: &PathBuf) -> Result<()> {
     if let Some(log) = &report.log {
         add("log.txt", log.as_bytes())?;
     }
-    if let Some(project) = &report.project {
-        let json = serde_json::to_string_pretty(project)
-            .internal_context("the project does not serialize")?;
-        add("project.json", json.as_bytes())?;
+    // A folder of its own, which opens as a project once unzipped.
+    for (file, bytes) in report.project.iter().flatten() {
+        add(&format!("project/{}", zip_name(file)), bytes)?;
     }
     if let Some(bundle) = &report.performance_bundle {
         add("performance.json", bundle.json.as_bytes())?;

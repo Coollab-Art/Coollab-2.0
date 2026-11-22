@@ -6,8 +6,10 @@
 use super::{click_label, is_shown, place};
 use crate::command::CommandCompletion;
 use crate::command::commands::profiler::{StartPerformanceReport, StopPerformanceReport};
+use crate::command::commands::project;
 use crate::feedback::{FeedbackKind, UnsentReport};
 use crate::performance_report::LONGEST_RECORDING;
+use crate::project::{MANIFEST, copy_files};
 use crate::test_harness::{TestEditor, json_answer};
 use egui::Pos2;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -25,11 +27,10 @@ fn a_preview_holds_what_would_be_sent() {
         editor.run_command_from_json("feedback.preview", json!({ "message": "it broke" })),
     );
     assert_eq!(bug["kind"], "bug");
-    assert_eq!(
-        bug["project"]["scenes"][0]["nodes"]
-            .as_array()
-            .map(Vec::len),
-        Some(1)
+    assert!(
+        bug["project"]["bytes"]
+            .as_u64()
+            .is_some_and(|bytes| bytes > 0)
     );
     assert!(
         bug["version"]
@@ -48,6 +49,34 @@ fn a_preview_holds_what_would_be_sent() {
         json!({ "kind": "feedback", "message": "more nodes please" }),
     ));
     assert!(feedback["project"].is_null() && feedback["log"].is_null());
+}
+
+/// The project a bug report sends opens as a project of its own, holding
+/// what the user had, and goes on being edited and saved like any other.
+#[test]
+fn a_bug_report_s_project_opens_and_is_edited() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let files = copy_files(editor.document().loro(), "0123456789abcdef".to_owned()).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    for (path, bytes) in &files {
+        let path = folder.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    editor.run_command(project::New).unwrap();
+    editor
+        .run_command(project::Open {
+            path: folder.path().join(MANIFEST),
+        })
+        .unwrap();
+    assert_eq!(editor.document().graph().nodes().count(), 1);
+    place(&mut editor, "generator.fs", Pos2::new(100.0, 0.0));
+    editor.settle();
+    let editor = editor.restart();
+    assert_eq!(editor.document().graph().nodes().count(), 2);
 }
 
 /// A report says something: an empty one is refused, not sent.
