@@ -1,0 +1,6 @@
+[
+  // The even grid, then the particles gathered on the circle.
+  { name: "toward_bright", clock: { frames: [0, 60] } },
+  // The particles fled from the circle.
+  { name: "toward_dark", inputs: { strength: -1 }, clock: { frames: [60] } },
+]
