@@ -74,11 +74,14 @@ pub(super) fn search(
                     Ok(_) => String::new(),
                 };
                 let text = format!("{}    {path}", entry.name);
-                add_enabled(
+                let row = add_enabled(
                     ui,
                     Enabled::No { why },
                     egui::Button::selectable(false, text),
                 );
+                row.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, false, &entry.name)
+                });
             }
         });
     action

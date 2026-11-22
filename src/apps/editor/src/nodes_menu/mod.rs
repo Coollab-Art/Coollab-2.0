@@ -14,13 +14,15 @@ use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use crate::placeable::{self, Fits};
 use crate::widgets::{TabsDirection, tabs, text_field};
 use compiler::particles::ReflectedRule;
-use coollab_formats::{AuthoredSceneKind, RuleId};
-use coollab_scenes::{EntrySpot, GroupBox, MainTab, ParticleBox, SceneLibrary, SecondaryTab};
+use coollab_formats::{AuthoredSceneKind, RuleId, UiNodeKind, intrinsic_ui_node_entry};
+use coollab_scenes::{
+    EntrySpot, GroupBox, MainTab, ParticleBox, SceneLibrary, SecondaryTab, main_tab_of,
+};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use egui_phosphor::regular as icons;
 use masonry::masonry;
 use scene_format::EntryMetadata;
-use slots::SlotId;
+use slots::{Interface, SlotId, SlotType};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
@@ -56,6 +58,40 @@ struct MenuEntry {
     has_file: bool,
     /// The label of each input it has, for its pin buttons.
     input_labels: BTreeMap<SlotId, String>,
+    /// For a UiNode intrinsic to the scene, its row of the Inputs & Outputs
+    /// grid and the type of its pin, which gives its column.
+    intrinsic: Option<(IntrinsicRow, SlotType)>,
+}
+
+/// A row of the Inputs & Outputs grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::EnumIter)]
+enum IntrinsicRow {
+    Inputs,
+    InheritedInputs,
+    Outputs,
+    Values,
+}
+
+impl IntrinsicRow {
+    fn label(self) -> &'static str {
+        match self {
+            IntrinsicRow::Inputs => "Inputs",
+            IntrinsicRow::InheritedInputs => "Inherited inputs",
+            IntrinsicRow::Outputs => "Outputs",
+            IntrinsicRow::Values => "Values",
+        }
+    }
+
+    /// The row of a UiNode of `kind`; `None` for one listed elsewhere.
+    fn of(kind: &UiNodeKind) -> Option<Self> {
+        match kind {
+            UiNodeKind::Input(_) => Some(IntrinsicRow::Inputs),
+            UiNodeKind::InheritedInput(_) => Some(IntrinsicRow::InheritedInputs),
+            UiNodeKind::Output(_) => Some(IntrinsicRow::Outputs),
+            UiNodeKind::Value(_) => Some(IntrinsicRow::Values),
+            UiNodeKind::TableOfParticles(_) | UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => None,
+        }
+    }
 }
 
 impl MenuEntry {
@@ -247,6 +283,7 @@ fn cached_entries(
                 .flat_map(|interface| interface.inputs.iter())
                 .map(|input| (input.contract.id.clone(), input.label().to_owned()))
                 .collect(),
+            intrinsic: intrinsic_place(&entry.placing, entry.interface.as_deref()),
             name: entry.name.to_owned(),
             metadata: entry.metadata.clone(),
             spots: entry.spots.into_owned(),
@@ -256,6 +293,20 @@ fn cached_entries(
     let entries = Arc::new(entries);
     ctx.data_mut(|data| data.insert_temp(id, (key, entries.clone())));
     entries
+}
+
+/// The row and the column of the Inputs & Outputs grid listing `placing`,
+/// a UiNode intrinsic to the scene, of `interface`.
+fn intrinsic_place(placing: &Placing, interface: Option<&Interface>) -> Option<(IntrinsicRow, SlotType)> {
+    let Placing::Intrinsic(id) = placing else {
+        return None;
+    };
+    let row = IntrinsicRow::of(&intrinsic_ui_node_entry(id)?.kind)?;
+    let interface = interface?;
+    let pin_type = (interface.outputs.first())
+        .map(|output| output.contract.slot_type())
+        .or_else(|| interface.inputs.first().map(|input| input.contract.slot_type()))?;
+    Some((row, pin_type))
 }
 
 /// What the menu's views read.
@@ -345,6 +396,9 @@ impl MenuView<'_> {
             | MainTab::Particles
             | MainTab::InputsAndOutputs => None,
         };
+        if main_tab == MainTab::InputsAndOutputs {
+            return self.intrinsic_grid(ui, fitting);
+        }
         let mut boxes: BTreeMap<Option<GroupBox>, Vec<&MenuEntry>> = BTreeMap::new();
         for (entry, spot) in in_tab(fitting, main_tab) {
             if spot.secondary_tab == secondary_tab {
@@ -360,6 +414,80 @@ impl MenuView<'_> {
             .show(ui, |ui| {
                 action = self.group_boxes(ui, &boxes, main_tab, secondary_tab, memory);
             });
+        action
+    }
+
+    /// The UiNodes intrinsic to the scene as a grid: a row per what they
+    /// are, a column per type, by family; the row labels stay while the
+    /// columns scroll.
+    fn intrinsic_grid(&self, ui: &mut egui::Ui, fitting: &[&MenuEntry]) -> Option<MenuAction> {
+        let placed: Vec<(&MenuEntry, IntrinsicRow, &SlotType)> = (fitting.iter())
+            .filter_map(|entry| {
+                let (row, pin_type) = entry.intrinsic.as_ref()?;
+                Some((*entry, *row, pin_type))
+            })
+            .collect();
+        let mut columns: Vec<&SlotType> = placed.iter().map(|(_, _, pin_type)| *pin_type).collect();
+        columns.sort_by_key(|pin_type| (main_tab_of(pin_type), pin_type.to_string()));
+        columns.dedup();
+        let rows: Vec<IntrinsicRow> = (IntrinsicRow::iter())
+            .filter(|row| placed.iter().any(|(_, placed_row, _)| placed_row == row))
+            .collect();
+        let row_height = TILE_HEIGHT + ui.spacing().item_spacing.y;
+        let mut action = None;
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.add_space(row_height / 3.0);
+                for row in &rows {
+                    let (rect, _) = ui.allocate_exact_size(
+                        egui::vec2(120.0, row_height),
+                        egui::Sense::hover(),
+                    );
+                    ui.painter().text(
+                        rect.left_center(),
+                        egui::Align2::LEFT_CENTER,
+                        row.label(),
+                        egui::TextStyle::Body.resolve(ui.style()),
+                        ui.visuals().strong_text_color(),
+                    );
+                }
+            });
+            egui::ScrollArea::horizontal()
+                .id_salt("nodes_menu_intrinsic_grid")
+                .show(ui, |ui| {
+                    egui::Grid::new("nodes_menu_intrinsic_cells").show(ui, |ui| {
+                        for pin_type in &columns {
+                            ui.weak(pin_type.to_string());
+                        }
+                        ui.end_row();
+                        for row in &rows {
+                            for pin_type in &columns {
+                                let cell = (placed.iter())
+                                    .find(|(_, placed_row, placed_type)| {
+                                        placed_row == row && placed_type == pin_type
+                                    })
+                                    .map(|(entry, _, _)| *entry);
+                                match cell {
+                                    Some(entry) => {
+                                        let tile = Tile::show(ui, entry, false);
+                                        self.hover(&tile.response, entry, None);
+                                        if let Some(picked) = tile.action(entry) {
+                                            action = Some(picked);
+                                        }
+                                    }
+                                    None => {
+                                        ui.allocate_exact_size(
+                                            egui::vec2(TILE_WIDTH, TILE_HEIGHT),
+                                            egui::Sense::hover(),
+                                        );
+                                    }
+                                }
+                            }
+                            ui.end_row();
+                        }
+                    });
+                });
+        });
         action
     }
 
