@@ -87,6 +87,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Particle rules can draw random numbers (`random()`, a point in a disk or a box, a direction, a direction in a cone, a rate rounded at random): the same project draws the same particles every time, and each copy of a particle scene its own
 - 🐛 A particle scene whose rules read one of its inputs renders when placed in a node graph, instead of failing with an internal error - as does any scene stepping at a rate of its own, or showing what its step just wrote, given what the scene placing it computes from its own inputs
 - 🐛 An error a placed scene runs into before it renders - a minimum rate below 0, say - names that scene, not what reads its image
+- 🤏 Sprites placed in a node graph, where it has no particles to draw, says to place it in a particle scene instead (the scene bar's + > Particles)
 - ✨ Particles created by a spray die once their lifetime is over, 5 seconds unless a rule says otherwise; Never Die keeps them forever, and the over-life rules read how far into its life each particle is
 - 🤏 An input a rule does not use, because what it drives is turned off, is greyed out
 - 🤏 An error or a warning while rendering points at the node it comes from, as one while compiling does: a badge on the node, and "Show me where"

@@ -1,7 +1,9 @@
 use super::wiring::{
     NodeWires, Target, ancestors, connect_and_plug, converted_producer, wires_into,
 };
-use super::{InputsFrom, UiGraph, UiNode, UiNodeIndex, interface_of, node_at};
+use super::{
+    InputsFrom, UiGraph, UiNode, UiNodeIndex, interface_of, node_at, renderer_table_input,
+};
 use crate::ui_node_kind::{graph_ui_node_pin_id, image_working_encoding};
 use crate::{
     GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, SceneCall, UiNodeKind, VALUE_INPUT,
@@ -215,10 +217,25 @@ fn place_scene(
     // Each generic input is bound to the type of what is wired into it
     // whole, an output of a UiNode placed before it, and so already bound.
     let interface = scene.interface()?;
-    let placement = interface.placement(|input| {
-        let wire = wired.get(&SlotPath::of_slot(input.clone()))?;
-        produced_slot_type(&wire.producer)
-    })?;
+    let placement = interface
+        .placement(|input| {
+            let wire = wired.get(&SlotPath::of_slot(input.clone()))?;
+            produced_slot_type(&wire.producer)
+        })
+        .map_err(|error| {
+            // A renderer draws its particle scene's particles while nothing
+            // is wired into it - here, outside one, it draws nothing.
+            let draws_nothing = renderer_table_input(interface).is_some_and(|table| {
+                !wired.keys().any(|path| path.slot == table.contract.id)
+            });
+            if draws_nothing {
+                error.fix(
+                    "to make particles, add a particle scene (the scene bar's + > Particles) and place this node there: it draws that scene's particles",
+                )
+            } else {
+                error
+            }
+        })?;
     let bound = bound_slots_of(scenes, scene_call, interface, &placement)?;
     let update_rate = ui_node
         .update_rate

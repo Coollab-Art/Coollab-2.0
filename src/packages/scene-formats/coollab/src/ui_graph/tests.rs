@@ -465,6 +465,35 @@ fn unknown_scene_is_an_error() {
     assert!(compile(&previewed).is_err());
 }
 
+/// Outside a particle scene, a renderer wired nothing draws nothing: its
+/// error says where its particles are made.
+#[test]
+fn an_unwired_renderer_outside_a_particle_scene_points_to_one() {
+    const SPRITES_ID: SceneId = SceneId::from_raw(7);
+    let mut scenes = scenes();
+    scenes.insert_keeping_compiles(CallableScene::from_source(
+        SPRITES_ID,
+        "sprites",
+        SceneHashes::of_whole_source(0),
+        crate::BuiltInSource {
+            id: "particles.sprites".to_owned(),
+        },
+    ));
+    let previewed = Previewed {
+        graph: UiGraph {
+            scene: GRAPH_ID,
+            nodes: vec![ui_node(SPRITES_ID, "sprites")],
+            connections: vec![],
+        },
+        shown: UiNodeIndex(0),
+    };
+    let error = build_preview(&previewed, &scenes).unwrap_err();
+    assert!(
+        (error.fixes().iter()).any(|fix| fix.contains("particle scene")),
+        "{error:?}"
+    );
+}
+
 #[test]
 fn unknown_input_name_is_an_error() {
     let previewed = Previewed {
