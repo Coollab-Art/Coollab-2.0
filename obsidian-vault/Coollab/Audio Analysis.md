@@ -1,0 +1,1 @@
+- Beat / onset detection, outputting an Event (triggered the frame a beat lands) and maybe its strength as a Number: the source "Spawn on Beat" needs - the shipped rule Spawn Burst on Event wired from it ([[Particle]]). An Event given to a scene stepping at its own rate already fires once a frame, in its first substep only (`op_call.rs` `step_arguments`)

@@ -1,0 +1,3 @@
+- A Mouse node: the pointer's position over the preview (in the 2D DataNodes' convention, y up, x scaled by the aspect ratio) and its buttons as Events (triggered the frame a click lands), maybe its velocity. The source "Spawn on Click" needs - the shipped rule Spawn Burst on Event, its `position` and `burst` wired from it ([[Particle]])
+- Over which view? The preview, an output window, both - and in a fullscreen output during a show, is the mouse even wanted?
+- A recording of it for exports and tests, which never read the wall clock nor a live device ([[Render Output]])?
