@@ -7,5 +7,6 @@ coollab_tests!(
     coloured_by_source,
     falling_words,
     gravity_on_one_source,
-    recoloured_when_old
+    recoloured_when_old,
+    two_filtered_renderers
 );
