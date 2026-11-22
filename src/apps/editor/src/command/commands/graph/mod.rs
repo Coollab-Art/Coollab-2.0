@@ -52,7 +52,7 @@ pub use split_pin::SplitPin;
 
 use super::require_nodes;
 use crate::command::{Availability, CommandContext};
-use crate::document::{Document, Edit, NodeId, UiNodeKind};
+use crate::document::{Document, Edit, NodeId, SceneId, UiNodeKind};
 use egui_noodle::Wire;
 use slots::EditingSpec;
 use slots::{Side, SlotId, SlotPath, SlotType};
@@ -140,10 +140,39 @@ fn delete_edits(
         })
         .map(|wire| Edit::RemoveWire(*wire))
         .collect();
+    edits.extend(filters_naming_none_of(document, &removed));
     edits.extend(removed.iter().map(|node| Edit::RemoveNode(*node)));
     // A bridge lands on the input the removed UiNode used to feed, which the
     // wires above just freed.
     edits.extend(bridges.iter().map(|bridge| Edit::AddWire(*bridge)));
+    edits
+}
+
+/// The edits dropping the UiNodes `removed` from the sources of every filter
+/// of their scenes, of the UiNodes that stay: a filter naming a source gone
+/// would pass no particle, while the Inspector, listing the scene's sources,
+/// would show it as passing every one.
+fn filters_naming_none_of(document: &Document, removed: &[NodeId]) -> Vec<Edit> {
+    let scenes: BTreeSet<SceneId> = (removed.iter())
+        .filter_map(|node| document.scene_of(*node))
+        .collect();
+    let mut edits = Vec::new();
+    for scene in scenes {
+        let Some(graph) = document.scene_graph(scene) else {
+            continue;
+        };
+        for (id, node) in graph.nodes() {
+            let filter = node.payload.filter();
+            if removed.contains(&id)
+                || !filter.sources.iter().any(|source| removed.contains(source))
+            {
+                continue;
+            }
+            let mut filter = filter.clone();
+            filter.sources.retain(|source| !removed.contains(source));
+            edits.push(Edit::SetFilter { id, filter });
+        }
+    }
     edits
 }
 

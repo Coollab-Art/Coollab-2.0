@@ -89,7 +89,7 @@ pub(super) struct PreviewCompile {
 enum PreviewedPart {
     /// A UiNode of it.
     UiNode(UiNodeIndex),
-    /// A particle scene, whole: its renderer's image.
+    /// A particle scene, whole: its renderers' images, added.
     ParticleScene {
         dimension: Dimension,
         rules: ParticleRules,

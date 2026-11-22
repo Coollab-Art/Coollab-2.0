@@ -7,8 +7,8 @@
 
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{
-    AddNode, AddNodeCompletingWire, Connect, MoveNodes, SetEnabled, SetFilter, SetLabel,
-    SetPinValue,
+    AddNode, AddNodeCompletingWire, Connect, Delete, MoveNodes, Paste, SetEnabled, SetFilter,
+    SetLabel, SetPinValue,
 };
 use crate::command::commands::scene::NewScene;
 use crate::command::commands::{canvas, history, nodes_menu, project, scene, table};
@@ -179,6 +179,73 @@ fn an_init_rule_filtered_to_one_spawner_conflicts_with_it_alone() {
     editor.run_command(history::Undo).unwrap();
     editor.settle();
     assert!(filter(&editor).lets_every_particle_pass());
+    drain_errors(&mut editor);
+}
+
+/// A filter names only sources of its scene: deleting one drops it from
+/// every filter, in the deletion's undo entry, and a copy pasted into
+/// another scene drops those that are not there - each would pass no
+/// particle while the Inspector, listing the scene's sources, showed it
+/// passing every one.
+#[test]
+fn a_filter_names_only_sources_of_its_scene() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let first = place(&mut editor, particles, "click.clbparticlerule");
+    let second = place(&mut editor, particles, "click.clbparticlerule");
+    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    editor
+        .run_command(SetFilter {
+            node: sphere,
+            sources: vec![first, second],
+            condition: None,
+        })
+        .unwrap();
+    editor.settle();
+    let sources = |editor: &TestEditor, node: NodeId| {
+        (editor
+            .document()
+            .node(node)
+            .unwrap()
+            .payload
+            .filter()
+            .sources)
+            .clone()
+    };
+    let copied = editor.portable_text(BTreeSet::from([sphere]));
+
+    editor
+        .run_command(Delete {
+            nodes: vec![first],
+            wires: Vec::new(),
+            bridges: Vec::new(),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(sources(&editor, sphere), [second]);
+    editor.run_command(history::Undo).unwrap();
+    editor.settle();
+    assert_eq!(sources(&editor, sphere), [first, second]);
+
+    let pasted_into = |editor: &mut TestEditor, scene: SceneId| {
+        let before: BTreeSet<NodeId> = editor.document().nodes().map(|(id, _)| id).collect();
+        editor
+            .run_command(Paste {
+                scene,
+                at: Pos2::ZERO,
+                text: copied.clone(),
+            })
+            .unwrap();
+        editor.settle();
+        let pasted = (editor.document().nodes())
+            .map(|(id, _)| id)
+            .find(|id| !before.contains(id))
+            .unwrap();
+        sources(editor, pasted)
+    };
+    assert_eq!(pasted_into(&mut editor, particles), [first, second]);
+    let other = add_particle_scene(&mut editor);
+    assert!(pasted_into(&mut editor, other).is_empty());
     drain_errors(&mut editor);
 }
 

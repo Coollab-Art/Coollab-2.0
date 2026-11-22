@@ -452,11 +452,15 @@ fn add_portable_nodes(
             },
         }))?;
     }
-    // Once every copy has its id: a source copied too is its copy, any other kept as it was.
+    // Once every copy has its id: a source copied too is its copy, any other kept while it is in
+    // the copy's scene - one of another scene would pass no particle, the Inspector showing it as
+    // passing every one.
     for (id, mut filter) in filters {
-        for source in &mut filter.sources {
-            *source = added.get(source).copied().unwrap_or(*source);
-        }
+        let scene = ctx.document.scene_of(id);
+        filter.sources = (filter.sources.iter())
+            .map(|source| added.get(source).copied().unwrap_or(*source))
+            .filter(|source| scene.is_some() && ctx.document.scene_of(*source) == scene)
+            .collect();
         ctx.apply(Edit::SetFilter { id, filter })?;
     }
     Ok(added)

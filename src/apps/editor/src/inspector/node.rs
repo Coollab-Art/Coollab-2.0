@@ -239,7 +239,7 @@ fn overridden_columns(ui: &mut Ui, document: &Document, id: NodeId) {
     }
 }
 
-/// Which particles the UiNode `id` runs on: a checkbox per source of its
+/// Which particles the UiNode `id` runs on or draws: a checkbox per source of its
 /// particle scene, and its condition, sent with `graph.set_filter` once the
 /// field loses the keyboard: each keystroke would recompile.
 fn filter_editor(
@@ -293,7 +293,7 @@ fn filter_editor(
             )
         })
         .inner
-        .on_hover_text("A WGSL boolean expression over the particle's attributes, each named as rule code names it: position, velocity, age, lifetime, color, radius, opacity...");
+        .on_hover_text("A WGSL boolean expression over the particle's attributes, each named as rule code names it - position, velocity, age, lifetime, color, radius, opacity... - and over the columns its Spawn from Table nodes copy into their particles, by their name.");
     if response.lost_focus() {
         ui.data_mut(|data| data.remove::<String>(typing));
         if text.trim() != condition {
