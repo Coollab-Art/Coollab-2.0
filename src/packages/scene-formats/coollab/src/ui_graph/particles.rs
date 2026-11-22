@@ -250,8 +250,8 @@ enum Renderer {
     /// The renderer UiNodes placed, all drawing into the scene's one image, in
     /// no order.
     // TODO(Particles) alpha blending composed in any order, once step 11's forward pass brings
-    // order-independent transparency: the images are added, which only additive renderers draw,
-    // and whatever alpha they drew is lost (`DtnAddedImages`).
+    // order-independent transparency: the images' light is added, which only additive renderers
+    // draw, and their alphas combine as coverage (`DtnAddedImages`).
     Placed(Vec<PlacedRenderer>),
     /// No UiNode: [`default_particle_renderer`] at all its defaults.
     Implicit,
@@ -539,7 +539,7 @@ pub(crate) fn particle_scene_interface(parts: ParticleSceneParts) -> Result<Inte
     // A placed renderer's roles are its UiNode's, among `roles`.
     let renderer_roles: Vec<InheritedRole> = match system_nodes.renderer() {
         // Its renderers' images added into one: the first's alone as it is, several's in
-        // the light they add up to (`DtnAddedImages`).
+        // the light they add up to, with premultiplied alpha (`DtnAddedImages`).
         Renderer::Placed(renderers) => {
             let mut images = (renderers.iter())
                 .map(|renderer| renderer_image(parts, renderer.ui_node))

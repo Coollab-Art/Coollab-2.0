@@ -46,6 +46,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ A particle rule can be filtered, in the Inspector: it runs only on the particles of the spawners you tick, and only while a condition you write on their attributes and their Table's columns holds (`age > 2.0 && position.y < 0.0`) - two Init Color rules colour two sprays apart, Gravity pulls one spray only. Deleting a spawner unticks it everywhere
 - ✨ A particle scene draws with as many renderers as you place, all into its one image; each can be filtered like a rule, to draw only some of the particles - soft sprites on one side, crisp ones on the other
 - 🤏 A renderer in a particle scene can draw a Table wired into it instead of the scene's particles, which the scene then draws with its default sprites
+- 🤏 A particle scene is transparent where there are no particles, so placed over another layer it shows that layer between them
 - ⚡ Editing a graph no longer freezes Coollab while its shaders compile: they are built in the background, and the preview keeps showing the last frame until the new graph is ready
 - ⚡ Placing an effect that reacts to sound no longer freezes Coollab for up to half a second while the microphone opens, nor every second while an unplugged one is looked for: both happen in the background, and the effect hears silence until the microphone is ready
 - ⚡ A scene the switcher is not showing, and anything in a graph that nothing reads, no longer costs work every frame

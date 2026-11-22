@@ -25,10 +25,11 @@ const READ_ROLES: [ElementRole; 4] = [
 ];
 
 /// Draws each row of a Table as a disc, soft or crisp as its `hardness` says, its light added
-/// onto black in linear light, into a float image ([`ADDED_LIGHT_ENCODING`]): centred at its
-/// `position`, of its `radius`, in its `color` times its `opacity`. One instanced quad per row,
-/// its vertex stage reading each column it finds by role from a storage buffer by
-/// `instance_index`.
+/// onto transparent in linear light, into a float image with premultiplied alpha
+/// ([`ADDED_LIGHT_ENCODING`]): centred at its `position`, of its `radius`, in its `color` times
+/// its `opacity`. Between discs the image stays transparent, so it composites over what is below.
+/// One instanced quad per row, its vertex stage reading each column it finds by role from a
+/// storage buffer by `instance_index`.
 ///
 /// In 2D, a position's `y` goes up from -1 at the bottom of the image to 1 at its top, and `x`
 /// goes as far as the aspect ratio takes it, so a disc stays round at any image size.
@@ -112,7 +113,7 @@ impl TypedDataNode for DtnParticleSprites {
             attachment.size.connect(render_size);
             attachment
                 .clear_color
-                .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 1.0))));
+                .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
             graph.add_node(attachment)?
         };
         let mesh_pass = {
@@ -149,7 +150,9 @@ impl TypedDataNode for DtnParticleSprites {
 }
 
 /// Each disc's light - its colour premultiplied by its coverage and alpha, as the fragment stage
-/// writes it - added onto what is there: discs overlapping brighten. The alpha stays the clear's.
+/// writes it - added onto what is there: discs overlapping brighten. Its alpha combines as
+/// coverage, `a + b(1 - a)`: commutative, so the draw order does not matter, and never past 1. An
+/// isolated disc thus composites exactly over what is below, overlapping ones adding their light.
 const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
     color: wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::One,
@@ -157,8 +160,8 @@ const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
         operation: wgpu::BlendOperation::Add,
     },
     alpha: wgpu::BlendComponent {
-        src_factor: wgpu::BlendFactor::Zero,
-        dst_factor: wgpu::BlendFactor::One,
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
         operation: wgpu::BlendOperation::Add,
     },
 };

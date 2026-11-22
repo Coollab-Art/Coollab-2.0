@@ -8,11 +8,10 @@ use slots::{Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encodi
 use utils::Result;
 
 /// The light of `a` and `b` added, pixel by pixel, at `a`'s size (`b` clamped at its edge), in
-/// linear light and floats ([`ADDED_LIGHT_ENCODING`]). Opaque: whatever alpha either had is lost.
+/// linear light and floats ([`ADDED_LIGHT_ENCODING`]). Their alphas combine as coverage,
+/// `a + b(1 - a)`: the same in either order, and never past 1.
 // TODO(Particles) N images summed in one pass, rather than N-1 passes chained, once a scene
 // draws with many renderers.
-// TODO(Particles) a particle scene with two or more renderers keeps the alpha they drew, as one
-// with a single renderer does: added, it is lost.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnAddedImages {
     pub label: Option<String>,
@@ -30,12 +29,12 @@ impl DtnAddedImages {
     }
 }
 
-/// What light added up is held in: linear, in floats, past 1 where it adds up. Opaque: light added
-/// onto opaque black stays opaque.
+/// What light added up is held in: linear, in floats, past 1 where it adds up, its alpha
+/// premultiplied - the coverage of what was drawn, transparent where nothing was.
 pub const ADDED_LIGHT_ENCODING: Encoding = Encoding::Color {
     storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
     space: ColorSpace::LinearSrgb,
-    alpha: AlphaEncoding::Opaque,
+    alpha: AlphaEncoding::Premultiplied,
 };
 
 const ADDED_FRAGMENT: &str = r"
@@ -46,8 +45,9 @@ const ADDED_FRAGMENT: &str = r"
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let texel = vec2<i32>(position.xy);
     let b_texel = min(texel, vec2<i32>(textureDimensions(b)) - 1);
-    let sum = textureLoad(a, texel, 0).rgb + textureLoad(b, b_texel, 0).rgb;
-    return vec4f(sum, 1.0);
+    let a_color = textureLoad(a, texel, 0);
+    let b_color = textureLoad(b, b_texel, 0);
+    return vec4f(a_color.rgb + b_color.rgb, a_color.a + b_color.a * (1.0 - a_color.a));
 }
 ";
 
