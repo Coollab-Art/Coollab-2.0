@@ -32,6 +32,9 @@ pub const STEP: &str = "step";
 /// (`InheritedRole::Placement`), which a kernel calling a stage drawing random numbers seeds their
 /// streams with too: two placements of one scene draw apart.
 pub const PLACEMENT: &str = "placement";
+/// The count of a fixed population's particles its seeding and update kernels bind, which bounds
+/// their invocations.
+pub const ROW_COUNT: &str = "row_count";
 /// The source row of a particle no Table spawner gave birth to.
 const NO_SOURCE_ROW: &str = "0xffffffffu";
 
@@ -384,6 +387,12 @@ fn kernel_interface(
             column_bindings.push((*role, name));
         }
     }
+    if let Purpose::Update | Purpose::Seed { .. } = purpose {
+        wgsl += &format!(
+            "@group(0) @binding({}) var<storage, read> {ROW_COUNT}: u32;\n",
+            binding()
+        );
+    }
     for (name, access, ty) in pool::pool_bindings(purpose, plan)? {
         wgsl += &format!(
             "@group(0) @binding({}) var<storage, {access}> {name}: {ty};\n",
@@ -538,19 +547,16 @@ impl Entry<'_> {
         self.entry_point(&body)
     }
 
-    /// The compute entry point running `body` once per particle, `index` being the particle's:
-    /// the invocations past the last particle return at once.
-    // TODO(Particles) bound by the population's count, bound to read, once it is counted on the
-    // GPU: `arrayLength` is then the capacity, and the slots past the count are stale, which
-    // `OpComputePass` refuses to dispatch. Fine while the population is fixed, its count known.
+    /// The compute entry point running `body` once per particle of a fixed population, `index`
+    /// being the particle's: the invocations past the last particle return at once. Bound by the
+    /// population's count, which a Table counted on the GPU (`DtnImagePixels`'s) knows only
+    /// there: its buffers' lengths are then their capacity.
     fn entry_point(&self, body: &str) -> Result<String> {
-        let (_, count_binding) = (self.attribute_bindings.first())
-            .internal_context("a particle system stores no attribute")?;
         Ok(format!(
             "@compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
     let index = id.x;
-    if index >= arrayLength(&{count_binding}) {{ return; }}
+    if index >= {ROW_COUNT} {{ return; }}
 {body}}}
 "
         ))

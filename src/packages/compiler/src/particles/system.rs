@@ -2,8 +2,8 @@
 //! Table out.
 
 use super::kernels::{
-    Kernel, PLACEMENT, ParameterField, STEP, population_birth, population_columns, rule_input_name,
-    seed_kernel, update_kernel,
+    Kernel, PLACEMENT, ParameterField, ROW_COUNT, STEP, population_birth, population_columns,
+    rule_input_name, seed_kernel, update_kernel,
 };
 use super::pool::{
     DEFAULT_INITIAL_CAPACITY, MIN_RATE, PoolParts, StepsRate, pool_callee_graph, pool_output_table,
@@ -1176,7 +1176,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         })
         .collect::<Result<Vec<_>>>()?;
     let mut seed_arguments: Vec<(String, OutputPin<TypedAtConstruction>)> =
-        vec![("row_count".to_owned(), row_count.into_output_pin())];
+        vec![(ROW_COUNT.to_owned(), row_count.into_output_pin())];
     for (role, producer) in &column_producers {
         seed_arguments.push((format!("column_{}", role.slot_id()), producer.clone()));
     }
@@ -1249,6 +1249,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         let pass = {
             let mut pass = update.pass("particle update")?;
             pass.invocation_count_x.connect(row_count);
+            pass.input_pin(ROW_COUNT)?.connect(row_count)?;
             if takes_field(&pass, "dt") {
                 pass.input_pin("dt")?
                     .connect(seconds(&mut graph, frame_delta)?)?;
@@ -1351,7 +1352,7 @@ fn seed_graph(
             .map(|(_, parameter)| parameter.clone())
             .with_internal_context(|| format!("the seed takes no `{name}`"))
     };
-    let row_count = parameter("row_count")?.try_typed::<DtyCount>()?;
+    let row_count = parameter(ROW_COUNT)?.try_typed::<DtyCount>()?;
     let zeroed = {
         let mut zeroed = DtnZeroedBuffer::new(encoding)?;
         zeroed.length.connect(row_count);
@@ -1362,6 +1363,7 @@ fn seed_graph(
     let pass = {
         let mut pass = kernel.pass("particle seed")?;
         pass.invocation_count_x.connect(row_count);
+        pass.input_pin(ROW_COUNT)?.connect(row_count)?;
         pass.input_pin(binding)?.connect(zeroed)?;
         for (_, name) in &kernel.column_bindings {
             pass.input_pin(name)?.connect(parameter(name)?)?;
