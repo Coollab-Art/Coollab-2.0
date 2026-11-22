@@ -558,6 +558,76 @@ impl Archetype {
 mod tests {
     use super::*;
 
+    /// An interface whose inputs play `parts` in that order, plus the
+    /// output playing `output`.
+    fn playing(parts: &[ArchetypePart], output: ArchetypePart) -> crate::Interface {
+        use crate::{
+            Accepts, Encoding, FloatWidth, InputSlot, InputSlotContract, OutputSlot,
+            OutputSlotContract, Produces, SimpleType, SlotId, TypeKind,
+        };
+        let number = || SimpleType::single(TypeKind::Number);
+        let input = |index: usize, part: ArchetypePart| {
+            let mut contract = InputSlotContract::new(
+                SlotId::new(&format!("input_{index}")).unwrap(),
+                number(),
+                Accepts::only(Encoding::Number(FloatWidth::F64)),
+            );
+            contract.role = Some(Role::Archetype(part));
+            InputSlot::new(contract)
+        };
+        let mut output_contract = OutputSlotContract::new(
+            SlotId::new("output").unwrap(),
+            number(),
+            Produces::AtRuntime,
+        );
+        output_contract.role = Some(Role::Archetype(output));
+        crate::Interface {
+            inputs: (parts.iter().enumerate())
+                .map(|(index, part)| input(index, *part))
+                .collect(),
+            outputs: vec![OutputSlot::new(output_contract)],
+            functions: Vec::new(),
+        }
+    }
+
+    /// A transition's main inputs are From then To, whatever their order,
+    /// never its progress; a blend's Over then Under.
+    #[test]
+    fn main_inputs_come_in_the_archetype_s_order() {
+        let transition = playing(
+            &[
+                ArchetypePart::TransitionProgress,
+                ArchetypePart::TransitionTo,
+                ArchetypePart::TransitionFrom,
+            ],
+            ArchetypePart::TransitionOutput,
+        );
+        let roles = |interface: &crate::Interface| -> Vec<Option<Role>> {
+            (interface.main_inputs().into_iter())
+                .map(|input| input.contract.role.clone())
+                .collect()
+        };
+        assert_eq!(
+            roles(&transition),
+            [
+                Some(Role::Archetype(ArchetypePart::TransitionFrom)),
+                Some(Role::Archetype(ArchetypePart::TransitionTo)),
+            ]
+        );
+        assert_eq!(transition.main_outputs().len(), 1);
+        let blend = playing(
+            &[ArchetypePart::BlendUnder, ArchetypePart::BlendOver],
+            ArchetypePart::BlendOutput,
+        );
+        assert_eq!(
+            roles(&blend),
+            [
+                Some(Role::Archetype(ArchetypePart::BlendOver)),
+                Some(Role::Archetype(ArchetypePart::BlendUnder)),
+            ]
+        );
+    }
+
     #[test]
     fn a_transition_needs_all_four_parts() {
         let three = [

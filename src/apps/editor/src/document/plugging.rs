@@ -1,12 +1,11 @@
-//! What wiring an output into an input takes, as the compile reads it: the
-//! input's type where its UiNode is placed with the wire
-//! (`slots::Interface::placement`, which also answers an implicit map), then
-//! `slots::plug` between the two pins. See `265-Wires in the Editor.md`.
+//! What wiring an output into an input takes, as the compile reads it:
+//! `slots::Interface::plug_into`, given the UiNodes' pins and what else is
+//! wired. See `265-Wires in the Editor.md`.
 
 use super::{Document, GraphSource, NodeId, input_id};
 use crate::wire_conversion::short_label;
 use egui_noodle::{InPin, OutPin, Wire};
-use slots::{Conversion, Offer, Plug, PlugEnd, PlugTo, QuickFix, plug, refusal_error};
+use slots::{Conversion, Offer, PlugEnd, PlugInto, QuickFix, SlotId};
 use utils::{Error, user_error};
 
 /// What a wire from an output into an input takes.
@@ -36,6 +35,16 @@ pub struct ProjectedPlug {
     /// What its badge reads: the parts chosen on it; `None` where it
     /// converts nothing a user chooses.
     pub badge: Option<String>,
+}
+
+impl From<PlugInto> for WirePlug {
+    fn from(plug: PlugInto) -> Self {
+        match plug {
+            PlugInto::Allowed(offer) => WirePlug::Allowed(offer),
+            PlugInto::RowsRead => WirePlug::RowsRead,
+            PlugInto::Refused { error, fixes } => WirePlug::Refused { error, fixes },
+        }
+    }
 }
 
 impl WirePlug {
@@ -136,56 +145,23 @@ impl GraphSource {
                 None => WirePlug::Unknown,
             };
         };
-        let wired_whole = input.path.member.is_root();
-        let placement = to_interface.placement(|slot| {
-            if wired_whole && *slot == input.path.slot {
-                return Some(output.slot_type.clone());
-            }
-            let wired = self
-                .graph
-                .sources_of(InPin {
-                    node: to.node,
-                    input: input_id(slot.as_str()),
-                })
-                .next()
-                .and_then(|source| {
-                    let producer = &self.graph.node(source.node)?.payload;
-                    Some(producer.output_pin(source.output)?.slot_type)
-                });
-            let contract = &to_interface.input(slot.as_str())?.contract;
-            wired.or_else(|| contract.generic.then(|| contract.slot_type()))
-        });
-        let placement = match placement {
-            Ok(placement) => placement,
-            Err(error) => {
-                return WirePlug::Refused {
-                    error,
-                    fixes: Vec::new(),
-                };
-            }
-        };
-        if wired_whole && placement.rows_read.contains_key(&input.path.slot) {
-            return WirePlug::RowsRead;
-        }
-        let Some(to_type) = to_interface
-            .input(input.path.slot.as_str())
-            .and_then(|slot| slot.contract.bound_type(&placement.bound_types).ok())
-            .and_then(|slot_type| slot_type.member_type(&input.path.member))
-        else {
-            return WirePlug::Unknown;
-        };
-        let to_end = PlugTo::of_input(&to_type, to_interface.input_contract_at(&input.path));
         let from_end = PlugEnd::of_output(
             &output.slot_type,
             from_interface.output_contract_at(&output.path),
         );
-        match plug(from_end, to_end) {
-            Plug::Allowed(offer) => WirePlug::Allowed(offer),
-            Plug::Refused(refusal) => WirePlug::Refused {
-                error: refusal_error(&output.slot_type, &to_type, &input.label, &refusal),
-                fixes: refusal.fixes().to_vec(),
-            },
-        }
+        let wired = |slot: &SlotId| {
+            let source = (self.graph)
+                .sources_of(InPin {
+                    node: to.node,
+                    input: input_id(slot.as_str()),
+                })
+                .next()?;
+            let producer = &self.graph.node(source.node)?.payload;
+            Some(producer.output_pin(source.output)?.slot_type)
+        };
+        to_interface
+            .plug_into(&input.path, &input.label, from_end, wired)
+            .into()
     }
 
     /// What each wire shown takes, again: after the placements settle, and

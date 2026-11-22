@@ -3,9 +3,12 @@
 //! draws its pins by, so the two cannot disagree. See
 //! `260-Generic Interfaces.md`.
 
-use crate::{BoundTypes, Interface, RowSource, SlotId, SlotType};
+use crate::{
+    BoundTypes, Interface, Offer, Plug, PlugEnd, PlugTo, QuickFix, RowSource, SlotId, SlotPath,
+    SlotType, plug, refusal_error,
+};
 use std::collections::BTreeMap;
-use utils::{Error, Result, ResultExt, user_error};
+use utils::{Error, Result, ResultExt, internal_error, user_error};
 
 /// A scene's interface at one placement: its generic inputs bound, the
 /// inputs reading one row at a time of what is wired into them, and the type
@@ -31,6 +34,37 @@ pub struct RowRead {
     pub source: RowSource,
 }
 
+/// What wiring an output into an input of an interface takes
+/// ([`Interface::plug_into`]).
+#[derive(Clone, Debug)]
+pub enum PlugInto {
+    /// Through what the offer offers, each part at its default unless the
+    /// wire chooses another; nothing when the two types are the same.
+    Allowed(Offer),
+    /// The scene is applied to every row of what the wire carries (an
+    /// implicit map).
+    RowsRead,
+    /// It does not plug: why, and the scenes that could bridge it.
+    Refused { error: Error, fixes: Vec<QuickFix> },
+}
+
+impl PlugInto {
+    /// Whether it plugs: allowed, or reading rows.
+    pub fn plugs(&self) -> bool {
+        match self {
+            PlugInto::Allowed(_) | PlugInto::RowsRead => true,
+            PlugInto::Refused { .. } => false,
+        }
+    }
+
+    fn refused(error: Error) -> Self {
+        PlugInto::Refused {
+            error,
+            fixes: Vec::new(),
+        }
+    }
+}
+
 impl Placement {
     /// Whether the scene is applied to every row.
     pub fn is_per_row(&self) -> bool {
@@ -39,6 +73,53 @@ impl Placement {
 }
 
 impl Interface {
+    /// What wiring `from` into `input`, labelled `label`, takes: the type
+    /// `input` has once the scene is placed with the wire - its other inputs
+    /// as `wired` says, a generic one nothing is wired into at the type it
+    /// declares, so a wire into one input is not refused for another left to
+    /// wire - then [`plug`] between the two ends. The one rule the editor
+    /// draws a wire by and the nodes menu offers an entry by.
+    pub fn plug_into(
+        &self,
+        input: &SlotPath,
+        label: &str,
+        from: PlugEnd<'_>,
+        wired: impl Fn(&SlotId) -> Option<SlotType>,
+    ) -> PlugInto {
+        let wired_whole = input.member.is_root();
+        let placement = self.placement(|slot| {
+            if wired_whole && *slot == input.slot {
+                return Some(from.slot_type.clone());
+            }
+            let contract = &self.input(slot.as_str())?.contract;
+            wired(slot).or_else(|| contract.generic.then(|| contract.slot_type()))
+        });
+        let placement = match placement {
+            Ok(placement) => placement,
+            Err(error) => return PlugInto::refused(error),
+        };
+        if wired_whole && placement.rows_read.contains_key(&input.slot) {
+            return PlugInto::RowsRead;
+        }
+        let Some(to_type) = (self.input(input.slot.as_str()))
+            .and_then(|slot| slot.contract.bound_type(&placement.bound_types).ok())
+            .and_then(|slot_type| slot_type.member_type(&input.member))
+        else {
+            return PlugInto::refused(internal_error!(
+                "wiring into '{}', which its scene does not declare",
+                input.slot
+            ));
+        };
+        let to = PlugTo::of_input(&to_type, self.input_contract_at(input));
+        match plug(from, to) {
+            Plug::Allowed(offer) => PlugInto::Allowed(offer),
+            Plug::Refused(refusal) => PlugInto::Refused {
+                error: refusal_error(from.slot_type, &to_type, label, &refusal),
+                fixes: refusal.fixes().to_vec(),
+            },
+        }
+    }
+
     /// Its placement where `wired` gives the type of what is wired whole
     /// into each input. Errs as the user's on a wire into an input no wire
     /// feeds ([`crate::InputSlotContract::takes_a_wire`]), a generic input it cannot
@@ -108,8 +189,8 @@ pub fn refused_wire_into_value_only(label: &str) -> Error {
 mod tests {
     use super::*;
     use crate::{
-        Accepts, Encoding, FloatWidth, InputSlot, InputSlotContract, Member, OutputSlot,
-        OutputSlotContract, Produces, Shape, SimpleType, Table, TypeKind,
+        Accepts, BundleContract, Encoding, FloatWidth, InputSlot, InputSlotContract, Member,
+        OutputSlot, OutputSlotContract, Produces, Shape, SimpleType, Table, TypeKind,
     };
 
     fn id(text: &str) -> SlotId {
@@ -134,6 +215,44 @@ mod tests {
             ))],
             functions: Vec::new(),
         }
+    }
+
+    /// What wiring a value of `from` into `adding`'s `x` takes.
+    fn plugging_into_x(from: &SlotType) -> PlugInto {
+        let x = SlotPath::of_slot(id("x"));
+        adding().plug_into(&x, "x", PlugEnd::of_output(from, None), |_| None)
+    }
+
+    /// A number plugs into `x`, a Table of numbers is read a row at a time,
+    /// a text is refused.
+    #[test]
+    fn a_wire_plugs_reads_rows_or_is_refused() {
+        let number = SlotType::Simple(SimpleType::single(TypeKind::Number));
+        assert!(matches!(plugging_into_x(&number), PlugInto::Allowed(_)));
+        assert!(matches!(plugging_into_x(&table_of_x()), PlugInto::RowsRead));
+        let text = SlotType::Simple(SimpleType::single(TypeKind::Text));
+        assert!(matches!(plugging_into_x(&text), PlugInto::Refused { .. }));
+    }
+
+    /// A generic input nothing is wired into yet is bound by the wire.
+    #[test]
+    fn a_wire_binds_a_generic_input() {
+        let any_table = BundleContract::<InputSlotContract>::new(vec![], true).unwrap();
+        let interface = Interface {
+            inputs: vec![InputSlot::new(
+                InputSlotContract::bundle(id("table"), any_table).generic(),
+            )],
+            outputs: Vec::new(),
+            functions: Vec::new(),
+        };
+        let table = SlotPath::of_slot(id("table"));
+        let plugged = interface.plug_into(
+            &table,
+            "table",
+            PlugEnd::of_output(&table_of_x(), None),
+            |_| None,
+        );
+        assert!(plugged.plugs());
     }
 
     fn table_of_x() -> SlotType {

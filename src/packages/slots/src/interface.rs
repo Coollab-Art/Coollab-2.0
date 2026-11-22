@@ -169,6 +169,53 @@ impl Interface {
             .iter()
             .find(|input| input.contract.role == Some(Role::Archetype(part)))
     }
+
+    /// The output playing `part`; archetype parts are played once at most.
+    pub fn output_playing(&self, part: ArchetypePart) -> Option<&OutputSlot> {
+        self.outputs
+            .iter()
+            .find(|output| output.contract.role == Some(Role::Archetype(part)))
+    }
+
+    /// The inputs a wire into a scene of its archetype goes into, in order:
+    /// a modifier's input; a renderer's; a transition's From, then To (never
+    /// its progress); a blend's Over, then Under; an analyzer's or a sink's
+    /// input. With no archetype, every positional input taking a wire, in
+    /// order: the candidates a caller tries one by one.
+    pub fn main_inputs(&self) -> Vec<&InputSlot> {
+        let parts: &[ArchetypePart] = match self.archetype() {
+            Some(Archetype::Generator) => &[],
+            Some(Archetype::Modifier) => &[ArchetypePart::ModifierInput],
+            Some(Archetype::Renderer) => &[ArchetypePart::RendererInput],
+            Some(Archetype::Transition) => {
+                &[ArchetypePart::TransitionFrom, ArchetypePart::TransitionTo]
+            }
+            Some(Archetype::Blend) => &[ArchetypePart::BlendOver, ArchetypePart::BlendUnder],
+            Some(Archetype::Analyzer) => &[ArchetypePart::AnalyzerInput],
+            Some(Archetype::Sink) => &[ArchetypePart::SinkInput],
+            None => {
+                return (self.positional_inputs())
+                    .filter(|input| input.contract.takes_a_wire())
+                    .collect();
+            }
+        };
+        (parts.iter())
+            .filter_map(|part| self.input_playing(*part))
+            .collect()
+    }
+
+    /// The outputs a wire out of a scene of its archetype comes from: the
+    /// one playing its output part; with no archetype, every output, in
+    /// order.
+    pub fn main_outputs(&self) -> Vec<&OutputSlot> {
+        match self.archetype() {
+            Some(archetype) => (archetype.output_part())
+                .and_then(|part| self.output_playing(part))
+                .into_iter()
+                .collect(),
+            None => self.outputs.iter().collect(),
+        }
+    }
     /// What it declares of its input, or the member of one, at `path`.
     pub fn input_contract_at(&self, path: &SlotPath) -> Option<&InputSlotContract> {
         let mut contract = &self.input(path.slot.as_str())?.contract;
