@@ -475,6 +475,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     })
                     .into_iter()
                     .collect(),
+                table_spawners: Vec::new(),
                 external_reads: Vec::new(),
             };
             // A population refuses a kill.
@@ -572,6 +573,7 @@ void main() { gl_FragColor = vec4(1.0); }
             Dimension::Two,
             instances.clone(),
             population,
+            Vec::new(),
             MinRateFrom::Rules,
         )?;
         if !spawns {

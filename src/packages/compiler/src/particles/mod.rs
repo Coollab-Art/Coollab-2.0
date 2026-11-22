@@ -28,12 +28,13 @@ pub use roles::{
 };
 pub use sprites::DtnParticleSprites;
 pub use system::{
-    DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance, highest_min_rate,
+    ColumnOverride, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    ParticleTableSpawner, highest_min_rate,
 };
 pub use system_plan::{
     Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, InitReach, Mode,
-    ParticleSystemPlan, Population, RuleInstance, SpawnSource, Storage, SystemSource, Writer,
-    find_conflicts, plan_particle_system,
+    ParticleSystemPlan, Population, RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner,
+    Writer, find_conflicts, plan_particle_system,
 };
 
 use serde::Deserialize;

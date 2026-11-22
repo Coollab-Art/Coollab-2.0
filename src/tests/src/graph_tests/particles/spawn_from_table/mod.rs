@@ -1,0 +1,137 @@
+//! Spawn from Table into a pool: a particle per row of a Table at each frame, its `position` and
+//! `color` columns each particle's starting values, the shipped Init Velocity at Random throwing
+//! each, Gravity pulling it down, Init Lifetime killing it after 0.6 seconds. Five fountains of
+//! sparks, one per row, each its row's colour: frame 0 shows five dots, the newborns at their rows;
+//! frame 20 and frame 40 each fountain grown into a falling plume around its row, as many sparks as
+//! frames lived, no plume of the wrong colour nor at a place no row names. The Table's role-less
+//! `weight` column is forwarded through each particle's source row, unread by the sprites.
+
+use crate::Result;
+use compiler::data_graph::*;
+use compiler::ir::*;
+use compiler::particles::{
+    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
+    ParticleTableSpawner, reflect_rule,
+};
+use compiler::pin::{OutputPin, TypedAtConstruction};
+use coollab_formats::read_particle_rule;
+use runtime::NodeId;
+use slots::prelude::*;
+use slots::{ElementRole, Member, Role, SlotId, SlotType, Table, TypeKind};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+/// The text of the shipped rule file at `path`, in `res/Library/Particles`, without its
+/// extension.
+macro_rules! shipped {
+    ($path:literal) => {
+        include_str!(concat!(
+            "../../../../../apps/editor/res/Library/Particles/",
+            $path,
+            ".clbparticlerule"
+        ))
+    };
+}
+
+pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+    spawn_from_table()
+}
+
+/// The same system again, in the same process: it draws the same image.
+pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+    spawn_from_table()
+}
+
+fn spawn_from_table() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
+    let (rows, table) = rows(&mut graph)?;
+    let velocity = rule(1, shipped!("Init/Init Velocity at Random"))?;
+    let gravity = rule(2, shipped!("Force/Gravity"))?;
+    let lifetime = rule(3, shipped!("Init/Init Lifetime"))?;
+    let spawner = NodeId::new(0, 4);
+    let particles = {
+        let mut system = DtnParticleSystem::new(
+            Dimension::Two,
+            vec![velocity, gravity, lifetime],
+            None,
+            vec![ParticleTableSpawner { id: spawner, table }],
+            MinRateFrom::Rules,
+        )?;
+        system.table_spawner(spawner)?.connect(rows)?;
+        for (rule, slot, value) in [
+            (1, "speed", Value::Number(NumberValue(0.6))),
+            (
+                1,
+                "speed_variation",
+                Value::Normalized(NormalizedValue(0.5)),
+            ),
+            (2, "strength", Value::Number(NumberValue(1.0))),
+            (
+                2,
+                "direction",
+                Value::Direction2D(Direction2DValue(glam::DVec2::new(0.0, -1.0))),
+            ),
+            (3, "lifetime", Value::Number(NumberValue(0.6))),
+            (3, "variation", Value::Normalized(NormalizedValue(0.0))),
+        ] {
+            system
+                .rule_input(NodeId::new(0, rule), &SlotId::new(slot)?)?
+                .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+        }
+        system
+    };
+    let particle_table = particles.output_table().clone();
+    let particles = graph.add_node(particles).output_pin_named("particles")?;
+    let sprites = {
+        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        sprites.particles.connect(particles)?;
+        sprites
+            .hardness
+            .connect(graph.add_node(DtnConstant::new(DtnParticleSprites::DEFAULT_HARDNESS)));
+        graph.add_node(sprites)
+    };
+    graph.set_output(sprites);
+    Ok(Box::new(graph))
+}
+
+/// The shipped rule file `text`, placed by the UiNode `counter`.
+fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
+    Ok(ParticleRuleInstance {
+        id: NodeId::new(0, counter),
+        rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
+        undriven: HashSet::new(),
+    })
+}
+
+/// `CSV` parsed into a Table, and its type.
+fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+    let column = |id: &str, kind, role: Option<ElementRole>| -> Result<Member> {
+        Ok(Member {
+            id: SlotId::new(id)?,
+            slot_type: SlotType::column_of(kind),
+            role: role.map(Role::Element),
+        })
+    };
+    let table = Table::new(
+        vec![
+            column("at", TypeKind::Vector2, Some(ElementRole::Position))?,
+            column("tint", TypeKind::Vector4, Some(ElementRole::Color))?,
+            column("weight", TypeKind::Number, None)?,
+        ],
+        vec![],
+    )?;
+    let mut parse = DtnParseCsv::new(table.clone())?;
+    parse
+        .bytes
+        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+    Ok((graph.add_node(parse), table))
+}
+
+// The image spans -1 to 1 vertically, and wider horizontally.
+const CSV: &str = r"at_x,at_y,tint_x,tint_y,tint_z,tint_w,weight
+-1.2,0.5,1,0.3,0.2,1,1
+-0.6,-0.2,1,0.8,0.2,1,2
+0,0.6,0.3,1,0.3,1,3
+0.6,-0.3,0.2,0.6,1,1,4
+1.2,0.4,0.8,0.3,1,1,5
+";

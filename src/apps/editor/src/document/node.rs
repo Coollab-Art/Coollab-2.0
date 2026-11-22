@@ -238,6 +238,7 @@ impl UiNode {
             UiNodeKind::Scene(SceneCall { scene, .. }) => name_of(*scene),
             UiNodeKind::Rule(RuleCall { entry }) => name_of(entry.entry()),
             UiNodeKind::Population(_) => "Particles from Table".to_owned(),
+            UiNodeKind::TableSpawner(_) => "Spawn from Table".to_owned(),
             UiNodeKind::Input(input) => input.label.clone(),
             UiNodeKind::InheritedInput(input) => inherited_input_name(&input.role),
             UiNodeKind::Output(output) => output.label.clone(),
@@ -278,7 +279,10 @@ impl UiNode {
 
     /// Whether it may be disabled: a rule or a population, for now.
     pub fn may_be_disabled(&self) -> bool {
-        matches!(self.kind, UiNodeKind::Rule(_) | UiNodeKind::Population(_))
+        matches!(
+            self.kind,
+            UiNodeKind::Rule(_) | UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_)
+        )
     }
 
     /// The values its compile-time inputs take where one is set on them

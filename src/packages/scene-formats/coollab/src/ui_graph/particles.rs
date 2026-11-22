@@ -1,5 +1,6 @@
-//! A particle scene's UiGraph lowered (`ParticleScene`): its Rule UiNodes
-//! and its population into one `DtnParticleSystem`, every UiNode they read
+//! A particle scene's UiGraph lowered (`ParticleScene`): its Rule UiNodes,
+//! its population and its Table spawners into one `DtnParticleSystem`,
+//! every UiNode they read
 //! through the graph lowering, and its renderer fed the system's particle
 //! Table, its input playing `Role::Particles` wired implicitly - or with no
 //! renderer placed, the sprite renderer at its defaults, which no UiNode
@@ -21,7 +22,8 @@ use compiler::image::flat_color_image;
 use compiler::ir::{DtnConstant, DtnConstantDyn};
 use compiler::particles::{
     AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, ReflectedRule, Writer, drive_toggle_id, highest_min_rate,
+    ParticleRuleInstance, ParticleTableSpawner, ReflectedRule, Writer, drive_toggle_id,
+    highest_min_rate,
 };
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction, produced_slot_type};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_stored_reads};
@@ -62,18 +64,20 @@ pub(crate) struct ParticleSceneParts<'a> {
 }
 
 /// The one answer to which of its UiNodes form its system, the enabled
-/// ones: its rules, each instanced, its populations, each with its Table,
-/// and its renderers - and what keeps a UiNode out of it, naming that
-/// UiNode. Its lowering refuses on the first error; its conflicts'
+/// ones: its rules, each instanced, its populations and its Table spawners,
+/// each with its Table, and its renderers - and what keeps a UiNode out of
+/// it, naming that UiNode. Its lowering refuses on the first error; its conflicts'
 /// resolution and its hints read what is left.
 pub(super) struct ParticleSystemUiNodes {
     pub rules: Vec<(UiNodeIndex, ParticleRuleInstance)>,
     /// At most one plans: two are a conflict (`Conflict::TwoPopulations`).
     /// Of no column where what is wired into one is no Table.
     pub populations: Vec<(UiNodeIndex, ParticlePopulation)>,
+    /// Of no column where what is wired into one is no Table.
+    pub table_spawners: Vec<(UiNodeIndex, ParticleTableSpawner)>,
     pub renderers: Vec<UiNodeIndex>,
     /// A rule that does not load or compile in the scene's dimension, a
-    /// population of no Table, a renderer beside another.
+    /// population or a Table spawner of no Table, a renderer beside another.
     pub errors: Vec<Error>,
 }
 
@@ -82,6 +86,7 @@ impl ParticleSystemUiNodes {
         let mut system = ParticleSystemUiNodes {
             rules: Vec::new(),
             populations: Vec::new(),
+            table_spawners: Vec::new(),
             renderers: Vec::new(),
             errors: Vec::new(),
         };
@@ -89,27 +94,36 @@ impl ParticleSystemUiNodes {
             let index = UiNodeIndex(index);
             match &node.kind {
                 // Left out, kept with its wiring.
-                UiNodeKind::Rule(_) | UiNodeKind::Population(_) if !node.enabled => {}
+                UiNodeKind::Rule(_) | UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_)
+                    if !node.enabled => {}
                 UiNodeKind::Rule(call) => match rule_instance(parts, node, call.entry) {
                     Ok(instance) => system.rules.push((index, instance)),
                     Err(error) => system.errors.push(error),
                 },
-                UiNodeKind::Population(_) => {
+                UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_) => {
                     let wired =
                         wired_type(parts.ui_graph, parts.scenes, index, &|_| TypeKind::Color);
-                    // Of no column without a Table: still a population,
-                    // which its conflicts count.
-                    let table = population_table(wired)
-                        .map_err(at_node(node))
-                        .or_else(|error| {
-                            system.errors.push(error);
-                            Table::new(Vec::new(), Vec::new())
-                        });
-                    match table {
-                        Ok(table) => system
+                    let name = match node.kind {
+                        UiNodeKind::TableSpawner(_) => "Spawn from Table",
+                        _ => "Particles from Table",
+                    };
+                    // Of no column without a Table: still a population or a
+                    // spawner, which its conflicts count.
+                    let table =
+                        particle_table(name, wired)
+                            .map_err(at_node(node))
+                            .or_else(|error| {
+                                system.errors.push(error);
+                                Table::new(Vec::new(), Vec::new())
+                            });
+                    match (table, &node.kind) {
+                        (Ok(table), UiNodeKind::TableSpawner(_)) => system
+                            .table_spawners
+                            .push((index, ParticleTableSpawner { id: node.id, table })),
+                        (Ok(table), _) => system
                             .populations
                             .push((index, ParticlePopulation { id: node.id, table })),
-                        Err(error) => system.errors.push(error),
+                        (Err(error), _) => system.errors.push(error),
                     }
                 }
                 UiNodeKind::Scene(call) => {
@@ -169,9 +183,16 @@ impl ParticleSystemUiNodes {
             .collect()
     }
 
+    pub fn particle_table_spawners(&self) -> Vec<ParticleTableSpawner> {
+        (self.table_spawners.iter())
+            .map(|(_, spawner)| spawner.clone())
+            .collect()
+    }
+
     fn all(&self) -> Vec<UiNodeIndex> {
         (self.rules.iter().map(|(index, _)| *index))
             .chain(self.populations.iter().map(|(index, _)| *index))
+            .chain(self.table_spawners.iter().map(|(index, _)| *index))
             .chain(self.renderers.iter().copied())
             .collect()
     }
@@ -243,7 +264,8 @@ pub fn particles_input(interface: &Interface) -> Option<&InputSlot> {
 }
 
 /// Whether the UiNode at `index` of a particle scene's `ui_graph` shows only
-/// with the whole scene: a rule or a population, which have no output, a
+/// with the whole scene: a rule, a population or a Table spawner, which have
+/// no output, a
 /// renderer, drawing the system's particles, or a UiNode reading one.
 pub fn shows_only_with_its_particle_scene(
     ui_graph: &UiGraph,
@@ -257,7 +279,7 @@ pub fn shows_only_with_its_particle_scene(
         .iter()
         .filter_map(|index| ui_graph.nodes.get(index.0)))
     .any(|node| match &node.kind {
-        UiNodeKind::Rule(_) | UiNodeKind::Population(_) => true,
+        UiNodeKind::Rule(_) | UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_) => true,
         UiNodeKind::Scene(call) => draws_particles(scenes, call.scene),
         UiNodeKind::Input(_)
         | UiNodeKind::InheritedInput(_)
@@ -267,9 +289,15 @@ pub fn shows_only_with_its_particle_scene(
 }
 
 /// Whether a particle scene of UiNodes of `kinds` makes no particles yet: no
-/// rule and no population, a scene being built, which gives nothing to show.
+/// rule, no population and no Table spawner, a scene being built, which
+/// gives nothing to show.
 pub fn makes_no_particles<'a>(kinds: impl IntoIterator<Item = &'a UiNodeKind>) -> bool {
-    !(kinds.into_iter()).any(|kind| matches!(kind, UiNodeKind::Rule(_) | UiNodeKind::Population(_)))
+    !(kinds.into_iter()).any(|kind| {
+        matches!(
+            kind,
+            UiNodeKind::Rule(_) | UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_)
+        )
+    })
 }
 
 /// What adds the UiNode to an error: its label, and its id, which locates it.
@@ -289,7 +317,9 @@ fn particle_system(
 ) -> Result<DtnParticleSystem> {
     let rules = system_nodes.instances();
     let populations = system_nodes.particle_populations();
-    let conflicts = DtnParticleSystem::conflicts(parts.dimension, &rules, &populations)?;
+    let table_spawners = system_nodes.particle_table_spawners();
+    let conflicts =
+        DtnParticleSystem::conflicts(parts.dimension, &rules, &populations, &table_spawners)?;
     if let Some(conflict) = conflicts.first() {
         return Err(conflict_error(parts.ui_graph, conflict));
     }
@@ -297,6 +327,7 @@ fn particle_system(
         parts.dimension,
         rules,
         populations.into_iter().next(),
+        table_spawners,
         MinRateFrom::Input,
     )?;
     system.label = Some(PARTICLES_OUTPUT.to_owned());
@@ -321,14 +352,14 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
                 .fix("disable all but one: its particles are the rows of one Table"),
             populations.clone(),
         ),
-        Conflict::WithPopulation { population, rule } => (
+        Conflict::WithPopulation { population, node } => (
             user_error!(
-                "the rule of the node {} creates or kills particles, which the rows of the Table into {} keep fixed",
-                label(*rule),
+                "the node {} creates or kills particles, which the rows of the Table into {} keep fixed",
+                label(*node),
                 label(*population)
             )
-            .fix("disable the rule, or disable 'Particles from Table' to let spawners create the particles"),
-            vec![*population, *rule],
+            .fix("disable that node, or disable 'Particles from Table' to let spawners create the particles"),
+            vec![*population, *node],
         ),
         Conflict::TwoSets {
             attribute,
@@ -337,13 +368,14 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
         } => {
             let ids: Vec<NodeId> = (writers.iter())
                 .map(|writer| match writer {
-                    Writer::Population(id) | Writer::Rule(id, _) => *id,
+                    Writer::Column(id) | Writer::Rule(id, _) => *id,
                 })
                 .collect();
             let names: Vec<String> = ids.iter().map(|id| label(*id)).collect();
             let attribute = match attribute {
                 AttributeKey::Role(role) => role.label().to_owned(),
                 AttributeKey::Custom(_, id) => id.to_string(),
+                AttributeKey::SourceRow => "source row".to_owned(),
             };
             (
                 user_error!(
@@ -361,8 +393,9 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
 /// What a particle scene takes and gives: an input per Input UiNode, in
 /// [`sort_in_interface_order`], then its minimum rate ([`MIN_RATE_INPUT`]),
 /// then the inherited roles its system and the UiNodes its rules, its
-/// population and its renderer read; its particle Table out (and for a
-/// pool, the event of its finishing), then its renderer's image. A user
+/// population, its Table spawners and its renderer read; its particle Table
+/// out (and for a pool, its deaths Table and the event of its finishing),
+/// then its renderer's image. A user
 /// error on a scene whose system does not plan (rules in conflict, a pool
 /// with no spawner).
 pub(crate) fn particle_scene_interface(parts: ParticleSceneParts) -> Result<Interface> {
@@ -466,15 +499,16 @@ fn rule_inputs<'a>(
         .map_err(at_node(node))
 }
 
-/// The Table `wired` is, of what is wired into a population. A user error on
-/// nothing wired, or no Table.
-pub(super) fn population_table(wired: Option<SlotType>) -> Result<Table> {
+/// The Table `wired` is, of what is wired into a population or a Table
+/// spawner, which the user knows as `name`. A user error on nothing wired,
+/// or no Table.
+pub(super) fn particle_table(name: &str, wired: Option<SlotType>) -> Result<Table> {
     let wired = wired.ok_or_else(|| {
-        user_error!("nothing is wired into 'Particles from Table'")
+        user_error!("nothing is wired into '{name}'")
             .fix("wire a Table into it: its rows are the particles")
     })?;
     wired.as_table().ok_or_else(|| {
-        user_error!("what is wired into 'Particles from Table' is a {wired}, not a Table")
+        user_error!("what is wired into '{name}' is a {wired}, not a Table")
             .fix("wire a Table into it: its rows are the particles")
     })
 }
@@ -657,6 +691,16 @@ fn lower_particles(
         let producer = (wires.get(&SlotPath::of_slot(graph_ui_node_pin_id())))
             .internal_context("a population of a Table has no wire into it")?;
         system.population()?.connect(producer.producer.clone())?;
+    }
+    for (index, spawner) in &system_nodes.table_spawners {
+        let node = node_at(ui_graph, *index)?;
+        let wires = wires_into(ui_graph, parts.scenes, &mut graph, &producers, *index)
+            .map_err(at_node(node))?;
+        let producer = (wires.get(&SlotPath::of_slot(graph_ui_node_pin_id())))
+            .internal_context("a Table spawner of a Table has no wire into it")?;
+        system
+            .table_spawner(spawner.id)?
+            .connect(producer.producer.clone())?;
     }
     system.min_rate_input()?.connect(min_rate);
     for (index, _) in &system_nodes.rules {
@@ -866,6 +910,7 @@ mod tests {
     use crate::ui_graph::{UiConnection, UiNode};
     use crate::{
         BuiltInScene, ParticleRuleText, PopulationDeclaration, RuleCall, RuleId, SceneCall,
+        TableSpawnerDeclaration,
     };
     use compiler::ir::UpdateRate;
     use glsl_utils::NAGA_STACK_SIZE;
@@ -969,7 +1014,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         })
     }
 
-    /// A pool gives its Table, the event of its finishing and its image, and
+    /// A pool gives its Table, its deaths Table, the event of its finishing and its image, and
     /// takes its minimum rate, by default asking for nothing more than its rules, whose
     /// rate is folded in apart.
     #[test]
@@ -988,7 +1033,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         let outputs: Vec<&str> = (interface.outputs.iter())
             .map(|output| output.contract.id.as_str())
             .collect();
-        assert_eq!(outputs, ["particles", "finished", "image"]);
+        assert_eq!(outputs, ["particles", "deaths", "finished", "image"]);
     }
 
     /// With no renderer placed, the sprite renderer draws the particles at
@@ -1044,14 +1089,19 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         assert!(read_from_the_rule);
     }
 
-    /// `nodes` after a Table of words, wired into each population among
-    /// them.
+    /// `nodes` after a Table of words, wired into each population and Table
+    /// spawner among them.
     fn graph_of_words(nodes: Vec<UiNodeKind>) -> UiGraph {
         let mut kinds = vec![UiNodeKind::Scene(SceneCall::new(WORDS))];
         kinds.extend(nodes);
         let mut ui_graph = graph(kinds);
         ui_graph.connections = (ui_graph.nodes.iter().enumerate())
-            .filter(|(_, node)| matches!(node.kind, UiNodeKind::Population(_)))
+            .filter(|(_, node)| {
+                matches!(
+                    node.kind,
+                    UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_)
+                )
+            })
             .map(|(index, _)| UiConnection {
                 from: UiNodeIndex(0),
                 from_output: SlotPath::of_slot(SlotId::new("table").unwrap()),
@@ -1104,6 +1154,38 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         assert!((interface.outputs.iter()).any(|output| output.contract.id.as_str() == "finished"));
     }
 
+    /// A Table spawner of the words makes a pool of the Table wired into it,
+    /// no spawner rule needed: the scene gives its deaths Table and the event
+    /// of its finishing, and its preview compiles.
+    #[test]
+    fn a_table_spawner_makes_a_pool_of_the_table_wired_into_it() {
+        let ui_graph = graph_of_words(vec![table_spawner()]);
+        let interface = interface(&ui_graph).unwrap();
+        for output in ["deaths", "finished"] {
+            assert!(
+                (interface.outputs.iter()).any(|slot| slot.contract.id.as_str() == output),
+                "{output}"
+            );
+        }
+        let (graph, warnings) =
+            build_particle_preview_graph(&ui_graph, &scenes(), &rules(), Dimension::Two).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        compile(graph);
+    }
+
+    /// A Table spawner creates particles, which a population's rows keep
+    /// fixed: beside one, the user's error, pointing at both.
+    #[test]
+    fn a_table_spawner_beside_a_population_is_refused() {
+        let error = interface(&graph_of_words(vec![population(), table_spawner()])).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+        assert!(error.find::<NodeId>().is_some());
+    }
+
+    fn table_spawner() -> UiNodeKind {
+        UiNodeKind::TableSpawner(TableSpawnerDeclaration {})
+    }
+
     /// An Init rule setting where particles start writes over the Table's
     /// column of their position: no conflict, and said, never silent.
     #[test]
@@ -1130,7 +1212,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         assert_eq!(
             overridden,
             [crate::ui_graph::ColumnOverride {
-                population: NodeId::new(0, 2),
+                table: NodeId::new(0, 2),
                 column: SlotId::new("at").unwrap(),
                 rule: NodeId::new(0, 3),
             }]

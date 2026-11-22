@@ -45,6 +45,13 @@ pub(super) fn show_node(
             );
             return overridden_columns(ui, document, id);
         }
+        UiNodeKind::TableSpawner(_) => {
+            hint(
+                ui,
+                "Gives birth, at each frame, to a particle per row of the Table wired into it.",
+            );
+            return overridden_columns(ui, document, id);
+        }
         UiNodeKind::Value(value) => {
             label_editor(ui, id, &value.label, commands);
             value_grid(ui, document, id, node, commands);
@@ -188,9 +195,9 @@ fn trigger_button(ui: &mut Ui, id: NodeId, pin: &SlotId, commands: &mut CommandQ
         .on_hover_text("Fires the event for the preview's next frame (its first step).");
 }
 
-/// Each column of the Table into the population `id` a rule writes over,
-/// and that rule: a column is where its attribute starts, never silently
-/// replaced.
+/// Each column of the Table into the population or the Table spawner `id` a
+/// rule writes over, and that rule: a column is where its attribute starts,
+/// never silently replaced.
 fn overridden_columns(ui: &mut Ui, document: &Document, id: NodeId) {
     let Some(scene) = document.scene_of(id) else {
         return;
@@ -199,7 +206,7 @@ fn overridden_columns(ui: &mut Ui, document: &Document, id: NodeId) {
     let overridden = per_compile(ui, document, scene, "overridden_columns", || {
         document.overridden_columns(scene).unwrap_or_default()
     });
-    for column in overridden.iter().filter(|column| column.population == id) {
+    for column in overridden.iter().filter(|column| column.table == id) {
         ui.colored_label(
             ui.visuals().warn_fg_color,
             format!(

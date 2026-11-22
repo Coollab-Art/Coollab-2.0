@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 
 /// What a pool of slots decides from its counters read back at the end of a
 /// frame (`OpPoolSnapshot`): the capacity it grows to, whether it finished,
-/// and the event of finishing.
+/// the event of finishing, and the slots it needed.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(op = OpPoolSnapshot, no_default)]
 pub struct DtnPoolSnapshot {
@@ -39,6 +39,8 @@ pub struct PoolSnapshotOutputs {
     pub finished: OutputPin<DtyBool>,
     /// Triggered the frame it finished.
     pub just_finished: OutputPin<DtyEvent>,
+    /// The slots in use and the births waiting, when its counters were taken.
+    pub needed: OutputPin<DtyInteger>,
 }
 
 impl_ir_node!(boxed DtnPoolSnapshot => outputs PoolSnapshotOutputs, PoolSnapshot);

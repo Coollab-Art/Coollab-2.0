@@ -73,6 +73,7 @@ pub enum Operation {
     KeepFirstElements(OpKeepFirstElements),
     ElementCount(OpElementCount),
     PoolSnapshot(OpPoolSnapshot),
+    PresizePool(OpPresizePool),
     GatherElements(OpGatherElements),
     SortOrder(OpSortOrder),
     ReadBack(OpReadBack),
@@ -149,6 +150,7 @@ macro_rules! for_each_operation {
             Operation::KeepFirstElements($op) => $body,
             Operation::ElementCount($op) => $body,
             Operation::PoolSnapshot($op) => $body,
+            Operation::PresizePool($op) => $body,
             Operation::GatherElements($op) => $body,
             Operation::SortOrder($op) => $body,
             Operation::ReadBack($op) => $body,
@@ -241,6 +243,7 @@ impl Operation {
             Operation::KeepFirstElements(op) => RunsAs::Inline(op),
             Operation::ElementCount(op) => RunsAs::Inline(op),
             Operation::PoolSnapshot(op) => RunsAs::Inline(op),
+            Operation::PresizePool(op) => RunsAs::Inline(op),
             Operation::GatherElements(op) => RunsAs::Inline(op),
             Operation::IndicesOfTrue(op) => RunsAs::Inline(op),
             Operation::PairRows(op) => RunsAs::Inline(op),
@@ -328,6 +331,7 @@ impl Operation {
             | Operation::KeepFirstElements(_)
             | Operation::ElementCount(_)
             | Operation::PoolSnapshot(_)
+            | Operation::PresizePool(_)
             // A buffer made on the GPU is gathered there, but only an op
             // recording GPU work makes one, which a body called per row
             // cannot hold.

@@ -12,7 +12,10 @@ use std::num::NonZeroU32;
 /// taken at included, so a stale snapshot - one a `Live` pull shows again
 /// while the next readback runs - decides what it decided before, which the
 /// pool already holds, rather than growing it again. It warns past
-/// `SOFT_CAP_IN_BYTES` of slots, and holds at `MAX_SLOTS`, where births wait.
+/// `SOFT_CAP_IN_BYTES` of slots, and holds at `MAX_SLOTS`, where births wait;
+/// it warns too of deaths its deaths Table had no room for. It also gives
+/// the slots its counters needed - in use, and waiting - which the next
+/// frame's births known on the CPU are added to (`OpPresizePool`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpPoolSnapshot {
     /// Its counters read back, at the indices `PoolCounter` names, then
@@ -41,6 +44,9 @@ pub enum PoolCounter {
     Finished,
     /// The slots it had when its counters were taken.
     Capacity,
+    /// The deaths of its last frame its deaths Table had no room for: more
+    /// than its capacity, over the frame's substeps.
+    DeathsDropped,
 }
 
 impl PoolCounter {
@@ -76,6 +82,7 @@ impl Execute for OpPoolSnapshot {
                     in_use: counter(PoolCounter::InUse)?,
                     waiting: counter(PoolCounter::Waiting)?,
                     finished: counter(PoolCounter::Finished)? != 0,
+                    deaths_dropped: counter(PoolCounter::DeathsDropped)?,
                 })
             }
         };
@@ -97,6 +104,21 @@ impl Execute for OpPoolSnapshot {
                 .fix("create fewer particles, or kill them sooner"),
             );
         }
+        if let Some(dropped) = read_back
+            .as_ref()
+            .map(|read_back| read_back.deaths_dropped)
+            .filter(|dropped| *dropped > 0)
+        {
+            ctx.warn(
+                user_error!(
+                    "a frame's steps killed more particles than the pool holds: {dropped} deaths are left out of its deaths Table"
+                )
+                .fix("lower the minimum rate, or let the particles live longer"),
+            );
+        }
+        let needed = read_back.as_ref().map_or(0, |read_back| {
+            read_back.in_use.saturating_add(read_back.waiting)
+        });
         // Latched: only a restart, which forgets the pool, clears it.
         let finished = was_finished || read_back.is_some_and(|read_back| read_back.finished);
         // Order must match the compiler's `PoolSnapshotOutputs` field order -
@@ -108,6 +130,7 @@ impl Execute for OpPoolSnapshot {
             Data::Value(Value::Event(EventValue::triggered_if(
                 finished && !was_finished,
             ))),
+            Data::Value(Value::Integer(IntegerValue(needed.min(MAX_SLOTS) as i64))),
         ]))
     }
 }
@@ -118,6 +141,7 @@ struct ReadBack {
     in_use: u64,
     waiting: u64,
     finished: bool,
+    deaths_dropped: u64,
 }
 
 /// The capacity a pool wants from its counters `read_back`, at least
@@ -131,7 +155,7 @@ fn decide(initial: NonZeroU32, read_back: Option<&ReadBack>) -> u64 {
 
 /// The capacity a pool of `capacity` slots grows to with `in_use` of them in
 /// use and `waiting` births waiting for one.
-fn grown_capacity(capacity: u64, in_use: u64, waiting: u64) -> u64 {
+pub(super) fn grown_capacity(capacity: u64, in_use: u64, waiting: u64) -> u64 {
     if 2 * in_use <= capacity && waiting == 0 {
         return capacity;
     }
@@ -166,6 +190,7 @@ mod tests {
             in_use,
             waiting,
             finished: false,
+            deaths_dropped: 0,
         }
     }
 

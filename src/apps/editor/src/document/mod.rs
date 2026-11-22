@@ -421,6 +421,10 @@ impl Document {
                 user_error!("a node graph holds no 'Particles from Table'")
                     .fix("place it in a particle scene")
             }
+            (AuthoredSceneKind::Graph, UiNodeKind::TableSpawner(_)) => {
+                user_error!("a node graph holds no 'Spawn from Table'")
+                    .fix("place it in a particle scene")
+            }
             (AuthoredSceneKind::Graph, _) => user_error!("a node graph holds no particle rule")
                 .fix("place it in a particle scene"),
             (AuthoredSceneKind::Particles, _) => {

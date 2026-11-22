@@ -1,8 +1,8 @@
 //! What the document says about its particle scenes' systems: their
 //! conflicts, resolved as the most recent change wins once a change's
 //! edits are made, what placing a rule would turn off or override, the
-//! columns of a population its rules override, and the hints about what
-//! their rules leave to defaults.
+//! columns of the Tables of a population or a Table spawner its rules
+//! override, and the hints about what their rules leave to defaults.
 
 use super::{Document, Edit, NodeId, SceneId, input_id};
 use compiler::ir::UpdateRate;
@@ -69,7 +69,7 @@ impl Document {
             Edit::AddNode {
                 id, scene, kind, ..
             } => match kind {
-                UiNodeKind::Rule(_) | UiNodeKind::Population(_) => {
+                UiNodeKind::Rule(_) | UiNodeKind::Population(_) | UiNodeKind::TableSpawner(_) => {
                     changes.winners.insert(*id);
                 }
                 UiNodeKind::Scene(_)

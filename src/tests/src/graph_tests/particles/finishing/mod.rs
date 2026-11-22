@@ -65,7 +65,8 @@ pub(super) fn stopping_spray(
             ),
         )?),
     }
-    let mut system = DtnParticleSystem::new(Dimension::Two, rules, None, MinRateFrom::Rules)?;
+    let mut system =
+        DtnParticleSystem::new(Dimension::Two, rules, None, Vec::new(), MinRateFrom::Rules)?;
     for (rule, slot, value) in [
         (1, "count", Value::Integer(IntegerValue(3))),
         (

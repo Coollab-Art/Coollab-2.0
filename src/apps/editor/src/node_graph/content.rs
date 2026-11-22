@@ -103,7 +103,8 @@ impl<'a> GraphContent<'a> {
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Output(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::Population(_) => {}
+            | UiNodeKind::Population(_)
+            | UiNodeKind::TableSpawner(_) => {}
         }
         // One per scene it runs: the one it places, then those picked for
         // its function slots, each named once there are several.

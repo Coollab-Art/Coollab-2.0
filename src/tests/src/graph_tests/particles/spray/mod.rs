@@ -41,6 +41,7 @@ fn spray() -> Result<Box<dyn ErasedDataNode>> {
                 rule(4, include_str!("../rules/kill_old.clbparticlerule"))?,
             ],
             None,
+            Vec::new(),
             MinRateFrom::Rules,
         )?;
         for (rule, slot, value) in [

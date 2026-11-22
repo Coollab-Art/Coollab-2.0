@@ -54,6 +54,69 @@ fn a_population_makes_the_system_fixed_and_conflicts_with_spawners_kills_and_ano
     ));
 }
 
+/// A Table spawner is a spawner: alone, it makes a pool; beside a population, it conflicts with
+/// it, which keeps row k of its Table as particle k.
+#[test]
+fn a_table_spawner_makes_a_pool_and_conflicts_with_a_population() {
+    let fade = rule(FADE);
+    let pool = SystemSource {
+        table_spawners: vec![table_spawner(5, false)],
+        ..system(vec![instance(1, &fade)], vec![])
+    };
+    let plan = plan_particle_system(&pool).unwrap();
+    assert_eq!(plan.mode, Mode::Pool);
+    assert!(
+        (plan.births.iter()).any(|birth| birth.source == SpawnSource::Table(id(5))),
+        "{:?}",
+        plan.births
+    );
+    let beside = SystemSource {
+        table_spawners: vec![table_spawner(5, false)],
+        ..system(vec![], vec![population(9)])
+    };
+    assert!(matches!(
+        find_conflicts(&beside).as_slice(),
+        [Conflict::WithPopulation { node, .. }] if *node == id(5)
+    ));
+}
+
+/// A Table spawner's column is the starting value of its role: an Init rule setting it writes
+/// over it, with no conflict, a multiply composes on it.
+#[test]
+fn an_init_rule_writes_over_a_table_spawner_s_column() {
+    let init = rule(INIT_POSITION);
+    let source = SystemSource {
+        table_spawners: vec![table_spawner(5, false)],
+        ..system(vec![instance(1, &init)], vec![])
+    };
+    assert!(find_conflicts(&source).is_empty());
+    let plan = plan_particle_system(&source).unwrap();
+    let birth = (plan.births.iter())
+        .find(|birth| birth.source == SpawnSource::Table(id(5)))
+        .unwrap();
+    let position = &birth.compositions[&AttributeKey::Role(ElementRole::Position)];
+    assert_eq!(position.set, Some(Writer::Rule(id(1), StageKind::Init)));
+}
+
+/// The row a particle was born of is kept only when the output Table forwards its Table's
+/// role-less columns through it: never stored otherwise.
+#[test]
+fn the_source_row_is_kept_only_when_role_less_columns_are_forwarded() {
+    let has_source_row = |forwards| {
+        let source = SystemSource {
+            table_spawners: vec![table_spawner(5, forwards)],
+            ..system(vec![], vec![])
+        };
+        let plan = plan_particle_system(&source).unwrap();
+        (plan.attributes.iter())
+            .find(|attribute| attribute.key == AttributeKey::SourceRow)
+            .map(|attribute| attribute.storage)
+    };
+    assert_eq!(has_source_row(false), None);
+    // Written at birth, never after.
+    assert_eq!(has_source_row(true), Some(Storage::ReadOnly));
+}
+
 #[test]
 fn spawners_setting_one_attribute_for_their_own_births_do_not_conflict() {
     let (spray, click) = (rule(SPRAY), rule(SPAWN_ON_CLICK));
@@ -369,7 +432,7 @@ fn a_multiply_composes_on_the_population_s_column() {
     let plan =
         plan_particle_system(&system(vec![instance(1, &scale)], vec![population(9)])).unwrap();
     let position = &plan.births[0].compositions[&AttributeKey::Role(ElementRole::Position)];
-    assert_eq!(position.set, Some(Writer::Population(id(9))));
+    assert_eq!(position.set, Some(Writer::Column(id(9))));
     assert_eq!(position.multiply, [id(1)]);
 }
 
@@ -523,6 +586,16 @@ fn population(counter: u64) -> Population {
     }
 }
 
+/// A Table spawner whose Table's column plays the position, forwarding its role-less columns or
+/// not.
+fn table_spawner(counter: u64, forwards_columns: bool) -> TableSpawner {
+    TableSpawner {
+        id: id(counter),
+        roles: vec![ElementRole::Position],
+        forwards_columns,
+    }
+}
+
 /// A population seeding no attribute: a fixed population for a test of what its rules do.
 fn unseeded() -> Population {
     Population {
@@ -536,6 +609,7 @@ fn system<'a>(rules: Vec<RuleInstance<'a>>, populations: Vec<Population>) -> Sys
         dimension: Dimension::Two,
         rules,
         populations,
+        table_spawners: Vec::new(),
         external_reads: Vec::new(),
     }
 }

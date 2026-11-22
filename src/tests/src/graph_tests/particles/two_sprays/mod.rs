@@ -32,6 +32,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                 rule(5, include_str!("../rules/kill_old.clbparticlerule"))?,
             ],
             None,
+            Vec::new(),
             MinRateFrom::Rules,
         )?;
         let mut inputs = Vec::new();

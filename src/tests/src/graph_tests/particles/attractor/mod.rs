@@ -56,8 +56,13 @@ fn attractor() -> Result<Box<dyn ErasedDataNode>> {
         spawn, position, velocity, attractor, lifetime, color, radius, drag,
     ];
     let particles = {
-        let mut system =
-            DtnParticleSystem::new(Dimension::Two, rules.clone(), None, MinRateFrom::Rules)?;
+        let mut system = DtnParticleSystem::new(
+            Dimension::Two,
+            rules.clone(),
+            None,
+            Vec::new(),
+            MinRateFrom::Rules,
+        )?;
         feed_inputs(
             &mut graph,
             &mut system,

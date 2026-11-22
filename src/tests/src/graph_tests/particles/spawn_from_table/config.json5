@@ -1,0 +1,6 @@
+[
+  {
+    // The newborns at their rows, then each fountain grown.
+    clock: { frames: [0, 20, 40] },
+  },
+]

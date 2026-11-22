@@ -40,6 +40,7 @@ fn spray(initial_capacity: u32) -> Result<Box<dyn ErasedDataNode>> {
                 rule(4, include_str!("../rules/kill_old.clbparticlerule"))?,
             ],
             None,
+            Vec::new(),
             MinRateFrom::Rules,
         )?;
         system.initial_capacity = NonZeroU32::new(initial_capacity).expect("a pool holds a slot");

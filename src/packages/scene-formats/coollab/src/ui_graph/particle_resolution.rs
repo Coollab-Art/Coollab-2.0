@@ -1,19 +1,20 @@
 //! What the editor tells and does about a particle scene's system before it
 //! compiles: its conflicts resolved as the most recent change wins
-//! ([`resolve_particle_conflicts`]), the columns of its population's Table
-//! its rules write over ([`overridden_columns`]), and the hints about what
+//! ([`resolve_particle_conflicts`]), the columns of the Tables of its
+//! population and its Table spawners its rules write over
+//! ([`overridden_columns`]), and the hints about what
 //! its rules leave to defaults ([`particle_hints`]).
 
 use super::UiGraph;
 use super::particles::{ParticleSceneParts, ParticleSystemUiNodes};
 use compiler::particles::{
-    AttributeKey, Birth, Composition, Conflict, Dimension, DtnParticleSystem, Field, Mode,
-    ParticleRuleInstance, SpawnSource, StageKind, Writer, drive_toggle_id,
+    AttributeKey, Birth, ColumnOverride, Composition, Conflict, Dimension, DtnParticleSystem,
+    Field, Mode, ParticleRuleInstance, SpawnSource, StageKind, Writer, drive_toggle_id,
 };
 use runtime::NodeId;
 use scene_format::CallableScenes;
+use slots::ElementRole;
 use slots::prelude::{BoolValue, Value};
-use slots::{ElementRole, SlotId};
 use std::collections::BTreeSet;
 use utils::{Error, user_error};
 
@@ -22,7 +23,7 @@ use utils::{Error, user_error};
 pub enum TurnOff {
     /// The rule UiNode's `drive_<role>` toggle.
     Drive { node: NodeId, role: ElementRole },
-    /// The rule or population UiNode, kept with its wiring.
+    /// The rule, population or Table spawner UiNode, kept with its wiring.
     Disable(NodeId),
 }
 
@@ -30,8 +31,9 @@ pub enum TurnOff {
 /// the UiNodes of `winners` - those the change being made placed, enabled,
 /// turned a toggle on or changed the rule of - winning: the other rules'
 /// toggles of an attribute two set are turned off, and the population is
-/// disabled beside a spawner or a kill rule, unless the population wins and
-/// the rule does not, which disables the rule. Between UiNodes none of
+/// disabled beside a spawner - a rule or a Table spawner - or a kill rule,
+/// unless the population wins and the other does not, which disables the
+/// other. Between UiNodes none of
 /// which wins, the one of the highest id does: arbitrary, an id ordering by
 /// the session that minted it first, but the same answer every time.
 pub fn resolve_particle_conflicts(
@@ -77,19 +79,11 @@ pub fn turn_off_in(graph: &mut UiGraph, turn_off: &TurnOff) {
     }
 }
 
-/// A column of the population's Table that a rule writes over at birth: the
-/// column is its attribute's starting value, which the rule's Set replaces.
-/// Never silent: the population's UiNode and the nodes menu say it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ColumnOverride {
-    pub population: NodeId,
-    pub column: SlotId,
-    pub rule: NodeId,
-}
-
-/// The columns of the population's Table the rules of the particle scene
-/// `ui_graph` write over; none while its system does not plan, which its
-/// compile reports.
+/// The columns of the Tables of the population and the Table spawners of the
+/// particle scene `ui_graph` its rules write over at birth: each column is
+/// its attribute's starting value, which the rule's Set replaces. Never
+/// silent: the UiNode the Table is wired into and the nodes menu say it.
+/// None while its system does not plan, which its compile reports.
 pub fn overridden_columns(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
@@ -102,18 +96,14 @@ pub fn overridden_columns(
         rules,
         dimension,
     });
-    let Some((_, population)) = system_nodes.populations.first() else {
-        return Vec::new();
-    };
-    let overridden =
-        DtnParticleSystem::overridden_columns(dimension, &system_nodes.instances(), population);
-    (overridden.unwrap_or_default().into_iter())
-        .map(|(column, rule)| ColumnOverride {
-            population: population.id,
-            column,
-            rule,
-        })
-        .collect()
+    let population = (system_nodes.populations.first()).map(|(_, population)| population);
+    DtnParticleSystem::overridden_columns(
+        dimension,
+        &system_nodes.instances(),
+        population,
+        &system_nodes.particle_table_spawners(),
+    )
+    .unwrap_or_default()
 }
 
 /// What a hint is about: what a particle scene's rules leave to defaults
@@ -122,8 +112,8 @@ pub fn overridden_columns(
 pub enum ParticleHint {
     /// Some particles are born with no position set: at the origin.
     NothingInitializesPosition,
-    /// A pool with no kill rule and a spawner that never ends, whose particles live forever
-    /// (Never Die).
+    /// A pool with no kill rule and a spawner that never ends - a Table spawner never does -
+    /// whose particles live forever (Never Die).
     ParticlesNeverDie,
 }
 
@@ -163,7 +153,9 @@ pub fn particle_hints(
     });
     let instances = system_nodes.instances();
     let population = (system_nodes.populations.first()).map(|(_, population)| population);
-    let Ok(plan) = DtnParticleSystem::plan_of(dimension, &instances, population) else {
+    let table_spawners = system_nodes.particle_table_spawners();
+    let Ok(plan) = DtnParticleSystem::plan_of(dimension, &instances, population, &table_spawners)
+    else {
         return Vec::new();
     };
     let mut hints = Vec::new();
@@ -175,12 +167,13 @@ pub fn particle_hints(
         hints.push(ParticleHint::NothingInitializesPosition);
     }
     let immortal_births_without_end = (plan.births.iter()).any(|birth| {
-        let SpawnSource::Spawner(spawner) = birth.source else {
-            return false;
+        let endless = match birth.source {
+            SpawnSource::Spawner(spawner) => (instances.iter())
+                .find(|instance| instance.id == spawner)
+                .is_some_and(|instance| instance.rule.stage(StageKind::Ended).is_none()),
+            SpawnSource::Table(_) => true,
+            SpawnSource::Population(_) => false,
         };
-        let endless = (instances.iter())
-            .find(|instance| instance.id == spawner)
-            .is_some_and(|instance| instance.rule.stage(StageKind::Ended).is_none());
         endless && lives_forever(birth, &instances)
     });
     if plan.mode == Mode::Pool && plan.kills.is_empty() && immortal_births_without_end {
@@ -218,9 +211,13 @@ fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
 /// The conflicts of `parts`' system.
 fn conflicts_of(parts: ParticleSceneParts) -> Vec<Conflict> {
     let system_nodes = ParticleSystemUiNodes::of(parts);
-    let populations = system_nodes.particle_populations();
-    DtnParticleSystem::conflicts(parts.dimension, &system_nodes.instances(), &populations)
-        .unwrap_or_default()
+    DtnParticleSystem::conflicts(
+        parts.dimension,
+        &system_nodes.instances(),
+        &system_nodes.particle_populations(),
+        &system_nodes.particle_table_spawners(),
+    )
+    .unwrap_or_default()
 }
 
 /// What turning off resolves `conflict`, `winners` winning; `None` when
@@ -233,9 +230,9 @@ fn loser(conflict: &Conflict, winners: &BTreeSet<NodeId>) -> Option<TurnOff> {
                 .find(|population| **population != kept)
                 .map(|population| TurnOff::Disable(*population))
         }
-        Conflict::WithPopulation { population, rule } => Some(
-            match winners.contains(population) && !winners.contains(rule) {
-                true => TurnOff::Disable(*rule),
+        Conflict::WithPopulation { population, node } => Some(
+            match winners.contains(population) && !winners.contains(node) {
+                true => TurnOff::Disable(*node),
                 false => TurnOff::Disable(*population),
             },
         ),
@@ -259,9 +256,9 @@ fn loser(conflict: &Conflict, winners: &BTreeSet<NodeId>) -> Option<TurnOff> {
                 .map(|node| TurnOff::Drive { node, role: *role })
         }
         // One rule instance's own attribute: two of its stages, which its
-        // reflection refuses.
+        // reflection refuses. The source row: no rule writes it.
         Conflict::TwoSets {
-            attribute: AttributeKey::Custom(..),
+            attribute: AttributeKey::Custom(..) | AttributeKey::SourceRow,
             ..
         } => None,
     }

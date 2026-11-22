@@ -33,6 +33,14 @@ impl BoundTypes {
         }
     }
 
+    /// Each generic input of `bindings` bound to its type: for a DataNode
+    /// taking several Tables.
+    pub fn bindings(bindings: impl IntoIterator<Item = (SlotId, SlotType)>) -> Self {
+        Self {
+            types: bindings.into_iter().collect(),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.types.is_empty()
     }

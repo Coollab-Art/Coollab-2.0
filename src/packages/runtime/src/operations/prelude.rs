@@ -12,8 +12,8 @@ pub use crate::operations::gpu::{
     BindGroupLayoutDesc, Binding, BindingAccess, BindingLocation, BindingResource, DtyMipmapMode,
     DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode, OpBindGroupLayout,
     OpColorAttachment, OpComputePass, OpComputePipeline, OpDepthStencilAttachment, OpGrowBuffer,
-    OpIndexBuffer, OpPoolSnapshot, OpReadBack, OpRenderPass, OpRenderPipeline, OpSampler,
-    OpShaderModule, OpUniformBuffer, OpUninitializedBuffer, OpUninitializedDepth,
+    OpIndexBuffer, OpPoolSnapshot, OpPresizePool, OpReadBack, OpRenderPass, OpRenderPipeline,
+    OpSampler, OpShaderModule, OpUniformBuffer, OpUninitializedBuffer, OpUninitializedDepth,
     OpUninitializedImage, OpVertexBuffer, OpZeroedBuffer, PoolCounter, SamplerAddressMode,
     SamplerAddressModes, SamplerFilter, Uniform, VertexBufferLayoutDesc,
 };

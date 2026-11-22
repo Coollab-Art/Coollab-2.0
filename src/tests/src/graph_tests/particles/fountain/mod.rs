@@ -48,8 +48,13 @@ fn fountain() -> Result<Box<dyn ErasedDataNode>> {
     let lifetime = rule(5, shipped!("Init/Init Lifetime"))?;
     let rules = vec![spray, gravity, drag, lifetime];
     let particles = {
-        let mut system =
-            DtnParticleSystem::new(Dimension::Two, rules.clone(), None, MinRateFrom::Rules)?;
+        let mut system = DtnParticleSystem::new(
+            Dimension::Two,
+            rules.clone(),
+            None,
+            Vec::new(),
+            MinRateFrom::Rules,
+        )?;
         feed_inputs(
             &mut graph,
             &mut system,

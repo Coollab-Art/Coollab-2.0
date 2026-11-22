@@ -11,7 +11,7 @@ use super::{
 };
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::NodeId;
-use slots::{ElementRole, Encoding, SlotId};
+use slots::{ElementRole, Encoding, IntWidth, SlotId};
 use std::collections::{BTreeMap, HashSet};
 use utils::{OptionExt, Result, internal_error, user_error};
 
@@ -21,6 +21,8 @@ pub struct SystemSource<'a> {
     pub rules: Vec<RuleInstance<'a>>,
     /// The "Particles from Table" UiNodes seeding a fixed population: at most one.
     pub populations: Vec<Population>,
+    /// The "Spawn from Table" UiNodes, each a spawner of one particle per row of its Table.
+    pub table_spawners: Vec<TableSpawner>,
     /// Attributes read from outside the rules: a renderer's. The plan adds the output Table's
     /// reads itself (every written role and public custom attribute).
     pub external_reads: Vec<AttributeKey>,
@@ -45,6 +47,17 @@ pub struct Population {
     pub roles: Vec<ElementRole>,
 }
 
+/// A spawner of one particle per row of its Table, each column playing a role the particle's
+/// starting value of that attribute.
+pub struct TableSpawner {
+    pub id: NodeId,
+    /// The roles its Table's columns play.
+    pub roles: Vec<ElementRole>,
+    /// Whether the output Table reads its Table's role-less columns, through the row each
+    /// particle was born of (`AttributeKey::SourceRow`), never copying them into the pool.
+    pub forwards_columns: bool,
+}
+
 /// The spawn sources an Init rule reaches: all of them, or those a `where spawner = X` filter
 /// names.
 #[derive(Clone, PartialEq, Debug)]
@@ -53,26 +66,33 @@ pub enum InitReach {
     Only(Vec<NodeId>),
 }
 
-/// What creates particles: the population, or a spawner rule (one defining `emit_count`).
+/// What creates particles: the population, a spawner rule (one defining `emit_count`), or a
+/// Table spawner.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum SpawnSource {
     Population(NodeId),
     Spawner(NodeId),
+    Table(NodeId),
 }
 
 impl SpawnSource {
     pub fn id(self) -> NodeId {
         match self {
-            SpawnSource::Population(id) | SpawnSource::Spawner(id) => id,
+            SpawnSource::Population(id) | SpawnSource::Spawner(id) | SpawnSource::Table(id) => id,
         }
     }
 }
 
-/// A particle attribute: a role, shared by every rule, or a rule instance's custom attribute.
+/// A particle attribute: a role, shared by every rule, a rule instance's custom attribute, or
+/// the hidden row of its Table spawner's Table a particle was born of.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum AttributeKey {
     Role(ElementRole),
     Custom(NodeId, SlotId),
+    /// Kept only when the output Table forwards a Table spawner's role-less columns
+    /// (`TableSpawner::forwards_columns`), which it reads them through; `u32::MAX` for a
+    /// particle of another source.
+    SourceRow,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -91,10 +111,11 @@ pub struct Attribute {
     pub storage: Storage,
 }
 
-/// What writes an attribute: the population's seeding, or a rule's stage.
+/// What writes an attribute: a column of the Table of a population or a Table spawner - its
+/// starting value - or a rule's stage.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Writer {
-    Population(NodeId),
+    Column(NodeId),
     Rule(NodeId, StageKind),
 }
 
@@ -163,8 +184,9 @@ pub enum ConflictAt {
 /// Two writes the system cannot compose, for the editor to resolve (the most recent change wins).
 #[derive(Clone, PartialEq, Debug)]
 pub enum Conflict {
-    /// Two rules' Sets of one attribute for the same particles. A column of the population's
-    /// Table is none: it is the attribute's starting value, which a rule's Set writes over.
+    /// Two rules' Sets of one attribute for the same particles. A column of a population's or a
+    /// Table spawner's Table is none: it is the attribute's starting value, which a rule's Set
+    /// writes over.
     TwoSets {
         attribute: AttributeKey,
         at: ConflictAt,
@@ -173,7 +195,8 @@ pub enum Conflict {
     /// A fixed population keeps row k of its Table as particle k: nothing else creates or kills.
     WithPopulation {
         population: NodeId,
-        rule: NodeId,
+        /// The UiNode creating or killing particles: a rule, or a Table spawner.
+        node: NodeId,
     },
     TwoPopulations(Vec<NodeId>),
 }
@@ -195,9 +218,15 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
             if defines(rule, StageKind::EmitCount) || defines(rule, StageKind::Kill) {
                 conflicts.push(Conflict::WithPopulation {
                     population: population.id,
-                    rule: rule.id,
+                    node: rule.id,
                 });
             }
+        }
+        for spawner in &source.table_spawners {
+            conflicts.push(Conflict::WithPopulation {
+                population: population.id,
+                node: spawner.id,
+            });
         }
     }
     let mut two_sets = |compositions: BTreeMap<AttributeKey, PendingComposition>, at| {
@@ -227,14 +256,17 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
 
 /// A conflict left is an internal error: its author asks for them first
 /// (`DtnParticleSystem::conflicts`) - the editor resolves each change's, and reports as the user's
-/// error what it does not: what two sessions' edits merge into. A user error on a rule that does not work in the system's
-/// dimension, and on a pool with no spawner, in which nothing would ever live.
+/// error what it does not: what two sessions' edits merge into. A user error on a rule that does
+/// not work in the system's dimension, and on a pool with no spawner, in which nothing would ever
+/// live.
 pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan> {
     let mode = match source.populations.is_empty() {
         true => Mode::Pool,
         false => Mode::Fixed,
     };
-    if mode == Mode::Pool && !(source.rules.iter()).any(|rule| defines(rule, StageKind::EmitCount))
+    if mode == Mode::Pool
+        && source.table_spawners.is_empty()
+        && !(source.rules.iter()).any(|rule| defines(rule, StageKind::EmitCount))
     {
         return Err(
             user_error!("the particle system has neither a population nor a spawner")
@@ -316,7 +348,8 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
 
 /// The attributes the system keeps, each with how it is stored. An attribute nobody reads is
 /// left out: only a private custom attribute can be, since the output Table reads every written
-/// role and public attribute. `age`, read, is updated: the built-in aging advances it.
+/// role and public attribute - and the source row, when it forwards a Table spawner's columns.
+/// `age`, read, is updated: the built-in aging advances it.
 fn attributes(
     source: &SystemSource,
     integrate: bool,
@@ -326,13 +359,17 @@ fn attributes(
     let mut born: HashSet<AttributeKey> = HashSet::from([AttributeKey::Role(ElementRole::Id)]);
     let mut updated = HashSet::new();
     let mut read: HashSet<AttributeKey> = source.external_reads.iter().cloned().collect();
-    for population in &source.populations {
-        born.extend(
-            population
-                .roles
-                .iter()
-                .map(|role| AttributeKey::Role(*role)),
-        );
+    let tables = (source
+        .populations
+        .iter()
+        .map(|population| &population.roles))
+    .chain(source.table_spawners.iter().map(|spawner| &spawner.roles));
+    for roles in tables {
+        born.extend(roles.iter().map(|role| AttributeKey::Role(*role)));
+    }
+    if (source.table_spawners.iter()).any(|spawner| spawner.forwards_columns) {
+        born.insert(AttributeKey::SourceRow);
+        read.insert(AttributeKey::SourceRow);
     }
     for rule in &source.rules {
         for stage in &rule.rule.stages {
@@ -364,6 +401,7 @@ fn attributes(
             AttributeKey::Role(_) => true,
             AttributeKey::Custom(id, attribute) => custom_attribute(source, *id, attribute)
                 .is_some_and(|declaration| declaration.public),
+            AttributeKey::SourceRow => false,
         };
         if is_public {
             read.insert(key.clone());
@@ -402,6 +440,7 @@ fn encoding_of(source: &SystemSource, key: &AttributeKey) -> Option<Encoding> {
             .iter()
             .find(|(dimension, _)| *dimension == source.dimension)
             .map(|(_, encoding)| *encoding),
+        AttributeKey::SourceRow => Some(Encoding::Integer(IntWidth::U32)),
     }
 }
 
@@ -417,8 +456,9 @@ fn custom_attribute<'a>(
 /// One attribute's writers in one stage, before conflicts are known.
 #[derive(Default)]
 struct PendingComposition {
-    /// The population seeding it: its starting value, which a rule's Set writes over and its
-    /// Multiply and Add compose on - never in conflict with one.
+    /// The Table column seeding it - a population's, or a Table spawner's: its starting value,
+    /// which a rule's Set writes over and its Multiply and Add compose on - never in conflict
+    /// with one.
     starting_value: Option<Writer>,
     /// The rules' Sets: two are a conflict.
     set_writers: Vec<Writer>,
@@ -443,13 +483,25 @@ struct PendingBirth {
 
 /// Each spawn source's births, by source: its own write, then the Init rules reaching it.
 fn births(source: &SystemSource) -> Vec<PendingBirth> {
-    let populations = (source.populations.iter()).map(|population| {
+    let columns = |id: NodeId, roles: &[ElementRole]| {
         let mut compositions: BTreeMap<AttributeKey, PendingComposition> = BTreeMap::new();
-        for role in &population.roles {
+        for role in roles {
             (compositions.entry(AttributeKey::Role(*role)).or_default()).starting_value =
-                Some(Writer::Population(population.id));
+                Some(Writer::Column(id));
         }
-        (SpawnSource::Population(population.id), compositions)
+        compositions
+    };
+    let populations = (source.populations.iter()).map(|population| {
+        (
+            SpawnSource::Population(population.id),
+            columns(population.id, &population.roles),
+        )
+    });
+    let table_spawners = (source.table_spawners.iter()).map(|spawner| {
+        (
+            SpawnSource::Table(spawner.id),
+            columns(spawner.id, &spawner.roles),
+        )
     });
     let spawners = (sorted(&source.rules).into_iter())
         .filter(|rule| defines(rule, StageKind::EmitCount))
@@ -459,6 +511,7 @@ fn births(source: &SystemSource) -> Vec<PendingBirth> {
             (SpawnSource::Spawner(rule.id), compositions)
         });
     let mut births: Vec<PendingBirth> = populations
+        .chain(table_spawners)
         .chain(spawners)
         .map(|(spawn_source, mut compositions)| {
             for rule in sorted(&source.rules) {
@@ -578,7 +631,7 @@ pub(super) fn stage_written_fields(
         .filter_map(|field| Some((attribute_key(rule, field)?, field.clone())))
         .filter(|(key, _)| match key {
             AttributeKey::Role(role) => !rule.undriven.contains(role),
-            AttributeKey::Custom(..) => true,
+            AttributeKey::Custom(..) | AttributeKey::SourceRow => true,
         })
         .collect()
 }

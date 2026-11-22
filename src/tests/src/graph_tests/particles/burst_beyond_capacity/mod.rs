@@ -52,6 +52,7 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
             Dimension::Two,
             vec![rule(1, include_str!("../rules/spray.clbparticlerule"))?],
             None,
+            Vec::new(),
             MinRateFrom::Rules,
         )?;
         system.initial_capacity = NonZeroU32::new(4).expect("4 is not 0");

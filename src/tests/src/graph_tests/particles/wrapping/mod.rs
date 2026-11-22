@@ -55,6 +55,7 @@ fn wrapping() -> Result<Box<dyn ErasedDataNode>> {
                 id: NodeId::new(0, 3),
                 table,
             }),
+            Vec::new(),
             MinRateFrom::Rules,
         )?;
         system.population()?.connect(points)?;

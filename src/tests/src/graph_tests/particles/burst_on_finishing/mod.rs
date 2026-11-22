@@ -55,6 +55,7 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
             Dimension::Two,
             vec![burst, velocity],
             None,
+            Vec::new(),
             MinRateFrom::Input,
         )?;
         system
@@ -112,8 +113,13 @@ fn stopping_spray_finished(graph: &mut DataGraph) -> Result<OutputPin<TypedAtCon
     };
     let spray = rule(1, include_str!("../rules/stubborn_spray.clbparticlerule"))?;
     let kill = rule(2, include_str!("../rules/kill_old.clbparticlerule"))?;
-    let mut system =
-        DtnParticleSystem::new(Dimension::Two, vec![spray, kill], None, MinRateFrom::Rules)?;
+    let mut system = DtnParticleSystem::new(
+        Dimension::Two,
+        vec![spray, kill],
+        None,
+        Vec::new(),
+        MinRateFrom::Rules,
+    )?;
     for (rule, slot, value) in [
         (1, "count", Value::Integer(IntegerValue(3))),
         (

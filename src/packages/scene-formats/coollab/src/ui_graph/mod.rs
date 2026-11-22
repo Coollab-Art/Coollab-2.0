@@ -56,9 +56,10 @@ mod place;
 mod tests;
 mod wiring;
 
+pub use compiler::particles::ColumnOverride;
 pub use particle_resolution::{
-    ColumnOverride, ParticleHint, TurnOff, overridden_columns, particle_hints,
-    resolve_particle_conflicts, turn_off_in,
+    ParticleHint, TurnOff, overridden_columns, particle_hints, resolve_particle_conflicts,
+    turn_off_in,
 };
 pub use particles::{
     MIN_RATE_INPUT, build_particle_preview_graph, makes_no_particles, particle_rules_min_rate,

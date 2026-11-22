@@ -33,6 +33,8 @@ pub const STEP: &str = "step";
 /// (`InheritedRole::Placement`), which a kernel calling a stage drawing random numbers seeds their
 /// streams with too: two placements of one scene draw apart.
 pub const PLACEMENT: &str = "placement";
+/// The source row of a particle no Table spawner gave birth to.
+const NO_SOURCE_ROW: &str = "0xffffffffu";
 
 /// A kernel's WGSL and what its bindings stand for.
 pub struct Kernel {
@@ -192,11 +194,11 @@ fn compose_kernel(
     }
     let element_id = local_name(&AttributeKey::Role(ElementRole::Id), &rules)?;
     let (element_id, step) = match purpose {
-        Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn => {
+        Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn { .. } => {
             (element_id, format!("parameters.{STEP}"))
         }
         // No particle: its stream is the step's alone.
-        Purpose::Emit { .. } => ("0u".to_owned(), format!("parameters.{STEP}")),
+        Purpose::Emit => ("0u".to_owned(), format!("parameters.{STEP}")),
         // Outside any step: a particle draws what it would draw at its birth, whenever its
         // population is seeded again.
         Purpose::Seed { .. } => (element_id, "0u".to_owned()),
@@ -249,11 +251,11 @@ fn kernel_interface(
     let mut parameters = Vec::new();
     // A seeding kernel runs once, outside any step: no time passes.
     let (mut fields, dt) = match purpose {
-        Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn => {
+        Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn { .. } => {
             (String::from("    dt: f32,\n"), "parameters.dt")
         }
-        Purpose::Emit { .. } => (
-            format!("    dt: f32,\n    {GROWN_BY}: u32,\n"),
+        Purpose::Emit => (
+            format!("    dt: f32,\n    {GROWN_BY}: u32,\n    {FRAME_START}: u32,\n"),
             "parameters.dt",
         ),
         Purpose::Seed { .. } => (String::new(), "0.0"),
@@ -298,21 +300,21 @@ fn kernel_interface(
         next_binding - 1
     };
     let bound = (plan.attributes.iter()).filter(|attribute| match purpose {
-        Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn => {
+        Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn { .. } => {
             attribute.storage != Storage::Folded
         }
         Purpose::Seed {
             attribute: seeded, ..
         } => attribute.key == *seeded,
-        Purpose::Emit { .. } => false,
+        Purpose::Emit => false,
     });
     for attribute in bound {
         let name = format!("attribute_{}", local_name(&attribute.key, rules)?);
         // A seeding kernel writes its attribute's first value, a spawning one every attribute's.
         let access = match (purpose, attribute.storage) {
-            (Purpose::Seed { .. } | Purpose::Spawn, _)
+            (Purpose::Seed { .. } | Purpose::Spawn { .. }, _)
             | (Purpose::Update | Purpose::PoolUpdate { .. }, Storage::ReadWrite) => "read_write",
-            (Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Emit { .. }, _) => "read",
+            (Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Emit, _) => "read",
         };
         wgsl += &format!(
             "@group(0) @binding({}) var<storage, {access}> {name}: array<{}>;\n",
@@ -321,7 +323,7 @@ fn kernel_interface(
         );
         attribute_bindings.push((attribute.key.clone(), name));
     }
-    if let Purpose::Seed { columns, .. } = purpose {
+    if let Purpose::Seed { columns, .. } | Purpose::Spawn { columns } = purpose {
         for role in columns {
             let name = format!("column_{}", role.slot_id());
             wgsl += &format!(
@@ -332,7 +334,7 @@ fn kernel_interface(
             column_bindings.push((*role, name));
         }
     }
-    for (name, access, ty) in pool::pool_bindings(purpose) {
+    for (name, access, ty) in pool::pool_bindings(purpose, plan)? {
         wgsl += &format!(
             "@group(0) @binding({}) var<storage, {access}> {name}: {ty};\n",
             binding()
@@ -354,10 +356,11 @@ enum Purpose<'a> {
     /// Updates a pool's living particles, through its alive list, then its kill rules, if it
     /// `kills`.
     PoolUpdate { kills: bool },
-    /// Gives birth to one spawner's particles.
-    Spawn,
-    /// Decides how many particles each of the system's `spawners` gives birth to.
-    Emit { spawners: usize },
+    /// Gives birth to one spawner's particles: a Table spawner's from its Table's columns of
+    /// these roles, a spawner rule's from none.
+    Spawn { columns: &'a [ElementRole] },
+    /// Decides how many particles each of the system's spawners gives birth to.
+    Emit,
     /// Gives `attribute` its first value, from the population's columns of these roles and the
     /// Init rules.
     Seed {
@@ -383,6 +386,7 @@ fn local_name(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
                 .with_internal_context(|| format!("no rule {id} in the system"))?;
             format!("custom{index}_{attribute}")
         }
+        AttributeKey::SourceRow => "source_row".to_owned(),
     })
 }
 
@@ -455,7 +459,7 @@ impl Entry<'_> {
                 AttributeKey::Role(role) => (self.column_bindings.iter())
                     .find(|(candidate, _)| candidate == role)
                     .map(|(_, name)| format!("{name}[index]")),
-                AttributeKey::Custom(..) => None,
+                AttributeKey::Custom(..) | AttributeKey::SourceRow => None,
             };
             let value = match (column, &attribute.key) {
                 (Some(column), _) => column,
@@ -514,6 +518,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             AttributeKey::Custom(..) => {
                 Ok(format!("{}()", attribute_wgsl_type(attribute.encoding)?))
             }
+            AttributeKey::SourceRow => Ok(NO_SOURCE_ROW.to_owned()),
         }
     }
 
@@ -714,7 +719,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 fn writer_ids(composition: &Composition, kind: StageKind) -> Vec<NodeId> {
     let set = match composition.set {
         Some(Writer::Rule(id, stage)) if stage == kind => Some(id),
-        Some(Writer::Rule(..) | Writer::Population(_)) | None => None,
+        Some(Writer::Rule(..) | Writer::Column(_)) | None => None,
     };
     set.into_iter()
         .chain(composition.multiply.iter().copied())
@@ -727,6 +732,7 @@ fn field_label(key: &AttributeKey) -> String {
     match key {
         AttributeKey::Role(role) => role.slot_id().to_string(),
         AttributeKey::Custom(_, attribute) => attribute.to_string(),
+        AttributeKey::SourceRow => "source_row".to_owned(),
     }
 }
 
@@ -780,6 +786,7 @@ fn constrain(p: ConstrainIn) -> ConstrainOut {
                 id: NodeId::new(0, 9),
                 roles: vec![ElementRole::Position],
             }],
+            table_spawners: Vec::new(),
             external_reads: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
@@ -953,6 +960,7 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
                 instance(5, &kill),
             ],
             populations: Vec::new(),
+            table_spawners: Vec::new(),
             external_reads: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
@@ -970,7 +978,7 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
         let gathered: Vec<(AttributeKey, slots::Encoding)> = (plan.attributes.iter())
             .map(|attribute| (attribute.key.clone(), attribute.encoding))
             .collect();
-        verify_valid_wgsl(&gather_kernel(&gathered, &rules).unwrap().wgsl);
+        verify_valid_wgsl(&gather_kernel(&gathered, &rules, &[]).unwrap().wgsl);
         verify_valid_wgsl(PUSH_SLOTS_WGSL);
         // An Init rule reaching every spawner is in each spawning kernel, the spawner's own
         // velocity turned off.
@@ -984,6 +992,57 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
         let kernel = spawn_kernel(&source, &plan, 0).unwrap();
         verify_valid(&kernel);
         assert!(kernel.wgsl.contains("_init("), "{}", kernel.wgsl);
+    }
+
+    /// A pool's kernels validate with a Table spawner beside a spawner rule: the emit kernel
+    /// reading its Table's rows, its spawning kernel its columns - writing the source row its
+    /// role-less columns are forwarded through - the update appending the deaths, and the gather
+    /// forwarding a column.
+    #[test]
+    fn a_pools_kernels_validate_with_a_table_spawner() {
+        let spray = rule(SPRAY, "speed");
+        let init_velocity = rule(INIT_VELOCITY, "speed");
+        let source = SystemSource {
+            dimension: Dimension::Two,
+            rules: vec![
+                RuleInstance {
+                    undriven: HashSet::from([ElementRole::Velocity]),
+                    ..instance(1, &spray)
+                },
+                instance(2, &init_velocity),
+            ],
+            populations: Vec::new(),
+            table_spawners: vec![crate::particles::TableSpawner {
+                id: NodeId::new(0, 5),
+                roles: vec![ElementRole::Position, ElementRole::Color],
+                forwards_columns: true,
+            }],
+            external_reads: Vec::new(),
+        };
+        let plan = plan_particle_system(&source).unwrap();
+        let emit = emit_kernel(&source, &plan).unwrap();
+        verify_valid(&emit);
+        assert!(emit.wgsl.contains(&rows_binding(1)), "{}", emit.wgsl);
+        let table = spawn_kernel(&source, &plan, 1).unwrap();
+        verify_valid(&table);
+        assert_eq!(table.column_bindings.len(), 2);
+        assert!(!table.wgsl.contains("_spawn("), "{}", table.wgsl);
+        verify_valid(&spawn_kernel(&source, &plan, 0).unwrap());
+        let update = pool_update_kernel(&source, &plan).unwrap();
+        verify_valid(&update);
+        assert!(update.wgsl.contains(DEATHS_COUNT), "{}", update.wgsl);
+        let gathered: Vec<(AttributeKey, slots::Encoding)> = stored_roles(&plan)
+            .into_iter()
+            .map(|(role, encoding)| (AttributeKey::Role(role), encoding))
+            .collect();
+        let forwarded = [(
+            SlotId::new("weight").unwrap(),
+            slots::Encoding::Number(slots::FloatWidth::F32),
+        )];
+        let gather = gather_kernel(&gathered, &sorted(&source.rules), &forwarded).unwrap();
+        verify_valid_wgsl(&gather.wgsl);
+        assert!(gather.source_row.is_some());
+        verify_valid_wgsl(&deaths_copy_wgsl(&stored_roles(&plan)).unwrap());
     }
 
     const JITTER: &str = r"
@@ -1028,6 +1087,7 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
                     id: NodeId::new(0, 9),
                     roles: vec![ElementRole::Position],
                 }],
+                table_spawners: Vec::new(),
                 external_reads: Vec::new(),
             };
             let plan = plan_particle_system(&source).unwrap();
@@ -1045,6 +1105,7 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
             dimension: Dimension::Two,
             rules: vec![instance(1, &spray)],
             populations: Vec::new(),
+            table_spawners: Vec::new(),
             external_reads: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
@@ -1108,6 +1169,7 @@ struct SpawnOut { velocity: Vec }
                 dimension: Dimension::Two,
                 rules: vec![instance(1, spawner)],
                 populations: Vec::new(),
+                table_spawners: Vec::new(),
                 external_reads: Vec::new(),
             };
             let plan = plan_particle_system(&source).unwrap();
@@ -1151,6 +1213,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
                 instance(3, &kill),
             ],
             populations: Vec::new(),
+            table_spawners: Vec::new(),
             external_reads: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
@@ -1173,6 +1236,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
                 id: NodeId::new(0, 99),
                 roles: Vec::new(),
             }],
+            table_spawners: Vec::new(),
             external_reads: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();

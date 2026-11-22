@@ -1,0 +1,6 @@
+[
+  {
+    // No death at frame 0, its one step of no duration, then each step's deaths once.
+    clock: { frames: [0, 1, 2] },
+  },
+]

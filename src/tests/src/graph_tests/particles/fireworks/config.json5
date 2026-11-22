@@ -1,0 +1,6 @@
+[
+  {
+    // Before any rocket died, the first sparks, then a band of them.
+    clock: { frames: [30, 50, 90] },
+  },
+]

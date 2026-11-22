@@ -1,7 +1,7 @@
 //! Particle systems (`compiler::particles`): a population stepped by rules read from rule files,
 //! or a pool its spawners give birth to, drawn as sprites. The fixture rules in `rules/` are the
-//! tests' own; `attractor`, `bouncing`, `burst_on_finishing`, `fountain` and `wrapping` read the
-//! shipped ones (`res/Library/Particles`).
+//! tests' own; `attractor`, `bouncing`, `burst_on_finishing`, `fireworks`, `fountain`,
+//! `spawn_from_table` and `wrapping` read the shipped ones (`res/Library/Particles`).
 
 use crate::graph_tests;
 
@@ -22,10 +22,15 @@ graph_tests!(
         test_first_run,
         test_second_run
     },
+    deaths_in_substeps,
     falling_words,
     finishing,
     finishing_in_a_substep,
     finishing_of_age,
+    fireworks {
+        test_first_run,
+        test_second_run
+    },
     fountain {
         test_first_run,
         test_second_run
@@ -43,6 +48,10 @@ graph_tests!(
     },
     random_distributions,
     random_streams {
+        test_first_run,
+        test_second_run
+    },
+    spawn_from_table {
         test_first_run,
         test_second_run
     },

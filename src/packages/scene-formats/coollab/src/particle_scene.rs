@@ -1,10 +1,12 @@
 //! The particle scene: a UiGraph of the graph scene's shape, and its
 //! dimension. Its Rule UiNodes, each placing a particle rule of the
-//! project, and its population ("Particles from Table") make one particle
-//! system; every other UiNode is an ordinary one, read by the rules, or a
-//! renderer, drawing the system's particles, its Table input implicit. It
-//! has no Output UiNode: it outputs its particle Table, and its renderer's
-//! image - with no renderer placed, the sprite renderer's at its defaults,
+//! project, its population ("Particles from Table") and its Table spawners
+//! ("Spawn from Table") make one particle system; every other UiNode is an
+//! ordinary one, read by the rules, or a renderer, drawing the system's
+//! particles, its Table input implicit. It has no Output UiNode: it outputs
+//! its particle Table - and for a pool, its deaths Table and the event of its
+//! finishing - and its renderer's image - with no renderer placed, the
+//! sprite renderer's at its defaults,
 //! which no UiNode places. Every particle scene takes its minimum rate, on
 //! top of the highest its rules ask for (`rules_min_rate`). See
 //! `particles.rs` in `ui_graph` for its lowering, and
