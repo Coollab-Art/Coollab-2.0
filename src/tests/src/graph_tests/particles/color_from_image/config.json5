@@ -1,0 +1,6 @@
+[
+  {
+    // Half a second of spawning: the pattern stippled.
+    clock: { frames: [30] },
+  },
+]

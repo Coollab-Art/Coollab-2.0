@@ -1,0 +1,6 @@
+[
+  {
+    // The pattern as dots, then the dots thrown and falling.
+    clock: { frames: [0, 30] },
+  },
+]
