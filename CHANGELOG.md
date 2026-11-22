@@ -33,7 +33,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - **Several scenes per project**, and scenes to share as files.
 - **Your own scenes**: give a scene Inputs and Outputs, then place it in another scene like any effect.
 - **Tables**: make one or import a CSV, edit it together, and work on it with nodes - sort, filter, keep the first rows, join two, or run any node once per row.
-- **Particles**: build particle effects from ready-made rules in the library's Particles tab - sprays, gravity, drag, attractors, vortices, bouncing or wrapping in a box, colours and sizes changing over a particle's life - or write your own.
+- **Particles**: build particle effects from ready-made rules from the library - sprays, gravity, drag, attractors, vortices, bouncing or wrapping in a box, colours and sizes changing over a particle's life - or write your own.
 - **Your work is always saved**: every change is written as you make it, and your project reopens where you left it.
 - **Export images** of your creations.
 - **A first step towards accessibility**: menus and panels work with screen readers (the node canvas doesn't yet).
@@ -42,6 +42,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- 🤏 Your library folder takes files anywhere in it, at its top or in folders of your own. A `.clbmeta` file beside any of them (`blur.fs.clbmeta`) gives it categories, keywords and a description; an ISF's own categories and description count too
 - ✨ A new scene starts from what it will be: an image generator, modifier, transition or blend, with its main inputs and output already there, and kept there so the scene stays what it is. A new project starts with an image generator
 - ✨ A particle rule can be filtered, in the Inspector: it runs only on the particles of the spawners you tick, and only while a condition you write on their attributes and their Table's columns holds (`age > 2.0 && position.y < 0.0`) - two Init Color rules colour two sprays apart, Gravity pulls one spray only. Deleting a spawner unticks it everywhere
 - ✨ A particle scene draws with as many renderers as you place, all into its one image; each can be filtered like a rule, to draw only some of the particles - soft sprites on one side, crisp ones on the other
@@ -76,12 +77,12 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 Particle scenes tell you when nothing sets where particles start, and when particles never die and keep piling up
 - 🤏 A particle scene shows its particles as soon as a rule makes some: they are drawn as sprites unless you place a renderer of your own
 - 🤏 A particle scene whose minimum rate asks for more steps than a frame can run warns that its particles lose accuracy, on the node placing it
-- 🟦 The library's Particles tab: rules to place in a particle scene, by kind - Spray and Spawn at Rate; Init Position (at a point, in a disk, in a box), Init Velocity (in a cone, at random), Init Color (one colour, or between two), Init Lifetime, Init Radius, Init Opacity and Never Die; Gravity, Drag, Attractor and Vortex; Wrap and Bounce in Bounds; Color, Opacity and Radius over Life; Kill outside Bounds - each documented when you hover it
-- 🟦 Spawn Burst on Event, in the library's Particles tab: creates a number of particles at once, at one point, each time an event fires - another particle system finishing, say - once per frame however many steps its particles take
+- 🟦 Particle rules in the library, to place in a particle scene - Spray and Spawn at Rate; Init Position (at a point, in a disk, in a box), Init Velocity (in a cone, at random), Init Color (one colour, or between two), Init Lifetime, Init Radius, Init Opacity and Never Die; Gravity, Drag, Attractor and Vortex; Wrap and Bounce in Bounds; Color, Opacity and Radius over Life; Kill outside Bounds - each documented when you hover it
+- 🟦 Spawn Burst on Event, in the library: creates a number of particles at once, at one point, each time an event fires - another particle system finishing, say - once per frame however many steps its particles take
 - 🟦 Spawn from Table, in a particle scene's node menu: creates a particle per row of the Table wired into it at each frame, each column playing a role (a position, a colour) its particle's starting value, which a rule setting that attribute writes over - the node says which of its columns are overridden; the Table's other columns of numbers and of 2- or 4-component vectors come out with the particles, unless named like a role or a shader function (`age`, `length`) - each particle keeps its own row's values, from every Spawn from Table, even as the Table changes - and the node says which columns it leaves out and why
 - ✨ A particle scene placed in a node graph also gives its deaths: the particles that died during the frame, as they died, a Table like its particles'
 - 🟦 Image pixels, in the library's Table tab: the Table of an image's pixels, each one's position and colour, keeping those more opaque or brighter than a threshold, or all of them, every pixel or one every few - wire it into Particles from Table to make particles of an image
-- 🟦 Color from Image and Push by Image, in the library's Particles tab: colour each particle as an image is where it stands, or push it toward the image's brighter parts
+- 🟦 Color from Image and Push by Image, in the library: colour each particle as an image is where it stands, or push it toward the image's brighter parts
 - ✨ Particle rules can read images: an image input is sampled at any point in rule code (`sample_<input>(uv)`, and `uv_in_<input>(position)` where the image lies under a particle), and a colour's brightness read with `luminance(rgb)`
 - ⚡ Particle pools grow at once to hold the rows of the Tables they spawn from, instead of a frame or two later - except for a Table whose row count only the GPU knows, another particle system's deaths: those rows wait for the pool to grow, and the ones it has no room for meanwhile are not spawned, which the scene warns of
 - ✨ An Event input left unwired, like Spawn Burst on Event's Burst, has a Trigger button in the Inspector, which fires it once in the preview
@@ -98,8 +99,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ A project keeps the nodes it uses: it keeps working when their files are moved or deleted, and a changed node file shows an "Update" button on its nodes rather than changing your project behind your back
 - ✨ Export a scene to a `.coollab-scene` file, and import it into any project (File menu)
 - ✨ Copy, cut and paste nodes (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, or the Edit menu), with the wires between them - into another scene, another project, or another Coollab. `Ctrl+D` duplicates the selection below itself, still fed by the same nodes
-- ✨ Bring your own images and ISF shaders into a project: File > Import files... or Import a folder... (its folders become tags), or drop them on the canvas, where they are placed. A file bigger than 50 MB asks whether to move it into the project, copy it, or leave it where it is - and the 50 is yours to change there. The same image imported twice is stored once
-- ✨ A Project tab lists what you imported, filed under its tags, and the scenes you made: drag one onto the canvas to place it. The node menu has a Project tab too, next to the Library
+- ✨ Bring your own images and ISF shaders into a project: File > Import files... or Import a folder... (its folders are kept), or drop them on the canvas, where they are placed. A file bigger than 50 MB asks whether to move it into the project, copy it, or leave it where it is - and the 50 is yours to change there. The same image imported twice is stored once
+- ✨ A Project tab lists what you imported, filed under its folders, and the scenes you made: drag one onto the canvas to place it. The node menu has a Project tab too, next to the Library
 - ✨ Images in your library folder are nodes too, like ISF shaders
 - ✨ An image or an ISF whose file changed shows an Update button, as library nodes do; right-click a node's title, or tick "Follow" in the Project tab, to take every new version at once - paint in your image editor and see it live, without each save becoming an undo step
 - ✨ A file gone missing is shown once, on all the nodes using it, and in the Project tab: Locate... it, and the others missing from the same folder come back with it

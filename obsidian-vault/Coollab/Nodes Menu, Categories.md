@@ -146,6 +146,7 @@ Category : "detection" (containing green screen, media pipe, etc)
 
 [[Automatically assign a category to nodes]]
 
-- The menu should be the UI view of the nodes library, and today it is not: it renders one long scroll of headings, where a `Tab` should be an actual tab you switch between. The library already carries the `Tab` > `Category` > `Node` hierarchy, so the menu is throwing away structure it is being handed. Building that is what the "Tab > Family > Category > Node" hierarchy above is for.
+- The menu should be the UI view of the nodes library, and today it is not: it renders one flat grid of every entry. The library is a flat list keyed by path (`288-Entry Metadata.md`), each entry with its `EntryMetadata::categories`; where an entry goes in the menu is derived from its pins and its categories, which the nodes menu plan builds next. Building that is what the "Tab > Family > Category > Node" hierarchy above is for.
+	- The library used to sort tabs, categories and entries by name only, with a TODO to give each a priority instead: the menu's tabs and group boxes need an order chosen on purpose, not alphabetical.
 	- Symptom that surfaced it: `NodesLibrary` used to split its tabs across `generators` and `post_process`, and the same tab and category names existed in both, so drawing them in sequence headed `2D` > `Test ISF` twice and collided on the egui widget id. The menu merged them back. That split is gone - the library is one flat list of tabs, and a menu that wants a subset passes a predicate over the definition's pins - so the merge went with it. What was wrong all along is the flat rendering.
 
