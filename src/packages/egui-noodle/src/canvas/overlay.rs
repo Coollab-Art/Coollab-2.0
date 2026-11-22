@@ -144,7 +144,7 @@ pub(super) enum WireHighlight {
 
 /// How to mark a wire out, if at all: the cut colour over a wire about to be
 /// cut or one a dragged node cannot go into, a lighter shade of its own over
-/// the hovered wire or the one a dragged node would be spliced into, and the
+/// the hovered wire or the one a dragged node would be inserted into, and the
 /// selection colour as an outline behind a selected wire.
 pub(super) fn wire_highlight<I: NodeIdentifier>(
     drawn: &super::WireLayout<I>,

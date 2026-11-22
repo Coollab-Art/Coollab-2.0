@@ -54,7 +54,7 @@ pub enum Inserted<I> {
         /// The wires the new node's input dropped under its policy.
         displaced: Vec<Wire<I>>,
     },
-    /// The wire to splice into was no longer there. Nothing changed.
+    /// The wire to insert into was no longer there. Nothing changed.
     WireGone,
 }
 
@@ -151,7 +151,7 @@ impl<N, I: NodeIdentifier> Graph<N, I> {
         true
     }
 
-    /// Splices `node` into `wire`: the wire's source now feeds `input`, and
+    /// Inserts `node` into `wire`: the wire's source now feeds `input`, and
     /// `output` now feeds the wire's old target. A convenience over the
     /// primitives, for an application without undo; one with undo emits the
     /// disconnect and the two connects itself.
@@ -477,6 +477,6 @@ mod tests {
         );
 
         assert_eq!(outcome, Ok(Inserted::WireGone));
-        assert!(graph.wires().is_empty(), "no half-applied splice");
+        assert!(graph.wires().is_empty(), "no half-applied insertion");
     }
 }

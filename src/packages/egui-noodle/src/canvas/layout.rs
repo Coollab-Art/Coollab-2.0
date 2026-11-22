@@ -29,9 +29,9 @@ pub struct NodeLayout {
     pub header_color: Color32,
     pub inputs: Vec<InputPinLayout>,
     pub outputs: Vec<OutputPinLayout>,
-    /// What `NodeContent::splice_pins` said: the pins this node would use if
+    /// What `NodeContent::chain_pins` said: the pins this node would use if
     /// dropped on a wire, or `None` if it cannot be.
-    pub splice_pins: Option<(InputId, OutputId)>,
+    pub chain_pins: Option<(InputId, OutputId)>,
     /// Off-screen: placed from its last measured geometry, content not built.
     pub culled: bool,
 }
@@ -164,7 +164,7 @@ impl NodeLayout {
                     ..*pin
                 })
                 .collect(),
-            splice_pins: self.splice_pins,
+            chain_pins: self.chain_pins,
             culled,
         }
     }
@@ -325,7 +325,7 @@ mod tests {
             header_color: Color32::WHITE,
             inputs: vec![],
             outputs: vec![],
-            splice_pins: None,
+            chain_pins: None,
             culled: false,
         }
     }

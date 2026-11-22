@@ -229,14 +229,12 @@ fn push_placing(
                 input,
             })
         }
-        NodesMenuContext::InsertIntoWire(wire) => {
-            commands.push(commands::graph::InsertNodeIntoWire {
-                placing,
-                wire,
-                center: at,
-                input,
-            })
-        }
+        NodesMenuContext::InsertIntoWire(wire) => commands.push(commands::graph::AddNodeIntoWire {
+            placing,
+            wire,
+            center: at,
+            input,
+        }),
     }
 }
 

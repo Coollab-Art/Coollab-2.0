@@ -18,7 +18,7 @@ fn splicing_a_node_into_a_wire_routes_the_wire_through_it_in_one_undo() {
     let middle = place(&mut editor, "post.fs", Pos2::new(0.0, 300.0));
 
     editor
-        .run_command(graph::SpliceNodeIntoWire {
+        .run_command(graph::MoveNodeIntoWire {
             node: middle,
             wire: wire(generator, post, "input_image"),
             input: input_id("input_image"),

@@ -31,7 +31,7 @@ pub(super) fn draw_node<C: NodeContent>(
     } = placement;
     let inputs = content.inputs(payload);
     let outputs = content.outputs(payload);
-    let splice_pins = content.splice_pins(payload);
+    let chain_pins = content.chain_pins(payload);
     let header_fill = content.header_color(payload).unwrap_or(style.header_fill);
 
     let to_scaled = TSTransform::from_scaling(scale);
@@ -143,7 +143,7 @@ pub(super) fn draw_node<C: NodeContent>(
         header_color: header_fill,
         inputs,
         outputs,
-        splice_pins,
+        chain_pins,
         culled: false,
     }
 }

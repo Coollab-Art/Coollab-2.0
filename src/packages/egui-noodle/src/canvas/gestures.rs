@@ -26,7 +26,7 @@ pub(super) enum Gesture<I> {
         reported: BTreeMap<I, Pos2>,
         guide_x: Option<Guide>,
         guide_y: Option<Guide>,
-        /// The wire a single dragged node would be spliced into on release.
+        /// The wire a single dragged node would be inserted into on release.
         insert_target: Option<InsertTarget<I>>,
     },
     BoxSelecting {
@@ -206,7 +206,7 @@ impl<I: NodeIdentifier> Canvas<I> {
             .map(|id| {
                 (
                     *id,
-                    self.layout.nodes.get(id).and_then(|node| node.splice_pins),
+                    self.layout.nodes.get(id).and_then(|node| node.chain_pins),
                 )
             })
             .collect();
@@ -218,7 +218,7 @@ impl<I: NodeIdentifier> Canvas<I> {
     }
 
     /// The wire a dragged node is over, when exactly one node is dragged.
-    /// Its pins are those `content` splices the node by, asked once per
+    /// Its pins are those `content` inserts the node by, asked once per
     /// wire entered: `previous`'s while it stays over the same wire.
     pub(super) fn insert_target_under<N, C: NodeContent<Node = N, Id = I>>(
         &self,
@@ -241,7 +241,7 @@ impl<I: NodeIdentifier> Canvas<I> {
             return Some(previous);
         }
         let pins = (graph.node(node))
-            .and_then(|dragged| content.splice_pins_onto(node, &dragged.payload, &wire));
+            .and_then(|dragged| content.pins_onto_wire(node, &dragged.payload, &wire));
         Some(InsertTarget { wire, pins })
     }
 
@@ -251,7 +251,7 @@ impl<I: NodeIdentifier> Canvas<I> {
     /// grouping the drag into one undo entry sees the same set each frame.
     /// The nodes are drawn where they are dragged to whether or not the
     /// application applies the `Ongoing` moves; only `Finished` must reach the
-    /// graph by the next frame. On `Finished`, the splice follows if the node
+    /// graph by the next frame. On `Finished`, the insertion follows if the node
     /// was dropped on a wire it can go into.
     pub(super) fn report_moves<N>(
         &mut self,

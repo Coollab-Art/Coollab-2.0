@@ -85,7 +85,7 @@ pub struct CanvasStyle {
     /// The `+` shown on a hovered wire, in graph units.
     pub insert_button_size: f32,
     pub insert_button_fill: Color32,
-    /// Graph units kept clear on either side of a node spliced into a wire,
+    /// Graph units kept clear on either side of a node inserted into a wire,
     /// when the nodes downstream slide apart to make room.
     pub auto_offset_margin: f32,
 }

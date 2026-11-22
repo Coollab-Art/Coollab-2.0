@@ -30,7 +30,7 @@ pub enum CanvasEvent<I> {
     /// `wires` never touches a node in `nodes` - those go with the node.
     /// `bridges` are the wires that close the chains the removed nodes sat
     /// in (`A -> B -> C` less `B` is `A -> C`), computed by
-    /// [`Graph::bridges_over`] from each node's `splice_pins`. Why the event
+    /// [`Graph::bridges_over`] from each node's `chain_pins`. Why the event
     /// carries them: `195-Application Owns the Model.md`.
     DeleteRequested {
         nodes: Vec<I>,
@@ -48,9 +48,9 @@ pub enum CanvasEvent<I> {
     /// graph-space position - the application may offer a node to complete it.
     WireDropped { from: AnyPin<I>, pos: Pos2 },
     /// The `+` on a hovered wire was clicked, or the wire double-clicked -
-    /// the application may offer a node to splice in, placed around `pos`.
+    /// the application may offer a node to insert in, placed around `pos`.
     WireInsertRequested { wire: Wire<I>, pos: Pos2 },
-    /// A node was dropped on a wire: splice it in, `input` fed by the wire's
+    /// A node was dropped on a wire: insert it in, `input` fed by the wire's
     /// source and `output` feeding the wire's target. Follows the
     /// `NodesMoved` of the same drop.
     NodeDroppedOnWire {
@@ -93,7 +93,7 @@ pub enum MovePhase {
 
 impl<N, I: NodeIdentifier> Graph<N, I> {
     /// The plain response to an event: move what moved, connect what was
-    /// connected (displacing under `Single`), delete what was deleted, splice
+    /// connected (displacing under `Single`), delete what was deleted, insert
     /// what was dropped on a wire. An application with undo builds commands
     /// from the events instead of calling this.
     pub fn apply(&mut self, event: &CanvasEvent<I>) {

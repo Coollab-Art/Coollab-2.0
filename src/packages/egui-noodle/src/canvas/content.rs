@@ -93,25 +93,25 @@ pub trait NodeContent {
     /// cannot sit on a wire. What a delete closes a chain over
     /// ([`Graph::bridges_over`](crate::Graph::bridges_over)). Defaults to the
     /// first of each.
-    fn splice_pins(&mut self, node: &Self::Node) -> Option<(InputId, OutputId)> {
+    fn chain_pins(&mut self, node: &Self::Node) -> Option<(InputId, OutputId)> {
         let input = self.inputs(node).first()?.id;
         let output = self.outputs(node).first()?.id;
         Some((input, output))
     }
 
-    /// The pins the node `id`, dragged over `wire`, is spliced into it by;
+    /// The pins the node `id`, dragged over `wire`, is inserted into it by;
     /// `None` when it can't go there: the canvas shows the wire refusing, and
     /// releasing does nothing. Asked once per
-    /// wire it enters. Defaults to its [`Self::splice_pins`], whatever the
+    /// wire it enters. Defaults to its [`Self::chain_pins`], whatever the
     /// wire.
-    fn splice_pins_onto(
+    fn pins_onto_wire(
         &mut self,
         id: Self::Id,
         node: &Self::Node,
         wire: &Wire<Self::Id>,
     ) -> Option<(InputId, OutputId)> {
         let _ = (id, wire);
-        self.splice_pins(node)
+        self.chain_pins(node)
     }
 }
 

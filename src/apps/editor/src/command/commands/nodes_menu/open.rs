@@ -12,7 +12,7 @@ use utils::{OptionExt, Result};
 /// Open the nodes menu. Its own command because opening it is its own user
 /// action - what the picked node then does is `context`'s business, and is a
 /// separate command the menu issues (`AddNode`, `AddNodeCompletingWire`,
-/// `InsertNodeIntoWire`). Touches only view state, so it is not undoable,
+/// `AddNodeIntoWire`). Touches only view state, so it is not undoable,
 /// which falls out of it producing no edits.
 #[derive(Deserialize, JsonSchema)]
 pub struct Open {

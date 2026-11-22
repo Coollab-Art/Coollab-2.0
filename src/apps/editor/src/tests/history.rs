@@ -124,7 +124,7 @@ fn inserting_a_node_into_a_wire_undoes_in_one_step() {
     connect(&mut editor, a, c, "input_image");
     let before = (nodes(&editor), wires(&editor));
 
-    let b = editor.node(commands::graph::InsertNodeIntoWire {
+    let b = editor.node(commands::graph::AddNodeIntoWire {
         placing: entry_id("float_then_image.fs").into(),
         wire: wire(a, c, "input_image"),
         center: Pos2::new(100.0, 0.0),

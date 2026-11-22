@@ -94,10 +94,10 @@ impl Document {
         }
     }
 
-    /// Why the UiNode `node` can't be spliced into `wire` through `input` and
+    /// Why the UiNode `node` can't be moved into `wire` through `input` and
     /// `output`: the wire's source must plug into `input`, and `output` into
     /// the wire's target.
-    pub fn verify_splice(
+    pub fn verify_move_into_wire(
         &self,
         node: NodeId,
         wire: Wire<NodeId>,

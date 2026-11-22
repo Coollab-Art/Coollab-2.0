@@ -142,7 +142,7 @@ impl eframe::App for Demo {
                 }
                 // What an application's node menu would do: measure the node
                 // it is about to create, make room for it in the wire, then
-                // splice it in.
+                // insert it in.
                 CanvasEvent::WireInsertRequested { wire, pos } => {
                     let node = new_node();
                     let id = SequentialNodeId(self.document.next_id);

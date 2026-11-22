@@ -5,7 +5,7 @@ use super::{connect, nodes, place, reload_library_file, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{
-    AddNode, AddNodeCompletingWire, InsertNodeIntoWire, SpliceNodeIntoWire,
+    AddNode, AddNodeCompletingWire, AddNodeIntoWire, MoveNodeIntoWire,
 };
 use crate::document::test_support::{entry_id, image_output};
 use crate::document::{NodeId, input_id, output_id};
@@ -137,7 +137,7 @@ fn inserting_a_modifier_into_a_wire_uses_its_main_pins() {
     let post = place(&mut editor, "post.fs", Pos2::new(600.0, 0.0));
     connect(&mut editor, generator, post, "input_image");
     let wire = *wires(&editor).iter().next().unwrap();
-    let inserted = editor.node(InsertNodeIntoWire {
+    let inserted = editor.node(AddNodeIntoWire {
         placing: entry_id("post.fs").into(),
         wire,
         center: Pos2::new(300.0, 0.0),
@@ -206,7 +206,7 @@ fn completing_a_wire_an_entry_does_not_take_is_refused() {
     assert_eq!(nodes(&editor).len(), 1);
 }
 
-/// A placed UiNode spliced into a wire it doesn't take is refused, as the
+/// A placed UiNode moved into a wire it doesn't take is refused, as the
 /// canvas shows the drop.
 #[test]
 fn splicing_a_node_onto_a_wire_it_does_not_take_is_refused() {
@@ -222,7 +222,7 @@ fn splicing_a_node_onto_a_wire_it_does_not_take_is_refused() {
         pos: Pos2::new(300.0, 300.0),
     });
     let completion = editor
-        .run_command(SpliceNodeIntoWire {
+        .run_command(MoveNodeIntoWire {
             node: compare,
             wire,
             input: input_id("x"),

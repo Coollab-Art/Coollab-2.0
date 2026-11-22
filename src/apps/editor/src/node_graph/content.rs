@@ -270,7 +270,7 @@ impl NodeContent for GraphContent<'_> {
 
     /// A UiNode sits on a wire by its first main input and its first main
     /// output. One with neither cannot.
-    fn splice_pins(&mut self, node: &UiNode) -> Option<(InputId, OutputId)> {
+    fn chain_pins(&mut self, node: &UiNode) -> Option<(InputId, OutputId)> {
         let interface = node.interface()?;
         let input = interface.main_inputs().into_iter().next()?;
         let output = interface.main_outputs().into_iter().next()?;
@@ -282,8 +282,8 @@ impl NodeContent for GraphContent<'_> {
 
     /// Its first main input taking the wire's source and its first main
     /// output feeding the wire's target, the two halves of
-    /// [`Document::verify_splice`].
-    fn splice_pins_onto(
+    /// [`Document::verify_move_into_wire`].
+    fn pins_onto_wire(
         &mut self,
         id: NodeId,
         node: &UiNode,

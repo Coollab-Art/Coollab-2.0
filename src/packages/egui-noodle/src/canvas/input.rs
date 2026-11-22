@@ -301,7 +301,7 @@ impl<I: NodeIdentifier> Canvas<I> {
 
     /// A press or click that reached the canvas behind every widget: it starts
     /// a box selection or a cut stroke, picks a wire out or clears the
-    /// selection, splices into a wire, or asks for the application's menu.
+    /// selection, inserts into a wire, or asks for the application's menu.
     fn press_on_background<N>(
         &mut self,
         graph: &Graph<N, I>,

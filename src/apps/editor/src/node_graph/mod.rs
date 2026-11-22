@@ -282,7 +282,7 @@ impl NodeGraphState {
                     output,
                     ..
                 } => {
-                    commands.push(commands::graph::SpliceNodeIntoWire {
+                    commands.push(commands::graph::MoveNodeIntoWire {
                         node,
                         wire,
                         input,
@@ -678,7 +678,7 @@ pub enum NodesMenuContext {
     Place,
     /// Completes a wire dropped in empty space.
     CompleteWire(DanglingWire),
-    /// Spliced into this wire, centred on the `+` that was clicked.
+    /// Added into this wire, centred on the `+` that was clicked.
     InsertIntoWire(#[schemars(with = "crate::command::schema::Wire")] Wire<NodeId>),
 }
 

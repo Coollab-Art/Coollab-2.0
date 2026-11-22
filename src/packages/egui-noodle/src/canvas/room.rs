@@ -1,10 +1,10 @@
-//! Sliding the nodes on either side of a splice out of the way, so an
+//! Sliding the nodes on either side of an insertion out of the way, so an
 //! inserted node overlaps neither the node it was inserted after nor the one
 //! it was inserted before.
 //!
 //! `make_room` works out the final positions at once and hands them back for
 //! the application to apply - they are model changes, and belong in the same
-//! undo entry as the insert that caused them. What stays in the view is only
+//! undo entry as the insertion that caused them. What stays in the view is only
 //! the animation: each slid node is drawn short of its new position by an
 //! offset that eases to zero, so the graph is right immediately and the eye
 //! sees a slide. Why synchronous: `200-Application Owns Identity.md`.
@@ -14,7 +14,7 @@ use crate::{Graph, NodeIdentifier, Wire};
 use egui::{Rect, Vec2};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The slide-apart animation after a splice.
+/// The slide-apart animation after an insertion.
 pub(super) struct Room<I> {
     /// How far each node was moved. It is drawn that far short of its new
     /// position, times how much of the slide is left.
@@ -32,8 +32,8 @@ const SLIDE_REACH: (f32, f32) = (0.9, 0.2);
 impl<I: NodeIdentifier> Canvas<I> {
     /// The moves that slide the nodes downstream of `wire`'s target rightwards
     /// and the nodes upstream of its source leftwards until a node occupying
-    /// `inserted` (graph space) overhangs neither. Call it before splicing the
-    /// node into `wire` and apply the moves along with the splice; the canvas
+    /// `inserted` (graph space) overhangs neither. Call it before inserting the
+    /// node into `wire` and apply the moves along with the insertion; the canvas
     /// then animates the nodes from where they were to where they are.
     ///
     /// Reads where the neighbours were drawn last frame, so a neighbour that

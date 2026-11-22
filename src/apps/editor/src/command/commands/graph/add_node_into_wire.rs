@@ -1,4 +1,4 @@
-use super::{require_wire, splice_node_into_wire::splice_edits};
+use super::{move_node_into_wire::into_wire_edits, require_wire};
 use crate::command::commands::{Placing, placed_kind};
 use crate::command::schema;
 use crate::command::{
@@ -21,7 +21,7 @@ use utils::{OptionExt, Result, ResultExt};
 /// (`placeable::fit`), and the nodes on either side slide apart to make room.
 /// One undo entry for all of it.
 #[derive(Deserialize, JsonSchema)]
-pub struct InsertNodeIntoWire {
+pub struct AddNodeIntoWire {
     pub placing: Placing,
     #[schemars(with = "schema::Wire")]
     pub wire: Wire<NodeId>,
@@ -34,7 +34,7 @@ pub struct InsertNodeIntoWire {
     pub input: Option<SlotId>,
 }
 
-impl InsertNodeIntoWire {
+impl AddNodeIntoWire {
     /// The input and the output of the node to wire; why the entry can't sit
     /// on the wire otherwise.
     fn pins(&self, ctx: &CommandContext) -> Result<(SlotId, SlotId)> {
@@ -47,7 +47,7 @@ impl InsertNodeIntoWire {
     }
 }
 
-impl Command for InsertNodeIntoWire {
+impl Command for AddNodeIntoWire {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let (input, output) = self.pins(ctx)?;
         let scene = ctx
@@ -105,7 +105,7 @@ impl Command for InsertNodeIntoWire {
             pos: rect.min,
         })?;
         let (input, output) = (input_id(input.as_str()), output_id(output.as_str()));
-        for edit in splice_edits(ctx.document, self.wire, id, input, output) {
+        for edit in into_wire_edits(ctx.document, self.wire, id, input, output) {
             ctx.apply(edit)?;
         }
         ctx.node_graph.select_only(id);
@@ -128,6 +128,6 @@ impl Command for InsertNodeIntoWire {
     }
 }
 
-impl StaticRisk for InsertNodeIntoWire {
+impl StaticRisk for AddNodeIntoWire {
     const RISK: Risk = Risk::Undoable;
 }

@@ -63,14 +63,14 @@ impl NodeContent for Content<'_> {
         self.badge
     }
 
-    fn splice_pins_onto(
+    fn pins_onto_wire(
         &mut self,
         _id: u32,
         node: &(),
         _wire: &Wire<u32>,
     ) -> Option<(InputId, OutputId)> {
         if self.splices_allowed {
-            self.splice_pins(node)
+            self.chain_pins(node)
         } else {
             None
         }
@@ -497,7 +497,7 @@ fn a_command_drag_cuts_the_wires_it_crosses() {
 
 #[test]
 fn a_node_dropped_on_a_wire_is_spliced_into_it_unless_alt_is_held() {
-    for (modifiers, splices) in [(Modifiers::NONE, true), (Modifiers::ALT, false)] {
+    for (modifiers, inserts) in [(Modifiers::NONE, true), (Modifiers::ALT, false)] {
         let mut harness = harness_with_wire();
         let grab = header(&harness, BELOW);
         let target = on_wire(&harness, wire(LEFT, RIGHT));
@@ -510,14 +510,14 @@ fn a_node_dropped_on_a_wire_is_spliced_into_it_unless_alt_is_held() {
             modifiers,
         );
 
-        let spliced = emitted(&harness, |event| {
+        let inserted = emitted(&harness, |event| {
             matches!(event, CanvasEvent::NodeDroppedOnWire { node: BELOW, .. })
         });
-        assert_eq!(spliced, splices, "with {modifiers:?}");
+        assert_eq!(inserted, inserts, "with {modifiers:?}");
     }
 }
 
-/// The application refuses the node on that wire: releasing splices nothing.
+/// The application refuses the node on that wire: releasing inserts nothing.
 #[test]
 fn a_node_the_application_refuses_on_a_wire_is_not_spliced() {
     let mut harness = harness_with_wire();
