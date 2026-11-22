@@ -1,3 +1,4 @@
+use crate::gpu::bilinear_filter::bilinear_filter_wgsl;
 use crate::gpu::cache_store::PooledTexture;
 use crate::gpu::texel_conversion::{TexelConversion, texel_conversion_shader};
 use crate::prelude::FrameEncoder;
@@ -54,7 +55,14 @@ impl MipmapShader {
             immediate_size: 0,
         });
 
-        let shader = texel_conversion_shader(device, "mipmap.wgsl", include_str!("mipmap.wgsl"));
+        let filtered_source = bilinear_filter_wgsl("source_texture", "uv", "0", |texel| {
+            format!("per_texel({texel}, CONVERSION, NO_TEXEL_PARAMS)")
+        });
+        let source = format!(
+            "{}fn filtered_source(uv: vec2<f32>) -> vec4<f32> {{\n{filtered_source}    return filtered;\n}}\n",
+            include_str!("mipmap.wgsl")
+        );
+        let shader = texel_conversion_shader(device, "mipmap.wgsl", &source);
         Self {
             bind_group_layout,
             pipeline_layout,

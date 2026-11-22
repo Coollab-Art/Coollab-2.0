@@ -1,8 +1,8 @@
 use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, BoundFit, BoundReading, ColorLosses, ColorRange,
     ColorSpace, ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, KindStep,
-    NormalizedToNumber, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, Rounding, TypeKind,
-    WireReading,
+    NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
+    RadianceUnit, Rounding, TypeKind, WireReading,
 };
 use utils::{Result, internal_error, unsupported_error};
 
@@ -498,7 +498,17 @@ fn texel_conversion_wgsl() -> String {
     constants(&mut TexelSteps::default().steps().iter().map(|(name, _)| *name))
         + &constants(&mut READING_FLAGS.into_iter())
         + &format!("const REFERENCE_WHITE_IN_NITS: f32 = {REFERENCE_WHITE_IN_NITS:?};\n")
+        + &luminance_wgsl()
         + include_str!("texel_conversion.wgsl")
+}
+
+/// The WGSL function `luminance(rgb: vec3<f32>) -> f32`, the luminance of a linear colour
+/// ([`REC_709_LUMINANCE_WEIGHTS`]).
+pub fn luminance_wgsl() -> String {
+    let [red, green, blue] = REC_709_LUMINANCE_WEIGHTS;
+    format!(
+        "fn luminance(rgb: vec3<f32>) -> f32 {{ return dot(rgb, vec3<f32>({red:?}, {green:?}, {blue:?})); }}\n"
+    )
 }
 
 #[cfg(test)]

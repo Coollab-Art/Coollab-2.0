@@ -3,6 +3,7 @@
 //! that operation's file under `crate::operations` instead - see
 //! `131-IrNode and Operation Folders.md`.
 
+pub mod bilinear_filter;
 pub mod cache_store;
 pub mod capture;
 pub mod frame_encoder;

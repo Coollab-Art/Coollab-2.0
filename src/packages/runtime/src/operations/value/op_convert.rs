@@ -3,7 +3,7 @@ use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
     BoundConversion, BoundFit, ColorToNumber, FrequencyUnit, KindStep, NormalizedToNumber,
-    RadianceToColor, Rounding, SlotType, TimeUnit, TypeKind, WireReading,
+    REC_709_LUMINANCE_WEIGHTS, RadianceToColor, Rounding, SlotType, TimeUnit, TypeKind, WireReading,
 };
 use utils::ImageSize;
 
@@ -208,7 +208,10 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
                 _ => return Err(internal_error!("only a colour is read as a number")),
             };
             let number = match reading {
-                ColorToNumber::Luminance => 0.2126 * r + 0.7152 * g + 0.0722 * b,
+                ColorToNumber::Luminance => {
+                    let [red, green, blue] = REC_709_LUMINANCE_WEIGHTS;
+                    red * r + green * g + blue * b
+                }
                 ColorToNumber::Average => (r + g + b) / 3.,
             };
             value_of_kind(to_kind, f64::from(number))

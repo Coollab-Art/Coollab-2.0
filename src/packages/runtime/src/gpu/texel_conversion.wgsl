@@ -87,7 +87,7 @@ fn apply_reading(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
         rgb = vec3<f32>(rgb.r);
     }
     if ((steps & READ_LUMINANCE) != 0u) {
-        rgb = vec3<f32>(dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722)));
+        rgb = vec3<f32>(luminance(rgb));
     }
     if ((steps & READ_AVERAGE) != 0u) {
         rgb = vec3<f32>((rgb.r + rgb.g + rgb.b) / 3.0);

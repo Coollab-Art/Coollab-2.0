@@ -132,11 +132,15 @@ pub enum RadianceToColor {
     strum::EnumIter,
 )]
 pub enum ColorToNumber {
-    /// Rec. 709's.
+    /// Rec. 709's ([`REC_709_LUMINANCE_WEIGHTS`]).
     #[default]
     Luminance,
     Average,
 }
+
+/// The weights of linear red, green and blue summing into a colour's luminance, Rec. 709's: the
+/// one source of every luminance computed, on the CPU and in a shader.
+pub const REC_709_LUMINANCE_WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
 
 #[derive(
     Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,

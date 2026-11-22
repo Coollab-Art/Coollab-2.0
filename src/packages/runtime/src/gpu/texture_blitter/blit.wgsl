@@ -32,21 +32,6 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(corner * 2.0 - 1.0, 0.0, 1.0);
 }
 
-fn sample_bilinear_at_level(uv: vec2<f32>, level: i32) -> vec4<f32> {
-    let dims = vec2<i32>(textureDimensions(source_texture, level));
-    let unnorm = uv * vec2<f32>(dims) - 0.5;
-    let base = floor(unnorm);
-    let frac = unnorm - base;
-    let max_texel = dims - vec2<i32>(1);
-    let p00 = clamp(vec2<i32>(base), vec2<i32>(0), max_texel);
-    let p11 = clamp(vec2<i32>(base) + vec2<i32>(1), vec2<i32>(0), max_texel);
-    let c00 = per_texel(textureLoad(source_texture, p00, level), params.conversion, params.texel);
-    let c10 = per_texel(textureLoad(source_texture, vec2<i32>(p11.x, p00.y), level), params.conversion, params.texel);
-    let c01 = per_texel(textureLoad(source_texture, vec2<i32>(p00.x, p11.y), level), params.conversion, params.texel);
-    let c11 = per_texel(textureLoad(source_texture, p11, level), params.conversion, params.texel);
-    return mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y);
-}
-
 fn sample_linear(uv: vec2<f32>) -> vec4<f32> {
     // Blits are axis-aligned scales, so the LOD is uniform over the whole rect.
     // Magnification clamps to lod 0 and reads a single mip level; minification
@@ -87,4 +72,5 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     return after_filtering(blit_color(position.xy), params.conversion, params.texel);
 }
 
-// `texel_conversion.wgsl` follows, appended by `TextureBlitter::new`.
+// `sample_bilinear_at_level(uv, level)`, filtered by `bilinear_filter_wgsl`, then
+// `texel_conversion.wgsl` follow, appended by `TextureBlitter::new`.

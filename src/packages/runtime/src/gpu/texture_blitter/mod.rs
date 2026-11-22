@@ -1,8 +1,9 @@
 // Originally copied from wgpu::util::texture_blitter, heavily modified since:
-// filtering is done manually in the shader (see blit.wgsl) so that blits are
+// filtering is done manually in the shader (`bilinear_filter_wgsl`) so that blits are
 // deterministic across platforms - hardware samplers quantize the bilinear
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
+use crate::gpu::bilinear_filter::bilinear_filter_wgsl;
 use crate::gpu::texel_conversion::{TexelConversion, TexelParams, texel_conversion_shader};
 use utils::{ImageSize, Rect};
 use wgpu::{
@@ -121,7 +122,14 @@ impl TextureBlitter {
             immediate_size: 0,
         });
 
-        let shader = texel_conversion_shader(device, "blit.wgsl", include_str!("blit.wgsl"));
+        let filtered = bilinear_filter_wgsl("source_texture", "uv", "level", |texel| {
+            format!("per_texel({texel}, params.conversion, params.texel)")
+        });
+        let source = format!(
+            "{}fn sample_bilinear_at_level(uv: vec2<f32>, level: i32) -> vec4<f32> {{\n{filtered}    return filtered;\n}}\n",
+            include_str!("blit.wgsl")
+        );
+        let shader = texel_conversion_shader(device, "blit.wgsl", &source);
 
         let make_pipeline = |entry_point: &str| {
             device.create_render_pipeline(&RenderPipelineDescriptor {
