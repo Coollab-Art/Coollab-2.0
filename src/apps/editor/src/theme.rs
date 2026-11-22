@@ -270,5 +270,6 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
             "Satoshi".to_owned(),
             emoji.clone(),
         ]);
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
     ctx.set_fonts(fonts);
 }

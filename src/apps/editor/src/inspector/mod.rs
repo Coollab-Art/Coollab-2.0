@@ -6,9 +6,11 @@
 //! of it spans, an Input its label, default and range, an Output its label.
 //! A Value's value and an Input's default are inputs of their own nobody
 //! wires (`coollab_formats::VALUE_INPUT`), edited like any other. A hint
-//! when nothing, or several things, are selected.
+//! when several things are selected; with nothing selected, the shown
+//! scene's name, categories and keywords.
 
 mod node;
+mod scene;
 mod value_widgets;
 mod wire;
 
@@ -18,6 +20,7 @@ use crate::node_graph::NodeGraphState;
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
 use node::show_node;
+use scene::show_scene;
 use wire::show_wire;
 
 pub fn show_inspector(
@@ -35,7 +38,10 @@ pub fn show_inspector(
         (None, Some(wire)) if selection.wires.len() == 1 => {
             show_wire(ui, document, *wire, commands);
         }
-        (None, None) => hint(ui, "Select a node or a wire to see its properties."),
+        (None, None) => match node_graph.shown_scene(document) {
+            Some(scene) => show_scene(ui, document, library, scene, commands),
+            None => hint(ui, "Select a node or a wire to see its properties."),
+        },
         (Some(_) | None, Some(_) | None) => {
             hint(ui, "Select a single node or wire to see its properties.");
         }

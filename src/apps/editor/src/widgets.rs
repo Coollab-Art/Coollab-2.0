@@ -5,6 +5,7 @@
 
 use crate::theme::with_alpha;
 use egui::{Response, RichText, TextEdit, Ui, Widget};
+use utils::ranked_by_similarity;
 
 /// Whether a widget can be used, and if not, why: the reason is shown on
 /// hover, so a greyed-out control never leaves the user guessing.
@@ -71,4 +72,127 @@ pub fn text_field(ui: &mut Ui, text_edit: TextEdit<'_>, placeholder: &str) -> Re
         text_edit.ui(ui)
     })
     .inner
+}
+
+/// Which way a row of [`tabs`] runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TabsDirection {
+    Horizontal,
+    Vertical,
+}
+
+/// A row or a column of tabs, the one `selected` marked by an accent bar
+/// rather than a button's frame. Clicking one selects it.
+pub fn tabs<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    selected: &mut T,
+    tabs: &[(T, &str)],
+    direction: TabsDirection,
+) {
+    const BAR_WIDTH: f32 = 2.0;
+    let mut show = |ui: &mut Ui| {
+        for (tab, label) in tabs {
+            let is_selected = *selected == *tab;
+            let text = match is_selected {
+                true => RichText::new(*label).strong(),
+                false => RichText::new(*label),
+            };
+            let response = ui.add(egui::Button::selectable(is_selected, text).frame(false));
+            if response.clicked() {
+                *selected = *tab;
+            }
+            if is_selected {
+                let rect = response.rect;
+                let bar = match direction {
+                    TabsDirection::Horizontal => egui::Rect::from_min_max(
+                        egui::pos2(rect.left(), rect.bottom() - BAR_WIDTH),
+                        rect.right_bottom(),
+                    ),
+                    TabsDirection::Vertical => egui::Rect::from_min_max(
+                        rect.left_top(),
+                        egui::pos2(rect.left() + BAR_WIDTH, rect.bottom()),
+                    ),
+                };
+                let accent = ui.visuals().selection.stroke.color;
+                ui.painter().rect_filled(bar, 0.0, accent);
+            }
+        }
+    };
+    match direction {
+        TabsDirection::Horizontal => {
+            ui.horizontal(|ui| show(ui));
+        }
+        TabsDirection::Vertical => {
+            ui.vertical(|ui| show(ui));
+        }
+    }
+}
+
+/// Values picked from an open set: each a chip with a button removing it,
+/// then a field adding what is typed on Enter, the `suggestions` closest to
+/// it offered below while it has focus. The values once changed; `None`
+/// while they are not.
+pub fn open_set_field(
+    ui: &mut Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    values: &[String],
+    suggestions: &[String],
+    placeholder: &str,
+) -> Option<Vec<String>> {
+    const SUGGESTIONS_SHOWN: usize = 6;
+    let id = ui.id().with(id_salt);
+    let mut changed = None;
+    ui.horizontal_wrapped(|ui| {
+        for value in values {
+            let chip = egui::Button::new(format!("{value}  {}", egui_phosphor::regular::X)).small();
+            if ui.add(chip).on_hover_text("Remove it").clicked() {
+                changed = Some(
+                    values
+                        .iter()
+                        .filter(|kept| *kept != value)
+                        .cloned()
+                        .collect(),
+                );
+            }
+        }
+    });
+    let mut draft: String = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    let field = text_field(ui, TextEdit::singleline(&mut draft).id(id), placeholder);
+    let mut add = |value: &str, draft: &mut String| {
+        let value = value.trim();
+        if !value.is_empty() && !values.iter().any(|known| known == value) {
+            let mut added = values.to_vec();
+            added.push(value.to_owned());
+            changed = Some(added);
+        }
+        draft.clear();
+    };
+    if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+        add(&draft.clone(), &mut draft);
+        field.request_focus();
+    }
+    if field.has_focus() && !suggestions.is_empty() {
+        let unpicked = (suggestions.iter()).filter(|suggestion| !values.contains(suggestion));
+        let offered: Vec<&String> = match draft.trim().is_empty() {
+            true => unpicked.take(SUGGESTIONS_SHOWN).collect(),
+            false => ranked_by_similarity(
+                &draft,
+                unpicked,
+                |suggestion| vec![(suggestion.as_str(), 1.0)],
+                0.5,
+            )
+            .into_iter()
+            .take(SUGGESTIONS_SHOWN)
+            .collect(),
+        };
+        ui.horizontal_wrapped(|ui| {
+            for suggestion in offered {
+                if ui.small_button(suggestion).clicked() {
+                    add(&suggestion.clone(), &mut draft);
+                }
+            }
+        });
+    }
+    ui.data_mut(|data| data.insert_temp(id, draft));
+    changed
 }

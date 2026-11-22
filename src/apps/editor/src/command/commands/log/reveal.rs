@@ -20,8 +20,9 @@ pub struct Reveal;
 impl Command for Reveal {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let log = log_session(ctx)?;
-        let handle = ctx.tasks.spawn(RevealLog {
+        let handle = ctx.tasks.spawn(RevealFile {
             file: log.file.clone(),
+            what: "the log file".to_owned(),
         })?;
         Ok(CommandCompletion::Pending(handle))
     }
@@ -43,17 +44,19 @@ impl StaticRisk for Reveal {
     const RISK: Risk = Risk::NonDestructive;
 }
 
-/// Starts the file manager off the UI thread.
+/// Shows `file` in the system's file manager, started off the UI thread.
 #[derive(Debug)]
-struct RevealLog {
-    file: PathBuf,
+pub(in crate::command) struct RevealFile {
+    pub file: PathBuf,
+    /// What the file is, for the task's name: "the log file".
+    pub what: String,
 }
 
-impl Task for RevealLog {
+impl Task for RevealFile {
     type Output = CommandOutput;
 
     fn name(&self) -> String {
-        "Show the log file".to_owned()
+        format!("Show {}", self.what)
     }
 
     fn family(&self) -> Family {

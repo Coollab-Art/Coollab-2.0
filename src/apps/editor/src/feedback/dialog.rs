@@ -7,6 +7,7 @@ use super::{Draft, FeedbackKind};
 use crate::command::{CommandQueue, commands};
 use crate::performance_report::PerformanceBundle;
 use crate::widgets::{self, Enabled};
+use crate::widgets::{TabsDirection, tabs};
 use egui::{Button, RichText, Ui};
 
 /// View state of the dialog: open or not, and what is typed in it. Opened by
@@ -42,10 +43,15 @@ pub fn show_feedback_dialog(
         ui.label("Suggest a feature, tell us what you don't like, or report a bug.");
         ui.add_space(6.0);
         let draft = &mut dialog.draft;
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut draft.kind, FeedbackKind::Feedback, "Feedback");
-            ui.selectable_value(&mut draft.kind, FeedbackKind::Bug, "Bug");
-        });
+        tabs(
+            ui,
+            &mut draft.kind,
+            &[
+                (FeedbackKind::Feedback, "Feedback"),
+                (FeedbackKind::Bug, "Bug"),
+            ],
+            TabsDirection::Horizontal,
+        );
         ui.separator();
         show_fields(ui, draft, has_log, performance_bundle, commands);
         ui.add_space(6.0);

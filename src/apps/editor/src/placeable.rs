@@ -5,14 +5,15 @@
 //! older one only serves the UiNodes already placing it.
 
 use crate::command::commands::{Placing, SceneToRun};
-use crate::document::{Document, NodeId, SceneId, WirePlug};
+use crate::document::{Document, NodeId, Origin, SceneId, WirePlug};
 use crate::node_graph::NodesMenuContext;
 use coollab_formats::intrinsic_ui_node_entries;
-use coollab_scenes::{EntrySpot, SceneLibrary, intrinsic_ui_node_spot};
+use coollab_scenes::{EntrySpot, LibraryEntryId, SceneLibrary, intrinsic_ui_node_spot};
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::EntryMetadata;
 use slots::{Interface, SlotId};
 use std::borrow::Cow;
+use std::path::PathBuf;
 use std::sync::Arc;
 use utils::{OptionExt, Result, user_error};
 
@@ -243,4 +244,25 @@ fn project_entries(document: &Document, into: SceneId) -> Vec<PlaceableEntry<'_>
             placeable_here: document.verify_may_place_project_entry(into, id, &placements),
         })
         .collect()
+}
+
+/// The file the entry `placing` places was read from: a library file, or the
+/// user's file a project's copy follows; `None` for one read from no file.
+pub fn file_of(document: &Document, library: &SceneLibrary, placing: &Placing) -> Option<PathBuf> {
+    match placing {
+        Placing::Scene(SceneToRun::Library(id)) => {
+            let LibraryEntryId::File {
+                library: folder, ..
+            } = id
+            else {
+                return None;
+            };
+            id.path_in(library.root(*folder)?).ok()
+        }
+        Placing::Scene(SceneToRun::Scene(id)) => match document.scene(*id)?.origin()? {
+            Origin::File { path, .. } => Some(path.clone()),
+            Origin::Library { .. } => None,
+        },
+        Placing::Intrinsic(_) => None,
+    }
 }

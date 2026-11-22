@@ -662,6 +662,7 @@ fn single<T: Ord>(set: &BTreeSet<T>) -> Option<&T> {
 }
 
 /// The nodes menu is open, and this is what the UiNode the user picks will do.
+#[derive(Clone, Copy)]
 pub struct NodesMenuRequest {
     pub context: NodesMenuContext,
     /// Where a placed UiNode goes.
@@ -671,7 +672,7 @@ pub struct NodesMenuRequest {
 }
 
 /// What a UiNode picked from the menu does once placed.
-#[derive(Clone, Copy, Debug, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema)]
 pub enum NodesMenuContext {
     /// Just placed - a right-click on empty canvas, or the palette.
     Place,
@@ -682,7 +683,7 @@ pub enum NodesMenuContext {
 }
 
 /// A wire dropped in empty space, waiting for a UiNode to land on its loose end.
-#[derive(Clone, Copy, Debug, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema)]
 pub enum DanglingWire {
     /// Dragged from an output pin: it feeds one of the new UiNode's main
     /// inputs.

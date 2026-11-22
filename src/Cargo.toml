@@ -84,6 +84,7 @@ egui-wgpu = "0.36"
 egui-winit = "0.36"
 egui_dock = "0.21"
 egui_extras = "0.36"
+egui-phosphor = "0.14"
 # 0.26 is on egui 0.37.
 egui_commonmark = { version = "0.25", default-features = false }
 egui_kittest = "0.36"

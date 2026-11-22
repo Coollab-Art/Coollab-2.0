@@ -98,6 +98,14 @@ fn nodes_off_screen_draw_nothing() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let on_screen = place(&mut editor, "generator.fs", Pos2::ZERO);
+    // Nothing selected, as below: the Inspector then shows the scene's
+    // properties both times.
+    editor
+        .run_command(Select {
+            nodes: BTreeSet::new(),
+            wires: Default::default(),
+        })
+        .unwrap();
     editor.settle();
     let shapes_before = shape_count(&editor);
     // Doubled eight times: 256, each paste one command.

@@ -1,0 +1,177 @@
+//! The menu while a search is typed: one ranked list of entries, each listed
+//! once however many places it has, those fitting what the menu was opened
+//! for first, the others greyed out with why.
+
+use super::{MenuAction, MenuEntry, MenuMemory, MenuView};
+use crate::widgets::{Enabled, add_enabled};
+use coollab_scenes::{EntrySpot, GroupBox, SecondaryTab};
+use utils::{ranked_by_similarity, similarity};
+
+const NAME_WEIGHT: f64 = 1.0;
+/// Slightly less than the name, so an exact name wins a tie.
+const KEYWORD_WEIGHT: f64 = 0.9;
+/// A tab's or a category's name, and a secondary tab's synonyms.
+const PLACE_WEIGHT: f64 = 0.6;
+const THRESHOLD: f64 = 0.5;
+
+/// The ranked list for `memory`'s query: Enter places the selected fitting
+/// result, the arrows move the selection over the fitting ones only.
+pub(super) fn search(
+    ui: &mut egui::Ui,
+    view: &MenuView,
+    entries: &[MenuEntry],
+    memory: &mut MenuMemory,
+) -> Option<MenuAction> {
+    let query = memory.query.trim().to_owned();
+    let ranked = ranked_by_similarity(&query, entries.iter(), |entry| keys(entry), THRESHOLD);
+    let (fitting, greyed): (Vec<&MenuEntry>, Vec<&MenuEntry>) =
+        ranked.into_iter().partition(|entry| entry.fits());
+    if fitting.is_empty() && greyed.is_empty() {
+        ui.weak("Nothing matches.");
+        return None;
+    }
+    let (down, up, enter) = ui.input_mut(|input| {
+        (
+            input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+            input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+            input.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
+        )
+    });
+    let last = fitting.len().saturating_sub(1);
+    if down {
+        memory.selected = (memory.selected + 1).min(last);
+    }
+    if up {
+        memory.selected = memory.selected.saturating_sub(1);
+    }
+    memory.selected = memory.selected.min(last);
+    if enter && let Some(entry) = fitting.get(memory.selected) {
+        return Some(place(entry));
+    }
+    let mut action = None;
+    egui::ScrollArea::vertical()
+        .id_salt("nodes_menu_search")
+        .show(ui, |ui| {
+            for (index, entry) in fitting.iter().enumerate() {
+                let (path, others) = paths(&query, entry);
+                let text = format!("{}    {path}", entry.name);
+                let row = ui.add(egui::Button::selectable(index == memory.selected, text));
+                row.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &entry.name)
+                });
+                view.hover(&row, entry, Some(&others));
+                if row.clicked() {
+                    action = Some(place(entry));
+                }
+            }
+            if !fitting.is_empty() && !greyed.is_empty() {
+                ui.separator();
+            }
+            for entry in greyed {
+                let (path, _) = paths(&query, entry);
+                let why = match &entry.fit {
+                    Err(error) => error.to_string(),
+                    Ok(_) => String::new(),
+                };
+                let text = format!("{}    {path}", entry.name);
+                add_enabled(
+                    ui,
+                    Enabled::No { why },
+                    egui::Button::selectable(false, text),
+                );
+            }
+        });
+    action
+}
+
+fn place(entry: &MenuEntry) -> MenuAction {
+    MenuAction::Place {
+        placing: entry.placing.clone(),
+        input: None,
+    }
+}
+
+/// What a search finds `entry` by, each with its weight.
+fn keys(entry: &MenuEntry) -> Vec<(String, f64)> {
+    let mut keys = vec![(entry.name.clone(), NAME_WEIGHT)];
+    keys.extend((entry.metadata.keywords.iter()).map(|keyword| (keyword.clone(), KEYWORD_WEIGHT)));
+    for spot in &entry.spots {
+        keys.extend(
+            place_names(spot)
+                .into_iter()
+                .map(|name| (name, PLACE_WEIGHT)),
+        );
+    }
+    keys
+}
+
+/// The names of `spot`'s tabs and category, and its secondary tab's
+/// synonyms: what a search may name the place by.
+fn place_names(spot: &EntrySpot) -> Vec<String> {
+    let mut names = vec![spot.main_tab.label().to_owned()];
+    if let Some(secondary) = spot.secondary_tab {
+        names.push(secondary.label().to_owned());
+        names.extend(
+            synonyms(secondary)
+                .iter()
+                .map(|synonym| (*synonym).to_owned()),
+        );
+    }
+    if let Some(GroupBox::Category(category)) = &spot.group_box {
+        names.push(category.clone());
+    }
+    names
+}
+
+/// Other words a user would search a secondary tab by.
+fn synonyms(secondary: SecondaryTab) -> &'static [&'static str] {
+    match secondary {
+        SecondaryTab::Modifiers => &["effect", "filter", "post-process"],
+        SecondaryTab::Blends => &["blend mode"],
+        SecondaryTab::Generators
+        | SecondaryTab::Renderers
+        | SecondaryTab::Transitions
+        | SecondaryTab::Analyzers
+        | SecondaryTab::Other => &[],
+    }
+}
+
+/// The path `entry` is shown with - the place whose name `query` matches
+/// best, else its first - and its other paths.
+fn paths(query: &str, entry: &MenuEntry) -> (String, Vec<String>) {
+    let score = |spot: &EntrySpot| {
+        (place_names(spot).iter())
+            .map(|name| similarity(query, name))
+            .fold(0.0, f64::max)
+    };
+    let best = (entry.spots.iter().enumerate())
+        .max_by(|(a_index, a), (b_index, b)| {
+            score(a).total_cmp(&score(b)).then(b_index.cmp(a_index))
+        })
+        .map(|(index, _)| index);
+    let mut all: Vec<String> = entry.spots.iter().map(path_of).collect();
+    all.dedup();
+    match best {
+        Some(best) => {
+            let shown = path_of(&entry.spots[best]);
+            all.retain(|path| *path != shown);
+            (shown, all)
+        }
+        None => (String::new(), all),
+    }
+}
+
+/// "Images > Generators > Blur".
+fn path_of(spot: &EntrySpot) -> String {
+    let mut parts = vec![spot.main_tab.label().to_owned()];
+    parts.extend(
+        spot.secondary_tab
+            .map(|secondary| secondary.label().to_owned()),
+    );
+    parts.extend(
+        spot.group_box
+            .as_ref()
+            .map(|group_box| group_box.label().to_owned()),
+    );
+    parts.join(" > ")
+}

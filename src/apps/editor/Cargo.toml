@@ -67,6 +67,7 @@ egui-wgpu = {workspace = true}
 # `accesskit`: describes the UI to screen readers.
 egui-winit = {workspace = true, features = ["accesskit"]}
 egui_extras = {workspace = true, features = ["default", "image", "file"]}
+egui-phosphor = {workspace = true}
 # The extra formats widen egui_extras' image loaders to gif/webp (feature
 # unification).
 image = { workspace = true, features = ["jpeg", "png", "gif", "webp"] }

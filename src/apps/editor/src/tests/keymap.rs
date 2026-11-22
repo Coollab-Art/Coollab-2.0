@@ -23,7 +23,13 @@ fn a_does_nothing_while_typing() {
     editor
         .run_command(commands::image_export_dialog::Open)
         .unwrap();
-    editor.ui().get_by_role(Role::TextInput).focus();
+    // The dialog's, drawn over the Inspector's fields.
+    editor
+        .ui()
+        .get_all_by_role(Role::TextInput)
+        .last()
+        .unwrap()
+        .focus();
     editor.settle();
 
     editor.ui().key_press(Key::A);
@@ -38,7 +44,13 @@ fn the_palette_opens_while_typing() {
     editor
         .run_command(commands::image_export_dialog::Open)
         .unwrap();
-    editor.ui().get_by_role(Role::TextInput).focus();
+    // The dialog's, drawn over the Inspector's fields.
+    editor
+        .ui()
+        .get_all_by_role(Role::TextInput)
+        .last()
+        .unwrap()
+        .focus();
     editor.settle();
 
     editor
