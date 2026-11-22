@@ -1110,7 +1110,6 @@ fn superkinds(kind: TypeKind) -> &'static [TypeKind] {
         TypeKind::Position3D | TypeKind::Direction3D | TypeKind::IntVector3 => &[TypeKind::Vector3],
         TypeKind::IntVector4 => &[TypeKind::Vector4],
         TypeKind::SignedNormalized
-        | TypeKind::Bool
         | TypeKind::RichText
         | TypeKind::Path
         | TypeKind::Enum

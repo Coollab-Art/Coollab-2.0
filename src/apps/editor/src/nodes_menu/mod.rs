@@ -16,12 +16,13 @@ use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::ReflectedRule;
 use coollab_formats::{AuthoredSceneKind, RuleId};
 use coollab_scenes::{
-    EntrySpot, GroupBox, MainTab, ParticleBox, SceneLibrary, SecondaryTab, main_tab_of,
+    EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab, SpotPlace,
+    TypeColumn,
 };
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use egui_phosphor::regular as icons;
 use masonry::masonry;
-use slots::{Interface, SlotId, SlotType};
+use slots::SlotId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
@@ -60,9 +61,6 @@ struct MenuEntry {
     search_keys: Vec<(String, f64)>,
     /// The label of each input it has, for its pin buttons.
     input_labels: BTreeMap<SlotId, String>,
-    /// The type of its one pin, for a UiNode intrinsic to the scene: its
-    /// column of the Inputs & Outputs grid.
-    pin_type: Option<SlotType>,
 }
 
 impl MenuEntry {
@@ -260,25 +258,12 @@ fn menu_entries(
                 .flat_map(|interface| interface.inputs.iter())
                 .map(|input| (input.contract.id.clone(), input.label().to_owned()))
                 .collect(),
-            pin_type: intrinsic_pin_type(&entry.placing, entry.interface.as_deref()),
             name: entry.name.to_owned(),
             description: entry.metadata.description.clone(),
             spots: entry.spots.into_owned(),
             placing: entry.placing,
         })
         .collect()
-}
-
-/// The type of the one pin of `placing`, a UiNode intrinsic to the scene of
-/// `interface`: an Output's input, any other's output.
-fn intrinsic_pin_type(placing: &Placing, interface: Option<&Interface>) -> Option<SlotType> {
-    let Placing::Intrinsic(_) = placing else {
-        return None;
-    };
-    let interface = interface?;
-    (interface.outputs.first())
-        .map(|output| output.contract.slot_type())
-        .or_else(|| (interface.inputs.first()).map(|input| input.contract.slot_type()))
 }
 
 /// What the menu's views read.
@@ -377,8 +362,14 @@ impl MenuView<'_> {
         };
         let mut boxes: BTreeMap<Option<GroupBox>, Vec<&MenuEntry>> = BTreeMap::new();
         for (entry, spot) in in_tab(fitting, main_tab) {
+            let group_box = match &spot.place {
+                SpotPlace::GroupBox(group_box) => Some(group_box.clone()),
+                SpotPlace::Flat => None,
+                // The Inputs & Outputs grid's, which this tab is not.
+                SpotPlace::Cell { .. } => continue,
+            };
             if spot.secondary_tab == secondary_tab {
-                let listed = boxes.entry(spot.group_box.clone()).or_default();
+                let listed = boxes.entry(group_box).or_default();
                 // Once per box, though it may have several spots there.
                 if !listed.iter().any(|known| known.placing == entry.placing) {
                     listed.push(entry);
@@ -398,16 +389,14 @@ impl MenuView<'_> {
     /// are, a column per type, by family; the row labels stay while the
     /// columns scroll.
     fn intrinsic_grid(&self, ui: &mut egui::Ui, fitting: &[&MenuEntry]) -> Option<MenuAction> {
-        // By row - its group box - then column.
-        let mut cells: BTreeMap<(&GroupBox, (MainTab, String)), &MenuEntry> = BTreeMap::new();
+        let mut cells: BTreeMap<(IntrinsicRow, &TypeColumn), &MenuEntry> = BTreeMap::new();
         for (entry, spot) in in_tab(fitting, MainTab::InputsAndOutputs) {
-            if let (Some(row), Some(pin_type)) = (&spot.group_box, &entry.pin_type) {
-                cells.insert((row, (main_tab_of(pin_type), pin_type.to_string())), entry);
+            if let SpotPlace::Cell { row, column } = &spot.place {
+                cells.insert((*row, column), entry);
             }
         }
-        let rows: BTreeSet<&GroupBox> = cells.keys().map(|(row, _)| *row).collect();
-        let columns: BTreeSet<&(MainTab, String)> =
-            cells.keys().map(|(_, column)| column).collect();
+        let rows: BTreeSet<IntrinsicRow> = cells.keys().map(|(row, _)| *row).collect();
+        let columns: BTreeSet<&TypeColumn> = cells.keys().map(|(_, column)| *column).collect();
         let row_height = TILE_HEIGHT + ui.spacing().item_spacing.y;
         let mut action = None;
         ui.horizontal_top(|ui| {
@@ -429,13 +418,13 @@ impl MenuView<'_> {
                 .id_salt("nodes_menu_intrinsic_grid")
                 .show(ui, |ui| {
                     egui::Grid::new("nodes_menu_intrinsic_cells").show(ui, |ui| {
-                        for (_, type_name) in &columns {
-                            ui.weak(type_name);
+                        for column in &columns {
+                            ui.weak(&column.type_name);
                         }
                         ui.end_row();
                         for row in &rows {
                             for column in &columns {
-                                match cells.get(&(*row, (*column).clone())) {
+                                match cells.get(&(*row, *column)) {
                                     Some(entry) => {
                                         if let Some(picked) = self.tile(ui, entry) {
                                             action = Some(picked);

@@ -58,6 +58,34 @@ pub enum GroupBox {
     /// For an entry naming no category.
     Other,
     Particles(ParticleBox),
+}
+
+/// One place an entry is listed at; an entry may be listed at several.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EntrySpot {
+    pub main_tab: MainTab,
+    pub secondary_tab: Option<SecondaryTab>,
+    /// Where in its tab's layout.
+    pub place: SpotPlace,
+}
+
+/// Where an entry sits in its tab, whose layout decides which.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SpotPlace {
+    /// In a tab of one flat grid.
+    Flat,
+    GroupBox(GroupBox),
+    /// A cell of the Inputs & Outputs grid: a row per what the UiNode is, a
+    /// column per the type of its one pin.
+    Cell {
+        row: IntrinsicRow,
+        column: TypeColumn,
+    },
+}
+
+/// A row of the Inputs & Outputs grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::EnumIter)]
+pub enum IntrinsicRow {
     Inputs,
     /// Time, Date, Render Size: what a scene inherits from the one placing
     /// it.
@@ -66,13 +94,12 @@ pub enum GroupBox {
     Values,
 }
 
-/// One place an entry is listed at; an entry may be listed at several.
+/// A column of the Inputs & Outputs grid: a type, the columns grouped by the
+/// main tab of their type.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct EntrySpot {
+pub struct TypeColumn {
     pub main_tab: MainTab,
-    pub secondary_tab: Option<SecondaryTab>,
-    /// `None` in a tab of one flat grid.
-    pub group_box: Option<GroupBox>,
+    pub type_name: String,
 }
 
 impl MainTab {
@@ -138,10 +165,31 @@ impl GroupBox {
             GroupBox::Category(name) => name,
             GroupBox::Other => "Other",
             GroupBox::Particles(particle_box) => particle_box.label(),
-            GroupBox::Inputs => "Inputs",
-            GroupBox::InheritedInputs => "Inherited inputs",
-            GroupBox::Outputs => "Outputs",
-            GroupBox::Values => "Values",
+        }
+    }
+}
+
+impl IntrinsicRow {
+    pub fn label(self) -> &'static str {
+        match self {
+            IntrinsicRow::Inputs => "Inputs",
+            IntrinsicRow::InheritedInputs => "Inherited inputs",
+            IntrinsicRow::Outputs => "Outputs",
+            IntrinsicRow::Values => "Values",
+        }
+    }
+}
+
+impl SpotPlace {
+    /// What a path through the menu names it by: "Glow", "Inputs > Number";
+    /// `None` in a flat grid.
+    pub fn label(&self) -> Option<String> {
+        match self {
+            SpotPlace::Flat => None,
+            SpotPlace::GroupBox(group_box) => Some(group_box.label().to_owned()),
+            SpotPlace::Cell { row, column } => {
+                Some(format!("{} > {}", row.label(), column.type_name))
+            }
         }
     }
 }
@@ -215,14 +263,14 @@ pub fn rule_spots(rule: &ReflectedRule) -> Vec<EntrySpot> {
         return vec![EntrySpot {
             main_tab: MainTab::Particles,
             secondary_tab: None,
-            group_box: None,
+            place: SpotPlace::Flat,
         }];
     }
     (boxes.into_iter())
         .map(|particle_box| EntrySpot {
             main_tab: MainTab::Particles,
             secondary_tab: None,
-            group_box: Some(GroupBox::Particles(particle_box)),
+            place: SpotPlace::GroupBox(GroupBox::Particles(particle_box)),
         })
         .collect()
 }
@@ -248,7 +296,7 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
             spots.push(EntrySpot {
                 main_tab: MainTab::Particles,
                 secondary_tab: None,
-                group_box: Some(GroupBox::Particles(ParticleBox::Renderers)),
+                place: SpotPlace::GroupBox(GroupBox::Particles(ParticleBox::Renderers)),
             });
         }
     }
@@ -262,20 +310,35 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
 /// particle scene's Tables of particles with the spawners; `None` for one
 /// placing a scene or a rule.
 pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
-    let (main_tab, group_box) = match kind {
-        UiNodeKind::Input(_) => (MainTab::InputsAndOutputs, GroupBox::Inputs),
-        UiNodeKind::InheritedInput(_) => (MainTab::InputsAndOutputs, GroupBox::InheritedInputs),
-        UiNodeKind::Output(_) => (MainTab::InputsAndOutputs, GroupBox::Outputs),
-        UiNodeKind::Value(_) => (MainTab::InputsAndOutputs, GroupBox::Values),
+    let row = match kind {
+        UiNodeKind::Input(_) => IntrinsicRow::Inputs,
+        UiNodeKind::InheritedInput(_) => IntrinsicRow::InheritedInputs,
+        UiNodeKind::Output(_) => IntrinsicRow::Outputs,
+        UiNodeKind::Value(_) => IntrinsicRow::Values,
         UiNodeKind::TableOfParticles(_) => {
-            (MainTab::Particles, GroupBox::Particles(ParticleBox::Spawn))
+            return Some(EntrySpot {
+                main_tab: MainTab::Particles,
+                secondary_tab: None,
+                place: SpotPlace::GroupBox(GroupBox::Particles(ParticleBox::Spawn)),
+            });
         }
         UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => return None,
     };
+    let interface = kind.own_interface()?.ok()?;
+    // Its one pin: an Output's input, any other's output.
+    let pin_type = (interface.outputs.first())
+        .map(|output| output.contract.slot_type())
+        .or_else(|| (interface.inputs.first()).map(|input| input.contract.slot_type()))?;
     Some(EntrySpot {
-        main_tab,
+        main_tab: MainTab::InputsAndOutputs,
         secondary_tab: None,
-        group_box: Some(group_box),
+        place: SpotPlace::Cell {
+            row,
+            column: TypeColumn {
+                main_tab: main_tab_of(&pin_type),
+                type_name: pin_type.to_string(),
+            },
+        },
     })
 }
 
@@ -298,7 +361,7 @@ fn scene_spots_in_tab(
                 .map(|group_box| EntrySpot {
                     main_tab,
                     secondary_tab,
-                    group_box: Some(group_box),
+                    place: SpotPlace::GroupBox(group_box),
                 })
                 .collect()
         }
@@ -312,7 +375,7 @@ fn scene_spots_in_tab(
         | MainTab::InputsAndOutputs => vec![EntrySpot {
             main_tab,
             secondary_tab: None,
-            group_box: None,
+            place: SpotPlace::Flat,
         }],
     }
 }
@@ -397,7 +460,7 @@ fn box_of_role(role: ElementRole) -> Option<ParticleBox> {
 mod tests {
     use super::*;
     use crate::{Library, LibraryEntry, LibraryEntryId};
-    use coollab_formats::{ParticleRuleText, built_in_scenes};
+    use coollab_formats::{ParticleRuleText, built_in_scenes, intrinsic_ui_node_entry};
     use slots::SimpleType;
     use std::path::Path;
 
@@ -408,8 +471,8 @@ mod tests {
         .reflect()
         .unwrap();
         (rule_spots(&rule).into_iter())
-            .map(|spot| match spot.group_box {
-                Some(GroupBox::Particles(particle_box)) => particle_box,
+            .map(|spot| match spot.place {
+                SpotPlace::GroupBox(GroupBox::Particles(particle_box)) => particle_box,
                 other => panic!("a rule in {other:?}"),
             })
             .collect()
@@ -439,7 +502,7 @@ void main() { gl_FragColor = vec4(1.0); }"#;
         let in_images = |group_box: GroupBox| EntrySpot {
             main_tab: MainTab::Images,
             secondary_tab: Some(SecondaryTab::Generators),
-            group_box: Some(group_box),
+            place: SpotPlace::GroupBox(group_box),
         };
         assert_eq!(
             entry.spots(),
@@ -532,13 +595,33 @@ fn init() -> InitOut { return InitOut(vec4(1.0), 0.1, 0.0); }
         assert!(entry.spots().contains(&EntrySpot {
             main_tab: MainTab::Images,
             secondary_tab: Some(SecondaryTab::Renderers),
-            group_box: Some(GroupBox::Other),
+            place: SpotPlace::GroupBox(GroupBox::Other),
         }));
         assert!(entry.spots().contains(&EntrySpot {
             main_tab: MainTab::Particles,
             secondary_tab: None,
-            group_box: Some(GroupBox::Particles(ParticleBox::Renderers)),
+            place: SpotPlace::GroupBox(GroupBox::Particles(ParticleBox::Renderers)),
         }));
+    }
+
+    /// The Inputs & Outputs grid's row is what the UiNode is, its column the
+    /// type of its pin: a Number Input and a Number Value share a column.
+    #[test]
+    fn an_intrinsic_ui_node_is_a_cell_of_the_inputs_and_outputs_grid() {
+        let cell = |id: &str| {
+            let entry = intrinsic_ui_node_entry(id).unwrap();
+            match intrinsic_ui_node_spot(&entry.kind).unwrap().place {
+                SpotPlace::Cell { row, column } => (row, column),
+                place => panic!("{id} in {place:?}"),
+            }
+        };
+        let (input_row, input_column) = cell("input.number");
+        let (value_row, value_column) = cell("value.number");
+        assert_eq!(input_row, IntrinsicRow::Inputs);
+        assert_eq!(value_row, IntrinsicRow::Values);
+        assert_eq!(input_column, value_column);
+        assert_eq!(cell("input.current_time").0, IntrinsicRow::InheritedInputs);
+        assert_ne!(cell("output.image").1, input_column);
     }
 
     #[test]
@@ -548,7 +631,7 @@ fn init() -> InitOut { return InitOut(vec4(1.0), 0.1, 0.0); }
             [EntrySpot {
                 main_tab: MainTab::Tables,
                 secondary_tab: None,
-                group_box: None,
+                place: SpotPlace::Flat,
             }]
         );
     }

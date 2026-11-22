@@ -20,8 +20,8 @@ mod spots;
 
 pub use source::{CopySource, Format, SceneCopySource};
 pub use spots::{
-    EntrySpot, GroupBox, MainTab, ParticleBox, SecondaryTab, entry_spots, intrinsic_ui_node_spot,
-    main_tab_of, rule_spots, scene_spots,
+    EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SecondaryTab, SpotPlace, TypeColumn,
+    entry_spots, intrinsic_ui_node_spot, main_tab_of, rule_spots, scene_spots,
 };
 
 use compiler::particles::ReflectedRule;

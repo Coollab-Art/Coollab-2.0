@@ -7,7 +7,7 @@ use crate::document::Edit;
 use crate::document::test_support::{POST_PROCESS, entry_id};
 use crate::placeable;
 use crate::test_harness::TestEditor;
-use coollab_scenes::GroupBox;
+use coollab_scenes::{GroupBox, SpotPlace};
 use egui::Pos2;
 use scene_format::EntryMetadata;
 use std::collections::BTreeSet;
@@ -80,7 +80,7 @@ fn a_project_scene_s_categories_move_its_spots() {
             .get(&scene)
             .unwrap()
             .iter())
-        .any(|spot| spot.group_box == Some(GroupBox::Category(category.to_owned())))
+        .any(|spot| spot.place == SpotPlace::GroupBox(GroupBox::Category(category.to_owned())))
     };
     assert!(!in_category(&editor, "Mine"));
     editor

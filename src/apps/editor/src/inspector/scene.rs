@@ -8,7 +8,7 @@ use crate::command::commands::scene;
 use crate::document::{Document, EntryInProject, SceneId};
 use crate::placeable;
 use crate::widgets::{Lines, cached, chips_field, text_field_committed_on_blur};
-use coollab_scenes::{EntrySpot, GroupBox, SceneLibrary};
+use coollab_scenes::{EntrySpot, GroupBox, SceneLibrary, SpotPlace};
 use egui::Ui;
 use scene_format::EntryMetadata;
 use std::collections::BTreeMap;
@@ -104,7 +104,7 @@ fn category_suggestions(document: &Document, library: &SceneLibrary, id: SceneId
     let mut counted: BTreeMap<String, usize> = BTreeMap::new();
     for entry in placeable::entries(document, library, id) {
         for spot in entry.spots.iter().filter(|spot| shares_a_spot(spot)) {
-            if let Some(GroupBox::Category(category)) = &spot.group_box {
+            if let SpotPlace::GroupBox(GroupBox::Category(category)) = &spot.place {
                 *counted.entry(category.clone()).or_default() += 1;
             }
         }

@@ -6,7 +6,7 @@ use crate::command::commands::scene;
 use crate::document::test_support::image_output;
 use crate::node_graph::{DanglingWire, NodesMenuContext};
 use crate::test_harness::TestEditor;
-use coollab_scenes::GroupBox;
+use coollab_scenes::{GroupBox, SpotPlace};
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
 use scene_format::EntryMetadata;
@@ -112,6 +112,7 @@ fn editing_a_scene_s_categories_moves_it_in_the_menu() {
         .unwrap()
         .clone();
     assert!(
-        (spots.iter()).any(|spot| spot.group_box == Some(GroupBox::Category("Mine".to_owned())))
+        (spots.iter())
+            .any(|spot| spot.place == SpotPlace::GroupBox(GroupBox::Category("Mine".to_owned())))
     );
 }

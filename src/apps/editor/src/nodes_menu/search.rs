@@ -4,7 +4,7 @@
 
 use super::{MenuAction, MenuEntry, MenuMemory, MenuView};
 use crate::widgets::{Enabled, add_enabled, cached};
-use coollab_scenes::{EntrySpot, GroupBox, SecondaryTab};
+use coollab_scenes::{EntrySpot, GroupBox, SecondaryTab, SpotPlace};
 use scene_format::EntryMetadata;
 use std::sync::Arc;
 use utils::{ranked_by_similarity, similarity};
@@ -158,7 +158,7 @@ fn spot_names(spot: &EntrySpot) -> Vec<String> {
                 .map(|synonym| (*synonym).to_owned()),
         );
     }
-    if let Some(GroupBox::Category(category)) = &spot.group_box {
+    if let SpotPlace::GroupBox(GroupBox::Category(category)) = &spot.place {
         names.push(category.clone());
     }
     names
@@ -208,10 +208,6 @@ fn path_of(spot: &EntrySpot) -> String {
         spot.secondary_tab
             .map(|secondary| secondary.label().to_owned()),
     );
-    parts.extend(
-        spot.group_box
-            .as_ref()
-            .map(|group_box| group_box.label().to_owned()),
-    );
+    parts.extend(spot.place.label());
     parts.join(" > ")
 }
