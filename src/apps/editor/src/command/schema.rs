@@ -25,7 +25,7 @@ pub struct Xy {
 #[schemars(rename = "OutPin")]
 pub struct OutPin {
     pub node: NodeId,
-    /// A stable hash of the output's name; `0` is every node's image output.
+    /// A stable hash of the output's name (`output_id`).
     pub output: u64,
 }
 

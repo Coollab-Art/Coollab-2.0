@@ -2,7 +2,7 @@ use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
 use crate::document::{Document, PlacingRule, SceneId};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
-use crate::placeable::{self, Fit, PlaceableEntry};
+use crate::placeable::{self, PlaceableEntry};
 use compiler::particles::ReflectedRule;
 use coollab_formats::RuleId;
 use coollab_scenes::{GroupBox, SceneLibrary};
@@ -69,7 +69,7 @@ fn nodes_menu(
     library: &SceneLibrary,
     document: &Document,
     into: SceneId,
-    context: &NodesMenuContext,
+    context: NodesMenuContext,
 ) -> Option<Placing> {
     // The menu's choice, kept while it is closed.
     let source_id = ui.id().with("nodes_menu_source");
@@ -86,12 +86,12 @@ fn nodes_menu(
     // Categories.md`.
     let entries = placeable::entries(document, library, into);
     let offered: Vec<&PlaceableEntry> = (entries.iter())
-        .filter(|entry| matches!(entry.fit(document, context), Fit::Fits { .. }))
         .filter(|entry| match source {
             Source::Library => matches!(entry.placing, Placing::Scene(SceneToRun::Library(_))),
             Source::Project => entry.is_the_project_s(),
             Source::Graph => matches!(entry.placing, Placing::InputOutput(_)),
         })
+        .filter(|entry| entry.fit(document, context).is_ok())
         .collect();
     match source {
         Source::Library | Source::Project => {
@@ -301,7 +301,7 @@ pub fn show_nodes_menu_modal(
     let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
         ui.set_width(size.x);
         ui.set_height(size.y);
-        if let Some(placing) = nodes_menu(ui, scene_library, document, into, &context) {
+        if let Some(placing) = nodes_menu(ui, scene_library, document, into, context) {
             picked = Some(placing);
             ui.close();
         }
@@ -325,6 +325,8 @@ pub fn show_nodes_menu_modal(
             pos: at,
         }),
         NodesMenuContext::CompleteWire(dangling) => {
+            // TODO(Nodes Menu) pin buttons when several inputs accept the
+            // wire (a transition's From and To): the first is wired.
             commands.push(commands::graph::AddNodeCompletingWire {
                 placing,
                 pos: at,

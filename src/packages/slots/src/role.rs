@@ -557,18 +557,18 @@ impl Archetype {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        Accepts, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, OutputSlot,
+        OutputSlotContract, Produces, SimpleType, SlotId, TypeKind,
+    };
 
     /// An interface whose inputs play `parts` in that order, plus the
     /// output playing `output`.
-    fn playing(parts: &[ArchetypePart], output: ArchetypePart) -> crate::Interface {
-        use crate::{
-            Accepts, Encoding, FloatWidth, InputSlot, InputSlotContract, OutputSlot,
-            OutputSlotContract, Produces, SimpleType, SlotId, TypeKind,
-        };
+    fn playing(parts: &[ArchetypePart], output: ArchetypePart) -> Interface {
         let number = || SimpleType::single(TypeKind::Number);
         let input = |index: usize, part: ArchetypePart| {
             let mut contract = InputSlotContract::new(
-                SlotId::new(&format!("input_{index}")).unwrap(),
+                SlotId::new(format!("input_{index}")).unwrap(),
                 number(),
                 Accepts::only(Encoding::Number(FloatWidth::F64)),
             );
@@ -581,7 +581,7 @@ mod tests {
             Produces::AtRuntime,
         );
         output_contract.role = Some(Role::Archetype(output));
-        crate::Interface {
+        Interface {
             inputs: (parts.iter().enumerate())
                 .map(|(index, part)| input(index, *part))
                 .collect(),
@@ -602,7 +602,7 @@ mod tests {
             ],
             ArchetypePart::TransitionOutput,
         );
-        let roles = |interface: &crate::Interface| -> Vec<Option<Role>> {
+        let roles = |interface: &Interface| -> Vec<Option<Role>> {
             (interface.main_inputs().into_iter())
                 .map(|input| input.contract.role.clone())
                 .collect()

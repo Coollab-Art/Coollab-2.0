@@ -6,15 +6,15 @@ use crate::command::{
     CommandQueue, Risk, StaticRisk,
 };
 use crate::document::{Edit, EntryInProject, NodeId, UiNode, input_id, output_id};
-use crate::node_graph::{GraphContent, NodesMenuContext};
-use crate::placeable::{Fit, fit};
+use crate::node_graph::GraphContent;
+use crate::placeable::{WireToFit, fit};
 use egui::{Pos2, Rect};
 use egui_noodle::Wire;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result};
+use utils::{OptionExt, Result, ResultExt};
 
 /// Place a new node in the middle of a wire: the wire's source feeds one of
 /// its main inputs, its main output feeds the wire's old target
@@ -35,29 +35,15 @@ pub struct InsertNodeIntoWire {
 }
 
 impl InsertNodeIntoWire {
-    /// The input and the output of the node to wire, if the entry fits the
-    /// wire; why not otherwise.
+    /// The input and the output of the node to wire; why the entry can't sit
+    /// on the wire otherwise.
     fn pins(&self, ctx: &CommandContext) -> Result<(SlotId, SlotId)> {
         let interface = (self.placing.interface(ctx))
             .with_context(|| format!("{} is gone", self.placing.name()))?;
-        let context = NodesMenuContext::InsertIntoWire(self.wire);
-        let (inputs, output) = match fit(ctx.document, &interface, &context) {
-            Fit::Fits { inputs, output } => (inputs, output),
-            Fit::DoesNotFit(error) => {
-                return Err(error
-                    .context(format!("{} cannot sit on the wire", self.placing.name()))
-                    .fix("place it beside the wire instead"));
-            }
-        };
-        let input = match &self.input {
-            Some(input) => (inputs.contains(input))
-                .then(|| input.clone())
-                .with_context(|| format!("its input '{input}' does not accept the wire"))?,
-            None => (inputs.into_iter().next())
-                .internal_context("an entry fitting a wire with no input accepting it")?,
-        };
-        let output = output.internal_context("an entry fitting a wire with no output plugging")?;
-        Ok((input, output))
+        let fits = fit(ctx.document, &interface, WireToFit::Through(self.wire))
+            .with_context(|| format!("{} cannot sit on the wire", self.placing.name()))
+            .map_err(|error| error.fix("place it beside the wire instead"))?;
+        Ok((fits.input(self.input.as_ref())?, fits.output()?))
     }
 }
 
@@ -130,12 +116,7 @@ impl Command for InsertNodeIntoWire {
         if let unavailable @ Availability::Unavailable { .. } = self.placing.require(ctx) {
             return unavailable;
         }
-        require_wire(ctx, self.wire).and_then(|| match self.pins(ctx) {
-            Ok(_) => Availability::Available,
-            Err(error) => Availability::Unavailable {
-                reason: error.to_string(),
-            },
-        })
+        require_wire(ctx, self.wire).and_then(|| Availability::from(&self.pins(ctx)))
     }
 
     fn display_name(&self) -> String {

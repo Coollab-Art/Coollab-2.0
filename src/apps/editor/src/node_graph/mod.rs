@@ -15,6 +15,7 @@ mod style;
 
 pub use content::{GraphContent, PerformanceBadges};
 
+use crate::placeable::WireToFit;
 use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
@@ -688,6 +689,22 @@ pub enum DanglingWire {
     FromOutput(#[schemars(with = "crate::command::schema::OutPin")] OutPin<NodeId>),
     /// Dragged from an input pin: the new UiNode's main output feeds it.
     ToInput(#[schemars(with = "crate::command::schema::InPin")] InPin<NodeId>),
+}
+
+impl NodesMenuContext {
+    /// The wire an entry is offered for; `None` for one just placed.
+    pub fn wire_to_fit(&self) -> Option<WireToFit> {
+        match self {
+            NodesMenuContext::Place => None,
+            NodesMenuContext::CompleteWire(DanglingWire::FromOutput(from)) => {
+                Some(WireToFit::FromOutput(*from))
+            }
+            NodesMenuContext::CompleteWire(DanglingWire::ToInput(to)) => {
+                Some(WireToFit::ToInput(*to))
+            }
+            NodesMenuContext::InsertIntoWire(wire) => Some(WireToFit::Through(*wire)),
+        }
+    }
 }
 
 impl DanglingWire {

@@ -5,15 +5,15 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NodeId, input_id, output_id};
+use crate::document::{Edit, input_id, output_id};
 use crate::node_graph::{DanglingWire, NodesMenuContext};
-use crate::placeable::{Fit, fit};
+use crate::placeable::fit;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
-use utils::{OptionExt, Result};
+use utils::{OptionExt, Result, ResultExt, user_error};
 
 /// Place a node on the loose end of a wire dropped in empty space, and wire
 /// it in: the output the wire came from feeds one of the node's main inputs,
@@ -32,29 +32,25 @@ pub struct AddNodeCompletingWire {
 }
 
 impl AddNodeCompletingWire {
-    /// The pin of the node to wire, if the entry fits the wire; why not
-    /// otherwise.
+    /// The pin of the node to wire: the input fed, for a wire dropped from
+    /// an output, the output feeding, for one dropped from an input; why the
+    /// entry can't complete the wire otherwise.
     fn pin(&self, ctx: &CommandContext) -> Result<SlotId> {
         let interface = (self.placing.interface(ctx))
             .with_context(|| format!("{} is gone", self.placing.name()))?;
         let context = NodesMenuContext::CompleteWire(self.dangling);
-        let (inputs, output) = match fit(ctx.document, &interface, &context) {
-            Fit::Fits { inputs, output } => (inputs, output),
-            Fit::DoesNotFit(error) => {
-                return Err(
-                    error.context(format!("{} cannot complete the wire", self.placing.name()))
-                );
-            }
-        };
+        let wire = context
+            .wire_to_fit()
+            .internal_context("a dangling wire fits no wire")?;
+        let fits = fit(ctx.document, &interface, wire)
+            .with_context(|| format!("{} cannot complete the wire", self.placing.name()))?;
         match (self.dangling, &self.input) {
-            (DanglingWire::FromOutput(_), Some(input)) => (inputs.contains(input))
-                .then(|| input.clone())
-                .with_context(|| format!("its input '{input}' does not accept the wire")),
-            (DanglingWire::FromOutput(_), None) => (inputs.into_iter().next())
-                .internal_context("an entry fitting a wire with no input accepting it"),
-            (DanglingWire::ToInput(_), _) => {
-                output.internal_context("an entry fitting a wire with no output plugging")
-            }
+            (DanglingWire::FromOutput(_), chosen) => fits.input(chosen.as_ref()),
+            (DanglingWire::ToInput(_), None) => fits.output(),
+            (DanglingWire::ToInput(_), Some(_)) => Err(user_error!(
+                "`input` names an input of the new node, which a wire dropped from an input does not feed"
+            )
+            .fix("leave `input` out")),
         }
     }
 }
@@ -64,7 +60,7 @@ impl Command for AddNodeCompletingWire {
         let scene = (ctx.document.scene_of(self.dangling.node()))
             .internal_context("completing a wire from no node of any scene")?;
         let pin = self.pin(ctx)?;
-        let id: NodeId = ctx.node_ids.mint();
+        let id = ctx.node_ids.mint();
         let kind = placed_kind(ctx, &self.placing, scene)?;
         ctx.apply(Edit::AddNode {
             id,

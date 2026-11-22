@@ -49,14 +49,6 @@ pub enum PlugInto {
 }
 
 impl PlugInto {
-    /// Whether it plugs: allowed, or reading rows.
-    pub fn plugs(&self) -> bool {
-        match self {
-            PlugInto::Allowed(_) | PlugInto::RowsRead => true,
-            PlugInto::Refused { .. } => false,
-        }
-    }
-
     fn refused(error: Error) -> Self {
         PlugInto::Refused {
             error,
@@ -76,9 +68,7 @@ impl Interface {
     /// What wiring `from` into `input`, labelled `label`, takes: the type
     /// `input` has once the scene is placed with the wire - its other inputs
     /// as `wired` says, a generic one nothing is wired into at the type it
-    /// declares, so a wire into one input is not refused for another left to
-    /// wire - then [`plug`] between the two ends. The one rule the editor
-    /// draws a wire by and the nodes menu offers an entry by.
+    /// declares - then [`plug`] between the two ends.
     pub fn plug_into(
         &self,
         input: &SlotPath,
@@ -101,12 +91,21 @@ impl Interface {
         if wired_whole && placement.rows_read.contains_key(&input.slot) {
             return PlugInto::RowsRead;
         }
-        let Some(to_type) = (self.input(input.slot.as_str()))
-            .and_then(|slot| slot.contract.bound_type(&placement.bound_types).ok())
-            .and_then(|slot_type| slot_type.member_type(&input.member))
-        else {
+        let Some(slot) = self.input(input.slot.as_str()) else {
             return PlugInto::refused(internal_error!(
                 "wiring into '{}', which its scene does not declare",
+                input.slot
+            ));
+        };
+        let bound = match slot.contract.bound_type(&placement.bound_types) {
+            Ok(bound) => bound,
+            Err(error) => {
+                return PlugInto::refused(error.context(format!("wiring into '{}'", input.slot)));
+            }
+        };
+        let Some(to_type) = bound.member_type(&input.member) else {
+            return PlugInto::refused(internal_error!(
+                "wiring into a member of '{}' its type does not have",
                 input.slot
             ));
         };
@@ -252,7 +251,7 @@ mod tests {
             PlugEnd::of_output(&table_of_x(), None),
             |_| None,
         );
-        assert!(plugged.plugs());
+        assert!(matches!(plugged, PlugInto::Allowed(_)));
     }
 
     fn table_of_x() -> SlotType {

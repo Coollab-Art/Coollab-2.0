@@ -1,18 +1,21 @@
 //! What an entry fits when the nodes menu completes a wire: what plugs into
 //! its main pins (`placeable::fit`), and the pins a command then wires.
 
-use super::{nodes, place, reload_library_file, wires};
+use super::{connect, nodes, place, reload_library_file, wires};
+use crate::command::CommandCompletion;
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{AddNode, AddNodeCompletingWire, InsertNodeIntoWire};
 use crate::document::test_support::{entry_id, image_output};
 use crate::document::{NodeId, input_id, output_id};
 use crate::node_graph::{DanglingWire, NodesMenuContext};
-use crate::placeable::{self, Fit};
+use crate::placeable::{self, Fits};
 use crate::test_harness::TestEditor;
 use coollab_formats::{GRAPH_UI_NODE_PIN, built_in_scenes};
 use coollab_scenes::LibraryEntryId;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
+use slots::SlotId;
+use utils::Result;
 
 /// A transition of two images, `startImage` to `endImage`.
 const TRANSITION: &str = r#"/*{ "INPUTS": [
@@ -23,7 +26,7 @@ const TRANSITION: &str = r#"/*{ "INPUTS": [
 void main() { gl_FragColor = mix(IMG_NORM_PIXEL(startImage, isf_FragNormCoord), IMG_NORM_PIXEL(endImage, isf_FragNormCoord), progress); }"#;
 
 /// How the library entry `name` fits `context`, in the shown scene.
-fn fit_of(editor: &TestEditor, name: &str, context: NodesMenuContext) -> Fit {
+fn fit_of(editor: &TestEditor, name: &str, context: NodesMenuContext) -> Result<Fits> {
     let entries = placeable::entries(
         editor.document(),
         editor.scene_library(),
@@ -34,11 +37,7 @@ fn fit_of(editor: &TestEditor, name: &str, context: NodesMenuContext) -> Fit {
         .iter()
         .find(|entry| entry.placing == placing)
         .unwrap();
-    entry.fit(editor.document(), &context)
-}
-
-fn fits(fit: &Fit) -> bool {
-    matches!(fit, Fit::Fits { .. })
+    entry.fit(editor.document(), context)
 }
 
 fn built_in(id: &str) -> LibraryEntryId {
@@ -55,15 +54,10 @@ fn an_image_output_s_wire_fits_modifiers_and_transitions_not_generators() {
     reload_library_file(&mut editor, "transition.fs", TRANSITION);
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     let dragged = NodesMenuContext::CompleteWire(DanglingWire::FromOutput(image_output(generator)));
-    assert!(fits(&fit_of(&editor, "post.fs", dragged)));
-    let Fit::Fits { inputs, .. } = fit_of(&editor, "transition.fs", dragged) else {
-        panic!("a transition takes an image");
-    };
-    assert_eq!(inputs.len(), 2, "From and To both accept it");
-    let Fit::DoesNotFit(error) = fit_of(&editor, "generator.fs", dragged) else {
-        panic!("a generator takes no image");
-    };
-    assert!(!error.to_string().is_empty());
+    assert!(fit_of(&editor, "post.fs", dragged).is_ok());
+    let transition = fit_of(&editor, "transition.fs", dragged).unwrap();
+    assert_eq!(transition.inputs.len(), 2, "From and To both accept it");
+    assert!(fit_of(&editor, "generator.fs", dragged).is_err());
 }
 
 /// Completing a wire on a transition's To connects To.
@@ -77,7 +71,7 @@ fn completing_on_a_transition_s_to_connects_to() {
         placing: entry_id("transition.fs").into(),
         pos: Pos2::new(300.0, 0.0),
         dangling: DanglingWire::FromOutput(image_output(generator)),
-        input: Some(slots::SlotId::new("end_image").unwrap()),
+        input: Some(SlotId::new("end_image").unwrap()),
     });
     let into: Vec<InPin<NodeId>> = wires(&editor).into_iter().map(|wire| wire.to).collect();
     assert_eq!(
@@ -98,7 +92,7 @@ fn an_input_s_wire_fits_generators_of_its_type() {
         node: post,
         input: input_id("input_image"),
     }));
-    assert!(fits(&fit_of(&editor, "generator.fs", dragged)));
+    assert!(fit_of(&editor, "generator.fs", dragged).is_ok());
 }
 
 /// An entry with no archetype takes the wire into its first input that
@@ -139,7 +133,7 @@ fn inserting_a_modifier_into_a_wire_uses_its_main_pins() {
     editor.add_blank_graph_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     let post = place(&mut editor, "post.fs", Pos2::new(600.0, 0.0));
-    super::connect(&mut editor, generator, post, "input_image");
+    connect(&mut editor, generator, post, "input_image");
     let wire = *wires(&editor).iter().next().unwrap();
     let inserted = editor.node(InsertNodeIntoWire {
         placing: entry_id("post.fs").into(),
@@ -162,4 +156,50 @@ fn inserting_a_modifier_into_a_wire_uses_its_main_pins() {
         },
     ];
     assert_eq!(wires(&editor), expected.into());
+}
+
+/// A wire dropped from an input is fed by the new node's main output.
+#[test]
+fn completing_a_wire_dropped_from_an_input_wires_the_main_output() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
+    let input = InPin {
+        node: post,
+        input: input_id("input_image"),
+    };
+    let generator = editor.node(AddNodeCompletingWire {
+        placing: entry_id("generator.fs").into(),
+        pos: Pos2::ZERO,
+        dangling: DanglingWire::ToInput(input),
+        input: None,
+    });
+    let expected = Wire {
+        from: image_output(generator),
+        to: input,
+    };
+    assert_eq!(wires(&editor), [expected].into());
+}
+
+/// Completing a wire with an entry that fits nothing, or into an input that
+/// doesn't accept it, is refused: nothing is placed.
+#[test]
+fn completing_a_wire_an_entry_does_not_take_is_refused() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let completing = |placing: &str, input: Option<&str>| AddNodeCompletingWire {
+        placing: entry_id(placing).into(),
+        pos: Pos2::new(300.0, 0.0),
+        dangling: DanglingWire::FromOutput(image_output(generator)),
+        input: input.map(|input| SlotId::new(input).unwrap()),
+    };
+    for refused in [
+        completing("generator.fs", None),
+        completing("post.fs", Some("nowhere")),
+    ] {
+        let completion = editor.run_command(refused).unwrap();
+        assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
+    }
+    assert_eq!(nodes(&editor).len(), 1);
 }

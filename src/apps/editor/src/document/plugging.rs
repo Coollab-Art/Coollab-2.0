@@ -6,8 +6,8 @@ use super::{Document, GraphSource, NodeId, input_id};
 use crate::wire_conversion::short_label;
 use egui_noodle::{InPin, OutPin, Wire};
 use slots::{
-    Conversion, InputSlot, Interface, Offer, OutputSlot, PlugEnd, PlugInto, QuickFix, SlotId,
-    SlotPath,
+    Conversion, InputSlot, Interface, Offer, OutputSlotContract, PlugEnd, PlugInto, QuickFix,
+    SlotId, SlotPath, SlotType,
 };
 use utils::{Error, user_error};
 
@@ -60,6 +60,12 @@ impl WirePlug {
         }
     }
 
+    /// Whether a wire not drawn yet may be offered along it: it plugs, or
+    /// one of its ends is not known yet, so nothing refuses it.
+    pub fn plugs_or_unknown(&self) -> bool {
+        self.plugs() || matches!(self, WirePlug::Unknown)
+    }
+
     /// Whether it is known to plug: allowed, or reading rows.
     pub fn plugs(&self) -> bool {
         match self {
@@ -106,9 +112,20 @@ impl Document {
             .is_some_and(|graph| graph.stored_wires.iter().any(|wire| wire.to == to))
     }
 
+    /// The type the output `from` gives; `None` while its UiNode's pins are
+    /// not known.
+    pub fn output_type(&self, from: OutPin<NodeId>) -> Option<SlotType> {
+        Some(
+            self.node(from.node)?
+                .payload
+                .output_pin(from.output)?
+                .slot_type,
+        )
+    }
+
     /// What wiring `from` into the input `input` of a UiNode of `interface`
     /// not placed yet takes, nothing else wired into it.
-    pub fn plug_into_unplaced(
+    pub fn plug_output_into_entry(
         &self,
         from: OutPin<NodeId>,
         interface: &Interface,
@@ -131,11 +148,16 @@ impl Document {
         (interface.plug_into(&path, input.label(), from_end, |_| None)).into()
     }
 
-    /// What wiring the output `output` of a UiNode not placed yet into `to`
+    /// What wiring an output of a UiNode not placed yet, declared as
+    /// `contract` and of `slot_type` where it would be placed, into `to`
     /// takes.
-    pub fn plug_unplaced_into(&self, output: &OutputSlot, to: InPin<NodeId>) -> WirePlug {
-        let slot_type = output.contract.slot_type();
-        let from_end = PlugEnd::of_output(&slot_type, Some(&output.contract));
+    pub fn plug_entry_output_into(
+        &self,
+        slot_type: &SlotType,
+        contract: &OutputSlotContract,
+        to: InPin<NodeId>,
+    ) -> WirePlug {
+        let from_end = PlugEnd::of_output(slot_type, Some(contract));
         match self.graph_source_of(to.node) {
             Some(graph) => graph.plug_end_into(from_end, to),
             None => WirePlug::Unknown,
@@ -148,11 +170,8 @@ impl Document {
 }
 
 impl GraphSource {
-    /// What wiring `from` into `to` takes, its UiNodes in this graph. The
-    /// input's type is the one its UiNode takes once placed with the wire,
-    /// its other inputs as they are wired: a generic one nothing is wired
-    /// into yet stays at the type it declares, so a wire into one input is
-    /// not refused for another left to wire.
+    /// What wiring `from` into `to`, its UiNodes in this graph, takes:
+    /// [`Interface::plug_into`] at the UiNodes' pins and what else is wired.
     pub(super) fn compute_plug(&self, from: OutPin<NodeId>, to: InPin<NodeId>) -> WirePlug {
         let Some(producer) = self.graph.node(from.node).map(|node| &node.payload) else {
             return WirePlug::Unknown;
@@ -170,9 +189,8 @@ impl GraphSource {
         self.plug_end_into(from_end, to)
     }
 
-    /// What wiring an output of `from` into `to`, its UiNode in this graph,
-    /// takes: [`Self::compute_plug`] for an output no UiNode of the graph
-    /// gives yet (an entry the nodes menu offers).
+    /// What wiring the end `from` into `to`, its UiNode in this graph,
+    /// takes, whether or not a UiNode of the graph gives it.
     pub(super) fn plug_end_into(&self, from: PlugEnd<'_>, to: InPin<NodeId>) -> WirePlug {
         let Some(consumer) = self.graph.node(to.node).map(|node| &node.payload) else {
             return WirePlug::Unknown;

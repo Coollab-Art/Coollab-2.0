@@ -270,6 +270,10 @@ impl NodeContent for GraphContent<'_> {
 
     /// A UiNode dropped on a wire takes the wire into its first main input
     /// and hands its main output on. One with neither cannot sit on a wire.
+    // TODO(Editor) the first main input and output that plug into the wire
+    // hovered, as `placeable::fit` picks for an entry: `splice_pins` is asked
+    // without the wire, so a UiNode dropped on a wire it doesn't take still
+    // splices (`SpliceNodeIntoWire` checks no type either).
     fn splice_pins(&mut self, node: &UiNode) -> Option<(InputId, OutputId)> {
         let interface = node.interface()?;
         let input = interface.main_inputs().into_iter().next()?;

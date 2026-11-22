@@ -6,15 +6,15 @@
 
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, NodeId, SceneId, WirePlug};
-use crate::node_graph::{DanglingWire, NodesMenuContext};
+use crate::node_graph::NodesMenuContext;
 use coollab_formats::input_output_entries;
 use coollab_scenes::{EntrySpot, SceneLibrary, input_output_spot};
-use egui_noodle::{InPin, OutPin};
+use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::EntryMetadata;
 use slots::{Interface, SlotId};
 use std::borrow::Cow;
 use std::sync::Arc;
-use utils::{Error, Result, user_error};
+use utils::{OptionExt, Result, user_error};
 
 /// The metadata of an entry no file describes: a scene's own Inputs,
 /// Outputs and Values.
@@ -48,61 +48,82 @@ impl PlaceableEntry<'_> {
     /// Whether it fits what the menu was opened for, and the pins of it that
     /// would be wired ([`fit`]); why not otherwise, its scene refusing it
     /// first.
-    pub fn fit(&self, document: &Document, context: &NodesMenuContext) -> Fit {
-        if let Err(error) = &self.placeable_here {
-            return Fit::DoesNotFit(error.clone());
-        }
-        match &self.interface {
-            Some(interface) => fit(document, interface, context),
-            None => Fit::DoesNotFit(
-                user_error!("the pins of {} do not load", self.name)
-                    .fix("fix its file, then update it from the file"),
-            ),
-        }
+    pub fn fit(&self, document: &Document, context: NodesMenuContext) -> Result<Fits> {
+        self.placeable_here.clone()?;
+        let Some(wire) = context.wire_to_fit() else {
+            return Ok(Fits::default());
+        };
+        let interface = self
+            .interface
+            .as_deref()
+            .with_context(|| format!("the pins of {} do not load", self.name))?;
+        fit(document, interface, wire)
     }
 }
 
-/// Whether an entry fits what the nodes menu was opened for.
-#[derive(Clone, Debug)]
-pub enum Fit {
-    /// The pins of it that would be wired: the inputs accepting a dragged
-    /// output, in order - a transition's From and To both, for the user to
-    /// pick - and the output plugging into a dragged input.
-    Fits {
-        inputs: Vec<SlotId>,
-        output: Option<SlotId>,
-    },
-    DoesNotFit(Error),
+/// A wire an entry not placed yet is offered for.
+#[derive(Clone, Copy, Debug)]
+pub enum WireToFit {
+    /// Dropped from an output: it feeds one of the entry's main inputs.
+    FromOutput(OutPin<NodeId>),
+    /// Dropped from an input: one of the entry's main outputs feeds it.
+    ToInput(InPin<NodeId>),
+    /// The entry is inserted into it.
+    Through(Wire<NodeId>),
 }
 
-/// Whether a UiNode of `interface`, not placed yet, fits `context`: what is
-/// wired is what plugs ([`WirePlug::plugs`]), a dragged output into one of
-/// its main inputs, one of its main outputs into a dragged input, both when
-/// inserted into a wire. An archetype's main inputs are each offered; with no
-/// archetype, only the first accepting one.
-pub fn fit(document: &Document, interface: &Interface, context: &NodesMenuContext) -> Fit {
-    let fits = |inputs, output| Fit::Fits { inputs, output };
-    let result = match context {
-        NodesMenuContext::Place => Ok(fits(Vec::new(), None)),
-        NodesMenuContext::CompleteWire(DanglingWire::FromOutput(from)) => {
-            inputs_accepting(document, interface, *from).map(|inputs| fits(inputs, None))
-        }
-        NodesMenuContext::CompleteWire(DanglingWire::ToInput(to)) => {
-            output_plugging(document, interface, *to).map(|output| fits(Vec::new(), Some(output)))
-        }
-        NodesMenuContext::InsertIntoWire(wire) => inputs_accepting(document, interface, wire.from)
-            .and_then(|inputs| {
-                let output = output_plugging(document, interface, wire.to)?;
-                Ok(fits(inputs, Some(output)))
-            }),
-    };
-    result.unwrap_or_else(Fit::DoesNotFit)
+/// The pins of an entry a wire goes through ([`fit`]).
+#[derive(Clone, Debug, Default)]
+pub struct Fits {
+    /// The main inputs accepting the dragged output, in order: a
+    /// transition's From and To both.
+    pub inputs: Vec<SlotId>,
+    /// The main output plugging into the dragged input.
+    pub output: Option<SlotId>,
 }
 
-/// Whether a wire may be drawn along `plug` for an entry offered: it plugs,
-/// or its other end is not known yet, so nothing refuses it.
-fn accepts(plug: &WirePlug) -> bool {
-    plug.plugs() || matches!(plug, WirePlug::Unknown)
+impl Fits {
+    /// The input to wire: `chosen` when it accepts the wire, else the first.
+    pub fn input(&self, chosen: Option<&SlotId>) -> Result<SlotId> {
+        match chosen {
+            Some(chosen) => (self.inputs.contains(chosen))
+                .then(|| chosen.clone())
+                .ok_or_else(|| user_error!("its input '{chosen}' does not accept the wire")),
+            None => (self.inputs.first().cloned())
+                .internal_context("an entry fitting a wire into none of its inputs"),
+        }
+    }
+
+    pub fn output(&self) -> Result<SlotId> {
+        (self.output.clone()).internal_context("an entry fitting a wire out of none of its outputs")
+    }
+}
+
+/// Which pins of a UiNode of `interface`, not placed yet, `wire` goes
+/// through: what plugs, or what is not known yet
+/// ([`WirePlug::plugs_or_unknown`]) - a dragged output into its main inputs
+/// (each of an archetype's, the first one with none), one of its main outputs
+/// into a dragged input, both when inserted into a wire. Why not otherwise.
+pub fn fit(document: &Document, interface: &Interface, wire: WireToFit) -> Result<Fits> {
+    match wire {
+        WireToFit::FromOutput(from) => Ok(Fits {
+            inputs: inputs_accepting(document, interface, from)?,
+            output: None,
+        }),
+        WireToFit::ToInput(to) => Ok(Fits {
+            inputs: Vec::new(),
+            output: Some(output_plugging(document, interface, None, to)?),
+        }),
+        WireToFit::Through(wire) => {
+            let inputs = inputs_accepting(document, interface, wire.from)?;
+            let fed = inputs.first().map(|input| (input, wire.from));
+            let output = output_plugging(document, interface, fed, wire.to)?;
+            Ok(Fits {
+                inputs,
+                output: Some(output),
+            })
+        }
+    }
 }
 
 /// The main inputs of `interface` accepting `from`: every one of an
@@ -112,50 +133,59 @@ fn inputs_accepting(
     interface: &Interface,
     from: OutPin<NodeId>,
 ) -> Result<Vec<SlotId>> {
-    let candidates = interface.main_inputs();
     let mut first_refusal = None;
     let mut accepting = Vec::new();
-    for input in &candidates {
-        let plug = document.plug_into_unplaced(from, interface, input);
-        match accepts(&plug) {
-            true => accepting.push(input.contract.id.clone()),
-            false => {
-                if let WirePlug::Refused { error, .. } = plug {
-                    first_refusal.get_or_insert(error);
-                }
+    for input in interface.main_inputs() {
+        let plug = document.plug_output_into_entry(from, interface, input);
+        if plug.plugs_or_unknown() {
+            accepting.push(input.contract.id.clone());
+            if interface.archetype().is_none() {
+                break;
             }
-        }
-        if !accepting.is_empty() && interface.archetype().is_none() {
-            break;
+        } else if let WirePlug::Refused { error, .. } = plug {
+            first_refusal.get_or_insert(error);
         }
     }
     match accepting.is_empty() {
         false => Ok(accepting),
-        true => Err(first_refusal.unwrap_or_else(|| {
-            user_error!("it takes no wire").fix("place it, then wire what it takes")
-        })),
+        true => Err(first_refusal
+            .unwrap_or_else(|| user_error!("it takes no wire").fix("place it on its own"))),
     }
 }
 
-/// The first main output of `interface` plugging into `to`; why none does
+/// The first main output of `interface` plugging into `to`, at its type once
+/// placed with `fed` - its input fed by an output, when it is - why none does
 /// otherwise.
 fn output_plugging(
     document: &Document,
     interface: &Interface,
+    fed: Option<(&SlotId, OutPin<NodeId>)>,
     to: InPin<NodeId>,
 ) -> Result<SlotId> {
+    let fed_type = fed.and_then(|(input, from)| Some((input, document.output_type(from)?)));
+    let placement = interface.placement(|slot| match fed_type.as_ref() {
+        Some((input, slot_type)) if *input == slot => Some(slot_type.clone()),
+        _ => {
+            let contract = &interface.input(slot.as_str())?.contract;
+            contract.generic.then(|| contract.slot_type())
+        }
+    })?;
     let mut first_refusal = None;
     for output in interface.main_outputs() {
-        match document.plug_unplaced_into(output, to) {
-            plug if accepts(&plug) => return Ok(output.contract.id.clone()),
-            WirePlug::Refused { error, .. } => {
-                first_refusal.get_or_insert(error);
-            }
-            _ => {}
+        let position = (interface.outputs.iter())
+            .position(|declared| declared.contract.id == output.contract.id);
+        let Some(Some(slot_type)) = position.map(|position| &placement.output_types[position])
+        else {
+            continue;
+        };
+        let plug = document.plug_entry_output_into(slot_type, &output.contract, to);
+        if plug.plugs_or_unknown() {
+            return Ok(output.contract.id.clone());
+        } else if let WirePlug::Refused { error, .. } = plug {
+            first_refusal.get_or_insert(error);
         }
     }
-    Err(first_refusal
-        .unwrap_or_else(|| user_error!("it gives nothing").fix("place it beside the wire")))
+    Err(first_refusal.unwrap_or_else(|| user_error!("it gives nothing that wire takes")))
 }
 
 /// Every entry a UiNode of the authored scene `into` could be placed from,
