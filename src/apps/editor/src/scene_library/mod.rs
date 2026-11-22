@@ -7,7 +7,10 @@ pub use watch::{StartWatchingLibraryFiles, keep_watching_library_files};
 
 use coollab_scenes::{CopySource, Format};
 use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
-use scene_format::{FileFormat, FileOnDisk, ReadBy};
+use scene_format::{
+    EntryMetadata, FileFormat, FileOnDisk, ReadBy, SIDECAR_EXTENSION, entry_of_sidecar,
+    read_sidecar_of,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use strum::IntoEnumIterator;
@@ -55,8 +58,8 @@ fn packaged_resources_folder() -> Result<PathBuf> {
     })
 }
 
-/// Watches the libraries' folders for their files. Creates the user's
-/// folder, empty, when it is missing, so they can find where to put theirs;
+/// Watches the libraries' folders for their files, and the sidecars beside
+/// them. Creates the user's folder, empty, when it is missing, so they can find where to put theirs;
 /// never the shipped one, which we never write to.
 /// Its first batch of events is every file there, so taking it loads the
 /// whole library. Walks every folder: off the UI thread.
@@ -72,6 +75,7 @@ pub fn watch_library_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldw
             .into_iter()
             .map(|(extension, _)| extension),
     );
+    extensions.push(SIDECAR_EXTENSION);
     extensions.sort_unstable();
     extensions.dedup();
     foldwatch::Watcher::new(roots.values().map(PathBuf::as_path), extensions)
@@ -107,6 +111,14 @@ pub enum LibraryFileChange {
         id: LibraryEntryId,
         error: Error,
     },
+    /// The sidecar beside the entry's file, read again whenever it or the
+    /// entry changes: `None` once removed. The entry is not read again. A
+    /// sidecar that does not parse leaves the entry its last good metadata,
+    /// with a status of its own.
+    Sidecar {
+        id: LibraryEntryId,
+        sidecar: Result<Option<EntryMetadata>>,
+    },
 }
 
 /// Drains the watcher's pending events, reading and parsing each file - the
@@ -126,20 +138,26 @@ pub fn read_library_file_changes(
             )
         });
     let mut changes = Vec::new();
+    // The entries whose sidecar changed, apart from the other events.
+    let mut sidecars_of = Vec::new();
+    let events: Vec<_> = (events.into_iter())
+        .filter(|(path, _)| match entry_of_sidecar(path) {
+            Some(entry) => {
+                sidecars_of.push(entry);
+                false
+            }
+            None => true,
+        })
+        .collect();
+    // The entries whose sidecar to read again, by their file.
+    let mut with_sidecar_to_read: BTreeMap<PathBuf, LibraryEntryId> = BTreeMap::new();
     for (path, event) in library_file_events(events, roots) {
-        // In whichever folder holds it: the user's may sit inside ours.
-        let Some((id, root)) = roots
-            .iter()
-            .filter(|(_, root)| path.starts_with(root))
-            .max_by_key(|(_, root)| root.components().count())
-            .and_then(|(library, root)| {
-                Some((LibraryEntryId::from_path(&path, *library, root).ok()?, root))
-            })
-        else {
+        let Some((id, root)) = entry_id_of(&path, roots) else {
             continue;
         };
         match event {
             foldwatch::Event::Added | foldwatch::Event::Changed => {
+                with_sidecar_to_read.insert(path.clone(), id.clone());
                 match LibraryEntry::read(root, &id) {
                     Ok((entry, warnings)) => {
                         changes.push(LibraryFileChange::Upsert { entry, warnings });
@@ -155,7 +173,36 @@ pub fn read_library_file_changes(
             foldwatch::Event::Removed => changes.push(LibraryFileChange::Remove(id)),
         }
     }
+    for entry in sidecars_of {
+        if CopySource::<FileOnDisk>::format_of(&entry).is_some()
+            && let Some((id, _)) = entry_id_of(&entry, roots)
+        {
+            with_sidecar_to_read.insert(entry, id);
+        }
+    }
+    // After the entries, which keep the sidecar the library gave them.
+    for (entry, id) in with_sidecar_to_read {
+        let sidecar = read_sidecar_of(&entry).map_err(|error| {
+            error.fix("fix the file - the node keeps its last good metadata until then")
+        });
+        changes.push(LibraryFileChange::Sidecar { id, sidecar });
+    }
     (changes, watch_failure)
+}
+
+/// The id of the library file at `path`, and its library's folder: in
+/// whichever folder holds it, as the user's may sit inside ours.
+fn entry_id_of<'a>(
+    path: &Path,
+    roots: &'a BTreeMap<Library, PathBuf>,
+) -> Option<(LibraryEntryId, &'a PathBuf)> {
+    roots
+        .iter()
+        .filter(|(_, root)| path.starts_with(root))
+        .max_by_key(|(_, root)| root.components().count())
+        .and_then(|(library, root)| {
+            Some((LibraryEntryId::from_path(path, *library, root).ok()?, root))
+        })
 }
 
 /// The entries `events` change: a file of a format - itself an entry - and
@@ -212,18 +259,15 @@ fn library_file_events(
     library_events
 }
 
-/// The `<tab>/<category>/<name>` files of `format` in the library at `root`.
-/// A folder that can't be read holds none: the watcher reports what kept it
-/// from being watched.
+/// The files of `format` in the library at `root`, at any depth. A folder
+/// that can't be read holds none: the watcher reports what kept it from
+/// being watched.
 fn library_files_in(root: &Path, format: Format) -> Vec<PathBuf> {
-    let children = |folder: &Path| utils::dir_entries(folder).unwrap_or_default();
-    children(root)
-        .iter()
-        .filter(|tab| tab.is_dir())
-        .flat_map(|tab| children(tab))
-        .filter(|category| category.is_dir())
-        .flat_map(|category| children(&category))
-        .filter(|file| format.recognizes(file))
+    walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().is_file() && format.recognizes(entry.path()))
+        .map(|entry| entry.into_path())
         .collect()
 }
 
@@ -240,6 +284,12 @@ pub fn apply_library_file_changes(
                 scene_library.add_or_replace_entry(entry);
             }
             LibraryFileChange::Remove(id) => scene_library.remove_entry(&id),
+            // One that does not parse is reported by the caller.
+            LibraryFileChange::Sidecar { id, sidecar } => {
+                if let Ok(sidecar) = sidecar {
+                    scene_library.set_sidecar(&id, sidecar);
+                }
+            }
             LibraryFileChange::Invalid { .. } => {}
         }
     }
@@ -274,6 +324,43 @@ mod tests {
 void main() { gl_FragColor = vec4(1.0); }
 "#;
 
+    /// A keyword is for the words a search would miss: one already in the
+    /// name finds the entry anyway.
+    #[test]
+    fn no_shipped_entry_declares_a_keyword_that_is_a_word_of_its_name() {
+        for entry in load_scene_library().entries() {
+            let metadata = entry.metadata();
+            let repeated = metadata.keywords_in_name(entry.id.display_name());
+            assert!(repeated.is_empty(), "{}: {repeated:?}", entry.id);
+        }
+    }
+
+    /// A file nested in folders of the user's own is an entry, and the
+    /// sidecar beside it, watched like it, gives it metadata.
+    #[test]
+    fn a_nested_file_and_its_sidecar_are_loaded() {
+        let shipped = tempfile::tempdir().unwrap();
+        let folder = shipped.path().join("Mine").join("Soft ones");
+        utils::create_folder(&folder).unwrap();
+        std::fs::write(folder.join("soft.fs"), GENERATOR).unwrap();
+        std::fs::write(folder.join("soft.fs.clbmeta"), "{ keywords: ['smooth'] }").unwrap();
+        let roots = BTreeMap::from([(Library::Shipped, shipped.path().to_owned())]);
+        let watcher = watch_library_folders(&roots).unwrap();
+        let mut scene_library = SceneLibrary::new(shipped.path()).unwrap();
+        let (changes, failure) = read_library_file_changes(&watcher, &roots);
+        assert!(failure.is_none(), "{failure:?}");
+        assert!((changes.iter()).any(|change| matches!(change, LibraryFileChange::Sidecar { .. })));
+        apply_library_file_changes(&mut scene_library, changes);
+        let id = LibraryEntryId::File {
+            library: Library::Shipped,
+            path: "Mine/Soft ones/soft.fs".to_owned(),
+        };
+        assert_eq!(
+            scene_library.find(&id).unwrap().metadata().keywords,
+            ["smooth"]
+        );
+    }
+
     #[test]
     fn watching_makes_the_users_library_folder_but_never_the_shipped_one() {
         let parent = tempfile::tempdir().unwrap();
@@ -302,9 +389,8 @@ void main() { gl_FragColor = vec4(1.0); }
             (user_root.as_path(), "shared.fs"),
             (user_root.as_path(), "mine.fs"),
         ] {
-            let folder = root.join("2D").join("Test");
-            utils::create_folder(&folder).unwrap();
-            std::fs::write(folder.join(name), GENERATOR).unwrap();
+            utils::create_folder(root).unwrap();
+            std::fs::write(root.join(name), GENERATOR).unwrap();
         }
         let roots = BTreeMap::from([
             (Library::Shipped, shipped.path().to_owned()),
@@ -318,10 +404,11 @@ void main() { gl_FragColor = vec4(1.0); }
         assert!(failure.is_none(), "{failure:?}");
         apply_library_file_changes(&mut scene_library, changes);
 
-        let listed: Vec<(Library, String)> = scene_library
-            .entries()
-            .filter(|entry| entry.id.category == "Test")
-            .map(|entry| (entry.id.library, entry.id.name.clone()))
+        let listed: Vec<(Library, String)> = (scene_library.entries().iter())
+            .filter_map(|entry| match &entry.id {
+                LibraryEntryId::File { library, path } => Some((*library, path.clone())),
+                LibraryEntryId::BuiltIn { .. } => None,
+            })
             .collect();
         assert_eq!(
             listed,
@@ -363,8 +450,7 @@ void main() { gl_FragColor = vec4(1.0); }
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
-        let skipped: Vec<LibraryEntryId> = scene_library
-            .entries()
+        let skipped: Vec<LibraryEntryId> = (scene_library.entries().iter())
             .filter(|entry| match entry.source() {
                 CopySource::Scene(SceneCopySource::BuiltIn(source)) => {
                     source.scene().unwrap().audience == Audience::Tests
@@ -403,7 +489,7 @@ void main() { gl_FragColor = vec4(1.0); }
                         // The graph placing it: any does.
                         scene: SceneId::from_raw(0),
                         nodes: vec![UiNode {
-                            instance_label: entry.name.clone(),
+                            instance_label: entry.display_name().to_owned(),
                             id: NodeId::new(0, 0),
                             kind: UiNodeKind::Scene(SceneCall::new(scene)),
                             update_rate: UpdateRate::EveryFrame,
@@ -421,7 +507,7 @@ void main() { gl_FragColor = vec4(1.0); }
                         Err(error) => Err(error),
                     };
                     if let Err(error) = compiled {
-                        failures.push(format!("{}: {error}", entry.name));
+                        failures.push(format!("{entry}: {error}"));
                     }
                 }
                 Ok(failures)
@@ -446,8 +532,8 @@ void main() { gl_FragColor = vec4(1.0); }
     fn every_shipped_particle_rule_compiles_in_the_dimensions_it_works_in() {
         let scene_library = load_scene_library();
         // Beside the renderers, built in.
-        let rules: Vec<&LibraryEntry> = (scene_library.entries())
-            .filter(|entry| entry.id.tab == "Particles" && entry.rule().is_some())
+        let rules: Vec<&LibraryEntry> = (scene_library.entries().iter())
+            .filter(|entry| entry.rule().is_some())
             .collect();
         assert!(
             !rules.is_empty(),
@@ -456,7 +542,7 @@ void main() { gl_FragColor = vec4(1.0); }
         );
         let reflected = |entry: &LibraryEntry| entry.rule().cloned().unwrap();
         for entry in &rules {
-            let name = entry.id.name.as_str();
+            let name = entry.id.display_name();
             let rule = reflected(entry);
             assert_eq!(
                 rule.dimensions().collect::<Vec<_>>(),
@@ -498,19 +584,9 @@ void main() { gl_FragColor = vec4(1.0); }
                     );
                 }
             }
-            let category = match rule.stages.first().map(|stage| stage.kind) {
-                Some(StageKind::EmitCount | StageKind::Ended | StageKind::Spawn) => "Spawn",
-                Some(StageKind::Init) => "Init",
-                Some(StageKind::Force) => "Force",
-                Some(StageKind::Constrain) => "Constraint",
-                Some(StageKind::Evolve) => "Evolve",
-                Some(StageKind::Kill) => "Kill",
-                None => "no stage",
-            };
-            assert_eq!(entry.id.category, category, "{name}");
         }
         let spawn_at_rate = (rules.iter())
-            .find(|entry| entry.id.name == "Spawn at Rate.clbparticlerule")
+            .find(|entry| entry.id.display_name() == "Spawn at Rate")
             .map(|entry| reflected(entry))
             .unwrap();
         let systems: Vec<(String, Vec<Arc<ReflectedRule>>)> = (rules.iter())
@@ -520,7 +596,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 if rule.stage(StageKind::Kill).is_some() {
                     system_rules.push(spawn_at_rate.clone());
                 }
-                (entry.id.name.clone(), system_rules)
+                (entry.id.to_string(), system_rules)
             })
             .collect();
 

@@ -13,8 +13,12 @@ tasks = {path = "../tasks"}
 utils = {path = "../utils"}
 # External
 derivative = {workspace = true}
+json5 = {workspace = true}
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
+
+[dev-dependencies]
+tempfile = {workspace = true}
 
 [lints]
 workspace = true

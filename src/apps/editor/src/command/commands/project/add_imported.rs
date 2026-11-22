@@ -16,7 +16,7 @@ use utils::Result;
 const SPACING: f32 = 250.0;
 
 /// Add the scenes `project.import` made of the user's files, with the assets
-/// they need, under their tags - one undo step - and, with `place_at`, a node
+/// they need, under their folders - one undo step - and, with `place_at`, a node
 /// for each. A file the project already stores is shared. Answers with the
 /// new scenes' ids.
 #[derive(Deserialize, JsonSchema)]
@@ -78,12 +78,13 @@ impl StaticRisk for AddImported {
 fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
     let Imported {
         name,
-        tags,
+        folder,
+        metadata,
         content,
     } = imported;
     let id = match content {
         ImportedContent::Copied { path, source } => {
-            let version = NewVersion::of_file(path, source);
+            let version = NewVersion::of_file(path, source, metadata);
             let (id, edits) = ctx.document.add_edits(&name, version)?;
             for edit in edits {
                 ctx.apply(edit)?;
@@ -95,13 +96,14 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
             let scene = PortableScene {
                 name,
                 origin: None,
+                metadata,
                 source: CopySource::Scene(SceneCopySource::Image(ImageSource { image: id })),
             };
             add_copy(ctx, scene)?
         }
     };
-    if !tags.is_empty() {
-        ctx.apply(Edit::SetTags { scene: id, tags })?;
+    if folder.is_some() {
+        ctx.apply(Edit::SetFolder { scene: id, folder })?;
     }
     Ok(id)
 }

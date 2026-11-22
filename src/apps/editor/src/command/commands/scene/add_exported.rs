@@ -27,6 +27,7 @@ impl Command for AddExported {
             id: scene,
             name: file.name,
             spec: file.spec,
+            metadata: file.metadata,
         })?;
         add_portable_nodes(
             ctx,

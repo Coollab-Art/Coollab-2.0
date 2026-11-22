@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Pick folders with the OS file picker, and import the images and ISFs in them, filed under tags named after their folders: see `project.import`.
+/// Pick folders with the OS file picker, and import the images and ISFs in them, filed under folders named after theirs: see `project.import`.
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImportFolderDialog;

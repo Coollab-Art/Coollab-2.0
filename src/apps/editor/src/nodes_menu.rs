@@ -4,7 +4,7 @@ use crate::document::{Document, EntryInProject, PlacingRule, SceneId, UiNodeKind
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use compiler::particles::ReflectedRule;
 use coollab_formats::{AuthoredSceneKind, OwnUiNodeEntry, RuleId, own_ui_node_entries};
-use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary};
+use coollab_scenes::{LibraryEntry, SceneLibrary};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
@@ -89,30 +89,21 @@ fn nodes_menu(
     }
 }
 
-/// On hover of a rule's tile, its doc block (`doc`), rendered as markdown,
-/// and what placing it in the particle scene `into` would turn off or write
-/// over - never greyed out, as the most recent change wins. `rule` is told
-/// from `version`, its entry's, which keys its doc, read once, and what is
-/// worked out once per change of `into`.
+/// On hover of a rule's tile, its description, rendered as markdown, and
+/// what placing it in the particle scene `into` would turn off or write
+/// over, never greyed out, as the most recent change wins. `rule` is told
+/// from `version`, its entry's, which keys what is worked out once per
+/// change of `into`.
 fn show_rule_hover(
     response: egui::Response,
     document: &Document,
     into: SceneId,
     (rule, version): (&Arc<ReflectedRule>, u64),
-    doc: impl FnOnce() -> Option<String>,
+    description: Option<&str>,
 ) {
     response.on_hover_ui(|ui| {
         ui.set_max_width(420.0);
-        let doc_id = egui::Id::new(("nodes_menu_rule_doc_text", version));
-        let doc = match ui.data(|data| data.get_temp::<Option<String>>(doc_id)) {
-            Some(doc) => doc,
-            None => {
-                let doc = doc();
-                ui.data_mut(|data| data.insert_temp(doc_id, doc.clone()));
-                doc
-            }
-        };
-        if let Some(doc) = &doc {
+        if let Some(description) = description {
             let cache_id = egui::Id::new("nodes_menu_rule_doc");
             let cache = ui.data_mut(|data| {
                 data.get_temp_mut_or_insert_with(cache_id, || {
@@ -120,7 +111,7 @@ fn show_rule_hover(
                 })
                 .clone()
             });
-            CommonMarkViewer::new().show(ui, &mut utils::lock(&cache), doc);
+            CommonMarkViewer::new().show(ui, &mut utils::lock(&cache), description);
         }
         let key = (version, document.compiled_scene_key(into).ok());
         let placing_id = egui::Id::new(("nodes_menu_rule_placing", version));
@@ -261,14 +252,13 @@ fn project_menu(
                 node_grid(ui, egui::Id::new("nodes_menu_project_grid"), imported);
             if let Some((Placing::Scene(SceneToRun::Scene(id)), response)) = hovered
                 && let Some(copy) = document.scene(id)
-                && let Some(CopySource::ParticleRule(text)) = copy.copy_source()
                 && let Some(Ok(rule)) = (document.entries().rules.get(&RuleId::of_entry(id)))
                     .map(|rule| rule.reflected.as_ref())
             {
                 // Changes with the document: worked out again only then.
                 let version = egui::Id::new((id, document.revision())).value();
-                let doc = || text.doc().ok().flatten().map(str::to_owned);
-                show_rule_hover(response, document, into, (rule, version), doc);
+                let description = copy.metadata().description.as_deref();
+                show_rule_hover(response, document, into, (rule, version), description);
             }
             picked.or(clicked)
         })
@@ -315,53 +305,29 @@ fn library_menu(
     kind: AuthoredSceneKind,
 ) -> Option<Placing> {
     let offered = |entry: &&LibraryEntry| entry.source().entry_kind().may_be_placed_in(kind);
-    let mut picked: Option<Placing> = None;
-
-    // TODO(Editor) a `Tab` should be an actual tab the user switches between,
-    // not a heading in one long scroll - the menu is meant to be the UI view of
-    // the scene library, and is currently discarding the structure the library
-    // hands it. See `Nodes Menu, Categories.md`.
+    // TODO(Editor) one flat grid until the menu lays the entries out in tabs
+    // and group boxes, by what they work on and their metadata's categories.
+    // See `Nodes Menu, Categories.md`.
     egui::ScrollArea::vertical()
         .id_salt("nodes_menu_scroll")
         .show(ui, |ui| {
-            for tab in library.tabs() {
-                let categories = || {
-                    (tab.categories.iter())
-                        .filter(|category| category.entries.iter().any(|entry| offered(&entry)))
-                };
-                if categories().next().is_none() {
-                    continue; // A heading over nothing reads as a broken menu.
-                }
-                ui.heading(&tab.name);
-                for category in categories() {
-                    let category_name = category.name.as_str();
-                    ui.colored_label(egui::Color32::RED, category_name);
-                    let nodes = (category.entries.iter())
-                        .filter(offered)
-                        .map(|node| (node.id.display_name(), Placing::from(node.id.clone())));
-                    let id = egui::Id::new(("nodes_menu_grid", &tab.name, category_name));
-                    let (clicked, hovered) = node_grid(ui, id, nodes);
-                    if picked.is_none() {
-                        picked = clicked;
-                    }
-                    if let Some((Placing::Scene(SceneToRun::Library(entry)), response)) = hovered
-                        && let Some(entry) = library.find(&entry)
-                        && let Some(rule) = entry.rule()
-                    {
-                        let doc = || match entry.source() {
-                            CopySource::ParticleRule(text) => {
-                                text.doc().ok().flatten().map(str::to_owned)
-                            }
-                            CopySource::Scene(_) => None,
-                        };
-                        let rule = (rule, entry.version_hash());
-                        show_rule_hover(response, document, into, rule, doc);
-                    }
-                }
+            let mut nodes: Vec<(&str, Placing)> = (library.entries().iter())
+                .filter(offered)
+                .map(|node| (node.id.display_name(), Placing::from(node.id.clone())))
+                .collect();
+            nodes.sort_by_key(|(name, _)| name.to_lowercase());
+            let (clicked, hovered) = node_grid(ui, egui::Id::new("nodes_menu_grid"), nodes);
+            if let Some((Placing::Scene(SceneToRun::Library(entry)), response)) = hovered
+                && let Some(entry) = library.find(&entry)
+                && let Some(rule) = entry.rule()
+            {
+                let description = entry.metadata().description;
+                let rule = (rule, entry.version_hash());
+                show_rule_hover(response, document, into, rule, description.as_deref());
             }
-        });
-
-    picked
+            clicked
+        })
+        .inner
 }
 
 /// The nodes menu, centred on screen and covering most of it - the shape

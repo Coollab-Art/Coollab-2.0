@@ -102,7 +102,7 @@ use winit::window::{Icon, WindowAttributes, WindowId};
 
 use crate::command::server::DEFAULT_PORT;
 use crate::directories::Directories;
-use crate::editor_state::{EditorEnvironment, NEW_PROJECT_TEMPLATE};
+use crate::editor_state::EditorEnvironment;
 use crate::editor_window::{EditorWindow, WindowMode};
 use crate::errors::Errors;
 use crate::scene_library::shipped_library_folder;
@@ -246,7 +246,6 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 window: Some(window.clone()),
                 watch_for_freezes: true,
                 clock: None,
-                first_scene_template: Some(NEW_PROJECT_TEMPLATE),
             };
             EditorWindow::new(window.clone(), self.window_mode, environment)
         })();

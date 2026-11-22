@@ -264,10 +264,7 @@ impl Placing {
 /// What every command that names a library entry answers when it is not there.
 fn missing_library_entry(entry_id: &LibraryEntryId) -> Availability {
     Availability::Unavailable {
-        reason: format!(
-            "no node named {} in the library - check the file exists under res/Library",
-            entry_id.name
-        ),
+        reason: format!("no library file {entry_id} - check it exists in a library folder"),
     }
 }
 
@@ -278,9 +275,12 @@ fn ensure_copy(ctx: &mut CommandContext, entry_id: &LibraryEntryId) -> Result<Sc
     let entry = ctx
         .library
         .find(entry_id)
-        .with_internal_context(|| format!("copying {}, which the library lacks", entry_id.name))?;
+        .with_internal_context(|| format!("copying {entry_id}, which the library lacks"))?;
     let version = NewVersion::of_entry(entry);
     if let Some(existing) = ctx.document.existing_copy(&version.origin) {
+        if let Some(edit) = ctx.document.reuse_edit(existing, version) {
+            ctx.apply(edit)?;
+        }
         return Ok(existing);
     }
     let (id, edits) = ctx.document.add_edits(entry.id.display_name(), version)?;
@@ -389,6 +389,7 @@ fn add_portable_nodes(
                     id: new_id,
                     name: portable.name,
                     origin: portable.origin,
+                    metadata: portable.metadata,
                     table: portable.table,
                 })?;
                 new_id

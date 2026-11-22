@@ -60,9 +60,7 @@ pub(super) fn stopping_spray(
         Death::OfAge => {}
         Death::Never => rules.push(rule(
             3,
-            include_str!(
-                "../../../../../apps/editor/res/Library/Particles/Init/Never Die.clbparticlerule"
-            ),
+            include_str!("../../../../../apps/editor/res/Library/Never Die.clbparticlerule"),
         )?),
     }
     let mut system = DtnParticleSystem::new(

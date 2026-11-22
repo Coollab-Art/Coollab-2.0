@@ -7,6 +7,7 @@ use crate::command::{
 use crate::document::{Edit, SceneCall, UiNodeKind, new_scene_id};
 use crate::project::PlaceAt;
 use runtime::ColumnId;
+use scene_format::EntryMetadata;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::TypeKind;
@@ -60,6 +61,7 @@ impl Command for New {
             id: scene,
             name: "Table".to_owned(),
             origin: None,
+            metadata: EntryMetadata::default(),
             table: AuthoredTable { columns, rows },
         })?;
         let mut node = None;

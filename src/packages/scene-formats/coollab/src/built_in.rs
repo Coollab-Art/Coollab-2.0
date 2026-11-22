@@ -19,7 +19,7 @@ use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use compiler::image::{DtnImagePixels, KeepPixelsBy};
 use compiler::particles::DtnParticleSprites;
 use compiler::table::{DtnAddColumns, DtnFilterRows, DtnKeepFirstRows, DtnSortRows};
-use scene_format::SceneFormat;
+use scene_format::{EntryMetadata, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::EditingSpec;
 use slots::prelude::{BoolValue, TextValue, Value};
@@ -56,9 +56,11 @@ pub struct BuiltInScene {
     pub id: &'static str,
     /// What the library and its UiNodes call it.
     pub label: &'static str,
-    /// Where the library lists it.
-    pub tab: &'static str,
-    pub category: &'static str,
+    /// Its [`EntryMetadata::categories`].
+    categories: &'static [&'static str],
+    /// Its [`EntryMetadata::keywords`]: words a user would naturally search
+    /// it by, never one already in its label.
+    keywords: &'static [&'static str],
     interface: fn() -> Result<Interface>,
     /// The wires `slots::plug` refuses that placing it between their two
     /// ends bridges (`slots::QuickFix`): what the editor inserts for one.
@@ -72,8 +74,8 @@ pub struct BuiltInScene {
 const KEEP_FIRST_ROWS: BuiltInScene = BuiltInScene {
     id: "table.keep_first_rows",
     label: "Keep the first rows",
-    tab: "Table",
-    category: "Rows",
+    categories: &["Rows"],
+    keywords: &["head", "limit", "top"],
     interface: keep_first_rows_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -87,8 +89,8 @@ const KEEP_FIRST_ROWS: BuiltInScene = BuiltInScene {
 const SORT: BuiltInScene = BuiltInScene {
     id: "table.sort",
     label: "Sort",
-    tab: "Table",
-    category: "Rows",
+    categories: &["Rows"],
+    keywords: &["order", "rank"],
     interface: sort_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -98,8 +100,8 @@ const SORT: BuiltInScene = BuiltInScene {
 const FILTER: BuiltInScene = BuiltInScene {
     id: "table.filter",
     label: "Filter",
-    tab: "Table",
-    category: "Rows",
+    categories: &["Rows"],
+    keywords: &["where", "select", "query"],
     interface: filter_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -115,8 +117,8 @@ const FILTER: BuiltInScene = BuiltInScene {
 const ADD_COLUMNS: BuiltInScene = BuiltInScene {
     id: "table.add_columns",
     label: "Add columns",
-    tab: "Table",
-    category: "Columns",
+    categories: &["Columns"],
+    keywords: &["join", "merge", "append"],
     interface: add_columns_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -131,8 +133,8 @@ const ADD_COLUMNS: BuiltInScene = BuiltInScene {
 const IMAGE_PIXELS: BuiltInScene = BuiltInScene {
     id: "table.image_pixels",
     label: "Image pixels",
-    tab: "Table",
-    category: "Sources",
+    categories: &["Sources"],
+    keywords: &["texels", "sample"],
     interface: image_pixels_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -142,8 +144,8 @@ const IMAGE_PIXELS: BuiltInScene = BuiltInScene {
 const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
     id: "particles.sprites",
     label: "Sprites",
-    tab: "Particles",
-    category: "Renderers",
+    categories: &[],
+    keywords: &["points", "billboards", "quads"],
     interface: particle_sprites_interface,
     quick_fixes: &[],
     audience: Audience::Users,
@@ -211,6 +213,16 @@ impl BuiltInScene {
     /// Its DataNode, for what a placement binds (`data_node`).
     pub(crate) fn data_node(&self, bound: &BoundSlots) -> Result<Box<dyn ErasedDataNode>> {
         (self.data_node)(bound)
+    }
+
+    /// What it says of itself.
+    pub fn metadata(&self) -> EntryMetadata {
+        let strings = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect();
+        EntryMetadata {
+            categories: strings(self.categories),
+            keywords: strings(self.keywords),
+            description: None,
+        }
     }
 
     /// What a project stores of it.
@@ -496,8 +508,8 @@ mod test_scenes {
     pub const ON_EACH_ROW: BuiltInScene = BuiltInScene {
         id: "test.on_each_row",
         label: "Call on each row",
-        tab: "Test",
-        category: "Rows",
+        categories: &["Rows"],
+        keywords: &[],
         interface: on_each_row_interface,
         quick_fixes: &[],
         audience: Audience::Tests,
@@ -507,8 +519,8 @@ mod test_scenes {
     pub const DOUBLE_X: BuiltInScene = BuiltInScene {
         id: "test.double_x",
         label: "Double x",
-        tab: "Test",
-        category: "Functions",
+        categories: &["Functions"],
+        keywords: &[],
         interface: || doubling_interface("x"),
         quick_fixes: &[],
         audience: Audience::Tests,
@@ -518,8 +530,8 @@ mod test_scenes {
     pub const DOUBLE_Z: BuiltInScene = BuiltInScene {
         id: "test.double_z",
         label: "Double z",
-        tab: "Test",
-        category: "Functions",
+        categories: &["Functions"],
+        keywords: &[],
         interface: || doubling_interface("z"),
         quick_fixes: &[],
         audience: Audience::Tests,
@@ -529,8 +541,8 @@ mod test_scenes {
     pub const X_GREATER_THAN_Y: BuiltInScene = BuiltInScene {
         id: "test.x_greater_than_y",
         label: "x greater than y",
-        tab: "Test",
-        category: "Functions",
+        categories: &["Functions"],
+        keywords: &[],
         interface: x_greater_than_y_interface,
         quick_fixes: &[],
         audience: Audience::Tests,
@@ -543,8 +555,8 @@ mod test_scenes {
     pub const SAMPLE_IMAGE: BuiltInScene = BuiltInScene {
         id: "test.sample_image",
         label: "Sample Image (stand-in)",
-        tab: "Test",
-        category: "Quick fixes",
+        categories: &["Quick fixes"],
+        keywords: &[],
         interface: sample_image_interface,
         quick_fixes: &[QuickFix::SampleImage],
         audience: Audience::Tests,
@@ -723,6 +735,17 @@ mod tests {
             archetype(&PARTICLE_SPRITES),
             Some(slots::Archetype::Renderer)
         );
+    }
+
+    /// A keyword is for the words a search would miss: one already in the
+    /// label finds it anyway.
+    #[test]
+    fn no_built_in_declares_a_keyword_that_is_a_word_of_its_label() {
+        for scene in built_in_scenes() {
+            let metadata = scene.metadata();
+            let repeated = metadata.keywords_in_name(scene.label);
+            assert!(repeated.is_empty(), "{}: {repeated:?}", scene.id);
+        }
     }
 
     #[test]

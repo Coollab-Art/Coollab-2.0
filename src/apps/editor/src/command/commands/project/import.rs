@@ -13,7 +13,7 @@ use utils::Result;
 
 /// Bring files into the project: each image becomes an image scene, each ISF
 /// (`.fs`) an ISF scene, and a folder brings the ones it holds, filed under
-/// tags named after its folders. A file is copied into the project's
+/// folders named after its own. A file is copied into the project's
 /// `assets`, except one bigger than the user's limit
 /// (`import_ask_above_in_megabytes`): that one follows `large_files`, and
 /// without it the user is asked. With `place_at`, a node is placed for each.

@@ -95,7 +95,7 @@ fn preview_ran_ops(editor: &TestEditor) -> bool {
 
 #[test]
 fn nodes_off_screen_draw_nothing() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let on_screen = place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
     let shapes_before = shape_count(&editor);

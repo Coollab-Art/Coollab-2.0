@@ -11,6 +11,8 @@ use super::{
     SceneId, UiNode, UiNodeKind, own_value_input, store,
 };
 use egui_noodle::{InPin, Wire};
+#[cfg(test)]
+use scene_format::EntryMetadata;
 use slots::{Interface, Placement};
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
@@ -246,7 +248,8 @@ impl Document {
         for (id, stored_scene) in stored {
             let EntryInProject {
                 name,
-                tags,
+                folder,
+                metadata,
                 follows_origin,
                 origin,
                 source,
@@ -284,7 +287,8 @@ impl Document {
                 id,
                 EntryInProject {
                     name,
-                    tags,
+                    folder,
+                    metadata,
                     follows_origin,
                     origin,
                     source,
@@ -393,10 +397,17 @@ type SceneNodes = (
     Vec<(NodeId, egui::Pos2, super::UiNodeKind, String, bool)>,
 );
 
-/// A scene's own fields, for a test to compare: its name, tags, whether it
-/// follows its origin, and a graph's order.
+/// A scene's own fields, for a test to compare: its name, folder and
+/// metadata, whether it follows its origin, and a graph's order.
 #[cfg(test)]
-type SceneFields = (SceneId, String, BTreeSet<String>, bool, Option<f64>);
+type SceneFields = (
+    SceneId,
+    String,
+    Option<String>,
+    EntryMetadata,
+    bool,
+    Option<f64>,
+);
 
 #[cfg(test)]
 impl Document {
@@ -468,7 +479,8 @@ impl Document {
                     (
                         *id,
                         scene.name.clone(),
-                        scene.tags.clone(),
+                        scene.folder.clone(),
+                        scene.metadata.clone(),
                         scene.follows_origin,
                         order,
                     )

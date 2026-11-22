@@ -160,7 +160,7 @@ pub struct Header {
     pub VSN: Option<String>,
     pub DESCRIPTION: Option<String>,
     #[serde(default)]
-    pub CATEGORIES: Vec<String>, // TODO(ISF) assert we don't support Categories and you should use folder structure instead ?
+    pub CATEGORIES: Vec<String>,
     #[serde(default)]
     pub INPUTS: Vec<VariableBlueprint>,
     #[serde(default, deserialize_with = "deserialize_imported")]

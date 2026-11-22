@@ -61,6 +61,8 @@ pub enum StatusKey {
     AudioDevice,
     /// A library file on disk does not parse, or loaded with warnings.
     LibraryFile(LibraryEntryId),
+    /// The sidecar beside a library file does not parse.
+    LibrarySidecar(LibraryEntryId),
     /// Some of the library folders cannot be watched.
     LibraryFolder,
     /// A value set on one of the UiNode's pins no longer fits it.

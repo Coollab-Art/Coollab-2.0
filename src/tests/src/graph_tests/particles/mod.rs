@@ -2,7 +2,7 @@
 //! or a pool its spawners give birth to, drawn as sprites. The fixture rules in `rules/` are the
 //! tests' own; `attractor`, `bouncing`, `burst_on_finishing`, `color_from_image`, `fireworks`,
 //! `fountain`, `particles_from_image`, `push_by_image`, `spawn_from_table` and `wrapping` read the
-//! shipped ones (`res/Library/Particles`).
+//! shipped ones (`res/Library`).
 
 use crate::graph_tests;
 

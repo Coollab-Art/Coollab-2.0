@@ -1,19 +1,19 @@
 //! Switching the editor to another project, and the steps of saving it that
 //! need the editor: what the tasks in `project` call on the Main lane.
 
-use super::EditorState;
+use super::{EditorState, NEW_PROJECT_TEMPLATE};
 use crate::cleanup_prompt::Cleanup;
 use crate::command::History;
+use crate::document::{AssetId, DerivedEntries, Document, Edit, graph_scene_edits, new_scene_id};
 #[cfg(test)]
-use crate::document::SceneId;
-use crate::document::{
-    AssetId, AuthoredSceneSpec, DerivedEntries, Document, Edit, graph_scene_edits, new_scene_id,
-};
+use crate::document::{AuthoredSceneSpec, SceneId};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
 use crate::project::{
     FolderState, Opened, Origins, PlaceAt, Project, SavingAs, Session, UnsavedChanges, session,
 };
+#[cfg(test)]
+use scene_format::EntryMetadata;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use utils::{Error, Result};
@@ -31,10 +31,23 @@ impl EditorState {
             id,
             name,
             spec: AuthoredSceneSpec::Graph,
+            metadata: EntryMetadata::default(),
         };
         self.document.apply_unrecorded(vec![blank]).unwrap();
         self.node_graph.show_scene(id);
         id
+    }
+
+    /// Removes the shown scene's UiNodes - the template's, in a new project -
+    /// without recording an undo step: the empty canvas a test places its own
+    /// UiNodes on, in the project's only scene.
+    #[cfg(test)]
+    pub fn empty_the_shown_scene(&mut self) {
+        let scene = self.node_graph.shown_scene(&self.document).unwrap();
+        let removals = (self.document.scene_graph(scene).unwrap().nodes())
+            .map(|(id, _)| Edit::RemoveNode(id))
+            .collect();
+        self.document.apply_unrecorded(removals).unwrap();
     }
 
     /// Replaces the document with the project in `folder`, which holds
@@ -66,15 +79,12 @@ impl EditorState {
         }];
         if document.authored_scene_count() == 0 {
             let (id, name) = (new_scene_id()?, "Scene 1".to_owned());
-            first.extend(match self.first_scene_template {
-                Some(template) => graph_scene_edits(id, name, template, &mut self.node_ids),
-                // A test's blank canvas.
-                None => vec![Edit::AddScene {
-                    id,
-                    name,
-                    spec: AuthoredSceneSpec::Graph,
-                }],
-            });
+            first.extend(graph_scene_edits(
+                id,
+                name,
+                NEW_PROJECT_TEMPLATE,
+                &mut self.node_ids,
+            ));
         }
         document.apply_unrecorded(first)?;
         let mut session = Session::new(session_name, heartbeats, consolidation);

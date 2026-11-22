@@ -1,4 +1,4 @@
-//! The shipped Spawn Burst on Event (`res/Library/Particles`), fired by another system's
+//! The shipped Spawn Burst on Event (`res/Library`), fired by another system's
 //! `finished` event - an event that exists, unlike a time loop's jump, which no driver sets yet. The
 //! other system is `finishing`'s, unseen: a spray told to stop from frame 1 on, whose last
 //! particle dies on frame 7, so it finishes on frame 8. The burst's system, stepped at 240 Hz -
@@ -25,12 +25,12 @@ use slots::{ClockRole, InheritedRole, SlotId};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-/// The text of the shipped rule file at `path`, in `res/Library/Particles`, without its
+/// The text of the shipped rule file at `path`, in `res/Library`, without its
 /// extension.
 macro_rules! shipped {
     ($path:literal) => {
         include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
+            "../../../../../apps/editor/res/Library/",
             $path,
             ".clbparticlerule"
         ))
@@ -49,8 +49,8 @@ pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
 fn burst() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let finished = stopping_spray_finished(&mut graph)?;
-    let burst = rule(3, shipped!("Spawn/Spawn Burst on Event"))?;
-    let velocity = rule(4, shipped!("Init/Init Velocity at Random"))?;
+    let burst = rule(3, shipped!("Spawn Burst on Event"))?;
+    let velocity = rule(4, shipped!("Init Velocity at Random"))?;
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,

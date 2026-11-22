@@ -56,6 +56,7 @@ use compiler::particles::Dimension;
 use coollab_scenes::CopySource;
 use egui_noodle::{InPin, InputId, Wire};
 use loro::{Container, Index, LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
+use scene_format::EntryMetadata;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use slots::Conversion;
@@ -96,7 +97,8 @@ const FILE: &str = "file";
 const COPY_FROM: &str = "copy_from";
 const REVISION: &str = "revision";
 const CONTENT_HASH: &str = "content_hash";
-const TAGS: &str = "tags";
+const FOLDER: &str = "folder";
+const METADATA: &str = "metadata";
 const FOLLOWS_ORIGIN: &str = "follows_origin";
 /// The kind of an authored table.
 const TABLE_SCENE: &str = "table";
@@ -131,7 +133,9 @@ pub(super) struct StoredGraph {
 #[derive(Deserialize)]
 struct SceneFields {
     name: String,
-    tags: BTreeMap<String, bool>,
+    /// Written only once the scene is filed.
+    folder: Option<String>,
+    metadata: EntryMetadata,
     /// Written only once the user sets it.
     #[serde(default)]
     follows_origin: bool,
@@ -176,10 +180,11 @@ pub(super) fn insert_scene(
     doc: &LoroDoc,
     id: SceneId,
     name: &str,
+    metadata: &EntryMetadata,
     order: f64,
     kind: AuthoredSceneSpec,
 ) -> Result<()> {
-    let scene = new_scene(doc, id, name)?;
+    let scene = new_scene(doc, id, name, metadata)?;
     match kind {
         AuthoredSceneSpec::Graph => scene.insert(KIND, GRAPH),
         AuthoredSceneSpec::Particles { dimension } => {
@@ -204,28 +209,26 @@ pub(super) fn insert_copy(
     doc: &LoroDoc,
     id: SceneId,
     name: &str,
+    metadata: &EntryMetadata,
     origin: Option<&Origin>,
     source: &CopySource<AssetId>,
 ) -> Result<()> {
-    let scene = new_scene(doc, id, name)?;
+    let scene = new_scene(doc, id, name, metadata)?;
     scene
         .insert(KIND, FILE_SCENE)
         .internal_context("could not write a scene")?;
     write_copy(&scene, origin, source)
 }
 
-/// A scene, its tags made with it, so two peers' first tags on it can't
-/// overwrite each other.
-fn new_scene(doc: &LoroDoc, id: SceneId, name: &str) -> Result<LoroMap> {
+fn new_scene(doc: &LoroDoc, id: SceneId, name: &str, metadata: &EntryMetadata) -> Result<LoroMap> {
+    let metadata = to_loro(metadata)?;
     let scene = doc
         .get_map(SCENES)
         .insert_container(&id.to_string(), LoroMap::new())
         .internal_context("could not add a scene to the document")?;
     scene
         .insert(NAME, name)
-        .internal_context("could not write a scene")?;
-    scene
-        .insert_container(TAGS, LoroMap::new())
+        .and_then(|()| scene.insert(METADATA, metadata))
         .internal_context("could not write a scene")?;
     Ok(scene)
 }
@@ -236,20 +239,20 @@ pub(super) fn set_follows_origin(doc: &LoroDoc, id: SceneId, follows: bool) -> R
         .internal_context("could not write whether a scene follows its origin")
 }
 
-/// Puts the scene under exactly `tags`.
-pub(super) fn set_tags(doc: &LoroDoc, id: SceneId, tags: &BTreeSet<String>) -> Result<()> {
-    let map = child_map(&scene(doc, id)?, TAGS)
-        .with_internal_context(|| format!("scene {id} in the document has no tags"))?;
-    for key in map.keys().map(|key| key.to_string()).collect::<Vec<_>>() {
-        if !tags.contains(&key) {
-            map.delete(&key).internal_context("could not tag a scene")?;
-        }
+/// Files the scene under `folder`, or at the top.
+pub(super) fn set_folder(doc: &LoroDoc, id: SceneId, folder: Option<&str>) -> Result<()> {
+    let scene = scene(doc, id)?;
+    match folder {
+        Some(folder) => scene.insert(FOLDER, folder),
+        None => scene.delete(FOLDER),
     }
-    for tag in tags {
-        map.insert(tag, true)
-            .internal_context("could not tag a scene")?;
-    }
-    Ok(())
+    .internal_context("could not file a scene")
+}
+
+pub(super) fn set_metadata(doc: &LoroDoc, id: SceneId, metadata: &EntryMetadata) -> Result<()> {
+    scene(doc, id)?
+        .insert(METADATA, to_loro(metadata)?)
+        .internal_context("could not write a scene's metadata")
 }
 
 /// What the scene at `id` holds and where it came from replaced: the newer
@@ -259,8 +262,10 @@ pub(super) fn update_copy(
     doc: &LoroDoc,
     id: SceneId,
     origin: Option<&Origin>,
+    metadata: &EntryMetadata,
     source: &CopySource<AssetId>,
 ) -> Result<()> {
+    set_metadata(doc, id, metadata)?;
     let scene = scene(doc, id)?;
     scene
         .insert(KIND, FILE_SCENE)
@@ -418,7 +423,8 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
         };
         let scene = EntryInProject {
             name: fields.name,
-            tags: fields.tags.into_keys().collect(),
+            folder: fields.folder,
+            metadata: fields.metadata,
             follows_origin: fields.follows_origin,
             origin: fields.origin,
             source,
@@ -514,6 +520,7 @@ mod tests {
             &doc,
             SceneId::from_raw(2),
             "Scene 1",
+            &EntryMetadata::default(),
             0.0,
             AuthoredSceneSpec::Graph,
         )

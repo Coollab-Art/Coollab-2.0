@@ -1,4 +1,4 @@
-//! A fountain from the shipped rules (`res/Library/Particles`): Spray throwing particles up from
+//! A fountain from the shipped rules (`res/Library`): Spray throwing particles up from
 //! the bottom of the image, Gravity pulling them back down, Drag slowing them, each dying of age
 //! once older than the lifetime Init Lifetime gave it. Frame 1 shows the first particles at the
 //! spray's origin, frame 60 the fountain at its steady state: particles rising from the origin and
@@ -20,12 +20,12 @@ use slots::prelude::*;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-/// The text of the shipped rule file at `path`, in `res/Library/Particles`, without its
+/// The text of the shipped rule file at `path`, in `res/Library`, without its
 /// extension.
 macro_rules! shipped {
     ($path:literal) => {
         include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
+            "../../../../../apps/editor/res/Library/",
             $path,
             ".clbparticlerule"
         ))
@@ -43,10 +43,10 @@ pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
 
 fn fountain() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let spray = rule(1, shipped!("Spawn/Spray"))?;
-    let gravity = rule(2, shipped!("Force/Gravity"))?;
-    let drag = rule(3, shipped!("Force/Drag"))?;
-    let lifetime = rule(5, shipped!("Init/Init Lifetime"))?;
+    let spray = rule(1, shipped!("Spray"))?;
+    let gravity = rule(2, shipped!("Gravity"))?;
+    let drag = rule(3, shipped!("Drag"))?;
+    let lifetime = rule(5, shipped!("Init Lifetime"))?;
     let rules = vec![spray, gravity, drag, lifetime];
     let particles = {
         let mut system = DtnParticleSystem::new(

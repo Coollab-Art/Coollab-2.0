@@ -531,6 +531,7 @@ mod tests {
     use super::super::{Document, Edit, PortableScene, new_scene_id};
     use coollab_formats::BuiltInSource;
     use coollab_scenes::{CopySource, SceneCopySource};
+    use scene_format::EntryMetadata;
 
     /// A project saved by a newer build names a built-in scene this one
     /// lacks: it still opens, the scene does not load, and says so on the
@@ -542,6 +543,7 @@ mod tests {
         let scene = PortableScene {
             name: "From the future".to_owned(),
             origin: None,
+            metadata: EntryMetadata::default(),
             source: CopySource::Scene(SceneCopySource::BuiltIn(BuiltInSource {
                 id: "table.from_the_future".to_owned(),
             })),
@@ -562,6 +564,7 @@ mod tests {
         use egui::Pos2;
         use egui_noodle::{InPin, OutPin, Wire};
         use glsl_utils::NAGA_STACK_SIZE;
+        use scene_format::EntryMetadata;
         use slots::prelude::{NumberValue, Value};
         use slots::{EditingSpec, SlotId, SlotType, TypeKind};
         use tasks::{Config, Tasks};
@@ -572,6 +575,7 @@ mod tests {
                 id,
                 name: name.to_owned(),
                 spec: AuthoredSceneSpec::Graph,
+                metadata: EntryMetadata::default(),
             }
             .apply(document)
             .unwrap();

@@ -160,7 +160,7 @@ fn a_still_previews_profile_says_its_call_was_reused() {
 /// The op profile window and the graph's badges draw from the same profile.
 #[test]
 fn the_op_profile_window_and_the_performance_badges_draw() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     place(&mut editor, "generator.fs", egui::Pos2::ZERO);
     editor
         .run_command(Set {

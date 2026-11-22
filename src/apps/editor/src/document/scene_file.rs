@@ -13,6 +13,7 @@ use compiler::particles::ParticleFilter;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use persistence::Migration;
+use scene_format::EntryMetadata;
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,6 +33,7 @@ const CLIPBOARD_MIGRATIONS: &[Migration] = &[];
 pub struct SceneFile {
     pub name: String,
     pub spec: AuthoredSceneSpec,
+    pub metadata: EntryMetadata,
     pub nodes: PortableNodes,
 }
 
@@ -55,6 +57,7 @@ pub struct PortableNodes {
 pub struct PortableTable {
     pub name: String,
     pub origin: Option<Origin>,
+    pub metadata: EntryMetadata,
     pub table: AuthoredTable,
 }
 
@@ -99,6 +102,7 @@ impl SceneFile {
         Ok(Self {
             name: projected.name.clone(),
             spec,
+            metadata: projected.metadata.clone(),
             nodes: PortableNodes::of(document, &nodes, folder),
         })
     }
@@ -147,6 +151,7 @@ impl PortableNodes {
                 let portable = PortableScene {
                     name: scene.name.clone(),
                     origin: scene.origin.clone(),
+                    metadata: scene.metadata.clone(),
                     source: scene.copy_source()?.clone(),
                 };
                 Some((*id, portable))
@@ -159,6 +164,7 @@ impl PortableNodes {
                 let portable = PortableTable {
                     name: scene.name.clone(),
                     origin: scene.origin.clone(),
+                    metadata: scene.metadata.clone(),
                     table: scene.table()?.clone(),
                 };
                 Some((*id, portable))

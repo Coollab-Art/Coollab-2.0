@@ -8,7 +8,7 @@ use crate::parse_isf;
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use runtime::operations::image_file_extensions;
-use scene_format::{FileFormat, FileOnDisk, ReadBy, SceneFormat};
+use scene_format::{EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
 use std::collections::BTreeMap;
@@ -142,6 +142,18 @@ impl FileFormat for IsfSource<FileOnDisk> {
             .with_internal_context(|| format!("'{}' is in no folder", path.display()))?;
         Self::read_beside(folder, &file_name, &fragment)
     }
+
+    /// Its header's `CATEGORIES` and `DESCRIPTION`.
+    fn declared_metadata(&self) -> Result<EntryMetadata> {
+        let header = parse_isf(&self.fragment)?.header;
+        Ok(EntryMetadata {
+            categories: header.CATEGORIES,
+            keywords: Vec::new(),
+            description: header
+                .DESCRIPTION
+                .filter(|description| !description.is_empty()),
+        })
+    }
 }
 
 impl SceneFormat for IsfSource<FileOnDisk> {
@@ -195,6 +207,21 @@ mod tests {
     use runtime::operations::Module;
     use runtime::operations::prelude::Operation;
     use tasks::{Config, Tasks};
+
+    #[test]
+    fn its_categories_and_description_come_from_its_header() {
+        let isf = IsfSource {
+            fragment:
+                r#"/*{ "DESCRIPTION": "Softens", "CATEGORIES": ["Blur", "Stylize"], "INPUTS": [] }*/
+void main() { gl_FragColor = vec4(1.0); }"#
+                    .to_owned(),
+            vertex: None,
+            files: BTreeMap::new(),
+        };
+        let metadata = isf.declared_metadata().unwrap();
+        assert_eq!(metadata.categories, ["Blur", "Stylize"]);
+        assert_eq!(metadata.description.as_deref(), Some("Softens"));
+    }
 
     /// Compiled as the app compiles it: its graph built in a task, on workers
     /// with the stack naga needs, then compiled by the compiler.

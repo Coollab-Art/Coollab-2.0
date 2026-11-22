@@ -78,7 +78,7 @@ impl Touched {
                 }
             }
             // A table's columns are what its interface is derived from.
-            ["scenes", scene] | ["scenes", scene, "tags" | "columns" | "column_order", ..] => {
+            ["scenes", scene] | ["scenes", scene, "columns" | "column_order", ..] => {
                 self.scenes.insert(parse(scene)?);
             }
             ["scenes", scene, "rows" | "row_order", ..] => {

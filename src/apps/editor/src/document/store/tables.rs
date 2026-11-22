@@ -6,6 +6,7 @@ use super::{
 use crate::document::{Origin, SceneId};
 use loro::{LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
 use runtime::ColumnId;
+use scene_format::EntryMetadata;
 use serde::{Deserialize, Serialize};
 use slots::{Role, TypeKind};
 use std::collections::BTreeMap;
@@ -44,10 +45,11 @@ pub(in crate::document) fn insert_table_scene(
     doc: &LoroDoc,
     id: SceneId,
     name: &str,
+    metadata: &EntryMetadata,
     origin: Option<&Origin>,
     table: &AuthoredTable,
 ) -> Result<()> {
-    let scene = new_scene(doc, id, name)?;
+    let scene = new_scene(doc, id, name, metadata)?;
     scene
         .insert(ORIGIN, to_loro(&origin)?)
         .internal_context("could not write a scene")?;
@@ -55,7 +57,7 @@ pub(in crate::document) fn insert_table_scene(
 }
 
 /// The scene at `id`, a table read from a CSV, holds `table` from now on:
-/// its name, tags and origin kept.
+/// its name, folder, metadata and origin kept.
 pub(in crate::document) fn convert_to_authored_table(
     doc: &LoroDoc,
     id: SceneId,

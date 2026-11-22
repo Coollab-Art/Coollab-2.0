@@ -6532,11 +6532,13 @@ version = "0.0.0"
 dependencies = [
  "compiler",
  "derivative",
+ "json5",
  "runtime",
  "schemars",
  "serde",
  "slots",
  "tasks",
+ "tempfile",
  "utils",
 ]
 

@@ -10,11 +10,18 @@
 //! box with inputs and outputs. A format hands out its scene's graph;
 //! compiling it is the compiler's, through `compiler::compile_unit` like
 //! every unit. See `214-Scene Formats.md` and
-//! `224-Scenes as Called Functions.md`.
+//! `224-Scenes as Called Functions.md`. Every entry also has its metadata
+//! ([`EntryMetadata`]): what its file declares, merged with the `.clbmeta`
+//! sidecar beside it (`288-Entry Metadata.md`).
 
 mod callable;
+mod metadata;
 
 pub use callable::{CallableScene, CallableScenes, SceneHashes};
+pub use metadata::{
+    EntryMetadata, SIDECAR_EXTENSION, entry_of_sidecar, metadata_of_file, read_sidecar_of,
+    sidecar_path_of,
+};
 /// Defined in `runtime`, whose value store keys by it.
 pub use runtime::SceneId;
 
@@ -81,6 +88,10 @@ pub trait FileFormat: Sized + Clone + std::hash::Hash + Eq + Serialize + Deseria
     /// The file at `path`, with the files it reads found beside it and
     /// hashed.
     fn read(path: &Path) -> Result<Self>;
+
+    /// What the file itself says of its entry: an ISF's `CATEGORIES`, a
+    /// rule's doc. A sidecar adds to it ([`read_sidecar_of`]).
+    fn declared_metadata(&self) -> Result<EntryMetadata>;
 }
 
 /// Whether the extension of `path`, lowercased, is one of `extensions`.

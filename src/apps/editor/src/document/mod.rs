@@ -809,6 +809,7 @@ fn is_particles_in_particles(
 mod tests {
     use super::test_support::*;
     use super::*;
+    use scene_format::EntryMetadata;
 
     fn document() -> (Document, NodeIdMinter) {
         (Document::new(), NodeIdMinter::new().unwrap())
@@ -980,6 +981,7 @@ mod tests {
             scene: PortableScene {
                 name: "sunset.png".to_owned(),
                 origin: None,
+                metadata: EntryMetadata::default(),
                 source: CopySource::Scene(SceneCopySource::Image(image_file::ImageSource {
                     image: asset_id,
                 })),

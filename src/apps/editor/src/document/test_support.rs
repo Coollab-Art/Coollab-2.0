@@ -5,6 +5,7 @@ use super::*;
 use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
 use egui::Pos2;
 use egui_noodle::Wire;
+use scene_format::EntryMetadata;
 use utils::Error;
 
 pub const POST_PROCESS: &str = r#"/*
@@ -125,11 +126,9 @@ void main() { gl_FragColor = not_declared_anywhere; }
 "#;
 
 pub fn entry_id(name: &str) -> LibraryEntryId {
-    LibraryEntryId {
+    LibraryEntryId::File {
         library: Library::Shipped,
-        tab: "2D".into(),
-        category: "Test".into(),
-        name: name.into(),
+        path: name.into(),
     }
 }
 
@@ -383,6 +382,7 @@ pub fn scene(document: &mut Document) -> SceneId {
         id,
         name: "Scene 1".to_owned(),
         spec: AuthoredSceneSpec::Graph,
+        metadata: EntryMetadata::default(),
     }
     .apply(document)
     .unwrap();

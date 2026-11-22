@@ -65,7 +65,7 @@ fn a_drag_is_one_line_in_the_log() {
 
 #[test]
 fn a_wire_dropped_on_empty_canvas_is_completed_by_the_node_picked() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::new(-300.0, -50.0));
     let pin = editor.node_graph().canvas.layout().nodes[&generator].outputs[0]
         .rect
@@ -92,7 +92,7 @@ fn a_wire_dropped_on_empty_canvas_is_completed_by_the_node_picked() {
 
 #[test]
 fn a_node_inserted_by_double_clicking_a_wire_goes_with_one_undo() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let (generator, post) = generator_into_post(&mut editor);
     let wire_before = wire(generator, post, "input_image");
 
@@ -186,7 +186,7 @@ fn the_preview_does_not_follow_the_node_clicked() {
 /// picked lands there.
 #[test]
 fn a_right_click_on_empty_canvas_places_the_node_picked() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let at = on_screen(&editor, Pos2::ZERO);
     click_at(&mut editor, at, PointerButton::Secondary);
     click_label(&mut editor, "generator");
@@ -244,7 +244,7 @@ fn editor_keys_do_nothing_behind_a_dialog() {
 /// F with nothing selected shows the whole graph rather than doing nothing.
 #[test]
 fn f_with_nothing_selected_focuses_the_whole_graph() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     place(&mut editor, "generator.fs", Pos2::new(5000.0, 5000.0));
     editor
         .run_command(Select {

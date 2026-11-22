@@ -56,7 +56,7 @@ fn a_preview_holds_what_would_be_sent() {
 /// other.
 #[test]
 fn a_bug_report_s_project_opens_and_is_edited() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
     let files = ProjectToSend::of(editor.document())

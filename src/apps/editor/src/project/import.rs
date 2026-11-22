@@ -1,6 +1,6 @@
 //! Bringing the user's files into a project: an image becomes an image scene,
-//! an ISF an ISF scene, and a folder brings its files filed under tags named
-//! after its folders. Reading and moving run off the UI thread; what they
+//! an ISF an ISF scene, and a folder brings its files under folders named
+//! after its own. Reading and moving run off the UI thread; what they
 //! produce is added by `project.add_imported`, in one undo step. See
 //! `208-Project Assets.md`.
 
@@ -8,10 +8,9 @@ use crate::command::schema;
 use crate::document::{Asset, AssetFile, AssetId, SceneId};
 use coollab_scenes::{CopySource, Format};
 use egui::Pos2;
-use scene_format::{FileFormat, FileOnDisk};
+use scene_format::{EntryMetadata, FileFormat, FileOnDisk, metadata_of_file, read_sidecar_of};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error};
 
@@ -40,12 +39,14 @@ pub struct PlaceAt {
     pub at: Pos2,
 }
 
-/// A scene made from a file, filed under `tags`.
+/// A scene made from a file, filed under `folder`.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Imported {
     pub name: String,
-    pub tags: BTreeSet<String>,
+    pub folder: Option<String>,
+    /// What the file and its sidecar say of it.
+    pub metadata: EntryMetadata,
     pub content: ImportedContent,
 }
 
@@ -69,7 +70,7 @@ pub enum ImportedContent {
 pub struct Candidate {
     path: PathBuf,
     /// The folders it sits in, under the one picked: `"Clips/Day 1"`.
-    tags: BTreeSet<String>,
+    folder: Option<String>,
     size_in_bytes: u64,
     format: Format,
 }
@@ -100,17 +101,14 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf
             let folder = path
                 .parent()
                 .and_then(|folder| folder.strip_prefix(base).ok())
-                .filter(|folder| !folder.as_os_str().is_empty());
-            let tags = folder
-                .map(|folder| folder.to_string_lossy().replace('\\', "/"))
-                .into_iter()
-                .collect();
+                .filter(|folder| !folder.as_os_str().is_empty())
+                .map(|folder| folder.to_string_lossy().replace('\\', "/"));
             let size_in_bytes = std::fs::metadata(&path)
                 .with_context(|| format!("could not read '{}'", path.display()))?
                 .len();
             candidates.push(Candidate {
                 path,
-                tags,
+                folder,
                 size_in_bytes,
                 format,
             });
@@ -152,9 +150,17 @@ pub fn import(
         };
         let result = file_stem(&candidate.path).and_then(|name| {
             let content = import_content(&candidate, folder, mode, machine_id)?;
+            let metadata = match &content {
+                ImportedContent::Copied { path, source } => metadata_of_file(source, path)?,
+                // An image says nothing of itself: its sidecar may.
+                ImportedContent::Placed { .. } => {
+                    read_sidecar_of(&candidate.path)?.unwrap_or_default()
+                }
+            };
             Ok(Imported {
                 name,
-                tags: candidate.tags.clone(),
+                folder: candidate.folder.clone(),
+                metadata,
                 content,
             })
         });

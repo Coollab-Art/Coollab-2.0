@@ -8,7 +8,7 @@ use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
 use runtime::operations::image_file_extensions;
 use runtime::operations::prelude::FilePixels;
-use scene_format::{FileFormat, FileOnDisk, ReadBy, SceneFormat};
+use scene_format::{EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{Interface, Produces};
@@ -57,6 +57,11 @@ impl FileFormat for ImageSource<FileOnDisk> {
         Ok(ImageSource {
             image: FileOnDisk::hashed(path.to_owned())?,
         })
+    }
+
+    /// Nothing: an image says nothing of itself, its sidecar may.
+    fn declared_metadata(&self) -> Result<EntryMetadata> {
+        Ok(EntryMetadata::default())
     }
 }
 

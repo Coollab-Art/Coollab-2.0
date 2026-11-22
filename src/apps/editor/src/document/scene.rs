@@ -1,9 +1,9 @@
 //! An entry of the project, whatever its format: a scene - a node graph or a
 //! particle scene the user authors, an ISF, an image, a built-in one - or a
 //! particle rule, which no scene is but which UiNodes place alike. Every kind
-//! has a name, tags and, unless the user authored it, the origin it came
-//! from; an entry read from a file locates the files it reads at assets of
-//! the project, so nothing it reads stays where it came from. See
+//! has a name, a folder, metadata and, unless the user authored it, the
+//! origin it came from; an entry read from a file locates the files it reads
+//! at assets of the project, so nothing it reads stays where it came from. See
 //! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
 use super::{AssetId, Edit, NodeId, NodeIdMinter, ProjectedPlug, SceneId, UiNode};
@@ -12,7 +12,7 @@ use coollab_formats::{AuthoredSceneKind, EntryKind, GraphTemplate, UiNodeKind};
 use coollab_scenes::{CopySource, LibraryEntry, LibraryEntryId};
 use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
-use scene_format::FileOnDisk;
+use scene_format::{EntryMetadata, FileOnDisk};
 use serde::{Deserialize, Serialize};
 use slots::Conversion;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,7 +25,10 @@ use table::AuthoredTable;
 pub struct EntryInProject<G = GraphSource> {
     pub(super) name: String,
     /// What it is filed under: what folders are for the user - `"Clips/Day 1"`.
-    pub(super) tags: BTreeSet<String>,
+    pub(super) folder: Option<String>,
+    /// Its own, never read from its origin when shown: a project stands on
+    /// its own (`288-Entry Metadata.md`).
+    pub(super) metadata: EntryMetadata,
     /// Whether it takes the newer version of its origin as soon as there is
     /// one, rather than offering it.
     pub(super) follows_origin: bool,
@@ -93,6 +96,7 @@ pub fn graph_scene_edits(
         id,
         name,
         spec: AuthoredSceneSpec::Graph,
+        metadata: EntryMetadata::default(),
     }];
     let (mut inputs, mut outputs) = (0.0, 0.0);
     for kind in template.ui_nodes() {
@@ -136,6 +140,7 @@ pub struct GraphSource {
 pub struct PortableScene {
     pub name: String,
     pub origin: Option<Origin>,
+    pub metadata: EntryMetadata,
     pub source: CopySource<AssetId>,
 }
 
@@ -167,6 +172,8 @@ pub enum Origin {
 pub struct NewVersion {
     pub origin: Origin,
     pub source: CopySource<FileOnDisk>,
+    /// What its origin says of it, which the scene is given with it.
+    pub metadata: EntryMetadata,
 }
 
 impl<G> EntryInProject<G> {
@@ -174,8 +181,12 @@ impl<G> EntryInProject<G> {
         &self.name
     }
 
-    pub fn tags(&self) -> &BTreeSet<String> {
-        &self.tags
+    pub fn folder(&self) -> Option<&str> {
+        self.folder.as_deref()
+    }
+
+    pub fn metadata(&self) -> &EntryMetadata {
+        &self.metadata
     }
 
     pub fn follows_origin(&self) -> bool {
@@ -349,15 +360,21 @@ impl NewVersion {
         Self {
             origin,
             source: entry.source().clone(),
+            metadata: entry.metadata(),
         }
     }
 
-    /// What the user's file at `path` holds.
-    pub fn of_file(path: PathBuf, source: CopySource<FileOnDisk>) -> Self {
+    /// What the user's file at `path` holds, and what it and its sidecar say
+    /// of it.
+    pub fn of_file(path: PathBuf, source: CopySource<FileOnDisk>, metadata: EntryMetadata) -> Self {
         let origin = Origin::File {
             path,
             version_hash: source.version_hash(),
         };
-        Self { origin, source }
+        Self {
+            origin,
+            source,
+            metadata,
+        }
     }
 }

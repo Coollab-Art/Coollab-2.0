@@ -135,18 +135,20 @@ fn a_damaged_project_is_not_opened() {
         damaged,
         "a new project was started instead"
     );
-    assert_eq!(editor.document().graph().nodes().count(), 0);
+    // Its template's Output alone.
+    assert_eq!(editor.document().graph().nodes().count(), 1);
 }
 
 #[test]
-fn a_new_project_is_empty_and_the_last_one_stays_recent() {
+fn a_new_project_holds_only_its_template_and_the_last_one_stays_recent() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
     let first = folder(&editor);
 
     editor.run_command(project::New).unwrap();
-    assert_eq!(editor.document().graph().nodes().count(), 0);
+    // Its template's Output alone.
+    assert_eq!(editor.document().graph().nodes().count(), 1);
     assert_ne!(folder(&editor), first);
     assert_eq!(editor.settings().recent_projects[0], first);
 
@@ -155,7 +157,7 @@ fn a_new_project_is_empty_and_the_last_one_stays_recent() {
             path: first.join(MANIFEST),
         })
         .unwrap();
-    assert_eq!(editor.document().graph().nodes().count(), 1);
+    assert_eq!(editor.document().graph().nodes().count(), 2);
 }
 
 /// A new project is written by its first change: one left untouched leaves
@@ -205,7 +207,8 @@ fn saving_an_untitled_project_as_moves_it() {
 
     let editor = editor.restart();
     assert_eq!(folder(&editor), saved);
-    assert_eq!(editor.document().graph().nodes().count(), 2);
+    // Beside the template's Output.
+    assert_eq!(editor.document().graph().nodes().count(), 3);
     assert!(!editor.settings().recent_projects.contains(&untitled));
 }
 

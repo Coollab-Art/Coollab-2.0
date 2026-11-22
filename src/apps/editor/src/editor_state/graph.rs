@@ -675,20 +675,26 @@ impl EditorState {
             return;
         }
         // A file that loads with warnings keeps them as its status, as one
-        // that does not load keeps its error.
+        // that does not load keeps its error; a sidecar has a status of its
+        // own.
         for change in &changes {
-            let (id, problem) = match change {
+            let (key, problem) = match change {
                 LibraryFileChange::Upsert { entry, warnings } => (
-                    &entry.id,
+                    StatusKey::LibraryFile(entry.id.clone()),
                     Error::merged(
-                        format!("the library file '{}' loaded with warnings", entry.id.name),
+                        format!("the library file '{}' loaded with warnings", entry.id),
                         warnings.clone(),
                     ),
                 ),
-                LibraryFileChange::Remove(id) => (id, None),
-                LibraryFileChange::Invalid { id, error } => (id, Some(error.clone())),
+                LibraryFileChange::Remove(id) => (StatusKey::LibraryFile(id.clone()), None),
+                LibraryFileChange::Invalid { id, error } => {
+                    (StatusKey::LibraryFile(id.clone()), Some(error.clone()))
+                }
+                LibraryFileChange::Sidecar { id, sidecar } => (
+                    StatusKey::LibrarySidecar(id.clone()),
+                    sidecar.as_ref().err().cloned(),
+                ),
             };
-            let key = StatusKey::LibraryFile(id.clone());
             match problem {
                 Some(problem) => self.errors.set_status(key, problem, None),
                 None => self.errors.clear_status(&key),

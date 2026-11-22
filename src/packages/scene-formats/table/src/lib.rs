@@ -22,7 +22,7 @@ use compiler::ir::{DtnConstant, DtnReadTable};
 use compiler::table::DtnLoadCsv;
 use proposal::propose_columns;
 use runtime::{ColumnId, TableId};
-use scene_format::{FileFormat, FileOnDisk, ReadBy, SceneFormat};
+use scene_format::{EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
@@ -249,6 +249,11 @@ impl FileFormat for TableSource<FileOnDisk> {
                 content_hash: Some(utils::stable_hash_of_bytes(&bytes)),
             }),
         })
+    }
+
+    /// Nothing: a CSV says nothing of itself, its sidecar may.
+    fn declared_metadata(&self) -> Result<EntryMetadata> {
+        Ok(EntryMetadata::default())
     }
 }
 

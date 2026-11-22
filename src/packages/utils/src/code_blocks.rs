@@ -55,14 +55,6 @@ pub fn parse_code_file<'text, const N: usize>(
     Ok(CodeFile { doc, blocks })
 }
 
-/// The doc block of a file of code blocks, whatever the other blocks it holds: what can be shown
-/// of a file without reading it as its kind.
-pub fn doc_block(text: &str) -> Result<Option<CodeBlock<'_>>> {
-    Ok(parse_code_blocks(text)?
-        .into_iter()
-        .find(|block| block.language == DOC_BLOCK_LANGUAGE))
-}
-
 /// Returns the block of each of `required`, then the block of each of `optional` if there is one,
 /// each in the order asked, whatever their order in the file. A required block missing, a block
 /// repeated or of a language asked for by neither is an error, as is text outside the blocks.
@@ -489,12 +481,6 @@ mod tests {
         let file = parse_code_file(text, ["wgsl"]).unwrap();
         assert_eq!(file.blocks[0].code, "shader");
         assert!(file.doc.unwrap().code.contains("example"));
-        assert_eq!(doc_block(text).unwrap(), file.doc);
-    }
-
-    #[test]
-    fn the_doc_block_of_a_file_without_one_is_none() {
-        assert_eq!(doc_block("```wgsl\nshader\n```\n").unwrap(), None);
     }
 
     fn block<'text>(

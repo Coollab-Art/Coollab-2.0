@@ -1,5 +1,5 @@
 //! The Project tab: the scenes the user brought into the project, filed under
-//! their tags, then those they made. A scene brought in is dragged onto the
+//! their folders, then those they made. A scene brought in is dragged onto the
 //! canvas to be placed. The simplest form of the project's browser, whose
 //! design is still to come (`208-Project Assets.md`).
 
@@ -42,35 +42,27 @@ pub fn show_project_tab(
         });
 }
 
-/// The imported scenes by tag - `None` first, for those with none - each
-/// with its name: a scene under several tags is under each.
-type ByTag = BTreeMap<Option<String>, Vec<(SceneId, String)>>;
+/// The imported scenes by folder - `None` first, for those in none - each
+/// with its name.
+type ByFolder = BTreeMap<Option<String>, Vec<(SceneId, String)>>;
 
-/// Filed under their tags - a scene under several shows in each - those with
-/// none first.
+/// Filed under their folders, those in none first.
 fn show_imported(ui: &mut Ui, document: &Document, origins: &Origins, commands: &mut CommandQueue) {
-    let by_tag = imported_by_tag(ui, document);
-    if by_tag.is_empty() {
+    let by_folder = imported_by_folder(ui, document);
+    if by_folder.is_empty() {
         ui.weak("Nothing imported yet: import files, or drop them on the canvas.");
         return;
     }
-    for (tag, scenes) in by_tag.iter() {
+    for (folder, scenes) in by_folder.iter() {
         let mut show_scenes = |ui: &mut Ui| {
             for (scene, name) in scenes {
-                show_entry(
-                    ui,
-                    document,
-                    origins,
-                    commands,
-                    (*scene, name),
-                    tag.as_deref(),
-                );
+                show_entry(ui, document, origins, commands, (*scene, name));
             }
         };
-        match tag {
+        match folder {
             None => show_scenes(ui),
-            Some(tag) => {
-                egui::CollapsingHeader::new(tag)
+            Some(folder) => {
+                egui::CollapsingHeader::new(folder)
                     .default_open(true)
                     .show(ui, show_scenes);
             }
@@ -78,46 +70,38 @@ fn show_imported(ui: &mut Ui, document: &Document, origins: &Origins, commands: 
     }
 }
 
-/// [`ByTag`] of `document`, filed again only when it changed.
-fn imported_by_tag(ui: &Ui, document: &Document) -> Arc<ByTag> {
-    let id = ui.id().with("project_tab_by_tag");
+/// [`ByFolder`] of `document`, filed again only when it changed.
+fn imported_by_folder(ui: &Ui, document: &Document) -> Arc<ByFolder> {
+    let id = ui.id().with("project_tab_by_folder");
     let revision = document.revision();
-    if let Some((filed_at, by_tag)) = ui.data(|data| data.get_temp::<(u64, Arc<ByTag>)>(id))
+    if let Some((filed_at, by_folder)) = ui.data(|data| data.get_temp::<(u64, Arc<ByFolder>)>(id))
         && filed_at == revision
     {
-        return by_tag;
+        return by_folder;
     }
-    let mut by_tag = ByTag::new();
+    let mut by_folder = ByFolder::new();
     for (scene, scene_data) in document.imported_scenes() {
-        let entry = (scene, scene_data.name().to_owned());
-        for tag in scene_data.tags() {
-            by_tag
-                .entry(Some(tag.clone()))
-                .or_default()
-                .push(entry.clone());
-        }
-        if scene_data.tags().is_empty() {
-            by_tag.entry(None).or_default().push(entry);
-        }
+        by_folder
+            .entry(scene_data.folder().map(str::to_owned))
+            .or_default()
+            .push((scene, scene_data.name().to_owned()));
     }
-    let by_tag = Arc::new(by_tag);
-    ui.data_mut(|data| data.insert_temp(id, (revision, by_tag.clone())));
-    by_tag
+    let by_folder = Arc::new(by_folder);
+    ui.data_mut(|data| data.insert_temp(id, (revision, by_folder.clone())));
+    by_folder
 }
 
 /// One scene: dragged onto the canvas to place it, with what it needs - its
 /// file missing, a newer version of it - and whether it follows its file.
-/// `tag` separates the widget ids of a scene shown under several tags.
 fn show_entry(
     ui: &mut Ui,
     document: &Document,
     origins: &Origins,
     commands: &mut CommandQueue,
     (scene, name): (SceneId, &str),
-    tag: Option<&str>,
 ) {
     ui.horizontal(|ui| {
-        let id = egui::Id::new(("project_tab_entry", scene, tag));
+        let id = egui::Id::new(("project_tab_entry", scene));
         let refreshed_by = document
             .assets_of(scene)
             .into_iter()

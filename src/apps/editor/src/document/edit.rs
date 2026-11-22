@@ -12,9 +12,9 @@ use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, Wire};
 use runtime::ColumnId;
+use scene_format::EntryMetadata;
 use slots::Conversion;
 use slots::prelude::Value;
-use std::collections::BTreeSet;
 use table::{AuthoredTable, Column, Row, RowId, RowsLocation, TableSource};
 use utils::{OptionExt, Result, internal_error};
 
@@ -33,6 +33,7 @@ pub enum Edit {
         id: SceneId,
         name: String,
         spec: AuthoredSceneSpec,
+        metadata: EntryMetadata,
     },
     /// A scene of any kind, with everything in it.
     RemoveScene(SceneId),
@@ -47,11 +48,12 @@ pub enum Edit {
         id: SceneId,
         scene: PortableScene,
     },
-    /// What the scene holds and where it came from replaced, its name and
-    /// tags kept: the newer version of its origin.
+    /// What the scene holds, where it came from and its metadata replaced,
+    /// its name and folder kept: the newer version of its origin.
     UpdateCopy {
         id: SceneId,
         origin: Option<Origin>,
+        metadata: EntryMetadata,
         source: CopySource<AssetId>,
     },
     /// Its file must already be where `asset` says: an edit never touches a
@@ -70,10 +72,11 @@ pub enum Edit {
         id: SceneId,
         name: String,
         origin: Option<Origin>,
+        metadata: EntryMetadata,
         table: AuthoredTable,
     },
     /// The scene, a table read from a CSV, becomes an authored table holding
-    /// `table`: its name, tags and origin kept.
+    /// `table`: its name, folder, metadata and origin kept.
     MakeTable {
         id: SceneId,
         table: AuthoredTable,
@@ -124,11 +127,16 @@ pub enum Edit {
         machine_id: String,
         person: Option<String>,
     },
-    /// Files the scene, of any kind, under exactly `tags`: what folders are
-    /// for the user - `"Clips/Day 1"`.
-    SetTags {
+    /// Files the scene, of any kind, under `folder`: what folders are for
+    /// the user - `"Clips/Day 1"`. `None` files it at the top.
+    SetFolder {
         scene: SceneId,
-        tags: BTreeSet<String>,
+        folder: Option<String>,
+    },
+    /// Replaces what tells the user what the scene, of any kind, is for.
+    SetMetadata {
+        scene: SceneId,
+        metadata: EntryMetadata,
     },
     /// Whether the scene takes the newer version of what it came from as
     /// soon as there is one, rather than offering it.
@@ -247,11 +255,23 @@ impl Edit {
             None => Ok(()),
         };
         match self {
-            Edit::AddScene { id, name, spec } => {
+            Edit::AddScene {
+                id,
+                name,
+                spec,
+                metadata,
+            } => {
                 if document.contains_scene(id) {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
-                store::insert_scene(loro, id, &name, document.next_scene_order(), spec)?;
+                store::insert_scene(
+                    loro,
+                    id,
+                    &name,
+                    &metadata,
+                    document.next_scene_order(),
+                    spec,
+                )?;
             }
             Edit::RemoveScene(id) => {
                 verify_scene(id, "removing")?;
@@ -266,14 +286,26 @@ impl Edit {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
                 verify_assets(&scene.source, "adding")?;
-                store::insert_copy(loro, id, &scene.name, scene.origin.as_ref(), &scene.source)?;
+                store::insert_copy(
+                    loro,
+                    id,
+                    &scene.name,
+                    &scene.metadata,
+                    scene.origin.as_ref(),
+                    &scene.source,
+                )?;
             }
-            Edit::UpdateCopy { id, origin, source } => {
+            Edit::UpdateCopy {
+                id,
+                origin,
+                metadata,
+                source,
+            } => {
                 if verify_scene(id, "updating")?.graph_source().is_some() {
                     return Err(internal_error!("updating scene {id}, which is no copy"));
                 }
                 verify_assets(&source, "updating")?;
-                store::update_copy(loro, id, origin.as_ref(), &source)?;
+                store::update_copy(loro, id, origin.as_ref(), &metadata, &source)?;
             }
             Edit::AddAsset { id, asset } => {
                 if document.assets.contains_key(&id) {
@@ -297,12 +329,13 @@ impl Edit {
                 id,
                 name,
                 origin,
+                metadata,
                 table,
             } => {
                 if document.contains_scene(id) {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
-                store::insert_table_scene(loro, id, &name, origin.as_ref(), &table)?;
+                store::insert_table_scene(loro, id, &name, &metadata, origin.as_ref(), &table)?;
             }
             Edit::MakeTable { id, table } => {
                 let reads_a_csv = matches!(
@@ -382,9 +415,13 @@ impl Edit {
             } => {
                 store::set_missing(loro, asset, &machine_id, person.as_deref())?;
             }
-            Edit::SetTags { scene, tags } => {
-                verify_scene(scene, "tagging")?;
-                store::set_tags(loro, scene, &tags)?;
+            Edit::SetFolder { scene, folder } => {
+                verify_scene(scene, "filing")?;
+                store::set_folder(loro, scene, folder.as_deref())?;
+            }
+            Edit::SetMetadata { scene, metadata } => {
+                verify_scene(scene, "describing")?;
+                store::set_metadata(loro, scene, &metadata)?;
             }
             Edit::SetFollowsOrigin { scene, follows } => {
                 verify_scene(scene, "setting whether it follows its origin")?;
@@ -684,6 +721,7 @@ mod tests {
             id: other_scene,
             name: "Other".to_owned(),
             spec: AuthoredSceneSpec::Graph,
+            metadata: EntryMetadata::default(),
         }
         .apply(&mut document)
         .unwrap();
@@ -744,29 +782,27 @@ mod tests {
         }
     }
 
-    /// Tags change as a set: a tag dropped is gone, and undo brings it back.
+    /// A folder is set and taken away, and undo puts back the one before.
     #[test]
-    fn tags_are_set_and_undone() {
+    fn a_folder_is_set_and_undone() {
         let mut document = Document::new();
         let scene = scene(&mut document);
         let mut history = History::new(&document);
-        let tags = |names: &[&str]| -> BTreeSet<String> {
-            names.iter().map(|name| (*name).to_owned()).collect()
-        };
-        for set in [tags(&["Clips", "Clips/Day 1"]), tags(&["Clips"])] {
-            let tags_of = |document: &Document| document.scene(scene).unwrap().tags().clone();
-            let before = tags_of(&document);
+        for set in [Some("Clips/Day 1".to_owned()), None] {
+            let folder_of =
+                |document: &Document| document.scene(scene).unwrap().folder().map(str::to_owned);
+            let before = folder_of(&document);
             history.begin_entry(&mut document, None, 0.0).unwrap();
-            Edit::SetTags {
+            Edit::SetFolder {
                 scene,
-                tags: set.clone(),
+                folder: set.clone(),
             }
             .apply(&mut document)
             .unwrap();
             history.commit_entry(&mut document).unwrap();
-            assert_eq!(tags_of(&document), set);
+            assert_eq!(folder_of(&document), set);
             history.undo(&mut document).unwrap();
-            assert_eq!(tags_of(&document), before);
+            assert_eq!(folder_of(&document), before);
             history.redo(&mut document).unwrap();
         }
     }
@@ -793,6 +829,7 @@ mod tests {
             id,
             name: "Table".to_owned(),
             origin: None,
+            metadata: EntryMetadata::default(),
             table: AuthoredTable {
                 columns: vec![number_column(1, "x", 0)],
                 rows: vec![Row {
@@ -826,6 +863,7 @@ mod tests {
             scene: PortableScene {
                 name: "Sort".to_owned(),
                 origin: None,
+                metadata: EntryMetadata::default(),
                 source: CopySource::Scene(SceneCopySource::BuiltIn(
                     coollab_formats::BuiltInSource {
                         id: "table.sort".to_owned(),

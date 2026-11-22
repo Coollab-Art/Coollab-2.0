@@ -146,6 +146,7 @@ impl Document {
         let scene = PortableScene {
             name: name.to_owned(),
             origin: Some(version.origin),
+            metadata: version.metadata,
             source,
         };
         Ok((scene, plan.into_edits()))
@@ -167,6 +168,18 @@ impl Document {
         self.copies_and_tables()
             .find(|(_, scene)| scene.origin() == Some(origin))
             .map(|(id, _)| id)
+    }
+
+    /// The edit that brings the copy `existing` of `version`'s origin
+    /// ([`Self::existing_copy`]), reused rather than copied again, to describe
+    /// its origin as `version` does: a sidecar edited since made no new
+    /// version, so nothing told the copy. `None` when it already does.
+    pub fn reuse_edit(&self, existing: SceneId, version: NewVersion) -> Option<Edit> {
+        let described = self.scenes.get(&existing).map(|copy| &copy.metadata);
+        (described != Some(&version.metadata)).then_some(Edit::SetMetadata {
+            scene: existing,
+            metadata: version.metadata,
+        })
     }
 
     /// The library's version of what the scene at `scene` was placed from,
@@ -192,6 +205,7 @@ impl Document {
         edits.push(Edit::UpdateCopy {
             id: scene,
             origin: updated.origin,
+            metadata: updated.metadata,
             source: updated.source,
         });
         Ok(edits)
@@ -234,7 +248,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     /// `images`.
     fn entry(root: &Path, name: &str, source: &str, images: &[(&str, &str)]) -> LibraryEntry {
         let id = entry_id(name);
-        let folder = root.join(&id.tab).join(&id.category);
+        let folder = root.to_owned();
         utils::create_folder(&folder).unwrap();
         for (file, bytes) in images {
             std::fs::write(folder.join(file), bytes).unwrap();

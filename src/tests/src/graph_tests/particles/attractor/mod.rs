@@ -1,4 +1,4 @@
-//! An attractor from the shipped rules (`res/Library/Particles`): particles born all over the
+//! An attractor from the shipped rules (`res/Library`): particles born all over the
 //! image (Spawn at Rate, Init Position in Box), each drifting off in a direction of its own (Init
 //! Velocity at Random), pulled toward a point right of the centre (Attractor) and slowed (Drag), so
 //! they settle around it rather than orbit it, turning from yellow to red and shrinking over the
@@ -22,12 +22,12 @@ use slots::prelude::*;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-/// The text of the shipped rule file at `path`, in `res/Library/Particles`, without its
+/// The text of the shipped rule file at `path`, in `res/Library`, without its
 /// extension.
 macro_rules! shipped {
     ($path:literal) => {
         include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
+            "../../../../../apps/editor/res/Library/",
             $path,
             ".clbparticlerule"
         ))
@@ -45,14 +45,14 @@ pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
 
 fn attractor() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let spawn = rule(1, shipped!("Spawn/Spawn at Rate"))?;
-    let position = rule(2, shipped!("Init/Init Position in Box"))?;
-    let velocity = rule(3, shipped!("Init/Init Velocity at Random"))?;
-    let attractor = rule(4, shipped!("Force/Attractor"))?;
-    let lifetime = rule(6, shipped!("Init/Init Lifetime"))?;
-    let color = rule(8, shipped!("Evolve/Color over Life"))?;
-    let radius = rule(9, shipped!("Evolve/Radius over Life"))?;
-    let drag = rule(10, shipped!("Force/Drag"))?;
+    let spawn = rule(1, shipped!("Spawn at Rate"))?;
+    let position = rule(2, shipped!("Init Position in Box"))?;
+    let velocity = rule(3, shipped!("Init Velocity at Random"))?;
+    let attractor = rule(4, shipped!("Attractor"))?;
+    let lifetime = rule(6, shipped!("Init Lifetime"))?;
+    let color = rule(8, shipped!("Color over Life"))?;
+    let radius = rule(9, shipped!("Radius over Life"))?;
+    let drag = rule(10, shipped!("Drag"))?;
     let rules = vec![
         spawn, position, velocity, attractor, lifetime, color, radius, drag,
     ];

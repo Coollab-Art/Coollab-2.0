@@ -1,6 +1,7 @@
 //! The user's files brought into a project: an image becomes an image scene,
-//! an ISF an ISF scene, a folder brings its files under tags named after its
-//! folders, and a big file is moved, copied or linked as the user says.
+//! an ISF an ISF scene, a folder brings its files under folders of the
+//! project named after its own, and a big file is moved, copied or linked as
+//! the user says.
 
 use super::library_copies::render;
 use super::undo;
@@ -40,7 +41,7 @@ fn project_folder(editor: &TestEditor) -> PathBuf {
 /// A folder's images come in as scenes filed under its folders, copied into
 /// the project; undo takes the scenes back and leaves the files.
 #[test]
-fn a_folder_comes_in_under_tags() {
+fn a_folder_comes_in_under_its_folder() {
     let mut editor = TestEditor::new();
     let picked = tempfile::tempdir().unwrap();
     red_png(&picked.path().join("Clips").join("Day 1").join("sunset.png"));
@@ -53,8 +54,8 @@ fn a_folder_comes_in_under_tags() {
     import(&mut editor, vec![picked.path().join("Clips")], None);
     let images: Vec<_> = editor.document().images().map(|(id, _)| id).collect();
     assert_eq!(images.len(), 1);
-    let tags = editor.document().scene(images[0]).unwrap().tags();
-    assert!(tags.contains("Clips/Day 1"));
+    let folder = editor.document().scene(images[0]).unwrap().folder();
+    assert_eq!(folder, Some("Clips/Day 1"));
     let stored = std::fs::read_dir(project_folder(&editor).join(ASSETS_FOLDER))
         .unwrap()
         .count();
@@ -111,7 +112,7 @@ fn a_big_file_waits_for_the_users_answer() {
 /// it again, keyed by its version (`Runtime::files_changed`).
 #[test]
 fn a_changed_linked_file_shows_without_a_recompile() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     editor
         .run_command(user_settings::Set {
             id: "import_ask_above_in_megabytes".to_owned(),
@@ -164,6 +165,29 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
     let (_, scene) = editor.document().isfs().next().unwrap();
     assert!(scene.is_listed_in_project());
     assert_eq!(scene.assets().len(), 1);
+}
+
+/// An imported ISF keeps what its header and its sidecar say of it.
+#[test]
+fn an_imported_isf_carries_what_its_header_and_its_sidecar_say() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    std::fs::write(
+        picked.path().join("soft.fs"),
+        r#"/*{ "CATEGORIES": ["Blur"], "INPUTS": [] }*/
+void main() { gl_FragColor = vec4(1.0); }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        picked.path().join("soft.fs.clbmeta"),
+        "{ keywords: ['smooth'] }",
+    )
+    .unwrap();
+
+    import(&mut editor, vec![picked.path().join("soft.fs")], None);
+    let (_, scene) = editor.document().isfs().next().unwrap();
+    assert_eq!(scene.metadata().categories, ["Blur"]);
+    assert_eq!(scene.metadata().keywords, ["smooth"]);
 }
 
 /// Dropped on the canvas, each file's scene gets a UiNode where it was dropped.
@@ -236,7 +260,7 @@ fn import_and_place(editor: &mut TestEditor, path: &Path) -> NodeId {
 /// brings the new pixels.
 #[test]
 fn a_changed_file_offers_its_update() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let picked = tempfile::tempdir().unwrap();
     let path = picked.path().join("painting.png");
     red_png(&path);
@@ -264,7 +288,7 @@ fn a_changed_file_offers_its_update() {
 /// A scene that follows its file takes each new version at once.
 #[test]
 fn a_scene_following_its_file_updates_by_itself() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let picked = tempfile::tempdir().unwrap();
     let path = picked.path().join("painting.png");
     red_png(&path);
@@ -299,7 +323,7 @@ fn a_scene_following_its_file_updates_by_itself() {
 /// on, though the ISF itself did not change.
 #[test]
 fn a_relinked_image_of_an_isf_is_read_anew() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let picked = tempfile::tempdir().unwrap();
     red_png(&picked.path().join("noise.png"));
     let isf = picked.path().join("textured.fs");
@@ -335,7 +359,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
 /// the UiNodes using it.
 #[test]
 fn a_missing_file_is_reported_once_on_its_nodes() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let picked = tempfile::tempdir().unwrap();
     let path = picked.path().join("painting.png");
     red_png(&path);
@@ -395,7 +419,7 @@ fn place_then_break_origin(
 fn an_origin_that_cannot_be_read_is_a_status_until_it_reads_again() {
     const IMPORTS_NOTHING_THERE: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "gone": { "PATH": "gone.png" } } }*/
 void main() { gl_FragColor = IMG_NORM_PIXEL(gone, vec2(0.5)); }"#;
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let picked = tempfile::tempdir().unwrap();
     let (path, node, scene) =
         place_then_break_origin(&mut editor, picked.path(), IMPORTS_NOTHING_THERE);

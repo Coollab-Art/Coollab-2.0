@@ -23,12 +23,12 @@ use slots::prelude::*;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-/// The text of the shipped rule file at `path`, in `res/Library/Particles`, without its
+/// The text of the shipped rule file at `path`, in `res/Library`, without its
 /// extension.
 macro_rules! shipped {
     ($path:literal) => {
         include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
+            "../../../../../apps/editor/res/Library/",
             $path,
             ".clbparticlerule"
         ))
@@ -47,9 +47,9 @@ pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
 fn particles_from_image() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let pixels = pixels(&mut graph)?;
-    let velocity = rule(1, shipped!("Init/Init Velocity at Random"))?;
-    let gravity = rule(2, shipped!("Force/Gravity"))?;
-    let radius = rule(3, shipped!("Init/Init Radius"))?;
+    let velocity = rule(1, shipped!("Init Velocity at Random"))?;
+    let gravity = rule(2, shipped!("Gravity"))?;
+    let radius = rule(3, shipped!("Init Radius"))?;
     let population = NodeId::new(0, 4);
     let particles = {
         let mut system = DtnParticleSystem::new(

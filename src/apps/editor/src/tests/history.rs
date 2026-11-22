@@ -21,7 +21,7 @@ fn add_command(editor: &TestEditor, name: &str) -> Box<dyn Command> {
 
 #[test]
 fn undoing_an_added_node_removes_it_and_redo_brings_it_back() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let node = place(&mut editor, "generator.fs", Pos2::ZERO);
 
     editor.run_command(commands::history::Undo).unwrap();
@@ -34,7 +34,7 @@ fn undoing_an_added_node_removes_it_and_redo_brings_it_back() {
 
 #[test]
 fn ctrl_z_undoes_and_ctrl_y_redoes() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     place(&mut editor, "generator.fs", Pos2::ZERO);
 
     editor.ui().key_press_modifiers(Modifiers::COMMAND, Key::Z);
@@ -172,7 +172,7 @@ fn moves_coalesce_until_the_entry_is_ended() {
 /// "in a group" flag would get wrong by closing the outer entry early.
 #[test]
 fn a_batch_of_batches_is_one_undo_entry() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     editor
         .run_command(commands::history::Batch {
             label: "outer".to_owned(),
@@ -197,7 +197,7 @@ fn a_batch_of_batches_is_one_undo_entry() {
 /// A batch whose step cannot run leaves the document as it was.
 #[test]
 fn a_failing_batch_leaves_the_document_untouched() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let a = add(&mut editor, "generator.fs");
     let before = (nodes(&editor), wires(&editor));
 
@@ -227,7 +227,7 @@ fn a_failing_batch_leaves_the_document_untouched() {
 /// learns every id, not just the last.
 #[test]
 fn a_batch_answers_one_output_per_step() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let outcome = editor
         .run_command(commands::history::Batch {
             label: "add two".to_owned(),

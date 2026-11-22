@@ -168,8 +168,11 @@ fn send(editor: &mut TestEditor, events: Vec<egui::Event>) {
     editor.settle();
 }
 
-/// Clicks the one widget labelled `label`.
+/// Clicks the one widget labelled `label`, scrolled into view first: a long
+/// menu may hold it below its fold.
 fn click_label(editor: &mut TestEditor, label: &str) {
+    editor.ui().get_by_label(label).scroll_to_me();
+    editor.settle();
     editor.ui().get_by_label(label).click();
     editor.settle();
 }

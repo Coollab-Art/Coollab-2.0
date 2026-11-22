@@ -1,4 +1,4 @@
-//! Wrap, a shipped rule (`res/Library/Particles`): ten particles of a Table, each thrown in a
+//! Wrap, a shipped rule (`res/Library`): ten particles of a Table, each thrown in a
 //! direction of its own at the same speed (Init Velocity at Random), kept in a square box in the
 //! middle of the image - one leaving it by a side comes back by the opposite one. Frame 60 shows
 //! every particle still in the box, a second later: each has travelled further than the box is
@@ -21,12 +21,12 @@ use slots::{Member, SlotId, SlotType, Table, TypeKind};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-/// The text of the shipped rule file at `path`, in `res/Library/Particles`, without its
+/// The text of the shipped rule file at `path`, in `res/Library`, without its
 /// extension.
 macro_rules! shipped {
     ($path:literal) => {
         include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
+            "../../../../../apps/editor/res/Library/",
             $path,
             ".clbparticlerule"
         ))
@@ -45,8 +45,8 @@ pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
 fn wrapping() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let (points, table) = points(&mut graph)?;
-    let velocity = rule(1, shipped!("Init/Init Velocity at Random"))?;
-    let wrap = rule(2, shipped!("Constraint/Wrap"))?;
+    let velocity = rule(1, shipped!("Init Velocity at Random"))?;
+    let wrap = rule(2, shipped!("Wrap"))?;
     let rules = vec![velocity, wrap];
     let particles = {
         let mut system = DtnParticleSystem::new(

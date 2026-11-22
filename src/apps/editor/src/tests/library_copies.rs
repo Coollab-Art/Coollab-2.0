@@ -11,6 +11,7 @@ use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use coollab_scenes::LibraryEntry;
 use egui::Pos2;
+use scene_format::EntryMetadata;
 
 fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
     editor
@@ -35,6 +36,46 @@ fn placing_one_node_twice_makes_one_copy() {
     place(&mut editor, "generator.fs", Pos2::ZERO);
     place(&mut editor, "generator.fs", Pos2::new(300.0, 0.0));
     assert_eq!(editor.document().isfs().count(), 1);
+}
+
+/// Gives the library entry `name` a sidecar holding `keyword`, as the
+/// watcher does after a sidecar edit.
+fn set_sidecar_keyword(editor: &mut TestEditor, name: &str, keyword: &str) {
+    let sidecar = EntryMetadata {
+        keywords: vec![keyword.to_owned()],
+        ..EntryMetadata::default()
+    };
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Sidecar {
+            id: entry_id(name),
+            sidecar: Ok(Some(sidecar)),
+        }],
+        None,
+    );
+}
+
+/// The keywords of the project's one ISF.
+fn isf_keywords(editor: &TestEditor) -> Vec<String> {
+    let (_, copy) = editor.document().isfs().next().unwrap();
+    copy.metadata().keywords.clone()
+}
+
+/// A copy describes the version it runs as the library does: given the
+/// entry's metadata when placed, it is told again when placing reuses it
+/// after a sidecar edit, which makes no new version and pushes nothing into
+/// the project by itself.
+#[test]
+fn placing_gives_the_copy_the_entry_s_metadata_and_placing_again_refreshes_it() {
+    let mut editor = TestEditor::new();
+    set_sidecar_keyword(&mut editor, "generator.fs", "glow");
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    assert_eq!(isf_keywords(&editor), ["glow"]);
+
+    set_sidecar_keyword(&mut editor, "generator.fs", "shine");
+    assert_eq!(isf_keywords(&editor), ["glow"]);
+    place(&mut editor, "generator.fs", Pos2::new(300.0, 0.0));
+    assert_eq!(editor.document().isfs().count(), 1);
+    assert_eq!(isf_keywords(&editor), ["shine"]);
 }
 
 /// The name of the scene the UiNode `node` places.
@@ -140,11 +181,9 @@ pub(super) fn render(editor: &mut TestEditor, node: NodeId) -> image::RgbaImage 
 
 /// Writes a red image at `name` in a library at `root`.
 fn red_image(root: &std::path::Path, name: &str) {
-    let id = entry_id(name);
-    let folder = root.join(&id.tab).join(&id.category);
-    utils::create_folder(&folder).unwrap();
+    utils::create_folder(root).unwrap();
     image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
-        .save(folder.join(name))
+        .save(root.join(name))
         .unwrap();
 }
 
@@ -200,9 +239,8 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
     let node = place(&mut editor, "logo.png", Pos2::ZERO);
     editor.settle();
 
-    let folder = library.path().join("2D").join("Test");
     image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 255, 255]))
-        .save(folder.join("logo.png"))
+        .save(library.path().join("logo.png"))
         .unwrap();
     load(&mut editor);
     assert_eq!(

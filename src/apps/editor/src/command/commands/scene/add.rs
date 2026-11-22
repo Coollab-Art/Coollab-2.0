@@ -5,6 +5,7 @@ use crate::command::{
 use crate::document::{AuthoredSceneSpec, Edit, graph_scene_edits, new_scene_id};
 use compiler::particles::Dimension;
 use coollab_formats::{AuthoredSceneKind, GraphTemplate};
+use scene_format::EntryMetadata;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use strum::IntoEnumIterator;
@@ -64,6 +65,7 @@ impl Command for Add {
                 id,
                 name,
                 spec: AuthoredSceneSpec::Particles { dimension },
+                metadata: EntryMetadata::default(),
             }],
         };
         for edit in edits {

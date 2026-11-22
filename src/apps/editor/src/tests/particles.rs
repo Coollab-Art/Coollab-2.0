@@ -196,19 +196,18 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<LibraryEntryId> {
     let root = crate::scene_library::shipped_library_folder().unwrap();
     let mut ids = Vec::new();
     let mut changes = Vec::new();
-    for category in std::fs::read_dir(root.join("Particles")).unwrap() {
-        let category = category.unwrap().file_name().into_string().unwrap();
-        for file in std::fs::read_dir(root.join("Particles").join(&category)).unwrap() {
-            let id = LibraryEntryId {
-                library: Library::Shipped,
-                tab: "Particles".to_owned(),
-                category: category.clone(),
-                name: file.unwrap().file_name().into_string().unwrap(),
-            };
-            let (entry, warnings) = LibraryEntry::read(&root, &id).unwrap();
-            changes.push(LibraryFileChange::Upsert { entry, warnings });
-            ids.push(id);
+    for file in std::fs::read_dir(&root).unwrap() {
+        let path = file.unwrap().file_name().into_string().unwrap();
+        if !path.ends_with(".clbparticlerule") {
+            continue;
         }
+        let id = LibraryEntryId::File {
+            library: Library::Shipped,
+            path,
+        };
+        let (entry, warnings) = LibraryEntry::read(&root, &id).unwrap();
+        changes.push(LibraryFileChange::Upsert { entry, warnings });
+        ids.push(id);
     }
     editor.apply_library_reload(changes, None);
     ids
@@ -217,7 +216,7 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<LibraryEntryId> {
 /// What the menu does not offer, a command placing it is refused too.
 #[test]
 fn a_node_graph_refuses_a_rule() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let graph = editor.shown_scene();
     let placed = editor.run_command(AddNode {
         placing: entry_id(SPRAY).into(),
@@ -281,7 +280,13 @@ fn a_rule_file_dropped_on_a_particle_scene_places_a_rule() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     drop_spray_file(&mut editor, particles);
-    let (rule, node) = editor.document().nodes().next().unwrap();
+    let document = editor.document();
+    let (rule, node) = document
+        .scene_graph(particles)
+        .unwrap()
+        .nodes()
+        .next()
+        .unwrap();
     assert!(matches!(node.payload.kind(), UiNodeKind::Rule(_)));
     assert_eq!(input_names(&editor, rule), ["speed", "drive_velocity"]);
 }
@@ -289,7 +294,7 @@ fn a_rule_file_dropped_on_a_particle_scene_places_a_rule() {
 /// Dropped on a node graph, which holds no rule, it is refused.
 #[test]
 fn a_rule_file_dropped_on_a_node_graph_is_refused() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let graph = editor.shown_scene();
     drop_spray_file(&mut editor, graph);
     let error = editor.take_error().unwrap();
@@ -835,7 +840,7 @@ fn a_particle_scene_wired_to_a_graph_output_renders() {
 /// its own, its image unread.
 #[test]
 fn a_particle_scene_with_no_renderer_draws_its_particles_as_sprites() {
-    let mut editor = TestEditor::new();
+    let mut editor = TestEditor::with_empty_scene();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
     let implicit_draws = render_passes_over_frames(&mut editor);

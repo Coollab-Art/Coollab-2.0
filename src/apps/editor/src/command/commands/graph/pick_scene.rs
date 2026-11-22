@@ -123,6 +123,7 @@ pub fn scenes_fitting(
     in_project.sort_by(|(a, _), (b, _)| a.cmp(b));
     let in_library = library
         .entries()
+        .iter()
         .filter(|entry| fits(entry.interface().as_ref()))
         .filter(|entry| {
             let origin = Origin::Library {

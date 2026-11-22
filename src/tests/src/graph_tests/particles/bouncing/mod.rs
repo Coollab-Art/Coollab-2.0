@@ -1,4 +1,4 @@
-//! Bounce in Bounds, a shipped rule (`res/Library/Particles`): ten balls of a Table, each thrown in
+//! Bounce in Bounds, a shipped rule (`res/Library`): ten balls of a Table, each thrown in
 //! a direction of its own (Init Velocity at Random), falling (Gravity) and bouncing off the sides
 //! of a box smaller than the image, losing a fifth of their speed at each bounce. Frame 120 shows
 //! every ball still in the box, two seconds later: without the rule, they would have fallen far
@@ -21,12 +21,12 @@ use slots::{Member, SlotId, SlotType, Table, TypeKind};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-/// The text of the shipped rule file at `path`, in `res/Library/Particles`, without its
+/// The text of the shipped rule file at `path`, in `res/Library`, without its
 /// extension.
 macro_rules! shipped {
     ($path:literal) => {
         include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
+            "../../../../../apps/editor/res/Library/",
             $path,
             ".clbparticlerule"
         ))
@@ -45,9 +45,9 @@ pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
 fn bouncing() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let (points, table) = points(&mut graph)?;
-    let velocity = rule(1, shipped!("Init/Init Velocity at Random"))?;
-    let gravity = rule(2, shipped!("Force/Gravity"))?;
-    let bounce = rule(3, shipped!("Constraint/Bounce in Bounds"))?;
+    let velocity = rule(1, shipped!("Init Velocity at Random"))?;
+    let gravity = rule(2, shipped!("Gravity"))?;
+    let bounce = rule(3, shipped!("Bounce in Bounds"))?;
     let rules = vec![velocity, gravity, bounce];
     let particles = {
         let mut system = DtnParticleSystem::new(

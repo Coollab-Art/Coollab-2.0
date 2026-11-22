@@ -147,6 +147,7 @@ mod tests {
     use super::super::{AuthoredSceneSpec, insert_scene, scenes};
     use super::*;
     use crate::document::EntrySource;
+    use scene_format::EntryMetadata;
 
     /// Each part is written on its own: one no longer chosen goes, the
     /// others stay.
@@ -154,7 +155,15 @@ mod tests {
     fn a_part_back_at_its_default_leaves_the_wire() {
         let doc = LoroDoc::new();
         let scene = SceneId::from_raw(1);
-        insert_scene(&doc, scene, "Scene 1", 0.0, AuthoredSceneSpec::Graph).unwrap();
+        insert_scene(
+            &doc,
+            scene,
+            "Scene 1",
+            &EntryMetadata::default(),
+            0.0,
+            AuthoredSceneSpec::Graph,
+        )
+        .unwrap();
         let wire = Wire {
             from: OutPin {
                 node: "1:1".parse::<NodeId>().unwrap(),

@@ -143,7 +143,8 @@ impl Document {
             | Edit::SetCell { .. }
             | Edit::RecordSession { .. }
             | Edit::SetMissing { .. }
-            | Edit::SetTags { .. }
+            | Edit::SetFolder { .. }
+            | Edit::SetMetadata { .. }
             | Edit::SetFollowsOrigin { .. }
             | Edit::MoveNode { .. } => {}
         }

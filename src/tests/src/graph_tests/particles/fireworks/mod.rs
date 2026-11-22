@@ -26,12 +26,12 @@ use slots::prelude::*;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-/// The text of the shipped rule file at `path`, in `res/Library/Particles`, without its
+/// The text of the shipped rule file at `path`, in `res/Library`, without its
 /// extension.
 macro_rules! shipped {
     ($path:literal) => {
         include_str!(concat!(
-            "../../../../../apps/editor/res/Library/Particles/",
+            "../../../../../apps/editor/res/Library/",
             $path,
             ".clbparticlerule"
         ))
@@ -50,10 +50,10 @@ pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
 fn fireworks() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let (deaths, deaths_table) = rockets_deaths(&mut graph)?;
-    let velocity = rule(11, shipped!("Init/Init Velocity at Random"))?;
-    let color = rule(12, shipped!("Init/Init Color"))?;
-    let gravity = rule(13, shipped!("Force/Gravity"))?;
-    let lifetime = rule(14, shipped!("Init/Init Lifetime"))?;
+    let velocity = rule(11, shipped!("Init Velocity at Random"))?;
+    let color = rule(12, shipped!("Init Color"))?;
+    let gravity = rule(13, shipped!("Gravity"))?;
+    let lifetime = rule(14, shipped!("Init Lifetime"))?;
     let rules = vec![velocity, color, gravity, lifetime];
     let spawner = NodeId::new(0, 15);
     let sparks = {
@@ -103,9 +103,9 @@ fn fireworks() -> Result<Box<dyn ErasedDataNode>> {
 /// The rockets' deaths Table, and its type: a Spray throwing forty a second up from the bottom,
 /// Gravity pulling them, each dying after 0.7 seconds, stepped at 240 Hz.
 fn rockets_deaths(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, slots::Table)> {
-    let spray = rule(1, shipped!("Spawn/Spray"))?;
-    let gravity = rule(2, shipped!("Force/Gravity"))?;
-    let lifetime = rule(3, shipped!("Init/Init Lifetime"))?;
+    let spray = rule(1, shipped!("Spray"))?;
+    let gravity = rule(2, shipped!("Gravity"))?;
+    let lifetime = rule(3, shipped!("Init Lifetime"))?;
     let rules = vec![spray, gravity, lifetime];
     let mut system = DtnParticleSystem::new(
         Dimension::Two,

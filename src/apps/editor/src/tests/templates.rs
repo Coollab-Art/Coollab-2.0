@@ -40,7 +40,7 @@ fn playing(editor: &TestEditor, scene: SceneId, part: ArchetypePart) -> NodeId {
 /// part.
 #[test]
 fn a_new_project_starts_with_an_image_generator() {
-    let editor = TestEditor::new_as_shipped();
+    let editor = TestEditor::new();
     let scene = editor.shown_scene();
     let parts: Vec<ArchetypePart> = (played_parts(&editor, scene).into_iter())
         .map(|(_, part)| part)

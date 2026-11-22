@@ -11,7 +11,9 @@ use compiler::data_graph::DataGraph;
 use coollab_formats::{BuiltInSource, EntryKind, ParticleRuleText};
 use image_file::ImageSource;
 use isf::IsfSource;
-use scene_format::{FileFormat, FileOnDisk, ReadBy, SceneFormat, has_one_of_extensions};
+use scene_format::{
+    EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat, has_one_of_extensions,
+};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
 use std::convert::Infallible;
@@ -230,6 +232,13 @@ impl FileFormat for CopySource<FileOnDisk> {
             false => Ok(CopySource::Scene(read_scene(path, Format::iter())?)),
         }
     }
+
+    fn declared_metadata(&self) -> Result<EntryMetadata> {
+        match self {
+            CopySource::Scene(scene) => scene.declared_metadata(),
+            CopySource::ParticleRule(rule) => rule.declared_metadata(),
+        }
+    }
 }
 
 /// Dispatches to the format of the file, of scenes only.
@@ -248,6 +257,16 @@ impl FileFormat for SceneCopySource<FileOnDisk> {
 
     fn read(path: &Path) -> Result<Self> {
         read_scene(path, Format::iter().filter(|format| format.is_of_scenes()))
+    }
+
+    /// A built-in scene's, which no file holds, is its definition's.
+    fn declared_metadata(&self) -> Result<EntryMetadata> {
+        match self {
+            SceneCopySource::Isf(isf) => isf.declared_metadata(),
+            SceneCopySource::Image(image) => image.declared_metadata(),
+            SceneCopySource::Table(table) => table.declared_metadata(),
+            SceneCopySource::BuiltIn(built_in) => Ok(built_in.scene()?.metadata()),
+        }
     }
 }
 

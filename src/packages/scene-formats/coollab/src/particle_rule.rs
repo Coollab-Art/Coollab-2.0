@@ -1,5 +1,5 @@
-//! A particle rule file (`.clbparticlerule`): a ```json5 block declaring the rule (its inputs
-//! and custom attributes), a ```wgsl block of its stage functions, and optionally a ```md block
+//! A particle rule file (`.clbparticlerule`): a ```json5 block declaring the rule (its inputs,
+//! custom attributes, categories and keywords), a ```wgsl block of its stage functions, and optionally a ```md block
 //! documenting it (`utils::DOC_BLOCK_LANGUAGE`), nothing outside them. Each block is parsed on
 //! its file's lines, so the errors of json5 and naga name the file's.
 //!
@@ -11,14 +11,13 @@
 use compiler::particles::{
     DeclaredAttribute, Dimension, ParticleRuleSource, PerDimension, ReflectedRule, reflect_rule,
 };
-use scene_format::{FileFormat, ReadBy, SceneId};
+use scene_format::{EntryMetadata, FileFormat, ReadBy, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
 use slots::{DeclaredInput, InputSlot, Interface, SlotId, TypeKind, declared_input_slots};
 use std::path::Path;
 use utils::{
-    OptionExt, Result, ResultExt, doc_block, parse_code_file, unsupported_error, user_error,
-    without_bom,
+    OptionExt, Result, ResultExt, parse_code_file, unsupported_error, user_error, without_bom,
 };
 
 utils::hex_id!(
@@ -43,8 +42,9 @@ impl RuleId {
 
 #[derive(Clone, Debug)]
 pub struct ParticleRuleFile {
-    /// Its ```md block, markdown: what it does, for whoever places it.
-    pub doc: Option<String>,
+    /// Its json5 block's `categories` and `keywords`, its ```md block the
+    /// description: what it does, for whoever places it.
+    pub metadata: EntryMetadata,
     pub source: ParticleRuleSource,
 }
 
@@ -60,11 +60,6 @@ impl ParticleRuleText {
     /// Read and reflected: slow-ish, naga validating its WGSL once per dimension.
     pub fn reflect(&self) -> Result<ReflectedRule> {
         reflect_rule(&read_particle_rule(&self.text)?.source)
-    }
-
-    /// Its ```md block, markdown, read without reading the rest of it.
-    pub fn doc(&self) -> Result<Option<&str>> {
-        Ok(doc_block(&self.text)?.map(|block| block.code))
     }
 
     /// Its [`rule_pins`] in the first dimension it compiles in, reflecting it: what a library
@@ -117,6 +112,10 @@ impl FileFormat for ParticleRuleText {
             text: without_bom(&text).to_owned(),
         })
     }
+
+    fn declared_metadata(&self) -> Result<EntryMetadata> {
+        Ok(read_particle_rule(&self.text)?.metadata)
+    }
 }
 
 pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
@@ -129,7 +128,11 @@ pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
         three: inputs_in(&declaration.inputs, Dimension::Three).context("in the json5 block")?,
     };
     Ok(ParticleRuleFile {
-        doc: file.doc.map(|block| block.code.to_owned()),
+        metadata: EntryMetadata {
+            categories: declaration.categories,
+            keywords: declaration.keywords,
+            description: file.doc.map(|block| block.code.to_owned()),
+        },
         source: ParticleRuleSource {
             wgsl: wgsl_block.code_on_its_file_lines(),
             inputs,
@@ -219,6 +222,12 @@ fn kind_in_dimension(family: &str, dimension: Dimension) -> Result<Option<TypeKi
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuleDeclaration {
+    /// Its [`EntryMetadata::categories`].
+    #[serde(default)]
+    categories: Vec<String>,
+    /// Its [`EntryMetadata::keywords`].
+    #[serde(default)]
+    keywords: Vec<String>,
     /// Each a [`DeclaredInput`] once its dimension is resolved ([`resolved_in`]).
     #[serde(default)]
     inputs: Vec<serde_json::Value>,
@@ -254,6 +263,8 @@ Pushes each particle along a direction that turns over time.
         {id: "strength", type: {kind: "Number"}, default: 0.5},
     ],
     attributes: [{id: "phase"}],
+    categories: ["Motion"],
+    keywords: ["drift"],
 }
 ```
 
@@ -272,7 +283,14 @@ fn force(p: ForceIn) -> ForceOut {
     #[test]
     fn a_rule_file_reads_into_a_reflectable_source() {
         let file = read_particle_rule(WANDER).unwrap();
-        assert!(file.doc.is_some());
+        assert_eq!(file.metadata.categories, ["Motion"]);
+        assert_eq!(file.metadata.keywords, ["drift"]);
+        assert!(
+            file.metadata
+                .description
+                .unwrap()
+                .contains("turns over time")
+        );
         let rule = reflect_rule(&file.source).unwrap();
         let force = rule.stage(StageKind::Force).unwrap();
         assert!(

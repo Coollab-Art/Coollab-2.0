@@ -1,8 +1,8 @@
 use super::tables::COLUMN_FIELDS;
 use super::{
-    ASSETS, COLUMNS, CONTENT_HASH, CONVERSION, COPY_FROM, ENABLED, FILE, FOLLOWS_ORIGIN, NAME,
-    NODE_KIND, NODES, ORDER, ORIGIN, PIN_VALUES, POS, REVISION, ROWS, SCENES, SOURCE, SPLIT_PINS,
-    TAGS, WIRE_NODE, WIRE_OUTPUT, WIRES, child_map,
+    ASSETS, COLUMNS, CONTENT_HASH, CONVERSION, COPY_FROM, ENABLED, FILE, FOLDER, FOLLOWS_ORIGIN,
+    METADATA, NAME, NODE_KIND, NODES, ORDER, ORIGIN, PIN_VALUES, POS, REVISION, ROWS, SCENES,
+    SOURCE, SPLIT_PINS, WIRE_NODE, WIRE_OUTPUT, WIRES, child_map,
 };
 use loro::{Frontiers, LoroDoc, LoroMap, PeerID, ValueOrContainer};
 use std::collections::BTreeSet;
@@ -20,7 +20,15 @@ pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers
     // A scene or a UiNode the undo deleted loses a teammate's changes to it
     // with it: accepted, see `209-Undo Scope and Drag Preview.md`.
     for (old_scene, scene) in common_children(&old.get_map(SCENES), &doc.get_map(SCENES)) {
-        for field in [NAME, ORDER, SOURCE, ORIGIN, FOLLOWS_ORIGIN] {
+        for field in [
+            NAME,
+            ORDER,
+            SOURCE,
+            ORIGIN,
+            FOLLOWS_ORIGIN,
+            FOLDER,
+            METADATA,
+        ] {
             keep_other_change(&old_scene, &scene, field, me)?;
         }
         if let (Some(old_nodes), Some(nodes)) =
@@ -45,12 +53,10 @@ pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers
                 }
             }
         }
-        for child in [WIRES, TAGS] {
-            if let (Some(old_child), Some(child)) =
-                (child_map(&old_scene, child), child_map(&scene, child))
-            {
-                keep_other_changes_in(&old_child, &child, me)?;
-            }
+        if let (Some(old_wires), Some(wires)) =
+            (child_map(&old_scene, WIRES), child_map(&scene, WIRES))
+        {
+            keep_other_changes_in(&old_wires, &wires, me)?;
         }
         // A wire's source and each part of its conversion, field by field.
         if let (Some(old_wires), Some(wires)) =
