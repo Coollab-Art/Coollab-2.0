@@ -240,9 +240,13 @@ fn main(
     @location(2) @interpolate(flat) color: vec4f,
     @location(3) @interpolate(flat) hardness: f32,
 ) -> @location(0) vec4f {
-    let distance = length(pixel.xy - center_in_pixels) / radius_in_pixels;
+    // Guarded: a zero radius would make `distance` NaN.
+    let radius = max(radius_in_pixels, 1e-6);
+    // In radii, so a pixel spans `1 / radius` of it - computed, as `fwidth` may be coarse or fine
+    // depending on the GPU.
+    let distance = length(pixel.xy - center_in_pixels) / radius;
+    let pixel_width = 1.0 / radius;
     // The fade starts at the centre when soft, about a pixel inside the edge when hard.
-    let pixel_width = fwidth(distance);
     let fade_start = hardness * max(1.0 - pixel_width, 0.0);
     let coverage = 1.0 - smoothstep(fade_start, 1.0, distance);
     let alpha = color.a * coverage;
