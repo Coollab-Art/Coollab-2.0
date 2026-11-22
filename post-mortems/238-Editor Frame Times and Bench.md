@@ -2,7 +2,7 @@
 
 *2026 November 14*
 
-Nothing measured the editor's own work: what a frame of the UI costs, which task slice made it hitch, whether a gesture recompiles, what an idle editor allocates. Now every frame is timed phase by phase (`frame_times.rs`, the `profiler.frame_times` window, `profiler.read_frame_times`), a frame whose work passes ~~250 ms~~ ~~1 s~~ 300 ms (2026 November 22: 1 s hid real hitches once the machine's own stalls stopped being reported) is reported as the UI frozen, a slow preview gets a quiet status naming its costliest node, editor tests check what the UI must never cost (`tests/ui_costs.rs`), and `cargo bench -p editor` times scenarios in a headless `TestEditor`. Stage G of the profiling plan; `guidelines/profiling.md` says how to use them.
+Nothing measured the editor's own work: what a frame of the UI costs, which task slice made it hitch, whether a gesture recompiles, what an idle editor allocates. Now every frame is timed phase by phase (`frame_times/`, the `profiler.frame_times` window, `profiler.read_frame_times`), a frame whose work passes ~~250 ms~~ ~~1 s~~ 300 ms (2026 November 22: 1 s hid real hitches once the machine's own stalls stopped being reported) is reported as the UI frozen, a slow preview gets a quiet status naming its costliest node, editor tests check what the UI must never cost (`tests/ui_costs.rs`), and `cargo bench -p editor` times scenarios in a headless `TestEditor`. Stage G of the profiling plan; `guidelines/profiling.md` says how to use them.
 
 ## Alternatives considered
 
