@@ -6,6 +6,7 @@
 use super::{Availability, Command, CommandQueue};
 use crate::widgets::{self, Enabled};
 use egui::{Color32, Key, RichText};
+use utils::ranked_by_similarity;
 
 /// How many recently run commands are shown before the rest.
 const RECENT_SHOWN: usize = 5;
@@ -131,10 +132,13 @@ impl Palette {
                 .collect();
             recent.into_iter().chain(rest).collect()
         } else {
-            utils::sorted_by_similarity(&self.query, names.iter().map(String::as_str))
-                .into_iter()
-                .filter_map(index_of)
-                .collect()
+            // It only reorders: every row stays.
+            ranked_by_similarity(
+                &self.query,
+                0..rows.len(),
+                |index| vec![(&names[*index], 1.0)],
+                0.0,
+            )
         }
     }
 

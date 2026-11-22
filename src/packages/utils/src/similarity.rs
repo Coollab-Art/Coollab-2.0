@@ -1,7 +1,8 @@
 //! Ranking candidate names against a mistyped one, so an error can list what the
-//! caller could have written instead, likeliest first. Used by the test runner's
-//! `--test`/`--group` filters and by every by-name lookup in the compiler
-//! (pins, shader outputs, vertex attributes, bindings).
+//! caller could have written instead, likeliest first - every by-name lookup in
+//! the compiler (pins, shader outputs, vertex attributes, bindings), the test
+//! runner's `--test`/`--group` filters - and ranking what a search box lists
+//! ([`ranked_by_similarity`]).
 
 use rapidfuzz::fuzz::ratio;
 use std::cmp::Ordering;
@@ -36,6 +37,28 @@ pub fn list_by_similarity<'a>(
     sorted_by_similarity(query, candidates).join(", ")
 }
 
+/// The `items` whose best weighted [`similarity`] to `query` over their
+/// `keys` - each a text and its weight - reaches `threshold`, best first;
+/// equally close ones keep their order.
+pub fn ranked_by_similarity<T, K: AsRef<str>>(
+    query: &str,
+    items: impl IntoIterator<Item = T>,
+    keys: impl Fn(&T) -> Vec<(K, f64)>,
+    threshold: f64,
+) -> Vec<T> {
+    let mut scored: Vec<(f64, T)> = (items.into_iter())
+        .map(|item| {
+            let score = (keys(&item).into_iter())
+                .map(|(key, weight)| similarity(query, key.as_ref()) * weight)
+                .fold(0.0, f64::max);
+            (score, item)
+        })
+        .filter(|(score, _)| *score >= threshold)
+        .collect();
+    scored.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+    scored.into_iter().map(|(_, item)| item).collect()
+}
+
 /// How close `candidate` is to a typo'd `query`, as a 0..=1 score (higher is
 /// better). This is fuzzywuzzy's "partial ratio": the query is scored (via
 /// `rapidfuzz`'s edit-distance `ratio`) against the best-matching *window* of the
@@ -61,6 +84,24 @@ pub fn similarity(query: &str, candidate: &str) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An exact name outranks a category weighed less that matches as well,
+    /// and a match below the threshold is dropped.
+    #[test]
+    fn weights_order_the_keys_and_the_threshold_drops_weak_matches() {
+        let items = [
+            ("Blur", "Stylize"),
+            ("Glow", "Blur"),
+            ("Noise", "Generators"),
+        ];
+        let ranked = ranked_by_similarity(
+            "blur",
+            items,
+            |(name, category)| vec![(*name, 1.0), (*category, 0.6)],
+            0.5,
+        );
+        assert_eq!(ranked, [("Blur", "Stylize"), ("Glow", "Blur")]);
+    }
 
     #[test]
     fn similarity_ranks_close_typo_first() {

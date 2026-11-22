@@ -6,6 +6,7 @@ use crate::command_button::{command_button, with_chords};
 use crate::widgets;
 use egui::{Button, Key, PopupCloseBehavior, RichText};
 use utils::DebugOption;
+use utils::ranked_by_similarity;
 
 /// View state of the Debug menu: opened and closed by its button, or closed
 /// by the popup itself (Escape, a click outside). Not by commands - a client
@@ -146,18 +147,8 @@ fn ranked(entries: Vec<MenuEntry>, query: &str) -> Vec<MenuEntry> {
     if query.is_empty() {
         return entries;
     }
-    let mut scored: Vec<(f64, MenuEntry)> = entries
-        .into_iter()
-        .map(|entry| {
-            let similarity = utils::similarity(query, entry.id())
-                .max(utils::similarity(query, &entry.display_name()));
-            (similarity, entry)
-        })
-        .filter(|(similarity, _)| *similarity >= MIN_SIMILARITY)
-        .collect();
-    // Stable, so equally close rows stay in id order.
-    scored.sort_by(|(a, _), (b, _)| b.total_cmp(a));
-    scored.into_iter().map(|(_, entry)| entry).collect()
+    let keys = |entry: &MenuEntry| vec![(entry.id().to_owned(), 1.0), (entry.display_name(), 1.0)];
+    ranked_by_similarity(query, entries, keys, MIN_SIMILARITY)
 }
 
 #[cfg(test)]
