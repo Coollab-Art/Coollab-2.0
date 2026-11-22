@@ -12,6 +12,8 @@ pub struct DtnPresizePool {
     pub capacity: InputPin<DtyInteger>,
     /// The slots it needs before these births.
     pub needed: InputPin<DtyInteger>,
+    /// Every birth presized for so far, modulo 2^32.
+    pub births_presized: InputPin<DtyInteger>,
     pub births: InputPin<DtyCount>,
 }
 
@@ -26,6 +28,8 @@ pub struct PresizePoolOutputs {
     pub capacity: OutputPin<DtyInteger>,
     /// `needed` with the births known on the CPU added.
     pub needed: OutputPin<DtyInteger>,
+    /// `births_presized` with them added, modulo 2^32.
+    pub births_presized: OutputPin<DtyInteger>,
 }
 
 impl_ir_node!(boxed DtnPresizePool => outputs PresizePoolOutputs, PresizePool);

@@ -9,7 +9,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, reflect_rule,
+    ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -51,12 +51,14 @@ fn wrapping() -> Result<Box<dyn ErasedDataNode>> {
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            rules.clone(),
-            Some(ParticlePopulation {
-                id: NodeId::new(0, 3),
-                table,
-            }),
-            Vec::new(),
+            ParticleSources {
+                rules: rules.clone(),
+                populations: vec![ParticlePopulation {
+                    id: NodeId::new(0, 3),
+                    table,
+                }],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )?;
         system.population()?.connect(points)?;

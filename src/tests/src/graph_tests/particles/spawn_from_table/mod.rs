@@ -11,7 +11,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
-    ParticleTableSpawner, reflect_rule,
+    ParticleSources, ParticleTableSpawner, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -53,9 +53,11 @@ fn spawn_from_table() -> Result<Box<dyn ErasedDataNode>> {
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![velocity, gravity, lifetime],
-            None,
-            vec![ParticleTableSpawner { id: spawner, table }],
+            ParticleSources {
+                rules: vec![velocity, gravity, lifetime],
+                table_spawners: vec![ParticleTableSpawner { id: spawner, table }],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )?;
         system.table_spawner(spawner)?.connect(rows)?;

@@ -5,10 +5,12 @@
 //! read back to grow it and to finish, then the next `element_id`, then each spawner's births
 //! waiting for a slot, its last births' range and whether it ended.
 
-use super::{Entry, Kernel, Purpose, compose_kernel, local_name, stages, update_stages};
+use super::{
+    Entry, Kernel, Purpose, attribute_binding, compose_kernel, local_name, stages, update_stages,
+};
 use crate::particles::{
     AttributeKey, Birth, Composition, ParticleSystemPlan, RuleInstance, SpawnSource, StageKind,
-    Storage, SystemSource, Writer, attribute_wgsl_type,
+    Storage, SystemSource, TableSpawner, Writer, attribute_wgsl_type,
 };
 
 use runtime::NodeId;
@@ -16,7 +18,7 @@ use runtime::operations::prelude::PoolCounter;
 use slots::{ElementRole, Encoding, SlotId};
 use std::collections::BTreeMap;
 use strum::EnumCount;
-use utils::{OptionExt, Result};
+use utils::{OptionExt, Result, internal_error};
 
 /// The binding of the slots of a pool's living particles, and of their count.
 pub const ALIVE: &str = "alive";
@@ -37,6 +39,9 @@ pub const GROWN_BY: &str = "grown_by";
 pub const FRAME_START: &str = "frame_start";
 /// The binding of the count of the deaths of the frame so far, which the update appends to.
 pub const DEATHS_COUNT: &str = "deaths_count";
+/// The emit kernel's uniform field of the births presized for up to this frame
+/// (`OpPresizePool`), which it stamps its counters with (`PoolCounter::BirthsPresized`).
+pub const BIRTHS_PRESIZED: &str = "births_presized";
 
 /// Where the next `element_id` is among the counters: after `PoolCounter`'s.
 const NEXT_ELEMENT_ID: usize = PoolCounter::COUNT;
@@ -72,7 +77,7 @@ pub fn deaths_binding(role: ElementRole) -> String {
 pub fn spawner_births(plan: &ParticleSystemPlan) -> Vec<&Birth> {
     (plan.births.iter())
         .filter(|birth| match birth.source {
-            SpawnSource::Spawner(_) | SpawnSource::Table(_) => true,
+            SpawnSource::SpawnerRule(_) | SpawnSource::TableSpawner(_) => true,
             SpawnSource::Population(_) => false,
         })
         .collect()
@@ -86,7 +91,9 @@ pub fn stored_roles(plan: &ParticleSystemPlan) -> Vec<(ElementRole, Encoding)> {
             (_, Storage::Folded) => None,
             // TODO(Particles) a public custom attribute's column, `<instance label>.<id>`, once a
             // slot id can carry it.
-            (AttributeKey::Custom(..) | AttributeKey::SourceRow, _) => None,
+            (AttributeKey::Custom(..), _) => None,
+            // Hidden: read only through the gather's forwarding.
+            (AttributeKey::SourceRow, _) => None,
             (AttributeKey::Role(role), Storage::ReadOnly | Storage::ReadWrite) => {
                 Some((*role, attribute.encoding))
             }
@@ -101,18 +108,20 @@ pub fn stored_roles(plan: &ParticleSystemPlan) -> Vec<(ElementRole, Encoding)> {
 /// sticky: the step its `ended` first holds still emits its count, then neither stage runs
 /// again, its waiting births still born, until a restart forgets the pool. A Table spawner asks
 /// for its Table's rows at a frame's first step - the Table is that frame's: the rows refused
-/// are never born, but counted waiting, so the pool grows - and never ends. Each gets its range
+/// are never born, but counted refused, so the pool grows - and never ends. Each gets its range
 /// of the dead stack and of `element_id`s, and its births, which dispatch its spawning kernel;
-/// then the counters read back: the slots in use, the births waiting, whether the system
-/// finished, and its capacity.
+/// then the counters read back: the slots in use, the births waiting, the rows refused, whether
+/// the system finished, its capacity, and the births presized for up to this frame.
 // TODO(Particles) a Table's appended rows spawning once, and a Table's rows spawning once,
 // rather than at every frame: how a Table says which of its rows are new is still to decide.
 pub fn emit_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<Kernel> {
     let births = spawner_births(plan);
     let called = (births.iter())
         .filter_map(|birth| match birth.source {
-            SpawnSource::Spawner(id) => Some([(id, StageKind::EmitCount), (id, StageKind::Ended)]),
-            SpawnSource::Population(_) | SpawnSource::Table(_) => None,
+            SpawnSource::SpawnerRule(id) => {
+                Some([(id, StageKind::EmitCount), (id, StageKind::Ended)])
+            }
+            SpawnSource::Population(_) | SpawnSource::TableSpawner(_) => None,
         })
         .flatten()
         .collect();
@@ -132,10 +141,10 @@ pub fn spawn_kernel(
 ) -> Result<Kernel> {
     let birth = birth_of_spawner(plan, index)?;
     let (spawn, columns) = match birth.source {
-        SpawnSource::Spawner(id) => (Some((id, StageKind::Spawn)), [].as_slice()),
-        SpawnSource::Table(id) => (None, table_spawner(source, id)?.roles.as_slice()),
+        SpawnSource::SpawnerRule(id) => (Some((id, StageKind::Spawn)), [].as_slice()),
+        SpawnSource::TableSpawner(id) => (None, table_spawner(source, id)?.roles.as_slice()),
         SpawnSource::Population(_) => {
-            return Err(utils::internal_error!(
+            return Err(internal_error!(
                 "a population's births in a spawning kernel"
             ));
         }
@@ -148,10 +157,7 @@ pub fn spawn_kernel(
     })
 }
 
-fn table_spawner<'a>(
-    source: &'a SystemSource,
-    id: NodeId,
-) -> Result<&'a crate::particles::TableSpawner> {
+fn table_spawner<'a>(source: &'a SystemSource, id: NodeId) -> Result<&'a TableSpawner> {
     (source.table_spawners.iter())
         .find(|spawner| spawner.id == id)
         .with_internal_context(|| format!("no Table spawner {id} in the system"))
@@ -220,8 +226,10 @@ pub fn gather_kernel(
     let mut body = String::new();
     let mut columns = Vec::new();
     for (key, encoding) in attributes {
-        let local = local_name(key, rules)?;
-        let (attribute, column) = (format!("attribute_{local}"), format!("column_{local}"));
+        let (attribute, column) = (
+            attribute_binding(key, rules)?,
+            format!("column_{}", local_name(key, rules)?),
+        );
         let ty = attribute_wgsl_type(*encoding)?;
         wgsl += &format!(
             "@group(0) @binding({}) var<storage, read> {attribute}: array<{ty}>;\n@group(0) @binding({}) var<storage, read_write> {column}: array<{ty}>;\n",
@@ -231,13 +239,20 @@ pub fn gather_kernel(
         body += &format!("    {column}[index] = {attribute}[slot];\n");
         columns.push((key.clone(), attribute, column));
     }
-    let source_row = (!forwarded.is_empty()).then(|| "attribute_source_row".to_owned());
+    let source_row = match forwarded.is_empty() {
+        true => None,
+        false => Some(attribute_binding(&AttributeKey::SourceRow, rules)?),
+    };
     let mut forwarded_columns = Vec::new();
     if let Some(source_row) = &source_row {
         wgsl += &format!(
             "@group(0) @binding({}) var<storage, read> {source_row}: array<u32>;\n",
             binding()
         );
+        // TODO(Particles) the row is read in the current frame's Table, not the one the particle
+        // was born of: wrong for a Table that changes, another system's deaths Table above all.
+        // Copying the forwarded columns into the pool at birth would fix it, at the copy the
+        // source row avoids.
         body += &format!("    let row = {source_row}[slot];\n");
         for (index, (id, encoding)) in forwarded.iter().enumerate() {
             // No digit ends a binding, which the WGSL writer would rename.
@@ -275,7 +290,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     })
 }
 
-/// The binding of the count of the deaths `deaths_copy_wgsl` copied, which counts its columns.
+/// The binding of the count of rows of the deaths Table's columns.
 pub const COPIED_COUNT: &str = "copied_count";
 
 /// The binding of the column `deaths_copy_wgsl` copies the deaths' `role` into.
@@ -283,23 +298,26 @@ pub fn copied_binding(role: ElementRole) -> String {
     format!("copied_{}", role.slot_id())
 }
 
-/// The kernel copying the frame's deaths - each of `roles`, stored in its encoding - into the
-/// columns of the deaths Table, one invocation per death the deaths' columns had room for, and
-/// their count into [`COPIED_COUNT`]: the Table holds the copies, never the deaths' own buffers,
-/// which the next frame's steps then write in place, never copied.
+/// Copies the frame's deaths - each of `roles`, stored in its encoding - into fresh columns, so
+/// that the next frame's steps can overwrite the deaths buffers in place.
 pub fn deaths_copy_wgsl(roles: &[(ElementRole, Encoding)]) -> Result<String> {
     let (first, _) = roles.first().internal_context("a pool stores no role")?;
     let mut wgsl = format!(
         "@group(0) @binding(0) var<storage, read> {DEATHS_COUNT}: u32;\n@group(0) @binding(1) var<storage, read_write> {COPIED_COUNT}: u32;\n"
     );
+    let mut next_binding = 2;
+    let mut binding = || {
+        next_binding += 1;
+        next_binding - 1
+    };
     let mut body = String::new();
-    for (index, (role, encoding)) in roles.iter().enumerate() {
+    for (role, encoding) in roles {
         let ty = attribute_wgsl_type(*encoding)?;
         let (deaths, copied) = (deaths_binding(*role), copied_binding(*role));
         wgsl += &format!(
             "@group(0) @binding({}) var<storage, read> {deaths}: array<{ty}>;\n@group(0) @binding({}) var<storage, read_write> {copied}: array<{ty}>;\n",
-            2 * index + 2,
-            2 * index + 3
+            binding(),
+            binding()
         );
         body += &format!("    {copied}[index] = {deaths}[index];\n");
     }
@@ -362,7 +380,7 @@ pub(super) fn pool_bindings(
             ];
             for (index, birth) in spawner_births(plan).iter().enumerate() {
                 bindings.push(binding(&births_binding(index), "read_write", "u32"));
-                if let SpawnSource::Table(_) = birth.source {
+                if let SpawnSource::TableSpawner(_) = birth.source {
                     bindings.push(binding(&rows_binding(index), "read", "u32"));
                 }
             }
@@ -380,6 +398,9 @@ fn birth_of_spawner(plan: &ParticleSystemPlan, index: usize) -> Result<&Birth> {
 
 impl Entry<'_> {
     fn emit_wgsl(&self) -> Result<String> {
+        // The deaths columns hold one per slot: their room at the frame before's last step, which
+        // its deaths Table's copy had, is the capacity its counters were taken at - not their
+        // length now, which this step may have grown.
         let mut body = format!(
             "    if parameters.{FRAME_START} != 0u {{
         {COUNTERS}[{dropped}] = {DEATHS_COUNT} - min({DEATHS_COUNT}, {COUNTERS}[{capacity}]);
@@ -388,41 +409,25 @@ impl Entry<'_> {
     var free = min({DEAD_COUNT} + parameters.{GROWN_BY}, arrayLength(&{DEAD}));
     var births_total = 0u;
     var waiting = 0u;
+    var refused = 0u;
     var all_ended = true;
 ",
             dropped = PoolCounter::DeathsDropped.index(),
             capacity = PoolCounter::Capacity.index(),
         );
         for (index, birth) in spawner_births(self.plan).iter().enumerate() {
-            let counters = spawner_counters(index);
-            let births = births_binding(index);
             let id = match birth.source {
-                SpawnSource::Spawner(id) => id,
-                SpawnSource::Table(_) => {
-                    body += &format!(
-                        "    let born{index} = min(select(0u, {rows}, parameters.{FRAME_START} != 0u), free);
-    // Refused, never born: counted waiting, so the pool grows for the next ones.
-    waiting += select(0u, {rows}, parameters.{FRAME_START} != 0u) - born{index};
-    free -= born{index};
-    {COUNTERS}[{first_slot}] = free;
-    {COUNTERS}[{first_id}] = {COUNTERS}[{NEXT_ELEMENT_ID}];
-    {COUNTERS}[{NEXT_ELEMENT_ID}] += born{index};
-    {births} = born{index};
-    births_total += born{index};
-    all_ended = false;
-",
-                        rows = rows_binding(index),
-                        first_slot = counters.first_slot,
-                        first_id = counters.first_id,
-                    );
+                SpawnSource::SpawnerRule(id) => id,
+                SpawnSource::TableSpawner(_) => {
+                    body += &table_emit_wgsl(index);
                     continue;
                 }
                 SpawnSource::Population(_) => {
-                    return Err(utils::internal_error!(
-                        "a population's births in the emit kernel"
-                    ));
+                    return Err(internal_error!("a population's births in the emit kernel"));
                 }
             };
+            let counters = spawner_counters(index);
+            let births = births_binding(index);
             // Called only until it ended.
             let mut running = String::new();
             let emitted = self.call(id, StageKind::EmitCount, &mut running)?;
@@ -461,17 +466,23 @@ impl Entry<'_> {
                 first_id = counters.first_id,
             );
         }
+        // Rows are refused only at a frame's first step, where they are born: the count stays
+        // over its next steps, for the last one's counters read back.
         body += &format!(
             "    {DEAD_COUNT} = free;
-    {COUNTERS}[{}] = {ALIVE_COUNT} + births_total;
-    {COUNTERS}[{}] = waiting;
-    {COUNTERS}[{}] = select(0u, 1u, all_ended && {ALIVE_COUNT} == 0u && births_total == 0u && waiting == 0u);
-    {COUNTERS}[{}] = arrayLength(&{DEAD});
+    {COUNTERS}[{in_use}] = {ALIVE_COUNT} + births_total;
+    {COUNTERS}[{waiting}] = waiting;
+    if parameters.{FRAME_START} != 0u {{ {COUNTERS}[{refused}] = refused; }}
+    {COUNTERS}[{finished}] = select(0u, 1u, all_ended && {ALIVE_COUNT} == 0u && births_total == 0u && waiting == 0u);
+    {COUNTERS}[{capacity}] = arrayLength(&{DEAD});
+    {COUNTERS}[{presized}] = parameters.{BIRTHS_PRESIZED};
 ",
-            PoolCounter::InUse.index(),
-            PoolCounter::Waiting.index(),
-            PoolCounter::Finished.index(),
-            PoolCounter::Capacity.index(),
+            in_use = PoolCounter::InUse.index(),
+            waiting = PoolCounter::Waiting.index(),
+            refused = PoolCounter::Refused.index(),
+            finished = PoolCounter::Finished.index(),
+            capacity = PoolCounter::Capacity.index(),
+            presized = PoolCounter::BirthsPresized.index(),
         );
         Ok(format!(
             "@compute @workgroup_size(1)\nfn main() {{\n{body}}}\n"
@@ -479,12 +490,12 @@ impl Entry<'_> {
     }
 
     /// Each birth's starting values, the row of a Table spawner's Table being the birth's index.
-    fn spawn_wgsl(&self, source: &SystemSource, index: usize) -> Result<String> {
+    fn spawn_wgsl(&self, system: &SystemSource, index: usize) -> Result<String> {
         let birth = birth_of_spawner(self.plan, index)?;
         let spawner = birth.source.id();
         let forwards = match birth.source {
-            SpawnSource::Table(id) => table_spawner(source, id)?.forwards_columns,
-            SpawnSource::Spawner(_) | SpawnSource::Population(_) => false,
+            SpawnSource::TableSpawner(id) => table_spawner(system, id)?.forwards_columns,
+            SpawnSource::SpawnerRule(_) | SpawnSource::Population(_) => false,
         };
         let counters = spawner_counters(index);
         let mut body = format!(
@@ -512,7 +523,7 @@ impl Entry<'_> {
             };
             body += &format!("    var {local} = {value};\n");
         }
-        if let SpawnSource::Spawner(_) = birth.source
+        if let SpawnSource::SpawnerRule(_) = birth.source
             && self.rule(spawner)?.rule.stage(StageKind::Spawn).is_some()
         {
             let output = self.call(spawner, StageKind::Spawn, &mut body)?;
@@ -592,6 +603,30 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 "
         ))
     }
+}
+
+/// The emit kernel's births of the Table spawner at `index`, at a frame's first step: its
+/// Table's rows, as many as there are free slots, the others refused - never born, but counted, so
+/// the pool grows for the next ones.
+fn table_emit_wgsl(index: usize) -> String {
+    let counters = spawner_counters(index);
+    format!(
+        "    let asked{index} = select(0u, {rows}, parameters.{FRAME_START} != 0u);
+    let born{index} = min(asked{index}, free);
+    refused += asked{index} - born{index};
+    free -= born{index};
+    {COUNTERS}[{first_slot}] = free;
+    {COUNTERS}[{first_id}] = {COUNTERS}[{NEXT_ELEMENT_ID}];
+    {COUNTERS}[{NEXT_ELEMENT_ID}] += born{index};
+    {births} = born{index};
+    births_total += born{index};
+    all_ended = false;
+",
+        rows = rows_binding(index),
+        births = births_binding(index),
+        first_slot = counters.first_slot,
+        first_id = counters.first_id,
+    )
 }
 
 /// Where the counters of a spawner are, each an index among the pool's counters.

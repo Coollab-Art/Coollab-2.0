@@ -66,7 +66,7 @@ fn a_table_spawner_makes_a_pool_and_conflicts_with_a_population() {
     let plan = plan_particle_system(&pool).unwrap();
     assert_eq!(plan.mode, Mode::Pool);
     assert!(
-        (plan.births.iter()).any(|birth| birth.source == SpawnSource::Table(id(5))),
+        (plan.births.iter()).any(|birth| birth.source == SpawnSource::TableSpawner(id(5))),
         "{:?}",
         plan.births
     );
@@ -76,12 +76,12 @@ fn a_table_spawner_makes_a_pool_and_conflicts_with_a_population() {
     };
     assert!(matches!(
         find_conflicts(&beside).as_slice(),
-        [Conflict::WithPopulation { node, .. }] if *node == id(5)
+        [Conflict::WithPopulation { ui_node, .. }] if *ui_node == id(5)
     ));
 }
 
 /// A Table spawner's column is the starting value of its role: an Init rule setting it writes
-/// over it, with no conflict, a multiply composes on it.
+/// over it, with no conflict.
 #[test]
 fn an_init_rule_writes_over_a_table_spawner_s_column() {
     let init = rule(INIT_POSITION);
@@ -92,7 +92,7 @@ fn an_init_rule_writes_over_a_table_spawner_s_column() {
     assert!(find_conflicts(&source).is_empty());
     let plan = plan_particle_system(&source).unwrap();
     let birth = (plan.births.iter())
-        .find(|birth| birth.source == SpawnSource::Table(id(5)))
+        .find(|birth| birth.source == SpawnSource::TableSpawner(id(5)))
         .unwrap();
     let position = &birth.compositions[&AttributeKey::Role(ElementRole::Position)];
     assert_eq!(position.set, Some(Writer::Rule(id(1), StageKind::Init)));
@@ -102,7 +102,7 @@ fn an_init_rule_writes_over_a_table_spawner_s_column() {
 /// role-less columns through it: never stored otherwise.
 #[test]
 fn the_source_row_is_kept_only_when_role_less_columns_are_forwarded() {
-    let has_source_row = |forwards| {
+    let source_row_storage = |forwards| {
         let source = SystemSource {
             table_spawners: vec![table_spawner(5, forwards)],
             ..system(vec![], vec![])
@@ -112,9 +112,9 @@ fn the_source_row_is_kept_only_when_role_less_columns_are_forwarded() {
             .find(|attribute| attribute.key == AttributeKey::SourceRow)
             .map(|attribute| attribute.storage)
     };
-    assert_eq!(has_source_row(false), None);
+    assert_eq!(source_row_storage(false), None);
     // Written at birth, never after.
-    assert_eq!(has_source_row(true), Some(Storage::ReadOnly));
+    assert_eq!(source_row_storage(true), Some(Storage::ReadOnly));
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn an_init_reaching_spawners_conflicts_with_each_it_reaches() {
     );
     assert!(matches!(
         find_conflicts(&one).as_slice(),
-        [Conflict::TwoSets { at: ConflictAt::Birth(SpawnSource::Spawner(spawner)), .. }] if *spawner == id(1)
+        [Conflict::TwoSets { at: ConflictAt::Birth(SpawnSource::SpawnerRule(spawner)), .. }] if *spawner == id(1)
     ));
 }
 

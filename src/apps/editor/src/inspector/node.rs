@@ -222,7 +222,7 @@ fn overridden_columns(ui: &mut Ui, document: &Document, id: NodeId) {
     let overridden = per_compile(ui, document, scene, "overridden_columns", || {
         document.overridden_columns(scene).unwrap_or_default()
     });
-    for column in overridden.iter().filter(|column| column.table == id) {
+    for column in overridden.iter().filter(|column| column.ui_node == id) {
         ui.colored_label(
             ui.visuals().warn_fg_color,
             format!(

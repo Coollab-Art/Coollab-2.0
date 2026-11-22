@@ -96,14 +96,7 @@ pub fn overridden_columns(
         rules,
         dimension,
     });
-    let population = (system_nodes.populations.first()).map(|(_, population)| population);
-    DtnParticleSystem::overridden_columns(
-        dimension,
-        &system_nodes.instances(),
-        population,
-        &system_nodes.particle_table_spawners(),
-    )
-    .unwrap_or_default()
+    DtnParticleSystem::overridden_columns(dimension, &system_nodes.sources()).unwrap_or_default()
 }
 
 /// What a hint is about: what a particle scene's rules leave to defaults
@@ -151,13 +144,11 @@ pub fn particle_hints(
         rules,
         dimension,
     });
-    let instances = system_nodes.instances();
-    let population = (system_nodes.populations.first()).map(|(_, population)| population);
-    let table_spawners = system_nodes.particle_table_spawners();
-    let Ok(plan) = DtnParticleSystem::plan_of(dimension, &instances, population, &table_spawners)
-    else {
+    let sources = system_nodes.sources();
+    let Ok(plan) = DtnParticleSystem::plan_of(dimension, &sources) else {
         return Vec::new();
     };
+    let instances = sources.rules;
     let mut hints = Vec::new();
     let position = AttributeKey::Role(ElementRole::Position);
     let unset_at_a_birth = (plan.births.iter()).any(|birth| {
@@ -168,10 +159,10 @@ pub fn particle_hints(
     }
     let immortal_births_without_end = (plan.births.iter()).any(|birth| {
         let endless = match birth.source {
-            SpawnSource::Spawner(spawner) => (instances.iter())
+            SpawnSource::SpawnerRule(spawner) => (instances.iter())
                 .find(|instance| instance.id == spawner)
                 .is_some_and(|instance| instance.rule.stage(StageKind::Ended).is_none()),
-            SpawnSource::Table(_) => true,
+            SpawnSource::TableSpawner(_) => true,
             SpawnSource::Population(_) => false,
         };
         endless && lives_forever(birth, &instances)
@@ -211,13 +202,7 @@ fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
 /// The conflicts of `parts`' system.
 fn conflicts_of(parts: ParticleSceneParts) -> Vec<Conflict> {
     let system_nodes = ParticleSystemUiNodes::of(parts);
-    DtnParticleSystem::conflicts(
-        parts.dimension,
-        &system_nodes.instances(),
-        &system_nodes.particle_populations(),
-        &system_nodes.particle_table_spawners(),
-    )
-    .unwrap_or_default()
+    DtnParticleSystem::conflicts(parts.dimension, &system_nodes.sources()).unwrap_or_default()
 }
 
 /// What turning off resolves `conflict`, `winners` winning; `None` when
@@ -230,9 +215,12 @@ fn loser(conflict: &Conflict, winners: &BTreeSet<NodeId>) -> Option<TurnOff> {
                 .find(|population| **population != kept)
                 .map(|population| TurnOff::Disable(*population))
         }
-        Conflict::WithPopulation { population, node } => Some(
-            match winners.contains(population) && !winners.contains(node) {
-                true => TurnOff::Disable(*node),
+        Conflict::WithPopulation {
+            population,
+            ui_node,
+        } => Some(
+            match winners.contains(population) && !winners.contains(ui_node) {
+                true => TurnOff::Disable(*ui_node),
                 false => TurnOff::Disable(*population),
             },
         ),

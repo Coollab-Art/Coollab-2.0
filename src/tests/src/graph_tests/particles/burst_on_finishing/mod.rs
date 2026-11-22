@@ -12,7 +12,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
-    reflect_rule,
+    ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -54,9 +54,10 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![burst, velocity],
-            None,
-            Vec::new(),
+            ParticleSources {
+                rules: vec![burst, velocity],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Input,
         )?;
         system
@@ -114,9 +115,10 @@ fn stopping_spray_finished(graph: &mut DataGraph) -> Result<OutputPin<TypedAtCon
     let kill = rule(2, include_str!("../rules/kill_old.clbparticlerule"))?;
     let mut system = DtnParticleSystem::new(
         Dimension::Two,
-        vec![spray, kill],
-        None,
-        Vec::new(),
+        ParticleSources {
+            rules: vec![spray, kill],
+            ..ParticleSources::default()
+        },
         MinRateFrom::Rules,
     )?;
     for (rule, slot, value) in [

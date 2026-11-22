@@ -29,7 +29,7 @@ pub use roles::{
 pub use sprites::DtnParticleSprites;
 pub use system::{
     ColumnOverride, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
-    ParticleTableSpawner, highest_min_rate,
+    ParticleSources, ParticleTableSpawner, highest_min_rate,
 };
 pub use system_plan::{
     Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, InitReach, Mode,

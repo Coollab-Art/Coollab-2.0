@@ -12,7 +12,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, reflect_rule,
+    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::table::DtnSortRows;
 use coollab_formats::read_particle_rule;
@@ -50,9 +50,10 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![rule(1, include_str!("../rules/spray.clbparticlerule"))?],
-            None,
-            Vec::new(),
+            ParticleSources {
+                rules: vec![rule(1, include_str!("../rules/spray.clbparticlerule"))?],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )?;
         system.initial_capacity = NonZeroU32::new(4).expect("4 is not 0");

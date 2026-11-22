@@ -11,7 +11,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
-    reflect_rule,
+    ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_particle_rule;
@@ -27,16 +27,18 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![ParticleRuleInstance {
-                id: NodeId::new(0, 1),
-                rule: Arc::new(reflect_rule(&read_particle_rule(CHECKS)?.source)?),
-                undriven: HashSet::new(),
-            }],
-            Some(ParticlePopulation {
-                id: NodeId::new(0, 3),
-                table,
-            }),
-            Vec::new(),
+            ParticleSources {
+                rules: vec![ParticleRuleInstance {
+                    id: NodeId::new(0, 1),
+                    rule: Arc::new(reflect_rule(&read_particle_rule(CHECKS)?.source)?),
+                    undriven: HashSet::new(),
+                }],
+                populations: vec![ParticlePopulation {
+                    id: NodeId::new(0, 3),
+                    table,
+                }],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )?;
         system.population()?.connect(points)?;

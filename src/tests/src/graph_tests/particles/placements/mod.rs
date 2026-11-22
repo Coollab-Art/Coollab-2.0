@@ -11,7 +11,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
-    reflect_rule,
+    ParticleSources, reflect_rule,
 };
 use coollab_formats::read_particle_rule;
 use runtime::NodeId;
@@ -107,16 +107,18 @@ fn scene() -> Result<(DataGraph, Interface, Table)> {
     let (points, table) = points(&mut scene)?;
     let mut system = DtnParticleSystem::new(
         Dimension::Two,
-        vec![ParticleRuleInstance {
-            id: NodeId::new(0, 3),
-            rule: Arc::new(reflect_rule(&read_particle_rule(DRAWS)?.source)?),
-            undriven: HashSet::new(),
-        }],
-        Some(ParticlePopulation {
-            id: NodeId::new(0, 4),
-            table,
-        }),
-        Vec::new(),
+        ParticleSources {
+            rules: vec![ParticleRuleInstance {
+                id: NodeId::new(0, 3),
+                rule: Arc::new(reflect_rule(&read_particle_rule(DRAWS)?.source)?),
+                undriven: HashSet::new(),
+            }],
+            populations: vec![ParticlePopulation {
+                id: NodeId::new(0, 4),
+                table,
+            }],
+            ..ParticleSources::default()
+        },
         MinRateFrom::Rules,
     )?;
     system.population()?.connect(points)?;

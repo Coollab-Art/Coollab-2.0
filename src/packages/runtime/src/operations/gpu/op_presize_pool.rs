@@ -6,14 +6,19 @@ use slots::prelude::{IntegerValue, Value};
 /// CPU knows of - a Table's rows - fit at once instead of waiting a frame or
 /// two for its counters to be read back: `capacity` when `needed` slots and
 /// the `births` fit in it, else grown as a pool grows past half full
-/// (`OpPoolSnapshot`). Gives that capacity, and `needed` with the births
-/// added, for the next births to add to. A count only the GPU knows adds
-/// nothing: its births wait for the counters' readback.
+/// (`OpPoolSnapshot`). Gives that capacity, `needed` with the births added,
+/// for the next births to add to, and `births_presized` with them added
+/// too, modulo 2^32. A count only the GPU knows - another pool's deaths
+/// Table's - presizes nothing: its births take the frame or two the
+/// counters' readback takes, the rows refused until then lost.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpPresizePool {
     pub capacity: InputPin<DtyInteger>,
     /// The slots it needs before these births.
     pub needed: InputPin<DtyInteger>,
+    /// Every birth presized for so far, modulo 2^32: what its counters are
+    /// stamped with (`PoolCounter::BirthsPresized`).
+    pub births_presized: InputPin<DtyInteger>,
     pub births: InputPin<DtyCount>,
 }
 
@@ -22,26 +27,37 @@ impl Execute for OpPresizePool {
         let non_negative = |value: i64| -> Result<u64> {
             u64::try_from(value)
                 .ok()
-                .internal_context("a pool's capacity or need is negative")
+                .internal_context("a pool's capacity, need or births presized is negative")
         };
         let capacity = non_negative(ctx.resolve(&self.capacity)?.0)?;
         let needed = non_negative(ctx.resolve(&self.needed)?.0)?;
-        let births = ctx.resolve(&self.births)?.known().unwrap_or(0);
-        let (capacity, needed) = presized(capacity, needed, u64::from(births));
+        let births_presized = non_negative(ctx.resolve(&self.births_presized)?.0)?;
+        let births = u64::from(ctx.resolve(&self.births)?.known().unwrap_or(0));
+        let (capacity, needed) = presized(capacity, needed, births);
+        let births_presized = (births_presized + births) % BIRTHS_PRESIZED_MODULUS;
         let integer = |value: u64| Data::Value(Value::Integer(IntegerValue(value as i64)));
+        // Order must match the compiler's `PresizePoolOutputs` field order -
+        // the one link the `StaticOutputs` derive cannot make, since `runtime`
+        // can't see that struct.
         Ok(ExecuteOutcome::Ready(vec![
             integer(capacity),
             integer(needed),
+            integer(births_presized),
         ]))
     }
 }
 
+/// What the births presized for are counted modulo: what the GPU stamps
+/// its counters with holds 32 bits.
+pub(super) const BIRTHS_PRESIZED_MODULUS: u64 = 1 << 32;
+
 /// The capacity holding `needed` slots and `births` more, from `capacity`,
 /// and what they need together, each at most `MAX_SLOTS`.
-fn presized(capacity: u64, needed: u64, births: u64) -> (u64, u64) {
+pub(super) fn presized(capacity: u64, needed: u64, births: u64) -> (u64, u64) {
     let needed = needed.saturating_add(births).min(MAX_SLOTS);
     let capacity = match needed <= capacity {
         true => capacity,
+        // Nothing waits: what it needs is all in use once born.
         false => grown_capacity(capacity, needed, 0),
     };
     (capacity.min(MAX_SLOTS), needed)

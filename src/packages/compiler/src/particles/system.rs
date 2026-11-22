@@ -6,8 +6,8 @@ use super::kernels::{
     seed_kernel, update_kernel,
 };
 use super::pool::{
-    DEFAULT_INITIAL_CAPACITY, MIN_RATE, PoolParts, PoolTable, StepsRate, pool_callee_graph,
-    pool_output_table, pool_outputs,
+    DEFAULT_INITIAL_CAPACITY, MIN_RATE, PoolParts, StepsRate, pool_callee_graph, pool_output_table,
+    pool_outputs,
 };
 use super::roles::{column_contract, column_playing};
 use super::{
@@ -38,7 +38,7 @@ use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::sync::Arc;
 use strum::IntoEnumIterator;
-use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
 /// A rule placed in a system: by the UiNode placing it, with the roles whose `drive_<role>`
 /// toggle is off.
@@ -89,6 +89,16 @@ pub struct ParticlePopulation {
 pub struct ParticleTableSpawner {
     pub id: NodeId,
     pub table: Table,
+}
+
+/// What makes a system's particles, and steps them: its rules, its population - a fixed one's -
+/// and its Table spawners, each by the UiNode placing it.
+#[derive(Clone, Debug, Default)]
+pub struct ParticleSources {
+    pub rules: Vec<ParticleRuleInstance>,
+    /// At most one plans: two are a conflict (`Conflict::TwoPopulations`).
+    pub populations: Vec<ParticlePopulation>,
+    pub table_spawners: Vec<ParticleTableSpawner>,
 }
 
 /// Particles stepped by their rules, in one of two modes its rules decide. A **fixed
@@ -163,103 +173,84 @@ enum SystemMode {
     Pool {
         /// By id.
         table_spawners: Vec<PoolTableSpawner>,
+        /// The one whose role-less columns the output Table forwards, by its index.
+        forwarding: Option<usize>,
     },
 }
 
 /// What a pool's callee reads of a Table spawner.
 #[derive(Debug, Clone)]
-struct PoolTableSpawner {
-    spawner: ParticleTableSpawner,
+pub(super) struct PoolTableSpawner {
+    pub id: NodeId,
+    pub table: Table,
     /// Each role a column of its Table plays, its particles' starting value of that attribute
     /// (`spawned_roles`), and that column's id.
-    roles: Vec<(ElementRole, SlotId)>,
-    /// Its Table's role-less columns the output Table forwards, each in the encoding the GPU
-    /// reads it in.
-    forwarded: Vec<(SlotId, Encoding)>,
+    pub roles: Vec<(ElementRole, SlotId)>,
+    /// Its Table's role-less columns the output Table forwards when it forwards this Table's,
+    /// each in the encoding the GPU reads it in.
+    pub forwarded: Vec<(SlotId, Encoding)>,
+    /// Its Table's role-less columns the output Table leaves out, and why.
+    left_out: Vec<(SlotId, NotForwarded)>,
 }
 
 impl DtnParticleSystem {
-    /// What keeps a system of `rules`, `populations` and `table_spawners` from planning
-    /// (`find_conflicts`), for its author to resolve before [`Self::new`], which refuses a system
-    /// with any as our bug.
-    pub fn conflicts(
-        dimension: Dimension,
-        rules: &[ParticleRuleInstance],
-        populations: &[ParticlePopulation],
-        table_spawners: &[ParticleTableSpawner],
-    ) -> Result<Vec<Conflict>> {
-        let mut source = system_source(dimension, rules, None, &[], &[]);
-        for population in populations {
-            let roles = population_roles(&population.table, dimension)?;
-            source.populations.push(Population {
-                id: population.id,
-                roles: roles.iter().map(|(role, _)| *role).collect(),
-            });
-        }
-        source.table_spawners = pool_table_spawners(table_spawners, dimension)?
-            .iter()
-            .map(PoolTableSpawner::source)
-            .collect();
-        Ok(find_conflicts(&source))
+    /// What keeps a system of `sources` from planning (`find_conflicts`), for its author to
+    /// resolve before [`Self::new`], which refuses a system with any as our bug.
+    pub fn conflicts(dimension: Dimension, sources: &ParticleSources) -> Result<Vec<Conflict>> {
+        let (populations, table_spawners, forwarding) =
+            read_sources(dimension, &sources.populations, &sources.table_spawners)?;
+        Ok(find_conflicts(&system_source(
+            dimension,
+            &sources.rules,
+            populations,
+            &table_spawners,
+            forwarding,
+        )))
     }
 
-    /// The plan of a system of `rules`, `population` and `table_spawners`
-    /// (`plan_particle_system`), without building its kernels: what its author is told about it.
-    /// Errors as [`Self::new`] does.
-    pub fn plan_of(
-        dimension: Dimension,
-        rules: &[ParticleRuleInstance],
-        population: Option<&ParticlePopulation>,
-        table_spawners: &[ParticleTableSpawner],
-    ) -> Result<ParticleSystemPlan> {
-        let roles = match population {
-            Some(population) => population_roles(&population.table, dimension)?,
-            None => Vec::new(),
-        };
-        let table_spawners = pool_table_spawners(table_spawners, dimension)?;
+    /// The plan of a system of `sources` (`plan_particle_system`), without building its kernels:
+    /// what its author is told about it. Errors as [`Self::new`] does.
+    pub fn plan_of(dimension: Dimension, sources: &ParticleSources) -> Result<ParticleSystemPlan> {
+        let (populations, table_spawners, forwarding) =
+            read_sources(dimension, &sources.populations, &sources.table_spawners)?;
         plan_particle_system(&system_source(
             dimension,
-            rules,
-            population,
-            &roles,
+            &sources.rules,
+            populations,
             &table_spawners,
+            forwarding,
         ))
     }
 
-    /// The columns of the Tables of `population` and `table_spawners` a rule's Set writes over
-    /// at birth, each with the UiNode its Table is wired into and that rule: a column is its
-    /// attribute's starting value, which its author is told is overridden, never silently.
-    /// Errors as [`Self::plan_of`] does.
+    /// The columns of the Tables of the population and the Table spawners of `sources` a rule's
+    /// Set writes over at birth, each with the UiNode its Table is wired into and that rule: a
+    /// column is its attribute's starting value, which its author is told is overridden, never
+    /// silently. Errors as [`Self::plan_of`] does.
     pub fn overridden_columns(
         dimension: Dimension,
-        rules: &[ParticleRuleInstance],
-        population: Option<&ParticlePopulation>,
-        table_spawners: &[ParticleTableSpawner],
+        sources: &ParticleSources,
     ) -> Result<Vec<ColumnOverride>> {
-        let plan = Self::plan_of(dimension, rules, population, table_spawners)?;
-        let tables = (population.into_iter())
-            .map(|population| (SpawnSource::Population(population.id), &population.table))
-            .chain(
-                (table_spawners.iter())
-                    .map(|spawner| (SpawnSource::Table(spawner.id), &spawner.table)),
-            );
+        let plan = Self::plan_of(dimension, sources)?;
+        let mut tables = Vec::new();
+        for population in &sources.populations {
+            let roles = table_roles(&population.table, dimension)?;
+            tables.push((SpawnSource::Population(population.id), roles));
+        }
+        for spawner in &sources.table_spawners {
+            let roles = spawned_roles(table_roles(&spawner.table, dimension)?);
+            tables.push((SpawnSource::TableSpawner(spawner.id), roles));
+        }
         let mut overrides = Vec::new();
-        for (spawn_source, table) in tables {
+        for (spawn_source, roles) in tables {
             let birth = (plan.births.iter())
                 .find(|birth| birth.source == spawn_source)
                 .internal_context("a Table's births missing from its plan")?;
-            let roles = match spawn_source {
-                SpawnSource::Table(_) => spawned_roles(population_roles(table, dimension)?),
-                SpawnSource::Population(_) | SpawnSource::Spawner(_) => {
-                    population_roles(table, dimension)?
-                }
-            };
             for (role, column) in roles {
                 let set = (birth.compositions.get(&AttributeKey::Role(role)))
                     .and_then(|composition| composition.set);
                 match set {
                     Some(Writer::Rule(rule, _)) => overrides.push(ColumnOverride {
-                        table: spawn_source.id(),
+                        ui_node: spawn_source.id(),
                         column,
                         rule,
                     }),
@@ -270,32 +261,30 @@ impl DtnParticleSystem {
         Ok(overrides)
     }
 
-    /// Plans the system (`plan_particle_system`): a fixed population when it has a `population`,
-    /// a pool otherwise, stepping at least as often as `min_rate_from` says. A user error on a
-    /// Table column whose type is not its role's, on a rule that does not work in `dimension`,
-    /// and on a pool with no spawner; an internal one on rules still in conflict.
+    /// Plans the system (`plan_particle_system`): a fixed population when `sources` has a
+    /// population, a pool otherwise, stepping at least as often as `min_rate_from` says. A user
+    /// error on a Table column whose type is not its role's, on a rule that does not work in
+    /// `dimension`, and on a pool with no spawner; an internal one on rules still in conflict.
     pub fn new(
         dimension: Dimension,
-        rules: Vec<ParticleRuleInstance>,
-        population: Option<ParticlePopulation>,
-        table_spawners: Vec<ParticleTableSpawner>,
+        sources: ParticleSources,
         min_rate_from: MinRateFrom,
     ) -> Result<Self> {
-        let mut rules = rules;
+        let ParticleSources {
+            mut rules,
+            populations,
+            mut table_spawners,
+        } = sources;
         rules.sort_by_key(|rule| rule.id);
-        let mut table_spawners = table_spawners;
         table_spawners.sort_by_key(|spawner| spawner.id);
-        let roles = match &population {
-            Some(population) => population_roles(&population.table, dimension)?,
-            None => Vec::new(),
-        };
-        let table_spawners = pool_table_spawners(&table_spawners, dimension)?;
+        let (read_populations, table_spawners, forwarding) =
+            read_sources(dimension, &populations, &table_spawners)?;
         let plan = plan_particle_system(&system_source(
             dimension,
             &rules,
-            population.as_ref(),
-            &roles,
+            read_populations,
             &table_spawners,
+            forwarding,
         ))?;
         let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
             rule_slots(&rules, dimension)?.into_iter().unzip();
@@ -319,77 +308,85 @@ impl DtnParticleSystem {
         }
         let random_roles = random_seed_roles(&rules);
         inherited_roles.extend(random_roles.iter().cloned());
-        let (mode, output_table, tables_input, outputs, bound_types, callee_roles) = match plan.mode
-        {
-            Mode::Fixed => {
-                let population = population
-                    .internal_context("a fixed population's system without its population")?;
-                let attributes = attribute_columns(&plan, &roles)?;
-                let output_table = output_table(&population.table, &roles, &attributes, dimension)?;
-                let population_input = InputSlotContract::bundle(
-                    SlotId::new("population")?,
-                    BundleContract::new(Vec::new(), true)?,
-                )
-                .generic();
-                let bound_types =
-                    BoundTypes::binding(population_input.id.clone(), population.table.slot_type());
-                let outputs = vec![OutputSlot::new(output_contract(
-                    &output_table,
-                    &attributes,
-                )?)];
-                let table =
-                    InputPin::new_typed("population", DataType::Slot(population.table.slot_type()));
-                let mode = SystemMode::Fixed {
-                    table,
-                    population,
-                    roles,
-                    attributes,
-                };
-                let input = vec![InputSlot::new(population_input)];
-                // Its call's rate reads the rest itself.
-                let callee_roles = [InheritedRole::Clock(ClockRole::FrameDelta)]
-                    .into_iter()
-                    .chain(random_roles)
-                    .collect();
-                (
-                    mode,
-                    output_table,
-                    input,
-                    outputs,
-                    bound_types,
-                    callee_roles,
-                )
-            }
-            Mode::Pool => {
-                let forwarded = (table_spawners.iter())
-                    .find(|spawner| !spawner.forwarded.is_empty())
-                    .map_or([].as_slice(), |spawner| spawner.forwarded.as_slice());
-                let output_table = pool_output_table(&plan, dimension, forwarded)?;
-                let outputs = pool_outputs(&output_table, &plan, forwarded, dimension)?;
-                let mut bindings = Vec::new();
-                let mut inputs = Vec::new();
-                for (index, spawner) in table_spawners.iter().enumerate() {
-                    let input = InputSlotContract::bundle(
-                        table_slot_id(index)?,
+        // A fixed population's Table comes first, a pool's Tables after its rules' inputs.
+        let (mode, output_table, population_input, pool_tables, outputs, bound_types, callee_roles) =
+            match plan.mode {
+                Mode::Fixed => {
+                    let population = (populations.into_iter().next())
+                        .internal_context("a fixed population's system without its population")?;
+                    let roles = table_roles(&population.table, dimension)?;
+                    let attributes = attribute_columns(&plan, &roles)?;
+                    let output_table =
+                        output_table(&population.table, &roles, &attributes, dimension)?;
+                    let population_input = InputSlotContract::bundle(
+                        SlotId::new("population")?,
                         BundleContract::new(Vec::new(), true)?,
                     )
                     .generic();
-                    bindings.push((input.id.clone(), spawner.spawner.table.slot_type()));
-                    inputs.push(InputSlot::new(input));
+                    let bound_types = BoundTypes::binding(
+                        population_input.id.clone(),
+                        population.table.slot_type(),
+                    );
+                    let outputs = vec![OutputSlot::new(output_contract(
+                        &output_table,
+                        &attributes,
+                    )?)];
+                    let table = InputPin::new_typed(
+                        "population",
+                        DataType::Slot(population.table.slot_type()),
+                    );
+                    let mode = SystemMode::Fixed {
+                        table,
+                        population,
+                        roles,
+                        attributes,
+                    };
+                    // Its call's rate reads the rest itself.
+                    let callee_roles = [InheritedRole::Clock(ClockRole::FrameDelta)]
+                        .into_iter()
+                        .chain(random_roles)
+                        .collect();
+                    (
+                        mode,
+                        output_table,
+                        Some(InputSlot::new(population_input)),
+                        Vec::new(),
+                        outputs,
+                        bound_types,
+                        callee_roles,
+                    )
                 }
-                let bound_types = BoundTypes::bindings(bindings);
-                // Its steps' call, in its callee, reads them all.
-                let callee_roles = inherited_roles.clone();
-                (
-                    SystemMode::Pool { table_spawners },
-                    output_table,
-                    inputs,
-                    outputs,
-                    bound_types,
-                    callee_roles,
-                )
-            }
-        };
+                Mode::Pool => {
+                    let forwarded = forwarded_columns(&table_spawners, forwarding);
+                    let output_table = pool_output_table(&plan, dimension, forwarded)?;
+                    let outputs = pool_outputs(&output_table, &plan, forwarded, dimension)?;
+                    let mut bindings = Vec::new();
+                    let mut pool_tables = Vec::new();
+                    for (index, spawner) in table_spawners.iter().enumerate() {
+                        let input = InputSlotContract::bundle(
+                            table_slot_id(index)?,
+                            BundleContract::new(Vec::new(), true)?,
+                        )
+                        .generic();
+                        bindings.push((input.id.clone(), spawner.table.slot_type()));
+                        pool_tables.push(InputSlot::new(input));
+                    }
+                    // Its steps' call, in its callee, reads them all.
+                    let callee_roles = inherited_roles.clone();
+                    (
+                        SystemMode::Pool {
+                            table_spawners,
+                            forwarding,
+                        },
+                        output_table,
+                        None,
+                        pool_tables,
+                        outputs,
+                        bindings.into_iter().collect(),
+                        callee_roles,
+                    )
+                }
+            };
         // A pool's rate, which its steps' call, in its callee, reads.
         let rate_input = match (&mode, min_rate_from) {
             (SystemMode::Pool { .. }, MinRateFrom::Input) => {
@@ -400,11 +397,6 @@ impl DtnParticleSystem {
                 )))
             }
             (SystemMode::Fixed { .. }, _) | (SystemMode::Pool { .. }, MinRateFrom::Rules) => None,
-        };
-        // A fixed population's Table comes first, a pool's Tables after its rules' inputs.
-        let (population_input, pool_tables) = match &mode {
-            SystemMode::Fixed { .. } => (tables_input, Vec::new()),
-            SystemMode::Pool { .. } => (Vec::new(), tables_input),
         };
         let table_inputs = (pool_tables.iter())
             .map(|slot| {
@@ -457,6 +449,28 @@ impl DtnParticleSystem {
         })
     }
 
+    /// Each Table spawner whose Table has role-less columns the particle Table leaves out, and
+    /// the warning naming them and why.
+    pub fn left_out_columns(&self) -> Vec<(NodeId, Error)> {
+        let SystemMode::Pool { table_spawners, .. } = &self.mode else {
+            return Vec::new();
+        };
+        (table_spawners.iter())
+            .filter(|spawner| !spawner.left_out.is_empty())
+            .map(|spawner| {
+                let columns: Vec<String> = (spawner.left_out.iter())
+                    .map(|(id, why)| format!("`{id}` ({})", why.reason()))
+                    .collect();
+                let warning = user_error!(
+                    "its Table's columns {} are left out of the particle Table",
+                    columns.join(", ")
+                )
+                .fix("the particle Table holds the columns of numbers and of 2- or 4-component vectors of one Table");
+                (spawner.id, warning)
+            })
+            .collect()
+    }
+
     /// The pin of a fixed population's Table. Errs for a pool, which has none.
     pub fn population(&mut self) -> Result<&mut InputPin<TypedAtConstruction>> {
         match &mut self.mode {
@@ -467,11 +481,11 @@ impl DtnParticleSystem {
 
     /// The pin of the Table of the Table spawner placed by `spawner`.
     pub fn table_spawner(&mut self, spawner: NodeId) -> Result<&mut InputPin<TypedAtConstruction>> {
-        let SystemMode::Pool { table_spawners } = &self.mode else {
+        let SystemMode::Pool { table_spawners, .. } = &self.mode else {
             return Err(internal_error!("a fixed population has no Table spawner"));
         };
         let index = (table_spawners.iter())
-            .position(|candidate| candidate.spawner.id == spawner)
+            .position(|candidate| candidate.id == spawner)
             .with_internal_context(|| format!("the system has no Table spawner {spawner}"))?;
         self.table_inputs
             .get_mut(index)
@@ -530,19 +544,27 @@ impl DtnParticleSystem {
 
     /// The callee its call makes: a fixed population's, or a pool's.
     fn callee_graph(&self) -> Result<DataGraph> {
-        let (population, roles, table_spawners) = match &self.mode {
+        let source = match &self.mode {
             SystemMode::Fixed {
                 population, roles, ..
-            } => (Some(population), roles.as_slice(), [].as_slice()),
-            SystemMode::Pool { table_spawners } => (None, [].as_slice(), table_spawners.as_slice()),
+            } => system_source(
+                self.dimension,
+                &self.rules,
+                vec![population_source(population.id, roles)],
+                &[],
+                None,
+            ),
+            SystemMode::Pool {
+                table_spawners,
+                forwarding,
+            } => system_source(
+                self.dimension,
+                &self.rules,
+                Vec::new(),
+                table_spawners,
+                *forwarding,
+            ),
         };
-        let source = system_source(
-            self.dimension,
-            &self.rules,
-            population,
-            roles,
-            table_spawners,
-        );
         match &self.mode {
             SystemMode::Fixed {
                 population,
@@ -560,20 +582,17 @@ impl DtnParticleSystem {
                 bound_types: &self.bound_types,
                 rule_input_owners: &self.rule_input_owners,
             }),
-            SystemMode::Pool { table_spawners } => pool_callee_graph(PoolParts {
+            SystemMode::Pool {
+                table_spawners,
+                forwarding,
+            } => pool_callee_graph(PoolParts {
                 source: &source,
                 plan: &self.plan,
                 interface: &self.interface,
                 bound_types: &self.bound_types,
                 rule_input_owners: &self.rule_input_owners,
-                table_spawners: &(table_spawners.iter())
-                    .map(|spawner| PoolTable {
-                        id: spawner.spawner.id,
-                        table: &spawner.spawner.table,
-                        roles: &spawner.roles,
-                        forwarded: &spawner.forwarded,
-                    })
-                    .collect::<Vec<_>>(),
+                table_spawners,
+                forwarding: *forwarding,
                 initial_capacity: self.initial_capacity,
                 min_rate: match self.min_rate_input {
                     Some(_) => StepsRate::Input {
@@ -656,7 +675,7 @@ fn argument_pin(slot: &InputSlot) -> InputPin<TypedAtConstruction> {
 
 /// Each role a column of `table` plays, and that column's id. A user error on a column playing a
 /// role it cannot hold.
-fn population_roles(table: &Table, dimension: Dimension) -> Result<Vec<(ElementRole, SlotId)>> {
+fn table_roles(table: &Table, dimension: Dimension) -> Result<Vec<(ElementRole, SlotId)>> {
     let mut roles = Vec::new();
     for role in ElementRole::iter() {
         if let Some(column) = column_playing(table, role, dimension)? {
@@ -670,8 +689,8 @@ fn population_roles(table: &Table, dimension: Dimension) -> Result<Vec<(ElementR
 /// (`DtnParticleSystem::overridden_columns`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColumnOverride {
-    /// The population or the Table spawner whose Table holds it.
-    pub table: NodeId,
+    /// The UiNode - the population or the Table spawner - whose Table holds it.
+    pub ui_node: NodeId,
     pub column: SlotId,
     pub rule: NodeId,
 }
@@ -681,69 +700,192 @@ fn table_slot_id(index: usize) -> Result<SlotId> {
     SlotId::new(format!("spawner{index}_table"))
 }
 
-/// What a pool's callee reads of each of `table_spawners`. A user error on a column whose type is
-/// not its role's.
+/// What the planner reads of `populations` and `table_spawners`: each population's roles, what a
+/// pool's callee reads of each Table spawner, and the one whose role-less columns the output Table
+/// forwards. A user error on a column whose type is not its role's.
+fn read_sources(
+    dimension: Dimension,
+    populations: &[ParticlePopulation],
+    table_spawners: &[ParticleTableSpawner],
+) -> Result<(Vec<Population>, Vec<PoolTableSpawner>, Option<usize>)> {
+    let populations = (populations.iter())
+        .map(|population| {
+            let roles = table_roles(&population.table, dimension)?;
+            Ok(population_source(population.id, &roles))
+        })
+        .collect::<Result<_>>()?;
+    let (table_spawners, forwarding) = pool_table_spawners(table_spawners, dimension)?;
+    Ok((populations, table_spawners, forwarding))
+}
+
+fn population_source(id: NodeId, roles: &[(ElementRole, SlotId)]) -> Population {
+    Population {
+        id,
+        roles: roles.iter().map(|(role, _)| *role).collect(),
+    }
+}
+
+/// What a pool's callee reads of each of `table_spawners`, and the one whose role-less columns
+/// the output Table forwards, by its index. A user error on a column whose type is not its role's.
 fn pool_table_spawners(
     table_spawners: &[ParticleTableSpawner],
     dimension: Dimension,
-) -> Result<Vec<PoolTableSpawner>> {
-    let mut read: Vec<PoolTableSpawner> = Vec::new();
+) -> Result<(Vec<PoolTableSpawner>, Option<usize>)> {
+    let mut spawners: Vec<PoolTableSpawner> = Vec::new();
     for spawner in table_spawners {
-        let playing = population_roles(&spawner.table, dimension)?;
-        let forwarded: Vec<(SlotId, Encoding)> = (spawner.table.members().iter())
-            .filter(|member| !playing.iter().any(|(_, id)| *id == member.id))
-            .filter_map(|member| {
-                let encoding = forwarded_encoding(*member.slot_type.column_type()?.kind())?;
-                Some((member.id.clone(), encoding))
-            })
-            .collect();
-        read.push(PoolTableSpawner {
-            spawner: spawner.clone(),
+        let playing = table_roles(&spawner.table, dimension)?;
+        let mut forwarded = Vec::new();
+        let mut left_out = Vec::new();
+        let role_less = (spawner.table.members().iter())
+            .filter(|member| !playing.iter().any(|(_, id)| *id == member.id));
+        for member in role_less {
+            // A table-wide value is no column, and the particle Table has none.
+            let Some(column) = member.slot_type.column_type() else {
+                continue;
+            };
+            match forwarded_encoding(*column.kind()) {
+                Ok(encoding) => forwarded.push((member.id.clone(), encoding)),
+                Err(why) => left_out.push((member.id.clone(), why)),
+            }
+        }
+        spawners.push(PoolTableSpawner {
+            id: spawner.id,
+            table: spawner.table.clone(),
             roles: spawned_roles(playing),
             forwarded,
+            left_out,
         });
     }
     // TODO(Particles) the role-less columns of several Table spawners' Tables, a particle
     // resolving them through the Table it was born of: forwarded for one Table spawner alone
     // until then.
-    if (read.iter().filter(|spawner| !spawner.forwarded.is_empty())).count() > 1 {
-        for spawner in &mut read {
-            spawner.forwarded.clear();
+    let forwarding: Vec<usize> = (spawners.iter().enumerate())
+        .filter(|(_, spawner)| !spawner.forwarded.is_empty())
+        .map(|(index, _)| index)
+        .collect();
+    let forwarding = match forwarding[..] {
+        [] => None,
+        [one] => Some(one),
+        _ => {
+            for spawner in &mut spawners {
+                let forwarded = std::mem::take(&mut spawner.forwarded);
+                (spawner.left_out).extend(
+                    (forwarded.into_iter()).map(|(id, _)| (id, NotForwarded::SeveralTables)),
+                );
+            }
+            None
         }
-    }
-    Ok(read)
+    };
+    Ok((spawners, forwarding))
+}
+
+/// The role-less columns of `table_spawners`' Tables the output Table forwards: those of the one
+/// at `forwarding`.
+pub(super) fn forwarded_columns(
+    table_spawners: &[PoolTableSpawner],
+    forwarding: Option<usize>,
+) -> &[(SlotId, Encoding)] {
+    (forwarding.and_then(|index| table_spawners.get(index)))
+        .map_or(&[], |spawner| spawner.forwarded.as_slice())
 }
 
 /// Of the roles the columns of a Table spawner's Table play, those its particles start with: a
-/// newborn is of age 0, and of an id its pool hands out, whatever its row says - another system's
-/// deaths Table, its particles as they died, gives particles born anew.
+/// newborn is of age 0, and of an id its pool hands out, whatever its row says - so another
+/// system's deaths Table, whose rows carry their dead particles' ids and ages, spawns fresh
+/// particles.
 fn spawned_roles(playing: Vec<(ElementRole, SlotId)>) -> Vec<(ElementRole, SlotId)> {
     (playing.into_iter())
         .filter(|(role, _)| !matches!(role, ElementRole::Id | ElementRole::Age))
         .collect()
 }
 
-/// The encoding the GPU reads a role-less column of `kind` in, when a pool's output Table can
-/// forward it through each particle's source row: a number, or a vector of them.
-// TODO(Particles) a column the CPU alone holds - a word - resolved on the CPU through the source
-// rows read back: read back alone, they would lag the GPU's columns under `Live`, pairing a word
-// with another particle; the whole Table read back together, or a CPU reader reading it back.
-// TODO(Particles) an Integer column, once a CPU Table's 64-bit integers reach a shader's `i32`.
-fn forwarded_encoding(kind: TypeKind) -> Option<Encoding> {
+/// Why the output Table leaves a role-less column of a Table spawner's Table out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NotForwarded {
+    /// Words, a path, an option, a date: only the CPU holds them.
+    // TODO(Particles) resolved on the CPU through the source rows read back: read back alone,
+    // they would lag the GPU's columns under `Live`, pairing a word with another particle; the
+    // whole Table read back together, or a CPU reader reading it back.
+    HeldByTheCpu,
+    // TODO(Particles) once a CPU Table's 64-bit integers reach a shader's `i32`.
+    Integers,
+    /// A number or a vector of a meaning of its own - an angle, a colour, a position: a shader's
+    /// buffer binds plain numbers and vectors.
+    // TODO(Particles) converted to the plain kind the gather reads, and back.
+    OfAMeaning,
+    /// A 3-component vector or a 3x3 matrix, padded in a GPU array, which no buffer stores.
+    Padded,
+    // TODO(Particles) a 4x4 matrix, once a particle attribute is one (`attribute_wgsl_type`).
+    Matrix,
+    /// Several Table spawners have columns to forward, and one Table's alone are.
+    SeveralTables,
+}
+
+impl NotForwarded {
+    fn reason(self) -> &'static str {
+        match self {
+            NotForwarded::HeldByTheCpu => "only the CPU holds it",
+            NotForwarded::Integers => "the GPU reads no 64-bit integer yet",
+            NotForwarded::OfAMeaning => "the GPU reads plain numbers and vectors only, for now",
+            NotForwarded::Padded => "the GPU reads no 3-component column yet",
+            NotForwarded::Matrix => "the GPU reads no matrix column yet",
+            NotForwarded::SeveralTables => {
+                "several Table spawners have columns to forward, and only one Table's are, for now"
+            }
+        }
+    }
+}
+
+/// The encoding the GPU reads a role-less column of `kind` in, when a pool's output Table forwards
+/// it through each particle's source row: a number, or a 2- or 4-component vector of them.
+fn forwarded_encoding(kind: TypeKind) -> std::result::Result<Encoding, NotForwarded> {
     match kind {
-        TypeKind::Number => Some(Encoding::Number(FloatWidth::F32)),
-        TypeKind::Vector2 => Some(Encoding::Vector2(FloatWidth::F32)),
-        TypeKind::Vector4 => Some(Encoding::Vector4(FloatWidth::F32)),
-        _ => None,
+        TypeKind::Number => Ok(Encoding::Number(FloatWidth::F32)),
+        TypeKind::Vector2 => Ok(Encoding::Vector2(FloatWidth::F32)),
+        TypeKind::Vector4 => Ok(Encoding::Vector4(FloatWidth::F32)),
+        TypeKind::Text
+        | TypeKind::RichText
+        | TypeKind::Path
+        | TypeKind::Enum
+        | TypeKind::Date
+        | TypeKind::ImageEncoding
+        | TypeKind::Bool
+        | TypeKind::Event => Err(NotForwarded::HeldByTheCpu),
+        TypeKind::Integer | TypeKind::IntVector2 | TypeKind::IntVector4 | TypeKind::ImageSize => {
+            Err(NotForwarded::Integers)
+        }
+        TypeKind::Normalized
+        | TypeKind::SignedNormalized
+        | TypeKind::Color
+        | TypeKind::Radiance
+        | TypeKind::Angle
+        | TypeKind::Phase
+        | TypeKind::Length
+        | TypeKind::Position2D
+        | TypeKind::Displacement2D
+        | TypeKind::Direction2D
+        | TypeKind::Rotation2D
+        | TypeKind::Frequency
+        | TypeKind::Size2D
+        | TypeKind::TimePoint
+        | TypeKind::Duration
+        | TypeKind::Depth
+        | TypeKind::RelativeDepth => Err(NotForwarded::OfAMeaning),
+        TypeKind::Vector3
+        | TypeKind::IntVector3
+        | TypeKind::Position3D
+        | TypeKind::Direction3D
+        | TypeKind::Matrix3 => Err(NotForwarded::Padded),
+        TypeKind::Matrix4 => Err(NotForwarded::Matrix),
     }
 }
 
 impl PoolTableSpawner {
-    fn source(&self) -> TableSpawner {
+    fn source(&self, forwards_columns: bool) -> TableSpawner {
         TableSpawner {
-            id: self.spawner.id,
+            id: self.id,
             roles: self.roles.iter().map(|(role, _)| *role).collect(),
-            forwards_columns: !self.forwarded.is_empty(),
+            forwards_columns,
         }
     }
 }
@@ -751,9 +893,9 @@ impl PoolTableSpawner {
 fn system_source<'a>(
     dimension: Dimension,
     rules: &'a [ParticleRuleInstance],
-    population: Option<&ParticlePopulation>,
-    roles: &[(ElementRole, SlotId)],
+    populations: Vec<Population>,
     table_spawners: &[PoolTableSpawner],
+    forwarding: Option<usize>,
 ) -> SystemSource<'a> {
     SystemSource {
         dimension,
@@ -765,15 +907,9 @@ fn system_source<'a>(
                 reach: InitReach::AllSources,
             })
             .collect(),
-        populations: (population.into_iter())
-            .map(|population| Population {
-                id: population.id,
-                roles: roles.iter().map(|(role, _)| *role).collect(),
-            })
-            .collect(),
-        table_spawners: table_spawners
-            .iter()
-            .map(PoolTableSpawner::source)
+        populations,
+        table_spawners: (table_spawners.iter().enumerate())
+            .map(|(index, spawner)| spawner.source(forwarding == Some(index)))
             .collect(),
         external_reads: Vec::new(),
     }
@@ -1295,6 +1431,16 @@ impl BufferState {
         })
     }
 
+    #[cfg(test)]
+    pub(super) fn id(&self) -> StateId {
+        match self {
+            Self::Number(spec) => spec.id,
+            Self::Integer(spec) => spec.id,
+            Self::Vector2(spec) => spec.id,
+            Self::Vector4(spec) => spec.id,
+        }
+    }
+
     pub(super) fn read(
         &self,
         graph: &mut DataGraph,
@@ -1349,15 +1495,17 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
         let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![
-                instance(1, GRAVITY, "strength", None),
-                instance(2, INIT_VELOCITY, "speed", None),
-            ],
-            Some(ParticlePopulation {
-                id: NodeId::new(0, 3),
-                table,
-            }),
-            Vec::new(),
+            ParticleSources {
+                rules: vec![
+                    instance(1, GRAVITY, "strength", None),
+                    instance(2, INIT_VELOCITY, "speed", None),
+                ],
+                populations: vec![ParticlePopulation {
+                    id: NodeId::new(0, 3),
+                    table,
+                }],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )
         .unwrap();
@@ -1395,9 +1543,10 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
         let mut scene = DataGraph::new();
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![instance(1, RANDOM_SPRAY, "speed", None)],
-            None,
-            Vec::new(),
+            ParticleSources {
+                rules: vec![instance(1, RANDOM_SPRAY, "speed", None)],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )
         .unwrap();
@@ -1463,38 +1612,32 @@ fn init() -> InitOut { var at = Vec(); at.x = offset(); return InitOut(at); }
             id: NodeId::new(0, 3),
             table: table.clone(),
         };
-        let rules = vec![instance(1, INIT_POSITION, "offset", None)];
+        let sources = ParticleSources {
+            rules: vec![instance(1, INIT_POSITION, "offset", None)],
+            populations: vec![population],
+            ..ParticleSources::default()
+        };
         assert_eq!(
-            DtnParticleSystem::overridden_columns(Dimension::Two, &rules, Some(&population), &[])
-                .unwrap(),
+            DtnParticleSystem::overridden_columns(Dimension::Two, &sources).unwrap(),
             [ColumnOverride {
-                table: NodeId::new(0, 3),
+                ui_node: NodeId::new(0, 3),
                 column: SlotId::new("position").unwrap(),
                 rule: NodeId::new(0, 1),
             }]
         );
-        let untouched = vec![instance(1, GRAVITY, "strength", None)];
+        let untouched = ParticleSources {
+            rules: vec![instance(1, GRAVITY, "strength", None)],
+            ..sources.clone()
+        };
         assert_eq!(
-            DtnParticleSystem::overridden_columns(
-                Dimension::Two,
-                &untouched,
-                Some(&population),
-                &[]
-            )
-            .unwrap(),
+            DtnParticleSystem::overridden_columns(Dimension::Two, &untouched).unwrap(),
             []
         );
 
         let mut graph = DataGraph::new();
         let parameter = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
-        let mut system = DtnParticleSystem::new(
-            Dimension::Two,
-            rules,
-            Some(population),
-            Vec::new(),
-            MinRateFrom::Rules,
-        )
-        .unwrap();
+        let mut system =
+            DtnParticleSystem::new(Dimension::Two, sources, MinRateFrom::Rules).unwrap();
         system.population().unwrap().connect(parameter).unwrap();
         system
             .rule_input(NodeId::new(0, 1), &SlotId::new("offset").unwrap())
@@ -1524,12 +1667,13 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
         let mut graph = DataGraph::new();
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![
-                instance(1, SPRAY, "speed", None),
-                instance(2, GRAVITY, "strength", None),
-            ],
-            None,
-            Vec::new(),
+            ParticleSources {
+                rules: vec![
+                    instance(1, SPRAY, "speed", None),
+                    instance(2, GRAVITY, "strength", None),
+                ],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )
         .unwrap();
@@ -1578,13 +1722,14 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         .unwrap();
         let system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![ParticleRuleInstance {
-                id: NodeId::new(0, 1),
-                rule: Arc::new(rule),
-                undriven: HashSet::new(),
-            }],
-            None,
-            Vec::new(),
+            ParticleSources {
+                rules: vec![ParticleRuleInstance {
+                    id: NodeId::new(0, 1),
+                    rule: Arc::new(rule),
+                    undriven: HashSet::new(),
+                }],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )
         .unwrap();
@@ -1614,14 +1759,13 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
                     instance(2, GRAVITY, "strength", stiff),
                 ],
             };
-            let mut system = DtnParticleSystem::new(
-                Dimension::Two,
+            let sources = ParticleSources {
                 rules,
-                population,
-                Vec::new(),
-                MinRateFrom::Input,
-            )
-            .unwrap();
+                populations: population.into_iter().collect(),
+                ..ParticleSources::default()
+            };
+            let mut system =
+                DtnParticleSystem::new(Dimension::Two, sources, MinRateFrom::Input).unwrap();
             if fixed {
                 let population =
                     graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
@@ -1659,12 +1803,14 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         let mut graph = DataGraph::new();
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![instance(2, GRAVITY, "strength", None)],
-            Some(ParticlePopulation {
-                id: NodeId::new(0, 3),
-                table: table.clone(),
-            }),
-            Vec::new(),
+            ParticleSources {
+                rules: vec![instance(2, GRAVITY, "strength", None)],
+                populations: vec![ParticlePopulation {
+                    id: NodeId::new(0, 3),
+                    table: table.clone(),
+                }],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )
         .unwrap();
@@ -1695,8 +1841,8 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
 
     /// A pool of a Table spawner codegens: its Table reaches a call whose callee gives birth to
     /// a particle per row, outputting its particle Table - the Table's role-less number column
-    /// forwarded, its words not yet - and its deaths Table. An Init rule setting the column's role
-    /// says it overrides it.
+    /// forwarded, its words not yet, which it warns of - and its deaths Table. An Init rule
+    /// setting the column's role says it overrides it.
     #[test]
     fn a_pool_spawning_from_a_table_compiles_and_forwards_its_numbers() {
         let table = Table::new(
@@ -1712,17 +1858,15 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             id: NodeId::new(0, 3),
             table: table.clone(),
         };
-        let rules = vec![instance(1, INIT_POSITION, "offset", None)];
+        let overriding = ParticleSources {
+            rules: vec![instance(1, INIT_POSITION, "offset", None)],
+            table_spawners: vec![spawner.clone()],
+            ..ParticleSources::default()
+        };
         assert_eq!(
-            DtnParticleSystem::overridden_columns(
-                Dimension::Two,
-                &rules,
-                None,
-                std::slice::from_ref(&spawner)
-            )
-            .unwrap(),
+            DtnParticleSystem::overridden_columns(Dimension::Two, &overriding).unwrap(),
             [ColumnOverride {
-                table: NodeId::new(0, 3),
+                ui_node: NodeId::new(0, 3),
                 column: SlotId::new("position").unwrap(),
                 rule: NodeId::new(0, 1),
             }]
@@ -1732,9 +1876,11 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         let parameter = graph.add_parameter_dyn("table", DataType::Slot(table.slot_type()));
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![instance(2, GRAVITY, "strength", None)],
-            None,
-            vec![spawner],
+            ParticleSources {
+                rules: vec![instance(2, GRAVITY, "strength", None)],
+                table_spawners: vec![spawner],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )
         .unwrap();
@@ -1751,6 +1897,11 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         let members = system.output_table().members();
         assert!(members.iter().any(|member| member.id.as_str() == "weight"));
         assert!(!members.iter().any(|member| member.id.as_str() == "text"));
+        let left_out = system.left_out_columns();
+        assert!(
+            matches!(&left_out[..], [(spawner, _)] if *spawner == NodeId::new(0, 3)),
+            "{left_out:?}"
+        );
         let outputs = graph.add_node(system);
         graph.set_output(outputs.output_pin_named("deaths").unwrap());
         graph.add_output("particles", outputs.output_pin_named("particles").unwrap());
@@ -1762,9 +1913,10 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
     fn a_pool_without_a_spawner_is_refused() {
         let system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![instance(1, GRAVITY, "strength", None)],
-            None,
-            Vec::new(),
+            ParticleSources {
+                rules: vec![instance(1, GRAVITY, "strength", None)],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         );
         assert!(system.is_err());
@@ -1775,12 +1927,14 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
     fn the_particle_table_holds_the_roles_and_forwards_the_other_columns() {
         let system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![instance(1, GRAVITY, "strength", Some(FrequencyValue(60.0)))],
-            Some(ParticlePopulation {
-                id: NodeId::new(0, 3),
-                table: words(),
-            }),
-            Vec::new(),
+            ParticleSources {
+                rules: vec![instance(1, GRAVITY, "strength", Some(FrequencyValue(60.0)))],
+                populations: vec![ParticlePopulation {
+                    id: NodeId::new(0, 3),
+                    table: words(),
+                }],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )
         .unwrap();
@@ -1809,12 +1963,14 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         .unwrap();
         let system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![instance(1, GRAVITY, "strength", None)],
-            Some(ParticlePopulation {
-                id: NodeId::new(0, 3),
-                table,
-            }),
-            Vec::new(),
+            ParticleSources {
+                rules: vec![instance(1, GRAVITY, "strength", None)],
+                populations: vec![ParticlePopulation {
+                    id: NodeId::new(0, 3),
+                    table,
+                }],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         );
         assert!(system.is_err());

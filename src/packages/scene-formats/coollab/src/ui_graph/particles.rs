@@ -22,8 +22,8 @@ use compiler::image::flat_color_image;
 use compiler::ir::DtnConstant;
 use compiler::particles::{
     AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, ParticleTableSpawner, ReflectedRule, Writer, drive_toggle_id,
-    highest_min_rate,
+    ParticleRuleInstance, ParticleSources, ParticleTableSpawner, ReflectedRule, Writer,
+    drive_toggle_id, highest_min_rate,
 };
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction, produced_slot_type};
 use compiler::{
@@ -74,9 +74,11 @@ pub(crate) struct ParticleSceneParts<'a> {
 pub(super) struct ParticleSystemUiNodes {
     pub rules: Vec<(UiNodeIndex, ParticleRuleInstance)>,
     /// At most one plans: two are a conflict (`Conflict::TwoPopulations`).
-    /// Of no column where what is wired into one is no Table.
+    /// A Table of no column when what is wired into one is not a Table (its error is in
+    /// `errors`).
     pub populations: Vec<(UiNodeIndex, ParticlePopulation)>,
-    /// Of no column where what is wired into one is no Table.
+    /// A Table of no column when what is wired into one is not a Table (its error is in
+    /// `errors`).
     pub table_spawners: Vec<(UiNodeIndex, ParticleTableSpawner)>,
     pub renderers: Vec<UiNodeIndex>,
     /// A rule that does not load or compile in the scene's dimension, a
@@ -174,22 +176,19 @@ impl ParticleSystemUiNodes {
         }
     }
 
-    pub fn instances(&self) -> Vec<ParticleRuleInstance> {
-        (self.rules.iter())
-            .map(|(_, instance)| instance.clone())
-            .collect()
-    }
-
-    pub fn particle_populations(&self) -> Vec<ParticlePopulation> {
-        (self.populations.iter())
-            .map(|(_, population)| population.clone())
-            .collect()
-    }
-
-    pub fn particle_table_spawners(&self) -> Vec<ParticleTableSpawner> {
-        (self.table_spawners.iter())
-            .map(|(_, spawner)| spawner.clone())
-            .collect()
+    /// What makes its system's particles, and steps them.
+    pub fn sources(&self) -> ParticleSources {
+        ParticleSources {
+            rules: (self.rules.iter())
+                .map(|(_, instance)| instance.clone())
+                .collect(),
+            populations: (self.populations.iter())
+                .map(|(_, population)| population.clone())
+                .collect(),
+            table_spawners: (self.table_spawners.iter())
+                .map(|(_, spawner)| spawner.clone())
+                .collect(),
+        }
     }
 
     fn all(&self) -> Vec<UiNodeIndex> {
@@ -337,21 +336,12 @@ fn particle_system(
     parts: ParticleSceneParts,
     system_nodes: &ParticleSystemUiNodes,
 ) -> Result<DtnParticleSystem> {
-    let rules = system_nodes.instances();
-    let populations = system_nodes.particle_populations();
-    let table_spawners = system_nodes.particle_table_spawners();
-    let conflicts =
-        DtnParticleSystem::conflicts(parts.dimension, &rules, &populations, &table_spawners)?;
+    let sources = system_nodes.sources();
+    let conflicts = DtnParticleSystem::conflicts(parts.dimension, &sources)?;
     if let Some(conflict) = conflicts.first() {
         return Err(conflict_error(parts.ui_graph, conflict));
     }
-    let mut system = DtnParticleSystem::new(
-        parts.dimension,
-        rules,
-        populations.into_iter().next(),
-        table_spawners,
-        MinRateFrom::Input,
-    )?;
+    let mut system = DtnParticleSystem::new(parts.dimension, sources, MinRateFrom::Input)?;
     system.label = Some(PARTICLES_OUTPUT.to_owned());
     Ok(system)
 }
@@ -374,14 +364,17 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
                 .fix("disable all but one: its particles are the rows of one Table"),
             populations.clone(),
         ),
-        Conflict::WithPopulation { population, node } => (
+        Conflict::WithPopulation {
+            population,
+            ui_node,
+        } => (
             user_error!(
                 "the node {} creates or kills particles, which the rows of the Table into {} keep fixed",
-                label(*node),
+                label(*ui_node),
                 label(*population)
             )
             .fix("disable that node, or disable 'Particles from Table' to let spawners create the particles"),
-            vec![*population, *node],
+            vec![*population, *ui_node],
         ),
         Conflict::TwoSets {
             attribute,
@@ -733,6 +726,12 @@ fn lower_particles(
         warnings.extend(warned.into_iter().map(at_node(node)));
     }
     plug_unwired_rule_inputs(ui_graph, &mut graph, &mut system)?;
+    for (spawner, warning) in system.left_out_columns() {
+        let (index, _) = (system_nodes.table_spawners.iter())
+            .find(|(_, table_spawner)| table_spawner.id == spawner)
+            .internal_context("a Table spawner leaving columns out is no UiNode's")?;
+        warnings.push(at_node(node_at(ui_graph, *index)?)(warning));
+    }
     let system_outputs = graph.add_node(system);
     let particles = system_outputs.output_pin_named(PARTICLES_OUTPUT)?;
     let mut outputs: Vec<(SlotId, OutputPin<TypedAtConstruction>)> = (system_outputs.iter())
@@ -1187,7 +1186,8 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
 
     /// A Table spawner of the words makes a pool of the Table wired into it,
     /// no spawner rule needed: the scene gives its deaths Table and the event
-    /// of its finishing, and its preview compiles.
+    /// of its finishing, and its preview compiles, warning on the Table
+    /// spawner that the words are left out of the particle Table.
     #[test]
     fn a_table_spawner_makes_a_pool_of_the_table_wired_into_it() {
         let ui_graph = graph_of_words(vec![table_spawner()]);
@@ -1200,7 +1200,10 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         }
         let (graph, warnings) =
             build_particle_preview_graph(&ui_graph, &scenes(), &rules(), Dimension::Two).unwrap();
-        assert!(warnings.is_empty(), "{warnings:?}");
+        let [warning] = &warnings[..] else {
+            panic!("{warnings:?}");
+        };
+        assert_eq!(warning.find::<NodeId>(), Some(&ui_graph.nodes[1].id));
         compile(graph);
     }
 
@@ -1243,7 +1246,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         assert_eq!(
             overridden,
             [crate::ui_graph::ColumnOverride {
-                table: NodeId::new(0, 2),
+                ui_node: NodeId::new(0, 2),
                 column: SlotId::new("at").unwrap(),
                 rule: NodeId::new(0, 3),
             }]

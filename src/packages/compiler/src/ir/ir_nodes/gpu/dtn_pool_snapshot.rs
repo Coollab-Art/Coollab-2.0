@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 
 /// What a pool of slots decides from its counters read back at the end of a
 /// frame (`OpPoolSnapshot`): the capacity it grows to, whether it finished,
-/// the event of finishing, and the slots it needed.
+/// the event of finishing, and the slots it needs.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(op = OpPoolSnapshot, no_default)]
 pub struct DtnPoolSnapshot {
@@ -14,6 +14,11 @@ pub struct DtnPoolSnapshot {
     /// Its counters read back, at the indices `PoolCounter` names: none
     /// before the first readback landed.
     pub counters: InputPin<DtyOption<DtyBuffer<DtyInteger>>>,
+    /// The capacity its frame's steps grew it to.
+    pub capacity: InputPin<DtyInteger>,
+    /// Every birth presized for up to this frame, modulo 2^32
+    /// (`DtnPresizePool`).
+    pub births_presized: InputPin<DtyInteger>,
     /// Whether it had finished at the frame before.
     pub was_finished: InputPin<DtyBool>,
     pub initial_capacity: NonZeroU32,
@@ -26,6 +31,8 @@ impl DtnPoolSnapshot {
         Self {
             label: None,
             counters: InputPin::new("counters"),
+            capacity: InputPin::new("capacity"),
+            births_presized: InputPin::new("births_presized"),
             was_finished: InputPin::new("was_finished"),
             initial_capacity,
             slot_size_in_bytes,
@@ -39,7 +46,9 @@ pub struct PoolSnapshotOutputs {
     pub finished: OutputPin<DtyBool>,
     /// Triggered the frame it finished.
     pub just_finished: OutputPin<DtyEvent>,
-    /// The slots in use and the births waiting, when its counters were taken.
+    /// An upper bound of the slots it needs: those in use, waiting and
+    /// refused when its counters were taken, and every birth presized for
+    /// since.
     pub needed: OutputPin<DtyInteger>,
 }
 

@@ -11,6 +11,7 @@ use super::{
 };
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::NodeId;
+use runtime::operations::prelude::StateId;
 use slots::{ElementRole, Encoding, IntWidth, SlotId};
 use std::collections::{BTreeMap, HashSet};
 use utils::{OptionExt, Result, internal_error, user_error};
@@ -47,8 +48,8 @@ pub struct Population {
     pub roles: Vec<ElementRole>,
 }
 
-/// A spawner of one particle per row of its Table, each column playing a role the particle's
-/// starting value of that attribute.
+/// A spawner of one particle per row of its Table, each column playing a role giving the
+/// particle its starting value of that attribute.
 pub struct TableSpawner {
     pub id: NodeId,
     /// The roles its Table's columns play.
@@ -71,14 +72,16 @@ pub enum InitReach {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum SpawnSource {
     Population(NodeId),
-    Spawner(NodeId),
-    Table(NodeId),
+    SpawnerRule(NodeId),
+    TableSpawner(NodeId),
 }
 
 impl SpawnSource {
     pub fn id(self) -> NodeId {
         match self {
-            SpawnSource::Population(id) | SpawnSource::Spawner(id) | SpawnSource::Table(id) => id,
+            SpawnSource::Population(id)
+            | SpawnSource::SpawnerRule(id)
+            | SpawnSource::TableSpawner(id) => id,
         }
     }
 }
@@ -93,6 +96,19 @@ pub enum AttributeKey {
     /// (`TableSpawner::forwards_columns`), which it reads them through; `u32::MAX` for a
     /// particle of another source.
     SourceRow,
+}
+
+impl AttributeKey {
+    /// The id of the state of its slots named `purpose`: its own, never its place among the
+    /// others', so a recompile adding an attribute keeps every other state.
+    pub fn state_id(&self, purpose: &str) -> StateId {
+        let key = match self {
+            AttributeKey::Role(role) => format!("role {}", role.slot_id()),
+            AttributeKey::Custom(rule, id) => format!("custom {rule} {id}"),
+            AttributeKey::SourceRow => "source row".to_owned(),
+        };
+        StateId::named(&format!("{purpose} {key}"))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -196,7 +212,7 @@ pub enum Conflict {
     WithPopulation {
         population: NodeId,
         /// The UiNode creating or killing particles: a rule, or a Table spawner.
-        node: NodeId,
+        ui_node: NodeId,
     },
     TwoPopulations(Vec<NodeId>),
 }
@@ -218,14 +234,14 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
             if defines(rule, StageKind::EmitCount) || defines(rule, StageKind::Kill) {
                 conflicts.push(Conflict::WithPopulation {
                     population: population.id,
-                    node: rule.id,
+                    ui_node: rule.id,
                 });
             }
         }
         for spawner in &source.table_spawners {
             conflicts.push(Conflict::WithPopulation {
                 population: population.id,
-                node: spawner.id,
+                ui_node: spawner.id,
             });
         }
     }
@@ -499,7 +515,7 @@ fn births(source: &SystemSource) -> Vec<PendingBirth> {
     });
     let table_spawners = (source.table_spawners.iter()).map(|spawner| {
         (
-            SpawnSource::Table(spawner.id),
+            SpawnSource::TableSpawner(spawner.id),
             columns(spawner.id, &spawner.roles),
         )
     });
@@ -508,7 +524,7 @@ fn births(source: &SystemSource) -> Vec<PendingBirth> {
         .map(|rule| {
             let mut compositions = BTreeMap::new();
             add_stage_writers(rule, StageKind::Spawn, &mut compositions);
-            (SpawnSource::Spawner(rule.id), compositions)
+            (SpawnSource::SpawnerRule(rule.id), compositions)
         });
     let mut births: Vec<PendingBirth> = populations
         .chain(table_spawners)

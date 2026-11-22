@@ -10,7 +10,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, reflect_rule,
+    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use coollab_formats::read_particle_rule;
 use glam::DVec2;
@@ -65,8 +65,14 @@ pub(super) fn stopping_spray(
             ),
         )?),
     }
-    let mut system =
-        DtnParticleSystem::new(Dimension::Two, rules, None, Vec::new(), MinRateFrom::Rules)?;
+    let mut system = DtnParticleSystem::new(
+        Dimension::Two,
+        ParticleSources {
+            rules,
+            ..ParticleSources::default()
+        },
+        MinRateFrom::Rules,
+    )?;
     for (rule, slot, value) in [
         (1, "count", Value::Integer(IntegerValue(3))),
         (

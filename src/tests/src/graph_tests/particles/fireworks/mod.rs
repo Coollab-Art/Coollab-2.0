@@ -15,7 +15,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
-    ParticleTableSpawner, reflect_rule,
+    ParticleSources, ParticleTableSpawner, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -59,12 +59,14 @@ fn fireworks() -> Result<Box<dyn ErasedDataNode>> {
     let sparks = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            rules.clone(),
-            None,
-            vec![ParticleTableSpawner {
-                id: spawner,
-                table: deaths_table,
-            }],
+            ParticleSources {
+                rules: rules.clone(),
+                table_spawners: vec![ParticleTableSpawner {
+                    id: spawner,
+                    table: deaths_table,
+                }],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )?;
         system.table_spawner(spawner)?.connect(deaths)?;
@@ -107,9 +109,10 @@ fn rockets_deaths(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstructio
     let rules = vec![spray, gravity, lifetime];
     let mut system = DtnParticleSystem::new(
         Dimension::Two,
-        rules.clone(),
-        None,
-        Vec::new(),
+        ParticleSources {
+            rules: rules.clone(),
+            ..ParticleSources::default()
+        },
         MinRateFrom::Input,
     )?;
     system

@@ -255,7 +255,9 @@ fn kernel_interface(
             (String::from("    dt: f32,\n"), "parameters.dt")
         }
         Purpose::Emit => (
-            format!("    dt: f32,\n    {GROWN_BY}: u32,\n    {FRAME_START}: u32,\n"),
+            format!(
+                "    dt: f32,\n    {GROWN_BY}: u32,\n    {FRAME_START}: u32,\n    {BIRTHS_PRESIZED}: u32,\n"
+            ),
             "parameters.dt",
         ),
         Purpose::Seed { .. } => (String::new(), "0.0"),
@@ -309,7 +311,7 @@ fn kernel_interface(
         Purpose::Emit => false,
     });
     for attribute in bound {
-        let name = format!("attribute_{}", local_name(&attribute.key, rules)?);
+        let name = attribute_binding(&attribute.key, rules)?;
         // A seeding kernel writes its attribute's first value, a spawning one every attribute's.
         let access = match (purpose, attribute.storage) {
             (Purpose::Seed { .. } | Purpose::Spawn { .. }, _)
@@ -388,6 +390,11 @@ fn local_name(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
         }
         AttributeKey::SourceRow => "source_row".to_owned(),
     })
+}
+
+/// The binding of the storage buffer of `key`'s slots.
+fn attribute_binding(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
+    Ok(format!("attribute_{}", local_name(key, rules)?))
 }
 
 struct Entry<'a> {
@@ -740,8 +747,8 @@ fn field_label(key: &AttributeKey) -> String {
 mod tests {
     use super::*;
     use crate::particles::{
-        InitReach, ParticleRuleSource, PerDimension, Population, ReflectedRule,
-        plan_particle_system, reflect_rule,
+        DeclaredAttribute, InitReach, ParticleRuleSource, PerDimension, Population, ReflectedRule,
+        TableSpawner, plan_particle_system, reflect_rule,
     };
     use slots::{DeclaredInput, declared_input_slots};
     use std::collections::HashSet;
@@ -913,7 +920,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.evolve_out + amount());
 ",
             "amount",
             |source| {
-                source.attributes = vec![crate::particles::DeclaredAttribute {
+                source.attributes = vec![DeclaredAttribute {
                     id: SlotId::new("evolve_out").unwrap(),
                     public: false,
                 }];
@@ -1012,7 +1019,7 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
                 instance(2, &init_velocity),
             ],
             populations: Vec::new(),
-            table_spawners: vec![crate::particles::TableSpawner {
+            table_spawners: vec![TableSpawner {
                 id: NodeId::new(0, 5),
                 roles: vec![ElementRole::Position, ElementRole::Color],
                 forwards_columns: true,

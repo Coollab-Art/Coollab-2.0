@@ -10,7 +10,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
-    reflect_rule,
+    ParticleSources, reflect_rule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
@@ -36,13 +36,14 @@ fn spray() -> Result<Box<dyn ErasedDataNode>> {
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![
-                rule(1, include_str!("../rules/spray.clbparticlerule"))?,
-                rule(2, include_str!("../rules/gravity.clbparticlerule"))?,
-                rule(4, include_str!("../rules/kill_old.clbparticlerule"))?,
-            ],
-            None,
-            Vec::new(),
+            ParticleSources {
+                rules: vec![
+                    rule(1, include_str!("../rules/spray.clbparticlerule"))?,
+                    rule(2, include_str!("../rules/gravity.clbparticlerule"))?,
+                    rule(4, include_str!("../rules/kill_old.clbparticlerule"))?,
+                ],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )?;
         for (rule, slot, value) in [

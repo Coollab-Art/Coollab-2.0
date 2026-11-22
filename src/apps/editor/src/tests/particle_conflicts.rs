@@ -500,7 +500,7 @@ fn an_init_rule_overrides_the_table_s_column_and_says_so() {
     assert!(enabled(&editor, population) && drives_position(&editor, sphere));
     let overridden = editor.document().overridden_columns(particles).unwrap();
     assert_eq!(overridden.len(), 1);
-    assert_eq!(overridden[0].table, population);
+    assert_eq!(overridden[0].ui_node, population);
     assert_eq!(overridden[0].rule, sphere);
     assert!(editor.errors.status(&StatusKey::Compile).is_none());
     drain_errors(&mut editor);

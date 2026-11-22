@@ -11,14 +11,16 @@
 //! accumulator its frame's first step empties. See `278-Particle Pool.md`.
 
 use super::kernels::{
-    ADDED, ALIVE, ALIVE_COUNT, BIRTHS, COPIED_COUNT, COUNTERS, DEAD, DEAD_COUNT, DEATHS_COUNT,
-    FIRST_SLOT, FRAME_START, GROWN_BY, Kernel, NEXT_ALIVE, NEXT_ALIVE_COUNT, PUSH_SLOTS_WGSL,
-    births_binding, copied_binding, counters_len, deaths_binding, deaths_copy_wgsl, emit_kernel,
-    gather_kernel, pool_update_kernel, rows_binding, spawn_kernel, spawner_births, stored_roles,
+    ADDED, ALIVE, ALIVE_COUNT, BIRTHS, BIRTHS_PRESIZED, COPIED_COUNT, COUNTERS, DEAD, DEAD_COUNT,
+    DEATHS_COUNT, FIRST_SLOT, FRAME_START, GROWN_BY, Kernel, NEXT_ALIVE, NEXT_ALIVE_COUNT,
+    PUSH_SLOTS_WGSL, births_binding, copied_binding, counters_len, deaths_binding,
+    deaths_copy_wgsl, emit_kernel, gather_kernel, pool_update_kernel, rows_binding, spawn_kernel,
+    spawner_births, stored_roles,
 };
 use super::roles::column_contract;
 use super::system::{
-    BufferState, RuleValues, connect_random_seeds, rule_value, seconds, takes_field,
+    BufferState, PoolTableSpawner, RuleValues, connect_random_seeds, forwarded_columns, rule_value,
+    seconds, takes_field,
 };
 use super::system_plan::sorted;
 use super::{AttributeKey, Dimension, ParticleSystemPlan, SpawnSource, Storage, SystemSource};
@@ -161,31 +163,30 @@ fn role_contracts(table: &Table, plan: &ParticleSystemPlan) -> Result<Vec<Output
         .collect()
 }
 
-/// A Table spawner of a pool, as its callee reads it.
-pub(super) struct PoolTable<'a> {
-    pub id: NodeId,
-    pub table: &'a Table,
-    /// Each role a column of it plays, and that column's id.
-    pub roles: &'a [(ElementRole, SlotId)],
-    /// Its role-less columns the output Table forwards, each in the encoding the GPU reads it in.
-    pub forwarded: &'a [(SlotId, Encoding)],
-}
-
+/// What a pool's callees are built of.
 pub(super) struct PoolParts<'a> {
     pub source: &'a SystemSource<'a>,
     pub plan: &'a ParticleSystemPlan,
     /// The outer callee's: the rules' value inputs, then a Table per Table spawner, then the
     /// clock roles its steps read.
     pub interface: &'a Interface,
-    /// Binding each Table spawner's Table.
+    /// The types each Table spawner's generic Table input is bound to.
     pub bound_types: &'a BoundTypes,
     /// Which rule each value input is of, in the interface's order.
     pub rule_input_owners: &'a [(NodeId, SlotId)],
     /// In the interface's order.
-    pub table_spawners: &'a [PoolTable<'a>],
+    pub table_spawners: &'a [PoolTableSpawner],
+    /// The Table spawner whose role-less columns the output Table forwards, by its index.
+    pub forwarding: Option<usize>,
     pub initial_capacity: NonZeroU32,
     /// How often its steps run at least.
     pub min_rate: StepsRate,
+}
+
+impl PoolParts<'_> {
+    fn forwarded(&self) -> &[(SlotId, Encoding)] {
+        forwarded_columns(self.table_spawners, self.forwarding)
+    }
 }
 
 /// How often a pool's steps run at least.
@@ -208,81 +209,73 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
     let (positional, roles) =
         graph.declare_parameters(&parts.interface.inputs, parts.bound_types)?;
     let states = FrameStates::new(parts.initial_capacity);
-    let steps = {
-        let step_interface = step_interface(&parts, parts.source.dimension)?;
-        let mut positional = positional.into_iter();
-        let rule_values: Vec<_> = positional
-            .by_ref()
-            .take(parts.rule_input_owners.len())
-            .collect();
-        let tables: Vec<_> = positional
-            .by_ref()
-            .take(parts.table_spawners.len())
-            .collect();
-        let (update_rate, floor) = match &parts.min_rate {
-            StepsRate::Constant(min_rate) => (
-                UpdateRate::min_with_default_cap(
-                    graph.add_node(DtnConstant::new(min_rate.clone())),
-                ),
-                None,
+    let step_interface = step_interface(&parts)?;
+    let mut positional = positional.into_iter();
+    let rule_values: Vec<_> = positional
+        .by_ref()
+        .take(parts.rule_input_owners.len())
+        .collect();
+    let tables: Vec<_> = positional
+        .by_ref()
+        .take(parts.table_spawners.len())
+        .collect();
+    let (update_rate, floor) = match &parts.min_rate {
+        StepsRate::Constant(min_rate) => (
+            UpdateRate::min_with_default_cap(graph.add_node(DtnConstant::new(min_rate.clone()))),
+            None,
+        ),
+        StepsRate::Input { floor } => (
+            UpdateRate::min_with_default_cap(
+                positional
+                    .next()
+                    .internal_context("a pool's rate input follows its rules' inputs")?
+                    .try_typed::<DtyFrequency>()?,
             ),
-            StepsRate::Input { floor } => (
-                UpdateRate::min_with_default_cap(
-                    positional
-                        .next()
-                        .internal_context("a pool's rate input follows its rules' inputs")?
-                        .try_typed::<DtyFrequency>()?,
-                ),
-                floor.clone(),
-            ),
-            StepsRate::EveryFrame => (UpdateRate::EveryFrame, None),
-        };
-        let mut call = DtnCall::new(
-            "particle steps",
-            &step_interface,
-            parts.bound_types,
-            Callee::compiling(
-                "a pool's steps",
-                pool_step_graph(StepParts {
-                    source: parts.source,
-                    plan: parts.plan,
-                    interface: &step_interface,
-                    bound_types: parts.bound_types,
-                    rule_input_owners: parts.rule_input_owners,
-                    table_spawners: parts.table_spawners,
-                })?,
-            ),
-            update_rate,
-        )?;
-        if let Some(floor) = floor {
-            call.floor_min_rate(graph.add_node(DtnConstant::new(floor)))?;
-        }
-        let slots = (parts.interface.positional_inputs()).map(|slot| slot.contract.id.clone());
-        for (slot, value) in slots.zip(rule_values.into_iter().chain(tables.iter().cloned())) {
-            call.input_pin(slot.as_str())?.connect(value)?;
-        }
-        // Grown for each Table's rows the CPU knows of, before they are born.
-        let mut capacity = states.capacity.read(&mut graph, 1);
-        let mut needed = states.needed.read(&mut graph, 1);
-        for (spawner, table) in parts.table_spawners.iter().zip(&tables) {
-            let rows = {
-                let mut rows = DtnRowCount::new(spawner.table.clone())?;
-                rows.table.connect(table.clone())?;
-                graph.add_node(rows)
-            };
+            floor.clone(),
+        ),
+        StepsRate::EveryFrame => (UpdateRate::EveryFrame, None),
+    };
+    // Grown for each Table's rows the CPU knows of, before they are born.
+    let mut capacity = states.capacity.read(&mut graph, 1);
+    let mut needed = states.needed.read(&mut graph, 1);
+    let mut births_presized = states.births_presized.read(&mut graph, 1);
+    for (spawner, table) in parts.table_spawners.iter().zip(&tables) {
+        let rows = row_count(&mut graph, spawner, table.clone())?;
+        let presized = {
             let mut presize = DtnPresizePool::new();
             presize.label = Some("particle pool presized".to_owned());
             presize.capacity.connect(capacity);
             presize.needed.connect(needed);
+            presize.births_presized.connect(births_presized);
             presize.births.connect(rows);
-            let presized = graph.add_node(presize);
-            (capacity, needed) = (presized.capacity, presized.needed);
+            graph.add_node(presize)
+        };
+        (capacity, needed, births_presized) =
+            (presized.capacity, presized.needed, presized.births_presized);
+    }
+    let steps = {
+        let mut steps = DtnCall::new(
+            "particle steps",
+            &step_interface,
+            parts.bound_types,
+            Callee::compiling("a pool's steps", pool_step_graph(&parts, &step_interface)?),
+            update_rate,
+        )?;
+        if let Some(floor) = floor {
+            steps.floor_min_rate(graph.add_node(DtnConstant::new(floor)))?;
         }
-        call.input_pin(CAPACITY)?.connect(capacity)?;
-        call.input_pin(FRAME_START)?
+        let slots = (parts.interface.positional_inputs()).map(|slot| slot.contract.id.clone());
+        for (slot, value) in slots.zip(rule_values.into_iter().chain(tables)) {
+            steps.input_pin(slot.as_str())?.connect(value)?;
+        }
+        steps.input_pin(CAPACITY)?.connect(capacity)?;
+        // The call gives it untriggered after a frame's first step.
+        steps
+            .input_pin(FRAME_START)?
             .connect(graph.add_node(DtnConstant::new(EventValue::triggered_if(true))))?;
-        connect_role_inputs(&mut call, |role| roles.producer_of(role))?;
-        graph.add_node(call)
+        steps.input_pin(BIRTHS_PRESIZED)?.connect(births_presized)?;
+        connect_role_inputs(&mut steps, |role| roles.producer_of(role))?;
+        graph.add_node(steps)
     };
     let snapshot = {
         let counters = steps.output_pin_named(COUNTERS_OUTPUT)?;
@@ -297,6 +290,8 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
         snapshot
             .counters
             .connect(read_back.try_typed::<DtyOption<DtyBuffer<DtyInteger>>>()?);
+        snapshot.capacity.connect(capacity);
+        snapshot.births_presized.connect(births_presized);
         snapshot
             .was_finished
             .connect(states.finished.read(&mut graph, 1));
@@ -304,6 +299,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
     };
     states.capacity.write(&mut graph, snapshot.capacity);
     states.needed.write(&mut graph, snapshot.needed);
+    states.births_presized.write(&mut graph, births_presized);
     states.finished.write(&mut graph, snapshot.finished);
     states
         .just_finished
@@ -317,21 +313,24 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
 
 /// The inner callee's interface: the rules' value inputs, the Tables, the capacity, whether the
 /// step is its frame's first - an Event, which its call gives untriggered after a frame's first
-/// step - the frame delta its `dt` reads and, when a rule draws random numbers, the step index
-/// and the placement seeding them; its particle Table, its deaths Table and its counters out.
-fn step_interface(parts: &PoolParts, dimension: Dimension) -> Result<Interface> {
-    let plan = parts.plan;
-    let capacity = InputSlot::new(InputSlotContract::new(
-        SlotId::new(CAPACITY)?,
-        SimpleType::single(TypeKind::Integer),
-        Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
-    ));
+/// step - the births presized for up to its frame, the frame delta its `dt` reads and, when a rule
+/// draws random numbers, the step index and the placement seeding them; its particle Table, its
+/// deaths Table and its counters out.
+fn step_interface(parts: &PoolParts) -> Result<Interface> {
+    let (plan, dimension) = (parts.plan, parts.source.dimension);
+    let integer = |id: &str| -> Result<InputSlot> {
+        Ok(InputSlot::new(InputSlotContract::new(
+            SlotId::new(id)?,
+            SimpleType::single(TypeKind::Integer),
+            Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
+        )))
+    };
     let frame_start = InputSlot::new(InputSlotContract::new(
         SlotId::new(FRAME_START)?,
         SimpleType::single(TypeKind::Event),
         Accepts::List(vec![Encoding::Event(BoolWidth::Native)]),
     ));
-    let forwarded = forwarded_columns(parts.table_spawners);
+    let forwarded = parts.forwarded();
     Ok(Interface {
         // The rules' value inputs and the Tables come first, the outer callee's minimum rate
         // after them.
@@ -339,8 +338,9 @@ fn step_interface(parts: &PoolParts, dimension: Dimension) -> Result<Interface> 
             .take(parts.rule_input_owners.len() + parts.table_spawners.len())
             .cloned()
             .chain([
-                capacity,
+                integer(CAPACITY)?,
                 frame_start,
+                integer(BIRTHS_PRESIZED)?,
                 InputSlot::of_inherited_role(InheritedRole::Clock(ClockRole::FrameDelta)),
             ])
             .chain(
@@ -374,31 +374,36 @@ fn step_interface(parts: &PoolParts, dimension: Dimension) -> Result<Interface> 
     })
 }
 
-/// The columns of the Table spawners' Tables the output Table forwards: those of the one
-/// forwarding any (`TableSpawner::forwards_columns`).
-fn forwarded_columns<'a>(table_spawners: &'a [PoolTable<'a>]) -> &'a [(SlotId, Encoding)] {
-    (table_spawners.iter())
-        .find(|spawner| !spawner.forwarded.is_empty())
-        .map_or(&[], |spawner| spawner.forwarded)
+/// The count of the rows of `spawner`'s Table, which `table` gives.
+fn row_count(
+    graph: &mut DataGraph,
+    spawner: &PoolTableSpawner,
+    table: OutputPin<TypedAtConstruction>,
+) -> Result<OutputPin<DtyCount>> {
+    let mut rows = DtnRowCount::new(spawner.table.clone())?;
+    rows.table.connect(table)?;
+    Ok(graph.add_node(rows))
 }
 
-struct StepParts<'a> {
-    source: &'a SystemSource<'a>,
-    plan: &'a ParticleSystemPlan,
-    /// `step_interface`.
-    interface: &'a Interface,
-    bound_types: &'a BoundTypes,
-    rule_input_owners: &'a [(NodeId, SlotId)],
-    table_spawners: &'a [PoolTable<'a>],
+/// The column `id` of `spawner`'s Table, which `table` gives.
+fn table_column(
+    graph: &mut DataGraph,
+    spawner: &PoolTableSpawner,
+    table: OutputPin<TypedAtConstruction>,
+    id: &SlotId,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let mut column = DtnBundleMember::new(Bundle::clone(&spawner.table), id)?;
+    column.bundle.connect(table)?;
+    Ok(graph.add_node(column))
 }
 
-/// The inner callee of a pool, a step's: its step half grows it to the capacity it is given, if
-/// it is below, then gives birth and updates, appending the deaths to the frame's; its output
-/// half gathers its Table, and gives its deaths Table and the counters of its last step.
-fn pool_step_graph(parts: StepParts) -> Result<DataGraph> {
+/// The inner callee of a pool, a step's, of `interface` (`step_interface`): its step half grows
+/// it to the capacity it is given, if it is below, then gives birth and updates, appending the
+/// deaths to the frame's; its output half gathers its Table, and gives its deaths Table and the
+/// counters of its last step.
+fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph> {
     let mut graph = DataGraph::new();
-    let (positional, roles) =
-        graph.declare_parameters(&parts.interface.inputs, parts.bound_types)?;
+    let (positional, roles) = graph.declare_parameters(&interface.inputs, parts.bound_types)?;
     let mut positional = positional.into_iter();
     let rule_values: RuleValues = (parts.rule_input_owners.iter().cloned())
         .zip(positional.by_ref())
@@ -407,7 +412,7 @@ fn pool_step_graph(parts: StepParts) -> Result<DataGraph> {
         .by_ref()
         .take(parts.table_spawners.len())
         .collect();
-    let table_of = |id: NodeId| -> Result<(&PoolTable, OutputPin<TypedAtConstruction>)> {
+    let table_of = |id: NodeId| -> Result<(&PoolTableSpawner, OutputPin<TypedAtConstruction>)> {
         let index = (parts.table_spawners.iter())
             .position(|spawner| spawner.id == id)
             .with_internal_context(|| format!("no Table spawner {id} in the pool"))?;
@@ -420,6 +425,9 @@ fn pool_step_graph(parts: StepParts) -> Result<DataGraph> {
     let frame_start = positional
         .next()
         .internal_context("a pool's steps take whether a frame starts after its capacity")?;
+    let births_presized = positional
+        .next()
+        .internal_context("a pool's steps take the births presized after whether a frame starts")?;
     let frame_delta = roles
         .producer_of(&InheritedRole::Clock(ClockRole::FrameDelta))
         .internal_context("a particle system's callee reads its frame delta")?;
@@ -485,17 +493,15 @@ fn pool_step_graph(parts: StepParts) -> Result<DataGraph> {
             .connect(states.deaths_count.read(&mut graph, 1))?;
         emit.declare_uniform_field(FRAME_START, Encoding::Event(BoolWidth::U32), None)?;
         emit.input_pin(FRAME_START)?.connect(frame_start)?;
+        emit.declare_uniform_field(BIRTHS_PRESIZED, Encoding::Integer(IntWidth::U32), None)?;
+        emit.input_pin(BIRTHS_PRESIZED)?.connect(births_presized)?;
         for (index, birth) in spawner_births(parts.plan).iter().enumerate() {
             let births = births_binding(index);
             emit.input_pin(&births)?.connect(count(&mut graph, 0))?;
             emit.count_bounded_by(&births, DEAD)?;
-            if let SpawnSource::Table(id) = birth.source {
+            if let SpawnSource::TableSpawner(id) = birth.source {
                 let (spawner, table) = table_of(id)?;
-                let rows = {
-                    let mut rows = DtnRowCount::new(spawner.table.clone())?;
-                    rows.table.connect(table)?;
-                    graph.add_node(rows)
-                };
+                let rows = row_count(&mut graph, spawner, table)?;
                 emit.input_pin(&rows_binding(index))?.connect(rows)?;
             }
         }
@@ -508,15 +514,14 @@ fn pool_step_graph(parts: StepParts) -> Result<DataGraph> {
         let births = emit.output_pin_named(&births_binding(index))?;
         let spawn = {
             let mut spawn = kernel_inputs.pass(&kernel, "particle spawn")?;
-            if let SpawnSource::Table(id) = birth.source {
+            if let SpawnSource::TableSpawner(id) = birth.source {
                 let (spawner, table) = table_of(id)?;
                 for (role, binding) in &kernel.column_bindings {
-                    let (_, column) = (spawner.roles.iter())
+                    let (_, id) = (spawner.roles.iter())
                         .find(|(played, _)| played == role)
                         .internal_context("a Table spawner's role without its column")?;
-                    let mut member = DtnBundleMember::new(Bundle::clone(spawner.table), column)?;
-                    member.bundle.connect(table.clone())?;
-                    spawn.input_pin(binding)?.connect(graph.add_node(member))?;
+                    let column = table_column(&mut graph, spawner, table.clone(), id)?;
+                    spawn.input_pin(binding)?.connect(column)?;
                 }
             }
             spawn
@@ -571,8 +576,9 @@ fn pool_step_graph(parts: StepParts) -> Result<DataGraph> {
             update
                 .input_pin(DEATHS_COUNT)?
                 .connect(emit.output_pin_named(DEATHS_COUNT)?)?;
-            // Not counted by their count, which would hold it: the next step's emit kernel writes
-            // it in place. The deaths Table's copies are; the count is bounded by their room.
+            // The deaths buffers are not `buffer_counted_by` `DEATHS_COUNT`: the next step's emit
+            // kernel resets the count in place. Only the deaths Table's copies are counted; here
+            // the count is only bounded by the buffers' length.
             for (role, buffer) in &deaths {
                 update
                     .input_pin(&deaths_binding(*role))?
@@ -636,9 +642,26 @@ fn pool_step_graph(parts: StepParts) -> Result<DataGraph> {
     }
 
     // The output half.
-    let alive_count = states.alive_count.read(&mut graph, 0);
-    let alive = states.alive.read(&mut graph, 0)?;
-    let forwarded = forwarded_columns(parts.table_spawners);
+    let particles = particle_table_output(&mut graph, parts, &states, &tables)?;
+    graph.add_output("particles", particles);
+    let deaths = deaths_table_output(&mut graph, parts, &states)?;
+    graph.add_output(DEATHS_OUTPUT, deaths);
+    let counters = states.counters.read(&mut graph, 0)?;
+    graph.add_output(COUNTERS_OUTPUT, counters);
+    Ok(graph)
+}
+
+/// The particle Table: the stored roles' slots and the forwarded columns of the Table spawner at
+/// `parts.forwarding`, whose Table is among `tables`, gathered through the alive list.
+fn particle_table_output(
+    graph: &mut DataGraph,
+    parts: &PoolParts,
+    states: &StepStates,
+    tables: &[OutputPin<TypedAtConstruction>],
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let alive_count = states.alive_count.read(graph, 0);
+    let alive = states.alive.read(graph, 0)?;
+    let forwarded = parts.forwarded();
     let output_table = pool_output_table(parts.plan, parts.source.dimension, forwarded)?;
     let gathered: Vec<(AttributeKey, Encoding)> = (stored_roles(parts.plan).into_iter())
         .map(|(role, encoding)| (AttributeKey::Role(role), encoding))
@@ -662,95 +685,95 @@ fn pool_step_graph(parts: StepParts) -> Result<DataGraph> {
                               column: &str,
                               encoding|
          -> Result<()> {
-            let column_buffer = {
-                let mut uninitialized = DtnUninitializedBuffer::new(encoding, alive.data_type())?;
-                uninitialized.like.connect(alive.clone())?;
-                graph.add_node(uninitialized)
+            let compact = {
+                let mut compact = DtnUninitializedBuffer::new(encoding, alive.data_type())?;
+                compact.like.connect(alive.clone())?;
+                graph.add_node(compact)
             };
-            gather.input_pin(column)?.connect(column_buffer)?;
+            gather.input_pin(column)?.connect(compact)?;
             gather.buffer_counted_by(column, ALIVE_COUNT)
         };
         for ((key, encoding), (_, attribute, column)) in gathered.iter().zip(&gather_kernel.columns)
         {
-            let read = state_of(key)?.read(&mut graph, 0)?;
-            compact_column(&mut graph, &mut gather, column, *encoding)?;
+            let read = state_of(key)?.read(graph, 0)?;
+            compact_column(graph, &mut gather, column, *encoding)?;
             gather.input_pin(attribute)?.connect(read)?;
         }
-        if let Some(source_row) = &gather_kernel.source_row {
-            let read = state_of(&AttributeKey::SourceRow)?.read(&mut graph, 0)?;
+        if let (Some(source_row), Some(index)) = (&gather_kernel.source_row, parts.forwarding) {
+            let read = state_of(&AttributeKey::SourceRow)?.read(graph, 0)?;
             gather.input_pin(source_row)?.connect(read)?;
-            let (spawner, table) = (parts.table_spawners.iter().zip(&tables))
-                .find(|(spawner, _)| !spawner.forwarded.is_empty())
+            let (spawner, table) = (parts.table_spawners.get(index))
+                .zip(tables.get(index))
                 .internal_context("forwarded columns of no Table spawner")?;
             for ((id, encoding), (_, source, column)) in
                 forwarded.iter().zip(&gather_kernel.forwarded)
             {
-                compact_column(&mut graph, &mut gather, column, *encoding)?;
-                let mut member = DtnBundleMember::new(Bundle::clone(spawner.table), id)?;
-                member.bundle.connect(table.clone())?;
-                gather.input_pin(source)?.connect(graph.add_node(member))?;
+                compact_column(graph, &mut gather, column, *encoding)?;
+                let forwarded = table_column(graph, spawner, table.clone(), id)?;
+                gather.input_pin(source)?.connect(forwarded)?;
             }
         }
         graph.add_node(gather)
     };
     let particles = {
-        let mut bundle = DtnBundle::new(Bundle::clone(&output_table));
+        let mut particles = DtnBundle::new(Bundle::clone(&output_table));
         for ((key, _), (_, _, column)) in gathered.iter().zip(&gather_kernel.columns) {
             let AttributeKey::Role(role) = key else {
                 continue;
             };
-            bundle
+            particles
                 .input_pin(role.slot_id().as_str())?
                 .connect(gather.output_pin_named(column)?)?;
         }
         for (id, _, column) in &gather_kernel.forwarded {
-            bundle
+            particles
                 .input_pin(id.as_str())?
                 .connect(gather.output_pin_named(column)?)?;
         }
-        graph.add_node(bundle)
+        graph.add_node(particles)
     };
-    graph.add_output("particles", particles);
+    Ok(particles.into_output_pin())
+}
+
+/// The deaths Table: the frame's deaths, copied out of the deaths buffers.
+fn deaths_table_output(
+    graph: &mut DataGraph,
+    parts: &PoolParts,
+    states: &StepStates,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let roles = stored_roles(parts.plan);
+    let copy = {
+        let mut copy = DtnAllInOneComputePass::new(&deaths_copy_wgsl(&roles)?, TextureReads::NONE)?;
+        copy.label = Some("particle deaths Table".to_owned());
+        let deaths_count = states.deaths_count.read(graph, 0);
+        copy.invocation_count_x.connect(deaths_count);
+        copy.input_pin(DEATHS_COUNT)?.connect(deaths_count)?;
+        copy.input_pin(COPIED_COUNT)?.connect(count(graph, 0))?;
+        for (role, (encoding, state)) in &states.deaths {
+            let deaths = state.read(graph, 0)?;
+            // Written up to the count of the deaths copied, which counts it.
+            let copied = {
+                let mut copied = DtnUninitializedBuffer::new(*encoding, deaths.data_type())?;
+                copied.like.connect(deaths.clone())?;
+                graph.add_node(copied)
+            };
+            copy.input_pin(&deaths_binding(*role))?.connect(deaths)?;
+            copy.input_pin(&copied_binding(*role))?.connect(copied)?;
+            copy.buffer_counted_by(&copied_binding(*role), COPIED_COUNT)?;
+        }
+        graph.add_node(copy)
+    };
     let deaths = {
-        let roles = stored_roles(parts.plan);
-        let copy = {
-            let mut copy =
-                DtnAllInOneComputePass::new(&deaths_copy_wgsl(&roles)?, TextureReads::NONE)?;
-            copy.label = Some("particle deaths Table".to_owned());
-            let deaths_count = states.deaths_count.read(&mut graph, 0);
-            copy.invocation_count_x.connect(deaths_count);
-            copy.input_pin(DEATHS_COUNT)?.connect(deaths_count)?;
-            copy.input_pin(COPIED_COUNT)?
-                .connect(count(&mut graph, 0))?;
-            for (role, (encoding, state)) in &states.deaths {
-                let deaths = state.read(&mut graph, 0)?;
-                // Written up to the count of the deaths copied, which counts it.
-                let copied = {
-                    let mut copied = DtnUninitializedBuffer::new(*encoding, deaths.data_type())?;
-                    copied.like.connect(deaths.clone())?;
-                    graph.add_node(copied)
-                };
-                copy.input_pin(&deaths_binding(*role))?.connect(deaths)?;
-                copy.input_pin(&copied_binding(*role))?.connect(copied)?;
-                copy.buffer_counted_by(&copied_binding(*role), COPIED_COUNT)?;
-            }
-            graph.add_node(copy)
-        };
-        let mut bundle = DtnBundle::new(Bundle::from(deaths_table(
-            parts.plan,
-            parts.source.dimension,
-        )?));
+        let table = deaths_table(parts.plan, parts.source.dimension)?;
+        let mut deaths = DtnBundle::new(Bundle::from(table));
         for (role, _) in &roles {
-            bundle
+            deaths
                 .input_pin(role.slot_id().as_str())?
                 .connect(copy.output_pin_named(&copied_binding(*role))?)?;
         }
-        graph.add_node(bundle)
+        graph.add_node(deaths)
     };
-    graph.add_output(DEATHS_OUTPUT, deaths);
-    let counters = states.counters.read(&mut graph, 0)?;
-    graph.add_output(COUNTERS_OUTPUT, counters);
-    Ok(graph)
+    Ok(deaths.into_output_pin())
 }
 
 /// What a slot takes on the GPU: each stored attribute in its state, each role in the output
@@ -815,8 +838,10 @@ impl KernelInputs<'_> {
 struct FrameStates {
     /// What its steps grow it to: its initial capacity before its first frame.
     capacity: StateSpec<DtyInteger>,
-    /// The slots its last counters read back needed: in use, and waiting.
+    /// An upper bound of the slots it needs (`DtnPoolSnapshot`'s `needed`).
     needed: StateSpec<DtyInteger>,
+    /// Every birth presized for so far, modulo 2^32.
+    births_presized: StateSpec<DtyInteger>,
     finished: StateSpec<DtyBool>,
     just_finished: StateSpec<DtyEvent>,
 }
@@ -824,21 +849,25 @@ struct FrameStates {
 impl FrameStates {
     fn new(initial_capacity: NonZeroU32) -> Self {
         let depth = NonZeroUsize::MIN;
+        let integer = |value: i64| constant(Value::Integer(IntegerValue(value)));
         Self {
             capacity: StateSpec::new(
-                StateId(0),
+                StateId::named("capacity"),
                 depth,
-                constant(Value::Integer(IntegerValue(i64::from(
-                    initial_capacity.get(),
-                )))),
+                integer(i64::from(initial_capacity.get())),
             ),
-            finished: StateSpec::new(StateId(1), depth, constant(Value::Bool(BoolValue(false)))),
+            needed: StateSpec::new(StateId::named("needed"), depth, integer(0)),
+            births_presized: StateSpec::new(StateId::named("births presized"), depth, integer(0)),
+            finished: StateSpec::new(
+                StateId::named("finished"),
+                depth,
+                constant(Value::Bool(BoolValue(false))),
+            ),
             just_finished: StateSpec::new(
-                StateId(2),
+                StateId::named("just finished"),
                 depth,
                 constant(Value::Event(EventValue::default())),
             ),
-            needed: StateSpec::new(StateId(3), depth, constant(Value::Integer(IntegerValue(0)))),
         }
     }
 }
@@ -851,8 +880,9 @@ fn constant(value: Value) -> DataGraph {
     graph
 }
 
-/// The inner callee's states, each kept 1 step back. Its capacity is its buffers', never kept
-/// apart from them, so no failed step can leave the two disagreeing.
+/// The inner callee's states, each kept 1 step back, each named by what it holds, never by its
+/// place among the others, so a recompile keeps those it still has. Its capacity is its buffers',
+/// never kept apart from them, so no failed step can leave the two disagreeing.
 struct StepStates {
     counters: BufferState,
     /// The slots of its living particles, and their count.
@@ -866,6 +896,9 @@ struct StepStates {
     /// The frame's deaths so far, each stored role's column - as many as it has slots, which
     /// bounds the deaths of a frame stepping once - and their count, which a frame's first step
     /// empties.
+    // TODO(Particles) kept whether or not anything reads the deaths Table - a second buffer per
+    // stored role, an atomic append in every kill, the copy pass: a particle scene is compiled
+    // once and shared, so whether a placement reads its deaths is not known when compiling it.
     deaths: Vec<(ElementRole, (Encoding, BufferState))>,
     deaths_count: StateSpec<DtyCount>,
 }
@@ -874,11 +907,6 @@ impl StepStates {
     /// Every state seeded as a pool of one slot, free - slot 0, the dead stack's zero - which
     /// its first step grows to the capacity it is given.
     fn new(plan: &ParticleSystemPlan) -> Result<Self> {
-        let mut next = 0;
-        let mut id = || {
-            next += 1;
-            StateId(next - 1)
-        };
         let count_seed = |value| {
             let mut graph = DataGraph::new();
             let count = count(&mut graph, value);
@@ -900,24 +928,102 @@ impl StepStates {
         let depth = NonZeroUsize::MIN;
         let counters_length = counters_len(spawner_births(plan).len()) as i64;
         Ok(Self {
-            counters: buffer(id(), SLOT, counters_length)?,
-            alive: buffer(id(), SLOT, 1)?,
-            alive_count: StateSpec::new(id(), depth, count_seed(0)),
-            dead: buffer(id(), SLOT, 1)?,
-            dead_count: StateSpec::new(id(), depth, count_seed(1)),
+            counters: buffer(StateId::named("counters"), SLOT, counters_length)?,
+            alive: buffer(StateId::named("alive"), SLOT, 1)?,
+            alive_count: StateSpec::new(StateId::named("alive count"), depth, count_seed(0)),
+            dead: buffer(StateId::named("dead"), SLOT, 1)?,
+            dead_count: StateSpec::new(StateId::named("dead count"), depth, count_seed(1)),
             attributes: (plan.attributes.iter())
                 .filter(|attribute| attribute.storage != Storage::Folded)
                 .map(|attribute| {
+                    let id = attribute.key.state_id("attribute");
                     Ok((
                         attribute.key.clone(),
-                        (attribute.encoding, buffer(id(), attribute.encoding, 1)?),
+                        (attribute.encoding, buffer(id, attribute.encoding, 1)?),
                     ))
                 })
                 .collect::<Result<_>>()?,
             deaths: (stored_roles(plan).into_iter())
-                .map(|(role, encoding)| Ok((role, (encoding, buffer(id(), encoding, 1)?))))
+                .map(|(role, encoding)| {
+                    let id = AttributeKey::Role(role).state_id("deaths");
+                    Ok((role, (encoding, buffer(id, encoding, 1)?)))
+                })
                 .collect::<Result<_>>()?,
-            deaths_count: StateSpec::new(id(), depth, count_seed(0)),
+            deaths_count: StateSpec::new(StateId::named("deaths count"), depth, count_seed(0)),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::particles::{Attribute, Mode};
+    use slots::FloatWidth;
+    use std::collections::BTreeMap;
+
+    fn plan(attributes: Vec<Attribute>) -> ParticleSystemPlan {
+        ParticleSystemPlan {
+            mode: Mode::Pool,
+            attributes,
+            births: Vec::new(),
+            forces: Vec::new(),
+            force_compositions: BTreeMap::new(),
+            integrate: false,
+            advance_age: false,
+            dies_of_age: true,
+            constraints: Vec::new(),
+            evolve_order: Vec::new(),
+            evolve_compositions: BTreeMap::new(),
+            kills: Vec::new(),
+        }
+    }
+
+    fn stored(role: ElementRole, encoding: Encoding) -> Attribute {
+        Attribute {
+            key: AttributeKey::Role(role),
+            encoding,
+            storage: Storage::ReadWrite,
+        }
+    }
+
+    /// Each state of a pool's steps, by what it holds.
+    fn ids(states: &StepStates) -> Vec<(String, StateId)> {
+        let mut ids = vec![
+            ("counters".to_owned(), states.counters.id()),
+            ("alive".to_owned(), states.alive.id()),
+            ("alive count".to_owned(), states.alive_count.id),
+            ("dead".to_owned(), states.dead.id()),
+            ("dead count".to_owned(), states.dead_count.id),
+            ("deaths count".to_owned(), states.deaths_count.id),
+        ];
+        for (key, (_, state)) in &states.attributes {
+            ids.push((format!("attribute {key:?}"), state.id()));
+        }
+        for (role, (_, state)) in &states.deaths {
+            ids.push((format!("deaths {role:?}"), state.id()));
+        }
+        ids
+    }
+
+    /// A recompile adding an attribute - and a column of the deaths Table, before the others -
+    /// keeps every other state, never seeding one from another's buffer.
+    #[test]
+    fn adding_an_attribute_keeps_every_other_state_s_id() {
+        let vec2 = Encoding::Vector2(FloatWidth::F32);
+        let before = StepStates::new(&plan(vec![
+            stored(ElementRole::Position, vec2),
+            stored(ElementRole::Velocity, vec2),
+        ]))
+        .unwrap();
+        let after = StepStates::new(&plan(vec![
+            stored(ElementRole::Age, Encoding::Number(FloatWidth::F32)),
+            stored(ElementRole::Position, vec2),
+            stored(ElementRole::Velocity, vec2),
+        ]))
+        .unwrap();
+        let after = ids(&after);
+        for (state, id) in ids(&before) {
+            assert!(after.contains(&(state.clone(), id)), "{state} changed id");
+        }
     }
 }

@@ -254,8 +254,8 @@ mod tests {
     use compiler::ir::{DtnConstantDyn, DtnEmbeddedFile, DtnParseCsv, UpdateRate};
     use compiler::particles::{
         Dimension, DtnParticleSystem, InitReach, MinRateFrom, ParticlePopulation,
-        ParticleRuleInstance, Population, ReflectedRule, RuleInstance, StageKind, SystemSource,
-        plan_particle_system,
+        ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInstance, StageKind,
+        SystemSource, plan_particle_system,
     };
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
     use coollab_formats::{Audience, SceneCall, UiNodeKind};
@@ -569,13 +569,12 @@ void main() { gl_FragColor = vec4(1.0); }
             id: NodeId::new(0, 0),
             table: table.clone(),
         });
-        let mut system = DtnParticleSystem::new(
-            Dimension::Two,
-            instances.clone(),
-            population,
-            Vec::new(),
-            MinRateFrom::Rules,
-        )?;
+        let sources = ParticleSources {
+            rules: instances.clone(),
+            populations: population.into_iter().collect(),
+            ..ParticleSources::default()
+        };
+        let mut system = DtnParticleSystem::new(Dimension::Two, sources, MinRateFrom::Rules)?;
         if !spawns {
             let mut parse = DtnParseCsv::new(table)?;
             parse

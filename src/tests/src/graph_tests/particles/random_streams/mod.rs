@@ -13,7 +13,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
-    reflect_rule,
+    ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_particle_rule;
@@ -38,18 +38,20 @@ fn random_streams() -> Result<Box<dyn ErasedDataNode>> {
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![
-                rule(1, HashSet::from([ElementRole::Radius]))?,
-                rule(
-                    2,
-                    HashSet::from([ElementRole::Lifetime, ElementRole::Opacity]),
-                )?,
-            ],
-            Some(ParticlePopulation {
-                id: NodeId::new(0, 3),
-                table,
-            }),
-            Vec::new(),
+            ParticleSources {
+                rules: vec![
+                    rule(1, HashSet::from([ElementRole::Radius]))?,
+                    rule(
+                        2,
+                        HashSet::from([ElementRole::Lifetime, ElementRole::Opacity]),
+                    )?,
+                ],
+                populations: vec![ParticlePopulation {
+                    id: NodeId::new(0, 3),
+                    table,
+                }],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )?;
         system.population()?.connect(points)?;

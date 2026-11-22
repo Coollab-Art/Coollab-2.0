@@ -9,7 +9,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
     Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
-    reflect_rule,
+    ParticleSources, reflect_rule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
@@ -26,14 +26,15 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![
-                rule(1, spray)?,
-                rule(2, spray)?,
-                rule(3, include_str!("../rules/gravity.clbparticlerule"))?,
-                rule(5, include_str!("../rules/kill_old.clbparticlerule"))?,
-            ],
-            None,
-            Vec::new(),
+            ParticleSources {
+                rules: vec![
+                    rule(1, spray)?,
+                    rule(2, spray)?,
+                    rule(3, include_str!("../rules/gravity.clbparticlerule"))?,
+                    rule(5, include_str!("../rules/kill_old.clbparticlerule"))?,
+                ],
+                ..ParticleSources::default()
+            },
             MinRateFrom::Rules,
         )?;
         let mut inputs = Vec::new();

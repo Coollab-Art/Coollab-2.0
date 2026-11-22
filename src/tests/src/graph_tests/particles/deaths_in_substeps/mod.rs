@@ -13,7 +13,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, reflect_rule,
+    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::table::DtnSortRows;
 use coollab_formats::read_particle_rule;
@@ -30,9 +30,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let kill = rule(2, include_str!("../rules/kill_old.clbparticlerule"))?;
     let mut system = DtnParticleSystem::new(
         Dimension::Two,
-        vec![spawner, kill],
-        None,
-        Vec::new(),
+        ParticleSources {
+            rules: vec![spawner, kill],
+            ..ParticleSources::default()
+        },
         MinRateFrom::Input,
     )?;
     system
