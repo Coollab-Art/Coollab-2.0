@@ -18,7 +18,6 @@ use super::kernels::{
     deaths_copy_wgsl, emit_kernel, gather_kernel, pool_update_kernel, rows_binding, spawn_kernel,
     spawner_births, stored_roles,
 };
-use super::roles::column_contract;
 use super::system::{
     BufferState, PoolTableSpawner, RuleArguments, connect_random_seeds, forwarded_columns, rule_argument,
     seconds, takes_field,
@@ -123,7 +122,7 @@ fn particles_output(
 ) -> Result<OutputSlot> {
     let mut members = role_contracts(table, plan)?;
     for (id, encoding) in forwarded {
-        members.push(column_contract(
+        members.push(OutputSlotContract::column(
             id.clone(),
             SimpleType::shaped(encoding.kind(), Shape::Buffer),
             Produces::Fixed(*encoding),
@@ -154,7 +153,7 @@ fn role_contracts(table: &Table, plan: &ParticleSystemPlan) -> Result<Vec<Output
                 .slot_type
                 .as_simple()
                 .internal_context("a pool's column is no simple type")?;
-            Ok(column_contract(
+            Ok(OutputSlotContract::column(
                 member.id.clone(),
                 slot_type.clone(),
                 Produces::Fixed(encoding),

@@ -9,7 +9,7 @@ use super::pool::{
     DEFAULT_INITIAL_CAPACITY, MIN_RATE, PoolParts, StepsRate, pool_callee_graph, pool_output_table,
     pool_outputs,
 };
-use super::roles::{column_contract, column_playing};
+use super::roles::column_playing;
 use super::{
     AttributeKey, Composition, Conflict, Dimension, InitReach, Mode, ParticleSystemPlan,
     Population, ReflectedRule, RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner,
@@ -1074,7 +1074,7 @@ fn output_contract(
                 Some((attribute, _)) => Produces::Fixed(attribute.encoding),
                 None => Produces::AtRuntime,
             };
-            let contract = column_contract(member.id.clone(), slot_type.clone(), produces);
+            let contract = OutputSlotContract::column(member.id.clone(), slot_type.clone(), produces);
             Ok(match &member.role {
                 Some(role) => contract.with_role(role.clone()),
                 None => contract,

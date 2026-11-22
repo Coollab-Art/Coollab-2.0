@@ -357,6 +357,17 @@ impl OutputSlotContract {
         }
     }
 
+    /// A column of a Table, of `slot_type`, `produces` as it says: never negative when it is
+    /// stored unsigned (an `element_id`), which an unsigned encoding declares.
+    pub fn column(id: SlotId, slot_type: SimpleType, produces: Produces) -> Self {
+        let unsigned = matches!(produces, Produces::Fixed(encoding) if encoding.is_unsigned());
+        let mut contract = Self::new(id, slot_type, produces);
+        if let (true, OutputContent::Simple(simple)) = (unsigned, &mut contract.content) {
+            simple.domain = Some(Domain::NON_NEGATIVE);
+        }
+        contract
+    }
+
     /// A Bundle output of `members`.
     pub fn bundle(id: SlotId, members: BundleContract<OutputSlotContract>) -> Self {
         Self {

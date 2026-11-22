@@ -4,10 +4,7 @@
 use super::Dimension;
 use crate::shader_interface::encoding_of_value_type;
 use naga::TypeInner;
-use slots::{
-    Domain, ElementRole, Encoding, FloatWidth, IntWidth, Member, OutputContent, OutputSlotContract,
-    Produces, SimpleType, SlotId, Table,
-};
+use slots::{ElementRole, Encoding, FloatWidth, IntWidth, Member, SimpleType, Table};
 use utils::{Result, unsupported_error, user_error};
 
 /// The encoding a field of type `inner` stores, if an attribute may have it: what a GPU buffer
@@ -106,19 +103,4 @@ pub(super) fn column_playing(
         .fix(format!("give it a column of {}", wanted.label())));
     }
     Ok(Some(column))
-}
-
-/// The contract of a column of a particle Table, `produces` as it says: never negative when it
-/// is stored unsigned (an `element_id`), which an unsigned encoding declares.
-pub(super) fn column_contract(
-    id: SlotId,
-    slot_type: SimpleType,
-    produces: Produces,
-) -> OutputSlotContract {
-    let unsigned = matches!(produces, Produces::Fixed(encoding) if encoding.is_unsigned());
-    let mut contract = OutputSlotContract::new(id, slot_type, produces);
-    if let (true, OutputContent::Simple(simple)) = (unsigned, &mut contract.content) {
-        simple.domain = Some(Domain::NON_NEGATIVE);
-    }
-    contract
 }
