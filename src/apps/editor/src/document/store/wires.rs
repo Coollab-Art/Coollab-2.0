@@ -15,7 +15,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 /// integer (signed) can't hold.
 #[derive(Deserialize)]
 pub(super) struct WireFields {
-    node: String,
+    node: NodeId,
     output: String,
     conversion: Conversion,
 }
@@ -129,7 +129,7 @@ pub(super) fn parse_wire(
 ) -> Result<(Wire<NodeId>, Option<Conversion>)> {
     let wire = Wire {
         from: OutPin {
-            node: fields.node.parse()?,
+            node: fields.node,
             output: OutputId(parse_id(&fields.output)?),
         },
         to: wire_key_input(key)?,

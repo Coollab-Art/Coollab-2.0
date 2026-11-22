@@ -6,20 +6,9 @@ use utils::{Error, OptionExt, Result};
 /// id. Never recycled. Made by the app (the editor's `NodeIdMinter`), never
 /// by the runtime or the compiler, which only carry it. See
 /// `196-Node and Wire Identity.md` in `egui-noodle` for why identity is the
-/// application's.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
+/// application's. Serialized as its text (`Display`): a document stores a
+/// number as a float, which a 64-bit `site` does not survive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId {
     site: u64,
     counter: u64,
@@ -55,6 +44,34 @@ impl std::str::FromStr for NodeId {
     }
 }
 
+impl serde::Serialize for NodeId {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for NodeId {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+        text.parse().map_err(serde::de::Error::custom)
+    }
+}
+
+impl schemars::JsonSchema for NodeId {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "NodeId".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        <String as schemars::JsonSchema>::json_schema(generator)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,6 +83,16 @@ mod tests {
         let id: NodeId = "1f:3".parse().unwrap();
         assert_eq!(id, NodeId::new(0x1f, 3));
         assert_eq!(id.to_string(), "1f:3");
+    }
+
+    /// Serialized as the text a document keys it by: a number would be stored as a float,
+    /// which a 64-bit `site` does not survive.
+    #[test]
+    fn an_id_serializes_as_its_text_and_back() {
+        let id = NodeId::new(u64::MAX, 3);
+        let json = serde_json::to_string(&id).unwrap();
+        assert_eq!(json, format!("\"{id}\""));
+        assert_eq!(serde_json::from_str::<NodeId>(&json).unwrap(), id);
     }
 
     #[test]

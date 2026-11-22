@@ -101,7 +101,7 @@ fn edit_setting(
         },
         Field::NodeFilter(id) => Edit::SetFilter {
             id: *id,
-            filter: store::filter_from_loro(value)?,
+            filter: store::from_loro(value)?,
         },
         Field::PinValue(id, input) => Edit::SetPinValue {
             id: *id,

@@ -54,11 +54,11 @@ impl AssetId {
 mod tests {
     use super::*;
 
-    /// A UiNode id as the documents saved so far hold one, in either form
-    /// they write it: it reads back the same, and writes back unchanged.
+    /// A UiNode id as a document holds one: it reads back the same, and
+    /// writes back unchanged.
     #[test]
     fn a_saved_node_id_reads_back() {
-        let saved = r#"{"site":31,"counter":3}"#;
+        let saved = r#""1f:3""#;
         let id: NodeId = serde_json::from_str(saved).unwrap();
         assert_eq!(id, "1f:3".parse().unwrap());
         assert_eq!(serde_json::to_string(&id).unwrap(), saved);

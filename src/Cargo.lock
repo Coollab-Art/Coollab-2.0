@@ -6339,6 +6339,7 @@ dependencies = [
  "runtime_derive",
  "schemars",
  "serde",
+ "serde_json",
  "siphasher",
  "slots",
  "strum",

@@ -85,6 +85,7 @@ ignored = ["ffmpeg-prebuilt"]
 
 [dev-dependencies]
 benchmark = {path = "../benchmark"}
+serde_json = {workspace = true}
 tempfile = {workspace = true}
 
 [lints]
