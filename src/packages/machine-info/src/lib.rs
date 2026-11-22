@@ -1,7 +1,9 @@
 //! What the machine we run on is - its OS, its CPU, its RAM - whether it may
-//! be throttling, how much memory this process holds and how long a thread
-//! of it ran: for a log's header, a bug or performance report, a benchmark's
-//! record, telling a frame that worked from one that waited.
+//! be throttling, how loaded it is and how much of that is this process's,
+//! how much memory this process holds and how long it and a thread of it ran:
+//! for a log's header, a bug or performance report, a benchmark's record,
+//! telling a frame that worked from one that waited, and a freeze of ours
+//! from the machine's.
 
 mod power;
 
