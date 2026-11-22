@@ -8,8 +8,8 @@ use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
     Accepts, AlphaEncoding, BoundConversion, Bundle, BundleContract, ElementRole, Encoding,
-    EnumValueBridge, FloatWidth, IntWidth, Member, OutputSlotContract, Produces, Role, Rounding,
-    Shape, SimpleType, SlotId, SlotType, Table, WireReading, linear_float_image_encoding,
+    EnumValueBridge, FloatWidth, IntWidth, KindStep, Member, OutputSlotContract, Produces, Role,
+    Rounding, Shape, SimpleType, SlotId, SlotType, Table, WireReading, linear_float_image_encoding,
 };
 use utils::{OptionExt, Result};
 
@@ -41,8 +41,6 @@ pub enum KeepPixelsBy {
 pub struct DtnImagePixels {
     pub label: Option<String>,
     pub image: InputPin<TypedAtConstruction>,
-    /// Must carry its option's index, as a dropdown's value does: a label-only value (a
-    /// `DtnConstant` of a [`KeepPixelsBy`]) reaches the shader as no option and keeps no pixel.
     pub keep_by: InputPin<DtyKeepPixelsBy>,
     pub threshold: InputPin<DtyNumber>,
     /// A stride below 1 counts as 1.
@@ -183,9 +181,11 @@ impl TypedDataNode for DtnImagePixels {
             &[("columns", columns), ("rows", rows)],
         )?;
         let keep_by = {
-            let mut index = DtnConvertTo::<DtyInteger>::new_from(DataType::ENUM);
-            index.input.connect(self.keep_by.require_producer()?)?;
-            graph.add_node(index)
+            let mut position = DtnConvertTo::<DtyInteger>::new_from(DataType::ENUM);
+            position.conversion =
+                BoundConversion::of_kind_step(KindStep::enum_position::<KeepPixelsBy>());
+            position.input.connect(self.keep_by.require_producer()?)?;
+            graph.add_node(position)
         };
         let threshold = self.threshold.require_producer()?;
         let reads = || TextureReads::ByName(vec![("image".to_owned(), Self::image_accepts())]);
@@ -245,13 +245,9 @@ const PIXEL_COUNT_BINDING: &str = "pixel_count";
 // counts of every row above it: O(rows^2). For an image large enough to animate, one invocation
 // per pixel instead, the counts summed by a two-level scan keeping the reading order.
 fn shared_wgsl() -> String {
-    let options: String = (KeepPixelsBy::variants().iter().enumerate())
-        .map(|(index, option)| {
-            format!(
-                "const KEEP_BY_{} = {index}i;\n",
-                option.label().to_uppercase()
-            )
-        })
+    // Numbered as `keep_by`'s conversion numbers them (`KindStep::enum_position`).
+    let options: String = (KeepPixelsBy::labels().iter().enumerate())
+        .map(|(position, label)| format!("const KEEP_BY_{} = {position}i;\n", label.to_uppercase()))
         .collect();
     format!(
         r"@group(0) @binding(0) var image: texture_2d<f32>;
@@ -277,12 +273,9 @@ fn is_kept(color: vec4<f32>) -> bool {{
         case KEEP_BY_BRIGHTNESS {{
             return luminance(color.rgb) * color.a > parameters.threshold;
         }}
-        case KEEP_BY_ALL {{
+        // `default` only because WGSL requires one: `keep_by` is always one of the options.
+        case KEEP_BY_ALL, default {{
             return true;
-        }}
-        // No option: an Enum value without its index (`DtnImagePixels::keep_by`).
-        default {{
-            return false;
         }}
     }}
 }}
@@ -365,10 +358,9 @@ mod tests {
         let image = graph.add_node(DtnParameterDyn::new(0, DataType::COLOR_IMAGE));
         let mut pixels = DtnImagePixels::new().unwrap();
         pixels.image.connect(image).unwrap();
-        let keep_by = graph.add_node(DtnConstantDyn::new(KeepPixelsBy::default_value().unwrap()));
         pixels
             .keep_by
-            .connect(keep_by.try_typed::<DtyKeepPixelsBy>().unwrap());
+            .connect(graph.add_node(DtnConstant::new(KeepPixelsBy::Brightness)));
         pixels
             .threshold
             .connect(graph.add_node(DtnConstant::new(DtnImagePixels::DEFAULT_THRESHOLD)));

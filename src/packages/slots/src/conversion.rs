@@ -1,4 +1,4 @@
-use crate::{AlphaRemoval, Bound, Domain, Shape, TypeKind};
+use crate::{AlphaRemoval, Bound, Domain, EnumValueBridge, Shape, TypeKind};
 use serde::{Deserialize, Serialize};
 use std::mem::discriminant;
 use utils::{FloatBits, Result, internal_error, user_error};
@@ -58,6 +58,11 @@ pub enum KindStep {
     /// A number into a kind of number of a narrower range (`Normalized`):
     /// the same value, which a domain fit brings into that range.
     Narrowed,
+    /// An enum of a Rust type into the position of its label among the type's labels
+    /// (`EnumValueBridge::labels`), its int ignored, so a value saved before the options were
+    /// reordered still selects its option: inserted by the code that knows the type, never
+    /// offered on a wire. Errs on a label that is no option. See `86-Enum Value Model.md`.
+    EnumPosition(&'static [&'static str]),
     /// As a wire reads it.
     Reading(WireReading),
 }
@@ -295,9 +300,13 @@ impl Offer {
         Conversion {
             kind: match self.kind {
                 Some(KindStep::Reading(reading)) => Some(reading),
-                Some(KindStep::Subtype | KindStep::ShaderStorage | KindStep::Narrowed) | None => {
-                    None
-                }
+                Some(
+                    KindStep::Subtype
+                    | KindStep::ShaderStorage
+                    | KindStep::Narrowed
+                    | KindStep::EnumPosition(_),
+                )
+                | None => None,
             },
             alpha: None,
             domain: self.fit_into.map(|_| DomainFit::default()),
@@ -436,6 +445,11 @@ impl BoundConversion {
 }
 
 impl KindStep {
+    /// An enum of `T` into the position of its label among `T`'s variants.
+    pub fn enum_position<T: EnumValueBridge>() -> Self {
+        KindStep::EnumPosition(T::labels())
+    }
+
     /// The step from a value of `from` to one of another kind, `to`, a
     /// reading at its default; `None` when no step makes sense. A kind
     /// reaching an entry through a subkind (`Integer` into `Normalized`,

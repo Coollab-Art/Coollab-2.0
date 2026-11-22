@@ -129,6 +129,9 @@ pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
     const NAME: &'static str;
     /// All variants, in dropdown order.
     fn variants() -> &'static [Self];
+    /// Each variant's label, in dropdown order: a shader reading the enum as an int numbers its
+    /// options by their position here (`KindStep::enum_position`).
+    fn labels() -> &'static [&'static str];
     /// The variant's Rust identifier - also the key `from_label` matches on.
     fn label(self) -> &'static str;
     fn from_label(label: &str) -> Option<Self>;

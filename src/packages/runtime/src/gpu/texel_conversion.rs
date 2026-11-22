@@ -221,6 +221,9 @@ fn pixel_kind_step(step: &KindStep, from: &Encoding) -> Result<Option<PixelKindS
         KindStep::ShaderStorage => {
             return Err(internal_error!("an image is never stored as another kind"));
         }
+        KindStep::EnumPosition(_) => {
+            return Err(internal_error!("no image holds enums"));
+        }
         KindStep::Narrowed => None,
         KindStep::Reading(reading) => match reading {
             WireReading::NumberToInteger(rounding) => Some(PixelKindStep::Round(*rounding)),

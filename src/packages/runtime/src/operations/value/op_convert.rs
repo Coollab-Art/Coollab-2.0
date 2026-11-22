@@ -115,6 +115,9 @@ pub fn verify_kind_step(from: &DataType, to: &DataType, step: Option<&KindStep>)
     let converts = match step {
         None => from_kind == to_kind,
         Some(KindStep::ShaderStorage) => shader_storage(from_kind, to_kind).is_some(),
+        Some(KindStep::EnumPosition(_)) => {
+            from_kind == TypeKind::Enum && to_kind == TypeKind::Integer
+        }
         Some(step) => KindStep::between(&from_kind, &to_kind)
             .is_some_and(|between| between.is_same_step_as(step)),
     };
@@ -159,6 +162,10 @@ fn converted_kind(value: &Value, step: &KindStep, to_kind: TypeKind) -> Result<V
             shader_storage(value.kind(), to_kind).and_then(|convert| convert(value))
         }
         KindStep::Narrowed => number_of(value).and_then(|number| value_of_kind(to_kind, number)),
+        KindStep::EnumPosition(labels) => match value {
+            Value::Enum(value) => Some(Value::Integer(IntegerValue(enum_position(value, labels)?))),
+            _ => None,
+        },
         KindStep::Reading(reading) => read_as(value, reading, to_kind)?,
     };
     converted.with_internal_context(|| {
@@ -462,16 +469,30 @@ fn aces_fitted(linear: [f32; 3]) -> [f32; 3] {
 }
 
 /// What an enum off its list converts to, chosen to miss common valid enum
-/// ints (0, -1).
+/// ints (0, -1). Only an enum read by its int (an ISF `long`) gets it: one of a
+/// Rust type is read by its label (`KindStep::EnumPosition`), which errs instead.
 // TODO(Convert) the guessed sentinel wants a representation rethink (an explicit
-// off-list signal, not a magic int) - likely a dedicated `DtnConvert*` node when
-// that lands. See `120-Convert Redesign.md`. Also in the case of ISF we want a
-// fallback int to match the spec, but probably in other cases this should just
-// be an Error
+// off-list signal, not a magic int). See `120-Convert Redesign.md`. In the case of
+// ISF we want a fallback int to match the spec.
 const OFF_LIST_ENUM_INT: i64 = 87435468;
 
 fn enum_as_int(value: &EnumValue) -> i64 {
     value.as_int().unwrap_or(OFF_LIST_ENUM_INT)
+}
+
+/// The position of `value`'s label among `labels`, whatever int it holds.
+fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
+    let label = value.as_str().with_context(|| {
+        format!(
+            "an option of {} has no label, only the int {:?}",
+            labels.join(", "),
+            value.as_int()
+        )
+    })?;
+    let position = (labels.iter().position(|option| *option == label))
+        .with_context(|| format!("'{label}' is no option of {}", labels.join(", ")))
+        .fix("pick another option")?;
+    Ok(i64::try_from(position)?)
 }
 
 #[cfg(test)]
@@ -539,6 +560,39 @@ mod tests {
             implicit(Value::Enum(off_list), DataType::INTEGER).unwrap(),
             Value::Integer(IntegerValue(OFF_LIST_ENUM_INT))
         );
+    }
+
+    const KEEP_BY: &[&str] = &["Alpha", "Brightness", "All"];
+
+    fn enum_position_of(value: EnumValue) -> Result<Value> {
+        op(DataType::INTEGER, Some(KindStep::EnumPosition(KEEP_BY))).converted(&Value::Enum(value))
+    }
+
+    #[test]
+    fn an_enum_label_converts_to_its_position() {
+        assert_eq!(
+            enum_position_of(EnumValue::label_only("Brightness")).unwrap(),
+            Value::Integer(IntegerValue(1))
+        );
+    }
+
+    /// A value saved when `Alpha` was third keeps that int: the label decides.
+    #[test]
+    fn an_enum_position_ignores_a_stale_int() {
+        let options = [EnumOption {
+            as_int: 2,
+            as_string: "Alpha".to_owned(),
+        }];
+        assert_eq!(
+            enum_position_of(EnumValue::from_index(0, &options).unwrap()).unwrap(),
+            Value::Integer(IntegerValue(0))
+        );
+    }
+
+    #[test]
+    fn an_enum_position_errs_on_a_label_that_is_no_option() {
+        assert!(enum_position_of(EnumValue::label_only("Hue")).is_err());
+        assert!(enum_position_of(EnumValue::from_int(1, &[])).is_err());
     }
 
     /// A subtype two steps up still converts: an integer read as a grey, 1

@@ -7,7 +7,7 @@ use quote::quote;
 use syn::{Data, DeriveInput, Fields, parse_macro_input};
 
 /// Derives `slots::EnumValueBridge` for a unit-only enum: generates
-/// `NAME`/`variants`/`label`/`from_label` from the type and variant names, plus
+/// `NAME`/`variants`/`labels`/`label`/`from_label` from the type and variant names, plus
 /// a `From<Enum> for Value` conversion (so `MyEnum::Variant.into()`
 /// works). Errors at compile time on a non-enum or a variant with fields.
 #[proc_macro_derive(EnumValueBridge)]
@@ -39,6 +39,9 @@ pub fn derive_enum_value_bridge(input: TokenStream) -> TokenStream {
             const NAME: &'static str = stringify!(#name);
             fn variants() -> &'static [Self] {
                 &[#(#name::#variants),*]
+            }
+            fn labels() -> &'static [&'static str] {
+                &[#(stringify!(#variants)),*]
             }
             fn label(self) -> &'static str {
                 match self {
