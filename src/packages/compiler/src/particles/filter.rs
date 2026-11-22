@@ -1,10 +1,23 @@
 //! Which particles a rule's stages run on, or a renderer draws.
 
+use super::dimension::ALIASES;
+use super::system_plan::source_hash;
 use super::{AttributeKey, Dimension, attribute_wgsl_type, role_encoding};
+use crate::wgsl_composer::parse_validated_wgsl;
+use naga::keywords::wgsl::{BUILTIN_IDENTIFIERS, RESERVED};
+use naga::valid::FunctionInfo;
+use naga::{Expression, Function, Handle, Module, Statement};
 use runtime::NodeId;
 use serde::{Deserialize, Serialize};
 use slots::{ElementRole, Encoding, SlotId};
+use strum::IntoEnumIterator;
 use utils::{Result, ResultExt, internal_error, user_error};
+
+/// The name of the function a condition is the body of.
+pub(super) const CONDITION: &str = "condition";
+
+/// What a user can do about a condition that does not compile.
+const WRITE_A_CONDITION: &str = "write a WGSL boolean expression over the particle's roles and the columns its Table spawners copy, such as `age > 2.0 && position.y < 0.0`";
 
 /// Which particles pass: those of one of its `sources`, and for which its `condition` holds. The
 /// default lets every particle pass.
@@ -12,7 +25,7 @@ use utils::{Result, ResultExt, internal_error, user_error};
 pub struct ParticleFilter {
     /// The spawn sources whose particles pass, by the UiNode placing each; empty for every
     /// source. On an Init rule it picks the births the rule joins, at no cost; anywhere else it
-    /// tests the hidden attribute of each particle's source (`AttributeKey::Spawner`).
+    /// tests the hidden attribute of each particle's source (`AttributeKey::Source`).
     pub sources: Vec<NodeId>,
     /// A WGSL boolean expression over the particle's roles, each named as rule code names it
     /// (`age > 2.0 && position.y < 0.0`), and over the role-less columns its Table spawners copy
@@ -27,72 +40,41 @@ impl ParticleFilter {
         self.sources.is_empty() && self.condition.is_none()
     }
 
-    /// The roles its condition reads, by the identifiers it names that are roles' names.
-    pub fn condition_roles(&self) -> Vec<ElementRole> {
-        (self.condition_names().into_iter())
-            .filter_map(ElementRole::named)
-            .collect()
-    }
-
-    /// What its condition reads, in the order it first names each: the roles, and those of
-    /// `columns` - the role-less columns the Table spawners copy into their particles
-    /// (`forwarded_columns`) - each with the encoding it is stored in, in `dimension`.
+    /// What its condition reads, each with the encoding it is stored in, in `dimension`: the roles
+    /// it names, then those of `columns` - the role-less columns the Table spawners copy into
+    /// their particles (`copied_columns_of`). A user error as [`Self::verify`] says.
     pub fn condition_reads(
         &self,
         columns: &[(SlotId, Encoding)],
         dimension: Dimension,
-    ) -> Vec<(AttributeKey, Encoding)> {
-        (self.condition_names().into_iter())
-            .filter_map(|name| match ElementRole::named(name) {
-                Some(role) => Some((AttributeKey::Role(role), role_encoding(role, dimension))),
-                None => (columns.iter())
-                    .find(|(id, _)| id.as_str() == name)
-                    .map(|(id, encoding)| (AttributeKey::Column(id.clone()), *encoding)),
-            })
-            .collect()
-    }
-
-    /// The identifiers its condition names, each once - those following a `.` being members,
-    /// never names of its own.
-    fn condition_names(&self) -> Vec<&str> {
+    ) -> Result<Vec<(AttributeKey, Encoding)>> {
         let Some(condition) = &self.condition else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        let mut names = Vec::new();
-        let mut characters = condition.char_indices().peekable();
-        let mut after_dot = false;
-        while let Some((start, character)) = characters.next() {
-            if character.is_alphabetic() || character == '_' {
-                let mut end = start + character.len_utf8();
-                while let Some(&(at, next)) = characters.peek() {
-                    if !(next.is_alphanumeric() || next == '_') {
-                        break;
-                    }
-                    end = at + next.len_utf8();
-                    characters.next();
-                }
-                let name = &condition[start..end];
-                if !after_dot && !names.contains(&name) {
-                    names.push(name);
-                }
-                after_dot = false;
-            } else if character.is_ascii_digit() {
-                // A number's digits and suffix, never an identifier: `1e5f`.
-                while characters
-                    .peek()
-                    .is_some_and(|(_, next)| next.is_alphanumeric() || *next == '.')
-                {
-                    characters.next();
-                }
-                after_dot = false;
-            } else if !character.is_whitespace() {
-                after_dot = character == '.';
-            }
-        }
-        names
+        // Every attribute it may read a parameter, those its body reads kept.
+        let readable: Vec<(AttributeKey, Encoding)> = (ElementRole::iter())
+            .map(|role| (AttributeKey::Role(role), role_encoding(role, dimension)))
+            .chain(
+                (columns.iter())
+                    .map(|(id, encoding)| (AttributeKey::Column(id.clone()), *encoding)),
+            )
+            .collect();
+        let wgsl = format!(
+            "{}{}",
+            dimension.aliases_wgsl(),
+            condition_function(condition, &readable)?
+        );
+        let (module, info) =
+            parse_validated_wgsl(&wgsl, "the filter's condition").fix(WRITE_A_CONDITION)?;
+        let (handle, function) = condition_function_of(&module)?;
+        let info = &info[handle];
+        Ok((readable.into_iter().enumerate())
+            .filter(|(index, _)| reads_argument(function, info, *index))
+            .map(|(_, read)| read)
+            .collect())
     }
 
-    /// The WGSL function its condition is, named `condition`, taking what it reads
+    /// The WGSL function its condition is, named [`CONDITION`], taking what it reads
     /// (`condition_reads`) by name, in order.
     pub(super) fn condition_wgsl(
         &self,
@@ -102,54 +84,105 @@ impl ParticleFilter {
         let Some(condition) = &self.condition else {
             return Ok(None);
         };
-        let parameters = (self.condition_reads(columns, dimension).into_iter())
-            .map(|(key, encoding)| {
-                let name = match key {
-                    AttributeKey::Role(role) => role.slot_id(),
-                    AttributeKey::Column(id) => id,
-                    AttributeKey::Custom(..) | AttributeKey::Spawner => {
-                        return Err(internal_error!("a condition reads {key:?}"));
-                    }
-                };
-                Ok(format!("{name}: {}", attribute_wgsl_type(encoding)?))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(Some(format!(
-            "fn condition({}) -> bool {{\n    return {condition};\n}}\n",
-            parameters.join(", ")
-        )))
+        let reads = self.condition_reads(columns, dimension)?;
+        condition_function(condition, &reads).map(Some)
     }
 
     /// A user error when its condition is no boolean expression over the roles in `dimension` and
-    /// `columns` (`condition_reads`), with what the shader compiler says.
+    /// `columns` (`condition_reads`) - more than an expression included - with what the shader
+    /// compiler says.
     pub fn verify(&self, columns: &[(SlotId, Encoding)], dimension: Dimension) -> Result<()> {
-        let Some(function) = self.condition_wgsl(columns, dimension)? else {
-            return Ok(());
-        };
-        let wgsl = format!("{}{function}", dimension.aliases_wgsl());
-        let module = naga::front::wgsl::parse_str(&wgsl).map_err(|error| {
-            user_error!(
-                "the filter's condition does not compile: {}",
-                error.emit_to_string(&wgsl)
-            )
-        });
-        let module = module.fix(
-            "write a WGSL boolean expression over the particle's roles and its Table's columns, such as `age > 2.0 && position.y < 0.0`",
-        )?;
-        naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::all(),
-        )
-        .validate(&module)
-        .map_err(|error| {
-            user_error!(
-                "the filter's condition does not compile: {}",
-                error.emit_to_string(&wgsl)
-            )
-        })
-        .fix("write a WGSL boolean expression over the particle's roles and its Table's columns")?;
-        Ok(())
+        self.condition_reads(columns, dimension).map(drop)
     }
+}
+
+/// The WGSL boolean telling whether the particle whose hidden source `source` reads is of one of
+/// `sources` (`source_hash`); `true` for none, which names every source.
+pub(super) fn source_test(source: &str, sources: &[NodeId]) -> String {
+    if sources.is_empty() {
+        return "true".to_owned();
+    }
+    let of_source: Vec<String> = (sources.iter())
+        .map(|id| format!("{source} == {}u", source_hash(*id)))
+        .collect();
+    format!("({})", of_source.join(" || "))
+}
+
+/// Whether a condition naming `name` would read something other than a column of that name: a
+/// WGSL keyword or builtin (`length`), or an alias of the dimension (`Vec`).
+pub(super) fn is_named_like_a_wgsl_builtin(name: &str) -> bool {
+    RESERVED.contains(&name) || BUILTIN_IDENTIFIERS.contains(&name) || ALIASES.contains(&name)
+}
+
+/// `condition` as the body of the function [`CONDITION`], taking `parameters` by name.
+fn condition_function(condition: &str, parameters: &[(AttributeKey, Encoding)]) -> Result<String> {
+    let parameters = (parameters.iter())
+        .map(|(key, encoding)| {
+            let name = match key {
+                AttributeKey::Role(role) => role.slot_id(),
+                AttributeKey::Column(id) => id.clone(),
+                AttributeKey::Custom(..) | AttributeKey::Source => {
+                    return Err(internal_error!("a condition reads {key:?}"));
+                }
+            };
+            Ok(format!("{name}: {}", attribute_wgsl_type(*encoding)?))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(format!(
+        "fn {CONDITION}({}) -> bool {{\n    return {condition};\n}}\n",
+        parameters.join(", ")
+    ))
+}
+
+/// The function `module` declares, a condition's: a user error when it declares anything else, or
+/// its body is more than its `return` - a condition closing the function early
+/// (`true; } fn main() -> bool { return true`).
+fn condition_function_of(module: &Module) -> Result<(Handle<Function>, &Function)> {
+    let more_than_an_expression =
+        || user_error!("the filter's condition is more than an expression").fix(WRITE_A_CONDITION);
+    let mut functions = module.functions.iter();
+    let (Some((handle, function)), None) = (functions.next(), functions.next()) else {
+        return Err(more_than_an_expression());
+    };
+    let declares_more = !module.entry_points.is_empty()
+        || !module.global_variables.is_empty()
+        || !module.constants.is_empty()
+        || !module.overrides.is_empty();
+    let statements: Vec<&Statement> = function.body.iter().collect();
+    let is_one_return = match statements.split_last() {
+        Some((Statement::Return { value: Some(_) }, before)) => before
+            .iter()
+            .all(|statement| lowers_an_expression(statement)),
+        _ => false,
+    };
+    if declares_more || !is_one_return || function.name.as_deref() != Some(CONDITION) {
+        return Err(more_than_an_expression());
+    }
+    Ok((handle, function))
+}
+
+/// Whether `statement` is one an expression lowers to: an evaluation, or the branches and the
+/// local a short-circuiting `&&` or `||` lowers to - never a loop, a call or a return.
+fn lowers_an_expression(statement: &Statement) -> bool {
+    match statement {
+        Statement::Emit(_) | Statement::Store { .. } => true,
+        Statement::If { accept, reject, .. } => (accept.iter())
+            .chain(reject.iter())
+            .all(lowers_an_expression),
+        Statement::Block(block) => block.iter().all(lowers_an_expression),
+        _ => false,
+    }
+}
+
+/// Whether `function` reads its argument at `index`.
+fn reads_argument(function: &Function, info: &FunctionInfo, index: usize) -> bool {
+    (function.expressions.iter()).any(|(handle, expression)| match expression {
+        Expression::FunctionArgument(argument) => {
+            usize::try_from(*argument).is_ok_and(|argument| argument == index)
+                && info[handle].ref_count > 0
+        }
+        _ => false,
+    })
 }
 
 #[cfg(test)]
@@ -164,38 +197,49 @@ mod tests {
         }
     }
 
+    fn roles_read(condition: &str) -> Vec<AttributeKey> {
+        (filter(condition)
+            .condition_reads(&[], Dimension::Two)
+            .unwrap()
+            .into_iter())
+        .map(|(key, _)| key)
+        .collect()
+    }
+
     /// A member named like a role is no read of it, nor a number's exponent.
     #[test]
     fn a_condition_reads_the_roles_it_names_never_a_member() {
-        let roles = filter("age > 2e1 && position.y < velocity.x * 1.5e-2").condition_roles();
         assert_eq!(
-            roles,
+            roles_read("age > 2e1 && position.y < velocity.x * 1.5e-2"),
             [
-                ElementRole::Age,
-                ElementRole::Position,
-                ElementRole::Velocity
+                AttributeKey::Role(ElementRole::Position),
+                AttributeKey::Role(ElementRole::Velocity),
+                AttributeKey::Role(ElementRole::Age),
             ]
         );
-        assert!(filter("color.age > 0.0").condition_roles() == [ElementRole::Color]);
+        assert_eq!(
+            roles_read("color.a > 0.0"),
+            [AttributeKey::Role(ElementRole::Color)]
+        );
     }
 
-    /// A Table spawner's column is read by its name, in its own encoding; a name no role nor
-    /// column has is read nowhere.
+    /// A Table spawner's column is read by its name, in its own encoding.
     #[test]
     fn a_condition_reads_the_columns_it_names() {
         let weight = SlotId::new("weight").unwrap();
         let columns = [(weight.clone(), Encoding::Number(FloatWidth::F32))];
-        let reads =
-            filter("weight > 2.0 && age < heaviness").condition_reads(&columns, Dimension::Two);
+        let reads = filter("weight > 2.0 && age < 1.0")
+            .condition_reads(&columns, Dimension::Two)
+            .unwrap();
         assert_eq!(
             reads,
             [
                 (
-                    AttributeKey::Column(weight),
+                    AttributeKey::Role(ElementRole::Age),
                     Encoding::Number(FloatWidth::F32)
                 ),
                 (
-                    AttributeKey::Role(ElementRole::Age),
+                    AttributeKey::Column(weight),
                     Encoding::Number(FloatWidth::F32)
                 ),
             ]
@@ -217,6 +261,21 @@ mod tests {
         for wrong in ["age + 1.0", "age >", "nothing > 1.0", "weight > 1.0"] {
             let error = filter(wrong).verify(&columns, Dimension::Two).unwrap_err();
             assert_eq!(error.kind(), utils::ErrorKind::User, "{wrong}");
+        }
+    }
+
+    /// Spliced into its function, a condition closing it early would put its own code in every
+    /// kernel testing it.
+    #[test]
+    fn a_condition_injecting_code_is_the_user_s_error() {
+        for injected in [
+            "true; } fn main() -> bool { return true",
+            "true; } const x = 1.0; fn other() -> bool { return true",
+            "true; return false",
+            "true; loop { } return true",
+        ] {
+            let error = filter(injected).verify(&[], Dimension::Two).unwrap_err();
+            assert_eq!(error.kind(), utils::ErrorKind::User, "{injected}");
         }
     }
 }

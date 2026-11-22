@@ -13,6 +13,9 @@ pub enum Dimension {
     Three,
 }
 
+/// The names [`Dimension::aliases_wgsl`] declares.
+pub(super) const ALIASES: [&str; 2] = ["Vec", "Rotation"];
+
 impl Dimension {
     /// The WGSL declaring `Vec` and `Rotation` (an angle in 2D, a quaternion in 3D).
     pub fn aliases_wgsl(self) -> &'static str {

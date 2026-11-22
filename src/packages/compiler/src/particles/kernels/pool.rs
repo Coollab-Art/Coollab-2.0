@@ -8,6 +8,7 @@
 use super::{
     Entry, Kernel, Purpose, attribute_binding, compose_kernel, local_name, stages, update_stages,
 };
+use crate::particles::system_plan::source_hash;
 use crate::particles::{
     AtBirth, AttributeKey, Birth, Composition, ParticleSystemPlan, RuleInstance, SpawnSource,
     StageKind, Storage, SystemSource, TableSpawner, Writer, attribute_wgsl_type,
@@ -92,10 +93,10 @@ pub fn stored_roles(plan: &ParticleSystemPlan) -> Vec<(ElementRole, Encoding)> {
             // TODO(Particles) a public custom attribute's column, `<instance label>.<id>`, once a
             // slot id can carry it.
             (AttributeKey::Custom(..), _) => None,
-            // A column of its own, after the roles' (`ParticleSystemPlan::columns`).
+            // A column of its own, after the roles' (`ParticleSystemPlan::copied_columns`).
             (AttributeKey::Column(_), _) => None,
             // Hidden.
-            (AttributeKey::Spawner, _) => None,
+            (AttributeKey::Source, _) => None,
             (AttributeKey::Role(role), Storage::ReadOnly | Storage::ReadWrite) => {
                 Some((*role, attribute.encoding))
             }
@@ -145,7 +146,7 @@ pub fn spawn_kernel(
     let birth = birth_of_spawner(plan, index)?;
     let (spawn, columns) = match birth.source {
         SpawnSource::SpawnerRule(id) => (Some((id, StageKind::Spawn)), Vec::new()),
-        SpawnSource::TableSpawner(id) => (None, table_columns(table_spawner(source, id)?)),
+        SpawnSource::TableSpawner(id) => (None, table_attributes(table_spawner(source, id)?)),
         SpawnSource::Population(_) => {
             return Err(internal_error!(
                 "a population's births in a spawning kernel"
@@ -155,7 +156,9 @@ pub fn spawn_kernel(
     let called = (spawn.into_iter())
         .chain(stages(&birth.init_order, StageKind::Init))
         .collect();
-    let purpose = Purpose::Spawn { columns: &columns };
+    let purpose = Purpose::Spawn {
+        from_columns: &columns,
+    };
     compose_kernel(source, plan, purpose, &called, |entry| {
         entry.spawn_wgsl(index)
     })
@@ -163,10 +166,10 @@ pub fn spawn_kernel(
 
 /// The attributes the columns of `spawner`'s Table give the particles it gives birth to: those
 /// playing a role, then its role-less ones.
-pub fn table_columns(spawner: &TableSpawner) -> Vec<AttributeKey> {
+pub fn table_attributes(spawner: &TableSpawner) -> Vec<AttributeKey> {
     (spawner.roles.iter())
         .map(|role| AttributeKey::Role(*role))
-        .chain((spawner.forwarded.iter()).map(|(id, _)| AttributeKey::Column(id.clone())))
+        .chain((spawner.copied_columns.iter()).map(|(id, _)| AttributeKey::Column(id.clone())))
         .collect()
 }
 
@@ -359,14 +362,6 @@ pub(super) fn pool_bindings(
     })
 }
 
-/// The index of `birth` among `plan`'s births: what its particles' hidden source holds
-/// (`AttributeKey::Spawner`).
-fn birth_index(plan: &ParticleSystemPlan, birth: &Birth) -> Result<usize> {
-    (plan.births.iter())
-        .position(|candidate| candidate.source == birth.source)
-        .internal_context("a birth missing from its plan")
-}
-
 fn birth_of_spawner(plan: &ParticleSystemPlan, index: usize) -> Result<&Birth> {
     spawner_births(plan)
         .get(index)
@@ -482,9 +477,7 @@ impl Entry<'_> {
             let local = local_name(&attribute.key, self.rules)?;
             // What its pool owns, no row gives.
             let column = match attribute.key.at_birth() {
-                AtBirth::FromItsRow => (self.column_bindings.iter())
-                    .find(|(candidate, _)| *candidate == attribute.key)
-                    .map(|(_, name)| format!("{name}[index]")),
+                AtBirth::FromItsRow => self.column(&attribute.key)?,
                 AtBirth::FromItsPool => None,
             };
             let value = match (column, &attribute.key) {
@@ -492,7 +485,7 @@ impl Entry<'_> {
                 (None, AttributeKey::Role(ElementRole::Id)) => {
                     format!("{COUNTERS}[{}] + index", counters.first_id)
                 }
-                (None, AttributeKey::Spawner) => format!("{}u", birth_index(self.plan, birth)?),
+                (None, AttributeKey::Source) => format!("{}u", source_hash(spawner)),
                 (
                     None,
                     AttributeKey::Role(_) | AttributeKey::Custom(..) | AttributeKey::Column(_),

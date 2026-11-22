@@ -101,10 +101,10 @@ fn an_init_rule_writes_over_a_table_spawner_s_column() {
     assert_eq!(position.set, Some(Writer::Rule(id(1), StageKind::Init)));
 }
 
-/// Each role-less column a Table spawner forwards is an attribute its particles copy at birth,
-/// never written after; two spawners forwarding a column of one name share its attribute.
+/// Each role-less column a Table spawner copies is an attribute its particles copy at birth,
+/// never written after; two spawners copying a column of one name share its attribute.
 #[test]
-fn each_forwarded_column_is_an_attribute_written_at_birth() {
+fn each_copied_column_is_an_attribute_written_at_birth() {
     let number = Encoding::Number(FloatWidth::F32);
     let vector = Encoding::Vector2(FloatWidth::F32);
     let source = SystemSource {
@@ -116,7 +116,7 @@ fn each_forwarded_column_is_an_attribute_written_at_birth() {
     };
     let plan = plan_particle_system(&source).unwrap();
     assert_eq!(
-        plan.columns(),
+        plan.copied_columns(),
         [(slot("heading"), vector), (slot("weight"), number)]
     );
     let storages: Vec<Storage> = (plan.attributes.iter())
@@ -169,7 +169,7 @@ fn init() -> InitOut { return InitOut(0.5); }
     let spawner_storage = |rules: Vec<RuleInstance>, populations| {
         let plan = plan_particle_system(&system(rules, populations)).unwrap();
         (plan.attributes.iter())
-            .find(|attribute| attribute.key == AttributeKey::Spawner)
+            .find(|attribute| attribute.key == AttributeKey::Source)
             .map(|attribute| attribute.storage)
     };
     let filtered = |counter, rule| RuleInstance {
@@ -657,13 +657,13 @@ fn population(counter: u64) -> Population {
     }
 }
 
-/// A Table spawner whose Table's column plays the position, forwarding its role-less columns
-/// `forwarded`.
-fn table_spawner(counter: u64, forwarded: Vec<(SlotId, Encoding)>) -> TableSpawner {
+/// A Table spawner whose Table's column plays the position, copying its role-less columns
+/// `copied_columns`.
+fn table_spawner(counter: u64, copied_columns: Vec<(SlotId, Encoding)>) -> TableSpawner {
     TableSpawner {
         id: id(counter),
         roles: vec![ElementRole::Position],
-        forwarded,
+        copied_columns,
     }
 }
 

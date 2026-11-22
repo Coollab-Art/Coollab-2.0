@@ -1,5 +1,5 @@
-//! A Spray of orange particles - Init Color at its default - and Color over Life from blue to
-//! blue, filtered by the condition `age > 0.5`: each particle turns blue once half a second old,
+//! A Spray of orange particles - Init Color at its default - and Color over Life held at blue,
+//! filtered by the condition `age > 0.5`: each particle turns blue once half a second old,
 //! the young ones near the Spray's origin staying orange. The condition reads `age`, which the
 //! system keeps for it. Frame 60 is a second in.
 

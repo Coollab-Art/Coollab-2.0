@@ -7,9 +7,12 @@ use runtime::texture_format_of;
 use slots::{Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth};
 use utils::Result;
 
-/// The light of two images added, pixel by pixel, at the size of `a`, in linear light and floats:
-/// several particle renderers' images composed into one, in no order, as their additive
-/// blending would have drawn them into one image. Opaque.
+/// The light of `a` and `b` added, pixel by pixel, at `a`'s size (`b` clamped at its edge), in
+/// linear light and floats ([`ADDED_LIGHT_ENCODING`]). Opaque: whatever alpha either had is lost.
+// TODO(Particles) N images summed in one pass, rather than N-1 passes chained, once a scene
+// draws with many renderers.
+// TODO(Particles) a particle scene with two or more renderers keeps the alpha they drew, as one
+// with a single renderer does: added, it is lost.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnAddedImages {
     pub label: Option<String>,
@@ -27,8 +30,9 @@ impl DtnAddedImages {
     }
 }
 
-/// What it adds in and draws into: linear light, in floats, past 1 where light adds up.
-const ADDED_ENCODING: Encoding = Encoding::Color {
+/// What light added up is held in: linear, in floats, past 1 where it adds up. Opaque: light added
+/// onto opaque black stays opaque.
+pub const ADDED_LIGHT_ENCODING: Encoding = Encoding::Color {
     storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
     space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Opaque,
@@ -54,7 +58,7 @@ impl TypedDataNode for DtnAddedImages {
         let b = self.b.require_producer()?;
         let color_attachment = {
             let image = {
-                let mut image = DtnUninitializedImage::new(ADDED_ENCODING)?;
+                let mut image = DtnUninitializedImage::new(ADDED_LIGHT_ENCODING)?;
                 image.size.connect(graph.add_node(DtnImageSize::new(a)));
                 graph.add_node(image)
             };
@@ -62,10 +66,10 @@ impl TypedDataNode for DtnAddedImages {
             attachment.image.connect(image)?;
             graph.add_node(attachment)
         };
-        let accepts = || Accepts::only(ADDED_ENCODING);
+        let accepts = || Accepts::only(ADDED_LIGHT_ENCODING);
         let mut pass = DtnFullscreenPass::new(
             ADDED_FRAGMENT,
-            texture_format_of(&ADDED_ENCODING)?,
+            texture_format_of(&ADDED_LIGHT_ENCODING)?,
             TextureReads::ByName(vec![
                 ("a".to_owned(), accepts()),
                 ("b".to_owned(), accepts()),

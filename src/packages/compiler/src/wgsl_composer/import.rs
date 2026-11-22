@@ -66,6 +66,10 @@ impl PreludeItems {
         )
     }
 
+    pub(super) fn iter(&self) -> impl Iterator<Item = (&String, Item)> {
+        self.0.iter().map(|(name, item)| (name, *item))
+    }
+
     pub(super) fn item(&self, name: &str) -> Option<Item> {
         self.0.get(name).copied()
     }

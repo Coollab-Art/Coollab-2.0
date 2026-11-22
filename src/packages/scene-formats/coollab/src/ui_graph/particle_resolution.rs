@@ -246,7 +246,7 @@ fn loser(conflict: &Conflict, winners: &BTreeSet<NodeId>) -> Option<TurnOff> {
         // One rule instance's own attribute: two of its stages, which its
         // reflection refuses. A Table's column and the source: no rule writes them.
         Conflict::TwoSets {
-            attribute: AttributeKey::Custom(..) | AttributeKey::Column(_) | AttributeKey::Spawner,
+            attribute: AttributeKey::Custom(..) | AttributeKey::Column(_) | AttributeKey::Source,
             ..
         } => None,
     }

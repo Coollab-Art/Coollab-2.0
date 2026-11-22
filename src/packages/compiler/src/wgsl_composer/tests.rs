@@ -125,7 +125,7 @@ fn force_(p: In) -> Out { return Out(swirl(p.position)); }
             velocity = written.part_member(&names, "Out", "velocity2")?,
         ))
     });
-    assert!(wgsl.is_ok(), "{wgsl:?}");
+    assert!(wgsl.is_ok(), "{:?}", wgsl.err());
 }
 
 #[test]
@@ -135,8 +135,39 @@ struct In { position: vec2f }
 struct Out { velocity: vec2f }
 fn force(heights: In) -> Out { var speeds = heights.position; return Out(speeds); }
 ";
-    // `finish` refuses a shader whose bindings were renamed.
-    assert!(compose(&[part]).is_ok());
+    let mut composer = WgslComposer::new(PRELUDE).unwrap();
+    let names = composer.add_part(part).unwrap();
+    let composed = composer
+        .finish(|written| entry_calling(written, &[names]))
+        .unwrap();
+    assert_eq!(composed.binding("speeds").unwrap(), "speeds");
+}
+
+/// A pass dispatching the shader names its pins by what the shader binds: the names naga's writer
+/// gives, a trailing digit included.
+#[test]
+fn a_binding_and_a_member_the_writer_renames_are_given_by_their_written_names() {
+    let prelude = r"
+struct Parameters { scale2: f32 }
+@group(0) @binding(0) var<uniform> parameters: Parameters;
+@group(0) @binding(1) var<storage, read_write> phase2: array<f32>;
+";
+    let composer = WgslComposer::new(prelude).unwrap();
+    let composed = composer
+        .finish(|written| {
+            Ok(format!(
+                "@compute @workgroup_size(1)\nfn main() {{ {phase}[0] = parameters.{scale}; }}\n",
+                phase = written.prelude_item("phase2")?,
+                scale = written.prelude_member("Parameters", "scale2")?,
+            ))
+        })
+        .unwrap();
+    let mut pass = DtnAllInOneComputePass::new(&composed.wgsl, TextureReads::NONE).unwrap();
+    assert!(pass.input_pin(composed.binding("phase2").unwrap()).is_ok());
+    assert!(
+        pass.input_pin(composed.member("Parameters", "scale2").unwrap())
+            .is_ok()
+    );
 }
 
 #[test]
@@ -150,7 +181,8 @@ fn a_part_function_nothing_calls_is_compacted_away() {
             init = written.part_item(&names, "init")?.to_owned();
             entry_calling(written, &[names])
         })
-        .unwrap();
+        .unwrap()
+        .wgsl;
     assert!(!wgsl.contains(&format!("fn {init}(")), "{wgsl}");
 }
 
@@ -195,7 +227,9 @@ fn compose(parts: &[&str]) -> Result<String> {
         .iter()
         .map(|part| composer.add_part(part))
         .collect::<Result<Vec<_>>>()?;
-    composer.finish(|written| entry_calling(written, &names))
+    Ok(composer
+        .finish(|written| entry_calling(written, &names))?
+        .wgsl)
 }
 
 /// Adds each part's `force`, in order, to every speed.

@@ -434,7 +434,7 @@ fn reflect_in_dimension(
         built_in_functions_wgsl("0.0", dimension),
         dimension.aliases_wgsl()
     );
-    let module = parse_validated_wgsl(&text, "the rule")?;
+    let (module, _) = parse_validated_wgsl(&text, "the rule")?;
     let mut reader = StageReader {
         module: &module,
         text: &text,

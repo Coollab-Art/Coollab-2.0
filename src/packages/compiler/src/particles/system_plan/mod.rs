@@ -59,7 +59,7 @@ pub struct TableSpawner {
     pub roles: Vec<ElementRole>,
     /// Its Table's role-less columns each particle it gives birth to copies from its row
     /// (`AttributeKey::Column`), each in the encoding the GPU reads it in.
-    pub forwarded: Vec<(SlotId, Encoding)>,
+    pub copied_columns: Vec<(SlotId, Encoding)>,
 }
 
 /// What creates particles: the population, a spawner rule (one defining `emit_count`), or a
@@ -87,15 +87,15 @@ impl SpawnSource {
 pub enum AttributeKey {
     Role(ElementRole),
     Custom(NodeId, SlotId),
-    /// A role-less column of the Tables of the Table spawners forwarding one of this name
-    /// (`TableSpawner::forwarded`): each particle they give birth to copies it from its row - a
-    /// particle is a snapshot of its row - a particle of another source holding zero. A column of
-    /// the output Table, by its name (`283-Spawn from Table and Deaths Table.md`).
+    /// A role-less column of the Tables of the Table spawners copying one of this name
+    /// (`TableSpawner::copied_columns`): each particle they give birth to copies it from its row
+    /// - a particle is a snapshot of its row - a particle of another source holding zero. A
+    /// column of the output Table, by its name (`283-Spawn from Table and Deaths Table.md`).
     Column(SlotId),
-    /// The index among the plan's births of the source a particle was born of: kept only when a
-    /// filter tests it (`ParticleFilter::sources`), on a stage other than `init` or on a
-    /// renderer. Folded in a fixed population, whose one source is its population.
-    Spawner,
+    /// The source a particle was born of, as [`source_hash`] gives it, written at its birth: kept
+    /// only when a filter tests it (`ParticleFilter::sources`), on a stage other than `init` or
+    /// on a renderer. Folded in a fixed population, whose one source is its population.
+    Source,
 }
 
 impl AttributeKey {
@@ -105,7 +105,7 @@ impl AttributeKey {
         match self {
             AttributeKey::Role(role) => role_at_birth(*role),
             AttributeKey::Column(_) => AtBirth::FromItsRow,
-            AttributeKey::Custom(..) | AttributeKey::Spawner => AtBirth::FromItsPool,
+            AttributeKey::Custom(..) | AttributeKey::Source => AtBirth::FromItsPool,
         }
     }
 
@@ -117,7 +117,7 @@ impl AttributeKey {
             AttributeKey::Role(role) => format!("role {}", role.slot_id()),
             AttributeKey::Custom(rule, id) => format!("custom {rule} {id}"),
             AttributeKey::Column(id) => format!("column {id}"),
-            AttributeKey::Spawner => "spawner".to_owned(),
+            AttributeKey::Source => "source".to_owned(),
         };
         StateId::named(&format!("{purpose} {key}"))
     }
@@ -205,11 +205,11 @@ impl ParticleSystemPlan {
     /// The role-less columns of the Table spawners' Tables its particles copy at birth
     /// (`AttributeKey::Column`), each with its encoding: the output Table's columns after the
     /// roles', and what a filter's condition may name besides them.
-    pub fn columns(&self) -> Vec<(SlotId, Encoding)> {
+    pub fn copied_columns(&self) -> Vec<(SlotId, Encoding)> {
         (self.attributes.iter())
             .filter_map(|attribute| match &attribute.key {
                 AttributeKey::Column(id) => Some((id.clone(), attribute.encoding)),
-                AttributeKey::Role(_) | AttributeKey::Custom(..) | AttributeKey::Spawner => None,
+                AttributeKey::Role(_) | AttributeKey::Custom(..) | AttributeKey::Source => None,
             })
             .collect()
     }
@@ -355,7 +355,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
                 .collect();
             Ok(Birth {
                 source: birth.source,
-                init_order: order_by_reads_and_writes(&accesses(&inits, StageKind::Init))?,
+                init_order: order_by_reads_and_writes(&accesses(source, &inits, StageKind::Init)?)?,
                 compositions: finish(birth.compositions),
             })
         })
@@ -364,11 +364,13 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         let constraining = rules_defining(source, StageKind::Constrain);
         let (hard, soft): (Vec<_>, Vec<_>) =
             constraining.into_iter().partition(|rule| rule.rule.hard);
-        let mut constraints = order_by_reads_and_writes(&accesses(&soft, StageKind::Constrain))?;
+        let mut constraints =
+            order_by_reads_and_writes(&accesses(source, &soft, StageKind::Constrain)?)?;
         constraints.extend(order_by_reads_and_writes(&accesses(
+            source,
             &hard,
             StageKind::Constrain,
-        ))?);
+        )?)?);
         constraints
     };
     let evolving = rules_defining(source, StageKind::Evolve);
@@ -381,7 +383,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         advance_age,
         dies_of_age,
         constraints,
-        evolve_order: order_by_reads_and_writes(&accesses(&evolving, StageKind::Evolve))?,
+        evolve_order: order_by_reads_and_writes(&accesses(source, &evolving, StageKind::Evolve)?)?,
         evolve_compositions: finish(update_compositions(source, StageKind::Evolve)),
         kills: ids_defining(source, StageKind::Kill),
         attributes,
@@ -410,11 +412,11 @@ fn attributes(
     for roles in tables {
         born.extend(roles.iter().map(|role| AttributeKey::Role(*role)));
     }
-    let columns = forwarded_columns(source);
+    let columns = copied_columns_of(&source.table_spawners);
     born.extend((columns.iter()).map(|(id, _)| AttributeKey::Column(id.clone())));
     for rule in &source.rules {
         for stage in &rule.rule.stages {
-            read.extend(stage_reads(rule, stage.kind));
+            read.extend(stage_reads(source, rule, stage.kind)?);
             let written = stage_writes(rule, stage.kind);
             match stage.kind {
                 StageKind::Spawn | StageKind::Init => born.extend(written),
@@ -438,15 +440,15 @@ fn attributes(
         read.insert(AttributeKey::Role(ElementRole::Lifetime));
     }
     // Given at birth by each spawning kernel; a fixed population's one source is folded.
-    if mode == Mode::Pool && read.contains(&AttributeKey::Spawner) {
-        born.insert(AttributeKey::Spawner);
+    if mode == Mode::Pool && read.contains(&AttributeKey::Source) {
+        born.insert(AttributeKey::Source);
     }
     for key in born.iter().chain(&updated) {
         let is_public = match key {
             AttributeKey::Role(_) | AttributeKey::Column(_) => true,
             AttributeKey::Custom(id, attribute) => custom_attribute(source, *id, attribute)
                 .is_some_and(|declaration| declaration.public),
-            AttributeKey::Spawner => false,
+            AttributeKey::Source => false,
         };
         if is_public {
             read.insert(key.clone());
@@ -485,20 +487,20 @@ fn encoding_of(source: &SystemSource, key: &AttributeKey) -> Option<Encoding> {
             .iter()
             .find(|(dimension, _)| *dimension == source.dimension)
             .map(|(_, encoding)| *encoding),
-        AttributeKey::Column(id) => (forwarded_columns(source).into_iter())
-            .find(|(forwarded, _)| forwarded == id)
+        AttributeKey::Column(id) => (copied_columns_of(&source.table_spawners).into_iter())
+            .find(|(copied, _)| copied == id)
             .map(|(_, encoding)| encoding),
-        AttributeKey::Spawner => Some(Encoding::Integer(IntWidth::U32)),
+        AttributeKey::Source => Some(Encoding::Integer(IntWidth::U32)),
     }
 }
 
-/// The role-less columns `source`'s Table spawners copy into their particles, each once - the
-/// spawners forwarding a column of one name share its attribute, in the encoding of the first -
-/// in the spawners' order: the output Table's, and what a filter's condition may name besides
-/// the roles.
-pub fn forwarded_columns(source: &SystemSource) -> Vec<(SlotId, Encoding)> {
+/// The role-less columns `table_spawners` copy into their particles, each once - the spawners
+/// copying a column of one name share its attribute, in the encoding of the first - in the
+/// spawners' order: the output Table's, and what a filter's condition may name besides the roles
+/// ([`ParticleSystemPlan::copied_columns`] once planned).
+pub fn copied_columns_of(table_spawners: &[TableSpawner]) -> Vec<(SlotId, Encoding)> {
     let mut columns: Vec<(SlotId, Encoding)> = Vec::new();
-    for (id, encoding) in (source.table_spawners.iter()).flat_map(|spawner| &spawner.forwarded) {
+    for (id, encoding) in (table_spawners.iter()).flat_map(|spawner| &spawner.copied_columns) {
         if !columns.iter().any(|(taken, _)| taken == id) {
             columns.push((id.clone(), *encoding));
         }
@@ -640,13 +642,18 @@ fn ids_defining(source: &SystemSource, kind: StageKind) -> Vec<NodeId> {
         .collect()
 }
 
-fn accesses(rules: &[&RuleInstance], kind: StageKind) -> Vec<RuleAccess> {
-    rules
-        .iter()
-        .map(|rule| RuleAccess {
-            id: rule.id,
-            reads: stage_reads(rule, kind).into_iter().collect(),
-            writes: stage_writes(rule, kind).into_iter().collect(),
+fn accesses(
+    source: &SystemSource,
+    rules: &[&RuleInstance],
+    kind: StageKind,
+) -> Result<Vec<RuleAccess>> {
+    (rules.iter())
+        .map(|rule| {
+            Ok(RuleAccess {
+                id: rule.id,
+                reads: stage_reads(source, rule, kind)?.into_iter().collect(),
+                writes: stage_writes(rule, kind).into_iter().collect(),
+            })
         })
         .collect()
 }
@@ -690,20 +697,36 @@ pub(super) fn stage_written_fields(
         .filter_map(|field| Some((attribute_key(rule, field)?, field.clone())))
         .filter(|(key, _)| match key {
             AttributeKey::Role(role) => !rule.undriven.contains(role),
-            AttributeKey::Custom(..) | AttributeKey::Column(_) | AttributeKey::Spawner => true,
+            AttributeKey::Custom(..) | AttributeKey::Column(_) | AttributeKey::Source => true,
         })
         .collect()
 }
 
 /// What `rule` reads in its stage `kind`: a `normalized_age`, the age and the lifetime it derives
-/// from; and what its filter tests there (`filter_reads`).
-fn stage_reads(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
+/// from; and what its filter tests there (`filter_reads`). A user error on a filter's condition
+/// that does not compile (`ParticleFilter::verify`).
+fn stage_reads(
+    source: &SystemSource,
+    rule: &RuleInstance,
+    kind: StageKind,
+) -> Result<Vec<AttributeKey>> {
     let Some(stage) = rule.rule.stage(kind) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    let mut reads = filter_reads(&rule.filter, kind);
+    let mut reads = match kind.is_filtered() {
+        true => {
+            let sources = match kind {
+                StageKind::Init => SourcesTested::AtBirth,
+                _ => SourcesTested::PerParticle,
+            };
+            let columns = copied_columns_of(&source.table_spawners);
+            filter_reads(&rule.filter, &columns, source.dimension, sources)
+                .map_err(|error| error.attach(rule.id))?
+        }
+        false => Vec::new(),
+    };
     let Some(input) = &stage.input else {
-        return reads;
+        return Ok(reads);
     };
     reads.extend((input.fields.iter()).flat_map(|field| match field {
         Field::NormalizedAge => vec![
@@ -714,29 +737,51 @@ fn stage_reads(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
             attribute_key(rule, field).into_iter().collect()
         }
     }));
-    reads
+    Ok(reads)
 }
 
-/// What `filter` tests for a stage `kind` to run: its condition's roles, and each particle's
-/// source - except on `init`, whose source filter picks the births it joins instead - nothing
-/// for a stage that runs unfiltered. The Table spawners' columns it names are kept anyway, as the
-/// output Table's, and no rule writes them.
-pub(super) fn filter_reads(filter: &ParticleFilter, kind: StageKind) -> Vec<AttributeKey> {
-    if !kind.is_filtered() {
-        return Vec::new();
-    }
-    let mut reads: Vec<AttributeKey> = (filter.condition_roles().into_iter())
-        .map(AttributeKey::Role)
+/// Where a filter's sources are tested.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum SourcesTested {
+    /// On each particle, through its hidden source (`AttributeKey::Source`).
+    PerParticle,
+    /// By the births an Init rule joins: no particle is tested.
+    AtBirth,
+}
+
+/// What `filter` tests: the roles its condition reads, over the roles and the Table spawners'
+/// `columns` in `dimension`, and each particle's source when they are tested on it. The columns
+/// it reads are kept anyway, as the output Table's, and no rule writes them. A user error on a
+/// condition that does not compile (`ParticleFilter::verify`).
+pub(super) fn filter_reads(
+    filter: &ParticleFilter,
+    columns: &[(SlotId, Encoding)],
+    dimension: Dimension,
+    sources: SourcesTested,
+) -> Result<Vec<AttributeKey>> {
+    let mut reads: Vec<AttributeKey> = (filter.condition_reads(columns, dimension)?.into_iter())
+        .map(|(key, _)| key)
+        .filter(|key| matches!(key, AttributeKey::Role(_)))
         .collect();
-    if kind != StageKind::Init && !filter.sources.is_empty() {
-        reads.push(AttributeKey::Spawner);
+    if sources == SourcesTested::PerParticle && !filter.sources.is_empty() {
+        reads.push(AttributeKey::Source);
     }
-    reads
+    Ok(reads)
 }
 
-/// What a renderer's `filter` tests: its condition's roles, and each particle's source.
-pub(super) fn drawn_reads(filter: &ParticleFilter) -> Vec<AttributeKey> {
-    filter_reads(filter, StageKind::Force)
+/// What a particle's hidden source holds for one born of the source placed by `source`
+/// (`AttributeKey::Source`): its own, whatever the system's other sources, so a recompile adding
+/// or removing one keeps every living particle's; stable across runs (`utils::stable_hash`).
+/// Never 0, which a particle born before the attribute existed holds: of no source a filter
+/// names.
+pub fn source_hash(source: NodeId) -> u32 {
+    let hash = utils::stable_hash(&source.to_string());
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the two halves folded into one u32"
+    )]
+    let folded = (hash ^ (hash >> 32)) as u32;
+    folded.max(1)
 }
 
 pub(super) fn attribute_key(rule: &RuleInstance, field: &Field) -> Option<AttributeKey> {

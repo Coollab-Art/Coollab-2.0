@@ -4,6 +4,7 @@ use super::roles::column_playing;
 use super::{Dimension, attribute_wgsl_type, role_default_wgsl, role_encoding};
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass, TextureReads, UniformFields};
+use crate::image::ADDED_LIGHT_ENCODING;
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::table::DtnRowCount;
@@ -11,10 +12,7 @@ use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::prelude::{ColorValue, IntegerValue, NormalizedValue, Value};
-use slots::{
-    AlphaEncoding, Bundle, ColorRange, ColorSpace, ColorStorage, ElementRole, Encoding, FloatWidth,
-    InheritedRole, NormalizedWidth, Role, Table,
-};
+use slots::{Bundle, ElementRole, Encoding, InheritedRole, NormalizedWidth, Role, Table};
 use utils::{Result, user_error};
 
 /// The roles a sprite reads, each from the column playing it, else its default
@@ -27,7 +25,7 @@ const READ_ROLES: [ElementRole; 4] = [
 ];
 
 /// Draws each row of a Table as a disc, soft or crisp as its `hardness` says, its light added
-/// onto black in linear light, into a float image ([`SPRITES_ENCODING`]): centred at its
+/// onto black in linear light, into a float image ([`ADDED_LIGHT_ENCODING`]): centred at its
 /// `position`, of its `radius`, in its `color` times its `opacity`. One instanced quad per row,
 /// its vertex stage reading each column it finds by role from a storage buffer by
 /// `instance_index`.
@@ -110,7 +108,7 @@ impl TypedDataNode for DtnParticleSprites {
             graph.add_node(split)
         };
         let color_attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(SPRITES_ENCODING);
+            let mut attachment = DtnInitialColorAttachment::new(ADDED_LIGHT_ENCODING);
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -124,7 +122,7 @@ impl TypedDataNode for DtnParticleSprites {
             pass.add_color_target(
                 "color",
                 wgpu::ColorTargetState {
-                    format: texture_format_of(&SPRITES_ENCODING)?,
+                    format: texture_format_of(&ADDED_LIGHT_ENCODING)?,
                     blend: Some(ADDITIVE),
                     write_mask: wgpu::ColorWrites::ALL,
                 },
@@ -149,14 +147,6 @@ impl TypedDataNode for DtnParticleSprites {
         mesh_pass.output_pin_named("color")?.try_typed()
     }
 }
-
-/// What the sprites draw into: linear light, so overlapping discs add up as light does, in floats,
-/// past 1 where many overlap. Opaque: the discs add light onto opaque black, which stays opaque.
-const SPRITES_ENCODING: Encoding = Encoding::Color {
-    storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
-    space: ColorSpace::LinearSrgb,
-    alpha: AlphaEncoding::Opaque,
-};
 
 /// Each disc's light - its colour premultiplied by its coverage and alpha, as the fragment stage
 /// writes it - added onto what is there: discs overlapping brighten. The alpha stays the clear's.

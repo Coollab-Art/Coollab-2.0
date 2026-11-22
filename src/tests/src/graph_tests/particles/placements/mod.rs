@@ -124,7 +124,7 @@ fn scene() -> Result<(DataGraph, Interface, Table)> {
     )?;
     system.population()?.connect(points)?;
     let particle_table = system.output_table().clone();
-    let outputs = system.outputs().to_vec();
+    let outputs = system.readable_outputs().to_vec();
     let particles = scene.add_node(system).output_pin_named("particles")?;
     scene.add_output("particles", particles);
     let interface = Interface {

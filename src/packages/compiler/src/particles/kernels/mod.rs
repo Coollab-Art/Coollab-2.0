@@ -3,13 +3,14 @@
 //! one storage buffer per stored attribute, one part per rule instance, and an entry point running
 //! one particle per invocation.
 
+use super::filter::{CONDITION, source_test};
 use super::generated::{
     RandomSeed, RuleInputKind, built_in_functions_wgsl, parameter_stored_as, parameter_wgsl_type,
     random_seed_wgsl, slot_bound_functions_wgsl,
 };
-use super::system_plan::{attribute_key, sorted, stage_written_fields};
+use super::system_plan::{attribute_key, sorted, source_hash, stage_written_fields};
 use super::{
-    AttributeKey, Birth, Composition, Dimension, Field, ParticleSystemPlan, RuleInstance,
+    AttributeKey, Birth, Composition, Dimension, Field, Mode, ParticleSystemPlan, RuleInstance,
     SpawnSource, Stage, StageKind, StageStruct, Storage, SystemSource, WriteMode, Writer,
     attribute_wgsl_type, force_encoding, role_default_wgsl, role_encoding,
 };
@@ -21,7 +22,7 @@ use runtime::NodeId;
 use runtime::operations::prelude::DtyCount;
 use slots::{Accepts, ElementRole, Encoding, InputSlot, SlotId};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use utils::{OptionExt, Result, ResultExt};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 
 mod pool;
 pub use pool::*;
@@ -37,16 +38,17 @@ pub const PLACEMENT: &str = "placement";
 /// their invocations.
 pub const ROW_COUNT: &str = "row_count";
 
-/// A kernel's WGSL and what its bindings stand for.
+/// A kernel's WGSL and what its bindings stand for, each by the name its WGSL gives it - a pin of
+/// the pass dispatching it - which naga's writer may have changed (a user's id ending in a digit).
 pub struct Kernel {
     pub wgsl: String,
     /// What it binds of the rules' inputs, one per input the stages it calls read: a field of the
     /// `parameters` uniform, after the step's own (`dt`, [`STEP`], [`PLACEMENT`]), or a texture.
     pub bound_inputs: Vec<BoundInput>,
-    /// The storage buffer of each stored attribute, by binding name.
+    /// The storage buffer of each stored attribute.
     pub attribute_bindings: Vec<(AttributeKey, String)>,
     /// The Table's columns a seeding or a spawning kernel reads, each by the attribute it gives
-    /// its particles, by binding name (`column_binding`).
+    /// its particles.
     pub column_bindings: Vec<(AttributeKey, String)>,
 }
 
@@ -151,7 +153,7 @@ pub fn seed_kernel(
         source,
         plan,
         Purpose::Seed {
-            columns: &columns,
+            from_columns: &columns,
             attribute,
         },
         &called,
@@ -251,7 +253,7 @@ fn compose_kernel(
             (called_stages(rule, called)).any(|stage| stage.kind.is_filtered());
         if filters_a_called_stage
             && let Some(condition) =
-                (rule.filter).condition_wgsl(&plan.columns(), source.dimension)?
+                (rule.filter).condition_wgsl(&plan.copied_columns(), source.dimension)?
         {
             conditions.insert(rule.id, composer.add_part(&condition)?);
         }
@@ -272,7 +274,7 @@ fn compose_kernel(
         step,
         placement: format!("parameters.{PLACEMENT}"),
     };
-    let wgsl = composer.finish(|written| {
+    let composed = composer.finish(|written| {
         entry_wgsl(&Entry {
             dimension: source.dimension,
             random_seed: &random_seed,
@@ -285,13 +287,36 @@ fn compose_kernel(
             column_bindings: &interface.column_bindings,
         })
     })?;
+    // Named as the shader names them, which a user's id ending in a digit renames.
+    let written_bindings = |bindings: Vec<(AttributeKey, String)>| -> Result<_> {
+        (bindings.into_iter())
+            .map(|(key, name)| Ok((key, composed.binding(&name)?.to_owned())))
+            .collect::<Result<Vec<_>>>()
+    };
+    let attribute_bindings = written_bindings(interface.attribute_bindings)?;
+    let column_bindings = written_bindings(interface.column_bindings)?;
+    let bound_inputs = (interface.bound_inputs.into_iter())
+        .map(|input| {
+            let name = match input.binding {
+                InputBinding::Uniform { .. } => composed.member(PARAMETERS_STRUCT, &input.name)?,
+                InputBinding::Texture { .. } => composed.binding(&input.name)?,
+            };
+            Ok(BoundInput {
+                name: name.to_owned(),
+                ..input
+            })
+        })
+        .collect::<Result<_>>()?;
     Ok(Kernel {
-        wgsl,
-        bound_inputs: interface.bound_inputs,
-        attribute_bindings: interface.attribute_bindings,
-        column_bindings: interface.column_bindings,
+        wgsl: composed.wgsl,
+        bound_inputs,
+        attribute_bindings,
+        column_bindings,
     })
 }
+
+/// The struct of the `parameters` uniform.
+const PARAMETERS_STRUCT: &str = "Parameters";
 
 /// The inputs a rule reads at run time in `dimension`: its compile-time toggles shape the code
 /// instead.
@@ -372,7 +397,7 @@ fn kernel_interface(
     // A struct needs a member.
     if !fields.is_empty() {
         wgsl += &format!(
-            "struct Parameters {{\n{fields}}}\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n"
+            "struct {PARAMETERS_STRUCT} {{\n{fields}}}\n@group(0) @binding(0) var<uniform> parameters: {PARAMETERS_STRUCT};\n"
         );
     }
     let mut attribute_bindings = Vec::new();
@@ -406,11 +431,11 @@ fn kernel_interface(
         );
         attribute_bindings.push((attribute.key.clone(), name));
     }
-    if let Purpose::Seed { columns, .. } | Purpose::Spawn { columns } = purpose {
-        for key in columns {
+    if let Purpose::Seed { from_columns, .. } | Purpose::Spawn { from_columns } = purpose {
+        for key in from_columns {
             let encoding = match key {
                 AttributeKey::Role(role) => role_encoding(*role, source.dimension),
-                AttributeKey::Column(_) | AttributeKey::Custom(..) | AttributeKey::Spawner => {
+                AttributeKey::Column(_) | AttributeKey::Custom(..) | AttributeKey::Source => {
                     (plan.attributes.iter())
                         .find(|attribute| attribute.key == *key)
                         .map(|attribute| attribute.encoding)
@@ -462,13 +487,13 @@ enum Purpose<'a> {
     PoolUpdate { kills: bool },
     /// Gives birth to one spawner's particles: a Table spawner's from its Table's columns giving
     /// these attributes, a spawner rule's from none.
-    Spawn { columns: &'a [AttributeKey] },
+    Spawn { from_columns: &'a [AttributeKey] },
     /// Decides how many particles each of the system's spawners gives birth to.
     Emit,
     /// Gives `attribute` its first value, from the population's columns giving these attributes
     /// and the Init rules.
     Seed {
-        columns: &'a [AttributeKey],
+        from_columns: &'a [AttributeKey],
         attribute: &'a AttributeKey,
     },
 }
@@ -490,9 +515,9 @@ fn local_name(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
                 .with_internal_context(|| format!("no rule {id} in the system"))?;
             format!("custom{index}_{attribute}")
         }
-        // Never ending in a digit, which the WGSL writer would rename in a binding's name.
-        AttributeKey::Column(id) => format!("{id}_column"),
-        AttributeKey::Spawner => "spawn_source".to_owned(),
+        // Apart from the roles' and the entry point's own locals.
+        AttributeKey::Column(id) => format!("column_{id}"),
+        AttributeKey::Source => "source".to_owned(),
     })
 }
 
@@ -503,7 +528,7 @@ fn attribute_binding(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<Stri
 
 /// The binding of the column of a Table giving its particles `key`, which a seeding or a spawning
 /// kernel reads.
-pub fn column_binding(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
+fn column_binding(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
     Ok(format!("table_{}", local_name(key, rules)?))
 }
 
@@ -575,9 +600,7 @@ impl Entry<'_> {
         let mut body = String::new();
         for attribute in &self.plan.attributes {
             let local = local_name(&attribute.key, self.rules)?;
-            let column = (self.column_bindings.iter())
-                .find(|(candidate, _)| *candidate == attribute.key)
-                .map(|(_, name)| format!("{name}[index]"));
+            let column = self.column(&attribute.key)?;
             let value = match (column, &attribute.key) {
                 (Some(column), _) => column,
                 (None, AttributeKey::Role(ElementRole::Id)) => "index".to_owned(),
@@ -629,12 +652,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     fn default_wgsl(&self, attribute: &super::Attribute) -> Result<String> {
         match &attribute.key {
             AttributeKey::Role(role) => role_default_wgsl(*role, self.dimension),
-            // A particle of no Table forwarding the column holds zero.
+            // A particle of no Table copying the column holds zero.
             AttributeKey::Custom(..) | AttributeKey::Column(_) => {
                 Ok(format!("{}()", attribute_wgsl_type(attribute.encoding)?))
             }
-            // A fixed population's births are its population's alone.
-            AttributeKey::Spawner => Ok("0u".to_owned()),
+            // Folded in a fixed population only, whose particles are all its population's: a
+            // pool keeps it whenever a filter tests it.
+            AttributeKey::Source => match self.plan.mode {
+                Mode::Fixed => Ok(format!(
+                    "{}u",
+                    source_hash(population_birth(self.plan)?.source.id())
+                )),
+                Mode::Pool => Err(internal_error!("a pool's hidden source folded")),
+            },
         }
     }
 
@@ -809,25 +839,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         }
         let mut tests = Vec::new();
         if kind != StageKind::Init && !rule.filter.sources.is_empty() {
-            let spawner = local_name(&AttributeKey::Spawner, self.rules)?;
-            // A source gone from the system passes nothing.
-            let of_source: Vec<String> = (self.plan.births.iter().enumerate())
-                .filter(|(_, birth)| rule.filter.sources.contains(&birth.source.id()))
-                .map(|(index, _)| format!("{spawner} == {index}u"))
-                .collect();
-            tests.push(match of_source.is_empty() {
-                true => "false".to_owned(),
-                false => format!("({})", of_source.join(" || ")),
-            });
+            let source = local_name(&AttributeKey::Source, self.rules)?;
+            tests.push(source_test(&source, &rule.filter.sources));
         }
         if let Some(condition) = self.conditions.get(&rule.id) {
-            let reads = (rule.filter).condition_reads(&self.plan.columns(), self.dimension);
+            let reads =
+                (rule.filter).condition_reads(&self.plan.copied_columns(), self.dimension)?;
             let arguments = (reads.iter())
                 .map(|(key, _)| local_name(key, self.rules))
                 .collect::<Result<Vec<_>>>()?;
             tests.push(format!(
                 "{}({})",
-                self.written.part_item(condition, "condition")?,
+                self.written.part_item(condition, CONDITION)?,
                 arguments.join(", ")
             ));
         }
@@ -872,11 +895,22 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         (self.parts.get(&id)).with_internal_context(|| format!("no part composed for {id}"))
     }
 
+    /// The written name of the buffer of `key`'s slots.
     fn binding(&self, key: &AttributeKey) -> Result<&str> {
-        (self.attribute_bindings.iter())
+        let name = (self.attribute_bindings.iter())
             .find(|(candidate, _)| candidate == key)
             .map(|(_, name)| name.as_str())
-            .with_internal_context(|| format!("{key:?} has no buffer"))
+            .with_internal_context(|| format!("{key:?} has no buffer"))?;
+        self.written.prelude_item(name)
+    }
+
+    /// The read of the Table's column giving `key` at the row `index`, if the kernel binds one.
+    fn column(&self, key: &AttributeKey) -> Result<Option<String>> {
+        let Some((_, name)) = (self.column_bindings.iter()).find(|(candidate, _)| candidate == key)
+        else {
+            return Ok(None);
+        };
+        Ok(Some(format!("{}[index]", self.written.prelude_item(name)?)))
     }
 }
 
@@ -916,7 +950,7 @@ fn field_label(key: &AttributeKey) -> String {
         AttributeKey::Role(role) => role.slot_id().to_string(),
         AttributeKey::Custom(_, attribute) => attribute.to_string(),
         AttributeKey::Column(id) => id.to_string(),
-        AttributeKey::Spawner => "spawn_source".to_owned(),
+        AttributeKey::Source => "source".to_owned(),
     }
 }
 
@@ -1202,7 +1236,7 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
             table_spawners: vec![TableSpawner {
                 id: NodeId::new(0, 5),
                 roles: vec![ElementRole::Position, ElementRole::Color],
-                forwarded: vec![(weight.clone(), number)],
+                copied_columns: vec![(weight.clone(), number)],
             }],
             external_reads: Vec::new(),
         };
@@ -1515,21 +1549,121 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
             external_reads: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
+        let binds_its_source = |kernel: &Kernel| {
+            (kernel.attribute_bindings.iter()).any(|(key, _)| *key == AttributeKey::Source)
+        };
         let update = pool_update_kernel(&source, &plan).unwrap();
         verify_valid(&update);
-        // Both conditions, and the source the force tests.
-        assert!(update.wgsl.contains("_condition("), "{}", update.wgsl);
-        assert!(update.wgsl.contains("spawn_source"), "{}", update.wgsl);
+        // The source the force tests.
+        assert!(binds_its_source(&update), "{}", update.wgsl);
         for index in 0..2 {
             let spawn = spawn_kernel(&source, &plan, index).unwrap();
             verify_valid(&spawn);
             // Its source stored, for the force to test.
-            assert!(
-                spawn.wgsl.contains(&format!("= {index}u;")),
-                "{}",
-                spawn.wgsl
-            );
-            assert!(spawn.wgsl.contains("_condition("), "{}", spawn.wgsl);
+            assert!(binds_its_source(&spawn), "{}", spawn.wgsl);
+        }
+    }
+
+    /// A particle's hidden source is its source's own, whatever the system's other sources: a
+    /// spawner added before it, shifting its place among the births, leaves what it writes, so
+    /// the living particles keep theirs across the recompile.
+    #[test]
+    fn a_particle_s_source_is_written_whatever_the_other_sources() {
+        let spray = rule(SPRAY, "speed");
+        let gravity = rule(GRAVITY, "strength");
+        let written_source = |spawners: &[u64]| {
+            let mut rules: Vec<RuleInstance> = (spawners.iter())
+                .map(|counter| RuleInstance {
+                    undriven: HashSet::from([ElementRole::Velocity]),
+                    ..instance(*counter, &spray)
+                })
+                .collect();
+            rules.push(RuleInstance {
+                filter: ParticleFilter {
+                    sources: vec![NodeId::new(0, 3)],
+                    condition: None,
+                },
+                ..instance(10, &gravity)
+            });
+            let source = SystemSource {
+                dimension: Dimension::Two,
+                rules,
+                populations: Vec::new(),
+                table_spawners: Vec::new(),
+                external_reads: Vec::new(),
+            };
+            let plan = plan_particle_system(&source).unwrap();
+            let index = (spawner_births(&plan).iter())
+                .position(|birth| birth.source.id() == NodeId::new(0, 3))
+                .unwrap();
+            spawn_kernel(&source, &plan, index).unwrap().wgsl
+        };
+        let hash = format!("{}u", source_hash(NodeId::new(0, 3)));
+        let alone = written_source(&[3]);
+        let after_another = written_source(&[1, 3]);
+        assert!(alone.contains(&hash), "{alone}");
+        assert!(after_another.contains(&hash), "{after_another}");
+    }
+
+    /// A user's id ending in a digit - a custom attribute's, a column's, a rule input's - is
+    /// renamed by naga's writer in a binding or a uniform member: each is bound by the name the
+    /// kernel's WGSL gives it.
+    #[test]
+    fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
+        let declared: Vec<DeclaredInput> = serde_json::from_str(
+            r#"[
+                {"id": "scale2", "type": {"kind": "Number"}, "default": 1.0},
+                {"id": "texture2", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}}
+            ]"#,
+        )
+        .unwrap();
+        let phased = reflect_rule(&ParticleRuleSource {
+            wgsl: r"
+struct EvolveIn { position: Vec, phase2: f32 }
+struct EvolveOut { phase2: f32, color: vec4<f32> }
+fn evolve(p: EvolveIn) -> EvolveOut {
+    return EvolveOut(p.phase2 + scale2(), sample_texture2(p.position));
+}
+"
+            .to_owned(),
+            inputs: PerDimension::same(declared_input_slots(&declared).unwrap()),
+            attributes: vec![DeclaredAttribute {
+                id: SlotId::new("phase2").unwrap(),
+                public: false,
+            }],
+            multiply: Vec::new(),
+            add: Vec::new(),
+            hard: false,
+            min_rate: None,
+        })
+        .unwrap();
+        let source = SystemSource {
+            dimension: Dimension::Two,
+            rules: vec![instance(1, &phased)],
+            populations: Vec::new(),
+            table_spawners: vec![TableSpawner {
+                id: NodeId::new(0, 5),
+                roles: vec![ElementRole::Position],
+                copied_columns: vec![(
+                    SlotId::new("weight2").unwrap(),
+                    slots::Encoding::Number(slots::FloatWidth::F32),
+                )],
+            }],
+            external_reads: Vec::new(),
+        };
+        let plan = plan_particle_system(&source).unwrap();
+        let update = pool_update_kernel(&source, &plan).unwrap();
+        assert_eq!(update.bound_inputs.len(), 2, "{}", update.wgsl);
+        for kernel in [update, spawn_kernel(&source, &plan, 0).unwrap()] {
+            verify_valid(&kernel);
+            let mut pass = kernel.unwired_pass("kernel").unwrap();
+            let names = (kernel.attribute_bindings.iter())
+                .chain(&kernel.column_bindings)
+                .map(|(_, name)| name)
+                .chain(kernel.bound_inputs.iter().map(|input| &input.name));
+            for name in names {
+                assert!(pass.input_pin(name).is_ok(), "{name}:\n{}", kernel.wgsl);
+            }
         }
     }
 

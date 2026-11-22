@@ -137,7 +137,7 @@ fn rockets_deaths(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstructio
             (3, "variation", Value::Normalized(NormalizedValue(0.0))),
         ],
     )?;
-    let deaths_table = (system.outputs().iter())
+    let deaths_table = (system.readable_outputs().iter())
         .find(|output| output.contract.id.as_str() == "deaths")
         .and_then(|output| output.contract.slot_type().as_table())
         .expect("a pool outputs its deaths Table");

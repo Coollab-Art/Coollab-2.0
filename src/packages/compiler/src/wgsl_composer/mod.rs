@@ -14,6 +14,7 @@ use naga::compact::{KeepUnused, compact};
 use naga::front::wgsl::parse_str;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::proc::{CaseInsensitiveKeywordSet, NameKey, Namer};
+use naga::valid::ModuleInfo;
 use naga::{FastHashMap, Module, TypeInner};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -54,7 +55,7 @@ impl WgslComposer {
     /// name its own lines: the prelude is parsed after it.
     pub fn add_part(&mut self, part_wgsl: &str) -> Result<PartNames> {
         let source = format!("{part_wgsl}\n{}", self.prelude_wgsl);
-        let part = parse_validated_wgsl(&source, "the part")?;
+        let (part, _) = parse_validated_wgsl(&source, "the part")?;
         verify_declares_no_interface(&part, &self.prelude_items)?;
 
         let prefix = format!("p{}_", self.part_count);
@@ -63,13 +64,50 @@ impl WgslComposer {
         Ok(PartNames { items })
     }
 
-    /// The composed shader's WGSL: the parts and the prelude, then the entry point `entry` writes
-    /// against the names they are written with, compacted (items no entry point reaches are
-    /// dropped).
-    pub fn finish(self, entry: impl FnOnce(&WrittenNames) -> Result<String>) -> Result<String> {
+    /// The composed shader: the parts and the prelude, then the entry point `entry` writes against
+    /// the names they are written with, compacted (items no entry point reaches are dropped).
+    pub fn finish(
+        self,
+        entry: impl FnOnce(&WrittenNames) -> Result<String>,
+    ) -> Result<ComposedShader> {
         let parts_wgsl =
             naga_module_to_wgsl(&self.composed).internal_context("writing the composed parts")?;
-        let entry_wgsl = entry(&WrittenNames::of(&self.composed, &self.prelude_items))?;
+        let written = WrittenNames::of(&self.composed, &self.prelude_items);
+        let entry_wgsl = entry(&written)?;
+        // The prelude's bindings and structs' members, by their prelude names, as the parts were
+        // written: what the final module is searched by.
+        let mut bindings = Vec::new();
+        let mut members = Vec::new();
+        for (name, item) in self.prelude_items.iter() {
+            match item {
+                Item::Global(handle)
+                    if self.composed.global_variables[handle].binding.is_some() =>
+                {
+                    bindings.push((name.clone(), written.written(item.name_key())?.to_owned()));
+                }
+                Item::Type(handle) => {
+                    let TypeInner::Struct {
+                        members: declared, ..
+                    } = &self.composed.types[handle].inner
+                    else {
+                        continue;
+                    };
+                    let struct_name = written.written(item.name_key())?;
+                    for (index, member) in declared.iter().enumerate() {
+                        let Some(member_name) = &member.name else {
+                            continue;
+                        };
+                        let index = u32::try_from(index)
+                            .internal_context("a struct of over 2^32 members")?;
+                        members.push((
+                            (name.clone(), member_name.clone()),
+                            (struct_name.to_owned(), index),
+                        ));
+                    }
+                }
+                Item::Global(_) | Item::Constant(_) | Item::Override(_) | Item::Function(_) => {}
+            }
+        }
         let source = format!("{parts_wgsl}\n{entry_wgsl}");
         let mut module = parse_str(&source).map_err(|error| {
             internal_error!(
@@ -78,8 +116,64 @@ impl WgslComposer {
             )
         })?;
         compact(&mut module, KeepUnused::No);
-        verify_bindings_keep_their_names(&module)?;
-        naga_module_to_wgsl(&module).internal_context("writing the composed shader")
+        // Written again, a name may change once more (`x_1`, a name taken twice, ends in a digit):
+        // the final writer's names are the shader's.
+        let names = names_written(&module);
+        let bindings = (bindings.into_iter())
+            .filter_map(|(declared, parts_name)| {
+                let (handle, _) = (module.global_variables.iter())
+                    .find(|(_, global)| global.name.as_deref() == Some(parts_name.as_str()))?;
+                Some((
+                    declared,
+                    names.get(&NameKey::GlobalVariable(handle))?.clone(),
+                ))
+            })
+            .collect();
+        let members = (members.into_iter())
+            .filter_map(|(declared, (struct_name, index))| {
+                let (handle, _) = (module.types.iter())
+                    .find(|(_, ty)| ty.name.as_deref() == Some(struct_name.as_str()))?;
+                Some((
+                    declared,
+                    names.get(&NameKey::StructMember(handle, index))?.clone(),
+                ))
+            })
+            .collect();
+        Ok(ComposedShader {
+            wgsl: naga_module_to_wgsl(&module).internal_context("writing the composed shader")?,
+            bindings,
+            members,
+        })
+    }
+}
+
+/// A composed shader's WGSL, and the names it gives the prelude's bindings and structs' members,
+/// which a pass dispatching it names its pins by: naga's writer renames some (a trailing digit, a
+/// builtin's name), so they are read from it, never predicted (`273-WGSL Composer.md`).
+pub struct ComposedShader {
+    pub wgsl: String,
+    /// By the name the prelude declares each with; those compacted away are left out.
+    bindings: HashMap<String, String>,
+    /// By the prelude's names of the struct and the member.
+    members: HashMap<(String, String), String>,
+}
+
+impl ComposedShader {
+    /// The name the shader gives the prelude's binding `name`: an error once compacted away.
+    pub fn binding(&self, name: &str) -> Result<&str> {
+        (self.bindings.get(name).map(String::as_str))
+            .with_internal_context(|| format!("the composed shader binds no `{name}`"))
+    }
+
+    /// The name the shader gives the member `member` of the prelude's struct `struct_name`.
+    pub fn member(&self, struct_name: &str, member: &str) -> Result<&str> {
+        (self
+            .members
+            .get(&(struct_name.to_owned(), member.to_owned())))
+        .map(String::as_str)
+        .with_internal_context(|| {
+            format!("the composed shader has no member `{member}` of `{struct_name}`")
+        })
     }
 }
 
@@ -178,14 +272,14 @@ fn names_written(module: &Module) -> FastHashMap<NameKey, String> {
 
 /// `source` parsed and validated, as WGSL a user wrote: its errors are user errors, naga's report
 /// showing `source`'s lines.
-pub(crate) fn parse_validated_wgsl(source: &str, what: &str) -> Result<Module> {
+pub(crate) fn parse_validated_wgsl(source: &str, what: &str) -> Result<(Module, ModuleInfo)> {
     let does_not_compile = |report: String| user_error!("{what} does not compile:\n{report}");
     let module =
         parse_str(source).map_err(|error| does_not_compile(error.emit_to_string(source)))?;
-    validator()
+    let info = validator()
         .validate(&module)
         .map_err(|error| does_not_compile(error.emit_to_string(source)))?;
-    Ok(module)
+    Ok((module, info))
 }
 
 fn verify_declares_no_interface(part: &Module, prelude_items: &PreludeItems) -> Result<()> {
@@ -216,23 +310,6 @@ fn verify_declares_no_interface(part: &Module, prelude_items: &PreludeItems) -> 
             user_error!("the part declares a module-wide `diagnostic` directive")
                 .fix("put it on the function it is for, as an attribute"),
         );
-    }
-    Ok(())
-}
-
-/// A binding is a pass's pin, named after it: naga's writer renaming one (a function's argument
-/// or local took its name first) would rename the pin.
-fn verify_bindings_keep_their_names(module: &Module) -> Result<()> {
-    let names = names_written(module);
-    for (handle, global) in module.global_variables.iter() {
-        let (Some(_), Some(name)) = (&global.binding, &global.name) else {
-            continue;
-        };
-        if names.get(&NameKey::GlobalVariable(handle)) != Some(name) {
-            return Err(internal_error!(
-                "the binding `{name}` would be renamed when the composed shader is written"
-            ));
-        }
     }
     Ok(())
 }
