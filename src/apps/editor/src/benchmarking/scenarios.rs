@@ -7,6 +7,7 @@ use crate::command::commands::graph::{AddNode, Connect, SetPinValue};
 use crate::command::commands::{debug_options, history, nodes_menu, palette};
 use crate::debug_options::all_options;
 use crate::document::NodeId;
+use crate::frame_times::UiFroze;
 use crate::document::test_support::{entry_id, image_output, input};
 use crate::test_harness::TestEditor;
 use benchmark::ScenarioMeasurements;
@@ -218,6 +219,10 @@ fn type_and_erase(
 /// other half, settled. Its last edit is a paste of half of them.
 fn large_graph() -> TestEditor {
     let mut editor = TestEditor::new();
+    // Pasting hundreds of UiNodes takes about a second, which the freeze
+    // check reports: what a frame of it costs is the bench's to time, against
+    // its budget.
+    editor.expect_errors_carrying::<UiFroze>();
     let scene = editor.shown_scene();
     let place = |editor: &mut TestEditor, name: &str, pos: Pos2| {
         editor.node(AddNode {
