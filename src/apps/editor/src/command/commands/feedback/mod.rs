@@ -15,7 +15,7 @@ pub use preview::Preview;
 pub use send::Send;
 
 use crate::command::{Availability, CommandContext};
-use crate::feedback::{Draft, FeedbackKind, ReportParts};
+use crate::feedback::{Draft, FeedbackKind, ReportParts, redacted};
 use crate::project::copy_files;
 use crate::random::random_id;
 use utils::{OptionExt, Result};
@@ -23,8 +23,18 @@ use utils::{OptionExt, Result};
 /// What a report is assembled from, as the editor stands now.
 fn report_parts(ctx: &CommandContext, draft: Draft) -> Result<ReportParts> {
     let project = match draft.kind == FeedbackKind::Bug && draft.attach_project {
-        // A project of its own: opening it is never mistaken for the user's.
-        true => Some(copy_files(ctx.document.loro(), random_id()?)?),
+        true => {
+            let mut people: Vec<String> = ctx
+                .document
+                .people()
+                .map(|person| person.name.clone())
+                .collect();
+            people.sort();
+            people.dedup();
+            let redacted = redacted(ctx.document.loro(), &people)?;
+            // A project of its own: opening it is never mistaken for the user's.
+            Some(copy_files(&redacted, random_id()?)?)
+        }
         false => None,
     };
     let log = match (draft.kind, draft.crashed_session) {

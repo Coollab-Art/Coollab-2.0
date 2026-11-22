@@ -7,7 +7,7 @@ use super::{click_label, is_shown, place};
 use crate::command::CommandCompletion;
 use crate::command::commands::profiler::{StartPerformanceReport, StopPerformanceReport};
 use crate::command::commands::project;
-use crate::feedback::{FeedbackKind, UnsentReport};
+use crate::feedback::{FeedbackKind, UnsentReport, redacted};
 use crate::performance_report::LONGEST_RECORDING;
 use crate::project::{MANIFEST, copy_files};
 use crate::test_harness::{TestEditor, json_answer};
@@ -51,14 +51,21 @@ fn a_preview_holds_what_would_be_sent() {
     assert!(feedback["project"].is_null() && feedback["log"].is_null());
 }
 
-/// The project a bug report sends opens as a project of its own, holding
-/// what the user had, and goes on being edited and saved like any other.
+/// The project a bug report sends, redacted, opens as a project of its own,
+/// holding what the user had, and goes on being edited and saved like any
+/// other.
 #[test]
 fn a_bug_report_s_project_opens_and_is_edited() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
-    let files = copy_files(editor.document().loro(), "0123456789abcdef".to_owned()).unwrap();
+    let people: Vec<String> = editor
+        .document()
+        .people()
+        .map(|person| person.name.clone())
+        .collect();
+    let redacted = redacted(editor.document().loro(), &people).unwrap();
+    let files = copy_files(&redacted, "0123456789abcdef".to_owned()).unwrap();
     let folder = tempfile::tempdir().unwrap();
     for (path, bytes) in &files {
         let path = folder.path().join(path);

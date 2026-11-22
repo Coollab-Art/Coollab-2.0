@@ -9,12 +9,14 @@ mod about;
 mod compress;
 mod dialog;
 pub mod links;
+mod redact_project;
 mod save_unsent;
 mod send;
 
 pub use about::{About, show_about_window};
 pub use compress::gzip;
 pub use dialog::{FeedbackDialog, show_feedback_dialog};
+pub use redact_project::redacted;
 pub use save_unsent::spawn_save_unsent;
 pub use send::{SendReport, UnsentReport};
 

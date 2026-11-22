@@ -268,6 +268,11 @@ impl Document {
         self.sessions.get(session)
     }
 
+    /// Everyone whose session recorded who they are.
+    pub fn people(&self) -> impl Iterator<Item = &Person> {
+        self.sessions.values()
+    }
+
     /// Who the session `session` is, by name: "Someone" until it recorded
     /// it.
     pub fn person_name(&self, session: &str) -> String {
