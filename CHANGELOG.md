@@ -78,7 +78,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ A particle scene placed in a node graph also gives its deaths: the particles that died during the frame, as they died, a Table like its particles'
 - 🟦 Image pixels, in the library's Table tab: the Table of an image's pixels, each one's position and colour, keeping those more opaque or brighter than a threshold, or all of them, every pixel or one every few - wire it into Particles from Table to make particles of an image
 - 🟦 Color from Image and Push by Image, in the library's Particles tab: colour each particle as an image is where it stands, or push it toward the image's brighter parts
-- ✨ Particle rules can read images: an image input is sampled at any point in rule code (`sample_<input>(uv)`, and `uv_in_<input>(position)` where the image lies under a particle)
+- ✨ Particle rules can read images: an image input is sampled at any point in rule code (`sample_<input>(uv)`, and `uv_in_<input>(position)` where the image lies under a particle), and a colour's brightness read with `luminance(rgb)`
 - ⚡ Particle pools grow at once to hold the rows of the Tables they spawn from, instead of a frame or two later - except for a Table whose row count only the GPU knows, another particle system's deaths: those rows wait for the pool to grow, and the ones it has no room for meanwhile are not spawned, which the scene warns of
 - ✨ An Event input left unwired, like Spawn Burst on Event's Burst, has a Trigger button in the Inspector, which fires it once in the preview
 - 🟦 The Sprites renderer has a "hardness": particles are now drawn as nearly crisp discs by default, and turning it down to 0 fades them softly from their centre
