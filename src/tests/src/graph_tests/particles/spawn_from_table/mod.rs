@@ -4,7 +4,7 @@
 //! sparks, one per row, each its row's colour: frame 0 shows five dots, the newborns at their rows;
 //! frame 20 and frame 40 each fountain grown into a falling plume around its row, as many sparks as
 //! frames lived, no plume of the wrong colour nor at a place no row names. The Table's role-less
-//! `weight` column is forwarded through each particle's source row, unread by the sprites.
+//! `weight` column is copied into each particle at its birth, unread by the sprites.
 
 use crate::Result;
 use compiler::data_graph::*;

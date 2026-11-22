@@ -1,10 +1,10 @@
 //! Which particles a rule's stages run on, or a renderer draws.
 
-use super::{Dimension, attribute_wgsl_type, role_encoding};
+use super::{AttributeKey, Dimension, attribute_wgsl_type, role_encoding};
 use runtime::NodeId;
 use serde::{Deserialize, Serialize};
-use slots::ElementRole;
-use utils::{Result, ResultExt, user_error};
+use slots::{ElementRole, Encoding, SlotId};
+use utils::{Result, ResultExt, internal_error, user_error};
 
 /// Which particles pass: those of one of its `sources`, and for which its `condition` holds. The
 /// default lets every particle pass.
@@ -15,10 +15,10 @@ pub struct ParticleFilter {
     /// tests the hidden attribute of each particle's source (`AttributeKey::Spawner`).
     pub sources: Vec<NodeId>,
     /// A WGSL boolean expression over the particle's roles, each named as rule code names it
-    /// (`age > 2.0 && position.y < 0.0`).
-    // TODO(Particles) a public custom attribute and a passed-through column readable too: the
-    // former once a WGSL name for `<instance>.<id>` is decided, the latter once whether
-    // forwarded columns are copied into the pool at birth is (step 9c's open question).
+    /// (`age > 2.0 && position.y < 0.0`), and over the role-less columns its Table spawners copy
+    /// into their particles, each by its name (`weight > 2.0`).
+    // TODO(Particles) a public custom attribute readable too, once a WGSL name for
+    // `<instance>.<id>` is decided.
     pub condition: Option<String>,
 }
 
@@ -27,13 +27,38 @@ impl ParticleFilter {
         self.sources.is_empty() && self.condition.is_none()
     }
 
-    /// The roles its condition reads, by the identifiers it names that are roles' names - those
-    /// following a `.` being members, never roles.
+    /// The roles its condition reads, by the identifiers it names that are roles' names.
     pub fn condition_roles(&self) -> Vec<ElementRole> {
+        (self.condition_names().into_iter())
+            .filter_map(ElementRole::named)
+            .collect()
+    }
+
+    /// What its condition reads, in the order it first names each: the roles, and those of
+    /// `columns` - the role-less columns the Table spawners copy into their particles
+    /// (`forwarded_columns`) - each with the encoding it is stored in, in `dimension`.
+    pub fn condition_reads(
+        &self,
+        columns: &[(SlotId, Encoding)],
+        dimension: Dimension,
+    ) -> Vec<(AttributeKey, Encoding)> {
+        (self.condition_names().into_iter())
+            .filter_map(|name| match ElementRole::named(name) {
+                Some(role) => Some((AttributeKey::Role(role), role_encoding(role, dimension))),
+                None => (columns.iter())
+                    .find(|(id, _)| id.as_str() == name)
+                    .map(|(id, encoding)| (AttributeKey::Column(id.clone()), *encoding)),
+            })
+            .collect()
+    }
+
+    /// The identifiers its condition names, each once - those following a `.` being members,
+    /// never names of its own.
+    fn condition_names(&self) -> Vec<&str> {
         let Some(condition) = &self.condition else {
             return Vec::new();
         };
-        let mut roles = Vec::new();
+        let mut names = Vec::new();
         let mut characters = condition.char_indices().peekable();
         let mut after_dot = false;
         while let Some((start, character)) = characters.next() {
@@ -46,11 +71,9 @@ impl ParticleFilter {
                     end = at + next.len_utf8();
                     characters.next();
                 }
-                if !after_dot
-                    && let Some(role) = ElementRole::named(&condition[start..end])
-                    && !roles.contains(&role)
-                {
-                    roles.push(role);
+                let name = &condition[start..end];
+                if !after_dot && !names.contains(&name) {
+                    names.push(name);
                 }
                 after_dot = false;
             } else if character.is_ascii_digit() {
@@ -66,21 +89,29 @@ impl ParticleFilter {
                 after_dot = character == '.';
             }
         }
-        roles
+        names
     }
 
-    /// The WGSL function its condition is, named `condition`, taking each of its roles by name.
-    pub(super) fn condition_wgsl(&self, dimension: Dimension) -> Result<Option<String>> {
+    /// The WGSL function its condition is, named `condition`, taking what it reads
+    /// (`condition_reads`) by name, in order.
+    pub(super) fn condition_wgsl(
+        &self,
+        columns: &[(SlotId, Encoding)],
+        dimension: Dimension,
+    ) -> Result<Option<String>> {
         let Some(condition) = &self.condition else {
             return Ok(None);
         };
-        let parameters = (self.condition_roles().into_iter())
-            .map(|role| {
-                Ok(format!(
-                    "{}: {}",
-                    role.slot_id(),
-                    attribute_wgsl_type(role_encoding(role, dimension))?
-                ))
+        let parameters = (self.condition_reads(columns, dimension).into_iter())
+            .map(|(key, encoding)| {
+                let name = match key {
+                    AttributeKey::Role(role) => role.slot_id(),
+                    AttributeKey::Column(id) => id,
+                    AttributeKey::Custom(..) | AttributeKey::Spawner => {
+                        return Err(internal_error!("a condition reads {key:?}"));
+                    }
+                };
+                Ok(format!("{name}: {}", attribute_wgsl_type(encoding)?))
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(format!(
@@ -89,10 +120,10 @@ impl ParticleFilter {
         )))
     }
 
-    /// A user error when its condition is no boolean expression over the roles in `dimension`,
-    /// with what the shader compiler says.
-    pub fn verify(&self, dimension: Dimension) -> Result<()> {
-        let Some(function) = self.condition_wgsl(dimension)? else {
+    /// A user error when its condition is no boolean expression over the roles in `dimension` and
+    /// `columns` (`condition_reads`), with what the shader compiler says.
+    pub fn verify(&self, columns: &[(SlotId, Encoding)], dimension: Dimension) -> Result<()> {
+        let Some(function) = self.condition_wgsl(columns, dimension)? else {
             return Ok(());
         };
         let wgsl = format!("{}{function}", dimension.aliases_wgsl());
@@ -103,7 +134,7 @@ impl ParticleFilter {
             )
         });
         let module = module.fix(
-            "write a WGSL boolean expression over the particle's roles, such as `age > 2.0 && position.y < 0.0`",
+            "write a WGSL boolean expression over the particle's roles and its Table's columns, such as `age > 2.0 && position.y < 0.0`",
         )?;
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
@@ -116,7 +147,7 @@ impl ParticleFilter {
                 error.emit_to_string(&wgsl)
             )
         })
-        .fix("write a WGSL boolean expression over the particle's roles")?;
+        .fix("write a WGSL boolean expression over the particle's roles and its Table's columns")?;
         Ok(())
     }
 }
@@ -124,6 +155,7 @@ impl ParticleFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slots::FloatWidth;
 
     fn filter(condition: &str) -> ParticleFilter {
         ParticleFilter {
@@ -147,15 +179,43 @@ mod tests {
         assert!(filter("color.age > 0.0").condition_roles() == [ElementRole::Color]);
     }
 
+    /// A Table spawner's column is read by its name, in its own encoding; a name no role nor
+    /// column has is read nowhere.
+    #[test]
+    fn a_condition_reads_the_columns_it_names() {
+        let weight = SlotId::new("weight").unwrap();
+        let columns = [(weight.clone(), Encoding::Number(FloatWidth::F32))];
+        let reads =
+            filter("weight > 2.0 && age < heaviness").condition_reads(&columns, Dimension::Two);
+        assert_eq!(
+            reads,
+            [
+                (
+                    AttributeKey::Column(weight),
+                    Encoding::Number(FloatWidth::F32)
+                ),
+                (
+                    AttributeKey::Role(ElementRole::Age),
+                    Encoding::Number(FloatWidth::F32)
+                ),
+            ]
+        );
+    }
+
     #[test]
     fn a_condition_that_is_no_boolean_is_the_user_s_error() {
-        assert!(
-            filter("age > 2.0 && position.y < 0.0")
-                .verify(Dimension::Two)
-                .is_ok()
-        );
-        for wrong in ["age + 1.0", "age >", "nothing > 1.0"] {
-            let error = filter(wrong).verify(Dimension::Two).unwrap_err();
+        let columns = [(
+            SlotId::new("weight").unwrap(),
+            Encoding::Vector2(FloatWidth::F32),
+        )];
+        for right in ["age > 2.0 && position.y < 0.0", "weight.x > 1.0"] {
+            assert!(
+                filter(right).verify(&columns, Dimension::Two).is_ok(),
+                "{right}"
+            );
+        }
+        for wrong in ["age + 1.0", "age >", "nothing > 1.0", "weight > 1.0"] {
+            let error = filter(wrong).verify(&columns, Dimension::Two).unwrap_err();
             assert_eq!(error.kind(), utils::ErrorKind::User, "{wrong}");
         }
     }

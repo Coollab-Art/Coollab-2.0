@@ -2,7 +2,10 @@
 //! particles passing the renderer's filter, so two renderers' filters may overlap (a particle drawn
 //! as a sprite and as a glow).
 
-use super::{Dimension, ParticleFilter, attribute_wgsl_type, role_default_wgsl, role_encoding};
+use super::{
+    AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_wgsl_type,
+    role_default_wgsl, role_encoding,
+};
 use crate::data_graph::{DataGraph, DataNode};
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use crate::ir::*;
@@ -10,10 +13,10 @@ use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::table::DtnRowCount;
 use slots::prelude::IntegerValue;
 use slots::{
-    Bundle, ElementRole, Encoding, Member, OutputSlotContract, Produces, Role, SlotId, SlotType,
-    Table,
+    Bundle, BundleContract, Encoding, Member, OutputSlotContract, Produces, Role, Shape,
+    SimpleType, SlotId, SlotType, Table,
 };
-use utils::{OptionExt, Result, ResultExt};
+use utils::{Result, ResultExt, internal_error};
 
 /// The id of the output of a system's Table of the particles the renderer of filter `index` draws.
 pub(super) fn drawn_output_id(index: usize) -> Result<SlotId> {
@@ -32,70 +35,91 @@ pub(super) enum DrawnSources {
     Folded(bool),
 }
 
-/// The roles a drawn Table holds: those of `table`'s columns playing one, each stored as `table`
-/// plays it in `dimension`. A renderer reads roles alone; the other columns are left out.
-pub(super) fn drawn_roles(table: &Table, dimension: Dimension) -> Vec<(ElementRole, Encoding)> {
-    (table.members().iter())
-        .filter_map(|member| match member.role {
-            Some(Role::Element(role)) if member.slot_type.column_type().is_some() => {
-                Some((role, role_encoding(role, dimension)))
-            }
-            _ => None,
-        })
-        .collect()
+/// The columns a drawn Table holds, each by the attribute it holds, stored as the system stores it
+/// in `dimension`: those of `table`'s columns playing a role, then the Table spawners' role-less
+/// columns `plan` keeps (`ParticleSystemPlan::columns`). A fixed population's other columns are
+/// left out.
+pub(super) fn drawn_columns(
+    table: &Table,
+    plan: &ParticleSystemPlan,
+    dimension: Dimension,
+) -> Vec<(AttributeKey, Encoding)> {
+    let roles = (table.members().iter()).filter_map(|member| match member.role {
+        Some(Role::Element(role)) if member.slot_type.column_type().is_some() => {
+            Some((AttributeKey::Role(role), role_encoding(role, dimension)))
+        }
+        _ => None,
+    });
+    let columns =
+        (plan.columns().into_iter()).map(|(id, encoding)| (AttributeKey::Column(id), encoding));
+    roles.chain(columns).collect()
 }
 
-/// The type of a drawn Table: a column per role of `roles`.
-pub(super) fn drawn_table(roles: &[(ElementRole, Encoding)]) -> Result<Table> {
-    let columns = (roles.iter())
-        .map(|(role, encoding)| Member {
-            id: role.slot_id(),
-            slot_type: SlotType::column_of(encoding.kind()),
-            role: Some(Role::Element(*role)),
-        })
-        .collect();
-    Table::new(columns, Vec::new()).internal_context("a drawn particle Table")
+/// The id of the column holding `key`, and the role it plays, if any.
+fn column_of(key: &AttributeKey) -> Result<(SlotId, Option<Role>)> {
+    match key {
+        AttributeKey::Role(role) => Ok((role.slot_id(), Some(Role::Element(*role)))),
+        AttributeKey::Column(id) => Ok((id.clone(), None)),
+        AttributeKey::Custom(..) | AttributeKey::Spawner => {
+            Err(internal_error!("a drawn Table holding {key:?}"))
+        }
+    }
 }
 
-/// The output slot of the drawn Table `id`, of `roles`.
+/// The type of a drawn Table: a column per attribute of `columns`.
+pub(super) fn drawn_table(columns: &[(AttributeKey, Encoding)]) -> Result<Table> {
+    let members = (columns.iter())
+        .map(|(key, encoding)| {
+            let (id, role) = column_of(key)?;
+            Ok(Member {
+                id,
+                slot_type: SlotType::column_of(encoding.kind()),
+                role,
+            })
+        })
+        .collect::<Result<_>>()?;
+    Table::new(members, Vec::new()).internal_context("a drawn particle Table")
+}
+
+/// The output slot of the drawn Table `id`, of `columns`.
 pub(super) fn drawn_contract(
     id: SlotId,
-    roles: &[(ElementRole, Encoding)],
+    columns: &[(AttributeKey, Encoding)],
 ) -> Result<OutputSlotContract> {
-    let table = drawn_table(roles)?;
-    let members = (roles.iter())
-        .map(|(role, encoding)| {
-            let member = (table.column_with_role(*role))
-                .internal_context("a drawn Table's role without its column")?;
-            let slot_type = (member.slot_type.as_simple())
-                .internal_context("a drawn Table's column is no simple type")?;
-            Ok(OutputSlotContract::column(
-                member.id.clone(),
-                slot_type.clone(),
+    let members = (columns.iter())
+        .map(|(key, encoding)| {
+            let (id, role) = column_of(key)?;
+            let contract = OutputSlotContract::column(
+                id,
+                SimpleType::shaped(encoding.kind(), Shape::Buffer),
                 Produces::Fixed(*encoding),
-            )
-            .with_role(Role::Element(*role)))
+            );
+            Ok(match role {
+                Some(role) => contract.with_role(role),
+                None => contract,
+            })
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(OutputSlotContract::bundle(
         id,
-        slots::BundleContract::new(members, true)?,
+        BundleContract::new(members, true)?,
     ))
 }
 
 /// The particles of the particle Table `particles`, of type `table`, passing `filter`, their sources
-/// told by `sources`, into a Table of [`drawn_roles`]: one invocation per particle, those passing
+/// told by `sources`, into a Table of [`drawn_columns`]: one invocation per particle, those passing
 /// appended, counted on the GPU.
 pub(super) fn drawn_particles(
     graph: &mut DataGraph,
     table: &Table,
+    plan: &ParticleSystemPlan,
     particles: OutputPin<TypedAtConstruction>,
     sources: DrawnSources,
     filter: &ParticleFilter,
     dimension: Dimension,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let roles = drawn_roles(table, dimension);
-    let wgsl = drawn_wgsl(&roles, &sources, filter, dimension)?;
+    let columns = drawn_columns(table, plan, dimension);
+    let wgsl = drawn_wgsl(&columns, plan, &sources, filter, dimension)?;
     let rows = {
         let mut count = DtnRowCount::new(table.clone())?;
         count.table.connect(particles.clone())?;
@@ -114,30 +138,30 @@ pub(super) fn drawn_particles(
         if let DrawnSources::Column { column, .. } = sources {
             pass.input_pin(SOURCES)?.connect(column)?;
         }
-        for (role, encoding) in &roles {
-            let column = (table.column_with_role(*role))
-                .internal_context("a drawn role without its column")?;
+        for (index, (key, encoding)) in columns.iter().enumerate() {
+            let (id, _) = column_of(key)?;
             let member = {
-                let mut member = DtnBundleMember::new(Bundle::clone(table), &column.id)?;
+                let mut member = DtnBundleMember::new(Bundle::clone(table), &id)?;
                 member.bundle.connect(particles.clone())?;
                 graph.add_node(member)
             };
-            pass.input_pin(&in_binding(*role))?.connect(member)?;
+            pass.input_pin(&in_binding(index))?.connect(member)?;
             // Written up to the count it counts.
             let mut zeroed = DtnZeroedBuffer::new(*encoding)?;
             zeroed.length.connect(rows);
-            pass.input_pin(&out_binding(*role))?
+            pass.input_pin(&out_binding(index))?
                 .connect(graph.add_node(zeroed))?;
-            pass.buffer_counted_by(&out_binding(*role), DRAWN_COUNT)?;
+            pass.buffer_counted_by(&out_binding(index), DRAWN_COUNT)?;
         }
         graph.add_node(pass)
     };
-    let drawn_table = drawn_table(&roles)?;
+    let drawn_table = drawn_table(&columns)?;
     let mut bundle = DtnBundle::new(Bundle::clone(&drawn_table));
-    for (role, _) in &roles {
+    for (index, (key, _)) in columns.iter().enumerate() {
+        let (id, _) = column_of(key)?;
         bundle
-            .input_pin(role.slot_id().as_str())?
-            .connect(drawn.output_pin_named(&out_binding(*role))?)?;
+            .input_pin(id.as_str())?
+            .connect(drawn.output_pin_named(&out_binding(index))?)?;
     }
     Ok(graph.add_node(bundle).into_output_pin())
 }
@@ -146,19 +170,22 @@ const ROW_COUNT: &str = "row_count";
 const DRAWN_COUNT: &str = "drawn_count";
 const SOURCES: &str = "sources";
 
-fn in_binding(role: ElementRole) -> String {
-    format!("in_{}", role.slot_id())
+/// By the column's index, never its name: a column's could end in a digit, which the WGSL writer
+/// would rename.
+fn in_binding(index: usize) -> String {
+    format!("in{index}_column")
 }
 
-fn out_binding(role: ElementRole) -> String {
-    format!("out_{}", role.slot_id())
+fn out_binding(index: usize) -> String {
+    format!("out{index}_column")
 }
 
-/// The compaction kernel: each particle's roles its condition reads loaded - a role the Table
-/// lacks folded to its default, as everywhere - its filter tested, and a particle passing copied
-/// at the next row of the drawn Table.
+/// The compaction kernel: each particle's attributes its condition reads loaded - a role the
+/// Table lacks folded to its default, as everywhere - its filter tested, and a particle passing
+/// copied at the next row of the drawn Table.
 fn drawn_wgsl(
-    roles: &[(ElementRole, Encoding)],
+    columns: &[(AttributeKey, Encoding)],
+    plan: &ParticleSystemPlan,
     sources: &DrawnSources,
     filter: &ParticleFilter,
     dimension: Dimension,
@@ -196,9 +223,9 @@ fn drawn_wgsl(
         }
     }
     let mut copies = String::new();
-    for (role, encoding) in roles {
+    for (index, (_, encoding)) in columns.iter().enumerate() {
         let ty = attribute_wgsl_type(*encoding)?;
-        let (input, output) = (in_binding(*role), out_binding(*role));
+        let (input, output) = (in_binding(index), out_binding(index));
         wgsl += &format!(
             "@group(0) @binding({}) var<storage, read> {input}: array<{ty}>;\n@group(0) @binding({}) var<storage, read_write> {output}: array<{ty}>;\n",
             binding(),
@@ -207,17 +234,29 @@ fn drawn_wgsl(
         copies += &format!("    {output}[row] = {input}[index];\n");
     }
     let mut loads = String::new();
-    if let Some(condition) = filter.condition_wgsl(dimension)? {
+    let plan_columns = plan.columns();
+    if let Some(condition) = filter.condition_wgsl(&plan_columns, dimension)? {
         wgsl += &condition;
-        let read = filter.condition_roles();
-        for role in &read {
-            let value = match roles.iter().any(|(stored, _)| stored == role) {
-                true => format!("{}[index]", in_binding(*role)),
-                false => role_default_wgsl(*role, dimension)?,
+        let mut arguments = Vec::new();
+        // Named by their place, never as the condition names them: a column may be named like
+        // one of the kernel's own variables.
+        for (argument, (key, encoding)) in
+            (filter.condition_reads(&plan_columns, dimension).iter()).enumerate()
+        {
+            let stored = columns.iter().position(|(stored, _)| stored == key);
+            let value = match (stored, key) {
+                (Some(index), _) => format!("{}[index]", in_binding(index)),
+                (None, AttributeKey::Role(role)) => role_default_wgsl(*role, dimension)?,
+                (
+                    None,
+                    AttributeKey::Column(_) | AttributeKey::Custom(..) | AttributeKey::Spawner,
+                ) => {
+                    format!("{}()", attribute_wgsl_type(*encoding)?)
+                }
             };
-            loads += &format!("    let {} = {value};\n", role.slot_id());
+            loads += &format!("    let read{argument}_value = {value};\n");
+            arguments.push(format!("read{argument}_value"));
         }
-        let arguments: Vec<String> = read.iter().map(|role| role.slot_id().to_string()).collect();
         tests.push(format!("condition({})", arguments.join(", ")));
     }
     let test = match tests.is_empty() {

@@ -144,10 +144,7 @@ impl ParticleSystemUiNodes {
                     if draws_particles(parts.ui_graph, parts.scenes, index, call.scene) {
                         system.renderers.push(index);
                         if !node.filter.lets_every_particle_pass() {
-                            match node.filter.verify(parts.dimension) {
-                                Ok(()) => system.drawn.push((index, node.filter.clone())),
-                                Err(error) => system.errors.push(at_node(node)(error)),
-                            }
+                            system.drawn.push((index, node.filter.clone()));
                         }
                     }
                 }
@@ -157,7 +154,35 @@ impl ParticleSystemUiNodes {
                 | UiNodeKind::Value(_) => {}
             }
         }
+        system.verify_filters(parts);
         system
+    }
+
+    /// Leaves out each rule and renderer whose filter's condition does not compile over the
+    /// roles and the columns its Table spawners copy into their particles, its error kept.
+    fn verify_filters(&mut self, parts: ParticleSceneParts) {
+        // A Table whose column does not hold its role reads none: the system refuses it.
+        let columns =
+            DtnParticleSystem::filter_columns(parts.dimension, &self.sources()).unwrap_or_default();
+        let mut errors = Vec::new();
+        let mut verify = |index: UiNodeIndex, filter: &ParticleFilter| {
+            let verified = filter.verify(&columns, parts.dimension);
+            match (verified, parts.ui_graph.nodes.get(index.0)) {
+                (Ok(()), _) => true,
+                (Err(error), Some(node)) => {
+                    errors.push(at_node(node)(error));
+                    false
+                }
+                (Err(error), None) => {
+                    errors.push(error);
+                    false
+                }
+            }
+        };
+        self.rules
+            .retain(|(index, instance)| verify(*index, &instance.filter));
+        self.drawn.retain(|(index, filter)| verify(*index, filter));
+        self.errors.extend(errors);
     }
 
     /// Itself, unless something kept a UiNode out: the first such error.
@@ -229,7 +254,8 @@ enum Renderer {
 
 /// The instance of the rule `entry` that `node` places, with its toggles: a
 /// user error naming the UiNode when the rule does not load, or does not
-/// compile in the scene's dimension.
+/// compile in the scene's dimension. Its filter is verified apart, once the
+/// columns its condition may read are known (`verify_filters`).
 fn rule_instance(
     parts: ParticleSceneParts,
     node: &UiNode,
@@ -244,7 +270,6 @@ fn rule_instance(
         .clone()
         .map_err(at_node(node))?;
     rule_inputs(&rule, node, parts.dimension)?;
-    node.filter.verify(parts.dimension).map_err(at_node(node))?;
     Ok(ParticleRuleInstance {
         id: node.id,
         undriven: undriven_roles(&rule, node, parts.dimension),
@@ -457,7 +482,7 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
             let attribute = match attribute {
                 AttributeKey::Role(role) => role.label().to_owned(),
                 AttributeKey::Custom(_, id) => id.to_string(),
-                AttributeKey::SourceRow => "source row".to_owned(),
+                AttributeKey::Column(id) => id.to_string(),
                 AttributeKey::Spawner => "source".to_owned(),
             };
             (
@@ -1088,6 +1113,13 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
                     role: Some(Role::Element(ElementRole::Position)),
                     label: None,
                 },
+                ColumnDeclaration {
+                    id: SlotId::new("weight").unwrap(),
+                    kind: TypeKind::Number,
+                    alpha: None,
+                    role: None,
+                    label: None,
+                },
             ],
             rows: RowsLocation::Csv(FileOnDisk {
                 path: "words.csv".into(),
@@ -1335,6 +1367,33 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         };
         assert_eq!(warning.find::<NodeId>(), Some(&ui_graph.nodes[1].id));
         compile(graph);
+    }
+
+    /// A filter's condition reads the columns a Table spawner's particles
+    /// copy from their rows by their name - a rule's and a renderer's - and
+    /// the preview compiles; a name no role nor column has is the user's
+    /// error, on the UiNode filtered by it.
+    #[test]
+    fn a_filter_reads_a_table_spawner_s_columns() {
+        let mut ui_graph = graph_of_words(vec![
+            table_spawner(),
+            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+            UiNodeKind::Scene(SceneCall::new(SPRITES)),
+        ]);
+        for index in [2, 3] {
+            ui_graph.nodes[index].filter.condition = Some("weight > 1.0".to_owned());
+        }
+        let (graph, _) =
+            build_particle_preview_graph(&ui_graph, &scenes(), &rules(), Dimension::Two).unwrap();
+        compile(graph);
+
+        ui_graph.nodes[2].filter.condition = Some("heaviness > 1.0".to_owned());
+        let error = interface(&ui_graph).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+        assert_eq!(
+            error.find_all::<NodeId>().last().copied(),
+            Some(&ui_graph.nodes[2].id)
+        );
     }
 
     /// A Table spawner creates particles, which a population's rows keep

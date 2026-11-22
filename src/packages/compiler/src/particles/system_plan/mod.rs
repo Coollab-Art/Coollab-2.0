@@ -57,9 +57,9 @@ pub struct TableSpawner {
     pub id: NodeId,
     /// The roles its Table's columns play.
     pub roles: Vec<ElementRole>,
-    /// Whether the output Table reads its Table's role-less columns, through the row each
-    /// particle was born of (`AttributeKey::SourceRow`), never copying them into the pool.
-    pub forwards_columns: bool,
+    /// Its Table's role-less columns each particle it gives birth to copies from its row
+    /// (`AttributeKey::Column`), each in the encoding the GPU reads it in.
+    pub forwarded: Vec<(SlotId, Encoding)>,
 }
 
 /// What creates particles: the population, a spawner rule (one defining `emit_count`), or a
@@ -81,16 +81,17 @@ impl SpawnSource {
     }
 }
 
-/// A particle attribute: a role, shared by every rule, a rule instance's custom attribute, the
-/// hidden row of its Table spawner's Table a particle was born of, or its hidden source.
+/// A particle attribute: a role, shared by every rule, a rule instance's custom attribute, a
+/// role-less column of a Table spawner's Table, or a particle's hidden source.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum AttributeKey {
     Role(ElementRole),
     Custom(NodeId, SlotId),
-    /// Kept only when the output Table forwards a Table spawner's role-less columns
-    /// (`TableSpawner::forwards_columns`), which it reads them through; `u32::MAX` for a
-    /// particle of another source.
-    SourceRow,
+    /// A role-less column of the Tables of the Table spawners forwarding one of this name
+    /// (`TableSpawner::forwarded`): each particle they give birth to copies it from its row - a
+    /// particle is a snapshot of its row - a particle of another source holding zero. A column of
+    /// the output Table, by its name (`283-Spawn from Table and Deaths Table.md`).
+    Column(SlotId),
     /// The index among the plan's births of the source a particle was born of: kept only when a
     /// filter tests it (`ParticleFilter::sources`), on a stage other than `init` or on a
     /// renderer. Folded in a fixed population, whose one source is its population.
@@ -103,9 +104,8 @@ impl AttributeKey {
     pub fn at_birth(&self) -> AtBirth {
         match self {
             AttributeKey::Role(role) => role_at_birth(*role),
-            AttributeKey::Custom(..) | AttributeKey::SourceRow | AttributeKey::Spawner => {
-                AtBirth::FromItsPool
-            }
+            AttributeKey::Column(_) => AtBirth::FromItsRow,
+            AttributeKey::Custom(..) | AttributeKey::Spawner => AtBirth::FromItsPool,
         }
     }
 
@@ -116,7 +116,7 @@ impl AttributeKey {
         let key = match self {
             AttributeKey::Role(role) => format!("role {}", role.slot_id()),
             AttributeKey::Custom(rule, id) => format!("custom {rule} {id}"),
-            AttributeKey::SourceRow => "source row".to_owned(),
+            AttributeKey::Column(id) => format!("column {id}"),
             AttributeKey::Spawner => "spawner".to_owned(),
         };
         StateId::named(&format!("{purpose} {key}"))
@@ -199,6 +199,20 @@ pub struct ParticleSystemPlan {
     pub evolve_compositions: BTreeMap<AttributeKey, Composition>,
     /// By instance id.
     pub kills: Vec<NodeId>,
+}
+
+impl ParticleSystemPlan {
+    /// The role-less columns of the Table spawners' Tables its particles copy at birth
+    /// (`AttributeKey::Column`), each with its encoding: the output Table's columns after the
+    /// roles', and what a filter's condition may name besides them.
+    pub fn columns(&self) -> Vec<(SlotId, Encoding)> {
+        (self.attributes.iter())
+            .filter_map(|attribute| match &attribute.key {
+                AttributeKey::Column(id) => Some((id.clone(), attribute.encoding)),
+                AttributeKey::Role(_) | AttributeKey::Custom(..) | AttributeKey::Spawner => None,
+            })
+            .collect()
+    }
 }
 
 /// Where two Sets meet.
@@ -376,7 +390,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
 
 /// The attributes the system keeps, each with how it is stored. An attribute nobody reads is
 /// left out: only a private custom attribute can be, since the output Table reads every written
-/// role and public attribute - and the source row, when it forwards a Table spawner's columns.
+/// role, public attribute and Table spawner's role-less column.
 /// `age`, read, is updated: the built-in aging advances it.
 fn attributes(
     source: &SystemSource,
@@ -396,10 +410,8 @@ fn attributes(
     for roles in tables {
         born.extend(roles.iter().map(|role| AttributeKey::Role(*role)));
     }
-    if (source.table_spawners.iter()).any(|spawner| spawner.forwards_columns) {
-        born.insert(AttributeKey::SourceRow);
-        read.insert(AttributeKey::SourceRow);
-    }
+    let columns = forwarded_columns(source);
+    born.extend((columns.iter()).map(|(id, _)| AttributeKey::Column(id.clone())));
     for rule in &source.rules {
         for stage in &rule.rule.stages {
             read.extend(stage_reads(rule, stage.kind));
@@ -431,10 +443,10 @@ fn attributes(
     }
     for key in born.iter().chain(&updated) {
         let is_public = match key {
-            AttributeKey::Role(_) => true,
+            AttributeKey::Role(_) | AttributeKey::Column(_) => true,
             AttributeKey::Custom(id, attribute) => custom_attribute(source, *id, attribute)
                 .is_some_and(|declaration| declaration.public),
-            AttributeKey::SourceRow | AttributeKey::Spawner => false,
+            AttributeKey::Spawner => false,
         };
         if is_public {
             read.insert(key.clone());
@@ -473,8 +485,25 @@ fn encoding_of(source: &SystemSource, key: &AttributeKey) -> Option<Encoding> {
             .iter()
             .find(|(dimension, _)| *dimension == source.dimension)
             .map(|(_, encoding)| *encoding),
-        AttributeKey::SourceRow | AttributeKey::Spawner => Some(Encoding::Integer(IntWidth::U32)),
+        AttributeKey::Column(id) => (forwarded_columns(source).into_iter())
+            .find(|(forwarded, _)| forwarded == id)
+            .map(|(_, encoding)| encoding),
+        AttributeKey::Spawner => Some(Encoding::Integer(IntWidth::U32)),
     }
+}
+
+/// The role-less columns `source`'s Table spawners copy into their particles, each once - the
+/// spawners forwarding a column of one name share its attribute, in the encoding of the first -
+/// in the spawners' order: the output Table's, and what a filter's condition may name besides
+/// the roles.
+pub fn forwarded_columns(source: &SystemSource) -> Vec<(SlotId, Encoding)> {
+    let mut columns: Vec<(SlotId, Encoding)> = Vec::new();
+    for (id, encoding) in (source.table_spawners.iter()).flat_map(|spawner| &spawner.forwarded) {
+        if !columns.iter().any(|(taken, _)| taken == id) {
+            columns.push((id.clone(), *encoding));
+        }
+    }
+    columns
 }
 
 fn custom_attribute<'a>(
@@ -661,7 +690,7 @@ pub(super) fn stage_written_fields(
         .filter_map(|field| Some((attribute_key(rule, field)?, field.clone())))
         .filter(|(key, _)| match key {
             AttributeKey::Role(role) => !rule.undriven.contains(role),
-            AttributeKey::Custom(..) | AttributeKey::SourceRow | AttributeKey::Spawner => true,
+            AttributeKey::Custom(..) | AttributeKey::Column(_) | AttributeKey::Spawner => true,
         })
         .collect()
 }
@@ -690,7 +719,8 @@ fn stage_reads(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
 
 /// What `filter` tests for a stage `kind` to run: its condition's roles, and each particle's
 /// source - except on `init`, whose source filter picks the births it joins instead - nothing
-/// for a stage that runs unfiltered.
+/// for a stage that runs unfiltered. The Table spawners' columns it names are kept anyway, as the
+/// output Table's, and no rule writes them.
 pub(super) fn filter_reads(filter: &ParticleFilter, kind: StageKind) -> Vec<AttributeKey> {
     if !kind.is_filtered() {
         return Vec::new();

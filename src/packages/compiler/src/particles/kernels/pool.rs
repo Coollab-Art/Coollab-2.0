@@ -15,7 +15,7 @@ use crate::particles::{
 
 use runtime::NodeId;
 use runtime::operations::prelude::PoolCounter;
-use slots::{ElementRole, Encoding, SlotId};
+use slots::{ElementRole, Encoding};
 use std::collections::BTreeMap;
 use strum::EnumCount;
 use utils::{OptionExt, Result, internal_error};
@@ -92,8 +92,10 @@ pub fn stored_roles(plan: &ParticleSystemPlan) -> Vec<(ElementRole, Encoding)> {
             // TODO(Particles) a public custom attribute's column, `<instance label>.<id>`, once a
             // slot id can carry it.
             (AttributeKey::Custom(..), _) => None,
-            // Hidden: read only through the gather's forwarding.
-            (AttributeKey::SourceRow | AttributeKey::Spawner, _) => None,
+            // A column of its own, after the roles' (`ParticleSystemPlan::columns`).
+            (AttributeKey::Column(_), _) => None,
+            // Hidden.
+            (AttributeKey::Spawner, _) => None,
             (AttributeKey::Role(role), Storage::ReadOnly | Storage::ReadWrite) => {
                 Some((*role, attribute.encoding))
             }
@@ -112,8 +114,9 @@ pub fn stored_roles(plan: &ParticleSystemPlan) -> Vec<(ElementRole, Encoding)> {
 /// of the dead stack and of `element_id`s, and its births, which dispatch its spawning kernel;
 /// then the counters read back: the slots in use, the births waiting, the rows refused, whether
 /// the system finished, its capacity, and the births presized for up to this frame.
-// TODO(Particles) a Table's appended rows spawning once, and a Table's rows spawning once,
-// rather than at every frame: how a Table says which of its rows are new is still to decide.
+// Every row spawning at every frame is the default, decided: a deaths Table, or rows as emitters.
+// TODO(Particles) a "once per row" mode on Spawn from Table, a row spawning one particle once and
+// a row added later its own, keyed by the Table's `ElementRole::Id` column.
 pub fn emit_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<Kernel> {
     let births = spawner_births(plan);
     let called = (births.iter())
@@ -141,8 +144,8 @@ pub fn spawn_kernel(
 ) -> Result<Kernel> {
     let birth = birth_of_spawner(plan, index)?;
     let (spawn, columns) = match birth.source {
-        SpawnSource::SpawnerRule(id) => (Some((id, StageKind::Spawn)), [].as_slice()),
-        SpawnSource::TableSpawner(id) => (None, table_spawner(source, id)?.roles.as_slice()),
+        SpawnSource::SpawnerRule(id) => (Some((id, StageKind::Spawn)), Vec::new()),
+        SpawnSource::TableSpawner(id) => (None, table_columns(table_spawner(source, id)?)),
         SpawnSource::Population(_) => {
             return Err(internal_error!(
                 "a population's births in a spawning kernel"
@@ -152,9 +155,19 @@ pub fn spawn_kernel(
     let called = (spawn.into_iter())
         .chain(stages(&birth.init_order, StageKind::Init))
         .collect();
-    compose_kernel(source, plan, Purpose::Spawn { columns }, &called, |entry| {
-        entry.spawn_wgsl(source, index)
+    let purpose = Purpose::Spawn { columns: &columns };
+    compose_kernel(source, plan, purpose, &called, |entry| {
+        entry.spawn_wgsl(index)
     })
+}
+
+/// The attributes the columns of `spawner`'s Table give the particles it gives birth to: those
+/// playing a role, then its role-less ones.
+pub fn table_columns(spawner: &TableSpawner) -> Vec<AttributeKey> {
+    (spawner.roles.iter())
+        .map(|role| AttributeKey::Role(*role))
+        .chain((spawner.forwarded.iter()).map(|(id, _)| AttributeKey::Column(id.clone())))
+        .collect()
 }
 
 fn table_spawner<'a>(source: &'a SystemSource, id: NodeId) -> Result<&'a TableSpawner> {
@@ -196,24 +209,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 pub const FIRST_SLOT: &str = "first_slot";
 pub const ADDED: &str = "added";
 
-/// A gather kernel's WGSL; for each attribute it gathers, the binding of the attribute's slots
-/// and of the column it writes; the binding of the source rows, when it forwards columns; and
-/// for each column it forwards, the binding of the Table's column and of the column it writes.
+/// A gather kernel's WGSL, and for each attribute it gathers, the binding of the attribute's
+/// slots and of the column it writes.
 pub struct GatherKernel {
     pub wgsl: String,
     pub columns: Vec<(AttributeKey, String, String)>,
-    pub source_row: Option<String>,
-    pub forwarded: Vec<(SlotId, String, String)>,
 }
 
 /// The kernel gathering the slots of each of `attributes` - each with its encoding - through the
 /// alive list into compact columns, one invocation per living particle, so the output Table's
-/// columns hold its living particles alone. Each of the `forwarded` columns of a Table spawner's
-/// Table is read at each particle's source row, a particle of no row of it given zeros.
+/// columns hold its living particles alone.
 pub fn gather_kernel(
     attributes: &[(AttributeKey, Encoding)],
     rules: &[&RuleInstance],
-    forwarded: &[(SlotId, Encoding)],
 ) -> Result<GatherKernel> {
     let mut wgsl = format!(
         "@group(0) @binding(0) var<storage, read> {ALIVE_COUNT}: u32;\n@group(0) @binding(1) var<storage, read> {ALIVE}: array<u32>;\n"
@@ -239,39 +247,6 @@ pub fn gather_kernel(
         body += &format!("    {column}[index] = {attribute}[slot];\n");
         columns.push((key.clone(), attribute, column));
     }
-    let source_row = match forwarded.is_empty() {
-        true => None,
-        false => Some(attribute_binding(&AttributeKey::SourceRow, rules)?),
-    };
-    let mut forwarded_columns = Vec::new();
-    if let Some(source_row) = &source_row {
-        wgsl += &format!(
-            "@group(0) @binding({}) var<storage, read> {source_row}: array<u32>;\n",
-            binding()
-        );
-        // TODO(Particles) the row is read in the current frame's Table, not the one the particle
-        // was born of: wrong for a Table that changes, another system's deaths Table above all.
-        // Copying the forwarded columns into the pool at birth would fix it, at the copy the
-        // source row avoids.
-        body += &format!("    let row = {source_row}[slot];\n");
-        for (index, (id, encoding)) in forwarded.iter().enumerate() {
-            // No digit ends a binding, which the WGSL writer would rename.
-            let (source, column) = (
-                format!("forwarded{index}_source"),
-                format!("forwarded{index}_column"),
-            );
-            let ty = attribute_wgsl_type(*encoding)?;
-            wgsl += &format!(
-                "@group(0) @binding({}) var<storage, read> {source}: array<{ty}>;\n@group(0) @binding({}) var<storage, read_write> {column}: array<{ty}>;\n",
-                binding(),
-                binding()
-            );
-            body += &format!(
-                "    {column}[index] = select({ty}(), {source}[min(row, max(arrayLength(&{source}), 1u) - 1u)], row < arrayLength(&{source}));\n"
-            );
-            forwarded_columns.push((id.clone(), source, column));
-        }
-    }
     wgsl += &format!(
         r"
 @compute @workgroup_size(64)
@@ -282,12 +257,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 {body}}}
 "
     );
-    Ok(GatherKernel {
-        wgsl,
-        columns,
-        source_row,
-        forwarded: forwarded_columns,
-    })
+    Ok(GatherKernel { wgsl, columns })
 }
 
 /// The binding of the count of rows of the deaths Table's columns.
@@ -498,14 +468,11 @@ impl Entry<'_> {
         ))
     }
 
-    /// Each birth's starting values, the row of a Table spawner's Table being the birth's index.
-    fn spawn_wgsl(&self, system: &SystemSource, index: usize) -> Result<String> {
+    /// Each birth's starting values, the row of a Table spawner's Table being the birth's index:
+    /// its columns' values copied, a column of another Table's zero.
+    fn spawn_wgsl(&self, index: usize) -> Result<String> {
         let birth = birth_of_spawner(self.plan, index)?;
         let spawner = birth.source.id();
-        let forwards = match birth.source {
-            SpawnSource::TableSpawner(id) => table_spawner(system, id)?.forwards_columns,
-            SpawnSource::SpawnerRule(_) | SpawnSource::Population(_) => false,
-        };
         let counters = spawner_counters(index);
         let mut body = format!(
             "    let slot = {DEAD}[{COUNTERS}[{}] + index];\n",
@@ -514,22 +481,21 @@ impl Entry<'_> {
         for attribute in &self.plan.attributes {
             let local = local_name(&attribute.key, self.rules)?;
             // What its pool owns, no row gives.
-            let column = match (&attribute.key, attribute.key.at_birth()) {
-                (AttributeKey::Role(role), AtBirth::FromItsRow) => (self.column_bindings.iter())
-                    .find(|(candidate, _)| candidate == role)
+            let column = match attribute.key.at_birth() {
+                AtBirth::FromItsRow => (self.column_bindings.iter())
+                    .find(|(candidate, _)| *candidate == attribute.key)
                     .map(|(_, name)| format!("{name}[index]")),
-                (_, AtBirth::FromItsRow | AtBirth::FromItsPool) => None,
+                AtBirth::FromItsPool => None,
             };
             let value = match (column, &attribute.key) {
                 (Some(column), _) => column,
                 (None, AttributeKey::Role(ElementRole::Id)) => {
                     format!("{COUNTERS}[{}] + index", counters.first_id)
                 }
-                (None, AttributeKey::SourceRow) if forwards => "index".to_owned(),
                 (None, AttributeKey::Spawner) => format!("{}u", birth_index(self.plan, birth)?),
                 (
                     None,
-                    AttributeKey::Role(_) | AttributeKey::Custom(..) | AttributeKey::SourceRow,
+                    AttributeKey::Role(_) | AttributeKey::Custom(..) | AttributeKey::Column(_),
                 ) => self.default_wgsl(attribute)?,
             };
             body += &format!("    var {local} = {value};\n");

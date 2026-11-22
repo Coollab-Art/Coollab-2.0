@@ -2,6 +2,7 @@ use super::*;
 use crate::particles::{
     DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, reflect_rule,
 };
+use slots::FloatWidth;
 
 const SPRAY: &str = r"
 struct SpawnOut { position: Vec, velocity: Vec }
@@ -62,7 +63,7 @@ fn a_population_makes_the_system_fixed_and_conflicts_with_spawners_kills_and_ano
 fn a_table_spawner_makes_a_pool_and_conflicts_with_a_population() {
     let fade = rule(FADE);
     let pool = SystemSource {
-        table_spawners: vec![table_spawner(5, false)],
+        table_spawners: vec![table_spawner(5, Vec::new())],
         ..system(vec![instance(1, &fade)], vec![])
     };
     let plan = plan_particle_system(&pool).unwrap();
@@ -73,7 +74,7 @@ fn a_table_spawner_makes_a_pool_and_conflicts_with_a_population() {
         plan.births
     );
     let beside = SystemSource {
-        table_spawners: vec![table_spawner(5, false)],
+        table_spawners: vec![table_spawner(5, Vec::new())],
         ..system(vec![], vec![population(9)])
     };
     assert!(matches!(
@@ -88,7 +89,7 @@ fn a_table_spawner_makes_a_pool_and_conflicts_with_a_population() {
 fn an_init_rule_writes_over_a_table_spawner_s_column() {
     let init = rule(INIT_POSITION);
     let source = SystemSource {
-        table_spawners: vec![table_spawner(5, false)],
+        table_spawners: vec![table_spawner(5, Vec::new())],
         ..system(vec![instance(1, &init)], vec![])
     };
     assert!(find_conflicts(&source).is_empty());
@@ -100,23 +101,29 @@ fn an_init_rule_writes_over_a_table_spawner_s_column() {
     assert_eq!(position.set, Some(Writer::Rule(id(1), StageKind::Init)));
 }
 
-/// The row a particle was born of is kept only when the output Table forwards its Table's
-/// role-less columns through it: never stored otherwise.
+/// Each role-less column a Table spawner forwards is an attribute its particles copy at birth,
+/// never written after; two spawners forwarding a column of one name share its attribute.
 #[test]
-fn the_source_row_is_kept_only_when_role_less_columns_are_forwarded() {
-    let source_row_storage = |forwards| {
-        let source = SystemSource {
-            table_spawners: vec![table_spawner(5, forwards)],
-            ..system(vec![], vec![])
-        };
-        let plan = plan_particle_system(&source).unwrap();
-        (plan.attributes.iter())
-            .find(|attribute| attribute.key == AttributeKey::SourceRow)
-            .map(|attribute| attribute.storage)
+fn each_forwarded_column_is_an_attribute_written_at_birth() {
+    let number = Encoding::Number(FloatWidth::F32);
+    let vector = Encoding::Vector2(FloatWidth::F32);
+    let source = SystemSource {
+        table_spawners: vec![
+            table_spawner(5, vec![(slot("weight"), number), (slot("heading"), vector)]),
+            table_spawner(6, vec![(slot("weight"), number)]),
+        ],
+        ..system(vec![], vec![])
     };
-    assert_eq!(source_row_storage(false), None);
-    // Written at birth, never after.
-    assert_eq!(source_row_storage(true), Some(Storage::ReadOnly));
+    let plan = plan_particle_system(&source).unwrap();
+    assert_eq!(
+        plan.columns(),
+        [(slot("heading"), vector), (slot("weight"), number)]
+    );
+    let storages: Vec<Storage> = (plan.attributes.iter())
+        .filter(|attribute| matches!(attribute.key, AttributeKey::Column(_)))
+        .map(|attribute| attribute.storage)
+        .collect();
+    assert_eq!(storages, [Storage::ReadOnly, Storage::ReadOnly]);
 }
 
 #[test]
@@ -650,13 +657,13 @@ fn population(counter: u64) -> Population {
     }
 }
 
-/// A Table spawner whose Table's column plays the position, forwarding its role-less columns or
-/// not.
-fn table_spawner(counter: u64, forwards_columns: bool) -> TableSpawner {
+/// A Table spawner whose Table's column plays the position, forwarding its role-less columns
+/// `forwarded`.
+fn table_spawner(counter: u64, forwarded: Vec<(SlotId, Encoding)>) -> TableSpawner {
     TableSpawner {
         id: id(counter),
         roles: vec![ElementRole::Position],
-        forwards_columns,
+        forwarded,
     }
 }
 

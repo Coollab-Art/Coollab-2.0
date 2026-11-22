@@ -11,7 +11,7 @@
 //! accumulator its frame's first step empties. See `278-Particle Pool.md`, and for the deaths
 //! Table and the Table spawners' presizing, `283-Spawn from Table and Deaths Table.md`.
 
-use super::drawn::{DrawnSources, drawn_contract, drawn_output_id, drawn_particles, drawn_roles};
+use super::drawn::{DrawnSources, drawn_columns, drawn_contract, drawn_output_id, drawn_particles};
 use super::kernels::{
     ADDED, ALIVE, ALIVE_COUNT, BIRTHS, BIRTHS_PRESIZED, COPIED_COUNT, COUNTERS, DEAD, DEAD_COUNT,
     DEATHS_COUNT, FIRST_SLOT, FRAME_START, GROWN_BY, Kernel, NEXT_ALIVE, NEXT_ALIVE_COUNT,
@@ -20,8 +20,8 @@ use super::kernels::{
     spawner_births, stored_roles,
 };
 use super::system::{
-    BufferState, PoolTableSpawner, RuleArguments, connect_random_seeds, forwarded_columns,
-    rule_argument, seconds, takes_field,
+    BufferState, PoolTableSpawner, RuleArguments, connect_random_seeds, rule_argument, seconds,
+    takes_field,
 };
 use super::system_plan::sorted;
 use super::{
@@ -61,16 +61,12 @@ const DEATHS_OUTPUT: &str = "deaths";
 pub(super) const MIN_RATE: &str = "min_rate";
 const COUNTERS_OUTPUT: &str = "counters";
 
-/// A pool's output Table: a column per stored role, then the `forwarded` columns of a Table
-/// spawner's Table.
-pub(super) fn pool_output_table(
-    plan: &ParticleSystemPlan,
-    dimension: Dimension,
-    forwarded: &[(SlotId, Encoding)],
-) -> Result<Table> {
+/// A pool's output Table: a column per stored role, then the Table spawners' role-less columns
+/// its particles copy at birth (`ParticleSystemPlan::columns`).
+pub(super) fn pool_output_table(plan: &ParticleSystemPlan, dimension: Dimension) -> Result<Table> {
     let columns = (role_columns(plan, dimension).into_iter())
-        .chain(forwarded.iter().map(|(id, encoding)| Member {
-            id: id.clone(),
+        .chain(plan.columns().into_iter().map(|(id, encoding)| Member {
+            id,
             slot_type: SlotType::column_of(encoding.kind()),
             role: None,
         }))
@@ -99,11 +95,10 @@ fn role_columns(plan: &ParticleSystemPlan, dimension: Dimension) -> Vec<Member> 
 pub(super) fn pool_outputs(
     table: &Table,
     plan: &ParticleSystemPlan,
-    forwarded: &[(SlotId, Encoding)],
     dimension: Dimension,
 ) -> Result<Vec<OutputSlot>> {
     Ok(vec![
-        particles_output(table, plan, forwarded)?,
+        particles_output(table, plan)?,
         deaths_output(&deaths_table(plan, dimension)?, plan)?,
         OutputSlot::new(
             OutputSlotContract::new(
@@ -116,19 +111,15 @@ pub(super) fn pool_outputs(
     ])
 }
 
-/// The particle Table, each column in the encoding its kernels store, the `forwarded` ones
+/// The particle Table, each column in the encoding its kernels store, the Table spawners' columns
 /// after the roles'.
-fn particles_output(
-    table: &Table,
-    plan: &ParticleSystemPlan,
-    forwarded: &[(SlotId, Encoding)],
-) -> Result<OutputSlot> {
+fn particles_output(table: &Table, plan: &ParticleSystemPlan) -> Result<OutputSlot> {
     let mut members = role_contracts(table, plan)?;
-    for (id, encoding) in forwarded {
+    for (id, encoding) in plan.columns() {
         members.push(OutputSlotContract::column(
-            id.clone(),
+            id,
             SimpleType::shaped(encoding.kind(), Shape::Buffer),
-            Produces::Fixed(*encoding),
+            Produces::Fixed(encoding),
         ));
     }
     Ok(OutputSlot::new(OutputSlotContract::bundle(
@@ -179,19 +170,11 @@ pub(super) struct PoolParts<'a> {
     pub rule_input_owners: &'a [(NodeId, SlotId)],
     /// In the interface's order.
     pub table_spawners: &'a [PoolTableSpawner],
-    /// The Table spawner whose role-less columns the output Table forwards, by its index.
-    pub forwarding: Option<usize>,
     /// The filters of its renderers drawing some of its particles alone.
     pub drawn: &'a [ParticleFilter],
     pub initial_capacity: NonZeroU32,
     /// How often its steps run at least.
     pub min_rate: StepsRate,
-}
-
-impl PoolParts<'_> {
-    fn forwarded(&self) -> &[(SlotId, Encoding)] {
-        forwarded_columns(self.table_spawners, self.forwarding)
-    }
 }
 
 /// How often a pool's steps run at least.
@@ -342,13 +325,12 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
         SimpleType::single(TypeKind::Event),
         Accepts::List(vec![Encoding::Event(BoolWidth::Native)]),
     ));
-    let forwarded = parts.forwarded();
-    let output_table = pool_output_table(plan, dimension, forwarded)?;
+    let output_table = pool_output_table(plan, dimension)?;
     let mut drawn = Vec::new();
     for index in 0..parts.drawn.len() {
         drawn.push(OutputSlot::new(drawn_contract(
             drawn_output_id(index)?,
-            &drawn_roles(&output_table, dimension),
+            &drawn_columns(&output_table, plan, dimension),
         )?));
     }
     Ok(Interface {
@@ -378,7 +360,7 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
             )
             .collect(),
         outputs: [
-            particles_output(&output_table, plan, forwarded)?,
+            particles_output(&output_table, plan)?,
             deaths_output(&deaths_table(plan, dimension)?, plan)?,
             OutputSlot::new(OutputSlotContract::new(
                 SlotId::new(COUNTERS_OUTPUT)?,
@@ -535,10 +517,17 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
             let mut spawn = kernel_inputs.pass(&kernel, "particle spawn")?;
             if let SpawnSource::TableSpawner(id) = birth.source {
                 let (spawner, table) = table_of(id)?;
-                for (role, binding) in &kernel.column_bindings {
-                    let (_, id) = (spawner.roles.iter())
-                        .find(|(played, _)| played == role)
-                        .internal_context("a Table spawner's role without its column")?;
+                for (key, binding) in &kernel.column_bindings {
+                    let id = match key {
+                        AttributeKey::Role(role) => (spawner.roles.iter())
+                            .find(|(played, _)| played == role)
+                            .map(|(_, id)| id)
+                            .internal_context("a Table spawner's role without its column")?,
+                        AttributeKey::Column(id) => id,
+                        AttributeKey::Custom(..) | AttributeKey::Spawner => {
+                            return Err(internal_error!("a Table's column giving {key:?}"));
+                        }
+                    };
                     let column = table_column(&mut graph, spawner, table.clone(), id)?;
                     spawn.input_pin(binding)?.connect(column)?;
                 }
@@ -661,14 +650,14 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     }
 
     // The output half.
-    let (particles, spawners) = particle_table_output(&mut graph, parts, &states, &tables)?;
+    let (particles, spawners) = particle_table_output(&mut graph, parts, &states)?;
     // In its interface's order, which a call's outputs are matched by.
     graph.add_output("particles", particles.clone());
     let deaths = deaths_table_output(&mut graph, parts, &states)?;
     graph.add_output(DEATHS_OUTPUT, deaths);
     let counters = states.counters.read(&mut graph, 0)?;
     graph.add_output(COUNTERS_OUTPUT, counters);
-    let output_table = pool_output_table(parts.plan, parts.source.dimension, parts.forwarded())?;
+    let output_table = pool_output_table(parts.plan, parts.source.dimension)?;
     for (index, filter) in parts.drawn.iter().enumerate() {
         let sources = match (filter.sources.is_empty(), &spawners) {
             (true, _) => DrawnSources::Folded(true),
@@ -688,6 +677,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
         let drawn = drawn_particles(
             &mut graph,
             &output_table,
+            parts.plan,
             particles.clone(),
             sources,
             filter,
@@ -698,23 +688,20 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     Ok(graph)
 }
 
-/// The particle Table: the stored roles' slots and the forwarded columns of the Table spawner at
-/// `parts.forwarding`, whose Table is among `tables`, gathered through the alive list; and the
-/// hidden source of each of its rows when the pool keeps it, gathered alike for its filtered
-/// renderers.
+/// The particle Table: the stored roles' slots and the Table spawners' columns its particles copied
+/// at birth, gathered through the alive list; and the hidden source of each of its rows when the
+/// pool keeps it, gathered alike for its filtered renderers.
 fn particle_table_output(
     graph: &mut DataGraph,
     parts: &PoolParts,
     states: &StepStates,
-    tables: &[OutputPin<TypedAtConstruction>],
 ) -> Result<(
     OutputPin<TypedAtConstruction>,
     Option<OutputPin<TypedAtConstruction>>,
 )> {
     let alive_count = states.alive_count.read(graph, 0);
     let alive = states.alive.read(graph, 0)?;
-    let forwarded = parts.forwarded();
-    let output_table = pool_output_table(parts.plan, parts.source.dimension, forwarded)?;
+    let output_table = pool_output_table(parts.plan, parts.source.dimension)?;
     let spawner = (parts.plan.attributes.iter())
         .find(|attribute| {
             attribute.key == AttributeKey::Spawner && attribute.storage != Storage::Folded
@@ -722,9 +709,13 @@ fn particle_table_output(
         .map(|attribute| (attribute.key.clone(), attribute.encoding));
     let gathered: Vec<(AttributeKey, Encoding)> = (stored_roles(parts.plan).into_iter())
         .map(|(role, encoding)| (AttributeKey::Role(role), encoding))
+        .chain(
+            (parts.plan.columns().into_iter())
+                .map(|(id, encoding)| (AttributeKey::Column(id), encoding)),
+        )
         .chain(spawner)
         .collect();
-    let gather_kernel = gather_kernel(&gathered, &sorted(&parts.source.rules), forwarded)?;
+    let gather_kernel = gather_kernel(&gathered, &sorted(&parts.source.rules))?;
     let state_of = |key: &AttributeKey| -> Result<&BufferState> {
         let (_, (_, state)) = (states.attributes.iter())
             .find(|(stored, _)| stored == key)
@@ -757,33 +748,17 @@ fn particle_table_output(
             compact_column(graph, &mut gather, column, *encoding)?;
             gather.input_pin(attribute)?.connect(read)?;
         }
-        if let (Some(source_row), Some(index)) = (&gather_kernel.source_row, parts.forwarding) {
-            let read = state_of(&AttributeKey::SourceRow)?.read(graph, 0)?;
-            gather.input_pin(source_row)?.connect(read)?;
-            let (spawner, table) = (parts.table_spawners.get(index))
-                .zip(tables.get(index))
-                .internal_context("forwarded columns of no Table spawner")?;
-            for ((id, encoding), (_, source, column)) in
-                forwarded.iter().zip(&gather_kernel.forwarded)
-            {
-                compact_column(graph, &mut gather, column, *encoding)?;
-                let forwarded = table_column(graph, spawner, table.clone(), id)?;
-                gather.input_pin(source)?.connect(forwarded)?;
-            }
-        }
         graph.add_node(gather)
     };
     let particles = {
         let mut particles = DtnBundle::new(Bundle::clone(&output_table));
         for ((key, _), (_, _, column)) in gathered.iter().zip(&gather_kernel.columns) {
-            let AttributeKey::Role(role) = key else {
-                continue;
+            let id = match key {
+                AttributeKey::Role(role) => role.slot_id(),
+                AttributeKey::Column(id) => id.clone(),
+                // Hidden.
+                AttributeKey::Custom(..) | AttributeKey::Spawner => continue,
             };
-            particles
-                .input_pin(role.slot_id().as_str())?
-                .connect(gather.output_pin_named(column)?)?;
-        }
-        for (id, _, column) in &gather_kernel.forwarded {
             particles
                 .input_pin(id.as_str())?
                 .connect(gather.output_pin_named(column)?)?;
@@ -839,8 +814,8 @@ fn deaths_table_output(
 }
 
 /// What a slot takes on the GPU: each stored attribute in its state, each role in the output
-/// Table's column and the deaths Table's too, and its place in the alive lists and the dead
-/// stack.
+/// Table's column and the deaths Table's too, each Table spawner's column in the output Table's,
+/// and its place in the alive lists and the dead stack.
 fn slot_size_in_bytes(plan: &ParticleSystemPlan) -> Result<u64> {
     let mut size = 3 * buffer_element_size_in_bytes(&SLOT)?;
     for attribute in &plan.attributes {
@@ -850,6 +825,9 @@ fn slot_size_in_bytes(plan: &ParticleSystemPlan) -> Result<u64> {
     }
     for (_, encoding) in stored_roles(plan) {
         size += 2 * buffer_element_size_in_bytes(&encoding)?;
+    }
+    for (_, encoding) in plan.columns() {
+        size += buffer_element_size_in_bytes(&encoding)?;
     }
     Ok(size)
 }
