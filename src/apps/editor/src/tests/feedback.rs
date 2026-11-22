@@ -66,7 +66,7 @@ fn a_bug_report_s_project_opens_and_is_edited() {
     let folder = tempfile::tempdir().unwrap();
     for (path, bytes) in &files {
         let path = folder.path().join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        utils::create_folder(path.parent().unwrap()).unwrap();
         std::fs::write(path, bytes).unwrap();
     }
 

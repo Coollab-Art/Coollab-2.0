@@ -1,9 +1,12 @@
 //! A frame that never ends: the UI thread stuck, which nothing on it can
-//! report.
+//! report. And the machine's load while the frames ran, which tells a freeze
+//! of ours from the machine stalling every app.
 
 use crate::frame_times::{FROZEN_AFTER, Phase};
-use std::sync::Arc;
+use machine_info::{MachineLoad, MachineLoadSampler};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use utils::{Result, ResultExt};
 
@@ -11,8 +14,10 @@ use utils::{Result, ResultExt};
 /// frame times' freeze, so a frame that ends in between is reported.
 const STUCK_AFTER: Duration = FROZEN_AFTER.saturating_mul(5);
 const CHECK_EVERY: Duration = Duration::from_millis(500);
+/// How far back the machine's load is kept: past any freeze still to judge.
+const LOADS_KEPT_FOR: Duration = Duration::from_secs(10);
 
-/// What the UI thread tells the watchdog.
+/// What the UI thread tells the watchdog, and what the watchdog measures.
 struct Heartbeat {
     origin: Instant,
     /// Whether a frame is under way: between frames, an idle editor waits
@@ -21,11 +26,19 @@ struct Heartbeat {
     /// When the frame under way began, in milliseconds since `origin`.
     frame_began: AtomicU64,
     phase: AtomicU8,
+    /// The machine's load over each [`CHECK_EVERY`] that ended at the time it
+    /// is keyed by, in milliseconds since `origin`, oldest first.
+    loads: Mutex<VecDeque<(u64, MachineLoad)>>,
 }
 
 impl Heartbeat {
     fn now_in_milliseconds(&self) -> u64 {
-        u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX)
+        self.milliseconds_at(Instant::now())
+    }
+
+    fn milliseconds_at(&self, instant: Instant) -> u64 {
+        u64::try_from(instant.saturating_duration_since(self.origin).as_millis())
+            .unwrap_or(u64::MAX)
     }
 }
 
@@ -45,6 +58,7 @@ impl FreezeWatchdog {
             in_frame: AtomicBool::new(false),
             frame_began: AtomicU64::new(0),
             phase: AtomicU8::new(Phase::BeforeFrame as u8),
+            loads: Mutex::new(VecDeque::new()),
         });
         let watched = heartbeat.clone();
         std::thread::Builder::new()
@@ -69,6 +83,31 @@ impl FreezeWatchdog {
     pub fn frame_ended(&self) {
         self.heartbeat.in_frame.store(false, Ordering::Relaxed);
     }
+
+    /// The heaviest the machine was from `started` to `ended`, or `None` when
+    /// no sample covers it (the OS would not say).
+    pub fn machine_load_between(&self, started: Instant, ended: Instant) -> Option<MachineLoad> {
+        heaviest_between(
+            &utils::lock(&self.heartbeat.loads),
+            self.heartbeat.milliseconds_at(started),
+            self.heartbeat.milliseconds_at(ended),
+        )
+    }
+}
+
+/// The heaviest of the `loads` overlapping `from`..`to`, each covering the
+/// [`CHECK_EVERY`] before the time it is keyed by.
+fn heaviest_between(
+    loads: &VecDeque<(u64, MachineLoad)>,
+    from: u64,
+    to: u64,
+) -> Option<MachineLoad> {
+    let check_every = CHECK_EVERY.as_millis() as u64;
+    loads
+        .iter()
+        .filter(|(at, _)| *at > from && at.saturating_sub(check_every) < to)
+        .map(|(_, load)| *load)
+        .reduce(MachineLoad::max)
 }
 
 /// A change the watchdog logs.
@@ -86,8 +125,23 @@ enum Change {
 
 fn watch(heartbeat: &Heartbeat) {
     let mut stuck_frame = None;
+    // Without it, every freeze is judged on the UI thread's own times.
+    let mut sampler = MachineLoadSampler::new().ok();
     loop {
         std::thread::sleep(CHECK_EVERY);
+        if let Some(sampler) = &mut sampler {
+            let load = sampler.sample();
+            let now = heartbeat.now_in_milliseconds();
+            let mut loads = utils::lock(&heartbeat.loads);
+            loads.push_back((now, load));
+            let kept_for = LOADS_KEPT_FOR.as_millis() as u64;
+            while loads
+                .front()
+                .is_some_and(|(at, _)| now.saturating_sub(*at) > kept_for)
+            {
+                loads.pop_front();
+            }
+        }
         let frame = heartbeat
             .in_frame
             .load(Ordering::Relaxed)
@@ -179,6 +233,27 @@ mod tests {
             what_changed(None, 1_000 + stuck_after * 4, ui, &mut stuck),
             None
         );
+    }
+
+    /// Only the samples measured while the frame ran count: a sample covers
+    /// the half second before it, so the first one ending after the frame
+    /// still overlaps it, and one ending as it began does not.
+    #[test]
+    fn a_frame_s_machine_load_is_the_heaviest_sampled_while_it_ran() {
+        let load = |memory_used| MachineLoad {
+            memory_used,
+            cpu_busy: 0.0,
+        };
+        let loads = VecDeque::from([
+            (1_000, load(0.99)),
+            (1_500, load(0.2)),
+            (2_000, load(0.5)),
+            (2_500, load(0.3)),
+            (3_000, load(0.98)),
+        ]);
+        let during = heaviest_between(&loads, 1_000, 2_100).unwrap();
+        assert_eq!(during.memory_used, 0.5);
+        assert_eq!(heaviest_between(&loads, 4_000, 5_000), None);
     }
 
     #[test]

@@ -80,17 +80,17 @@ impl EditorState {
 
     /// When the last frame froze the UI by our doing: an internal error
     /// naming what took the time, and the frames before it in the log, which
-    /// the error's report sends. A freeze while the window was not
-    /// frontmost, its thread barely running, is the OS throttling us: only a
-    /// diagnostic.
+    /// the error's report sends. A freeze whose thread barely ran, while the
+    /// window was not frontmost or the machine heavily loaded, is the machine
+    /// stalling us: only a diagnostic.
     fn report_a_freeze(&mut self) {
         let Some((frozen, cause)) = self.frame_times.last_frame_if_frozen() else {
             return;
         };
-        if !cause.is_reported() {
+        if let Some(likely) = cause.not_ours_because() {
             tracing::debug!(
                 target: "coollab::freeze",
-                "a frame took {:.1} s, in {}, while the window was {:?}, and {}: not reported, most likely the OS throttling a background app",
+                "a frame took {:.1} s, in {}, while the window was {:?}, and {}: not reported, most likely {likely}",
                 frozen.total().as_secs_f64(),
                 frozen.describe_culprit(),
                 frozen.window,
@@ -100,7 +100,9 @@ impl EditorState {
         }
         let waited = match cause {
             FreezeCause::Work => "",
-            FreezeCause::WaitWhileWatched | FreezeCause::WaitInBackground => ", waiting",
+            FreezeCause::WaitWhileWatched
+            | FreezeCause::WaitInBackground
+            | FreezeCause::WaitWhileMachineBusy => ", waiting",
         };
         let error = internal_error!(
             "the UI froze for {:.1} s, in {}{waited}: {}",

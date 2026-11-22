@@ -2,6 +2,7 @@
 //! always measured, the last seconds kept
 //! (`238-Editor Frame Times and Bench.md`).
 
+use machine_info::MachineLoad;
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
@@ -86,14 +87,21 @@ pub enum FreezeCause {
     /// The same with the window not frontmost: most likely the OS throttling
     /// a background app, which is no bug of ours.
     WaitInBackground,
+    /// The same while the machine was heavily loaded: most likely its memory
+    /// paged out or its CPUs taken by other apps, which is no bug of ours.
+    WaitWhileMachineBusy,
 }
 
 impl FreezeCause {
-    /// Whether it is reported as a bug, rather than only logged.
-    pub fn is_reported(self) -> bool {
+    /// What most likely froze the UI when it is no bug of ours: it is then
+    /// only logged, never reported, or the user learns to dismiss the reports.
+    pub fn not_ours_because(self) -> Option<&'static str> {
         match self {
-            FreezeCause::Work | FreezeCause::WaitWhileWatched => true,
-            FreezeCause::WaitInBackground => false,
+            FreezeCause::Work | FreezeCause::WaitWhileWatched => None,
+            FreezeCause::WaitInBackground => Some("the OS throttling a background app"),
+            FreezeCause::WaitWhileMachineBusy => {
+                Some("the machine's memory paged out or its CPUs taken by other apps")
+            }
         }
     }
 }
@@ -111,6 +119,9 @@ pub struct FrameWork {
     pub cpu: Option<Duration>,
     /// The least present the window was, at its start and at its end.
     pub window: WindowPresence,
+    /// The heaviest the machine was while it ran: `None` while under way, or
+    /// when nothing measured it.
+    pub machine: Option<MachineLoad>,
 }
 
 impl FrameWork {
@@ -127,18 +138,29 @@ impl FrameWork {
         }
         Some(if self.cpu.is_some_and(|cpu| cpu > FROZEN_AFTER) {
             FreezeCause::Work
-        } else if self.window == WindowPresence::Frontmost {
-            FreezeCause::WaitWhileWatched
-        } else {
+        } else if self.window != WindowPresence::Frontmost {
             FreezeCause::WaitInBackground
+        } else if self.machine.is_some_and(|machine| machine.is_heavy()) {
+            FreezeCause::WaitWhileMachineBusy
+        } else {
+            FreezeCause::WaitWhileWatched
         })
     }
 
-    /// How long its thread ran, in words, when the OS says.
+    /// How long its thread ran, and how loaded the machine was, in words,
+    /// when the OS says.
     pub fn describe_cpu(&self) -> String {
-        match self.cpu {
+        let thread = match self.cpu {
             Some(cpu) => format!("its thread ran for {:.0} ms of it", in_milliseconds(cpu)),
             None => "its thread's CPU time is unknown".to_owned(),
+        };
+        match self.machine {
+            Some(machine) => format!(
+                "{thread}, the machine at {:.0}% of its memory and {:.0}% of its CPUs",
+                machine.memory_used * 100.0,
+                machine.cpu_busy * 100.0
+            ),
+            None => thread,
         }
     }
 
@@ -207,10 +229,16 @@ impl EditorFrameTimes {
             task_slices: Vec::new(),
             cpu: None,
             window,
+            machine: None,
         };
         if let Some(mut done) = self.current.replace(started) {
             done.cpu = (thread_cpu_time.zip(self.cpu_at_current_start))
                 .map(|(now, at_start)| now.saturating_sub(at_start));
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                done.machine = (self.watchdog.as_ref())
+                    .and_then(|watchdog| watchdog.machine_load_between(done.started, now));
+            }
             // A window hidden halfway through counts as hidden.
             done.window = done.window.min(window);
             self.frames.push_back(done);
@@ -437,7 +465,7 @@ mod tests {
         for window in [WindowPresence::Frontmost, WindowPresence::Unseen] {
             let cause = freeze_of(long, Some(long), window, window);
             assert_eq!(cause, Some(FreezeCause::Work));
-            assert!(cause.is_some_and(FreezeCause::is_reported));
+            assert!(cause.is_some_and(|cause| cause.not_ours_because().is_none()));
         }
     }
 
@@ -460,13 +488,49 @@ mod tests {
             for cpu in [barely, None] {
                 let cause = freeze_of(long, cpu, window, window);
                 assert_eq!(cause, Some(FreezeCause::WaitInBackground));
-                assert!(!cause.is_some_and(FreezeCause::is_reported));
+                assert!(cause.is_some_and(|cause| cause.not_ours_because().is_some()));
             }
         }
         // Covered halfway through the frame.
         assert_eq!(
             freeze_of(long, barely, frontmost, WindowPresence::Unseen),
             Some(FreezeCause::WaitInBackground)
+        );
+    }
+
+    /// A wait while the machine's memory or CPUs were nearly full is the
+    /// machine stalling every app; our own work stays ours however loaded it
+    /// was.
+    #[test]
+    fn a_wait_while_the_machine_is_heavily_loaded_is_not_reported() {
+        let long = FROZEN_AFTER * 3;
+        let frame = |cpu: Duration, machine: MachineLoad| {
+            let mut phases = [Duration::ZERO; Phase::COUNT];
+            phases[Phase::Ui as usize] = long;
+            FrameWork {
+                started: Instant::now(),
+                phases,
+                task_slices: Vec::new(),
+                cpu: Some(cpu),
+                window: WindowPresence::Frontmost,
+                machine: Some(machine),
+            }
+            .freeze_cause()
+        };
+        let barely = milliseconds(5);
+        let load = |memory_used, cpu_busy| MachineLoad {
+            memory_used,
+            cpu_busy,
+        };
+        for heavy in [load(0.95, 0.1), load(0.5, 0.95)] {
+            let cause = frame(barely, heavy);
+            assert_eq!(cause, Some(FreezeCause::WaitWhileMachineBusy));
+            assert!(cause.is_some_and(|cause| cause.not_ours_because().is_some()));
+            assert_eq!(frame(long, heavy), Some(FreezeCause::Work));
+        }
+        assert_eq!(
+            frame(barely, load(0.6, 0.3)),
+            Some(FreezeCause::WaitWhileWatched)
         );
     }
 

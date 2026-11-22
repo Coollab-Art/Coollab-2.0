@@ -46,6 +46,64 @@ pub fn total_ram_bytes() -> Result<u64> {
     Ok(system.total_memory())
 }
 
+/// How loaded the whole machine is, every app included.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MachineLoad {
+    /// The fraction of its RAM in use, from 0 to 1.
+    pub memory_used: f64,
+    /// The fraction of its CPUs' time spent busy, all cores together, from 0
+    /// to 1.
+    pub cpu_busy: f64,
+}
+
+impl MachineLoad {
+    /// Loaded enough to stall any app's thread: its memory nearly full, so the
+    /// OS pages memory out and back in, or its CPUs nearly always busy.
+    pub fn is_heavy(&self) -> bool {
+        self.memory_used >= 0.9 || self.cpu_busy >= 0.9
+    }
+
+    /// The heavier of each part of the two.
+    pub fn max(self, other: Self) -> Self {
+        Self {
+            memory_used: self.memory_used.max(other.memory_used),
+            cpu_busy: self.cpu_busy.max(other.cpu_busy),
+        }
+    }
+}
+
+/// Measures the machine's load; each sample's CPU part covers the time since
+/// the one before. Kept between samples: making one lists every CPU.
+pub struct MachineLoadSampler {
+    system: System,
+}
+
+impl MachineLoadSampler {
+    pub fn new() -> Result<Self> {
+        let system = System::new_with_specifics(
+            RefreshKind::nothing()
+                .with_cpu(CpuRefreshKind::nothing().with_usage())
+                .with_memory(MemoryRefreshKind::nothing().with_ram()),
+        )
+        .context("reading the machine's load")?;
+        Ok(Self { system })
+    }
+
+    pub fn sample(&mut self) -> MachineLoad {
+        self.system.refresh_cpu_usage();
+        self.system
+            .refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
+        let total = self.system.total_memory();
+        MachineLoad {
+            memory_used: match total {
+                0 => 0.0,
+                total => self.system.used_memory() as f64 / total as f64,
+            },
+            cpu_busy: f64::from(self.system.global_cpu_usage()) / 100.0,
+        }
+    }
+}
+
 /// This process's resident memory, in bytes, where the OS tells it: what the
 /// user sees in their task manager. Cheap enough to ask every second: on
 /// Windows, `sysinfo` would snapshot every process of the machine for it.
