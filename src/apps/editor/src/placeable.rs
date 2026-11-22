@@ -5,7 +5,7 @@
 //! older one only serves the UiNodes already placing it.
 
 use crate::command::commands::{Placing, SceneToRun};
-use crate::document::{Document, NodeId, Origin, SceneId};
+use crate::document::{Document, NodeId, SceneId};
 use crate::node_graph::NodesMenuContext;
 use coollab_formats::intrinsic_ui_node_entries;
 use coollab_scenes::{EntrySpot, LibraryEntryId, SceneLibrary, intrinsic_ui_node_spot};
@@ -102,7 +102,7 @@ impl Fits {
 
 /// Which pins of a UiNode of `interface`, not placed yet, `wire` goes
 /// through: what plugs, or what is not known yet
-/// ([`WirePlug::plugs_or_unknown`]) - a dragged output into its main inputs
+/// ([`WirePlug::verify_plugs_or_unknown`]) - a dragged output into its main inputs
 /// (each of an archetype's, the first one with none), one of its main outputs
 /// into a dragged input, both when inserted into a wire. Why not otherwise.
 pub fn fit(document: &Document, interface: &Interface, wire: WireToFit) -> Result<Fits> {
@@ -264,10 +264,9 @@ pub fn file_of(document: &Document, library: &SceneLibrary, placing: &Placing) -
             };
             Some(library.root(*folder)?.join(path))
         }
-        Placing::Scene(SceneToRun::Scene(id)) => match document.scene(*id)?.origin()? {
-            Origin::File { path, .. } => Some(path.clone()),
-            Origin::Library { .. } => None,
-        },
+        Placing::Scene(SceneToRun::Scene(id)) => {
+            Some(document.scene(*id)?.origin()?.file()?.to_owned())
+        }
         Placing::Intrinsic(_) => None,
     }
 }

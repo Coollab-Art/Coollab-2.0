@@ -5,8 +5,6 @@ use super::{connect, place, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::{project, scene};
 use crate::document::SceneId;
-use crate::document::test_support::entry_id;
-use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use scene_format::EntryMetadata;
@@ -145,13 +143,7 @@ fn an_exported_scene_keeps_the_metadata_of_its_copies() {
         categories: vec!["Mine".to_owned()],
         ..EntryMetadata::default()
     };
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Sidecar {
-            id: entry_id("generator.fs"),
-            sidecar: Ok(Some(sidecar)),
-        }],
-        None,
-    );
+    super::set_sidecar(&mut editor, "generator.fs", sidecar);
     place(&mut editor, "generator.fs", Pos2::ZERO);
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("my.coollab-scene");

@@ -136,7 +136,7 @@ impl Palette {
             ranked_by_similarity(
                 &self.query,
                 0..rows.len(),
-                |index| vec![(&names[*index], 1.0)],
+                |index| [(&names[*index], 1.0)],
                 0.0,
             )
         }

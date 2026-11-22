@@ -139,11 +139,8 @@ pub fn files_to_watch(
 ) -> BTreeSet<PathBuf> {
     let origins = document
         .copies_and_tables()
-        .filter_map(|(_, scene)| match scene.origin()? {
-            Origin::File { path, .. } => Some(path.clone()),
-            // The library watcher's.
-            Origin::Library { .. } => None,
-        });
+        // A library entry's is the library watcher's.
+        .filter_map(|(_, scene)| Some(scene.origin()?.file()?.to_owned()));
     let assets = document
         .assets()
         .iter()

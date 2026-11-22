@@ -23,8 +23,8 @@ mod palette;
 mod particle_conflicts;
 mod particles;
 mod picked_scenes;
-mod placeable;
 mod pin_values;
+mod placeable;
 mod preview;
 mod profiler;
 mod project;
@@ -43,10 +43,13 @@ use crate::command::commands::graph::{AddNode, Connect};
 use crate::command::commands::preview::ShowNode;
 use crate::document::NodeId;
 use crate::document::test_support::{entry_id, image_output, input, isf_entry};
+use crate::node_graph::NodesMenuContext;
+use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use egui::{Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{Wire, testing};
+use scene_format::EntryMetadata;
 use std::collections::BTreeSet;
 
 /// Places a UiNode of the test library, top-left corner at `pos` in graph
@@ -102,7 +105,10 @@ fn redo(editor: &mut TestEditor) {
 fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
     let (entry, warnings) = isf_entry(name, content);
     editor.apply_library_reload(
-        vec![crate::scene_library::LibraryFileChange::Upsert { entry: Box::new(entry), warnings }],
+        vec![crate::scene_library::LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings,
+        }],
         None,
     );
 }
@@ -178,4 +184,23 @@ fn click_label(editor: &mut TestEditor, label: &str) {
 
 fn is_shown(editor: &TestEditor, label: &str) -> bool {
     editor.ui().query_by_label(label).is_some()
+}
+
+fn open_nodes_menu(editor: &mut TestEditor, context: NodesMenuContext) {
+    editor
+        .run_command(crate::command::commands::nodes_menu::Open { context, at: None })
+        .unwrap();
+    editor.settle();
+}
+
+/// Gives the library entry `name` the sidecar `metadata`, as the watcher
+/// does after a sidecar edit.
+fn set_sidecar(editor: &mut TestEditor, name: &str, metadata: EntryMetadata) {
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Sidecar {
+            id: entry_id(name),
+            sidecar: Ok(Some(metadata)),
+        }],
+        None,
+    );
 }

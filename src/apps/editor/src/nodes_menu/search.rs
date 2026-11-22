@@ -3,10 +3,11 @@
 //! for first, the others greyed out with why.
 
 use super::{MenuAction, MenuEntry, MenuMemory, MenuView};
-use crate::widgets::{Enabled, add_enabled};
+use crate::widgets::{Enabled, add_enabled, cached};
 use coollab_scenes::{EntrySpot, GroupBox, SecondaryTab};
 use scene_format::EntryMetadata;
-use utils::{Error, ranked_by_similarity, similarity};
+use std::sync::Arc;
+use utils::{ranked_by_similarity, similarity};
 
 const NAME_WEIGHT: f64 = 1.0;
 /// Slightly less than the name, so an exact name wins a tie.
@@ -25,32 +26,15 @@ pub(super) fn show_search_results(
     memory: &mut MenuMemory,
 ) -> Option<MenuAction> {
     let query = memory.query.trim().to_owned();
-    if memory.selected_for != query {
-        memory.selected = 0;
-        memory.selected_for.clone_from(&query);
-    }
-    let ranked = ranked_by_similarity(
-        &query,
-        entries.iter(),
-        |entry| {
-            (entry.search_keys.iter())
-                .map(|(key, weight)| (key.as_str(), *weight))
-                .collect()
-        },
-        MIN_SIMILARITY,
-    );
-    let mut fitting: Vec<&MenuEntry> = Vec::new();
-    let mut greyed: Vec<(&MenuEntry, &Error)> = Vec::new();
-    for entry in ranked {
-        match &entry.fit {
-            Ok(_) => fitting.push(entry),
-            Err(why) => greyed.push((entry, why)),
-        }
-    }
-    if fitting.is_empty() && greyed.is_empty() {
+    let key = (query.clone(), view.entries_key.clone());
+    let results = cached(ui.ctx(), egui::Id::new("nodes_menu_search"), key, || {
+        Arc::new(ranked_results(&query, entries))
+    });
+    if results.is_empty() {
         ui.weak("Nothing matches.");
         return None;
     }
+    let fitting: Vec<&SearchResult> = results.iter().filter(|result| result.fits).collect();
     let (down, up, enter) = ui.input_mut(|input| {
         (
             input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
@@ -66,44 +50,78 @@ pub(super) fn show_search_results(
         memory.selected = memory.selected.saturating_sub(1);
     }
     memory.selected = memory.selected.min(last);
-    if enter && let Some(entry) = fitting.get(memory.selected) {
-        return Some(place(entry));
+    if enter && let Some(result) = fitting.get(memory.selected) {
+        return Some(place(&entries[result.entry]));
     }
     let mut action = None;
     egui::ScrollArea::vertical()
         .id_salt("nodes_menu_search")
         .show(ui, |ui| {
-            for (index, entry) in fitting.iter().enumerate() {
-                let (path, others) = shown_and_other_paths(&query, entry);
-                let text = format!("{}    {path}", entry.name);
-                let row = ui.add(egui::Button::selectable(index == memory.selected, text));
-                row.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &entry.name)
-                });
-                view.show_hover(&row, entry, Some(&others));
-                if row.clicked() {
-                    action = Some(place(entry));
+            let mut fitting_index = 0;
+            for (index, result) in results.iter().enumerate() {
+                let entry = &entries[result.entry];
+                if index > 0 && !result.fits && results[index - 1].fits {
+                    ui.separator();
                 }
-            }
-            if !fitting.is_empty() && !greyed.is_empty() {
-                ui.separator();
-            }
-            for (entry, why) in greyed {
-                let (path, _) = shown_and_other_paths(&query, entry);
-                let text = format!("{}    {path}", entry.name);
-                let row = add_enabled(
-                    ui,
-                    Enabled::No {
-                        why: why.to_string(),
-                    },
-                    egui::Button::selectable(false, text),
-                );
+                let text = format!("{}    {}", entry.name, result.shown_path);
+                let row = match &entry.fit {
+                    Ok(_) => {
+                        let selected = fitting_index == memory.selected;
+                        fitting_index += 1;
+                        ui.add(egui::Button::selectable(selected, text))
+                    }
+                    Err(why) => add_enabled(
+                        ui,
+                        Enabled::No {
+                            why: why.to_string(),
+                        },
+                        egui::Button::selectable(false, text),
+                    ),
+                };
                 row.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, false, &entry.name)
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, result.fits, &entry.name)
                 });
+                if result.fits {
+                    view.show_hover(&row, entry, &result.other_paths);
+                    if row.clicked() {
+                        action = Some(place(entry));
+                    }
+                }
             }
         });
     action
+}
+
+/// One entry a search lists, by its index in the menu's entries.
+struct SearchResult {
+    entry: usize,
+    fits: bool,
+    shown_path: String,
+    other_paths: Vec<String>,
+}
+
+/// The entries matching `query`, best first, those that fit before those
+/// that don't: worked out once per query, not per frame.
+fn ranked_results(query: &str, entries: &[MenuEntry]) -> Vec<SearchResult> {
+    let ranked = ranked_by_similarity(
+        query,
+        entries.iter().enumerate(),
+        |(_, entry)| (entry.search_keys.iter()).map(|(key, weight)| (key.as_str(), *weight)),
+        MIN_SIMILARITY,
+    );
+    let (fitting, greyed): (Vec<_>, Vec<_>) =
+        ranked.into_iter().partition(|(_, entry)| entry.fit.is_ok());
+    (fitting.into_iter().chain(greyed))
+        .map(|(index, entry)| {
+            let (shown_path, other_paths) = shown_and_other_paths(query, entry);
+            SearchResult {
+                entry: index,
+                fits: entry.fit.is_ok(),
+                shown_path,
+                other_paths,
+            }
+        })
+        .collect()
 }
 
 fn place(entry: &MenuEntry) -> MenuAction {
@@ -167,21 +185,20 @@ fn shown_and_other_paths(query: &str, entry: &MenuEntry) -> (String, Vec<String>
             .map(|name| similarity(query, name))
             .fold(0.0, f64::max)
     };
-    let best = (entry.spots.iter().enumerate())
-        .max_by(|(a_index, a), (b_index, b)| {
-            score(a).total_cmp(&score(b)).then(b_index.cmp(a_index))
-        })
+    let scores: Vec<f64> = entry.spots.iter().map(score).collect();
+    // The first of the best on a tie.
+    let best = (scores.iter().enumerate())
+        .rev()
+        .max_by(|(_, a), (_, b)| a.total_cmp(b))
         .map(|(index, _)| index);
-    let mut all: Vec<String> = entry.spots.iter().map(path_of).collect();
-    all.dedup();
-    match best {
-        Some(best) => {
-            let shown = path_of(&entry.spots[best]);
-            all.retain(|path| *path != shown);
-            (shown, all)
-        }
-        None => (String::new(), all),
-    }
+    let mut paths: Vec<String> = entry.spots.iter().map(path_of).collect();
+    let Some(best) = best else {
+        return (String::new(), paths);
+    };
+    let shown = paths.remove(best);
+    paths.retain(|path| *path != shown);
+    paths.dedup();
+    (shown, paths)
 }
 
 /// "Images > Modifiers > Glitch".

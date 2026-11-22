@@ -59,6 +59,9 @@ pub enum GroupBox {
     Other,
     Particles(ParticleBox),
     Inputs,
+    /// Time, Date, Render Size: what a scene inherits from the one placing
+    /// it.
+    InheritedInputs,
     Outputs,
     Values,
 }
@@ -136,6 +139,7 @@ impl GroupBox {
             GroupBox::Other => "Other",
             GroupBox::Particles(particle_box) => particle_box.label(),
             GroupBox::Inputs => "Inputs",
+            GroupBox::InheritedInputs => "Inherited inputs",
             GroupBox::Outputs => "Outputs",
             GroupBox::Values => "Values",
         }
@@ -253,14 +257,14 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
     spots
 }
 
-/// Where the menu lists a UiNode intrinsic to a scene, of `kind`: its Inputs, Outputs
-/// and Values with the Inputs & Outputs, a particle scene's Tables of
-/// particles with the spawners; `None` for one placing a scene or a rule.
+/// Where the menu lists a UiNode intrinsic to a scene, of `kind`: its
+/// Inputs, inherited inputs, Outputs and Values with the Inputs & Outputs, a
+/// particle scene's Tables of particles with the spawners; `None` for one
+/// placing a scene or a rule.
 pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
     let (main_tab, group_box) = match kind {
-        UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) => {
-            (MainTab::InputsAndOutputs, GroupBox::Inputs)
-        }
+        UiNodeKind::Input(_) => (MainTab::InputsAndOutputs, GroupBox::Inputs),
+        UiNodeKind::InheritedInput(_) => (MainTab::InputsAndOutputs, GroupBox::InheritedInputs),
         UiNodeKind::Output(_) => (MainTab::InputsAndOutputs, GroupBox::Outputs),
         UiNodeKind::Value(_) => (MainTab::InputsAndOutputs, GroupBox::Values),
         UiNodeKind::TableOfParticles(_) => {

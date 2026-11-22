@@ -4,14 +4,14 @@
 //! drawing its particles unwired, and with no renderer placed, the sprites
 //! drawing them by default; an Event of a rule triggered from the Inspector.
 
-use super::is_shown;
 use super::preview::export;
+use super::{is_shown, open_nodes_menu};
 use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::runtime::ReadCounters;
 use crate::command::commands::scene::NewScene;
 use crate::command::commands::{Placing, SceneToRun, preview};
-use crate::command::commands::{canvas, nodes_menu, project, scene, table};
+use crate::command::commands::{canvas, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
 use crate::document::{NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id};
@@ -106,15 +106,7 @@ fn a_placed_rule_is_named_without_its_extension() {
 #[test]
 fn the_nodes_menu_offers_rules_only_in_a_particle_scene() {
     let mut editor = TestEditor::new();
-    let open = |editor: &mut TestEditor| {
-        editor
-            .run_command(nodes_menu::Open {
-                context: NodesMenuContext::Place,
-                at: None,
-            })
-            .unwrap();
-        editor.settle();
-    };
+    let open = |editor: &mut TestEditor| open_nodes_menu(editor, NodesMenuContext::Place);
     open(&mut editor);
     assert!(is_shown(&editor, "generator"));
     assert!(!is_shown(&editor, "spray"));
@@ -136,13 +128,7 @@ fn the_nodes_menu_offers_the_shipped_rules_in_a_particle_scene() {
         .collect();
     assert!(names.len() >= 20, "{names:?}");
     add_particle_scene(&mut editor);
-    editor
-        .run_command(nodes_menu::Open {
-            context: NodesMenuContext::Place,
-            at: None,
-        })
-        .unwrap();
-    editor.settle();
+    open_nodes_menu(&mut editor, NodesMenuContext::Place);
     for name in &names {
         assert!(is_shown(&editor, name), "{name}");
     }

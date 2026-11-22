@@ -5,13 +5,14 @@
 //! said; its toggles and `enabled` recompiling it, what keeps its particles
 //! and what seeds them again, and its hints.
 
+use super::open_nodes_menu;
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{
     AddNode, AddNodeCompletingWire, Connect, Delete, MoveNodes, Paste, SetEnabled, SetFilter,
     SetLabel, SetPinValue,
 };
 use crate::command::commands::scene::NewScene;
-use crate::command::commands::{canvas, history, nodes_menu, project, scene, table};
+use crate::command::commands::{canvas, history, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{
     CLICK, SPHERE_FARTHER, SPRAY_POSITIONED, entry_id, rule_entry,
@@ -412,13 +413,7 @@ fn hovering_a_rule_in_the_nodes_menu_shows_its_doc_and_what_it_turns_off() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     place_population(&mut editor, particles);
-    editor
-        .run_command(nodes_menu::Open {
-            context: NodesMenuContext::Place,
-            at: None,
-        })
-        .unwrap();
-    editor.settle();
+    open_nodes_menu(&mut editor, NodesMenuContext::Place);
     // A tooltip shows at once, the pointer moving or not.
     (editor.ui().ctx).all_styles_mut(|style| {
         style.interaction.tooltip_delay = 0.0;

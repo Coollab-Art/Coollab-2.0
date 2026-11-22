@@ -14,19 +14,18 @@ use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use crate::placeable::{self, Fits};
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::ReflectedRule;
-use coollab_formats::{AuthoredSceneKind, RuleId, UiNodeKind, intrinsic_ui_node_entry};
+use coollab_formats::{AuthoredSceneKind, RuleId};
 use coollab_scenes::{
     EntrySpot, GroupBox, MainTab, ParticleBox, SceneLibrary, SecondaryTab, main_tab_of,
 };
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use egui_phosphor::regular as icons;
 use masonry::masonry;
-use scene_format::EntryMetadata;
 use slots::{Interface, SlotId, SlotType};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
-use tile::{TILE_HEIGHT, TILE_WIDTH, Tile};
+use tile::{TILE_HEIGHT, TILE_WIDTH};
 use utils::Result;
 
 /// How much of the screen the menu covers.
@@ -48,7 +47,8 @@ const MAIN_TABS_WIDTH: f32 = 140.0;
 struct MenuEntry {
     placing: Placing,
     name: String,
-    metadata: EntryMetadata,
+    /// Markdown.
+    description: Option<String>,
     spots: Vec<EntrySpot>,
     /// The pins a wire goes through, or why it doesn't fit what the menu was
     /// opened for.
@@ -60,40 +60,9 @@ struct MenuEntry {
     search_keys: Vec<(String, f64)>,
     /// The label of each input it has, for its pin buttons.
     input_labels: BTreeMap<SlotId, String>,
-    /// For a UiNode intrinsic to the scene, its row of the Inputs & Outputs
-    /// grid and the type of its pin, which gives its column.
-    intrinsic: Option<(IntrinsicRow, SlotType)>,
-}
-
-/// A row of the Inputs & Outputs grid.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::EnumIter)]
-enum IntrinsicRow {
-    Inputs,
-    InheritedInputs,
-    Outputs,
-    Values,
-}
-
-impl IntrinsicRow {
-    fn label(self) -> &'static str {
-        match self {
-            IntrinsicRow::Inputs => "Inputs",
-            IntrinsicRow::InheritedInputs => "Inherited inputs",
-            IntrinsicRow::Outputs => "Outputs",
-            IntrinsicRow::Values => "Values",
-        }
-    }
-
-    /// The row of a UiNode of `kind`; `None` for one listed elsewhere.
-    fn of(kind: &UiNodeKind) -> Option<Self> {
-        match kind {
-            UiNodeKind::Input(_) => Some(IntrinsicRow::Inputs),
-            UiNodeKind::InheritedInput(_) => Some(IntrinsicRow::InheritedInputs),
-            UiNodeKind::Output(_) => Some(IntrinsicRow::Outputs),
-            UiNodeKind::Value(_) => Some(IntrinsicRow::Values),
-            UiNodeKind::TableOfParticles(_) | UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => None,
-        }
-    }
+    /// The type of its one pin, for a UiNode intrinsic to the scene: its
+    /// column of the Inputs & Outputs grid.
+    pin_type: Option<SlotType>,
 }
 
 impl MenuEntry {
@@ -133,11 +102,9 @@ struct MenuMemory {
     /// What the menu was last opened for: opening it anew clears the search.
     opened_for: Option<(SceneId, egui::Pos2)>,
     query: String,
-    /// The fitting search result Enter places.
+    /// The fitting search result Enter places: the top one again as the
+    /// query changes.
     selected: usize,
-    /// The query `selected` was picked among: typing more selects the top
-    /// result again.
-    selected_for: String,
     /// `None` for a scene no user authors.
     main_tab_by_scene_kind: HashMap<Option<AuthoredSceneKind>, MainTab>,
     secondary_tab_by_main_tab: BTreeMap<MainTab, SecondaryTab>,
@@ -162,10 +129,21 @@ pub fn show_nodes_menu_modal(
     request: &mut Option<NodesMenuRequest>,
     commands: &mut CommandQueue,
 ) {
-    let Some(NodesMenuRequest { context, scene, at }) = request.as_ref().copied() else {
+    let Some(NodesMenuRequest { context, scene, at }) = *request else {
         return;
     };
-    let entries = cached_entries(ctx, document, scene_library, scene, context);
+    let entries_key = EntriesKey {
+        document: document.revision(),
+        library: scene_library.revision(),
+        into: scene,
+        context,
+    };
+    let entries = cached(
+        ctx,
+        egui::Id::new("nodes_menu_entries"),
+        entries_key.clone(),
+        || Arc::new(menu_entries(document, scene_library, scene, context)),
+    );
     let memory_id = egui::Id::new("nodes_menu_memory");
     let mut memory: MenuMemory = ctx
         .data(|data| data.get_temp(memory_id))
@@ -192,11 +170,15 @@ pub fn show_nodes_menu_modal(
         if just_opened {
             search.request_focus();
         }
+        if search.changed() {
+            memory.selected = 0;
+        }
         ui.add_space(6.0);
         let view = MenuView {
             document,
             library: scene_library,
             into: scene,
+            entries_key,
         };
         action = match memory.query.trim().is_empty() {
             true => view.browse(ui, &entries, &mut memory, scene_kind),
@@ -260,27 +242,7 @@ fn push_placing(
     }
 }
 
-/// The menu's entries, worked out again only when the document, the
-/// library, the scene or what the menu was opened for changed - never per
-/// frame.
-fn cached_entries(
-    ctx: &egui::Context,
-    document: &Document,
-    library: &SceneLibrary,
-    into: SceneId,
-    context: NodesMenuContext,
-) -> Arc<Vec<MenuEntry>> {
-    let key = EntriesKey {
-        document: document.revision(),
-        library: library.revision(),
-        into,
-        context,
-    };
-    cached(ctx, egui::Id::new("nodes_menu_entries"), key, || {
-        Arc::new(menu_entries(document, library, into, context))
-    })
-}
-
+/// The menu's entries, worked out once per [`EntriesKey`], never per frame.
 fn menu_entries(
     document: &Document,
     library: &SceneLibrary,
@@ -298,35 +260,25 @@ fn menu_entries(
                 .flat_map(|interface| interface.inputs.iter())
                 .map(|input| (input.contract.id.clone(), input.label().to_owned()))
                 .collect(),
-            intrinsic: intrinsic_grid_cell(&entry.placing, entry.interface.as_deref()),
+            pin_type: intrinsic_pin_type(&entry.placing, entry.interface.as_deref()),
             name: entry.name.to_owned(),
-            metadata: entry.metadata.clone(),
+            description: entry.metadata.description.clone(),
             spots: entry.spots.into_owned(),
             placing: entry.placing,
         })
         .collect()
 }
 
-/// The row and the column of the Inputs & Outputs grid listing `placing`,
-/// a UiNode intrinsic to the scene, of `interface`.
-fn intrinsic_grid_cell(
-    placing: &Placing,
-    interface: Option<&Interface>,
-) -> Option<(IntrinsicRow, SlotType)> {
-    let Placing::Intrinsic(id) = placing else {
+/// The type of the one pin of `placing`, a UiNode intrinsic to the scene of
+/// `interface`: an Output's input, any other's output.
+fn intrinsic_pin_type(placing: &Placing, interface: Option<&Interface>) -> Option<SlotType> {
+    let Placing::Intrinsic(_) = placing else {
         return None;
     };
-    let row = IntrinsicRow::of(&intrinsic_ui_node_entry(id)?.kind)?;
     let interface = interface?;
-    let pin_type = (interface.outputs.first())
+    (interface.outputs.first())
         .map(|output| output.contract.slot_type())
-        .or_else(|| {
-            interface
-                .inputs
-                .first()
-                .map(|input| input.contract.slot_type())
-        })?;
-    Some((row, pin_type))
+        .or_else(|| (interface.inputs.first()).map(|input| input.contract.slot_type()))
 }
 
 /// What the menu's views read.
@@ -334,6 +286,9 @@ struct MenuView<'a> {
     document: &'a Document,
     library: &'a SceneLibrary,
     into: SceneId,
+    /// What the entries were worked out for, which keys what is worked out
+    /// of them.
+    entries_key: EntriesKey,
 }
 
 impl MenuView<'_> {
@@ -389,6 +344,9 @@ impl MenuView<'_> {
         main_tab: MainTab,
         memory: &mut MenuMemory,
     ) -> Option<MenuAction> {
+        if main_tab == MainTab::InputsAndOutputs {
+            return self.intrinsic_grid(ui, fitting);
+        }
         let secondary_tab = match main_tab {
             MainTab::Images => {
                 let secondary_tabs: Vec<SecondaryTab> = (SecondaryTab::iter())
@@ -417,13 +375,11 @@ impl MenuView<'_> {
             | MainTab::Particles
             | MainTab::InputsAndOutputs => None,
         };
-        if main_tab == MainTab::InputsAndOutputs {
-            return self.intrinsic_grid(ui, fitting);
-        }
         let mut boxes: BTreeMap<Option<GroupBox>, Vec<&MenuEntry>> = BTreeMap::new();
         for (entry, spot) in in_tab(fitting, main_tab) {
             if spot.secondary_tab == secondary_tab {
                 let listed = boxes.entry(spot.group_box.clone()).or_default();
+                // Once per box, though it may have several spots there.
                 if !listed.iter().any(|known| known.placing == entry.placing) {
                     listed.push(entry);
                 }
@@ -442,18 +398,16 @@ impl MenuView<'_> {
     /// are, a column per type, by family; the row labels stay while the
     /// columns scroll.
     fn intrinsic_grid(&self, ui: &mut egui::Ui, fitting: &[&MenuEntry]) -> Option<MenuAction> {
-        let placed: Vec<(&MenuEntry, IntrinsicRow, &SlotType)> = (fitting.iter())
-            .filter_map(|entry| {
-                let (row, pin_type) = entry.intrinsic.as_ref()?;
-                Some((*entry, *row, pin_type))
-            })
-            .collect();
-        let mut columns: Vec<&SlotType> = placed.iter().map(|(_, _, pin_type)| *pin_type).collect();
-        columns.sort_by_key(|pin_type| (main_tab_of(pin_type), pin_type.to_string()));
-        columns.dedup();
-        let rows: Vec<IntrinsicRow> = (IntrinsicRow::iter())
-            .filter(|row| placed.iter().any(|(_, placed_row, _)| placed_row == row))
-            .collect();
+        // By row - its group box - then column.
+        let mut cells: BTreeMap<(&GroupBox, (MainTab, String)), &MenuEntry> = BTreeMap::new();
+        for (entry, spot) in in_tab(fitting, MainTab::InputsAndOutputs) {
+            if let (Some(row), Some(pin_type)) = (&spot.group_box, &entry.pin_type) {
+                cells.insert((row, (main_tab_of(pin_type), pin_type.to_string())), entry);
+            }
+        }
+        let rows: BTreeSet<&GroupBox> = cells.keys().map(|(row, _)| *row).collect();
+        let columns: BTreeSet<&(MainTab, String)> =
+            cells.keys().map(|(_, column)| column).collect();
         let row_height = TILE_HEIGHT + ui.spacing().item_spacing.y;
         let mut action = None;
         ui.horizontal_top(|ui| {
@@ -475,22 +429,15 @@ impl MenuView<'_> {
                 .id_salt("nodes_menu_intrinsic_grid")
                 .show(ui, |ui| {
                     egui::Grid::new("nodes_menu_intrinsic_cells").show(ui, |ui| {
-                        for pin_type in &columns {
-                            ui.weak(pin_type.to_string());
+                        for (_, type_name) in &columns {
+                            ui.weak(type_name);
                         }
                         ui.end_row();
                         for row in &rows {
-                            for pin_type in &columns {
-                                let cell = (placed.iter())
-                                    .find(|(_, placed_row, placed_type)| {
-                                        placed_row == row && placed_type == pin_type
-                                    })
-                                    .map(|(entry, _, _)| *entry);
-                                match cell {
+                            for column in &columns {
+                                match cells.get(&(*row, (*column).clone())) {
                                     Some(entry) => {
-                                        let tile = Tile::show(ui, entry);
-                                        self.show_hover(&tile.response, entry, None);
-                                        if let Some(picked) = tile.action(entry) {
+                                        if let Some(picked) = self.tile(ui, entry) {
                                             action = Some(picked);
                                         }
                                     }
@@ -548,12 +495,15 @@ impl MenuView<'_> {
         for (((group_box, entries), layout), placed) in boxes.iter().zip(&layouts).zip(placed) {
             let min = origin + egui::vec2(placed.column as f32 * (box_width + BOX_GAP), placed.top);
             let rect = egui::Rect::from_min_size(min, egui::vec2(box_width, layout.height));
+            // Every box is drawn, scrolled away or not, and every tile of a
+            // collapsed one, clipped: each stays in the AccessKit tree, for a
+            // screen reader and `window.click`.
             let builder = egui::UiBuilder::new()
                 .id_salt(("group_box", group_box))
                 .max_rect(rect);
             let mut child = ui.new_child(builder);
             child.set_clip_rect(rect.intersect(painted.intersect(ui.clip_rect())));
-            let shown = self.group_box(&mut child, group_box.as_ref(), entries, layout);
+            let shown = self.group_box(&mut child, group_box.as_ref(), entries, layout, row_height);
             match shown {
                 BoxEvent::Toggle => {
                     if let Some(group_box) = group_box {
@@ -578,6 +528,7 @@ impl MenuView<'_> {
         group_box: Option<&GroupBox>,
         entries: &[&MenuEntry],
         layout: &BoxLayout,
+        row_height: f32,
     ) -> BoxEvent {
         let mut event = BoxEvent::Nothing;
         if let Some(group_box) = group_box {
@@ -605,17 +556,15 @@ impl MenuView<'_> {
                 if index % TILES_ACROSS == 0 && index != 0 {
                     ui.end_row();
                 }
-                let tile = Tile::show(ui, entry);
-                self.show_hover(&tile.response, entry, None);
-                if let Some(picked) = tile.action(entry) {
+                if let Some(picked) = self.tile(ui, entry) {
                     event = BoxEvent::Action(picked);
                 }
             }
         });
-        if layout.can_expand && !layout.expanded {
-            fade_out(ui, tiles_top + layout.tiles_height, layout.row_height / 2.0);
-        }
         if layout.can_expand {
+            if !layout.expanded {
+                fade_out(ui, tiles_top + layout.tiles_height, row_height / 2.0);
+            }
             ui.scope_builder(
                 egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
                     egui::pos2(ui.min_rect().left(), tiles_top + layout.tiles_height),
@@ -635,18 +584,23 @@ impl MenuView<'_> {
         event
     }
 
+    /// `entry`'s tile with its hover; what was done on it.
+    fn tile(&self, ui: &mut egui::Ui, entry: &MenuEntry) -> Option<MenuAction> {
+        let (response, action) = tile::show(ui, entry);
+        self.show_hover(&response, entry, &[]);
+        action
+    }
+
     /// On hover of `entry`'s tile: its description, rendered as markdown,
     /// its other places in the menu (`other_paths`), and for a particle rule
     /// what placing it would turn off or write over.
-    fn show_hover(
-        &self,
-        response: &egui::Response,
-        entry: &MenuEntry,
-        other_paths: Option<&[String]>,
-    ) {
+    fn show_hover(&self, response: &egui::Response, entry: &MenuEntry, other_paths: &[String]) {
+        if !response.hovered() {
+            return;
+        }
         let rule = rule_of(self.library, self.document, &entry.placing);
-        let has_something = entry.metadata.description.is_some()
-            || other_paths.is_some_and(|paths| !paths.is_empty())
+        let has_something = entry.description.is_some()
+            || !other_paths.is_empty()
             || rule.is_some()
             || entry.fit.is_err();
         if !has_something {
@@ -657,7 +611,7 @@ impl MenuView<'_> {
             if let Err(error) = &entry.fit {
                 ui.colored_label(ui.visuals().warn_fg_color, error.to_string());
             }
-            if let Some(description) = &entry.metadata.description {
+            if let Some(description) = &entry.description {
                 let cache_id = egui::Id::new("nodes_menu_description");
                 let cache = ui.data_mut(|data| {
                     data.get_temp_mut_or_insert_with(cache_id, || {
@@ -667,8 +621,8 @@ impl MenuView<'_> {
                 });
                 CommonMarkViewer::new().show(ui, &mut utils::lock(&cache), description);
             }
-            if let Some(paths) = other_paths.filter(|paths| !paths.is_empty()) {
-                ui.weak(format!("Also in: {}", paths.join(", ")));
+            if !other_paths.is_empty() {
+                ui.weak(format!("Also in: {}", other_paths.join(", ")));
             }
             if let Some(rule) = rule {
                 rule_placing_notes(ui, self.document, self.into, rule);
@@ -683,7 +637,6 @@ struct BoxLayout {
     expanded: bool,
     /// It holds more than one row, so it collapses to a row and a half.
     can_expand: bool,
-    row_height: f32,
     tiles_height: f32,
     height: f32,
 }
@@ -701,7 +654,6 @@ impl BoxLayout {
         Self {
             expanded,
             can_expand,
-            row_height,
             tiles_height,
             height: header + tiles_height + footer,
         }

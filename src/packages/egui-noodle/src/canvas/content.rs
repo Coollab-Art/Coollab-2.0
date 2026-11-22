@@ -101,8 +101,9 @@ pub trait NodeContent {
 
     /// The pins the node `id`, dragged over `wire`, is spliced into it by;
     /// `None` when it can't go there: the canvas shows the wire refusing, and
-    /// releasing does nothing. Asked each frame the node is dragged over a
-    /// wire. Defaults to its [`Self::splice_pins`], whatever the wire.
+    /// releasing does nothing. Asked once per
+    /// wire it enters. Defaults to its [`Self::splice_pins`], whatever the
+    /// wire.
     fn splice_pins_onto(
         &mut self,
         id: Self::Id,

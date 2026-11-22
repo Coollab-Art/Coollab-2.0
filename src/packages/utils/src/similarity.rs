@@ -40,10 +40,10 @@ pub fn list_by_similarity<'a>(
 /// The `items` whose best weighted [`similarity`] to `query` over their
 /// `keys` - each a text and its weight - reaches `threshold`, best first;
 /// equally close ones keep their order.
-pub fn ranked_by_similarity<T, K: AsRef<str>>(
+pub fn ranked_by_similarity<T, K: AsRef<str>, Keys: IntoIterator<Item = (K, f64)>>(
     query: &str,
     items: impl IntoIterator<Item = T>,
-    keys: impl Fn(&T) -> Vec<(K, f64)>,
+    keys: impl Fn(&T) -> Keys,
     threshold: f64,
 ) -> Vec<T> {
     let mut scored: Vec<(f64, T)> = (items.into_iter())
@@ -97,7 +97,7 @@ mod tests {
         let ranked = ranked_by_similarity(
             "blur",
             items,
-            |(name, category)| vec![(*name, 1.0), (*category, 0.6)],
+            |(name, category)| [(*name, 1.0), (*category, 0.6)],
             0.5,
         );
         assert_eq!(ranked, [("Blur", "Stylize"), ("Glow", "Blur")]);

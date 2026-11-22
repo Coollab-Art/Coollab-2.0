@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use slots::Conversion;
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use table::AuthoredTable;
 
 /// An entry as the project holds it; an authored scene's graph as the
@@ -346,6 +346,14 @@ impl Origin {
         match self {
             Origin::Library { entry, .. } => Some(entry),
             Origin::File { .. } => None,
+        }
+    }
+
+    /// The user's file it was imported from, if it was.
+    pub fn file(&self) -> Option<&Path> {
+        match self {
+            Origin::File { path, .. } => Some(path),
+            Origin::Library { .. } => None,
         }
     }
 }

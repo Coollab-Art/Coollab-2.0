@@ -11,6 +11,7 @@ use coollab_scenes::{EntrySpot, GroupBox, SceneLibrary};
 use egui::Ui;
 use scene_format::EntryMetadata;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub fn show_scene(
     ui: &mut Ui,
@@ -30,15 +31,19 @@ pub fn show_scene(
         metadata,
     };
     ui.label("Categories");
-    let key = (document.revision(), library.revision(), id);
-    let suggestions = cached(ui.ctx(), ui.id().with("category_suggestions"), key, || {
-        category_suggestions(document, library, id)
-    });
+    let suggestions_id = ui.id().with("category_suggestions");
+    let ctx = ui.ctx().clone();
+    let suggest = || {
+        let key = (document.revision(), library.revision(), id);
+        cached(&ctx, suggestions_id, key, || {
+            Arc::new(category_suggestions(document, library, id))
+        })
+    };
     if let Some(categories) = chips_field(
         ui,
         ("categories", id),
         &metadata.categories,
-        &suggestions,
+        suggest,
         "Add a category",
     ) {
         commands.push(set_metadata(EntryMetadata {
@@ -51,7 +56,7 @@ pub fn show_scene(
         ui,
         ("keywords", id),
         &metadata.keywords,
-        &[],
+        Arc::default,
         "Add a keyword",
     ) {
         commands.push(set_metadata(EntryMetadata {
@@ -75,21 +80,15 @@ pub fn show_scene(
 fn name_field(ui: &mut Ui, shown: &EntryInProject, id: SceneId, commands: &mut CommandQueue) {
     let draft_id = ui.id().with(("scene_name", id));
     let (_, committed) = text_field_committed_on_blur(ui, draft_id, shown.name(), "Name");
-    if let Some(name) = committed.filter(|name| !name.trim().is_empty()) {
-        commands.push(scene::Rename {
-            scene: id,
-            name: name.trim().to_owned(),
-        });
+    if let Some(name) = committed.filter(|name| !name.is_empty()) {
+        commands.push(scene::Rename { scene: id, name });
     }
 }
 
 /// The categories of the entries sharing one of the scene's spots in the
 /// nodes menu - its main tab and secondary tab - most used first.
 fn category_suggestions(document: &Document, library: &SceneLibrary, id: SceneId) -> Vec<String> {
-    let spots: Vec<&EntrySpot> = (document.entries().spots.get(&id))
-        .into_iter()
-        .flatten()
-        .collect();
+    let spots = (document.entries().spots.get(&id)).map_or(&[][..], Vec::as_slice);
     let shares_a_spot = |other: &EntrySpot| {
         (spots.iter()).any(|spot| {
             spot.main_tab == other.main_tab && spot.secondary_tab == other.secondary_tab

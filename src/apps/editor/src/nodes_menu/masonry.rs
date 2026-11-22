@@ -14,13 +14,10 @@ pub fn masonry(heights: &[f32], columns: usize, gap: f32) -> (Vec<Placed>, f32) 
     let mut bottoms = vec![0.0_f32; columns.max(1)];
     let placed = (heights.iter())
         .map(|height| {
-            let (column, top) = (bottoms.iter().copied().enumerate()).fold(
-                (0, f32::INFINITY),
-                |best, (column, bottom)| match bottom < best.1 {
-                    true => (column, bottom),
-                    false => best,
-                },
-            );
+            // `min_by` keeps the first, the leftmost, on a tie.
+            let (column, top) = (bottoms.iter().copied().enumerate())
+                .min_by(|(_, a), (_, b)| a.total_cmp(b))
+                .unwrap_or((0, 0.0));
             bottoms[column] = top + height + gap;
             Placed { column, top }
         })

@@ -10,8 +10,8 @@
 
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    Document, EntryInProject, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, input_id,
-    output_id,
+    Document, EntryInProject, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
+    input_id, output_id,
 };
 use crate::preview_profile::PreviewProfile;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
@@ -280,8 +280,9 @@ impl NodeContent for GraphContent<'_> {
         ))
     }
 
-    /// Its first main input taking the wire's source and main output
-    /// feeding the wire's target ([`Document::verify_splice`]).
+    /// Its first main input taking the wire's source and its first main
+    /// output feeding the wire's target, the two halves of
+    /// [`Document::verify_splice`].
     fn splice_pins_onto(
         &mut self,
         id: NodeId,
@@ -289,18 +290,30 @@ impl NodeContent for GraphContent<'_> {
         wire: &Wire<NodeId>,
     ) -> Option<(InputId, OutputId)> {
         let interface = node.interface()?;
-        let outputs = interface.main_outputs();
-        interface.main_inputs().into_iter().find_map(|input| {
-            let input = input_id(input.contract.id.as_str());
-            outputs.iter().find_map(|output| {
-                let output = output_id(output.contract.id.as_str());
-                (self
-                    .document
-                    .verify_splice(id, *wire, input, output)
-                    .is_ok())
-                .then_some((input, output))
-            })
-        })
+        let plugs = |plug: WirePlug| plug.verify_plugs_or_unknown().is_ok();
+        let input = (interface.main_inputs().into_iter())
+            .map(|input| input_id(input.contract.id.as_str()))
+            .find(|input| {
+                plugs(self.document.compute_plug(
+                    wire.from,
+                    InPin {
+                        node: id,
+                        input: *input,
+                    },
+                ))
+            })?;
+        let output = (interface.main_outputs().into_iter())
+            .map(|output| output_id(output.contract.id.as_str()))
+            .find(|output| {
+                plugs(self.document.compute_plug(
+                    OutPin {
+                        node: id,
+                        output: *output,
+                    },
+                    wire.to,
+                ))
+            })?;
+        Some((input, output))
     }
 }
 

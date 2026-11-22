@@ -6,6 +6,7 @@
 
 use crate::theme::with_alpha;
 use egui::{Response, RichText, TextEdit, Ui, Widget};
+use std::sync::Arc;
 use utils::ranked_by_similarity;
 
 /// Whether a widget can be used, and if not, why: the reason is shown on
@@ -77,8 +78,8 @@ pub fn text_field(ui: &mut Ui, text_edit: TextEdit<'_>, placeholder: &str) -> Re
 
 /// A text field editing `stored` without committing each keystroke: the
 /// draft is kept in egui's memory under `draft_id` while the field has the
-/// focus. Returns, once it loses it, the text typed when it differs from
-/// `stored`.
+/// focus. Returns, once it loses it, the text typed, trimmed, when it
+/// differs from `stored`.
 pub fn text_field_committed_on_blur(
     ui: &mut Ui,
     draft_id: egui::Id,
@@ -93,7 +94,7 @@ pub fn text_field_committed_on_blur(
     if response.lost_focus() {
         ui.data_mut(|data| data.remove::<String>(draft_id));
         if text.trim() != stored {
-            committed = Some(text);
+            committed = Some(text.trim().to_owned());
         }
     } else if response.has_focus() {
         ui.data_mut(|data| data.insert_temp(draft_id, text));
@@ -173,14 +174,14 @@ pub fn tabs<T: PartialEq + Copy>(
 }
 
 /// Values picked from an open set, as chips: each with a button removing
-/// it, then a field adding what is typed on Enter, the `suggestions` closest
-/// to it offered below while it has focus. Returns the new values on the
-/// frame they change, `None` otherwise.
+/// it, then a field adding what is typed on Enter, the suggestions closest
+/// to it offered below while it has focus - `suggest` is asked only then.
+/// Returns the new values on the frame they change, `None` otherwise.
 pub fn chips_field(
     ui: &mut Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
     values: &[String],
-    suggestions: &[String],
+    suggest: impl FnOnce() -> Arc<Vec<String>>,
     placeholder: &str,
 ) -> Option<Vec<String>> {
     const SUGGESTIONS_SHOWN: usize = 6;
@@ -203,27 +204,30 @@ pub fn chips_field(
     });
     let mut draft: String = ui.data(|data| data.get_temp(id)).unwrap_or_default();
     let field = text_field(ui, TextEdit::singleline(&mut draft).id(id), placeholder);
-    let mut add = |value: &str, draft: &mut String| {
+    let mut add = |value: &str| {
         let value = value.trim();
         if !value.is_empty() && !values.iter().any(|known| known == value) {
             let mut added = values.to_vec();
             added.push(value.to_owned());
             changed = Some(added);
         }
-        draft.clear();
     };
     if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-        add(&draft.clone(), &mut draft);
+        add(&std::mem::take(&mut draft));
         field.request_focus();
     }
-    if field.has_focus() && !suggestions.is_empty() {
+    let suggestions = match field.has_focus() {
+        true => suggest(),
+        false => Arc::default(),
+    };
+    if !suggestions.is_empty() {
         let unpicked = (suggestions.iter()).filter(|suggestion| !values.contains(suggestion));
         let offered: Vec<&String> = match draft.trim().is_empty() {
             true => unpicked.take(SUGGESTIONS_SHOWN).collect(),
             false => ranked_by_similarity(
                 &draft,
                 unpicked,
-                |suggestion| vec![(suggestion.as_str(), 1.0)],
+                |suggestion| [(suggestion.as_str(), 1.0)],
                 MIN_SIMILARITY,
             )
             .into_iter()
@@ -233,7 +237,8 @@ pub fn chips_field(
         ui.horizontal_wrapped(|ui| {
             for suggestion in offered {
                 if ui.small_button(suggestion).clicked() {
-                    add(&suggestion.clone(), &mut draft);
+                    add(suggestion);
+                    draft.clear();
                 }
             }
         });

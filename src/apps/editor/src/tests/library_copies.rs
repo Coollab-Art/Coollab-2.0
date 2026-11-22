@@ -45,13 +45,7 @@ fn set_sidecar_keyword(editor: &mut TestEditor, name: &str, keyword: &str) {
         keywords: vec![keyword.to_owned()],
         ..EntryMetadata::default()
     };
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Sidecar {
-            id: entry_id(name),
-            sidecar: Ok(Some(sidecar)),
-        }],
-        None,
-    );
+    super::set_sidecar(editor, name, sidecar);
 }
 
 /// The keywords of the project's one ISF.

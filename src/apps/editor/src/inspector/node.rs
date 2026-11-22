@@ -349,7 +349,7 @@ fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueu
             widgets::text_field_committed_on_blur(ui, draft_id, label, "Label")
         })
         .inner;
-    if let Some(text) = committed.filter(|text| !text.trim().is_empty()) {
+    if let Some(text) = committed.filter(|text| !text.is_empty()) {
         commands.push(graph::SetLabel {
             node: id,
             label: text,

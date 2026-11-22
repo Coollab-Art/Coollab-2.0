@@ -60,13 +60,8 @@ impl WirePlug {
         }
     }
 
-    /// Whether a wire not drawn yet may be offered along it: it plugs, or
-    /// one of its ends is not known yet, so nothing refuses it.
-    pub fn plugs_or_unknown(&self) -> bool {
-        self.plugs() || matches!(self, WirePlug::Unknown)
-    }
-
-    /// Why it is refused; `Ok` when [`Self::plugs_or_unknown`].
+    /// Why a wire not drawn yet may not be offered along it; `Ok` when it
+    /// plugs, or one of its ends is not known yet, so nothing refuses it.
     pub fn verify_plugs_or_unknown(self) -> Result<()> {
         match self {
             WirePlug::Refused { error, .. } => Err(error),

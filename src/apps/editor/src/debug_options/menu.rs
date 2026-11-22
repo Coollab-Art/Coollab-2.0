@@ -147,7 +147,7 @@ fn ranked(entries: Vec<MenuEntry>, query: &str) -> Vec<MenuEntry> {
     if query.is_empty() {
         return entries;
     }
-    let keys = |entry: &MenuEntry| vec![(entry.id().to_owned(), 1.0), (entry.display_name(), 1.0)];
+    let keys = |entry: &MenuEntry| [(entry.id().to_owned(), 1.0), (entry.display_name(), 1.0)];
     ranked_by_similarity(query, entries, keys, MIN_SIMILARITY)
 }
 

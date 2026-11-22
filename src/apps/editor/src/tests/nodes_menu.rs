@@ -1,63 +1,18 @@
 //! The nodes menu: its tabs, its search, and what fits what it was opened
 //! for.
 
-use super::{nodes, place};
-use crate::command::commands::scene::NewScene;
-use crate::command::commands::{nodes_menu, scene};
-use crate::document::test_support::{entry_id, image_output};
+use super::{is_shown, nodes, open_nodes_menu as open, place, set_sidecar as describe};
+use crate::command::commands::scene;
+use crate::document::test_support::image_output;
 use crate::node_graph::{DanglingWire, NodesMenuContext};
-use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
-use compiler::particles::Dimension;
-use coollab_formats::ui_graph::ParticleHint;
 use coollab_scenes::GroupBox;
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
 use scene_format::EntryMetadata;
 
-fn open(editor: &mut TestEditor, context: NodesMenuContext) {
-    editor
-        .run_command(nodes_menu::Open { context, at: None })
-        .unwrap();
-    editor.settle();
-}
-
 fn search(editor: &mut TestEditor, query: &str) {
     editor.type_into("Search", query);
-}
-
-fn is_shown(editor: &TestEditor, label: &str) -> bool {
-    editor.ui().query_by_label(label).is_some()
-}
-
-/// Gives the library entry `name` the sidecar `metadata`.
-fn describe(editor: &mut TestEditor, name: &str, metadata: EntryMetadata) {
-    editor.apply_library_reload(
-        vec![LibraryFileChange::Sidecar {
-            id: entry_id(name),
-            sidecar: Ok(Some(metadata)),
-        }],
-        None,
-    );
-}
-
-#[test]
-fn a_particle_scene_opens_on_particles() {
-    let mut editor = TestEditor::new();
-    editor.expect_errors_carrying::<ParticleHint>();
-    editor
-        .run_command(scene::Add {
-            scene: NewScene::Particles {
-                dimension: Dimension::Two,
-            },
-        })
-        .unwrap();
-    open(&mut editor, NodesMenuContext::Place);
-    assert!(is_shown(&editor, "spray"));
-    assert!(
-        !is_shown(&editor, "generator"),
-        "the Images tab is not shown"
-    );
 }
 
 /// A search finds an entry by one of its categories, and by a keyword it

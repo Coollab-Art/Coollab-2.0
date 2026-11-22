@@ -6,6 +6,7 @@ use crate::command::{
 use crate::placeable;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use std::path::PathBuf;
 use utils::{OptionExt, Result};
 
 /// Shows the file an entry of the nodes menu was read from in the system's
@@ -18,8 +19,7 @@ pub struct RevealEntryFile {
 
 impl Command for RevealEntryFile {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let file = placeable::file_of(ctx.document, ctx.library, &self.placing)
-            .with_context(|| format!("{} was read from no file", self.placing.name()))?;
+        let file = self.file(ctx)?;
         let handle = ctx.tasks.spawn(RevealFile {
             file,
             subject: format!("the file of {}", self.placing.name()),
@@ -29,12 +29,7 @@ impl Command for RevealEntryFile {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match placeable::file_of(ctx.document, ctx.library, &self.placing) {
-            Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: format!("{} was read from no file", self.placing.name()),
-            },
-        }
+        Availability::from(&self.file(ctx))
     }
 
     fn display_name(&self) -> String {
@@ -43,6 +38,13 @@ impl Command for RevealEntryFile {
 
     fn coalesce(&self) -> Option<Coalesce> {
         None
+    }
+}
+
+impl RevealEntryFile {
+    fn file(&self, ctx: &CommandContext) -> Result<PathBuf> {
+        placeable::file_of(ctx.document, ctx.library, &self.placing)
+            .with_context(|| format!("{} was read from no file", self.placing.name()))
     }
 }
 

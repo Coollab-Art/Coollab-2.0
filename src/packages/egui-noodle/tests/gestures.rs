@@ -69,9 +69,11 @@ impl NodeContent for Content<'_> {
         node: &(),
         _wire: &Wire<u32>,
     ) -> Option<(InputId, OutputId)> {
-        self.splices_allowed
-            .then(|| self.splice_pins(node))
-            .flatten()
+        if self.splices_allowed {
+            self.splice_pins(node)
+        } else {
+            None
+        }
     }
 }
 

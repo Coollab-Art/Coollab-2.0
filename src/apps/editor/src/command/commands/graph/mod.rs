@@ -143,8 +143,17 @@ fn delete_edits(
     edits.extend(filters_naming_none_of(document, &removed));
     edits.extend(removed.iter().map(|node| Edit::RemoveNode(*node)));
     // A bridge lands on the input the removed UiNode used to feed, which the
-    // wires above just freed.
-    edits.extend(bridges.iter().map(|bridge| Edit::AddWire(*bridge)));
+    // wires above just freed. One that wouldn't plug is left out: the canvas
+    // proposes them by the UiNodes' first main pins, whatever their types.
+    edits.extend(
+        (bridges.iter())
+            .filter(|bridge| {
+                (document.compute_plug(bridge.from, bridge.to))
+                    .verify_plugs_or_unknown()
+                    .is_ok()
+            })
+            .map(|bridge| Edit::AddWire(*bridge)),
+    );
     edits
 }
 
