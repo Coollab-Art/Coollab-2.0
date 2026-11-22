@@ -219,8 +219,11 @@ impl<I: NodeIdentifier> Canvas<I> {
 
     /// The wire a dragged node is over, when exactly one node is dragged and
     /// the alt modifier is not held down - alt is "move past this wire".
-    pub(super) fn insert_target_under(
+    /// Valid when the node has splice pins and `content` lets it go there.
+    pub(super) fn insert_target_under<N, C: NodeContent<Node = N, Id = I>>(
         &self,
+        graph: &Graph<N, I>,
+        content: &mut C,
         pointer: Pos2,
         targets: &BTreeMap<I, Pos2>,
         modifiers: Modifiers,
@@ -234,11 +237,11 @@ impl<I: NodeIdentifier> Canvas<I> {
             .layout
             .wire_at(pointer, style.wire_hit_slack)
             .filter(|wire| wire.from.node != node && wire.to.node != node)?;
-        let valid = self
-            .layout
-            .nodes
-            .get(&node)
-            .is_some_and(|layout| layout.splice_pins.is_some());
+        let has_pins =
+            (self.layout.nodes.get(&node)).is_some_and(|layout| layout.splice_pins.is_some());
+        let valid = has_pins
+            && (graph.node(node))
+                .is_some_and(|dragged| content.may_splice(node, &dragged.payload, &wire));
         Some(InsertTarget { wire, valid })
     }
 

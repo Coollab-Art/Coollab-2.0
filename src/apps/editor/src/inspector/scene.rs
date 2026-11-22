@@ -10,6 +10,7 @@ use crate::widgets::{open_set_field, text_field};
 use coollab_scenes::{EntrySpot, GroupBox, SceneLibrary};
 use egui::Ui;
 use scene_format::EntryMetadata;
+use std::collections::BTreeMap;
 
 pub fn show_scene(
     ui: &mut Ui,
@@ -47,7 +48,19 @@ pub fn show_scene(
         metadata,
     };
     ui.label("Categories");
-    let suggestions = category_suggestions(document, library, id);
+    // Worked out again only when the document or the library changed.
+    let key = (document.revision(), library.revision(), id);
+    let cache_id = ui.id().with("category_suggestions");
+    let cached: Option<((u64, u64, SceneId), Vec<String>)> =
+        ui.data(|data| data.get_temp(cache_id));
+    let suggestions = match cached {
+        Some((cached_key, suggestions)) if cached_key == key => suggestions,
+        _ => {
+            let suggestions = category_suggestions(document, library, id);
+            ui.data_mut(|data| data.insert_temp(cache_id, (key, suggestions.clone())));
+            suggestions
+        }
+    };
     if let Some(categories) = open_set_field(
         ui,
         ("categories", id),
@@ -87,7 +100,7 @@ fn category_suggestions(document: &Document, library: &SceneLibrary, id: SceneId
             place.main_tab == spot.main_tab && place.secondary_tab == spot.secondary_tab
         })
     };
-    let mut counted: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut counted: BTreeMap<String, usize> = BTreeMap::new();
     for entry in placeable::entries(document, library, id) {
         for spot in entry.spots.iter().filter(|spot| shares_a_place(spot)) {
             if let Some(GroupBox::Category(category)) = &spot.group_box {

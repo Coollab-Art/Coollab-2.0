@@ -10,8 +10,8 @@
 
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    Document, EntryInProject, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, input_id,
-    output_id,
+    Document, EntryInProject, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
+    input_id, output_id,
 };
 use crate::preview_profile::PreviewProfile;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
@@ -270,10 +270,6 @@ impl NodeContent for GraphContent<'_> {
 
     /// A UiNode dropped on a wire takes the wire into its first main input
     /// and hands its main output on. One with neither cannot sit on a wire.
-    // TODO(Editor) the first main input and output that plug into the wire
-    // hovered, as `placeable::fit` picks for an entry: `splice_pins` is asked
-    // without the wire, so a UiNode dropped on a wire it doesn't take still
-    // splices (`SpliceNodeIntoWire` checks no type either).
     fn splice_pins(&mut self, node: &UiNode) -> Option<(InputId, OutputId)> {
         let interface = node.interface()?;
         let input = interface.main_inputs().into_iter().next()?;
@@ -283,6 +279,41 @@ impl NodeContent for GraphContent<'_> {
             output_id(output.contract.id.as_str()),
         ))
     }
+
+    /// Only onto a wire its main input takes and its main output feeds, as
+    /// `SpliceNodeIntoWire` refuses otherwise.
+    fn may_splice(&mut self, id: NodeId, node: &UiNode, wire: &Wire<NodeId>) -> bool {
+        self.splice_pins(node).is_some_and(|(input, output)| {
+            splice_fits(self.document, id, wire, input, output).is_ok()
+        })
+    }
+}
+
+/// Whether the UiNode `id` fits on `wire` through `input` and `output`: the
+/// wire's source plugs into `input`, `output` into the wire's target; why not
+/// otherwise.
+pub fn splice_fits(
+    document: &Document,
+    id: NodeId,
+    wire: &Wire<NodeId>,
+    input: InputId,
+    output: OutputId,
+) -> utils::Result<()> {
+    let ends = [
+        document.compute_plug(wire.from, InPin { node: id, input }),
+        document.compute_plug(OutPin { node: id, output }, wire.to),
+    ];
+    for plug in ends {
+        if !plug.plugs_or_unknown() {
+            return Err(match plug {
+                WirePlug::Refused { error, .. } => error,
+                WirePlug::Allowed(_) | WirePlug::RowsRead | WirePlug::Unknown => {
+                    utils::internal_error!("a wire that plugs, refused")
+                }
+            });
+        }
+    }
+    Ok(())
 }
 
 /// How much of its colour an inherited input's pin keeps.

@@ -223,7 +223,8 @@ impl<I: NodeIdentifier> Canvas<I> {
                     }
                     *guide_x = snapped.guide_x;
                     *guide_y = snapped.guide_y;
-                    *insert_target = self.insert_target_under(pointer, targets, modifiers, style);
+                    *insert_target = self
+                        .insert_target_under(graph, content, pointer, targets, modifiers, style);
                 }
                 let ended = drag_ended(frames, handle);
                 let phase = if ended {

@@ -97,6 +97,15 @@ pub trait NodeContent {
         let output = self.outputs(node).first()?.id;
         Some((input, output))
     }
+
+    /// Whether the node `id`, dragged over `wire`, may be spliced into it
+    /// through its [`Self::splice_pins`]: the canvas shows the drop as valid,
+    /// and splices on release, only then. Asked each frame the node is dragged
+    /// over a wire. Defaults to yes.
+    fn may_splice(&mut self, id: Self::Id, node: &Self::Node, wire: &Wire<Self::Id>) -> bool {
+        let _ = (id, node, wire);
+        true
+    }
 }
 
 /// How a wire is drawn: what it means is the application's.

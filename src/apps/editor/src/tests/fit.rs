@@ -4,7 +4,9 @@
 use super::{connect, nodes, place, reload_library_file, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::Placing;
-use crate::command::commands::graph::{AddNode, AddNodeCompletingWire, InsertNodeIntoWire};
+use crate::command::commands::graph::{
+    AddNode, AddNodeCompletingWire, InsertNodeIntoWire, SpliceNodeIntoWire,
+};
 use crate::document::test_support::{entry_id, image_output};
 use crate::document::{NodeId, input_id, output_id};
 use crate::node_graph::{DanglingWire, NodesMenuContext};
@@ -202,4 +204,31 @@ fn completing_a_wire_an_entry_does_not_take_is_refused() {
         assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
     }
     assert_eq!(nodes(&editor).len(), 1);
+}
+
+/// A placed UiNode spliced into a wire it doesn't take is refused, as the
+/// canvas shows the drop.
+#[test]
+fn splicing_a_node_onto_a_wire_it_does_not_take_is_refused() {
+    let mut editor = TestEditor::new();
+    let scene = editor.add_blank_graph_scene();
+    let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let post = place(&mut editor, "post.fs", Pos2::new(600.0, 0.0));
+    connect(&mut editor, generator, post, "input_image");
+    let wire = *wires(&editor).iter().next().unwrap();
+    let compare = editor.node(AddNode {
+        placing: built_in("test.x_greater_than_y").into(),
+        scene,
+        pos: Pos2::new(300.0, 300.0),
+    });
+    let completion = editor
+        .run_command(SpliceNodeIntoWire {
+            node: compare,
+            wire,
+            input: input_id("x"),
+            output: output_id("passes"),
+        })
+        .unwrap();
+    assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
+    assert_eq!(wires(&editor), [wire].into());
 }

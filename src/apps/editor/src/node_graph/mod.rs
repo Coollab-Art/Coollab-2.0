@@ -13,7 +13,7 @@ mod content;
 mod scene_bar;
 mod style;
 
-pub use content::{GraphContent, PerformanceBadges};
+pub use content::{GraphContent, PerformanceBadges, splice_fits};
 
 use crate::placeable::WireToFit;
 use crate::command::commands::Placing;
