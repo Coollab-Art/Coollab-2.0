@@ -47,6 +47,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ A particle scene draws with as many renderers as you place, all into its one image; each can be filtered like a rule, to draw only some of the particles - soft sprites on one side, crisp ones on the other
 - 🤏 A renderer in a particle scene can draw a Table wired into it instead of the scene's particles, which the scene then draws with its default sprites
 - ⚡ Editing a graph no longer freezes Coollab while its shaders compile: they are built in the background, and the preview keeps showing the last frame until the new graph is ready
+- ⚡ Placing an effect that reacts to sound no longer freezes Coollab for up to half a second while the microphone opens, nor every second while an unplugged one is looked for: both happen in the background, and the effect hears silence until the microphone is ready
 - ⚡ A scene the switcher is not showing, and anything in a graph that nothing reads, no longer costs work every frame
 - ⚡ Editing a graph reuses the shaders it already built instead of compiling them again, and the intermediate images of a frame share their memory
 - ⚡ An image in your project is read and decoded once, however many graphs use it and however often you edit them, and again only when its file changes

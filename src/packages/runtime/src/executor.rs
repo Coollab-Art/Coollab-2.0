@@ -221,18 +221,21 @@ impl Runtime {
         self.staging_belt = Some(new_staging_belt(&self.wgpu.gpu));
     }
 
+    /// Slow - it enumerates the devices: never on the UI thread.
     pub fn list_audio_devices() -> Result<Vec<AudioDeviceInfo>> {
         AudioService::list_devices()
     }
 
     /// `None` with no audio input open, or while it is disconnected.
-    pub fn audio_device_name(&self) -> Result<Option<String>> {
+    pub fn audio_device_name(&self) -> Option<&str> {
         self.audio.device_name()
     }
 
-    /// Only has effect while some simulation needs audio.
-    pub fn set_audio_device(&mut self, device: &AudioDeviceInfo) -> Result<()> {
-        self.audio.set_device(device)
+    /// Starts opening `device`, through the spawner, in place of the one
+    /// open. Only has effect while some simulation needs audio; why it
+    /// fails is [`Self::audio_failure`].
+    pub fn set_audio_device(&mut self, device: &AudioDeviceInfo) {
+        self.audio.set_device(device, &*self.spawner);
     }
 
     /// Why the audio input a simulation needs is not working, while it
@@ -575,9 +578,9 @@ impl Runtime {
             .as_deref_mut()
             .and_then(|profiler| profiler.start_gpu_timing(&self.wgpu.gpu, &self.store));
         let mut finished_timer = None;
-        // Opens or closes the audio input as the leases say; what an open
-        // one went through, logged; reconnected if lost.
-        self.audio.poll();
+        // Opens or closes the audio input as the leases say, in a job; what
+        // an open one went through, logged; reopened if lost.
+        self.audio.poll(&*self.spawner);
 
         self.pull_count += 1;
         self.store.begin_pull(PullId(self.pull_count));

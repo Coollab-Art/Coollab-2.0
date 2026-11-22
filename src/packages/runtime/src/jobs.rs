@@ -29,7 +29,9 @@ use web_time::Instant;
 
 /// Work an op hands off instead of doing it inside the pull: a pure function
 /// of the op's inputs, which become its outputs. It makes no GPU object:
-/// what it returns is CPU data.
+/// what it returns is CPU data. The runtime hands off one of its own too,
+/// opening the audio input (`AudioService`), which outputs nothing: the
+/// capture it opens goes back through a channel of its own.
 pub struct Job {
     /// What the job is, for whoever lists it.
     pub name: String,
@@ -198,9 +200,10 @@ pub enum JobLane {
 /// Runs the jobs a runtime's ops hand off. The runtime never depends on a
 /// scheduler: its app implements this with its own (`192-Task System.md`).
 pub trait Spawn: Send + Sync + std::fmt::Debug {
-    /// Starts `job`, the work of an op of `kind`, and returns what its
-    /// result arrives through. Dropping every clone of the handle says
-    /// nobody wants the job any more.
+    /// Starts `job`, the work of an op of `kind` (`AudioInput` for opening
+    /// the audio input), and returns what its result arrives through.
+    /// Dropping every clone of the handle says nobody wants the job any
+    /// more.
     fn spawn(&self, kind: OperationKind, job: Job) -> JobHandle;
 
     /// Whether `spawn` runs the job on the spot and returns its handle done:

@@ -10,13 +10,14 @@ use web_time::Instant;
 /// thread managed by cpal, writing into a ring buffer read from the main thread.
 /// See `56-ISF Audio.md`.
 pub struct AudioCapture {
-    /// None when the device is lost; rebuilt on reconnect.
+    /// Captures for as long as it lives. `None` only in a unit test's
+    /// capture of no device.
     stream: Option<cpal::Stream>,
     buffer: Arc<Mutex<AudioBuffer>>,
     version: Arc<AtomicU64>,
     events: Arc<StreamEvents>,
-    current_device_id: cpal::DeviceId,
-    last_device_check: Instant,
+    /// The device it captures, to find it again once lost.
+    device: AudioDeviceInfo,
     sample_rate_in_hertz: u32,
     dropouts: DropoutTally,
 }
@@ -138,6 +139,20 @@ pub struct AudioDeviceInfo {
     id: cpal::DeviceId,
 }
 
+/// Which device [`AudioCapture::open`] opens.
+#[derive(Clone, Debug)]
+pub(crate) enum DeviceChoice {
+    /// The system's default input.
+    Default,
+    /// That one: picked by the user, or a capture's lost device.
+    Picked(AudioDeviceInfo),
+}
+
+/// Attached to the error of an open whose picked device is not connected:
+/// a lost device not back yet, which is no new failure.
+#[derive(Debug)]
+pub(crate) struct DeviceNotConnected;
+
 /// The audio callback's work, on the device's real-time thread: it must never
 /// allocate (`the_audio_callback_allocates_nothing`), and holds the buffer's
 /// lock only to copy the samples in.
@@ -164,8 +179,19 @@ impl AudioCapture {
     }
 
     /// `None` while the device is disconnected.
-    pub fn current_device_name(&self) -> Result<Option<String>> {
-        Ok(find_device_by_id(&self.current_device_id)?.map(|device| device_name(&device)))
+    pub fn current_device_name(&self) -> Option<&str> {
+        (!self.is_device_lost()).then_some(self.device.name.as_str())
+    }
+
+    /// The device it captures.
+    pub(crate) fn device(&self) -> &AudioDeviceInfo {
+        &self.device
+    }
+
+    /// Whether its device was disconnected: it captures nothing until a
+    /// capture of the same device replaces it.
+    pub(crate) fn is_device_lost(&self) -> bool {
+        self.events.device_lost.load(Ordering::Relaxed)
     }
 
     /// Why the capture is not working right now, while it isn't.
@@ -173,32 +199,46 @@ impl AudioCapture {
         lock(&self.events.failure).clone()
     }
 
-    /// `buffer_duration` determines the number of samples to keep per channel in the ring buffer.
-    pub fn new_default_device(buffer_duration: Duration) -> Result<Self> {
+    /// Replaces why the capture is not working: why its lost device could
+    /// not be opened again.
+    pub(crate) fn set_failure(&self, failure: Error) {
+        *lock(&self.events.failure) = Some(failure);
+    }
+
+    /// Slow - it enumerates the devices, then opens one (50-500 ms): never on
+    /// the UI thread. `buffer_duration` determines the number of samples to
+    /// keep per channel in the ring buffer; `version` is what the audio
+    /// callback moves whenever samples arrive.
+    pub(crate) fn open(
+        choice: &DeviceChoice,
+        buffer_duration: Duration,
+        version: Arc<AtomicU64>,
+    ) -> Result<Self> {
         // TODO(Web) capture through `getUserMedia`: cpal's WebAudio host is output only.
         if cfg!(target_arch = "wasm32") {
             return Err(unsupported_in_browser!("Audio input"));
         }
-        let host = cpal::default_host();
-        let device = host
-            .default_input_device()
-            .context("no default audio input device")
-            .map_err(|error| error.fix("connect a microphone or another audio input"))?;
-        Self::new_from_device(&device, buffer_duration)
+        let device = match choice {
+            DeviceChoice::Default => cpal::default_host()
+                .default_input_device()
+                .context("no default audio input device")
+                .map_err(|error| error.fix("connect a microphone or another audio input"))?,
+            DeviceChoice::Picked(info) => find_device_by_id(&info.id)?
+                .with_context(|| format!("the audio device '{}' is not connected", info.name))
+                .map_err(|error| {
+                    error
+                        .fix("connect it, or pick another audio input")
+                        .attach(DeviceNotConnected)
+                })?,
+        };
+        Self::new_from_device(&device, buffer_duration, version)
     }
 
-    /// `buffer_duration` determines the number of samples to keep per channel in the ring buffer.
-    pub fn new_from_device_info(info: &AudioDeviceInfo, buffer_duration: Duration) -> Result<Self> {
-        if cfg!(target_arch = "wasm32") {
-            return Err(unsupported_in_browser!("Audio input"));
-        }
-        let device = find_device_by_id(&info.id)?
-            .with_context(|| format!("the audio device '{}' is not connected", info.name))
-            .map_err(|error| error.fix("connect it, or pick another audio input"))?;
-        Self::new_from_device(&device, buffer_duration)
-    }
-
-    fn new_from_device(device: &cpal::Device, buffer_duration: Duration) -> Result<Self> {
+    fn new_from_device(
+        device: &cpal::Device,
+        buffer_duration: Duration,
+        version: Arc<AtomicU64>,
+    ) -> Result<Self> {
         let device_id = device.id()?;
         let config = device.default_input_config()?;
         let channel_count = config.channels() as u32;
@@ -207,7 +247,6 @@ impl AudioCapture {
             channel_count,
             sample_count(buffer_duration, sample_rate_in_hertz),
         )));
-        let version = Arc::new(AtomicU64::new(0));
         let events = Arc::new(StreamEvents::default());
 
         let stream = Self::build_stream(
@@ -223,8 +262,10 @@ impl AudioCapture {
             buffer,
             version,
             events,
-            current_device_id: device_id,
-            last_device_check: Instant::now(),
+            device: AudioDeviceInfo {
+                name: device_name(device),
+                id: device_id,
+            },
             sample_rate_in_hertz,
             dropouts: DropoutTally::default(),
         })
@@ -290,28 +331,9 @@ impl AudioCapture {
 
     /// Called once per frame: logs what the stream went through that needs
     /// no action - dropouts, counted over a few seconds; the input device
-    /// switched; real-time priority refused - and, while the device is lost,
-    /// tries to reconnect to it. Why that fails becomes [`Self::failure`]; a
-    /// reconnection clears it.
-    // TODO(Audio) Enumerates the devices on the UI thread while one is lost; belongs to an audio service on its own thread.
+    /// switched; real-time priority refused.
     pub fn poll(&mut self) {
         self.log_events(Instant::now());
-        if !self.events.device_lost.load(Ordering::Relaxed) {
-            return;
-        }
-
-        // Throttle reconnection attempts
-        if self.last_device_check.elapsed() < Duration::from_secs(1) {
-            return;
-        }
-        self.last_device_check = Instant::now();
-
-        match self.reconnect() {
-            Ok(true) => *lock(&self.events.failure) = None,
-            // Not connected again yet: the stream's own failure stays.
-            Ok(false) => {}
-            Err(error) => *lock(&self.events.failure) = Some(error),
-        }
     }
 
     /// Diagnostics, at `info`: worth having in every log, since a report of
@@ -335,31 +357,6 @@ impl AudioCapture {
                 over.as_secs_f64()
             );
         }
-    }
-
-    /// Whether the device was found and its stream rebuilt.
-    fn reconnect(&mut self) -> Result<bool> {
-        let Some(device) = find_device_by_id(&self.current_device_id)? else {
-            return Ok(false);
-        };
-        self.stream = None;
-        let config = device
-            .default_input_config()
-            .context("could not read the audio device's settings")?;
-        let channel_count = config.channels() as u32;
-        self.sample_rate_in_hertz = config.sample_rate();
-        *lock(&self.buffer) = AudioBuffer::new(channel_count, self.buffer_size() as usize);
-        let stream = Self::build_stream(
-            &device,
-            &config,
-            Arc::clone(&self.buffer),
-            Arc::clone(&self.version),
-            Arc::clone(&self.events),
-        )
-        .context("could not reconnect the audio device")?;
-        self.stream = Some(stream);
-        self.events.device_lost.store(false, Ordering::Relaxed);
-        Ok(true)
     }
 }
 
@@ -446,6 +443,32 @@ fn device_name(device: &cpal::Device) -> String {
     match device.description() {
         Ok(description) => description.to_string(),
         Err(_) => "Unknown device".to_owned(),
+    }
+}
+
+#[cfg(test)]
+impl AudioCapture {
+    /// A capture of no device, which never receives a sample: what a unit
+    /// test's stand-in for opening a device gives.
+    pub(crate) fn of_no_device(name: &str, version: Arc<AtomicU64>) -> Self {
+        Self {
+            stream: None,
+            buffer: Arc::new(Mutex::new(AudioBuffer::new(1, 1))),
+            version,
+            events: Arc::new(StreamEvents::default()),
+            device: AudioDeviceInfo {
+                name: name.to_owned(),
+                id: cpal::DeviceId::new(cpal::default_host().id(), name),
+            },
+            sample_rate_in_hertz: 48_000,
+            dropouts: DropoutTally::default(),
+        }
+    }
+
+    /// As the audio thread does when the device is unplugged.
+    pub(crate) fn lose_device(&self) {
+        self.events
+            .record(cpal::Error::new(cpal::ErrorKind::DeviceNotAvailable));
     }
 }
 
