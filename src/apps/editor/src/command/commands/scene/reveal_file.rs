@@ -1,5 +1,5 @@
 use crate::command::commands::Placing;
-use crate::command::commands::reveal_file::RevealFile;
+use crate::command::commands::show_in_file_manager::ShowInFileManager;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
@@ -9,18 +9,17 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use utils::{OptionExt, Result};
 
-/// Shows the file an entry of the nodes menu was read from in the system's
-/// file manager: a library file, or the user's file a project's copy
-/// follows.
+/// Shows the file a scene was read from in the system's file manager: a
+/// library entry's, or the user's file a project's copy follows.
 #[derive(Deserialize, JsonSchema)]
-pub struct RevealEntryFile {
+pub struct RevealFile {
     pub placing: Placing,
 }
 
-impl Command for RevealEntryFile {
+impl Command for RevealFile {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let file = self.file(ctx)?;
-        let handle = ctx.tasks.spawn(RevealFile {
+        let handle = ctx.tasks.spawn(ShowInFileManager {
             file,
             subject: format!("the file of {}", self.placing.name()),
             fix: "open its folder yourself".to_owned(),
@@ -41,13 +40,13 @@ impl Command for RevealEntryFile {
     }
 }
 
-impl RevealEntryFile {
+impl RevealFile {
     fn file(&self, ctx: &CommandContext) -> Result<PathBuf> {
         placeable::file_of(ctx.document, ctx.library, &self.placing)
             .with_context(|| format!("{} was read from no file", self.placing.name()))
     }
 }
 
-impl StaticRisk for RevealEntryFile {
+impl StaticRisk for RevealFile {
     const RISK: Risk = Risk::NonDestructive;
 }

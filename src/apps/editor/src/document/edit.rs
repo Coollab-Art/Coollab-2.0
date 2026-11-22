@@ -963,7 +963,7 @@ mod tests {
             Edit::SetMetadata {
                 scene,
                 metadata: EntryMetadata {
-                    keywords: vec![keyword.to_owned()],
+                    keywords: BTreeSet::from([keyword.to_owned()]),
                     description: description.map(str::to_owned),
                     ..EntryMetadata::default()
                 },
@@ -977,7 +977,7 @@ mod tests {
 
         let metadata = first.scene(scene).unwrap().metadata().clone();
         assert_eq!(metadata, *second.scene(scene).unwrap().metadata());
-        assert_eq!(metadata.keywords, ["glow", "shine"]);
+        assert!(metadata.keywords.iter().eq(["glow", "shine"]));
         assert_eq!(metadata.description.as_deref(), Some("Shines"));
     }
 

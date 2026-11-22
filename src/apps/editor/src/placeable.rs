@@ -13,6 +13,7 @@ use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::EntryMetadata;
 use slots::{Interface, SlotId};
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use utils::{OptionExt, Result, user_error};
@@ -20,8 +21,8 @@ use utils::{OptionExt, Result, user_error};
 /// The metadata of an entry no file describes: a scene's own Inputs,
 /// Outputs and Values.
 static NO_METADATA: EntryMetadata = EntryMetadata {
-    categories: Vec::new(),
-    keywords: Vec::new(),
+    categories: BTreeSet::new(),
+    keywords: BTreeSet::new(),
     description: None,
 };
 

@@ -10,6 +10,7 @@ use coollab_scenes::GroupBox;
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
 use scene_format::EntryMetadata;
+use std::collections::BTreeSet;
 
 fn search(editor: &mut TestEditor, query: &str) {
     editor.type_into("Search", query);
@@ -24,7 +25,7 @@ fn a_search_finds_an_entry_by_category_and_by_keyword() {
         &mut editor,
         "generator.fs",
         EntryMetadata {
-            categories: vec!["Glowing".to_owned()],
+            categories: BTreeSet::from(["Glowing".to_owned()]),
             ..EntryMetadata::default()
         },
     );
@@ -32,7 +33,7 @@ fn a_search_finds_an_entry_by_category_and_by_keyword() {
         &mut editor,
         "post.fs",
         EntryMetadata {
-            keywords: vec!["+".to_owned()],
+            keywords: BTreeSet::from(["+".to_owned()]),
             ..EntryMetadata::default()
         },
     );
@@ -98,7 +99,7 @@ fn editing_a_scene_s_categories_moves_it_in_the_menu() {
         .run_command(scene::SetMetadata {
             scene: shown,
             metadata: EntryMetadata {
-                categories: vec!["Mine".to_owned()],
+                categories: BTreeSet::from(["Mine".to_owned()]),
                 ..EntryMetadata::default()
             },
         })

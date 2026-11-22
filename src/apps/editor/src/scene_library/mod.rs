@@ -327,17 +327,6 @@ mod tests {
 void main() { gl_FragColor = vec4(1.0); }
 "#;
 
-    /// A keyword is for the words a search would miss: one already in the
-    /// name finds the entry anyway.
-    #[test]
-    fn no_shipped_entry_declares_a_keyword_that_is_a_word_of_its_name() {
-        for entry in load_scene_library().entries() {
-            let metadata = entry.metadata();
-            let repeated = metadata.keywords_in_name(entry.id.display_name());
-            assert!(repeated.is_empty(), "{}: {repeated:?}", entry.id);
-        }
-    }
-
     /// A file nested in folders of the user's own is an entry, and the
     /// sidecar beside it, watched like it, gives it metadata.
     #[test]
@@ -358,9 +347,14 @@ void main() { gl_FragColor = vec4(1.0); }
             library: Library::Shipped,
             path: "Mine/Soft ones/soft.fs".to_owned(),
         };
-        assert_eq!(
-            scene_library.find(&id).unwrap().metadata().keywords,
-            ["smooth"]
+        assert!(
+            scene_library
+                .find(&id)
+                .unwrap()
+                .metadata()
+                .keywords
+                .iter()
+                .eq(["smooth"])
         );
     }
 

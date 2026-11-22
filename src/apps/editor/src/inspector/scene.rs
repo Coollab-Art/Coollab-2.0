@@ -1,12 +1,13 @@
-//! The shown scene's properties, with nothing selected: its name, and what
-//! the nodes menu files and finds it by - its categories, suggested from the
-//! entries sharing its spots in the menu, and its keywords.
+//! The shown scene's properties, with nothing selected: its name, what the
+//! nodes menu files and finds it by - its categories, suggested from the
+//! entries sharing its spots in the menu, and its keywords - and its
+//! description.
 
 use crate::command::CommandQueue;
 use crate::command::commands::scene;
 use crate::document::{Document, EntryInProject, SceneId};
 use crate::placeable;
-use crate::widgets::{cached, chips_field, text_field_committed_on_blur};
+use crate::widgets::{Lines, cached, chips_field, text_field_committed_on_blur};
 use coollab_scenes::{EntrySpot, GroupBox, SceneLibrary};
 use egui::Ui;
 use scene_format::EntryMetadata;
@@ -64,22 +65,28 @@ pub fn show_scene(
             ..metadata.clone()
         }));
     }
-    let in_name = metadata.keywords_in_name(shown.name());
-    if !in_name.is_empty() {
-        ui.colored_label(
-            ui.visuals().warn_fg_color,
-            format!(
-                "Already found by its name: {}. A keyword is another word a search would use",
-                in_name.join(", ")
-            ),
-        );
+    ui.label("Description");
+    let draft_id = ui.id().with(("scene_description", id));
+    let (_, committed) = text_field_committed_on_blur(
+        ui,
+        draft_id,
+        metadata.description.as_deref().unwrap_or(""),
+        Lines::Several,
+        "What it is for, in markdown",
+    );
+    if let Some(description) = committed {
+        commands.push(set_metadata(EntryMetadata {
+            description: (!description.is_empty()).then_some(description),
+            ..metadata.clone()
+        }));
     }
 }
 
 /// The scene's name, renamed once the field loses the keyboard.
 fn name_field(ui: &mut Ui, shown: &EntryInProject, id: SceneId, commands: &mut CommandQueue) {
     let draft_id = ui.id().with(("scene_name", id));
-    let (_, committed) = text_field_committed_on_blur(ui, draft_id, shown.name(), "Name");
+    let (_, committed) =
+        text_field_committed_on_blur(ui, draft_id, shown.name(), Lines::One, "Name");
     if let Some(name) = committed.filter(|name| !name.is_empty()) {
         commands.push(scene::Rename { scene: id, name });
     }

@@ -148,3 +148,16 @@ fn a_drag_released_in_the_colour_picker_ends_its_undo_step() {
         .unwrap();
     assert_eq!(set_on(&editor, value, VALUE_INPUT), first);
 }
+
+/// With nothing selected, the Inspector edits the shown scene's
+/// description, committed once its field loses the keyboard.
+#[test]
+fn the_inspector_edits_the_shown_scene_s_description() {
+    let mut editor = TestEditor::new();
+    editor.type_into("What it is for, in markdown", "Shines");
+    editor.ui().key_press(egui::Key::Tab);
+    editor.settle();
+    let shown = editor.shown_scene();
+    let scene = editor.document().scene(shown).unwrap();
+    assert_eq!(scene.metadata().description.as_deref(), Some("Shines"));
+}

@@ -737,17 +737,6 @@ mod tests {
         );
     }
 
-    /// A keyword is for the words a search would miss: one already in the
-    /// label finds it anyway.
-    #[test]
-    fn no_built_in_declares_a_keyword_that_is_a_word_of_its_label() {
-        for scene in built_in_scenes() {
-            let metadata = scene.metadata();
-            let repeated = metadata.keywords_in_name(scene.label);
-            assert!(repeated.is_empty(), "{}: {repeated:?}", scene.id);
-        }
-    }
-
     #[test]
     fn an_id_this_build_does_not_know_does_not_load() {
         let unknown = BuiltInSource {

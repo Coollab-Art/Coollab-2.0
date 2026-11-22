@@ -202,7 +202,7 @@ pub fn show_nodes_menu_modal(
             push_placing(commands, context, scene, at, placing, input);
         }
         Some(MenuAction::Reveal(placing)) => {
-            commands.push(commands::nodes_menu::RevealEntryFile { placing });
+            commands.push(commands::scene::RevealFile { placing });
         }
         None => {}
     }

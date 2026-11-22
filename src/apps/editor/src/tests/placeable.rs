@@ -10,6 +10,7 @@ use crate::test_harness::TestEditor;
 use coollab_scenes::GroupBox;
 use egui::Pos2;
 use scene_format::EntryMetadata;
+use std::collections::BTreeSet;
 
 /// What each entry of the shown scene listed under `name` places.
 fn listed(editor: &TestEditor, name: &str) -> Vec<Placing> {
@@ -86,7 +87,7 @@ fn a_project_scene_s_categories_move_its_spots() {
         .apply_unrecorded(vec![Edit::SetMetadata {
             scene,
             metadata: EntryMetadata {
-                categories: vec!["Mine".to_owned()],
+                categories: BTreeSet::from(["Mine".to_owned()]),
                 ..EntryMetadata::default()
             },
         }])

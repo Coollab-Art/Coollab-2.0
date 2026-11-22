@@ -187,8 +187,8 @@ void main() { gl_FragColor = vec4(1.0); }"#,
 
     import(&mut editor, vec![picked.path().join("soft.fs")], None);
     let (_, scene) = editor.document().isfs().next().unwrap();
-    assert_eq!(scene.metadata().categories, ["Blur"]);
-    assert_eq!(scene.metadata().keywords, ["smooth"]);
+    assert!(scene.metadata().categories.iter().eq(["Blur"]));
+    assert!(scene.metadata().keywords.iter().eq(["smooth"]));
 }
 
 /// Dropped on the canvas, each file's scene gets a UiNode where it was dropped.

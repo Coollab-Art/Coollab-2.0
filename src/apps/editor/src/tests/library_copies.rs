@@ -12,6 +12,7 @@ use crate::test_harness::TestEditor;
 use coollab_scenes::LibraryEntry;
 use egui::Pos2;
 use scene_format::EntryMetadata;
+use std::collections::BTreeSet;
 
 fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
     editor
@@ -42,7 +43,7 @@ fn placing_one_node_twice_makes_one_copy() {
 /// watcher does after a sidecar edit.
 fn set_sidecar_keyword(editor: &mut TestEditor, name: &str, keyword: &str) {
     let sidecar = EntryMetadata {
-        keywords: vec![keyword.to_owned()],
+        keywords: BTreeSet::from([keyword.to_owned()]),
         ..EntryMetadata::default()
     };
     super::set_sidecar(editor, name, sidecar);
@@ -51,7 +52,7 @@ fn set_sidecar_keyword(editor: &mut TestEditor, name: &str, keyword: &str) {
 /// The keywords of the project's one ISF.
 fn isf_keywords(editor: &TestEditor) -> Vec<String> {
     let (_, copy) = editor.document().isfs().next().unwrap();
-    copy.metadata().keywords.clone()
+    copy.metadata().keywords.iter().cloned().collect()
 }
 
 /// A copy describes the version it runs as the library does: given the

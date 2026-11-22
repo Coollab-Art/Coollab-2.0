@@ -286,6 +286,7 @@ fn filter_editor(
                 ui,
                 egui::Id::new(("inspector_filter_condition", id)),
                 &condition,
+                widgets::Lines::One,
                 "always, or a condition such as age > 2.0",
             )
         })
@@ -346,7 +347,7 @@ fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueu
         .horizontal(|ui| {
             ui.label("Label");
             let draft_id = egui::Id::new(("inspector_label", id));
-            widgets::text_field_committed_on_blur(ui, draft_id, label, "Label")
+            widgets::text_field_committed_on_blur(ui, draft_id, label, widgets::Lines::One, "Label")
         })
         .inner;
     if let Some(text) = committed.filter(|text| !text.is_empty()) {

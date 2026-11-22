@@ -199,9 +199,7 @@ impl TestEditor {
     /// gives a field its placeholder only while it is empty).
     pub fn focus_text_field(&mut self, placeholder: &str) {
         self.harness
-            .get_by(|node| {
-                node.role() == Role::TextInput && node.placeholder() == Some(placeholder)
-            })
+            .get_by(|node| is_text_field(node) && node.placeholder() == Some(placeholder))
             .focus();
         self.settle();
     }
@@ -209,7 +207,7 @@ impl TestEditor {
     /// The text field with the focus. Panics when none has it.
     pub fn focused_text_field(&self) -> Node<'_> {
         self.harness
-            .get_by(|node| node.role() == Role::TextInput && node.is_focused())
+            .get_by(|node| is_text_field(node) && node.is_focused())
     }
 
     /// One frame, or one per input event queued since the last.
@@ -543,4 +541,8 @@ pub fn json_answer(completion: Result<CommandCompletion>) -> serde_json::Value {
         Ok(CommandCompletion::Done(CommandOutput::Json(json))) => json,
         other => panic!("expected a JSON answer, got {other:?}"),
     }
+}
+
+fn is_text_field(node: &egui_kittest::kittest::AccessKitNode<'_>) -> bool {
+    matches!(node.role(), Role::TextInput | Role::MultilineTextInput)
 }

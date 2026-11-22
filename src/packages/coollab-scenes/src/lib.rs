@@ -516,6 +516,7 @@ mod tests {
     use super::*;
     use runtime::operations::prelude::DataType;
     use scene_format::read_sidecar_of;
+    use std::collections::BTreeSet;
     use std::path::PathBuf;
 
     const GENERATOR_ISF: &str = r#"/*
@@ -827,8 +828,8 @@ void main() { gl_FragColor = vec4(1.0); }"#;
             lib.find(&entry_id(name)).unwrap().metadata().clone()
         };
         let metadata = read(&mut lib, "soft.fs");
-        assert_eq!(metadata.categories, ["Blur", "Mine"]);
-        assert_eq!(metadata.keywords, ["smooth"]);
+        assert!(metadata.categories.iter().eq(["Blur", "Mine"]));
+        assert!(metadata.keywords.iter().eq(["smooth"]));
         assert_eq!(metadata.description.as_deref(), Some("Softens"));
 
         // Only hashed, never decoded, while it is read.
@@ -838,7 +839,7 @@ void main() { gl_FragColor = vec4(1.0); }"#;
             "{ categories: ['Logos'] }",
         )
         .unwrap();
-        assert_eq!(read(&mut lib, "logo.png").categories, ["Logos"]);
+        assert!(read(&mut lib, "logo.png").categories.iter().eq(["Logos"]));
     }
 
     /// A sidecar is no part of what the entry is: setting it changes the
@@ -852,11 +853,18 @@ void main() { gl_FragColor = vec4(1.0); }"#;
         let revision = lib.revision();
 
         let sidecar = EntryMetadata {
-            keywords: vec!["glow".to_owned()],
+            keywords: BTreeSet::from(["glow".to_owned()]),
             ..EntryMetadata::default()
         };
         lib.set_sidecar(&id, Some(sidecar.clone()));
-        assert_eq!(lib.find(&id).unwrap().metadata().keywords, ["glow"]);
+        assert!(
+            lib.find(&id)
+                .unwrap()
+                .metadata()
+                .keywords
+                .iter()
+                .eq(["glow"])
+        );
         assert_eq!(lib.find(&id).unwrap().version_hash(), version);
         assert_ne!(lib.revision(), revision);
 
@@ -866,9 +874,13 @@ void main() { gl_FragColor = vec4(1.0); }"#;
 
         lib.add_or_replace_isf(&id, POST_PROCESS_ISF.into())
             .unwrap();
-        assert_eq!(
-            lib.find(&id).unwrap().metadata().keywords,
-            ["glow"],
+        assert!(
+            lib.find(&id)
+                .unwrap()
+                .metadata()
+                .keywords
+                .iter()
+                .eq(["glow"]),
             "a new version keeps the sidecar"
         );
     }

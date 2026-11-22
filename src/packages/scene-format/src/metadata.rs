@@ -1,5 +1,6 @@
 use crate::FileFormat;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use utils::{Error, OptionExt, Result, ResultExt};
 
@@ -15,51 +16,29 @@ pub const SIDECAR_EXTENSION: &str = "clbmeta";
 pub struct EntryMetadata {
     /// The group boxes of the nodes menu it sits in.
     #[serde(default)]
-    pub categories: Vec<String>,
+    pub categories: BTreeSet<String>,
     /// Words a search finds it by besides its name: "plus" for Add.
     #[serde(default)]
-    pub keywords: Vec<String>,
+    pub keywords: BTreeSet<String>,
     /// Markdown, shown on hovering the entry.
     pub description: Option<String>,
 }
 
 impl EntryMetadata {
-    /// Its lists joined with `sidecar`'s, without duplicates; the sidecar's
-    /// description wins.
+    /// Its sets joined with `sidecar`'s; the sidecar's description wins.
     pub fn merged_with(&self, sidecar: Option<&EntryMetadata>) -> EntryMetadata {
         let Some(sidecar) = sidecar else {
             return self.clone();
         };
         EntryMetadata {
-            categories: joined(&self.categories, &sidecar.categories),
-            keywords: joined(&self.keywords, &sidecar.keywords),
+            categories: &self.categories | &sidecar.categories,
+            keywords: &self.keywords | &sidecar.keywords,
             description: sidecar
                 .description
                 .clone()
                 .or_else(|| self.description.clone()),
         }
     }
-
-    /// Its keywords that are a word of `name`, whatever their case: a search
-    /// finds the entry by them already, so none should be.
-    pub fn keywords_in_name(&self, name: &str) -> Vec<&str> {
-        let name = name.to_lowercase();
-        let words: Vec<&str> = name.split_whitespace().collect();
-        (self.keywords.iter())
-            .filter(|keyword| words.contains(&keyword.to_lowercase().as_str()))
-            .map(String::as_str)
-            .collect()
-    }
-}
-
-fn joined(first: &[String], second: &[String]) -> Vec<String> {
-    let mut joined = first.to_vec();
-    for item in second {
-        if !joined.contains(item) {
-            joined.push(item.clone());
-        }
-    }
-    joined
 }
 
 /// Where the sidecar of the entry file at `entry` is.
@@ -120,12 +99,12 @@ pub fn read_sidecar_of(entry: &Path) -> Result<Option<EntryMetadata>> {
 mod tests {
     use super::*;
 
-    fn strings(items: &[&str]) -> Vec<String> {
+    fn strings(items: &[&str]) -> BTreeSet<String> {
         items.iter().map(|item| (*item).to_owned()).collect()
     }
 
     #[test]
-    fn merging_joins_the_lists_without_duplicates_and_the_sidecar_s_description_wins() {
+    fn merging_joins_the_sets_and_the_sidecar_s_description_wins() {
         let declared = EntryMetadata {
             categories: strings(&["Blur", "Stylize"]),
             keywords: strings(&["soft"]),
@@ -133,7 +112,7 @@ mod tests {
         };
         let sidecar = EntryMetadata {
             categories: strings(&["Stylize", "Mine"]),
-            keywords: Vec::new(),
+            keywords: BTreeSet::new(),
             description: Some("sidecar".to_owned()),
         };
         let merged = declared.merged_with(Some(&sidecar));

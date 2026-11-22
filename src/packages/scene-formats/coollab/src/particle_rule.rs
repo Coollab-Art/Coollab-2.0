@@ -129,8 +129,8 @@ pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
     };
     Ok(ParticleRuleFile {
         metadata: EntryMetadata {
-            categories: declaration.categories,
-            keywords: declaration.keywords,
+            categories: declaration.categories.into_iter().collect(),
+            keywords: declaration.keywords.into_iter().collect(),
             description: file.doc.map(|block| block.code.to_owned()),
         },
         source: ParticleRuleSource {
@@ -283,8 +283,8 @@ fn force(p: ForceIn) -> ForceOut {
     #[test]
     fn a_rule_file_reads_into_a_reflectable_source() {
         let file = read_particle_rule(WANDER).unwrap();
-        assert_eq!(file.metadata.categories, ["Motion"]);
-        assert_eq!(file.metadata.keywords, ["drift"]);
+        assert!(file.metadata.categories.iter().eq(["Motion"]));
+        assert!(file.metadata.keywords.iter().eq(["drift"]));
         assert!(
             file.metadata
                 .description

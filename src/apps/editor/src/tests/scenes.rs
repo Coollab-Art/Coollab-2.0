@@ -8,6 +8,7 @@ use crate::document::SceneId;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use scene_format::EntryMetadata;
+use std::collections::BTreeSet;
 
 fn node_count(editor: &TestEditor, scene: SceneId) -> usize {
     editor
@@ -140,7 +141,7 @@ fn an_exported_scene_keeps_the_metadata_of_its_copies() {
     editor.add_blank_graph_scene();
     let scene = editor.shown_scene();
     let sidecar = EntryMetadata {
-        categories: vec!["Mine".to_owned()],
+        categories: BTreeSet::from(["Mine".to_owned()]),
         ..EntryMetadata::default()
     };
     super::set_sidecar(&mut editor, "generator.fs", sidecar);
@@ -159,7 +160,7 @@ fn an_exported_scene_keeps_the_metadata_of_its_copies() {
     editor.run_command(scene::Import { path }).unwrap();
     editor.settle();
     let (_, copy) = editor.document().isfs().next().unwrap();
-    assert_eq!(copy.metadata().categories, ["Mine"]);
+    assert!(copy.metadata().categories.iter().eq(["Mine"]));
 }
 
 /// A scene file holds the files its scene uses: imported into a project on

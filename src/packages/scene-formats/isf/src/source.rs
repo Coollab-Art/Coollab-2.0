@@ -11,7 +11,7 @@ use runtime::operations::image_file_extensions;
 use scene_format::{EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt, without_bom};
@@ -147,8 +147,8 @@ impl FileFormat for IsfSource<FileOnDisk> {
     fn declared_metadata(&self) -> Result<EntryMetadata> {
         let header = parse_isf(&self.fragment)?.header;
         Ok(EntryMetadata {
-            categories: header.CATEGORIES,
-            keywords: Vec::new(),
+            categories: header.CATEGORIES.into_iter().collect(),
+            keywords: BTreeSet::new(),
             description: header
                 .DESCRIPTION
                 .filter(|description| !description.is_empty()),
@@ -219,7 +219,10 @@ void main() { gl_FragColor = vec4(1.0); }"#
             files: BTreeMap::new(),
         };
         let metadata = isf.declared_metadata().unwrap();
-        assert_eq!(metadata.categories, ["Blur", "Stylize"]);
+        assert_eq!(
+            metadata.categories,
+            BTreeSet::from(["Blur".to_owned(), "Stylize".to_owned()])
+        );
         assert_eq!(metadata.description.as_deref(), Some("Softens"));
     }
 

@@ -1,5 +1,5 @@
 use super::{log_session, require_log};
-use crate::command::commands::reveal_file::RevealFile;
+use crate::command::commands::show_in_file_manager::ShowInFileManager;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
@@ -14,7 +14,7 @@ pub struct Reveal;
 impl Command for Reveal {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let log = log_session(ctx)?;
-        let handle = ctx.tasks.spawn(RevealFile {
+        let handle = ctx.tasks.spawn(ShowInFileManager {
             file: log.file.clone(),
             subject: "the log file".to_owned(),
             fix: "open the folder yourself; `process.status` names it".to_owned(),

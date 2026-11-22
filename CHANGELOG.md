@@ -43,7 +43,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 ### All changes
 
 - ✨ A new nodes menu: search nodes by name, keyword or category, or browse tabs by what they work on (Images, Text, Math, Events, Tables, Particles, Inputs & Outputs), images sorted into generators, modifiers, renderers, transitions and blends, then by category, particle rules by what they drive. Your project's own scenes sit beside the library's. Dropping a wire shows only the nodes it can connect to, and a search still lists the others, greyed out, with why on hover
-- 🤏 A scene's name, categories and keywords are edited in the Inspector when no node is selected; its categories decide where the nodes menu lists it
+- 🤏 A scene's name, categories, keywords and description are edited in the Inspector when no node is selected; its categories decide where the nodes menu lists it
 - 🐛 A node dropped onto a wire is spliced in by the pins that take the wire, and not at all when none does
 - 🤏 A true/false wired into a number reads as 1 or 0, and a number wired into a true/false is true above a threshold you set on the wire (0.5 by default); a Table's number column turned into true/false follows the same rule
 - 🤏 Your library folder takes files anywhere in it, at its top or in folders of your own. A `.clbmeta` file beside any of them (`blur.fs.clbmeta`) gives it categories, keywords and a description; an ISF's own categories and description count too

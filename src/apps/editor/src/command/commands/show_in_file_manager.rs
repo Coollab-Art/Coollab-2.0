@@ -9,7 +9,7 @@ use utils::Result;
 
 /// Shows `file` in the system's file manager, started off the UI thread.
 #[derive(Debug)]
-pub(in crate::command) struct RevealFile {
+pub(in crate::command) struct ShowInFileManager {
     pub file: PathBuf,
     /// What the file is, for the task's name: "the log file".
     pub subject: String,
@@ -17,7 +17,7 @@ pub(in crate::command) struct RevealFile {
     pub fix: String,
 }
 
-impl Task for RevealFile {
+impl Task for ShowInFileManager {
     type Output = CommandOutput;
 
     fn name(&self) -> String {

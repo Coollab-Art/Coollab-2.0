@@ -6,6 +6,7 @@
 
 use crate::theme::with_alpha;
 use egui::{Response, RichText, TextEdit, Ui, Widget};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use utils::ranked_by_similarity;
 
@@ -84,12 +85,17 @@ pub fn text_field_committed_on_blur(
     ui: &mut Ui,
     draft_id: egui::Id,
     stored: &str,
+    lines: Lines,
     placeholder: &str,
 ) -> (Response, Option<String>) {
     let mut text: String = ui
         .data(|data| data.get_temp(draft_id))
         .unwrap_or_else(|| stored.to_owned());
-    let response = text_field(ui, TextEdit::singleline(&mut text), placeholder);
+    let text_edit = match lines {
+        Lines::One => TextEdit::singleline(&mut text),
+        Lines::Several => TextEdit::multiline(&mut text),
+    };
+    let response = text_field(ui, text_edit, placeholder);
     let mut committed = None;
     if response.lost_focus() {
         ui.data_mut(|data| data.remove::<String>(draft_id));
@@ -100,6 +106,13 @@ pub fn text_field_committed_on_blur(
         ui.data_mut(|data| data.insert_temp(draft_id, text));
     }
     (response, committed)
+}
+
+/// How many lines a text field holds.
+#[derive(Clone, Copy)]
+pub enum Lines {
+    One,
+    Several,
 }
 
 /// What `compute` gives, worked out again only when `key` differs from the
@@ -180,10 +193,10 @@ pub fn tabs<T: PartialEq + Copy>(
 pub fn chips_field(
     ui: &mut Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
-    values: &[String],
+    values: &BTreeSet<String>,
     suggest: impl FnOnce() -> Arc<Vec<String>>,
     placeholder: &str,
-) -> Option<Vec<String>> {
+) -> Option<BTreeSet<String>> {
     const SUGGESTIONS_SHOWN: usize = 6;
     const MIN_SIMILARITY: f64 = 0.5;
     let id = ui.id().with(id_salt);
@@ -206,9 +219,9 @@ pub fn chips_field(
     let field = text_field(ui, TextEdit::singleline(&mut draft).id(id), placeholder);
     let mut add = |value: &str| {
         let value = value.trim();
-        if !value.is_empty() && !values.iter().any(|known| known == value) {
-            let mut added = values.to_vec();
-            added.push(value.to_owned());
+        if !value.is_empty() && !values.contains(value) {
+            let mut added = values.clone();
+            added.insert(value.to_owned());
             changed = Some(added);
         }
     };
@@ -221,7 +234,7 @@ pub fn chips_field(
         false => Arc::default(),
     };
     if !suggestions.is_empty() {
-        let unpicked = (suggestions.iter()).filter(|suggestion| !values.contains(suggestion));
+        let unpicked = (suggestions.iter()).filter(|suggestion| !values.contains(*suggestion));
         let offered: Vec<&String> = match draft.trim().is_empty() {
             true => unpicked.take(SUGGESTIONS_SHOWN).collect(),
             false => ranked_by_similarity(
