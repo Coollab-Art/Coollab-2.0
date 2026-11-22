@@ -24,7 +24,7 @@ struct ForceOut { force: Vec }
 
 fn brightness_at(position: vec2<f32>) -> f32 {
     let color = sample_image(uv_in_image(position));
-    return dot(color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) * color.a;
+    return luminance(color.rgb) * color.a;
 }
 
 fn force(p: ForceIn) -> ForceOut {
@@ -35,7 +35,7 @@ fn force(p: ForceIn) -> ForceOut {
     let slope = vec2<f32>(
         brightness_at(at + step_x) - brightness_at(at - step_x),
         brightness_at(at + step_y) - brightness_at(at - step_y),
-    ) / (2.0 * reach());
+    ) / max(2.0 * reach(), 1e-20);
     var push = Vec();
     push.x = strength() * slope.x;
     push.y = strength() * slope.y;

@@ -4,7 +4,10 @@
 //! rules, with the built-in functions.
 
 use super::{Dimension, StageKind};
+use crate::image::uv_of_position_wgsl;
 use runtime::NodeId;
+use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
+use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{ColorValue, Value};
 use slots::{BoolWidth, Encoding, InputSlot, NormalizedWidth, Shape, SlotType};
 use utils::{
@@ -33,6 +36,7 @@ pub(super) const RANDOM: &str = "random";
 ///   `count_at_rate(rate)`, `rate` times the step's duration, rounded up or down at random: `rate`
 ///   per second on average, whatever the frame rate.
 /// - `perpendicular(v)`: `v` turned a quarter turn counterclockwise, around the z axis in 3D.
+/// - `luminance(rgb)`: the luminance of a linear colour, Rec. 709's, as the runtime reads it.
 ///
 /// A kernel whose stages call none of them keeps none: the composed shader is compacted. See
 /// `280-Particle Random Draws.md`.
@@ -111,7 +115,8 @@ fn {RANDOM}() -> f32 {{
 fn count_at_rate(rate: f32) -> u32 {{
     return u32(floor(max(rate, 0.0) * dt() + random()));
 }}
-"
+{luminance}",
+        luminance = luminance_wgsl()
     )
 }
 
@@ -210,31 +215,27 @@ fn uv_in_{id}(position: vec2<f32>) -> vec2<f32> {{ return 0.5 * position + 0.5; 
 
 /// An image input's functions reading the texture `texture`: `sample_<id>(uv: vec2<f32>) ->
 /// vec4<f32>`, its colour at `uv` - from (0, 0) at its bottom left to (1, 1) at its top right,
-/// as ISF's normalized coordinates, y going up as in the 2D space - bilinearly filtered, clamped
-/// to its edges, and `uv_in_<id>(position: vec2<f32>) -> vec2<f32>`, the uv of a 2D position
-/// over the image placed as `DtnImagePixels` places its pixels: its height spanning y from -1 to
-/// 1, centred, its width as its aspect ratio takes it. Filtered by hand from four texel loads
-/// rather than by a sampler, whose filtering differs from one GPU to the next
-/// (`guidelines/runtime.md`): a particle reads the same colour on every GPU.
+/// as ISF's normalized coordinates, y going up as in the 2D space - bilinearly filtered in
+/// premultiplied light, clamped to its edges, and `uv_in_<id>(position: vec2<f32>) ->
+/// vec2<f32>`, the uv of a 2D position over the image placed as `DtnImagePixels` places its
+/// pixels (`compiler::image::uv_of_position_wgsl`). Filtered by hand (`bilinear_filter_wgsl`)
+/// rather than by a sampler, whose filtering differs from one GPU to the next: a particle reads
+/// the same colour on every GPU.
 fn image_functions_wgsl(id: &str, texture: &str) -> String {
+    // Premultiplied, so a transparent texel's colour, which it does not show, bleeds into no
+    // neighbour (`guidelines/runtime.md`).
+    let filtered = bilinear_filter_wgsl(texture, "vec2<f32>(uv.x, 1.0 - uv.y)", "0", |texel| {
+        format!("vec4<f32>({texel}.rgb * {texel}.a, {texel}.a)")
+    });
+    let uv = uv_of_position_wgsl("position", "size");
     format!(
         r"fn sample_{id}(uv: vec2<f32>) -> vec4<f32> {{
-    let size = vec2<i32>(textureDimensions({texture}));
-    // Texel centres sit at half-integers, rows counting down from the top.
-    let at = vec2<f32>(uv.x, 1.0 - uv.y) * vec2<f32>(size) - 0.5;
-    let low = floor(at);
-    let blend = at - low;
-    let corner = vec2<i32>(low);
-    let last = size - 1;
-    let low_left = textureLoad({texture}, clamp(corner, vec2<i32>(0), last), 0);
-    let low_right = textureLoad({texture}, clamp(corner + vec2<i32>(1, 0), vec2<i32>(0), last), 0);
-    let high_left = textureLoad({texture}, clamp(corner + vec2<i32>(0, 1), vec2<i32>(0), last), 0);
-    let high_right = textureLoad({texture}, clamp(corner + vec2<i32>(1, 1), vec2<i32>(0), last), 0);
-    return mix(mix(low_left, low_right, blend.x), mix(high_left, high_right, blend.x), blend.y);
+{filtered}    // Unpremultiplied: a fully transparent colour stays transparent black.
+    return vec4<f32>(filtered.rgb / max(filtered.a, 1e-20), filtered.a);
 }}
 fn uv_in_{id}(position: vec2<f32>) -> vec2<f32> {{
     let size = vec2<f32>(textureDimensions({texture}));
-    return 0.5 * vec2<f32>(position.x * size.y / size.x, position.y) + 0.5;
+    return {uv};
 }}
 "
     )

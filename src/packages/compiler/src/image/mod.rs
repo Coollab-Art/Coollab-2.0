@@ -4,16 +4,19 @@
 //! them survives expansion: they have no `IrNode` variant, which is what separates
 //! this folder from `ir/ir_nodes/image/`. `flat_color` sits alongside them as free
 //! functions rather than a DataNode, because most of what wants it is a gated
-//! container's fallback body, which has to be a `DataGraph`.
+//! container's fallback body, which has to be a `DataGraph`; so does `placement`,
+//! the WGSL of where an image sits in the 2D space, which shaders compose.
 
 mod dtn_image_pixels;
 mod dtn_load_image;
 mod dtn_square_render_size;
 mod flat_color;
+mod placement;
 mod rendered_image;
 
 pub use dtn_image_pixels::*;
 pub use dtn_load_image::*;
 pub use dtn_square_render_size::*;
 pub use flat_color::*;
+pub use placement::*;
 pub use rendered_image::*;
