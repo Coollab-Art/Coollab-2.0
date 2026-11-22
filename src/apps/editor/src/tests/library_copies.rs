@@ -107,7 +107,7 @@ fn library_files_sharing_a_name_get_names_of_their_own() {
         .0;
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
-            entry,
+            entry: Box::new(entry),
             warnings: Vec::new(),
         }],
         None,
@@ -199,7 +199,7 @@ fn an_image_of_the_library_is_placed_as_a_node() {
         .0;
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
-            entry,
+            entry: Box::new(entry),
             warnings: Vec::new(),
         }],
         None,
@@ -228,7 +228,7 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
             .0;
         editor.apply_library_reload(
             vec![LibraryFileChange::Upsert {
-                entry,
+                entry: Box::new(entry),
                 warnings: Vec::new(),
             }],
             None,
@@ -272,7 +272,13 @@ fn an_imported_image_is_copied_into_the_project() {
     let id = entry_id("textured.fs");
     red_image(library.path(), "noise.png");
     let (entry, warnings) = LibraryEntry::read_isf_beside(library.path(), &id, TEXTURED).unwrap();
-    editor.apply_library_reload(vec![LibraryFileChange::Upsert { entry, warnings }], None);
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings,
+        }],
+        None,
+    );
 
     let node = place(&mut editor, "textured.fs", Pos2::ZERO);
     editor.settle();

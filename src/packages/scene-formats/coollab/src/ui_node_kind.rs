@@ -998,7 +998,7 @@ mod tests {
     /// Each UiNode the menu offers has its pins, an id and a name of its
     /// own: a value type the graph format cannot declare is not offered.
     #[test]
-    fn each_own_ui_node_has_its_pins_and_an_id_and_a_name_of_its_own() {
+    fn each_input_output_entry_has_its_pins_and_an_id_and_a_name_of_its_own() {
         let entries = input_output_entries();
         for entry in entries {
             let interface = entry.kind.own_interface().unwrap();

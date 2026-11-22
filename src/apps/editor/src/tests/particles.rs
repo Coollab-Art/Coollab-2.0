@@ -17,6 +17,7 @@ use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, 
 use crate::document::{NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
 use crate::node_graph::NodesMenuContext;
+use crate::placeable;
 use crate::project::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
@@ -206,7 +207,10 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<LibraryEntryId> {
             path,
         };
         let (entry, warnings) = LibraryEntry::read(&root, &id).unwrap();
-        changes.push(LibraryFileChange::Upsert { entry, warnings });
+        changes.push(LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings,
+        });
         ids.push(id);
     }
     editor.apply_library_reload(changes, None);
@@ -239,7 +243,13 @@ fn an_edited_rule_file_updates_its_copy() {
     let spray = place_spray(&mut editor, particles);
 
     let (entry, warnings) = rule_entry(SPRAY, SPRAY_SIZED);
-    editor.apply_library_reload(vec![LibraryFileChange::Upsert { entry, warnings }], None);
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings,
+        }],
+        None,
+    );
     editor.settle();
     assert_eq!(input_names(&editor, spray), ["speed", "drive_velocity"]);
 
@@ -503,7 +513,10 @@ fn a_particle_scene_is_not_placed_in_another() {
     place_spray(&mut editor, first);
     let second = add_particle_scene(&mut editor);
     let offered = |editor: &TestEditor, into: SceneId| {
-        (editor.document().authored_scenes_placeable_in(into).iter()).any(|(id, _)| *id == first)
+        (placeable::entries(editor.document(), editor.scene_library(), into).iter()).any(|entry| {
+            entry.placing == Placing::Scene(SceneToRun::Scene(first))
+                && entry.placeable_here.is_ok()
+        })
     };
     assert!(offered(&editor, graph));
     assert!(!offered(&editor, second));
@@ -552,7 +565,13 @@ fn an_edited_rule_file_is_followed() {
         .unwrap();
 
     let (entry, warnings) = rule_entry(SPRAY, SPRAY_SIZED);
-    editor.apply_library_reload(vec![LibraryFileChange::Upsert { entry, warnings }], None);
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings,
+        }],
+        None,
+    );
     editor.settle();
     assert_eq!(
         input_names(&editor, spray),

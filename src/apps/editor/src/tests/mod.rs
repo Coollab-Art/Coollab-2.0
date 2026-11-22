@@ -100,7 +100,7 @@ fn redo(editor: &mut TestEditor) {
 fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
     let (entry, warnings) = isf_entry(name, content);
     editor.apply_library_reload(
-        vec![crate::scene_library::LibraryFileChange::Upsert { entry, warnings }],
+        vec![crate::scene_library::LibraryFileChange::Upsert { entry: Box::new(entry), warnings }],
         None,
     );
 }
@@ -109,7 +109,7 @@ fn previewed_ui_node(editor: &TestEditor) -> Option<NodeId> {
     editor.node_graph().previewed_ui_node(editor.document())
 }
 
-/// The shown scene's.
+/// The UiNodes of the shown scene.
 fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
     editor.shown_graph().nodes().map(|(id, _)| id).collect()
 }

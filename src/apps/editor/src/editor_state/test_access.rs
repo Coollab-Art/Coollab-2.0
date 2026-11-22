@@ -91,7 +91,7 @@ impl EditorState {
         &mut self.scene_library
     }
 
-    /// Applies `edits` off the history: what no command does yet.
+    /// For an edit no command makes yet, applied off the undo history.
     pub fn apply_unrecorded(&mut self, edits: Vec<Edit>) -> utils::Result<()> {
         self.document.apply_unrecorded(edits)
     }

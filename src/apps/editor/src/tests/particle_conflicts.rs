@@ -58,7 +58,7 @@ fn place(editor: &mut TestEditor, scene: SceneId, file: &str) -> NodeId {
 
 fn place_population(editor: &mut TestEditor, scene: SceneId) -> NodeId {
     let node = editor.node(AddNode {
-        placing: crate::command::commands::Placing::InputOutput("particles.from_table".to_owned()),
+        placing: Placing::InputOutput("particles.from_table".to_owned()),
         scene,
         pos: Pos2::ZERO,
     });
@@ -320,7 +320,13 @@ fn a_rule_file_update_introducing_a_conflict_resolves_it() {
     let notices = editor.notices().len();
 
     let (entry, warnings) = rule_entry("spray.clbparticlerule", SPRAY_POSITIONED);
-    editor.apply_library_reload(vec![LibraryFileChange::Upsert { entry, warnings }], None);
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings,
+        }],
+        None,
+    );
     editor.settle();
     assert!(drives_position(&editor, spray));
     assert!(!drives_position(&editor, sphere));
@@ -758,7 +764,13 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
         })
         .unwrap();
     let (entry, warnings) = rule_entry("sphere.clbparticlerule", SPHERE_FARTHER);
-    editor.apply_library_reload(vec![LibraryFileChange::Upsert { entry, warnings }], None);
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings,
+        }],
+        None,
+    );
     editor.settle();
     assert_ne!(runs_after(&mut editor, 2), running, "the Init rule edited");
     drain_errors(&mut editor);

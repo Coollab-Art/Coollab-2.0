@@ -1,7 +1,7 @@
 //! Copy, cut, paste and duplicate: the UiNodes land under new ids with the
 //! wires between them, here or in another project, in one undo step.
 
-use super::{connect, place, undo, wires};
+use super::{connect, nodes, place, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::{graph, project};
 use crate::document::NodeId;
@@ -25,11 +25,6 @@ fn paste(editor: &mut TestEditor, text: &str, at: Pos2) -> CommandCompletion {
         .unwrap()
 }
 
-/// The shown scene's.
-fn all_nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
-    editor.shown_graph().nodes().map(|(id, _)| id).collect()
-}
-
 fn selection(editor: &TestEditor) -> BTreeSet<NodeId> {
     editor.node_graph().canvas.selection().nodes.clone()
 }
@@ -47,10 +42,10 @@ fn pasted_nodes_come_back_under_new_ids_with_their_wires() {
     let mut editor = TestEditor::new();
     let (generator, post) = chain(&mut editor);
     let text = text_of(&mut editor, &[generator, post]);
-    let before = all_nodes(&editor);
+    let before = nodes(&editor);
 
     paste(&mut editor, &text, Pos2::new(1000.0, 500.0));
-    let pasted: BTreeSet<NodeId> = all_nodes(&editor).difference(&before).copied().collect();
+    let pasted: BTreeSet<NodeId> = nodes(&editor).difference(&before).copied().collect();
     assert_eq!(pasted.len(), 2);
     assert_eq!(selection(&editor), pasted);
     assert_eq!(wires(&editor).len(), 2);
@@ -62,7 +57,7 @@ fn pasted_nodes_come_back_under_new_ids_with_their_wires() {
     assert_eq!(top_left, Pos2::new(1000.0, 500.0));
 
     undo(&mut editor);
-    assert_eq!(all_nodes(&editor), before);
+    assert_eq!(nodes(&editor), before);
 }
 
 /// The clipboard carries the scenes the UiNodes run.
@@ -124,14 +119,14 @@ fn a_duplicate_is_fed_like_its_original() {
     let (generator, post) = chain(&mut editor);
     let after = place(&mut editor, "post.fs", Pos2::new(600.0, 0.0));
     connect(&mut editor, post, after, "input_image");
-    let before = all_nodes(&editor);
+    let before = nodes(&editor);
 
     editor
         .run_command(graph::Duplicate {
             nodes: Some([post, after].into()),
         })
         .unwrap();
-    let copies: BTreeSet<NodeId> = all_nodes(&editor).difference(&before).copied().collect();
+    let copies: BTreeSet<NodeId> = nodes(&editor).difference(&before).copied().collect();
     assert_eq!(copies.len(), 2);
     // The originals sit at y = 0, so the copies below them sit lower.
     for copy in &copies {
@@ -150,7 +145,7 @@ fn a_duplicate_is_fed_like_its_original() {
     assert!(copies.contains(&from_copies[0].from.node));
 
     undo(&mut editor);
-    assert_eq!(all_nodes(&editor), before);
+    assert_eq!(nodes(&editor), before);
 }
 
 /// Ctrl+V on the canvas pastes what the event carries.
@@ -207,7 +202,7 @@ fn an_image_pasted_into_another_project_brings_its_file() {
         })
         .unwrap();
     editor.settle();
-    let node = all_nodes(&editor).into_iter().next().unwrap();
+    let node = nodes(&editor).into_iter().next().unwrap();
     let text = text_of(&mut editor, &[node]);
     drop(picked);
 
@@ -215,7 +210,7 @@ fn an_image_pasted_into_another_project_brings_its_file() {
     editor.add_blank_graph_scene();
     paste(&mut editor, &text, Pos2::ZERO);
     editor.settle();
-    let pasted = all_nodes(&editor).into_iter().next().unwrap();
+    let pasted = nodes(&editor).into_iter().next().unwrap();
     assert_eq!(
         super::library_copies::render(&mut editor, pasted)[(2, 2)],
         image::Rgba([255, 0, 0, 255])

@@ -114,15 +114,13 @@ pub fn scenes_fitting(
             .verify_fit(interface, node.payload.bound_types())
             .is_ok()
     };
-    let mut fitting: Vec<(String, SceneToRun)> = placeable::entries(document, library, into)
+    placeable::entries(document, library, into)
         .into_iter()
         .filter(|entry| entry.placeable_here.is_ok())
         .filter(|entry| entry.interface.as_deref().is_some_and(fits))
         .filter_map(|entry| match entry.placing {
-            Placing::Scene(scene) => Some((entry.name, scene)),
+            Placing::Scene(scene) => Some((entry.name.to_owned(), scene)),
             Placing::InputOutput(_) => None,
         })
-        .collect();
-    fitting.sort_by(|(a, _), (b, _)| a.cmp(b));
-    fitting
+        .collect()
 }

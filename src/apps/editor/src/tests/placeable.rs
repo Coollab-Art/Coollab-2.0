@@ -11,8 +11,7 @@ use coollab_scenes::GroupBox;
 use egui::Pos2;
 use scene_format::EntryMetadata;
 
-/// The names the shown scene's entries are listed by, as many times as they
-/// are.
+/// What each entry of the shown scene listed under `name` places.
 fn listed(editor: &TestEditor, name: &str) -> Vec<Placing> {
     placeable::entries(
         editor.document(),

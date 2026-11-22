@@ -20,7 +20,8 @@ mod spots;
 
 pub use source::{CopySource, Format, SceneCopySource};
 pub use spots::{
-    EntrySpot, GroupBox, MainTab, ParticleBox, SecondaryTab, entry_spots, main_tab_of,
+    EntrySpot, GroupBox, MainTab, ParticleBox, SecondaryTab, entry_spots, input_output_spot,
+    main_tab_of, rule_spots, scene_spots,
 };
 
 use compiler::particles::ReflectedRule;
@@ -76,8 +77,9 @@ pub struct LibraryEntry {
     /// Its sidecar's, given by the library ([`SceneLibrary::set_sidecar`])
     /// and kept when the entry is read again.
     sidecar: Option<EntryMetadata>,
-    /// Where the menus list it, worked out again whenever its metadata
-    /// changes.
+    /// `declared` merged with `sidecar`, and where the menus list it, worked
+    /// out again whenever the sidecar changes ([`Self::set_sidecar`]).
+    metadata: EntryMetadata,
     spots: Vec<EntrySpot>,
 }
 
@@ -140,17 +142,19 @@ impl LibraryEntry {
                 (interface, warnings, None)
             }
         };
-        let mut entry = Self {
+        let declared = source.declared_metadata()?;
+        let spots = entry_spots(rule.as_deref(), &interface, &declared);
+        let entry = Self {
             id: id.clone(),
             interface: Arc::new(interface),
             version_hash: source.version_hash(),
-            declared: source.declared_metadata()?,
+            metadata: declared.clone(),
+            declared,
             sidecar: None,
-            spots: Vec::new(),
+            spots,
             source,
             rule,
         };
-        entry.locate();
         Ok((entry, warnings))
     }
 
@@ -174,8 +178,8 @@ impl LibraryEntry {
     }
 
     /// What its file says of itself, merged with its sidecar.
-    pub fn metadata(&self) -> EntryMetadata {
-        self.declared.merged_with(self.sidecar.as_ref())
+    pub fn metadata(&self) -> &EntryMetadata {
+        &self.metadata
     }
 
     /// Where the menus list it.
@@ -183,9 +187,11 @@ impl LibraryEntry {
         &self.spots
     }
 
-    /// Works out its spots again, from its metadata as it is now.
-    fn locate(&mut self) {
-        self.spots = entry_spots(&self.interface, &self.metadata(), self.rule.as_deref());
+    /// Gives it `sidecar`, and works out its metadata and its spots again.
+    fn set_sidecar(&mut self, sidecar: Option<EntryMetadata>) {
+        self.sidecar = sidecar;
+        self.metadata = self.declared.merged_with(self.sidecar.as_ref());
+        self.spots = entry_spots(self.rule.as_deref(), &self.interface, &self.metadata);
     }
 }
 
@@ -403,8 +409,7 @@ impl SceneLibrary {
             if known.version_hash == entry.version_hash {
                 return;
             }
-            entry.sidecar = known.sidecar.clone();
-            entry.locate();
+            entry.set_sidecar(known.sidecar.clone());
         }
         self.revision += 1;
         if let Some(shadowed) = self
@@ -442,8 +447,7 @@ impl SceneLibrary {
             return;
         };
         if entry.sidecar != sidecar {
-            entry.sidecar = sidecar;
-            entry.locate();
+            entry.set_sidecar(sidecar);
             self.revision += 1;
         }
     }
@@ -820,7 +824,7 @@ void main() { gl_FragColor = vec4(1.0); }"#;
             lib.add_or_replace_entry(entry);
             let sidecar = read_sidecar_of(&root.path().join(name)).unwrap();
             lib.set_sidecar(&entry_id(name), sidecar);
-            lib.find(&entry_id(name)).unwrap().metadata()
+            lib.find(&entry_id(name)).unwrap().metadata().clone()
         };
         let metadata = read(&mut lib, "soft.fs");
         assert_eq!(metadata.categories, ["Blur", "Mine"]);

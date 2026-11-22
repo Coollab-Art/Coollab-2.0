@@ -18,6 +18,7 @@ use coollab_formats::{
 use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
 use runtime::TableId;
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes};
+use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
@@ -98,7 +99,7 @@ fn locate_on_disk(
 pub struct DerivedEntries {
     pub scenes: CallableScenes,
     pub rules: BTreeMap<RuleId, DerivedRule>,
-    /// Where the menus list each entry ([`coollab_scenes::entry_spots`]),
+    /// Where the menus list each entry ([`entry_spots`]),
     /// worked out again after every projection ([`Document::refresh_spots`]),
     /// never per frame.
     pub spots: BTreeMap<SceneId, Vec<EntrySpot>>,
@@ -114,30 +115,43 @@ pub struct DerivedRule {
     source_hash: u64,
     /// Why it does not load, when it does not.
     pub reflected: Result<Arc<ReflectedRule>>,
+    /// The pins of a Rule UiNode placing it, in the first dimension it
+    /// compiles in, beside a scene's interface; `None` when it does not load.
+    pub interface: Option<Arc<Interface>>,
 }
 
 impl Document {
-    /// Works out where the menus list each entry of the project again: its
-    /// interface or a rule's reflection, and its metadata, may have changed.
-    pub(super) fn refresh_spots(&mut self) {
-        let spots = (self.scenes.iter())
-            .map(|(&id, scene)| {
-                let spots = match self.entries.rules.get(&RuleId::of_entry(id)) {
-                    Some(rule) => (rule.reflected.as_ref().ok())
-                        .and_then(|rule| {
-                            let dimension = rule.dimensions().next()?;
-                            let pins = rule_pins(rule, dimension)?;
-                            Some(entry_spots(&pins, &scene.metadata, Some(rule)))
-                        })
-                        .unwrap_or_default(),
-                    None => (self.interface(id))
-                        .map(|interface| entry_spots(interface, &scene.metadata, None))
-                        .unwrap_or_default(),
-                };
-                (id, spots)
-            })
-            .collect();
-        self.entries.spots = spots;
+    /// Works out again where the menus list `entries` - every entry, for
+    /// `None` - whose interface, reflection or metadata may have changed.
+    pub(super) fn refresh_spots(&mut self, entries: Option<&BTreeSet<SceneId>>) {
+        let ids: Vec<SceneId> = match entries {
+            Some(entries) => entries.iter().copied().collect(),
+            None => {
+                self.entries.spots.clear();
+                self.scenes.keys().copied().collect()
+            }
+        };
+        for id in ids {
+            let Some(scene) = self.scenes.get(&id) else {
+                self.entries.spots.remove(&id);
+                continue;
+            };
+            let rule = (self.entries.rules.get(&RuleId::of_entry(id)))
+                .and_then(|rule| rule.reflected.as_deref().ok());
+            let spots = (self.placed_interface(id))
+                .map(|interface| entry_spots(rule, &interface, &scene.metadata))
+                .unwrap_or_default();
+            self.entries.spots.insert(id, spots);
+        }
+    }
+
+    /// The pins of a UiNode placing the project's entry `id`: a scene's
+    /// interface, a rule's pins in the first dimension it compiles in.
+    pub fn placed_interface(&self, id: SceneId) -> Option<Arc<Interface>> {
+        match self.entries.rules.get(&RuleId::of_entry(id)) {
+            Some(rule) => rule.interface.clone(),
+            None => self.entries.scenes.interface(id).cloned(),
+        }
     }
 }
 
@@ -215,10 +229,15 @@ fn refresh_rule(
             .context(format!("the rule '{name}' does not load"))
             .fix("fix its file, then update the rule from it, or import the file again")
     });
+    let interface = (reflected.as_ref().ok()).and_then(|rule| {
+        let dimension = rule.dimensions().next()?;
+        rule_pins(rule, dimension).map(Arc::new)
+    });
     let derived_rule = DerivedRule {
         name: name.to_owned(),
         source_hash,
         reflected,
+        interface,
     };
     derived.rules.insert(id, derived_rule);
     true
@@ -269,7 +288,7 @@ pub fn derive_entries(loro: &loro::LoroDoc) -> Result<DerivedEntries> {
 
 /// Which authored scenes the UiNodes of each authored scene run, by the scene
 /// holding them.
-pub(super) type Placements = BTreeMap<SceneId, Vec<SceneId>>;
+pub(crate) type Placements = BTreeMap<SceneId, Vec<SceneId>>;
 
 impl Document {
     /// Brings the `CallableScene` of each authored scene in line with what it
@@ -378,7 +397,7 @@ impl Document {
 
     /// The authored scenes the UiNodes of each authored scene run, read once for
     /// a walk across them.
-    pub(super) fn placements(&self) -> Placements {
+    pub(crate) fn placements(&self) -> Placements {
         self.authored_scenes()
             .map(|(id, _, source)| {
                 let placed: BTreeSet<SceneId> = source
@@ -494,7 +513,16 @@ impl Document {
     /// `runs` would place `scene` itself, directly or through other graph
     /// scenes: no scene can run inside itself.
     pub(super) fn verify_places_no_cycle(&self, scene: SceneId, runs: &[SceneId]) -> Result<()> {
-        let placements = self.placements();
+        self.verify_places_no_cycle_in(&self.placements(), scene, runs)
+    }
+
+    /// [`Self::verify_places_no_cycle`] with the project's `placements`.
+    pub(super) fn verify_places_no_cycle_in(
+        &self,
+        placements: &Placements,
+        scene: SceneId,
+        runs: &[SceneId],
+    ) -> Result<()> {
         for &placed in runs {
             if placed == scene {
                 return Err(user_error!(
@@ -503,7 +531,7 @@ impl Document {
                 )
                 .fix("place another scene"));
             }
-            let Some(path) = placement_path(&placements, placed, scene) else {
+            let Some(path) = placement_path(placements, placed, scene) else {
                 continue;
             };
             return Err(user_error!(
@@ -807,7 +835,9 @@ mod tests {
             .apply(&mut document);
             let error = through_its_child.unwrap_err();
             assert_eq!(error.kind(), utils::ErrorKind::User);
-            assert!(document.authored_scenes_placeable_in(child).is_empty());
+            let placements = document.placements();
+            let refused = document.verify_may_place_project_entry(child, parent, &placements);
+            assert!(refused.is_err());
         }
 
         /// Two peers each placing one scene in the other merge into a

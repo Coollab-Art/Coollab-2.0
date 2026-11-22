@@ -36,7 +36,7 @@ pub(crate) mod test_support;
 mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
-use callable::placement_path;
+use callable::Placements;
 pub use callable::{DerivedEntries, derive_entries, table_id};
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
@@ -356,29 +356,6 @@ impl Document {
         imported
     }
 
-    /// The authored scenes a UiNode of the scene `into` may place, and that
-    /// load: every other, but those placing `into`, directly or through
-    /// others, and a particle scene into a particle scene. Sorted by name.
-    pub fn authored_scenes_placeable_in(&self, into: SceneId) -> Vec<(SceneId, &EntryInProject)> {
-        // As `verify_places_no_cycle` refuses: `into` itself, and the
-        // scenes placing it; as `verify_may_hold` refuses: a particle scene
-        // in a particle scene.
-        let placements = self.placements();
-        let into_kind = self.scene(into).and_then(EntryInProject::authored_kind);
-        let mut placeable: Vec<_> = self
-            .authored_scenes()
-            .filter(|(id, scene, _)| {
-                *id != into
-                    && placement_path(&placements, *id, into).is_none()
-                    && self.interface(*id).is_some()
-                    && !is_particles_in_particles(into_kind, scene.authored_kind())
-            })
-            .map(|(id, scene, _)| (id, scene))
-            .collect();
-        placeable.sort_by_key(|(_, scene)| scene.name());
-        placeable
-    }
-
     /// The UiNode placing the project's entry `entry`: the call of a scene,
     /// or the placing of a particle rule. An internal error when the project
     /// holds no such entry.
@@ -389,34 +366,41 @@ impl Document {
         Ok(held.entry_kind().placed_as(entry))
     }
 
-    /// Errs, as the user's, when the authored scene `scene` may not hold a
-    /// UiNode of `kind`: a rule or a Table of particles outside a particle
-    /// scene, an Output in one. Errs as ours when `kind` calls a rule's entry as a
-    /// scene, or places a scene's as a rule.
     /// Whether the authored scene `into` may hold a UiNode placing the
     /// project's entry `entry`, the reason why not otherwise: what
-    /// `Edit::AddNode` refuses, a cycle of placements included.
-    pub fn verify_may_place(&self, into: SceneId, entry: SceneId) -> Result<()> {
+    /// `Edit::AddNode` refuses, a cycle of placements included, found in
+    /// `placements` ([`Self::placements`], built once for many entries).
+    pub fn verify_may_place_project_entry(
+        &self,
+        into: SceneId,
+        entry: SceneId,
+        placements: &Placements,
+    ) -> Result<()> {
         let kind = self.kind_placing(entry)?;
         self.verify_may_hold(into, &kind)?;
-        self.verify_places_no_cycle(into, &kind.scenes())
+        self.verify_places_no_cycle_in(placements, into, &kind.scenes())
     }
 
     /// Whether the authored scene `into` may hold a UiNode placing an entry
-    /// of `entry_kind` the project holds no copy of yet, the reason why not
-    /// otherwise.
-    pub fn verify_may_hold_entry_of(&self, into: SceneId, entry_kind: EntryKind) -> Result<()> {
+    /// of `entry_kind` - a library entry's, copied or not - the reason why
+    /// not otherwise.
+    pub fn verify_may_place_entry_of_kind(
+        &self,
+        into: SceneId,
+        entry_kind: EntryKind,
+    ) -> Result<()> {
         let Some(scene_kind) = self.scene(into).and_then(EntryInProject::authored_kind) else {
             return Err(internal_error!(
                 "placing a node in scene {into}, which holds none"
             ));
         };
-        match entry_kind.may_be_placed_in(scene_kind) {
-            true => Ok(()),
-            false => Err(no_rule_in_a_node_graph()),
-        }
+        verify_kind_may_be_in(scene_kind, entry_kind)
     }
 
+    /// Errs, as the user's, when the authored scene `scene` may not hold a
+    /// UiNode of `kind`: a rule or a Table of particles outside a particle
+    /// scene, an Output in one. Errs as ours when `kind` calls a rule's entry as a
+    /// scene, or places a scene's as a rule.
     pub fn verify_may_hold(&self, scene: SceneId, kind: &UiNodeKind) -> Result<()> {
         let Some(scene_kind) = self.scene(scene).and_then(EntryInProject::authored_kind) else {
             return Err(internal_error!(
@@ -683,7 +667,6 @@ impl Document {
         let mut document = Self::of(loro);
         document.entries = derived;
         document.project()?;
-        document.refresh_spots();
         Ok(document)
     }
 
@@ -833,6 +816,16 @@ fn is_particles_in_particles(
 /// one.
 fn no_rule_in_a_node_graph() -> Error {
     user_error!("a node graph holds no particle rule").fix("place it in a particle scene")
+}
+
+/// Whether a scene of `scene_kind` may hold a UiNode placing an entry of
+/// `entry_kind`, the reason why not otherwise.
+fn verify_kind_may_be_in(scene_kind: AuthoredSceneKind, entry_kind: EntryKind) -> Result<()> {
+    match entry_kind.may_be_placed_in(scene_kind) {
+        true => Ok(()),
+        // A rule is the one entry a scene of some kind refuses.
+        false => Err(no_rule_in_a_node_graph()),
+    }
 }
 
 #[cfg(test)]

@@ -360,7 +360,7 @@ impl NewVersion {
         Self {
             origin,
             source: entry.source().clone(),
-            metadata: entry.metadata(),
+            metadata: entry.metadata().clone(),
         }
     }
 

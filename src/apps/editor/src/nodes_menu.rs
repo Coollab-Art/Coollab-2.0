@@ -9,7 +9,7 @@ use coollab_scenes::{GroupBox, SceneLibrary};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use std::sync::{Arc, Mutex};
 
-/// The two places the menu's scenes come from.
+/// Where the menu's entries come from.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Source {
     /// What can be brought into the project: ours and the user's.
@@ -17,7 +17,8 @@ enum Source {
     Library,
     /// The project's own graphs, and what the user brought in.
     Project,
-    /// What a graph holds of its own: its values, inputs and outputs.
+    /// What a scene holds of its own: its values, inputs and outputs, a
+    /// particle scene's Tables of particles.
     Graph,
 }
 
@@ -83,15 +84,14 @@ fn nodes_menu(
     // out in tabs and group boxes, by their spots. See `Nodes Menu,
     // Categories.md`.
     let entries = placeable::entries(document, library, into);
-    let mut offered: Vec<&PlaceableEntry> = (entries.iter())
+    let offered: Vec<&PlaceableEntry> = (entries.iter())
         .filter(|entry| entry.placeable_here.is_ok())
         .filter(|entry| match source {
             Source::Library => matches!(entry.placing, Placing::Scene(SceneToRun::Library(_))),
-            Source::Project => entry.owned_by_project,
+            Source::Project => entry.is_the_project_s(),
             Source::Graph => matches!(entry.placing, Placing::InputOutput(_)),
         })
         .collect();
-    offered.sort_by_key(|entry| entry.name.to_lowercase());
     match source {
         Source::Library | Source::Project => {
             entries_grid(ui, library, document, into, &offered, source)
@@ -116,7 +116,7 @@ fn entries_grid(
     egui::ScrollArea::vertical()
         .id_salt("nodes_menu_scroll")
         .show(ui, |ui| {
-            let tiles = (offered.iter()).map(|entry| (entry.name.as_str(), entry.placing.clone()));
+            let tiles = (offered.iter()).map(|entry| (entry.name, entry.placing.clone()));
             let (clicked, hovered) = node_grid(ui, egui::Id::new("nodes_menu_grid"), tiles);
             if let Some((placing, response)) = hovered
                 && let Some(entry) = offered.iter().find(|entry| entry.placing == placing)
@@ -211,9 +211,10 @@ fn show_rule_hover(
 /// scene's compile key.
 type PlacingKey = (u64, Option<u64>);
 
-/// The UiNodes a scene holds of its own, by their group box: its values, its
-/// inputs, its outputs, its Tables of particles. Buttons rather than tiles:
-/// there are many, and none has a picture to show.
+/// The UiNodes a scene holds of its own, by their group box - each has one
+/// spot (`input_output_spot`): its values, its inputs, its outputs, its
+/// Tables of particles. Buttons rather than tiles: there are many, and none
+/// has a picture to show.
 fn graph_menu(ui: &mut egui::Ui, offered: &[&PlaceableEntry]) -> Option<Placing> {
     let group_box =
         |entry: &PlaceableEntry| (entry.spots.first()).and_then(|spot| spot.group_box.clone());
@@ -234,7 +235,7 @@ fn graph_menu(ui: &mut egui::Ui, offered: &[&PlaceableEntry]) -> Option<Placing>
                         .iter()
                         .filter(|entry| group_box(entry).as_ref() == Some(&shown))
                     {
-                        if ui.button(&entry.name).clicked() && picked.is_none() {
+                        if ui.button(entry.name).clicked() && picked.is_none() {
                             picked = Some(entry.placing.clone());
                         }
                     }

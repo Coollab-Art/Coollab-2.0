@@ -11,13 +11,14 @@ use crate::command::commands::graph::{Paste, PortableNodes};
 use crate::command::registry::{self, CommandCall};
 use crate::command::{Answer, Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::library;
-use crate::document::{NodeId, SceneId};
+use crate::document::{NodeId, SceneId, UiNode};
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use crate::errors::Errors;
 use crate::frame_times::WindowPresence;
 use crate::logging::LibraryEvents;
 use crate::logging::test_support::LogCapture;
 use egui_kittest::Harness;
+use egui_noodle::Graph;
 use runtime::{OperationKind, Runtime, request_gpu};
 use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
@@ -291,9 +292,9 @@ impl TestEditor {
             .request(Box::new(command))
     }
 
-    /// The scene the Nodes tab shows.
-    /// [`EditorState::add_blank_graph_scene`], drawn once, so the canvas
-    /// shows it where a test points.
+    /// A blank graph scene of its own beside the project's first, shown
+    /// and drawn once, so the canvas shows it where a test points
+    /// ([`EditorState::add_blank_graph_scene`]).
     #[cfg(test)]
     pub fn add_blank_graph_scene(&mut self) -> SceneId {
         let scene = (**self).add_blank_graph_scene();
@@ -303,13 +304,14 @@ impl TestEditor {
 
     /// The graph of the scene the canvas shows: what a test places its
     /// UiNodes in.
-    pub fn shown_graph(&self) -> &egui_noodle::Graph<crate::document::UiNode, NodeId> {
+    pub fn shown_graph(&self) -> &Graph<UiNode, NodeId> {
         let scene = self.shown_scene();
         self.document()
             .scene_graph(scene)
             .expect("the shown scene is a graph")
     }
 
+    /// The scene the Nodes tab shows.
     pub fn shown_scene(&self) -> SceneId {
         self.node_graph()
             .shown_scene(self.document())

@@ -4,7 +4,7 @@ use crate::command::commands::graph::scenes_fitting;
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
-use crate::document::{Document, NodeId, SceneId, UiNode, UiNodeKind, input_id};
+use crate::document::{Document, NodeId, Origin, SceneId, UiNode, UiNodeKind, input_id};
 use crate::widgets::{self, Enabled};
 use coollab_formats::TableUse;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
@@ -457,13 +457,19 @@ fn show_picks(
                         ui.label("No scene fits");
                     }
                     // A library entry is picked through the project's copy of
-                    // it.
-                    let picked_from_library = (picked.and_then(|picked| document.scene(picked)))
-                        .and_then(|picked| picked.origin()?.entry());
+                    // its version.
                     for (name, placing) in fitting {
                         let is_picked = match &placing {
                             SceneToRun::Scene(placed) => Some(*placed) == picked,
-                            SceneToRun::Library(entry) => picked_from_library == Some(entry),
+                            SceneToRun::Library(entry) => {
+                                library.find(entry).is_some_and(|current| {
+                                    let origin = Origin::Library {
+                                        entry: entry.clone(),
+                                        version_hash: current.version_hash(),
+                                    };
+                                    picked.is_some() && document.existing_copy(&origin) == picked
+                                })
+                            }
                         };
                         if ui.selectable_label(is_picked, name).clicked() {
                             commands.push(graph::PickScene {

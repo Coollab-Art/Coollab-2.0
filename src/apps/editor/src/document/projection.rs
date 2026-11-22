@@ -39,7 +39,6 @@ impl Document {
             self.change_events.touch_everything();
             return projected;
         };
-        self.refresh_spots();
         // Not for a big document: projecting it from scratch at every commit
         // would make a test of a large paste quadratic again.
         #[cfg(test)]
@@ -111,6 +110,8 @@ impl Document {
         for &scene in &touched.table_rows {
             self.project_table(scene)?;
         }
+        // Only an authored scene's graph changed: its interface may have.
+        self.refresh_spots(Some(&scenes_to_derive));
         Ok(changes)
     }
 
@@ -297,6 +298,7 @@ impl Document {
             );
         }
         changes.nodes.extend(self.refresh_authored_scenes(None)?);
+        self.refresh_spots(None);
         Ok(changes)
     }
 

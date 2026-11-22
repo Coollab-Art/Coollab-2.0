@@ -4,10 +4,9 @@
 //! read, never per frame.
 
 use compiler::particles::{Field, ReflectedRule, StageKind};
+use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
-use slots::{
-    Archetype, ArchetypePart, ElementRole, Interface, Role, Shape, SlotId, SlotType, TypeKind,
-};
+use slots::{Archetype, ArchetypePart, ElementRole, Interface, Role, Shape, SlotType, TypeKind};
 
 /// What an entry works on: the menu's tabs on the left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::EnumIter)]
@@ -143,11 +142,6 @@ impl GroupBox {
     }
 }
 
-/// The roles meaning how big a particle is.
-// TODO(Particles) one `size` role whose type gives the shape, once the
-// particle plan merges Radius, Size and Scale into it.
-const SIZE_ROLES: [ElementRole; 3] = [ElementRole::Radius, ElementRole::Size, ElementRole::Scale];
-
 /// The main tab a value of `slot_type` belongs in: an image, or a single
 /// colour beside the images; a Table; a value by its kind.
 pub fn main_tab_of(slot_type: &SlotType) -> MainTab {
@@ -155,44 +149,97 @@ pub fn main_tab_of(slot_type: &SlotType) -> MainTab {
         SlotType::Bundle { .. } => return MainTab::Tables,
         SlotType::Simple(simple) => simple,
     };
-    let kind = simple.kind();
-    if simple.shape() == Shape::Image || kind.is_color() {
+    if simple.shape() == Shape::Image {
         return MainTab::Images;
     }
-    match kind {
+    match simple.kind() {
+        TypeKind::Color | TypeKind::Radiance => MainTab::Images,
         TypeKind::Text | TypeKind::RichText | TypeKind::Path | TypeKind::Enum => MainTab::Text,
         TypeKind::Bool | TypeKind::Event => MainTab::Bool,
-        _ => MainTab::Math,
+        TypeKind::Number
+        | TypeKind::Integer
+        | TypeKind::Normalized
+        | TypeKind::SignedNormalized
+        | TypeKind::Angle
+        | TypeKind::Phase
+        | TypeKind::Length
+        | TypeKind::Position2D
+        | TypeKind::Position3D
+        | TypeKind::Displacement2D
+        | TypeKind::Direction2D
+        | TypeKind::Direction3D
+        | TypeKind::Rotation2D
+        | TypeKind::Frequency
+        | TypeKind::Size2D
+        | TypeKind::ImageSize
+        | TypeKind::ImageEncoding
+        | TypeKind::TimePoint
+        | TypeKind::Duration
+        | TypeKind::Date
+        | TypeKind::Depth
+        | TypeKind::RelativeDepth
+        | TypeKind::Vector2
+        | TypeKind::Vector3
+        | TypeKind::Vector4
+        | TypeKind::IntVector2
+        | TypeKind::IntVector3
+        | TypeKind::IntVector4
+        | TypeKind::Matrix3
+        | TypeKind::Matrix4 => MainTab::Math,
     }
 }
 
 /// Every place the menu lists an entry at: a particle rule (`rule`) by what
-/// it does, a scene by its main pin and its archetype.
+/// it does, a scene by its pins and its metadata.
 pub fn entry_spots(
+    rule: Option<&ReflectedRule>,
     interface: &Interface,
     metadata: &EntryMetadata,
-    rule: Option<&ReflectedRule>,
 ) -> Vec<EntrySpot> {
-    if let Some(rule) = rule {
-        return particle_boxes(rule)
-            .into_iter()
-            .map(|particle_box| EntrySpot {
-                main_tab: MainTab::Particles,
-                secondary_tab: None,
-                group_box: Some(GroupBox::Particles(particle_box)),
-            })
-            .collect();
+    match rule {
+        Some(rule) => rule_spots(rule),
+        None => scene_spots(interface, metadata),
     }
+}
+
+/// Every place the menu lists a particle rule at: the boxes of what it does.
+pub fn rule_spots(rule: &ReflectedRule) -> Vec<EntrySpot> {
+    let boxes = particle_boxes(rule);
+    // A rule touching nothing a box is for still shows in its tab.
+    if boxes.is_empty() {
+        return vec![EntrySpot {
+            main_tab: MainTab::Particles,
+            secondary_tab: None,
+            group_box: None,
+        }];
+    }
+    (boxes.into_iter())
+        .map(|particle_box| EntrySpot {
+            main_tab: MainTab::Particles,
+            secondary_tab: None,
+            group_box: Some(GroupBox::Particles(particle_box)),
+        })
+        .collect()
+}
+
+/// Every place the menu lists a scene at: by its main pin and its archetype,
+/// a renderer also with the renderers of what it draws to and draws.
+pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<EntrySpot> {
     let archetype = interface.archetype();
     let Some(main_type) = main_pin_type(interface, archetype) else {
         return Vec::new();
     };
-    let mut spots = spots_in(main_tab_of(&main_type), archetype, metadata);
+    let main_tab = main_tab_of(&main_type);
+    let mut spots = scene_spots_in_tab(main_tab, archetype, metadata);
     if archetype == Some(Archetype::Renderer) {
-        if let Some(output) = output_playing(interface, ArchetypePart::RendererOutput) {
-            spots.extend(spots_in(main_tab_of(&output), archetype, metadata));
+        if let Some(output) = output_type_playing(interface, ArchetypePart::RendererOutput) {
+            spots.extend(scene_spots_in_tab(
+                main_tab_of(&output),
+                archetype,
+                metadata,
+            ));
         }
-        if main_tab_of(&main_type) == MainTab::Tables {
+        if main_tab == MainTab::Tables {
             spots.push(EntrySpot {
                 main_tab: MainTab::Particles,
                 secondary_tab: None,
@@ -205,19 +252,34 @@ pub fn entry_spots(
     spots
 }
 
+/// Where the menu lists a scene's own UiNode of `kind`: its Inputs, Outputs
+/// and Values with the Inputs & Outputs, a particle scene's Tables of
+/// particles with the spawners; `None` for one placing a scene or a rule.
+pub fn input_output_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
+    let (main_tab, group_box) = match kind {
+        UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) => {
+            (MainTab::InputsAndOutputs, GroupBox::Inputs)
+        }
+        UiNodeKind::Output(_) => (MainTab::InputsAndOutputs, GroupBox::Outputs),
+        UiNodeKind::Value(_) => (MainTab::InputsAndOutputs, GroupBox::Values),
+        UiNodeKind::TableOfParticles(_) => {
+            (MainTab::Particles, GroupBox::Particles(ParticleBox::Spawn))
+        }
+        UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => return None,
+    };
+    Some(EntrySpot {
+        main_tab,
+        secondary_tab: None,
+        group_box: Some(group_box),
+    })
+}
+
 /// The spots of a scene in `main_tab`, each tab laid out its own way.
-fn spots_in(
+fn scene_spots_in_tab(
     main_tab: MainTab,
     archetype: Option<Archetype>,
     metadata: &EntryMetadata,
 ) -> Vec<EntrySpot> {
-    let flat = || {
-        vec![EntrySpot {
-            main_tab,
-            secondary_tab: None,
-            group_box: None,
-        }]
-    };
     match main_tab {
         MainTab::Images => {
             let secondary_tab = Some(SecondaryTab::of(archetype));
@@ -227,8 +289,7 @@ fn spots_in(
                     .map(|category| GroupBox::Category(category.clone()))
                     .collect(),
             };
-            group_boxes
-                .into_iter()
+            (group_boxes.into_iter())
                 .map(|group_box| EntrySpot {
                     main_tab,
                     secondary_tab,
@@ -236,10 +297,18 @@ fn spots_in(
                 })
                 .collect()
         }
-        MainTab::Text | MainTab::Math | MainTab::Bool | MainTab::Tables => flat(),
-        // Only rules and renderers are particles' (`entry_spots`), and the
-        // inputs and outputs are the editor's own UiNodes.
-        MainTab::Particles | MainTab::InputsAndOutputs => flat(),
+        // One flat grid each; `main_tab_of` never names the last two, whose
+        // entries are rules, renderers and a scene's own UiNodes.
+        MainTab::Text
+        | MainTab::Math
+        | MainTab::Bool
+        | MainTab::Tables
+        | MainTab::Particles
+        | MainTab::InputsAndOutputs => vec![EntrySpot {
+            main_tab,
+            secondary_tab: None,
+            group_box: None,
+        }],
     }
 }
 
@@ -247,15 +316,17 @@ fn spots_in(
 /// a generator's output; with no archetype, its first output, else its
 /// first input.
 fn main_pin_type(interface: &Interface, archetype: Option<Archetype>) -> Option<SlotType> {
-    let input = |part| (interface.input_playing(part)).map(|input| input.contract.slot_type());
+    let input_type = |part| (interface.input_playing(part)).map(|input| input.contract.slot_type());
     match archetype {
-        Some(Archetype::Generator) => output_playing(interface, ArchetypePart::GeneratorOutput),
-        Some(Archetype::Modifier) => input(ArchetypePart::ModifierInput),
-        Some(Archetype::Renderer) => input(ArchetypePart::RendererInput),
-        Some(Archetype::Analyzer) => input(ArchetypePart::AnalyzerInput),
-        Some(Archetype::Sink) => input(ArchetypePart::SinkInput),
-        Some(Archetype::Transition) => input(ArchetypePart::TransitionFrom),
-        Some(Archetype::Blend) => input(ArchetypePart::BlendOver),
+        Some(Archetype::Generator) => {
+            output_type_playing(interface, ArchetypePart::GeneratorOutput)
+        }
+        Some(Archetype::Modifier) => input_type(ArchetypePart::ModifierInput),
+        Some(Archetype::Renderer) => input_type(ArchetypePart::RendererInput),
+        Some(Archetype::Analyzer) => input_type(ArchetypePart::AnalyzerInput),
+        Some(Archetype::Sink) => input_type(ArchetypePart::SinkInput),
+        Some(Archetype::Transition) => input_type(ArchetypePart::TransitionFrom),
+        Some(Archetype::Blend) => input_type(ArchetypePart::BlendOver),
         None => (interface.outputs.first())
             .map(|output| output.contract.slot_type())
             .or_else(|| {
@@ -264,7 +335,7 @@ fn main_pin_type(interface: &Interface, archetype: Option<Archetype>) -> Option<
     }
 }
 
-fn output_playing(interface: &Interface, part: ArchetypePart) -> Option<SlotType> {
+fn output_type_playing(interface: &Interface, part: ArchetypePart) -> Option<SlotType> {
     (interface.outputs.iter())
         .find(|output| output.contract.role == Some(Role::Archetype(part)))
         .map(|output| output.contract.slot_type())
@@ -277,45 +348,44 @@ fn particle_boxes(rule: &ReflectedRule) -> Vec<ParticleBox> {
     if has_stage(StageKind::EmitCount) || has_stage(StageKind::Spawn) {
         return vec![ParticleBox::Spawn];
     }
-    let written: Vec<&Field> = (rule.stages.iter())
+    let mut boxes: Vec<ParticleBox> = (rule.stages.iter())
         .filter_map(|stage| stage.output.as_ref())
         .flat_map(|output| output.fields.iter())
+        .filter_map(box_of_field)
         .collect();
-    let writes = |role: ElementRole| written.contains(&&Field::Role(role));
-    let mut boxes = Vec::new();
-    if has_stage(StageKind::Force)
-        || has_stage(StageKind::Constrain)
-        || writes(ElementRole::Position)
-        || writes(ElementRole::Velocity)
-    {
+    if has_stage(StageKind::Force) || has_stage(StageKind::Constrain) {
         boxes.push(ParticleBox::Motion);
     }
-    if writes(ElementRole::Color) || writes(ElementRole::Opacity) {
-        boxes.push(ParticleBox::Color);
-    }
-    if SIZE_ROLES.into_iter().any(writes) {
-        boxes.push(ParticleBox::Size);
-    }
-    if writes(ElementRole::Rotation) {
-        boxes.push(ParticleBox::Rotation);
-    }
-    if has_stage(StageKind::Kill) || writes(ElementRole::Lifetime) {
+    if has_stage(StageKind::Kill) {
         boxes.push(ParticleBox::Lifetime);
     }
-    let custom: Vec<&SlotId> = (written.iter())
-        .filter_map(|field| match field {
-            Field::Custom(id) => Some(id),
-            Field::Role(_) | Field::Force | Field::NormalizedAge => None,
-        })
-        .collect();
-    boxes.extend(
-        custom
-            .into_iter()
-            .map(|id| ParticleBox::Custom(id.to_string())),
-    );
     boxes.sort();
     boxes.dedup();
     boxes
+}
+
+/// The box of a rule writing `field`; `None` for a field no box is for.
+fn box_of_field(field: &Field) -> Option<ParticleBox> {
+    match field {
+        Field::Role(role) => box_of_role(*role),
+        Field::Force => Some(ParticleBox::Motion),
+        Field::Custom(id) => Some(ParticleBox::Custom(id.to_string())),
+        Field::NormalizedAge => None,
+    }
+}
+
+/// The box of a rule writing the role `role`.
+fn box_of_role(role: ElementRole) -> Option<ParticleBox> {
+    match role {
+        ElementRole::Position | ElementRole::Velocity => Some(ParticleBox::Motion),
+        ElementRole::Color | ElementRole::Opacity => Some(ParticleBox::Color),
+        // TODO(Particles) one `size` role whose type gives the shape, once
+        // the particle plan merges these into it.
+        ElementRole::Radius | ElementRole::Size | ElementRole::Scale => Some(ParticleBox::Size),
+        ElementRole::Rotation => Some(ParticleBox::Rotation),
+        ElementRole::Lifetime => Some(ParticleBox::Lifetime),
+        ElementRole::Age | ElementRole::Id => None,
+    }
 }
 
 #[cfg(test)]
@@ -324,14 +394,15 @@ mod tests {
     use crate::{Library, LibraryEntry, LibraryEntryId};
     use coollab_formats::{ParticleRuleText, built_in_scenes};
     use slots::SimpleType;
+    use std::path::Path;
 
     fn particle_boxes_of(text: &str) -> Vec<ParticleBox> {
-        let (rule, interface) = ParticleRuleText {
+        let rule = ParticleRuleText {
             text: text.to_owned(),
         }
-        .reflect_with_interface()
+        .reflect()
         .unwrap();
-        (entry_spots(&interface, &EntryMetadata::default(), Some(&rule)).into_iter())
+        (rule_spots(&rule).into_iter())
             .map(|spot| match spot.group_box {
                 Some(GroupBox::Particles(particle_box)) => particle_box,
                 other => panic!("a rule in {other:?}"),
@@ -339,14 +410,9 @@ mod tests {
             .collect()
     }
 
-    macro_rules! shipped {
-        ($name:literal) => {
-            include_str!(concat!(
-                "../../../apps/editor/res/Library/",
-                $name,
-                ".clbparticlerule"
-            ))
-        };
+    /// A rule of its WGSL `stages` alone.
+    fn rule_of(stages: &str) -> String {
+        format!("```json5\n{{}}\n```\n\n```wgsl\n{stages}\n```\n")
     }
 
     fn built_in(id: &str) -> LibraryEntry {
@@ -364,8 +430,7 @@ void main() { gl_FragColor = vec4(1.0); }"#;
             library: Library::Shipped,
             path: "soft.fs".to_owned(),
         };
-        let (entry, _) =
-            LibraryEntry::read_isf_beside(std::path::Path::new("nodes"), &id, isf).unwrap();
+        let (entry, _) = LibraryEntry::read_isf_beside(Path::new("nodes"), &id, isf).unwrap();
         let in_images = |group_box: GroupBox| EntrySpot {
             main_tab: MainTab::Images,
             secondary_tab: Some(SecondaryTab::Generators),
@@ -378,27 +443,36 @@ void main() { gl_FragColor = vec4(1.0); }"#;
                 in_images(GroupBox::Category("Glow".to_owned())),
             ]
         );
-        let without = entry_spots(entry.interface(), &EntryMetadata::default(), None);
+        let without = scene_spots(entry.interface(), &EntryMetadata::default());
         assert_eq!(without, [in_images(GroupBox::Other)]);
     }
 
     /// Each rule lands in the boxes of what it does, a spawner in Spawn
-    /// only.
+    /// only, whatever it initialises.
     #[test]
     fn a_rule_is_listed_by_what_it_does() {
-        assert_eq!(particle_boxes_of(shipped!("Spray")), [ParticleBox::Spawn]);
-        assert_eq!(
-            particle_boxes_of(shipped!("Init Position at Point")),
-            [ParticleBox::Motion]
+        let spawner = rule_of(
+            "fn emit_count() -> u32 { return 1u; }\n\
+             struct SpawnOut { position: Vec, color: vec4<f32> }\n\
+             fn spawn() -> SpawnOut { return SpawnOut(Vec(0.0), vec4(1.0)); }",
         );
-        assert_eq!(
-            particle_boxes_of(shipped!("Opacity over Life")),
-            [ParticleBox::Color]
+        assert_eq!(particle_boxes_of(&spawner), [ParticleBox::Spawn]);
+        let placed = rule_of(
+            "struct InitOut { position: Vec }\n\
+             fn init() -> InitOut { return InitOut(Vec(0.0)); }",
         );
-        assert_eq!(
-            particle_boxes_of(shipped!("Kill outside Bounds")),
-            [ParticleBox::Lifetime]
+        assert_eq!(particle_boxes_of(&placed), [ParticleBox::Motion]);
+        let fading = rule_of(
+            "struct EvolveIn { opacity: f32 }\n\
+             struct EvolveOut { opacity: f32 }\n\
+             fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.opacity * 0.9); }",
         );
+        assert_eq!(particle_boxes_of(&fading), [ParticleBox::Color]);
+        let killing = rule_of(
+            "struct KillIn { position: Vec }\n\
+             fn kill(p: KillIn) -> bool { return length(p.position) > 1.0; }",
+        );
+        assert_eq!(particle_boxes_of(&killing), [ParticleBox::Lifetime]);
     }
 
     #[test]
@@ -423,21 +497,21 @@ fn init() -> InitOut { return InitOut(vec4(1.0), 0.1, 0.0); }
         );
     }
 
+    /// The custom attributes' boxes come alphabetically, between the
+    /// boxes the code names.
     #[test]
-    fn the_particle_boxes_are_in_the_menu_s_order() {
+    fn the_custom_attributes_boxes_are_alphabetical() {
         let mut boxes = vec![
             ParticleBox::PartialSystems,
             ParticleBox::Custom("b".to_owned()),
-            ParticleBox::Renderers,
             ParticleBox::Custom("a".to_owned()),
-            ParticleBox::Motion,
+            ParticleBox::Lifetime,
         ];
         boxes.sort();
         assert_eq!(
             boxes,
             [
-                ParticleBox::Motion,
-                ParticleBox::Renderers,
+                ParticleBox::Lifetime,
                 ParticleBox::Custom("a".to_owned()),
                 ParticleBox::Custom("b".to_owned()),
                 ParticleBox::PartialSystems,
