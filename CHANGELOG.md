@@ -42,6 +42,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- ✨ A new scene starts from what it will be: an image generator, modifier, transition or blend, with its main inputs and output already there, and kept there so the scene stays what it is. A new project starts with an image generator
+- 🤏 A renderer in a particle scene can draw a Table wired into it instead of the scene's particles, which the scene then draws with its default sprites
 - ⚡ Editing a graph no longer freezes Coollab while its shaders compile: they are built in the background, and the preview keeps showing the last frame until the new graph is ready
 - ⚡ A scene the switcher is not showing, and anything in a graph that nothing reads, no longer costs work every frame
 - ⚡ Editing a graph reuses the shaders it already built instead of compiling them again, and the intermediate images of a frame share their memory
