@@ -184,7 +184,9 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
 
 /// One function per value input, reading its field of a kernel's `parameters` uniform, which
 /// `field_name` names - or returning its default, for an input no stage the kernel calls reads,
-/// which has no field. A Bool and an Event are stored as a `u32`, which a uniform can hold.
+/// which has no field. A Bool and an Event are stored as a `u32`, which a uniform can hold. An
+/// Event reads whether it fired in this step: in a frame cut into substeps, the first only, which
+/// its call gives an untriggered event in the others (`OpCall`).
 pub(super) fn slot_parameter_functions_wgsl(
     inputs: &[&InputSlot],
     field_name: impl Fn(&InputSlot) -> Option<String>,
@@ -266,8 +268,7 @@ fn typed_literal(value: &Value) -> Result<(&'static str, String)> {
             ("i32", format!("{narrowed}i"))
         }
         Value::Bool(boolean) => ("bool", boolean.0.to_string()),
-        // Whether it fired in this step: in a frame cut into substeps, the first only, which its
-        // call gives an untriggered event in the others (`OpCall`).
+        // Its default: untriggered.
         Value::Event(event) => ("bool", event.triggered().to_string()),
         // A position, a direction, a displacement: a vector a shader holds as it is.
         Value::Vector2(_)

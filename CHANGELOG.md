@@ -76,7 +76,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ A particle scene placed in a node graph also gives its deaths: the particles that died during the frame, as they died, a Table like its particles'
 - ⚡ Particle pools grow at once to hold the rows of the Tables they spawn from, instead of a frame or two later
 - ✨ An Event input left unwired, like Spawn Burst on Event's Burst, has a Trigger button in the Inspector, which fires it once in the preview
-- 🟦 The Sprites renderer has a "hardness": particles are now drawn as crisp discs by default, and turning it down to 0 fades them softly from their centre
+- 🟦 The Sprites renderer has a "hardness": particles are now drawn as nearly crisp discs by default, and turning it down to 0 fades them softly from their centre
 - ✨ Particle rules can draw random numbers (`random()`, a point in a disk or a box, a direction, a direction in a cone, a rate rounded at random): the same project draws the same particles every time, and each copy of a particle scene its own
 - 🐛 A particle scene whose rules read one of its inputs renders when placed in a node graph, instead of failing with an internal error - as does any scene stepping at a rate of its own, or showing what its step just wrote, given what the scene placing it computes from its own inputs
 - 🐛 An error a placed scene runs into before it renders - a minimum rate below 0, say - names that scene, not what reads its image

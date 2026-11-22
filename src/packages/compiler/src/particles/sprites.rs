@@ -26,10 +26,11 @@ const READ_ROLES: [ElementRole; 4] = [
     ElementRole::Radius,
 ];
 
-/// Draws each row of a Table as a disc, soft or crisp as its `hardness` says, its light added onto black in linear light, into a
-/// float image ([`SPRITES_ENCODING`]): centred at its `position`, of its `radius`, in its `color`
-/// times its `opacity`. One instanced quad per row, its vertex stage reading each column it finds
-/// by role from a storage buffer by `instance_index`.
+/// Draws each row of a Table as a disc, soft or crisp as its `hardness` says, its light added
+/// onto black in linear light, into a float image ([`SPRITES_ENCODING`]): centred at its
+/// `position`, of its `radius`, in its `color` times its `opacity`. One instanced quad per row,
+/// its vertex stage reading each column it finds by role from a storage buffer by
+/// `instance_index`.
 ///
 /// In 2D, a position's `y` goes up from -1 at the bottom of the image to 1 at its top, and `x`
 /// goes as far as the aspect ratio takes it, so a disc stays round at any image size.
@@ -49,7 +50,8 @@ pub struct DtnParticleSprites {
 }
 
 impl DtnParticleSprites {
-    /// Crisp enough that small particles no longer look blurry.
+    /// Crisp enough that small particles no longer look blurry, yet short of 1 on purpose, to keep
+    /// a thin soft rim.
     pub const DEFAULT_HARDNESS: NormalizedValue = NormalizedValue(0.9);
 
     /// Draws the rows of a Table of type `table`. A user error on a Table with no column, or one
