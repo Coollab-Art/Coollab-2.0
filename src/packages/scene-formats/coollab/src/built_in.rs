@@ -1,9 +1,9 @@
 //! Scenes defined in Rust, each a DataNode of `compiler` built against what
 //! its placement binds (the table operations - Keep the first rows, Sort,
 //! Filter, Add columns - work on any Table, and so does the sprite renderer,
-//! drawing its rows; Image pixels makes a Table of an image's pixels; a scene with a function slot,
-//! Filter's predicate, calls the scene picked for it): the
-//! *built-in* format. Its source is a scene's id, which a project stores, and
+//! drawing its rows; Image pixels makes a Table of an image's pixels; a scene
+//! with a function slot, Filter's predicate, calls the scene picked for it):
+//! the *built-in* format. Its source is a scene's id, which a project stores, and
 //! [`built_in_scenes`] is every scene this build defines, which the library
 //! lists. An id this build does not know - a project saved by a newer one -
 //! is a scene that does not load, shown on the UiNodes placing it.
