@@ -324,7 +324,7 @@ mod tests {
     use super::*;
     use crate::{
         Backdrop, ColorToNumber, Conversion, DomainFit, FrequencyUnit, NormalizedToNumber,
-        RadianceToColor, Rounding, Threshold, TimeUnit, WireReading,
+        RadianceToColor, Rounding, TimeUnit, TruthThreshold, WireReading,
     };
 
     fn single(kind: TypeKind) -> SlotType {
@@ -518,7 +518,7 @@ mod tests {
         for from in [TypeKind::Number, TypeKind::Integer, TypeKind::Normalized] {
             assert_eq!(
                 kind_of(plugged(from, TypeKind::Bool)),
-                reading(WireReading::NumberToBool(Threshold::DEFAULT)),
+                reading(WireReading::NumberToBool(TruthThreshold::DEFAULT)),
                 "from {from:?}"
             );
         }

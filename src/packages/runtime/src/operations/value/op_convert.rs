@@ -261,13 +261,8 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
             Value::Bool(BoolValue(value)) => value_of_kind(to_kind, bool_as_number(*value)),
             _ => None,
         },
-        WireReading::NumberToBool(threshold) => match value {
-            Value::Normalized(NormalizedValue(number)) => {
-                Some(Value::Bool(BoolValue(number_as_bool(*number, *threshold))))
-            }
-            value => number_of(&widened_to(value, TypeKind::Number)?)
-                .map(|number| Value::Bool(BoolValue(number_as_bool(number, *threshold)))),
-        },
+        WireReading::NumberToBool(threshold) => number_of(value)
+            .map(|number| Value::Bool(BoolValue(number_as_bool(number, *threshold)))),
     })
 }
 
@@ -372,9 +367,7 @@ fn shader_storage(from: TypeKind, to: TypeKind) -> Option<StorageConversion> {
             _ => None,
         },
         (TypeKind::Bool, TypeKind::Integer) => |value| match value {
-            Value::Bool(BoolValue(value)) => {
-                Some(Value::Integer(IntegerValue(bool_as_number(*value) as i64)))
-            }
+            Value::Bool(BoolValue(value)) => Some(Value::Integer(IntegerValue(i64::from(*value)))),
             _ => None,
         },
         (TypeKind::Event, TypeKind::Integer) => |value| match value {
@@ -513,9 +506,8 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{Backdrop, BoundReading, Domain, DomainFit, Tempo, Threshold, ValueRange};
+    use slots::{Backdrop, BoundReading, Domain, DomainFit, Tempo, TruthThreshold, ValueRange};
     use strum::IntoEnumIterator;
-    use utils::FloatBits;
 
     fn op(to: DataType, kind: Option<KindStep>) -> OpConvert {
         OpConvert {
@@ -560,29 +552,33 @@ mod tests {
     }
 
     #[test]
+    /// Each kind of number reads as a bool, and a bool as each.
     fn a_bool_reads_as_one_or_zero_and_a_number_as_true_above_the_threshold() {
-        let to_number = |value| {
-            reading_op(DataType::NUMBER, WireReading::BoolToNumber)
+        let to_integer = |value| {
+            reading_op(DataType::INTEGER, WireReading::BoolToNumber)
                 .converted(&Value::Bool(BoolValue(value)))
                 .unwrap()
         };
-        assert_eq!(number(&to_number(true)), 1.);
-        assert_eq!(number(&to_number(false)), 0.);
-        let to_bool = |number, threshold| {
-            reading_op(DataType::BOOL, WireReading::NumberToBool(threshold))
-                .converted(&Value::Number(NumberValue(number)))
-                .unwrap()
+        assert_eq!(to_integer(true), Value::Integer(IntegerValue(1)));
+        assert_eq!(to_integer(false), Value::Integer(IntegerValue(0)));
+        let to_bool = |value: Value| {
+            reading_op(
+                DataType::BOOL,
+                WireReading::NumberToBool(TruthThreshold::DEFAULT),
+            )
+            .converted(&value)
+            .unwrap()
         };
         assert_eq!(
-            to_bool(0.6, Threshold::DEFAULT),
+            to_bool(Value::Integer(IntegerValue(1))),
             Value::Bool(BoolValue(true))
         );
         assert_eq!(
-            to_bool(0.4, Threshold::DEFAULT),
+            to_bool(Value::Normalized(NormalizedValue(0.4))),
             Value::Bool(BoolValue(false))
         );
         assert_eq!(
-            to_bool(0.1, Threshold(FloatBits(0.))),
+            to_bool(Value::Number(NumberValue(0.6))),
             Value::Bool(BoolValue(true))
         );
     }

@@ -10,7 +10,7 @@ use runtime::operations::{
 use runtime::{ColumnCells, ColumnId, TableCells, TableId};
 use serde::{Deserialize, Serialize};
 use slots::{
-    Encoding, Role, SimpleType, SlotId, Threshold, TypeKind, bool_as_number, number_as_bool,
+    Encoding, Role, SimpleType, SlotId, TruthThreshold, TypeKind, bool_as_number, number_as_bool,
 };
 use std::collections::BTreeMap;
 use std::iter;
@@ -77,7 +77,8 @@ impl Column {
     /// them - a number widened to a vector its first component, a vector
     /// narrowed to a number its first - its missing components as a cell
     /// nobody wrote holds them, a colour's within [0, 1], a truth value 1
-    /// or 0 and any number but 0 true; any cell as text, as it is written.
+    /// or 0 and a number true above 0.5, as a wire reads it; any cell as
+    /// text, as it is written.
     /// `None` when nothing of it reads as the new type: text holding no
     /// number. Errs on a kind no column holds.
     pub fn retyped_cell(&self, text: &str, retyped: &Column) -> Result<Option<String>> {
@@ -101,7 +102,7 @@ impl Column {
             Encoding::Bool(_) => match parse_bool_cell(text) {
                 Ok(value) => Some(value),
                 Err(_) => numbers().and_then(|numbers| {
-                    Some(number_as_bool(*numbers.first()?, Threshold::DEFAULT))
+                    Some(number_as_bool(*numbers.first()?, TruthThreshold::DEFAULT))
                 }),
             }
             .map(|value| bool_cell_text(value).to_owned()),

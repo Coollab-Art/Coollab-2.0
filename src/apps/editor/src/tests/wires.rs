@@ -6,9 +6,8 @@
 //! values of its unwired inputs there.
 
 use super::tables::{new_table, node_placing};
-use super::{place, undo, wires};
+use super::{add_intrinsic, place, undo, wires};
 use crate::command::CommandCompletion;
-use crate::command::commands::Placing;
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{AddNode, Connect, ResetWireConversion, SetWireConversion};
 use crate::document::test_support::{image_output, input};
@@ -20,7 +19,7 @@ use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin, Wire};
-use slots::{Conversion, KindStep, QuickFix, Rounding, Threshold, WireReading};
+use slots::{Conversion, KindStep, QuickFix, Rounding, TruthThreshold, WireReading};
 use utils::ErrorKind;
 use utils::FloatBits;
 
@@ -60,13 +59,7 @@ fn number_into_integer(editor: &mut TestEditor) -> Wire<NodeId> {
         },
         to: input(first_rows, "count"),
     };
-    editor
-        .run_command(Connect {
-            from: wire.from,
-            to: wire.to,
-            quick_fix: None,
-        })
-        .unwrap();
+    connect_wire(editor, wire);
     take_user_errors(editor, "a Table input still wired nothing");
     wire
 }
@@ -83,7 +76,7 @@ fn offered_kind(editor: &TestEditor, wire: Wire<NodeId>) -> Option<KindStep> {
     }
 }
 
-fn connect(editor: &mut TestEditor, wire: Wire<NodeId>) {
+fn connect_wire(editor: &mut TestEditor, wire: Wire<NodeId>) {
     editor
         .run_command(Connect {
             from: wire.from,
@@ -100,16 +93,9 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let scene = editor.shown_scene();
-    let intrinsic = |editor: &mut TestEditor, id: &str, pos| {
-        editor.node(AddNode {
-            placing: Placing::Intrinsic(id.to_owned()),
-            scene,
-            pos,
-        })
-    };
-    let truth = intrinsic(&mut editor, "value.bool", Pos2::new(-300.0, 0.0));
+    let truth = add_intrinsic(&mut editor, scene, "value.bool", Pos2::new(-300.0, 0.0));
     let double = place_built_in(&mut editor, "test.double_x", Pos2::ZERO);
-    let shown = intrinsic(&mut editor, "output.bool", Pos2::new(300.0, 0.0));
+    let shown = add_intrinsic(&mut editor, scene, "output.bool", Pos2::new(300.0, 0.0));
     let into_number = Wire {
         from: OutPin {
             node: truth,
@@ -127,8 +113,8 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
             input: input_id(GRAPH_UI_NODE_PIN),
         },
     };
-    connect(&mut editor, into_number);
-    connect(&mut editor, into_bool);
+    connect_wire(&mut editor, into_number);
+    connect_wire(&mut editor, into_bool);
     assert_eq!(
         offered_kind(&editor, into_number),
         Some(KindStep::Reading(WireReading::BoolToNumber))
@@ -136,11 +122,11 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
     assert_eq!(
         offered_kind(&editor, into_bool),
         Some(KindStep::Reading(WireReading::NumberToBool(
-            Threshold::DEFAULT
+            TruthThreshold::DEFAULT
         )))
     );
     let above_one = Conversion {
-        kind: Some(WireReading::NumberToBool(Threshold(FloatBits(1.0)))),
+        kind: Some(WireReading::NumberToBool(TruthThreshold(FloatBits(1.0)))),
         ..Conversion::default()
     };
     editor
@@ -178,15 +164,8 @@ fn a_conversion_chosen_on_a_wire_recompiles_and_shows_in_the_inspector() {
     let mut editor = TestEditor::new();
     let wire = number_into_integer(&mut editor);
     assert!(wires(&editor).contains(&wire));
-    let Some(WirePlug::Allowed(offer)) = editor
-        .document()
-        .projected_plug(wire)
-        .map(|projected| &projected.plug)
-    else {
-        panic!("a number plugs into an integer");
-    };
     assert_eq!(
-        offer.kind_step(),
+        offered_kind(&editor, wire),
         Some(KindStep::Reading(WireReading::NumberToInteger(
             Rounding::Round
         )))

@@ -467,8 +467,8 @@ fn uppercase_json_keys(value: serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// ISF allows boolean values to be specified as actual bools, numbers (strictly positive = true,
-/// otherwise false), or strings ("true"/"false", case-insensitive).
+/// ISF allows boolean values to be specified as actual bools, numbers (any but 0 true), or
+/// strings ("true"/"false", case-insensitive).
 fn deserialize_bool<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<bool>, D::Error> {

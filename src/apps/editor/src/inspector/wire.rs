@@ -10,7 +10,7 @@ use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
     AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DomainFit, EditingSpec,
-    FrequencyUnit, NormalizedToNumber, RadianceToColor, Rounding, Tempo, Threshold, TimeUnit,
+    FrequencyUnit, NormalizedToNumber, RadianceToColor, Rounding, Tempo, TimeUnit, TruthThreshold,
     TypeKind, ValueRange, WireReading,
 };
 use std::mem::discriminant;
@@ -165,11 +165,12 @@ fn reading_editor(
                 ],
             );
             if let TimeUnit::Beats(Tempo(bpm)) = unit {
-                ui.horizontal(|ui| {
-                    ui.label("Tempo");
-                    let response = ui.add(egui::DragValue::new(&mut bpm.0).suffix(" BPM"));
-                    *released |= response.drag_stopped() || response.lost_focus();
-                });
+                labelled_drag(
+                    ui,
+                    "Tempo",
+                    egui::DragValue::new(&mut bpm.0).suffix(" BPM"),
+                    released,
+                );
             }
         }
         WireReading::FrequencyToNumber(unit) => {
@@ -177,14 +178,20 @@ fn reading_editor(
         }
         // Nothing to choose: true is 1, false 0.
         WireReading::BoolToNumber => {}
-        WireReading::NumberToBool(Threshold(threshold)) => {
-            ui.horizontal(|ui| {
-                ui.label("True above");
-                let response = ui.add(egui::DragValue::new(&mut threshold.0).speed(0.01));
-                *released |= response.drag_stopped() || response.lost_focus();
-            });
+        WireReading::NumberToBool(TruthThreshold(threshold)) => {
+            let drag = egui::DragValue::new(&mut threshold.0).speed(0.01);
+            labelled_drag(ui, "True above", drag, released);
         }
     }
+}
+
+/// `drag` after `label`, `released` once it stops being dragged or typed in.
+fn labelled_drag(ui: &mut Ui, label: &str, drag: egui::DragValue<'_>, released: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        let response = ui.add(drag);
+        *released |= response.drag_stopped() || response.lost_focus();
+    });
 }
 
 /// What "over a colour" starts at: a grey, which no transparent pixel

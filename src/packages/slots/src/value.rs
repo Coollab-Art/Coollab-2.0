@@ -463,7 +463,7 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         | ValueRef::Frequency(FrequencyValue(scalar))
         | ValueRef::Depth(DepthValue(scalar))
         | ValueRef::RelativeDepth(RelativeDepthValue(scalar)) => Ok(*scalar),
-        ValueRef::Bool(value) => Ok(if value.0 { 1.0 } else { 0.0 }),
+        ValueRef::Bool(value) => Ok(crate::bool_as_number(value.0)),
         ValueRef::Event(value) => Ok(if value.triggered() { 1.0 } else { 0.0 }),
         ValueRef::Enum(value) => value.as_int().map(|as_int| as_int as f64).ok_or_else(|| {
             not_a_number("is not one of its listed options, so it has no underlying number")

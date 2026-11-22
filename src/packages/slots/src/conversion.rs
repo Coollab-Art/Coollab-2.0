@@ -43,10 +43,11 @@ pub enum WireReading {
     FrequencyToNumber(FrequencyUnit),
     /// Each axis rounded, then at least 1.
     Size2DToImageSize(Rounding),
-    /// 1 for true, 0 for false ([`bool_as_number`]).
+    /// 1 for true, 0 for false ([`bool_as_number`]): no subtype, so a bool
+    /// never reaches a colour (`292-Bool Wires.md`).
     BoolToNumber,
     /// True above the threshold ([`number_as_bool`]).
-    NumberToBool(Threshold),
+    NumberToBool(TruthThreshold),
 }
 
 /// What a conversion op does to a value's kind.
@@ -57,7 +58,8 @@ pub enum KindStep {
     Subtype,
     /// Into the kind a shader stores it as, though it is no subtype (a date
     /// in a `vec4`, an enum in an `int`): inserted by the compiler alone for
-    /// a uniform field, never offered on a wire.
+    /// a uniform field, never offered on a wire - a bool in a number, which a
+    /// wire offers too, is read there (`WireReading::BoolToNumber`).
     ShaderStorage,
     /// A number into a kind of number of a narrower range (`Normalized`):
     /// the same value, which a domain fit brings into that range.
@@ -169,7 +171,7 @@ pub struct Tempo(pub FloatBits<f64>);
 
 /// The number above which a number reads as true.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct Threshold(pub FloatBits<f64>);
+pub struct TruthThreshold(pub FloatBits<f64>);
 
 #[derive(
     Clone,
@@ -338,7 +340,7 @@ impl Offer {
 
     /// Whether there is anything to choose.
     pub fn has_choice(&self) -> bool {
-        matches!(self.kind, Some(KindStep::Reading(_)))
+        matches!(self.kind, Some(KindStep::Reading(reading)) if reading.has_choice())
             || self.alpha_removal.is_some()
             || self.fit_into.is_some()
     }
@@ -469,13 +471,20 @@ impl KindStep {
         }
         let reaches = |kind: TypeKind| from.is_subkind_of(&kind);
         let reading = match to {
-            TypeKind::Number | TypeKind::Integer | TypeKind::Normalized
+            TypeKind::Number
+            | TypeKind::Integer
+            | TypeKind::Normalized
+            | TypeKind::SignedNormalized
                 if reaches(TypeKind::Bool) =>
             {
                 WireReading::BoolToNumber
             }
-            TypeKind::Bool if reaches(TypeKind::Number) || reaches(TypeKind::Normalized) => {
-                WireReading::NumberToBool(Threshold::DEFAULT)
+            TypeKind::Bool
+                if reaches(TypeKind::Number)
+                    || reaches(TypeKind::Normalized)
+                    || reaches(TypeKind::SignedNormalized) =>
+            {
+                WireReading::NumberToBool(TruthThreshold::DEFAULT)
             }
             TypeKind::Number if reaches(TypeKind::Normalized) => {
                 WireReading::NormalizedToNumber(NormalizedToNumber::default())
@@ -656,14 +665,31 @@ impl Tempo {
     }
 }
 
-impl Threshold {
-    /// What a wire reading a number as a bool starts at, and what a Table's
-    /// cell retyped to a bool reads by.
-    pub const DEFAULT: Threshold = Threshold(FloatBits(0.5));
+impl WireReading {
+    /// Whether the wire may read it another way: all but a bool as a number,
+    /// which reads it the one way there is, yet is no subtype - a bool must
+    /// not reach a colour as a grey.
+    pub fn has_choice(&self) -> bool {
+        match self {
+            WireReading::BoolToNumber => false,
+            WireReading::NumberToInteger(_)
+            | WireReading::NormalizedToNumber(_)
+            | WireReading::RadianceToColor(_)
+            | WireReading::ColorToNumber(_)
+            | WireReading::DurationToNumber(_)
+            | WireReading::TimePointToNumber(_)
+            | WireReading::FrequencyToNumber(_)
+            | WireReading::Size2DToImageSize(_)
+            | WireReading::NumberToBool(_) => true,
+        }
+    }
 }
 
-/// A bool as a number: 1 for true, 0 for false. The one place the rule is
-/// written, for a wire, a shader's storage and a Table's cell alike.
+impl TruthThreshold {
+    pub const DEFAULT: TruthThreshold = TruthThreshold(FloatBits(0.5));
+}
+
+/// 1 for true, 0 for false.
 pub fn bool_as_number(value: bool) -> f64 {
     match value {
         true => 1.,
@@ -672,7 +698,7 @@ pub fn bool_as_number(value: bool) -> f64 {
 }
 
 /// A number as a bool: true above `threshold`.
-pub fn number_as_bool(number: f64, threshold: Threshold) -> bool {
+pub fn number_as_bool(number: f64, threshold: TruthThreshold) -> bool {
     number > threshold.0.0
 }
 
@@ -882,11 +908,11 @@ mod tests {
 
     #[test]
     fn a_number_is_true_above_the_threshold() {
-        assert!(number_as_bool(0.6, Threshold::DEFAULT));
-        assert!(!number_as_bool(0.5, Threshold::DEFAULT), "not at it");
-        assert!(!number_as_bool(0.4, Threshold::DEFAULT));
-        assert!(number_as_bool(0.1, Threshold(FloatBits(0.))));
-        assert!(!number_as_bool(-1., Threshold(FloatBits(0.))));
+        assert!(number_as_bool(0.6, TruthThreshold::DEFAULT));
+        assert!(!number_as_bool(0.5, TruthThreshold::DEFAULT), "not at it");
+        assert!(!number_as_bool(0.4, TruthThreshold::DEFAULT));
+        assert!(number_as_bool(0.1, TruthThreshold(FloatBits(0.))));
+        assert!(!number_as_bool(-1., TruthThreshold(FloatBits(0.))));
     }
 
     /// `Number < Color < Radiance`; light reaches a display colour only

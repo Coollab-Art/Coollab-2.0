@@ -39,10 +39,11 @@ mod templates;
 mod ui_costs;
 mod wires;
 
+use crate::command::commands::Placing;
 use crate::command::commands::graph::{AddNode, Connect};
 use crate::command::commands::preview::ShowNode;
-use crate::document::NodeId;
 use crate::document::test_support::{entry_id, image_output, input, isf_entry};
+use crate::document::{NodeId, SceneId};
 use crate::node_graph::NodesMenuContext;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
@@ -184,6 +185,16 @@ fn click_label(editor: &mut TestEditor, label: &str) {
 
 fn is_shown(editor: &TestEditor, label: &str) -> bool {
     editor.ui().query_by_label(label).is_some()
+}
+
+/// Adds the UiNode intrinsic to a scene of the id `id` (`value.number`) to
+/// `scene`.
+fn add_intrinsic(editor: &mut TestEditor, scene: SceneId, id: &str, pos: Pos2) -> NodeId {
+    editor.node(AddNode {
+        placing: Placing::Intrinsic(id.to_owned()),
+        scene,
+        pos,
+    })
 }
 
 fn open_nodes_menu(editor: &mut TestEditor, context: NodesMenuContext) {

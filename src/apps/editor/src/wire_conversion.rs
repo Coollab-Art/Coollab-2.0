@@ -4,7 +4,8 @@
 
 use slots::{
     AlphaRemoval, Backdrop, ColorToNumber, Conversion, Domain, DomainFit, FrequencyUnit,
-    NormalizedToNumber, RadianceToColor, Rounding, Threshold, TimeUnit, ValueRange, WireReading,
+    NormalizedToNumber, RadianceToColor, Rounding, TimeUnit, TruthThreshold, ValueRange,
+    WireReading,
 };
 
 /// A choice of a conversion's part, named for a user.
@@ -55,7 +56,7 @@ fn reading_label(reading: &WireReading) -> String {
         }
         WireReading::FrequencyToNumber(unit) => unit.label().to_owned(),
         WireReading::BoolToNumber => "0 or 1".to_owned(),
-        WireReading::NumberToBool(Threshold(threshold)) => format!("above {}", threshold.0),
+        WireReading::NumberToBool(TruthThreshold(threshold)) => format!("above {}", threshold.0),
     }
 }
 

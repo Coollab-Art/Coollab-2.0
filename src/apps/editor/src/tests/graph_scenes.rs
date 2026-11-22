@@ -2,6 +2,7 @@
 //! another, its inputs pins of the UiNode placing it, what is set on them
 //! reaching the UiNodes inside.
 
+use super::add_intrinsic;
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::{
     AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetEditingSpec, SetPinValue,
@@ -57,9 +58,9 @@ fn paste(editor: &mut TestEditor, scene: SceneId, kind: UiNodeKind) {
 /// default 1, into its Number Output, through the built-in Double x.
 fn doubling_scene(editor: &mut TestEditor) -> SceneId {
     let scene = editor.add_blank_graph_scene();
-    let x = add_own(editor, scene, "input.number", Pos2::ZERO);
+    let x = add_intrinsic(editor, scene, "input.number", Pos2::ZERO);
     set_number(editor, x, 1.0);
-    let twice = add_own(editor, scene, "output.number", Pos2::new(400.0, 0.0));
+    let twice = add_intrinsic(editor, scene, "output.number", Pos2::new(400.0, 0.0));
     let double = editor.node(AddNode {
         placing: built_in("test.double_x").into(),
         scene,
@@ -177,16 +178,6 @@ fn an_input_pasted_beside_itself_gets_an_id_of_its_own() {
     assert_ne!(inputs[1], "number");
 }
 
-/// Adds the UiNode intrinsic to a scene of the id `id` in the nodes menu to
-/// `scene`.
-fn add_own(editor: &mut TestEditor, scene: SceneId, id: &str, pos: Pos2) -> NodeId {
-    editor.node(AddNode {
-        placing: Placing::Intrinsic(id.to_owned()),
-        scene,
-        pos,
-    })
-}
-
 /// `from`'s one pin, of a UiNode intrinsic to a scene, into `to`'s input `input`.
 fn wire_from_own(editor: &mut TestEditor, from: NodeId, to: NodeId, input: &str) {
     editor
@@ -254,14 +245,14 @@ fn compile_key_of(editor: &TestEditor, node: NodeId) -> u64 {
 /// preview shows. The Value, and the Output.
 fn doubled_value(editor: &mut TestEditor) -> (NodeId, NodeId) {
     let scene = editor.shown_scene();
-    let value = add_own(editor, scene, "value.number", Pos2::ZERO);
+    let value = add_intrinsic(editor, scene, "value.number", Pos2::ZERO);
     set_number(editor, value, 1.5);
     let double = editor.node(AddNode {
         placing: built_in("test.double_x").into(),
         scene,
         pos: Pos2::new(200.0, 0.0),
     });
-    let output = add_own(editor, scene, "output.number", Pos2::new(400.0, 0.0));
+    let output = add_intrinsic(editor, scene, "output.number", Pos2::new(400.0, 0.0));
     wire_from_own(editor, value, double, "x");
     wire_into_output(editor, double, "twice", output);
     (value, output)
@@ -295,14 +286,14 @@ fn editing_the_default_of_the_shown_scene_s_input_does_not_recompile() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let scene = editor.shown_scene();
-    let x = add_own(&mut editor, scene, "input.number", Pos2::ZERO);
+    let x = add_intrinsic(&mut editor, scene, "input.number", Pos2::ZERO);
     set_number(&mut editor, x, 1.0);
     let double = editor.node(AddNode {
         placing: built_in("test.double_x").into(),
         scene,
         pos: Pos2::new(200.0, 0.0),
     });
-    let output = add_own(&mut editor, scene, "output.number", Pos2::new(400.0, 0.0));
+    let output = add_intrinsic(&mut editor, scene, "output.number", Pos2::new(400.0, 0.0));
     wire_from_own(&mut editor, x, double, "x");
     wire_into_output(&mut editor, double, "twice", output);
     assert_eq!(previewed_number(&mut editor), 2.0);
@@ -328,7 +319,7 @@ fn editing_a_soft_range_does_not_recompile() {
         scene: parent,
         pos: Pos2::ZERO,
     });
-    let value = add_own(&mut editor, parent, "value.number", Pos2::new(0.0, 200.0));
+    let value = add_intrinsic(&mut editor, parent, "value.number", Pos2::new(0.0, 200.0));
     wire_from_own(&mut editor, value, placed, "number");
     set_number(&mut editor, value, 1.5);
     editor
@@ -439,8 +430,8 @@ fn a_placed_scene_keeps_the_default_it_was_placed_with() {
 fn a_wire_into_a_value_s_own_input_is_refused() {
     let mut editor = TestEditor::new();
     let scene = editor.shown_scene();
-    let from = add_own(&mut editor, scene, "value.number", Pos2::ZERO);
-    let into = add_own(&mut editor, scene, "value.number", Pos2::new(200.0, 0.0));
+    let from = add_intrinsic(&mut editor, scene, "value.number", Pos2::ZERO);
+    let into = add_intrinsic(&mut editor, scene, "value.number", Pos2::new(200.0, 0.0));
     let outcome = editor
         .run_command(Connect {
             from: OutPin {
@@ -506,8 +497,8 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
     let mut editor = TestEditor::new();
     let parent = editor.shown_scene();
     let clock = editor.add_blank_graph_scene();
-    let time = add_own(&mut editor, clock, "input.current_time", Pos2::ZERO);
-    let now = add_own(
+    let time = add_intrinsic(&mut editor, clock, "input.current_time", Pos2::ZERO);
+    let now = add_intrinsic(
         &mut editor,
         clock,
         "output.time_point",
@@ -556,7 +547,7 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
 fn an_unused_input_shows_its_hint() {
     let mut editor = TestEditor::new();
     let scene = editor.shown_scene();
-    let input = add_own(&mut editor, scene, "input.number", Pos2::ZERO);
+    let input = add_intrinsic(&mut editor, scene, "input.number", Pos2::ZERO);
     editor.settle();
     assert!(editor.document().is_unused_input(input));
     assert!(super::is_shown(&editor, "unused"));
@@ -602,7 +593,7 @@ fn the_preview_shows_the_output_picked() {
     let (value, twice) = doubled_value(&mut editor);
     let scene = editor.shown_scene();
     // Labelled "Number" too: after the first by its id, minted again.
-    let same = add_own(&mut editor, scene, "output.number", Pos2::new(400.0, 200.0));
+    let same = add_intrinsic(&mut editor, scene, "output.number", Pos2::new(400.0, 200.0));
     wire_into_output(&mut editor, value, GRAPH_UI_NODE_PIN, same);
     assert_eq!(super::previewed_ui_node(&editor), Some(twice));
 
@@ -629,7 +620,7 @@ fn a_scene_with_no_output_shows_a_hint_and_no_error() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let scene = editor.shown_scene();
-    add_own(&mut editor, scene, "value.number", Pos2::ZERO);
+    add_intrinsic(&mut editor, scene, "value.number", Pos2::ZERO);
     editor.settle();
     assert_eq!(super::previewed_ui_node(&editor), None);
     assert!(editor.render_preview_outputs().is_none());
