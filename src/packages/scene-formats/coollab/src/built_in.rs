@@ -26,8 +26,8 @@ use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
     Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth,
     FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
-    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, SimpleType, SlotId,
-    Table, TypeKind,
+    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, Shape, SimpleType,
+    SlotId, Table, TypeKind,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, user_error};
@@ -448,8 +448,8 @@ fn particle_sprites_interface() -> Result<Interface> {
     );
     let image = OutputSlotContract::new(
         SlotId::new("image")?,
-        SimpleType::COLOR_IMAGE,
-        Produces::Fixed(Encoding::SRGB_U8_STRAIGHT),
+        SimpleType::storing(&DtnParticleSprites::IMAGE_ENCODING, Shape::Image),
+        Produces::Fixed(DtnParticleSprites::IMAGE_ENCODING),
     )
     .with_role(Role::Archetype(ArchetypePart::RendererOutput));
     Ok(Interface {

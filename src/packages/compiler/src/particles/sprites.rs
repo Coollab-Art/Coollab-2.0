@@ -53,6 +53,9 @@ impl DtnParticleSprites {
     /// a thin soft rim.
     pub const DEFAULT_HARDNESS: NormalizedValue = NormalizedValue(0.9);
 
+    /// The encoding of the image it draws, which a scene placing it declares its output in.
+    pub const IMAGE_ENCODING: Encoding = ADDED_LIGHT_ENCODING;
+
     /// Draws the rows of a Table of type `table`. A user error on a Table with no column, or one
     /// whose column playing a role it reads holds something else.
     pub fn new(table: Table) -> Result<Self> {
@@ -109,7 +112,7 @@ impl TypedDataNode for DtnParticleSprites {
             graph.add_node(split)
         };
         let color_attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(ADDED_LIGHT_ENCODING);
+            let mut attachment = DtnInitialColorAttachment::new(Self::IMAGE_ENCODING);
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -123,7 +126,7 @@ impl TypedDataNode for DtnParticleSprites {
             pass.add_color_target(
                 "color",
                 wgpu::ColorTargetState {
-                    format: texture_format_of(&ADDED_LIGHT_ENCODING)?,
+                    format: texture_format_of(&Self::IMAGE_ENCODING)?,
                     blend: Some(ADDITIVE),
                     write_mask: wgpu::ColorWrites::ALL,
                 },
