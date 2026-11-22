@@ -21,6 +21,7 @@
 
 use super::sessions::{Heartbeat, read_heartbeat};
 use crate::document::{ASSETS_FOLDER, session_name};
+use crate::random::random_id;
 use loro::{ExportMode, LoroDoc, VersionVector};
 use persistence::Migration;
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,11 @@ impl Manifest {
             id,
             format: DOCUMENT_FORMAT,
         }
+    }
+
+    /// The manifest file's content.
+    fn encoded(&self) -> Result<Vec<u8>> {
+        persistence::encode_versioned(MANIFEST_MIGRATIONS, self)
     }
 }
 
@@ -160,10 +166,14 @@ impl Snapshot {
         Self::exported(loro, ExportMode::Snapshot)
     }
 
-    /// What `loro` holds now, without the history that led there: a copy
-    /// sent away leaves behind what the user deleted.
-    pub fn of_state(loro: &LoroDoc) -> Result<Self> {
+    /// What `loro` holds now, without the history that led there: neither
+    /// what was deleted nor what a value held before is in it.
+    fn of_current_state(loro: &LoroDoc) -> Result<Self> {
         Self::exported(loro, ExportMode::shallow_snapshot(&loro.oplog_frontiers()))
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
     }
 
     fn exported(loro: &LoroDoc, mode: ExportMode) -> Result<Self> {
@@ -196,18 +206,22 @@ pub fn create(folder: &Path, manifest: &Manifest, snapshot: Option<&Snapshot>) -
     write_manifest(folder, manifest)
 }
 
-/// The files of a new project holding what `loro` holds now, by their path
-/// in its folder: what a bug report sends, for us to open
-/// (`286-Bug Report Project.md`).
-pub fn copy_files(loro: &LoroDoc, id: String) -> Result<Vec<(PathBuf, Vec<u8>)>> {
-    let snapshot = Snapshot::of_state(loro)?;
+/// The files of a project folder, by their path in it.
+pub type ProjectFolderFiles = Vec<(PathBuf, Vec<u8>)>;
+
+/// The files of a new project, of an id of its own, holding what `loro`
+/// holds now without its history (`286-Bug Report Project.md`).
+pub fn new_project_files(loro: &LoroDoc) -> Result<ProjectFolderFiles> {
+    let snapshot = Snapshot::of_current_state(loro)?;
     Ok(vec![
         (snapshot.file.path(Path::new("")), snapshot.bytes),
-        (
-            PathBuf::from(MANIFEST),
-            persistence::encode_versioned(MANIFEST_MIGRATIONS, &Manifest::new(id))?,
-        ),
+        (PathBuf::from(MANIFEST), Manifest::new(new_id()?).encoded()?),
     ])
+}
+
+/// A new project's id.
+pub(super) fn new_id() -> Result<String> {
+    random_id().context("could not draw a random id for the project")
 }
 
 /// Makes `folder` a project, whatever it holds already: a new project's
@@ -216,7 +230,7 @@ pub fn copy_files(loro: &LoroDoc, id: String) -> Result<Vec<(PathBuf, Vec<u8>)>>
 pub fn write_manifest(folder: &Path, manifest: &Manifest) -> Result<()> {
     persistence::write(
         &folder.join(MANIFEST),
-        &persistence::encode_versioned(MANIFEST_MIGRATIONS, manifest)?,
+        &manifest.encoded()?,
     )
 }
 

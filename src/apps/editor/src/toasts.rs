@@ -380,7 +380,7 @@ fn show_report_block(ui: &mut Ui, bug_report: &mut BugReportDraft, offer_project
     if offer_project {
         ui.checkbox(
             &mut bug_report.attach_project,
-            "Attach my project (the node graph only - no images or videos)",
+            "Attach my project (its graphs and tables - no images or videos)",
         );
     }
     ui.button("Send the report").clicked()

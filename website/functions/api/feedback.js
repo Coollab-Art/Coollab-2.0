@@ -24,6 +24,33 @@ const REPORTS_PER_DAY = 300
 const MAX_UNPACKED_LOG_BYTES = 64 * 1024 * 1024
 /** The same for a performance report, which compresses tenfold and more. */
 const MAX_UNPACKED_PERFORMANCE_BYTES = 512 * 1024 * 1024
+/** A bug report's parts: each sent base64'd in its field, and stored as its own file, apart from `report.json`. */
+const PARTS = [
+  {
+    field: "log_gzip_base64",
+    file: "log.txt.gz",
+    contentType: "application/gzip",
+    name: "a log",
+    validateBytes: (bytes, name) => validateGzip(bytes, name, MAX_UNPACKED_LOG_BYTES),
+  },
+  {
+    field: "project_zip_base64",
+    file: "project.zip",
+    contentType: "application/zip",
+    name: "a project",
+    validateBytes: validateZip,
+  },
+  {
+    field: "performance_gzip_base64",
+    file: "performance.json.gz",
+    contentType: "application/gzip",
+    name: "a performance report",
+    validateBytes: (bytes, name) => validateGzip(bytes, name, MAX_UNPACKED_PERFORMANCE_BYTES),
+  },
+]
+const PART_FIELDS = PARTS.map((part) => part.field)
+/** Every field a report may have. */
+const FIELDS = ["kind", "message", "email", "version", "about", ...PART_FIELDS]
 
 export async function onRequestPost(context) {
   return handle(context.request, context.env)
@@ -50,25 +77,17 @@ export async function handle(request, env) {
     return problem(429, "too many reports today - try again tomorrow")
   }
   const id = reportId(now)
-  const { log_gzip_base64, performance_gzip_base64, project_zip_base64, ...report } = body
-  await env.FEEDBACK.put(`${id}/report.json`, JSON.stringify(report, null, 2), {
-    httpMetadata: { contentType: "application/json" },
-  })
-  if (log_gzip_base64) {
-    await env.FEEDBACK.put(`${id}/log.txt.gz`, decodeBase64(log_gzip_base64), {
-      httpMetadata: { contentType: "application/gzip" },
-    })
-  }
-  if (performance_gzip_base64) {
-    await env.FEEDBACK.put(`${id}/performance.json.gz`, decodeBase64(performance_gzip_base64), {
-      httpMetadata: { contentType: "application/gzip" },
-    })
-  }
-  if (project_zip_base64) {
-    await env.FEEDBACK.put(`${id}/project.zip`, decodeBase64(project_zip_base64), {
-      httpMetadata: { contentType: "application/zip" },
-    })
-  }
+  const report = Object.fromEntries(Object.entries(body).filter(([field]) => !PART_FIELDS.includes(field)))
+  await Promise.all([
+    env.FEEDBACK.put(`${id}/report.json`, JSON.stringify(report, null, 2), {
+      httpMetadata: { contentType: "application/json" },
+    }),
+    ...PARTS.filter((part) => body[part.field]).map((part) =>
+      env.FEEDBACK.put(`${id}/${part.file}`, decodeBase64(body[part.field]), {
+        httpMetadata: { contentType: part.contentType },
+      }),
+    ),
+  ])
   if (env.DISCORD_FEEDBACK_WEBHOOK) {
     // A notification that fails loses nothing: the report is stored.
     await fetch(env.DISCORD_FEEDBACK_WEBHOOK, {
@@ -102,41 +121,34 @@ export function validate(body) {
   if (body.about != null && (typeof body.about !== "string" || body.about.length > MAX_ABOUT_CHARS)) {
     return `"about" must be a string of at most ${MAX_ABOUT_CHARS} characters`
   }
-  const invalidLog = validateGzipPart(body, "log_gzip_base64", "a log", MAX_UNPACKED_LOG_BYTES)
-  if (invalidLog) return invalidLog
-  const invalidProject = validateZipPart(body)
-  if (invalidProject) return invalidProject
-  return validateGzipPart(body, "performance_gzip_base64", "a performance report", MAX_UNPACKED_PERFORMANCE_BYTES)
+  for (const part of PARTS) {
+    const invalid = validatePart(body, part)
+    if (invalid) return invalid
+  }
+  // Anything else would be stored unchecked, and unannounced on the privacy page.
+  const unknown = Object.keys(body).find((field) => !FIELDS.includes(field))
+  return unknown ? `"${unknown}" is not a field of a report` : null
 }
 
-/** Why `body[field]`, a gzipped `part` of a bug report, is refused, or `null` (absent is fine). */
-function validateGzipPart(body, field, part, maxUnpackedBytes) {
-  if (body[field] == null) return null
-  if (body.kind !== "bug") return `only a bug report carries ${part}`
-  if (typeof body[field] !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(body[field])) {
-    return `"${field}" is not base64`
+/** Why `part` of a bug report is refused, or `null` (absent is fine). */
+function validatePart(body, part) {
+  const value = body[part.field]
+  if (value == null) return null
+  if (body.kind !== "bug") return `only a bug report carries ${part.name}`
+  if (typeof value !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) {
+    return `"${part.field}" is not base64`
   }
-  return validateGzip(decodeBase64(body[field]), part, maxUnpackedBytes)
+  return part.validateBytes(decodeBase64(value), part.name)
 }
 
 /**
- * Why the project, a zipped project folder, is refused, or `null` (absent is
- * fine). Only its first bytes are checked: what a zip says it unpacks to is
- * spread over its entries, so it is read with a cap per file
- * (`scripts/fetch_report.py`).
+ * Why the project, a zipped project folder, is refused, or `null`. Only its
+ * first bytes are checked: what a zip says it unpacks to is spread over its
+ * entries, so it is unpacked with a cap (`scripts/fetch_report.py`).
  */
-function validateZipPart(body) {
-  const field = "project_zip_base64"
-  if (body[field] == null) return null
-  if (body.kind !== "bug") return "only a bug report carries a project"
-  if (typeof body[field] !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(body[field])) {
-    return `"${field}" is not base64`
-  }
-  const bytes = decodeBase64(body[field])
-  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) {
-    return "the project is not a zip"
-  }
-  return null
+function validateZip(bytes) {
+  const isZip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04
+  return isZip ? null : "the project is not a zip"
 }
 
 /**
@@ -173,8 +185,12 @@ function discordMessage(id, report) {
   return `**${kind}** \`${id}\` (${report.version})\n${excerpt || "_no message_"}`
 }
 
+/** A plain loop: a callback per byte costs a Worker's CPU time on a 25 MB report. */
 function decodeBase64(base64) {
-  return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
+  const text = atob(base64)
+  const bytes = new Uint8Array(text.length)
+  for (let index = 0; index < text.length; index++) bytes[index] = text.charCodeAt(index)
+  return bytes
 }
 
 function problem(status, message) {

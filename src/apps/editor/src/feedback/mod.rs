@@ -9,14 +9,15 @@ mod about;
 mod compress;
 mod dialog;
 pub mod links;
-mod redact_project;
+mod report_project;
 mod save_unsent;
 mod send;
 
 pub use about::{About, show_about_window};
 pub use compress::gzip;
+use compress::zipped_project;
 pub use dialog::{FeedbackDialog, show_feedback_dialog};
-pub use redact_project::redacted;
+pub use report_project::ProjectToSend;
 pub use save_unsent::spawn_save_unsent;
 pub use send::{SendReport, UnsentReport};
 
@@ -62,8 +63,9 @@ pub struct Draft {
     /// if the user wants that. Only used for it.
     #[serde(default)]
     pub email: String,
-    /// Sends the node graph - no image or video, only their paths - with a
-    /// bug report: a report without it is often impossible to reproduce.
+    /// Sends the project - its graphs and tables, no image or video, only
+    /// their paths - with a bug report: a report without it is often
+    /// impossible to reproduce.
     #[serde(default = "attach_project_by_default")]
     pub attach_project: bool,
     /// The error the report is about, its details, when it comes from one.
@@ -108,26 +110,22 @@ pub struct Report {
     pub about: Option<String>,
     /// A bug's session log, header (the system info) included.
     pub log: Option<String>,
-    /// A bug's project, if the user sent it: the files of a project folder
-    /// holding its document, by their path in it (`project::copy_files`).
-    /// Sent zipped: never in the report's JSON.
+    /// A bug's project, if the user sent it: its folder, zipped. Sent as its
+    /// own field and saved as its own file: never in the report's JSON.
     #[serde(skip)]
-    pub project: Option<ProjectFiles>,
+    pub project_zip: Option<Vec<u8>>,
     /// A bug's performance report, if the user sent it. Sent as its own
     /// gzipped field and saved as its own file: never in the report's JSON.
     #[serde(skip)]
     pub performance_bundle: Option<Arc<PerformanceBundle>>,
 }
 
-/// The files of a project folder, by their path in it.
-pub type ProjectFiles = Vec<(PathBuf, Vec<u8>)>;
-
 /// What a report is assembled from: what the UI thread knows, the log read
-/// off it.
+/// and the project redacted off it.
 #[derive(Clone, Debug)]
 pub struct ReportParts {
     pub draft: Draft,
-    pub project: Option<ProjectFiles>,
+    pub project: Option<ProjectToSend>,
     /// The first part of the log to send, `None` for feedback or without a
     /// log file.
     pub log: Option<PathBuf>,
@@ -136,7 +134,7 @@ pub struct ReportParts {
 }
 
 impl ReportParts {
-    /// Reads the log: slow, off the UI thread.
+    /// Reads the log and redacts the project: slow, off the UI thread.
     pub fn assemble(self) -> utils::Result<Report> {
         let Self {
             draft,
@@ -155,8 +153,10 @@ impl ReportParts {
             version: version(),
             about: draft.about,
             log,
-            project: match draft.kind {
-                FeedbackKind::Bug if draft.attach_project => project,
+            project_zip: match draft.kind {
+                FeedbackKind::Bug if draft.attach_project => project
+                    .map(|project| zipped_project(&project.into_files()?))
+                    .transpose()?,
                 FeedbackKind::Bug | FeedbackKind::Feedback => None,
             },
             performance_bundle: match draft.kind {
@@ -219,7 +219,9 @@ mod tests {
                 attach_project: true,
                 ..Draft::default()
             },
-            project: Some(vec![(PathBuf::from("project.coollab"), Vec::new())]),
+            project: Some(
+                ProjectToSend::of_loro(&loro::LoroDoc::new(), Default::default()).unwrap(),
+            ),
             log: Some(log),
             performance_bundle: None,
         }
@@ -237,7 +239,7 @@ mod tests {
             "{log}"
         );
         assert!(!log.contains("another session"), "{log}");
-        assert!(report.project.is_some());
+        assert!(report.project_zip.is_some());
     }
 
     #[test]
@@ -245,6 +247,6 @@ mod tests {
         let (_folder, first) = log_folder();
         let report = assemble(FeedbackKind::Feedback, first);
         assert!(report.log.is_none());
-        assert!(report.project.is_none());
+        assert!(report.project_zip.is_none());
     }
 }

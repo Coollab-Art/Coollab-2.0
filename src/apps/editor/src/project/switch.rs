@@ -1,8 +1,7 @@
-use super::folder::{self, Manifest, Opened, Snapshot};
+use super::folder::{self, Manifest, Opened, Snapshot, new_id};
 use crate::command::CommandOutput;
 use crate::document::{DerivedEntries, derive_entries};
 use crate::editor_state::EditorState;
-use crate::random::random_id;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -196,6 +195,3 @@ pub struct SavingAs {
     pub writes: Arc<Mutex<()>>,
 }
 
-fn new_id() -> Result<String> {
-    random_id().context("could not draw a random id for the project")
-}

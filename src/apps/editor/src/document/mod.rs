@@ -268,8 +268,9 @@ impl Document {
         self.sessions.get(session)
     }
 
-    /// Everyone whose session recorded who they are.
-    pub fn people(&self) -> impl Iterator<Item = &Person> {
+    /// Who each session that recorded it is: a person with several sessions
+    /// comes up once per session.
+    pub fn session_people(&self) -> impl Iterator<Item = &Person> {
         self.sessions.values()
     }
 

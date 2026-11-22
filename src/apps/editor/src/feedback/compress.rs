@@ -1,7 +1,7 @@
 //! A report's parts made to fit the endpoint: gzipped and base64'd, a
 //! days-long session's log its middle cut, the project's folder zipped.
 
-use super::ProjectFiles;
+use crate::project::ProjectFolderFiles;
 use base64::Engine;
 use std::io::Write;
 use std::path::Path;
@@ -33,11 +33,11 @@ pub(super) fn base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// `files` as a .zip, by their path: a project folder sent as one part.
-pub(super) fn zip(files: &ProjectFiles) -> Result<Vec<u8>> {
+/// A project folder as one .zip, to send as one part.
+pub(super) fn zipped_project(files: &ProjectFolderFiles) -> Result<Vec<u8>> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for (path, bytes) in files {
-        add_to_zip(&mut zip, &zip_name(path), bytes)?;
+        add_to_zip(&mut zip, path, bytes).internal_context("zipping the project")?;
     }
     Ok(zip
         .finish()
@@ -45,24 +45,17 @@ pub(super) fn zip(files: &ProjectFiles) -> Result<Vec<u8>> {
         .into_inner())
 }
 
-/// Adds `bytes` to `zip` as `name`.
+/// `bytes` as the file at `path` in `zip`, `/` between its parts on every
+/// platform.
 pub(super) fn add_to_zip<W: std::io::Write + std::io::Seek>(
     zip: &mut zip::ZipWriter<W>,
-    name: &str,
+    path: &Path,
     bytes: &[u8],
 ) -> Result<()> {
-    zip.start_file(name, zip::write::SimpleFileOptions::default())
-        .internal_context("could not add a file to a .zip")?;
+    zip.start_file_from_path(path, zip::write::SimpleFileOptions::default())
+        .with_context(|| format!("could not add '{}' to a .zip", path.display()))?;
     zip.write_all(bytes)
-        .with_internal_context(|| format!("could not write '{name}' into a .zip"))
-}
-
-/// `path` as a .zip names it: `/` between its parts, whatever the platform.
-pub(super) fn zip_name(path: &Path) -> String {
-    path.components()
-        .map(|component| component.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
+        .with_context(|| format!("could not write '{}' into a .zip", path.display()))
 }
 
 pub fn gzip(text: &str) -> Result<Vec<u8>> {

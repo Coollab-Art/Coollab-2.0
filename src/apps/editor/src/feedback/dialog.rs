@@ -102,7 +102,7 @@ fn show_fields(
         FeedbackKind::Bug => {
             ui.checkbox(
                 &mut draft.attach_project,
-                "Attach my project (the node graph only - no images or videos)",
+                "Attach my project (its graphs and tables - no images or videos)",
             );
             if let Some(bundle) = performance_bundle {
                 // The log's format, to the minute.

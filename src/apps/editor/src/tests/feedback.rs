@@ -7,9 +7,9 @@ use super::{click_label, is_shown, place};
 use crate::command::CommandCompletion;
 use crate::command::commands::profiler::{StartPerformanceReport, StopPerformanceReport};
 use crate::command::commands::project;
-use crate::feedback::{FeedbackKind, UnsentReport, redacted};
+use crate::feedback::{FeedbackKind, ProjectToSend, UnsentReport};
 use crate::performance_report::LONGEST_RECORDING;
-use crate::project::{MANIFEST, copy_files};
+use crate::project::MANIFEST;
 use crate::test_harness::{TestEditor, json_answer};
 use egui::Pos2;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -59,13 +59,10 @@ fn a_bug_report_s_project_opens_and_is_edited() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
-    let people: Vec<String> = editor
-        .document()
-        .people()
-        .map(|person| person.name.clone())
-        .collect();
-    let redacted = redacted(editor.document().loro(), &people).unwrap();
-    let files = copy_files(&redacted, "0123456789abcdef".to_owned()).unwrap();
+    let files = ProjectToSend::of(editor.document())
+        .unwrap()
+        .into_files()
+        .unwrap();
     let folder = tempfile::tempdir().unwrap();
     for (path, bytes) in &files {
         let path = folder.path().join(path);
@@ -156,7 +153,7 @@ fn the_bug_tab_sends_once_something_is_written() {
     click_label(&mut editor, "Report a bug...");
     assert!(is_shown(
         &editor,
-        "Attach my project (the node graph only - no images or videos)"
+        "Attach my project (its graphs and tables - no images or videos)"
     ));
     let send_is_disabled = |editor: &TestEditor| {
         editor

@@ -79,6 +79,7 @@ test("what the editor does not send is refused", () => {
   assert.ok(validate({ ...report, log_gzip_base64: "not base64!" }))
   assert.ok(validate({ ...report, performance_gzip_base64: "not base64!" }))
   assert.ok(validate({ ...report, project_zip_base64: Buffer.from("not a zip").toString("base64") }))
+  assert.ok(validate({ ...report, project: { nodes: [] } }), "a field the editor does not send")
   assert.ok(validate({ ...report, kind: "feedback" }), "feedback carries no log")
   assert.ok(validate([]))
 })

@@ -38,7 +38,7 @@ REPORT_ID = re.compile(r"^\d{4}-\d{2}-\d{2}-[0-9a-f]{8}$")
 S3_NAMESPACE = {"s3": "http://s3.amazonaws.com/doc/2006-03-01/"}
 # The caps `feedback.js` checks the gzip trailers against.
 MAX_UNPACKED_BYTES = {"log.txt.gz": 64 * 1024 * 1024, "performance.json.gz": 512 * 1024 * 1024}
-MAX_UNPACKED_PROJECT_FILE_BYTES = 256 * 1024 * 1024
+MAX_UNPACKED_PROJECT_BYTES = 512 * 1024 * 1024
 OUTPUT_FOLDER = Path(__file__).resolve().parent.parent / "private" / "reports"
 EXCERPT_CHARS = 100
 
@@ -50,19 +50,20 @@ def main():
     parser.add_argument("--delete", action="store_true", help="delete the report from the bucket, and its local copy")
     args = parser.parse_args()
 
-    client = R2Client(environment("COOLLAB_R2_ACCOUNT_ID"), environment("COOLLAB_R2_ACCESS_KEY_ID"), environment("COOLLAB_R2_SECRET_ACCESS_KEY"))
+    account_id = environment("COOLLAB_R2_ACCOUNT_ID")
+    reader = R2Client(account_id, environment("COOLLAB_R2_ACCESS_KEY_ID"), environment("COOLLAB_R2_SECRET_ACCESS_KEY"))
     if args.id is None:
         if args.delete:
             sys.exit("--delete takes the id of the one report to delete")
-        list_latest(client, args.latest)
+        list_latest(reader, args.latest)
         return
     if not REPORT_ID.match(args.id):
         sys.exit(f"{args.id!r} is not a report id, which looks like 2026-10-18-1a2b3c4d")
     if args.delete:
-        writer = R2Client(environment("COOLLAB_R2_ACCOUNT_ID"), environment("COOLLAB_R2_WRITE_ACCESS_KEY_ID"), environment("COOLLAB_R2_WRITE_SECRET_ACCESS_KEY"))
-        delete(client, writer, args.id)
+        writer = R2Client(account_id, environment("COOLLAB_R2_WRITE_ACCESS_KEY_ID"), environment("COOLLAB_R2_WRITE_SECRET_ACCESS_KEY"))
+        delete(reader, writer, args.id)
     else:
-        download(client, args.id)
+        download(reader, args.id)
 
 
 def list_latest(client, count):
@@ -99,15 +100,15 @@ def download(client, report_id):
     print((folder / "report.json").read_text(encoding="utf-8"))
 
 
-def delete(client, writer, report_id):
+def delete(reader, writer, report_id):
     """Deletes every object of the report's folder - and nothing else: the
     folder is named by an id checked whole - then its local copy."""
-    keys = client.list_keys(f"{report_id}/")
+    keys = reader.list_keys(f"{report_id}/")
     if not keys:
         sys.exit(f"no report {report_id} in the bucket")
     for key in keys:
-        writer.request(key, {}, method="DELETE")
-    if client.list_keys(f"{report_id}/"):
+        writer.delete(key)
+    if reader.list_keys(f"{report_id}/"):
         sys.exit(f"{report_id} is still in the bucket after deleting it")
     local = OUTPUT_FOLDER / report_id
     if local.is_dir():
@@ -116,8 +117,12 @@ def delete(client, writer, report_id):
 
 
 def unpack_project(path, into):
-    """Unzips the project folder a bug report carries into `into`, refusing a
-    name that would land outside it and capping each file."""
+    """Unzips the project folder a bug report carries into `into`, emptied
+    first, refusing a name that would land outside it and capping what it
+    unpacks."""
+    if into.exists():
+        shutil.rmtree(into)
+    unpacked_bytes = 0
     with zipfile.ZipFile(path) as archive:
         for entry in archive.infolist():
             if entry.is_dir():
@@ -126,9 +131,10 @@ def unpack_project(path, into):
             if not target.is_relative_to(into.resolve()):
                 sys.exit(f"the project's .zip holds {entry.filename!r}, outside its folder")
             with archive.open(entry) as packed:
-                data = packed.read(MAX_UNPACKED_PROJECT_FILE_BYTES + 1)
-            if len(data) > MAX_UNPACKED_PROJECT_FILE_BYTES:
-                sys.exit(f"{entry.filename} in the project's .zip unpacks to over {MAX_UNPACKED_PROJECT_FILE_BYTES // 1024 // 1024} MB")
+                data = packed.read(MAX_UNPACKED_PROJECT_BYTES - unpacked_bytes + 1)
+            unpacked_bytes += len(data)
+            if unpacked_bytes > MAX_UNPACKED_PROJECT_BYTES:
+                sys.exit(f"the project's .zip unpacks to over {MAX_UNPACKED_PROJECT_BYTES // 1024 // 1024} MB")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
 
@@ -144,7 +150,7 @@ def unpack(path, max_bytes):
 
 
 class R2Client:
-    """The two read calls we need of R2's S3 API, signed with AWS Signature V4."""
+    """The calls we need of R2's S3 API - listing, reading, deleting - signed with AWS Signature V4."""
 
     def __init__(self, account_id, access_key_id, secret_access_key):
         self.host = f"{account_id}.r2.cloudflarestorage.com"
@@ -170,6 +176,9 @@ class R2Client:
 
     def get(self, key):
         return self.request(key, {})
+
+    def delete(self, key):
+        self.request(key, {}, method="DELETE")
 
     @staticmethod
     def texts(page, path):

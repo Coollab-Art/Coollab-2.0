@@ -4,11 +4,11 @@
 #[cfg(test)]
 use super::FeedbackKind;
 use super::Report;
-use super::compress::{add_to_zip, zip_name};
+use super::compress::add_to_zip;
 use super::links::{DISCORD, EMAIL};
 use crate::editor_state::EditorState;
 use crate::toasts::{Lifetime, Link};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tasks::{
@@ -123,30 +123,37 @@ fn write_zip(report: &Report, path: &PathBuf) -> Result<()> {
         .with_context(|| format!("could not create '{}'", path.display()))
         .map_err(|error| error.fix("choose another folder"))?;
     let mut zip = zip::ZipWriter::new(file);
-    let mut add = |name: &str, content: &[u8]| add_to_zip(&mut zip, name, content);
+    let mut add =
+        |name: &str, content: &[u8]| add_to_zip(&mut zip, Path::new(name), content);
     let mut message = format!("kind: {:?}\nversion: {}\n", report.kind, report.version);
     if let Some(email) = &report.email {
         message.push_str(&format!("email: {email}\n"));
     }
     message.push('\n');
     message.push_str(&report.message);
-    add("message.txt", message.as_bytes())?;
-    if let Some(about) = &report.about {
-        add("error.txt", about.as_bytes())?;
-    }
-    if let Some(log) = &report.log {
-        add("log.txt", log.as_bytes())?;
-    }
-    // A folder of its own, which opens as a project once unzipped.
-    for (file, bytes) in report.project.iter().flatten() {
-        add(&format!("project/{}", zip_name(file)), bytes)?;
-    }
-    if let Some(bundle) = &report.performance_bundle {
-        add("performance.json", bundle.json.as_bytes())?;
-    }
-    zip.finish()
-        .with_context(|| format!("could not write '{}'", path.display()))?;
-    Ok(())
+    let written = (|| {
+        add("message.txt", message.as_bytes())?;
+        if let Some(about) = &report.about {
+            add("error.txt", about.as_bytes())?;
+        }
+        if let Some(log) = &report.log {
+            add("log.txt", log.as_bytes())?;
+        }
+        // As sent: a folder that opens as a project once unzipped.
+        if let Some(project_zip) = &report.project_zip {
+            add("project.zip", project_zip)?;
+        }
+        if let Some(bundle) = &report.performance_bundle {
+            add("performance.json", bundle.json.as_bytes())?;
+        }
+        Ok(())
+    })();
+    written
+        .and_then(|()| {
+            zip.finish().map(|_| ()).context("could not finish the .zip")
+        })
+        .with_context(|| format!("could not write '{}'", path.display()))
+        .map_err(|error| error.fix("choose another folder"))
 }
 
 /// A report a test can build without a session.
@@ -159,7 +166,7 @@ pub fn report_for_test(log: Option<String>) -> Report {
         version: super::version(),
         about: None,
         log,
-        project: None,
+        project_zip: None,
         performance_bundle: None,
     }
 }

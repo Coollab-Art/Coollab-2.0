@@ -52,6 +52,8 @@ pub use forward::LibraryEvents;
 #[cfg(not(target_arch = "wasm32"))]
 pub use line_format::entry_level;
 #[cfg(not(target_arch = "wasm32"))]
+pub use redact::HomeRedactor;
+#[cfg(not(target_arch = "wasm32"))]
 pub use system_info::system_info;
 pub use tasks::log_task_event;
 
