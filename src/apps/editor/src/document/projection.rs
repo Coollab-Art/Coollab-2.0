@@ -93,9 +93,14 @@ impl Document {
             scenes_to_rewire.insert(scene);
         }
         // TODO(Serialization) rewire only the touched UiNodes and inputs: this
-        // walks every wire of the scene at each commit, so a paste of N UiNodes
-        // into a scene of W wires is O(N*W) - fine at the sizes measured
-        // (`paste_and_undo_of_a_large_graph`), wants an index by UiNode beyond.
+        // walks every wire of the scene at each commit - each edit of a
+        // command commits - so a paste of N UiNodes into a scene of W wires
+        // is O(N*W), and `project_plugs` asks `compute_plug` per wire, whose
+        // `sources_of` scans the wires again. A paste of 256 UiNodes into 256
+        // now takes about 1 s in an optimized build, half here and half in
+        // the derive below, which makes the editor bench's `large_graph` fail
+        // its freeze check (`paste_and_undo_of_a_large_graph` was budgeted at
+        // 165 ms on 2026-11-16).
         for &scene in &scenes_to_rewire {
             changes
                 .nodes

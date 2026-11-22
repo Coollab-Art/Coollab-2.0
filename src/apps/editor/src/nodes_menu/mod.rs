@@ -1,7 +1,7 @@
 //! The nodes menu: every entry a UiNode can be placed from (`placeable`), by
 //! main tab, secondary tab and group box, or ranked by a search. Picking one
 //! issues the command the menu was opened for; the menu itself changes
-//! nothing. See `Nodes Menu, Categories.md`.
+//! nothing. See `Nodes Menu, Categories.md` and `291-Nodes Menu.md`.
 
 mod masonry;
 mod search;
