@@ -88,8 +88,8 @@ pub enum AttributeKey {
     Role(ElementRole),
     Custom(NodeId, SlotId),
     /// A role-less column of the Tables of the Table spawners copying one of this name
-    /// (`TableSpawner::copied_columns`): each particle they give birth to copies it from its row
-    /// - a particle is a snapshot of its row - a particle of another source holding zero. A
+    /// (`TableSpawner::copied_columns`): each particle they give birth to copies it from its
+    /// row - a particle is a snapshot of its row - a particle of another source holding zero. A
     /// column of the output Table, by its name (`283-Spawn from Table and Deaths Table.md`).
     Column(SlotId),
     /// The source a particle was born of, as [`source_hash`] gives it, written at its birth: kept
