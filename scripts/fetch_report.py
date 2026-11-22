@@ -58,7 +58,8 @@ def list_latest(client, count):
     ids = client.list_folders()[-count:]
     for report_id in reversed(ids):
         report = json.loads(client.get(f"{report_id}/report.json"))
-        message = " ".join(report.get("message", "").split())
+        # A report sent from an error's toast says nothing: its error is what it is about.
+        message = " ".join((report.get("message") or report.get("about") or "").split())
         if len(message) > EXCERPT_CHARS:
             message = message[:EXCERPT_CHARS] + "..."
         print(f"{report_id}  {report.get('kind', '?'):8}  {report.get('version', '?'):10}  {message}")
