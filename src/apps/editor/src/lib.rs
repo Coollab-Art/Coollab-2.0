@@ -354,7 +354,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
             .egui_winit_state
             .on_window_event(&state.window, &event);
         if response.repaint {
-            state.window.request_redraw();
+            state.request_frame();
         }
         if response.consumed {
             return;
@@ -363,23 +363,23 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
         match event {
             WindowEvent::CloseRequested => {
                 state.request_quit();
-                state.window.request_redraw();
+                state.request_frame();
             }
             WindowEvent::Resized(size) => {
                 state.resize(size);
-                state.window.request_redraw();
+                state.request_frame();
             }
             WindowEvent::RedrawRequested => {
-                state.render();
-                // Off screen, `about_to_wait` paces the frames: asking for
-                // the next one at once would spin.
+                // Off screen, `about_to_wait` paces the frames: one asked for
+                // before the window left the screen is not drawn.
                 if state.is_on_screen() {
-                    state.window.request_redraw();
+                    state.render();
+                    state.request_frame();
                 }
             }
             WindowEvent::Occluded(occluded) => {
                 state.set_occluded(occluded);
-                state.window.request_redraw();
+                state.request_frame();
             }
             _ => {}
         }

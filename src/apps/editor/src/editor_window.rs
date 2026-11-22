@@ -272,6 +272,16 @@ impl EditorWindow {
                 self.assistive_technology_attached = false;
             }
         }
-        self.window.request_redraw();
+        self.request_frame();
+    }
+
+    /// Asks for the next frame. Off screen, nothing does: `about_to_wait`
+    /// paces the frames itself, and a redraw asked for would come back at
+    /// once - egui answers `RedrawRequested` with a repaint, so each frame
+    /// would ask for the next, thousands a second.
+    pub fn request_frame(&self) {
+        if self.is_on_screen() {
+            self.window.request_redraw();
+        }
     }
 }
