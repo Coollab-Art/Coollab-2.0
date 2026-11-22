@@ -15,13 +15,6 @@ use utils::Result;
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-const DARK_GREY: ColorValue = ColorValue {
-    r: 0.1,
-    g: 0.1,
-    b: 0.1,
-    a: 1.0,
-};
-
 /// One line-mode `DtnMeshPass` per mesh, each loading the previous pass's
 /// color, outputting the final image. No depth buffer - every edge shows through.
 #[derive(Debug, Clone, DataNode)]
@@ -112,6 +105,6 @@ fn initial_color_attachment(
     attachment.size.connect(render_size);
     attachment
         .clear_color
-        .connect(graph.add_node(DtnConstant::new(DARK_GREY)));
+        .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
     graph.add_node(attachment)
 }
