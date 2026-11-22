@@ -21,7 +21,7 @@ use compiler::table::{DtnAddColumns, DtnFilterRows, DtnKeepFirstRows, DtnSortRow
 use scene_format::SceneFormat;
 use serde::{Deserialize, Serialize};
 use slots::EditingSpec;
-use slots::prelude::{BoolValue, IntegerValue, TextValue, Value};
+use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
     Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, FunctionSlot, InheritedRole,
     InputSlot, InputSlotContract, IntWidth, Interface, NormalizedWidth, OutputSlot,
@@ -283,7 +283,10 @@ fn keep_first_rows_interface() -> Result<Interface> {
         SimpleType::single(TypeKind::Integer),
         Accepts::only(Encoding::Integer(IntWidth::I64)),
     ))
-    .with_default(Value::Integer(IntegerValue(10)), EditingSpec::default());
+    .with_default(
+        Value::Integer(DtnKeepFirstRows::DEFAULT_COUNT),
+        EditingSpec::default(),
+    );
     Ok(Interface {
         inputs: vec![InputSlot::new(table), count],
         outputs: vec![OutputSlot::new(kept)],
@@ -587,6 +590,52 @@ mod tests {
             interface.verify().unwrap();
             if scene.tab == "Table" {
                 assert!(interface.is_generic(), "{} takes any Table", scene.id);
+            }
+        }
+    }
+
+    /// A built-in declares its inputs apart from its DataNode's pins: each
+    /// positional input names a pin, at the same default, or the scene's
+    /// parameters wire nothing and the implicit renderer, plugging the
+    /// DataNode's defaults, draws at others than the library shows. Filter
+    /// is left out: its DataNode needs a scene picked for its predicate.
+    #[test]
+    fn each_input_of_a_built_in_scene_is_a_pin_of_its_data_node_at_its_default() {
+        let shipped = built_in_scenes()
+            .iter()
+            .filter(|scene| scene.audience == Audience::Users);
+        for scene in shipped {
+            let interface = scene.interface().unwrap();
+            if !interface.functions.is_empty() {
+                continue;
+            }
+            // Each generic input bound to a Table of a column of its own.
+            let bound = BoundSlots::of_types(
+                interface
+                    .bind(|input| {
+                        let column = Member {
+                            id: input.clone(),
+                            slot_type: SlotType::column_of(TypeKind::Number),
+                            role: None,
+                        };
+                        Some(Table::new(vec![column], vec![]).unwrap().slot_type())
+                    })
+                    .unwrap(),
+            );
+            let node = scene.data_node(&bound).unwrap();
+            let pins = node.input_pins();
+            for input in interface.positional_inputs() {
+                let id = input.contract.id.as_str();
+                let pin = pins
+                    .iter()
+                    .find(|pin| pin.name() == id)
+                    .unwrap_or_else(|| panic!("{} has no pin `{id}`", scene.id));
+                assert_eq!(
+                    pin.default_value(),
+                    input.default.as_ref(),
+                    "{}'s `{id}`",
+                    scene.id
+                );
             }
         }
     }

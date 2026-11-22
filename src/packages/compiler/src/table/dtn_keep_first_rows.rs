@@ -4,6 +4,7 @@ use crate::ir::{DtnKeepFirstElements, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyInteger};
 use slots::Table;
+use slots::prelude::{IntegerValue, Value};
 use utils::Result;
 
 /// Keeps the first `count` rows of a Table, whatever its columns: built
@@ -21,12 +22,14 @@ pub struct DtnKeepFirstRows {
 }
 
 impl DtnKeepFirstRows {
+    pub const DEFAULT_COUNT: IntegerValue = IntegerValue(10);
+
     /// Built against `table`, the type it is placed on.
     pub fn new(table: Table) -> Self {
         Self {
             label: None,
             table: InputPin::new_typed(TABLE, DataType::Slot(table.slot_type())),
-            count: InputPin::new("count"),
+            count: InputPin::new("count").with_default(Value::Integer(Self::DEFAULT_COUNT)),
             table_type: table,
         }
     }
