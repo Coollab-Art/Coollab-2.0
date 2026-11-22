@@ -14,6 +14,7 @@ use crate::document::test_support::library;
 use crate::document::{NodeId, SceneId};
 use crate::editor_state::{EditorEnvironment, EditorState, NEW_PROJECT_TEMPLATE, PaintTarget};
 use crate::errors::Errors;
+use crate::frame_times::WindowPresence;
 use crate::logging::LibraryEvents;
 use crate::logging::test_support::LogCapture;
 use coollab_formats::GraphTemplate;
@@ -103,7 +104,8 @@ impl TestEditor {
             .build_ui_state(
                 |ui, editor: &mut Option<EditorState>| {
                     if let Some(editor) = editor {
-                        editor.before_frame();
+                        // A test stands for a user watching its every frame.
+                        editor.before_frame(WindowPresence::Frontmost);
                         editor.ui(ui);
                         editor.after_frame();
                     }

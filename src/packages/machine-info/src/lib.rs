@@ -1,11 +1,13 @@
 //! What the machine we run on is - its OS, its CPU, its RAM - whether it may
-//! be throttling, and how much memory this process holds: for a log's
-//! header, a bug or performance report, a benchmark's record.
+//! be throttling, how much memory this process holds and how long a thread
+//! of it ran: for a log's header, a bug or performance report, a benchmark's
+//! record, telling a frame that worked from one that waited.
 
 mod power;
 
 pub use power::*;
 
+use std::time::Duration;
 use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
 use utils::{OptionExt, Result, ResultExt};
 
@@ -85,4 +87,95 @@ pub fn process_resident_bytes() -> Result<u64> {
         .process(pid)
         .context("reading this process's memory")?
         .memory())
+}
+
+/// How long the calling thread has run on a CPU since it started: what it
+/// waited for and the time the OS gave other threads are left out.
+#[cfg(unix)]
+#[expect(
+    unsafe_code,
+    reason = "the thread's CPU clock is read through FFI only"
+)]
+pub fn thread_cpu_time() -> Result<Duration> {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `time` is a valid, writable `timespec`.
+    let failed = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) } != 0;
+    if failed {
+        return Err(std::io::Error::last_os_error()).context("reading this thread's CPU time");
+    }
+    Ok(Duration::new(
+        u64::try_from(time.tv_sec).internal_context("a CPU time is never negative")?,
+        u32::try_from(time.tv_nsec).internal_context("nanoseconds under a second fit a u32")?,
+    ))
+}
+
+/// How long the calling thread has run on a CPU since it started: what it
+/// waited for and the time the OS gave other threads are left out. It moves
+/// in clock ticks, about 15.6 ms.
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Windows reports a thread's times through FFI only"
+)]
+pub fn thread_cpu_time() -> Result<Duration> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
+    let mut creation = FILETIME::default();
+    let mut exit = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    // SAFETY: the current thread's pseudo-handle, and four valid, writable
+    // `FILETIME`s.
+    let succeeded = unsafe {
+        GetThreadTimes(
+            GetCurrentThread(),
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    } != 0;
+    if !succeeded {
+        return Err(std::io::Error::last_os_error()).context("reading this thread's CPU time");
+    }
+    // Counted in hundreds of nanoseconds.
+    let hundreds_of_nanoseconds =
+        |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    Ok(Duration::from_nanos(
+        (hundreds_of_nanoseconds(kernel) + hundreds_of_nanoseconds(user)) * 100,
+    ))
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn thread_cpu_time() -> Result<Duration> {
+    Err(utils::unsupported_error!(
+        "reading a thread's CPU time is not supported on this platform"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn a_thread_s_cpu_time_counts_its_work_not_its_sleep() {
+        let before_sleep = thread_cpu_time().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let slept = thread_cpu_time().unwrap() - before_sleep;
+        assert!(slept < Duration::from_millis(50), "{slept:?}");
+
+        let before_work = thread_cpu_time().unwrap();
+        let started = Instant::now();
+        let mut sum = 0_u64;
+        while started.elapsed() < Duration::from_millis(200) {
+            sum = std::hint::black_box(sum.wrapping_add(1));
+        }
+        let worked = thread_cpu_time().unwrap() - before_work;
+        // Lenient: the OS may give some of those 200 ms to other threads.
+        assert!(worked > Duration::from_millis(50), "{worked:?}");
+    }
 }

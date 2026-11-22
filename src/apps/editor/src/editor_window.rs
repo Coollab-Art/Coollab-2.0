@@ -9,6 +9,7 @@ use winit::window::Window;
 use crate::command::commands;
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use crate::errors::StatusKey;
+use crate::frame_times::WindowPresence;
 use runtime::{Runtime, configure_default_surface, request_gpu};
 
 /// Whether the window is on screen. A hidden one draws nothing to its
@@ -145,10 +146,20 @@ impl EditorWindow {
             && self.window.is_minimized() != Some(true)
     }
 
+    fn presence(&self) -> WindowPresence {
+        if !self.is_on_screen() {
+            WindowPresence::Unseen
+        } else if self.window.has_focus() {
+            WindowPresence::Frontmost
+        } else {
+            WindowPresence::Unfocused
+        }
+    }
+
     /// One frame of the editor, put on the window's surface.
     #[tracing::instrument(name = "frame", skip_all)]
     pub fn render(&mut self) {
-        self.editor.before_frame();
+        self.editor.before_frame(self.presence());
         let mut raw_input = self.egui_winit_state.take_egui_input(&self.window);
         raw_input.events.extend(self.editor.take_input_events());
         let editor = &mut self.editor;

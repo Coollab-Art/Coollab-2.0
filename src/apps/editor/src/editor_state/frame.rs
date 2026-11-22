@@ -17,7 +17,7 @@ use crate::debug_options::{
 use crate::document::NodeId;
 use crate::errors::{Location, StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
-use crate::frame_times::{Phase, UiFroze};
+use crate::frame_times::{FreezeCause, Phase, UiFroze, WindowPresence};
 use crate::import_prompt::show_large_import_prompt;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::nodes_menu::show_nodes_menu_modal;
@@ -57,10 +57,19 @@ impl EditorState {
     /// displays the result is built. The graph renders *before* egui so its
     /// texture is ready to be drawn this frame - which is also why the
     /// preview's size is a frame old (see `show_preview`).
+    ///
+    /// `window` is where the host's window is, which tells a freeze of ours
+    /// from the OS throttling an app in the background.
     #[tracing::instrument(skip_all)]
-    pub fn before_frame(&mut self) {
+    pub fn before_frame(&mut self, window: WindowPresence) {
         let began = Instant::now();
-        self.frame_times.begin_frame(began);
+        // Unknown when the OS does not say: a freeze is then judged on its
+        // wall time alone.
+        #[cfg(not(target_arch = "wasm32"))]
+        let thread_cpu_time = machine_info::thread_cpu_time().ok();
+        #[cfg(target_arch = "wasm32")]
+        let thread_cpu_time = None;
+        self.frame_times.begin_frame(began, thread_cpu_time, window);
         self.report_a_freeze();
         let in_task_slices = self.before_frame_untimed();
         self.frame_times.add_phase_time(
@@ -69,17 +78,35 @@ impl EditorState {
         );
     }
 
-    /// When the last frame's work froze the UI: an internal error naming
-    /// what took the time, and the frames before it in the log, which the
-    /// error's report sends.
+    /// When the last frame froze the UI by our doing: an internal error
+    /// naming what took the time, and the frames before it in the log, which
+    /// the error's report sends. A freeze while the window was not
+    /// frontmost, its thread barely running, is the OS throttling us: only a
+    /// diagnostic.
     fn report_a_freeze(&mut self) {
-        let Some(frozen) = self.frame_times.last_frame_if_frozen() else {
+        let Some((frozen, cause)) = self.frame_times.last_frame_if_frozen() else {
             return;
         };
+        if !cause.is_reported() {
+            tracing::debug!(
+                target: "coollab::freeze",
+                "a frame took {:.1} s, in {}, while the window was {:?}, and {}: not reported, most likely the OS throttling a background app",
+                frozen.total().as_secs_f64(),
+                frozen.describe_culprit(),
+                frozen.window,
+                frozen.describe_cpu()
+            );
+            return;
+        }
+        let waited = match cause {
+            FreezeCause::Work => "",
+            FreezeCause::WaitWhileWatched | FreezeCause::WaitInBackground => ", waiting",
+        };
         let error = internal_error!(
-            "the UI froze for {:.1} s, in {}",
+            "the UI froze for {:.1} s, in {}{waited}: {}",
             frozen.total().as_secs_f64(),
-            frozen.describe_culprit()
+            frozen.describe_culprit(),
+            frozen.describe_cpu()
         )
         .attach(UiFroze);
         let frames = serde_json::to_string(&self.frame_times.summary(Instant::now()))

@@ -17,9 +17,9 @@ use crate::freeze_watchdog::FreezeWatchdog;
 const KEPT_FOR: Duration = Duration::from_secs(30);
 /// The spikes a summary lists, the latest ones.
 const LISTED_SPIKES: usize = 10;
-/// Our own work in one frame past this froze the UI: a bug, since slow work
-/// belongs on a task (`guidelines/GENERAL.md`). A debug build runs about ten
-/// times slower.
+/// One frame's phases past this froze the UI, and its thread running past
+/// it was our own work: a bug, since slow work belongs on a task
+/// (`guidelines/GENERAL.md`). A debug build runs about ten times slower.
 const FROZEN_AFTER: Duration = if cfg!(debug_assertions) {
     Duration::from_millis(2500)
 } else {
@@ -61,20 +61,84 @@ pub enum Phase {
     Paint,
 }
 
+/// Where the editor's window was while a frame ran, the least present first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowPresence {
+    /// Hidden, minimized or covered: nobody sees it, and the OS may throttle
+    /// the app (App Nap on macOS).
+    Unseen,
+    /// On screen, another window having the focus.
+    Unfocused,
+    /// What the user is looking at.
+    Frontmost,
+}
+
+/// Why a frame's phases took past [`FROZEN_AFTER`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FreezeCause {
+    /// The UI thread ran past it: our own work, wherever the window was.
+    Work,
+    /// The thread ran less, or the OS does not say: it waited for something,
+    /// or the OS ran other threads - while the user watched the window.
+    WaitWhileWatched,
+    /// The same with the window not frontmost: most likely the OS throttling
+    /// a background app, which is no bug of ours.
+    WaitInBackground,
+}
+
+impl FreezeCause {
+    /// Whether it is reported as a bug, rather than only logged.
+    pub fn is_reported(self) -> bool {
+        match self {
+            FreezeCause::Work | FreezeCause::WaitWhileWatched => true,
+            FreezeCause::WaitInBackground => false,
+        }
+    }
+}
+
 /// One frame's work on the UI thread.
 #[derive(Clone, Debug)]
 pub struct FrameWork {
     pub started: Instant,
-    /// By [`Phase`].
+    /// By [`Phase`], in wall-clock time: what the user waited.
     pub phases: [Duration; Phase::COUNT],
     /// The task slices it ran on the UI thread, in order.
     pub task_slices: Vec<RanEntry>,
+    /// How long the UI thread ran on a CPU from this frame's start to the
+    /// next's: `None` while under way, or when the OS does not say.
+    pub cpu: Option<Duration>,
+    /// The least present the window was, at its start and at its end.
+    pub window: WindowPresence,
 }
 
 impl FrameWork {
-    /// All of its phases: our own work in it, whatever the frame waited for.
+    /// All of its phases: what it took, waits and time the OS gave other
+    /// threads included.
     pub fn total(&self) -> Duration {
         self.phases.iter().sum()
+    }
+
+    /// Why it froze the UI, when it did.
+    pub fn freeze_cause(&self) -> Option<FreezeCause> {
+        if self.total() <= FROZEN_AFTER {
+            return None;
+        }
+        Some(if self.cpu.is_some_and(|cpu| cpu > FROZEN_AFTER) {
+            FreezeCause::Work
+        } else if self.window == WindowPresence::Frontmost {
+            FreezeCause::WaitWhileWatched
+        } else {
+            FreezeCause::WaitInBackground
+        })
+    }
+
+    /// How long its thread ran, in words, when the OS says.
+    pub fn describe_cpu(&self) -> String {
+        match self.cpu {
+            Some(cpu) => format!("its thread ran for {:.0} ms of it", in_milliseconds(cpu)),
+            None => "its thread's CPU time is unknown".to_owned(),
+        }
     }
 
     /// What took its time, in words: its longest phase, and its longest task
@@ -102,6 +166,8 @@ pub struct EditorFrameTimes {
     /// The frames done, oldest first.
     frames: VecDeque<FrameWork>,
     current: Option<FrameWork>,
+    /// The UI thread's CPU time as the frame under way began.
+    cpu_at_current_start: Option<Duration>,
     /// Counted as a frame begins.
     frames_per_second: f64,
     /// Told when a frame begins, which phase it is in, and when it ends.
@@ -121,8 +187,14 @@ impl EditorFrameTimes {
 
     /// Ends the frame before - a frame lasts until the next one starts, so
     /// one that painted nothing still ends - and starts one, in
-    /// [`Phase::BeforeFrame`].
-    pub fn begin_frame(&mut self, now: Instant) {
+    /// [`Phase::BeforeFrame`]. `thread_cpu_time` is the UI thread's, when the
+    /// OS says; `window` is where the window is now.
+    pub fn begin_frame(
+        &mut self,
+        now: Instant,
+        thread_cpu_time: Option<Duration>,
+        window: WindowPresence,
+    ) {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(watchdog) = &self.watchdog {
             watchdog.frame_began();
@@ -132,10 +204,17 @@ impl EditorFrameTimes {
             started: now,
             phases: [Duration::ZERO; Phase::COUNT],
             task_slices: Vec::new(),
+            cpu: None,
+            window,
         };
-        if let Some(done) = self.current.replace(started) {
+        if let Some(mut done) = self.current.replace(started) {
+            done.cpu = (thread_cpu_time.zip(self.cpu_at_current_start))
+                .map(|(now, at_start)| now.saturating_sub(at_start));
+            // A window hidden halfway through counts as hidden.
+            done.window = done.window.min(window);
             self.frames.push_back(done);
         }
+        self.cpu_at_current_start = thread_cpu_time;
         while self
             .frames
             .front()
@@ -172,11 +251,10 @@ impl EditorFrameTimes {
         }
     }
 
-    /// The last frame done, when its work froze the UI.
-    pub fn last_frame_if_frozen(&self) -> Option<&FrameWork> {
-        self.frames
-            .back()
-            .filter(|frame| frame.total() > FROZEN_AFTER)
+    /// The last frame done, when it froze the UI, and why.
+    pub fn last_frame_if_frozen(&self) -> Option<(&FrameWork, FreezeCause)> {
+        let frame = self.frames.back()?;
+        Some((frame, frame.freeze_cause()?))
     }
 
     /// The frames started over the second before this one began.
@@ -261,6 +339,8 @@ impl EditorFrameTimes {
             .map(|frame| Spike {
                 seconds_ago: now.saturating_duration_since(frame.started).as_secs_f64(),
                 work_in_milliseconds: in_milliseconds(frame.total()),
+                cpu_in_milliseconds: frame.cpu.map(in_milliseconds),
+                window: frame.window,
                 phases_in_milliseconds: Phase::iter()
                     .map(|phase| (phase, in_milliseconds(frame.phase(phase))))
                     .collect(),
@@ -310,6 +390,10 @@ pub struct TaskKindTimes {
 pub struct Spike {
     pub seconds_ago: f64,
     pub work_in_milliseconds: f64,
+    /// How long the UI thread ran on a CPU in it: far less than its work
+    /// means it waited, or the OS ran other threads.
+    pub cpu_in_milliseconds: Option<f64>,
+    pub window: WindowPresence,
     pub phases_in_milliseconds: Vec<(Phase, f64)>,
     /// What ran longest on the UI thread for a task: its kind.
     pub slowest_task_slice_in_milliseconds: Option<(&'static str, f64)>,
@@ -323,16 +407,88 @@ mod tests {
         Duration::from_millis(value)
     }
 
+    /// A frame begun at `at`, the window frontmost, the CPU time unknown.
+    fn begin(frame_times: &mut EditorFrameTimes, at: Instant) {
+        frame_times.begin_frame(at, None, WindowPresence::Frontmost);
+    }
+
+    /// Why one frame froze: its phases taking `wall`, its thread running
+    /// `cpu`, the window `window` as it began and `then` as it ended.
+    fn freeze_of(
+        wall: Duration,
+        cpu: Option<Duration>,
+        window: WindowPresence,
+        then: WindowPresence,
+    ) -> Option<FreezeCause> {
+        let mut frame_times = EditorFrameTimes::default();
+        let start = Instant::now();
+        let cpu_at_start = cpu.map(|_| milliseconds(1000));
+        frame_times.begin_frame(start, cpu_at_start, window);
+        frame_times.add_phase_time(Phase::Tessellate, wall);
+        let cpu_at_end = cpu_at_start.zip(cpu).map(|(at_start, cpu)| at_start + cpu);
+        frame_times.begin_frame(start + wall, cpu_at_end, then);
+        frame_times.last_frame_if_frozen().map(|(_, cause)| cause)
+    }
+
+    #[test]
+    fn a_frame_whose_thread_ran_past_the_threshold_is_our_work_wherever_the_window_was() {
+        let long = FROZEN_AFTER * 3;
+        for window in [WindowPresence::Frontmost, WindowPresence::Unseen] {
+            let cause = freeze_of(long, Some(long), window, window);
+            assert_eq!(cause, Some(FreezeCause::Work));
+            assert!(cause.is_some_and(FreezeCause::is_reported));
+        }
+    }
+
+    #[test]
+    fn a_long_frame_whose_thread_barely_ran_is_reported_only_while_frontmost() {
+        let long = FROZEN_AFTER * 3;
+        let barely = Some(milliseconds(5));
+        let frontmost = WindowPresence::Frontmost;
+        // A synchronous wait the user sat through is real.
+        assert_eq!(
+            freeze_of(long, barely, frontmost, frontmost),
+            Some(FreezeCause::WaitWhileWatched)
+        );
+        // Not knowing the CPU time, the wall time alone decides.
+        assert_eq!(
+            freeze_of(long, None, frontmost, frontmost),
+            Some(FreezeCause::WaitWhileWatched)
+        );
+        for window in [WindowPresence::Unfocused, WindowPresence::Unseen] {
+            for cpu in [barely, None] {
+                let cause = freeze_of(long, cpu, window, window);
+                assert_eq!(cause, Some(FreezeCause::WaitInBackground));
+                assert!(!cause.is_some_and(FreezeCause::is_reported));
+            }
+        }
+        // Covered halfway through the frame.
+        assert_eq!(
+            freeze_of(long, barely, frontmost, WindowPresence::Unseen),
+            Some(FreezeCause::WaitInBackground)
+        );
+    }
+
+    #[test]
+    fn a_short_frame_is_no_freeze() {
+        let short = FROZEN_AFTER / 2;
+        let frontmost = WindowPresence::Frontmost;
+        assert_eq!(freeze_of(short, Some(short), frontmost, frontmost), None);
+    }
+
     /// Frames 16 ms apart, each taking its milliseconds in the UI phase.
     fn frames_taking(work_in_milliseconds: &[u64]) -> EditorFrameTimes {
         let mut frame_times = EditorFrameTimes::default();
         let start = Instant::now();
         for (index, took) in work_in_milliseconds.iter().enumerate() {
-            frame_times.begin_frame(start + milliseconds(16 * index as u64));
+            begin(&mut frame_times, start + milliseconds(16 * index as u64));
             frame_times.add_phase_time(Phase::Ui, milliseconds(*took));
         }
         // Ends the last one.
-        frame_times.begin_frame(start + milliseconds(16 * work_in_milliseconds.len() as u64));
+        begin(
+            &mut frame_times,
+            start + milliseconds(16 * work_in_milliseconds.len() as u64),
+        );
         frame_times
     }
 
@@ -352,11 +508,11 @@ mod tests {
     fn frames_older_than_the_kept_time_are_forgotten() {
         let mut frame_times = EditorFrameTimes::default();
         let start = Instant::now();
-        frame_times.begin_frame(start);
-        frame_times.begin_frame(start + KEPT_FOR);
+        begin(&mut frame_times, start);
+        begin(&mut frame_times, start + KEPT_FOR);
         // The first is now older than that, the second not.
         let now = start + KEPT_FOR + milliseconds(1);
-        frame_times.begin_frame(now);
+        begin(&mut frame_times, now);
         assert_eq!(frame_times.summary(now).frames, 1);
     }
 
@@ -364,24 +520,24 @@ mod tests {
     fn a_frame_whose_work_froze_the_ui_is_named_with_its_culprit() {
         let mut frame_times = EditorFrameTimes::default();
         let start = Instant::now();
-        frame_times.begin_frame(start);
+        begin(&mut frame_times, start);
         frame_times.add_phase_time(Phase::Ui, milliseconds(4));
         frame_times.add_task_slices(vec![RanEntry {
             kind: "Import",
             took: FROZEN_AFTER,
         }]);
-        frame_times.begin_frame(start + FROZEN_AFTER * 2);
-        let frozen = frame_times.last_frame_if_frozen().expect("the frame froze");
+        begin(&mut frame_times, start + FROZEN_AFTER * 2);
+        let (frozen, _) = frame_times.last_frame_if_frozen().expect("the frame froze");
         assert!(frozen.describe_culprit().contains("Import"));
         frame_times.add_phase_time(Phase::Ui, milliseconds(4));
-        frame_times.begin_frame(start + FROZEN_AFTER * 3);
+        begin(&mut frame_times, start + FROZEN_AFTER * 3);
         assert!(frame_times.last_frame_if_frozen().is_none());
     }
 
     #[test]
     fn the_task_slices_are_summed_by_kind_the_most_first() {
         let mut frame_times = EditorFrameTimes::default();
-        frame_times.begin_frame(Instant::now());
+        begin(&mut frame_times, Instant::now());
         let entry = |kind, took| RanEntry {
             kind,
             took: milliseconds(took),
@@ -390,7 +546,7 @@ mod tests {
             frame_times.add_task_slices(vec![entry("Load", 1), entry("Save", 5), entry("Load", 2)]);
         assert_eq!(took, milliseconds(8));
         let now = Instant::now();
-        frame_times.begin_frame(now);
+        begin(&mut frame_times, now);
         let kinds: Vec<(&str, usize)> = frame_times
             .summary(now)
             .task_slices
