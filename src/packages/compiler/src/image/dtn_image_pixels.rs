@@ -1,15 +1,17 @@
+use super::position_of_texel_wgsl;
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use runtime::gpu::texel_conversion::luminance_wgsl;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
-    Accepts, AlphaEncoding, BoundConversion, Bundle, ElementRole, Encoding, EnumValueBridge,
-    FloatWidth, IntWidth, Member, Role, Rounding, SlotType, Table, TypeKind, WireReading,
-    linear_float_image_encoding,
+    Accepts, AlphaEncoding, BoundConversion, Bundle, BundleContract, ElementRole, Encoding,
+    EnumValueBridge, FloatWidth, IntWidth, Member, OutputSlotContract, Produces, Role, Rounding,
+    Shape, SimpleType, SlotId, SlotType, Table, WireReading, linear_float_image_encoding,
 };
-use utils::Result;
+use utils::{OptionExt, Result};
 
 /// Which pixels of an image [`DtnImagePixels`] keeps, each above its threshold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumValueBridge, EnumDataType)]
@@ -26,9 +28,9 @@ pub enum KeepPixelsBy {
 /// The Table of an image's pixels: a row per pixel it keeps (`keep_by`, above `threshold`),
 /// every `stride`th of each row and of each column, in reading order - left to right, top to
 /// bottom. Its `position` is the pixel's centre in the 2D DataNodes' space, `y` going up from -1
-/// at the image's bottom to 1 at its top, `x` as far as its aspect ratio takes it; its `color`
-/// the pixel's, linear, its alpha straight - the components a particle's colour holds. A Table
-/// of particles, a point cloud.
+/// at the image's bottom to 1 at its top, `x` as far as its aspect ratio takes it
+/// (`position_of_texel_wgsl`); its `color` the pixel's, linear, its alpha straight - the
+/// components a particle's colour holds. A Table of particles, a point cloud.
 ///
 /// Made on the GPU, its rows counted there: a kernel counts each row's kept pixels, another
 /// writes each row's from where the rows above end. The order is fixed, so a particle born of a
@@ -39,15 +41,30 @@ pub enum KeepPixelsBy {
 pub struct DtnImagePixels {
     pub label: Option<String>,
     pub image: InputPin<TypedAtConstruction>,
-    /// An Enum value knowing its option's index, as a dropdown gives it: a label alone (a
-    /// `DtnConstant` of a [`KeepPixelsBy`]) reaches the shader as no option, keeping every pixel.
+    /// Must carry its option's index, as a dropdown's value does: a label-only value (a
+    /// `DtnConstant` of a [`KeepPixelsBy`]) reaches the shader as no option and keeps no pixel.
     pub keep_by: InputPin<DtyKeepPixelsBy>,
     pub threshold: InputPin<DtyNumber>,
-    /// Below 1, 1.
+    /// A stride below 1 counts as 1.
     pub stride: InputPin<DtyInteger>,
     /// What it gives (`Self::table`).
     table: Table,
 }
+
+/// Each column of the Table it gives, in order: the role it plays, what it holds, and the write
+/// kernel's binding of it.
+const COLUMNS: [(ElementRole, Encoding, &str); 2] = [
+    (
+        ElementRole::Position,
+        Encoding::Vector2(FloatWidth::F32),
+        "positions",
+    ),
+    (
+        ElementRole::Color,
+        Encoding::Vector4(FloatWidth::F32),
+        "colors",
+    ),
+];
 
 impl DtnImagePixels {
     /// Every pixel with any opacity.
@@ -66,32 +83,41 @@ impl DtnImagePixels {
         })
     }
 
-    /// What it reads its image as: the components it gives.
+    /// The encoding it reads its image in, which is also what its `color` column holds: linear,
+    /// straight alpha, f32.
     pub fn image_accepts() -> Accepts {
         Accepts::only(linear_float_image_encoding(AlphaEncoding::Straight))
     }
 
     /// The Table it gives: `position`, `color`, each playing its role.
     pub fn table() -> Result<Table> {
-        let column = |role: ElementRole, kind| Member {
-            id: role.slot_id(),
-            slot_type: SlotType::column_of(kind),
-            role: Some(Role::Element(role)),
-        };
-        Table::new(
-            vec![
-                column(ElementRole::Position, TypeKind::Vector2),
-                column(ElementRole::Color, TypeKind::Vector4),
-            ],
-            vec![],
-        )
+        let columns = (COLUMNS.iter())
+            .map(|(role, encoding, _)| Member {
+                id: role.slot_id(),
+                slot_type: SlotType::column_of(encoding.kind()),
+                role: Some(Role::Element(*role)),
+            })
+            .collect();
+        Table::new(columns, vec![])
     }
 
-    /// What its columns hold, in the Table's order.
-    pub const COLUMN_ENCODINGS: [Encoding; 2] = [
-        Encoding::Vector2(FloatWidth::F32),
-        Encoding::Vector4(FloatWidth::F32),
-    ];
+    /// The contract of the Table it gives, each column in the encoding its kernel writes.
+    pub fn output_contract() -> Result<OutputSlotContract> {
+        let columns = (COLUMNS.iter())
+            .map(|(role, encoding, _)| {
+                OutputSlotContract::column(
+                    role.slot_id(),
+                    SimpleType::shaped(encoding.kind(), Shape::Buffer),
+                    Produces::Fixed(*encoding),
+                )
+                .with_role(Role::Element(*role))
+            })
+            .collect();
+        Ok(OutputSlotContract::bundle(
+            SlotId::new("pixels")?,
+            BundleContract::new(columns, true)?,
+        ))
+    }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
@@ -117,16 +143,21 @@ impl TypedDataNode for DtnImagePixels {
                 .connect(graph.add_node(DtnImageSize::new(image.clone())));
             graph.add_node(size)
         };
-        // Counted on the CPU, which sizes the buffers and the dispatches: the image's size is.
-        let mut counted = |expression: &str| -> Result<OutputPin<DtyInteger>> {
+        // Computed on the CPU from the image's size, since they size the buffers and the
+        // dispatches.
+        let mut cpu_count = |expression: &str,
+                             inputs: &[(&str, OutputPin<DtyInteger>)]|
+         -> Result<OutputPin<DtyInteger>> {
             let number = {
                 let mut number = DtnMathExpression::new(expression);
-                for (name, value) in [("width", size.width), ("height", size.height)] {
-                    if expression.contains(&format!("{{{name}}}")) {
-                        number.input_pin(name)?.connect(value)?;
-                    }
+                let names: Vec<String> =
+                    (number.named_inputs.iter()).map(|pin| pin.name.clone()).collect();
+                for name in names {
+                    let (_, producer) = (inputs.iter())
+                        .find(|(input, _)| *input == name)
+                        .with_internal_context(|| format!("nothing feeds `{name}` of {expression}"))?;
+                    number.input_pin(&name)?.connect(*producer)?;
                 }
-                number.input_pin("stride")?.connect(stride)?;
                 graph.add_node(number)
             };
             let mut whole = DtnConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
@@ -135,9 +166,19 @@ impl TypedDataNode for DtnImagePixels {
             whole.input.connect(number)?;
             Ok(graph.add_node(whole))
         };
-        let rows = counted("ceil({height} / max({stride}, 1))")?;
-        let capacity =
-            counted("ceil({width} / max({stride}, 1)) * ceil({height} / max({stride}, 1))")?;
+        // The grid of pixels the stride leaves, which both kernels walk.
+        let columns = cpu_count(
+            "ceil({width} / max({stride}, 1))",
+            &[("width", size.width), ("stride", stride)],
+        )?;
+        let rows = cpu_count(
+            "ceil({height} / max({stride}, 1))",
+            &[("height", size.height), ("stride", stride)],
+        )?;
+        let capacity = cpu_count(
+            "{columns} * {rows}",
+            &[("columns", columns), ("rows", rows)],
+        )?;
         let keep_by = {
             let mut index = DtnConvertTo::<DtyInteger>::new_from(DataType::ENUM);
             index.input.connect(self.keep_by.require_producer()?)?;
@@ -150,7 +191,9 @@ impl TypedDataNode for DtnImagePixels {
             pass.input_pin("image")?.connect(image.clone())?;
             pass.input_pin("keep_by")?.connect(keep_by)?;
             pass.input_pin("threshold")?.connect(threshold)?;
-            pass.input_pin("stride")?.connect(stride)
+            pass.input_pin("stride")?.connect(stride)?;
+            pass.input_pin("columns")?.connect(columns)?;
+            pass.input_pin("rows")?.connect(rows)
         };
         let row_counts = {
             let mut zeroed = DtnZeroedBuffer::new(Encoding::Integer(IntWidth::U32))?;
@@ -167,8 +210,8 @@ impl TypedDataNode for DtnImagePixels {
             pass.label = Some(format!("{label} written"));
             connect_shared_inputs(&mut pass)?;
             pass.input_pin("row_counts")?.connect(row_counts)?;
-            // Written up to the count, which counts them.
-            for (binding, encoding) in COLUMN_BINDINGS.iter().zip(Self::COLUMN_ENCODINGS) {
+            for (_, encoding, binding) in COLUMNS {
+                // Sized to the capacity; only the first `pixel_count` rows are written.
                 let mut zeroed = DtnZeroedBuffer::new(encoding)?;
                 zeroed.length.connect(capacity);
                 pass.input_pin(binding)?.connect(graph.add_node(zeroed))?;
@@ -180,85 +223,99 @@ impl TypedDataNode for DtnImagePixels {
         };
         let mut pixels = DtnBundle::new(Bundle::clone(&self.table));
         pixels.label = self.label;
-        for (member, binding) in self.table.members().iter().zip(COLUMN_BINDINGS) {
+        for (role, _, binding) in COLUMNS {
             pixels
-                .input_pin(member.id.as_str())?
+                .input_pin(role.slot_id().as_str())?
                 .connect(written.output_pin_named(binding)?)?;
         }
         Ok(graph.add_node(pixels))
     }
 }
 
-/// The bindings of the write kernel's columns, in the Table's order.
-const COLUMN_BINDINGS: [&str; 2] = ["positions", "colors"];
 /// The write kernel's count of the pixels it wrote.
 const PIXEL_COUNT_BINDING: &str = "pixel_count";
 
-/// What both kernels declare: the image, the parameters, which pixels are kept, and how many
-/// rows and columns of pixels the stride leaves. One invocation per row of those.
-const COMMON_WGSL: &str = r"
-@group(0) @binding(0) var image: texture_2d<f32>;
-struct Parameters {
+/// What both kernels declare: the image, the parameters - which pixels are kept, and the grid of
+/// `columns` by `rows` pixels the stride leaves - and the test of a pixel. One invocation per row
+/// of the grid.
+// TODO(Image) an invocation handles a whole row of the grid, and the write kernel's sums the
+// counts of every row above it: O(rows^2). For an image large enough to animate, one invocation
+// per pixel instead, the counts summed by a two-level scan keeping the reading order.
+fn shared_wgsl() -> String {
+    let options: String = (KeepPixelsBy::variants().iter().enumerate())
+        .map(|(index, option)| {
+            format!(
+                "const KEEP_BY_{} = {index}i;\n",
+                option.label().to_uppercase()
+            )
+        })
+        .collect();
+    format!(
+        r"@group(0) @binding(0) var image: texture_2d<f32>;
+struct Parameters {{
     keep_by: i32,
     threshold: f32,
     stride: i32,
-}
+    columns: i32,
+    rows: i32,
+}}
 @group(0) @binding(1) var<uniform> parameters: Parameters;
+{options}{luminance}
+fn texel_at(column: u32, row: u32) -> vec2<u32> {{
+    return vec2<u32>(column, row) * u32(max(parameters.stride, 1));
+}}
 
-fn stride() -> u32 {
-    return u32(max(parameters.stride, 1));
-}
-
-/// How many pixels the stride leaves along each axis.
-fn grid_size() -> vec2<u32> {
-    return (textureDimensions(image) + stride() - 1u) / stride();
-}
-
-fn is_kept(color: vec4<f32>) -> bool {
-    switch parameters.keep_by {
-        // Alpha.
-        case 0 {
+fn is_kept(color: vec4<f32>) -> bool {{
+    switch parameters.keep_by {{
+        case KEEP_BY_ALPHA {{
             return color.a > parameters.threshold;
-        }
-        // Brightness: what it shows over black.
-        case 1 {
-            return dot(color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) * color.a > parameters.threshold;
-        }
-        // All.
-        default {
+        }}
+        // What it shows over black.
+        case KEEP_BY_BRIGHTNESS {{
+            return luminance(color.rgb) * color.a > parameters.threshold;
+        }}
+        case KEEP_BY_ALL {{
             return true;
-        }
-    }
+        }}
+        // No option: an Enum value without its index (`DtnImagePixels::keep_by`).
+        default {{
+            return false;
+        }}
+    }}
+}}
+",
+        luminance = luminance_wgsl()
+    )
 }
-";
 
 fn count_wgsl() -> String {
     format!(
-        r"{COMMON_WGSL}
+        r"{shared}
 @group(0) @binding(2) var<storage, read_write> row_counts: array<u32>;
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
-    let grid = grid_size();
     let row = id.x;
-    if row >= grid.y {{
+    if row >= u32(parameters.rows) {{
         return;
     }}
     var count = 0u;
-    for (var column = 0u; column < grid.x; column++) {{
-        if is_kept(textureLoad(image, vec2<u32>(column, row) * stride(), 0)) {{
+    for (var column = 0u; column < u32(parameters.columns); column++) {{
+        if is_kept(textureLoad(image, texel_at(column, row), 0)) {{
             count += 1u;
         }}
     }}
     row_counts[row] = count;
 }}
-"
+",
+        shared = shared_wgsl()
     )
 }
 
 fn write_wgsl() -> String {
+    let position = position_of_texel_wgsl("centre", "size");
     format!(
-        r"{COMMON_WGSL}
+        r"{shared}
 @group(0) @binding(2) var<storage, read> row_counts: array<u32>;
 @group(0) @binding(3) var<storage, read_write> positions: array<vec2<f32>>;
 @group(0) @binding(4) var<storage, read_write> colors: array<vec4<f32>>;
@@ -266,32 +323,30 @@ fn write_wgsl() -> String {
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
-    let grid = grid_size();
     let row = id.x;
-    if row >= grid.y {{
+    if row >= u32(parameters.rows) {{
         return;
     }}
-    var slot = 0u;
+    var out_row = 0u;
     for (var above = 0u; above < row; above++) {{
-        slot += row_counts[above];
+        out_row += row_counts[above];
     }}
     let size = vec2<f32>(textureDimensions(image));
-    for (var column = 0u; column < grid.x; column++) {{
-        let texel = vec2<u32>(column, row) * stride();
+    for (var column = 0u; column < u32(parameters.columns); column++) {{
+        let texel = texel_at(column, row);
         let color = textureLoad(image, texel, 0);
         if !is_kept(color) {{
             continue;
         }}
-        // Its centre, from texels counting down from the top to y going up, its height spanning
-        // 2 units.
         let centre = vec2<f32>(texel) + 0.5;
-        positions[slot] = vec2<f32>(2.0 * centre.x - size.x, size.y - 2.0 * centre.y) / size.y;
-        colors[slot] = color;
-        slot += 1u;
+        positions[out_row] = {position};
+        colors[out_row] = color;
+        out_row += 1u;
     }}
     atomicAdd(&{PIXEL_COUNT_BINDING}, row_counts[row]);
 }}
-"
+",
+        shared = shared_wgsl()
     )
 }
 

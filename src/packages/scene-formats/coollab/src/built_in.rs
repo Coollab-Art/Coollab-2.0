@@ -412,27 +412,9 @@ fn image_pixels_interface() -> Result<Interface> {
         Value::Integer(DtnImagePixels::DEFAULT_STRIDE),
         EditingSpec::default(),
     );
-    let columns = (DtnImagePixels::table()?.members().iter())
-        .zip(DtnImagePixels::COLUMN_ENCODINGS)
-        .map(|(member, encoding)| {
-            let slot_type = (member.slot_type.as_simple())
-                .with_internal_context(|| format!("the pixels' `{}` is no column", member.id))?;
-            let contract = OutputSlotContract::new(
-                member.id.clone(),
-                slot_type.clone(),
-                Produces::Fixed(encoding),
-            );
-            Ok(match &member.role {
-                Some(role) => contract.with_role(role.clone()),
-                None => contract,
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let pixels =
-        OutputSlotContract::bundle(SlotId::new("pixels")?, BundleContract::new(columns, true)?);
     Ok(Interface {
         inputs: vec![image, keep_by, threshold, stride],
-        outputs: vec![OutputSlot::new(pixels)],
+        outputs: vec![OutputSlot::new(DtnImagePixels::output_contract()?)],
         functions: Vec::new(),
     })
 }
