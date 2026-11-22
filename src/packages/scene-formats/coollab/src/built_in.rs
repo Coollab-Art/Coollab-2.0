@@ -1,7 +1,7 @@
 //! Scenes defined in Rust, each a DataNode of `compiler` built against what
 //! its placement binds (the table operations - Keep the first rows, Sort,
 //! Filter, Add columns - work on any Table, and so does the sprite renderer,
-//! drawing its rows; a scene with a function slot,
+//! drawing its rows; Image pixels makes a Table of an image's pixels; a scene with a function slot,
 //! Filter's predicate, calls the scene picked for it): the
 //! *built-in* format. Its source is a scene's id, which a project stores, and
 //! [`built_in_scenes`] is every scene this build defines, which the library
@@ -16,6 +16,7 @@
 
 use compiler::BoundSlots;
 use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
+use compiler::image::{DtnImagePixels, KeepPixelsBy};
 use compiler::particles::DtnParticleSprites;
 use compiler::table::{DtnAddColumns, DtnFilterRows, DtnKeepFirstRows, DtnSortRows};
 use scene_format::SceneFormat;
@@ -23,9 +24,10 @@ use serde::{Deserialize, Serialize};
 use slots::EditingSpec;
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
-    Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, FunctionSlot, InheritedRole,
-    InputSlot, InputSlotContract, IntWidth, Interface, NormalizedWidth, OutputSlot,
-    OutputSlotContract, Produces, QuickFix, Role, SimpleType, SlotId, Table, TypeKind,
+    Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth,
+    FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
+    NormalizedWidth, OptionId, OutputSlot, OutputSlotContract, Produces, QuickFix, Role,
+    SimpleType, SlotId, Table, TypeKind,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, user_error};
@@ -126,6 +128,17 @@ const ADD_COLUMNS: BuiltInScene = BuiltInScene {
     },
 };
 
+const IMAGE_PIXELS: BuiltInScene = BuiltInScene {
+    id: "table.image_pixels",
+    label: "Image pixels",
+    tab: "Table",
+    category: "Sources",
+    interface: image_pixels_interface,
+    quick_fixes: &[],
+    audience: Audience::Users,
+    data_node: |_| Ok(Box::new(DtnImagePixels::new()?)),
+};
+
 const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
     id: "particles.sprites",
     label: "Sprites",
@@ -152,8 +165,14 @@ pub(crate) fn default_particle_renderer() -> &'static BuiltInScene {
 }
 
 #[cfg(not(any(test, feature = "test-support")))]
-const BUILT_IN_SCENES: &[BuiltInScene] =
-    &[KEEP_FIRST_ROWS, SORT, FILTER, ADD_COLUMNS, PARTICLE_SPRITES];
+const BUILT_IN_SCENES: &[BuiltInScene] = &[
+    KEEP_FIRST_ROWS,
+    SORT,
+    FILTER,
+    ADD_COLUMNS,
+    IMAGE_PIXELS,
+    PARTICLE_SPRITES,
+];
 
 #[cfg(any(test, feature = "test-support"))]
 const BUILT_IN_SCENES: &[BuiltInScene] = &[
@@ -161,6 +180,7 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     SORT,
     FILTER,
     ADD_COLUMNS,
+    IMAGE_PIXELS,
     PARTICLE_SPRITES,
     test_scenes::ON_EACH_ROW,
     test_scenes::DOUBLE_X,
@@ -352,6 +372,74 @@ fn add_columns_interface() -> Result<Interface> {
     Ok(Interface {
         inputs: vec![InputSlot::new(table), InputSlot::new(added)],
         outputs: vec![OutputSlot::new(merged)],
+        functions: Vec::new(),
+    })
+}
+
+/// An image, which of its pixels to keep - by what, above which threshold - and
+/// every how many; the Table of those pixels out, their `position` and `color`.
+fn image_pixels_interface() -> Result<Interface> {
+    let image = InputSlot::new(InputSlotContract::new(
+        SlotId::new("image")?,
+        SimpleType::COLOR_IMAGE,
+        DtnImagePixels::image_accepts(),
+    ));
+    let keep_by = {
+        let mut contract = InputSlotContract::new(
+            SlotId::new("keep_by")?,
+            SimpleType::single(TypeKind::Enum),
+            Accepts::only(Encoding::Enum),
+        );
+        let editing = KeepPixelsBy::editing_spec();
+        if let Some(simple) = contract.simple_mut() {
+            simple.options = OptionId::normalized_distinct(
+                (editing.options().iter()).map(|option| option.as_string.as_str()),
+                &[],
+            );
+        }
+        let default = KeepPixelsBy::default_value()
+            .internal_context("keeping pixels by something has an option")?;
+        InputSlot::new(contract).with_default(default, editing)
+    };
+    let threshold = InputSlot::new(InputSlotContract::new(
+        SlotId::new("threshold")?,
+        SimpleType::single(TypeKind::Number),
+        Accepts::only(Encoding::Number(FloatWidth::F64)),
+    ))
+    .with_default(
+        Value::Number(DtnImagePixels::DEFAULT_THRESHOLD),
+        EditingSpec::default(),
+    );
+    let stride = InputSlot::new(InputSlotContract::new(
+        SlotId::new("stride")?,
+        SimpleType::single(TypeKind::Integer),
+        Accepts::only(Encoding::Integer(IntWidth::I64)),
+    ))
+    .with_default(
+        Value::Integer(DtnImagePixels::DEFAULT_STRIDE),
+        EditingSpec::default(),
+    );
+    let columns = (DtnImagePixels::table()?.members().iter())
+        .zip(DtnImagePixels::COLUMN_ENCODINGS)
+        .map(|(member, encoding)| {
+            let slot_type = (member.slot_type.as_simple())
+                .with_internal_context(|| format!("the pixels' `{}` is no column", member.id))?;
+            let contract = OutputSlotContract::new(
+                member.id.clone(),
+                slot_type.clone(),
+                Produces::Fixed(encoding),
+            );
+            Ok(match &member.role {
+                Some(role) => contract.with_role(role.clone()),
+                None => contract,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let pixels =
+        OutputSlotContract::bundle(SlotId::new("pixels")?, BundleContract::new(columns, true)?);
+    Ok(Interface {
+        inputs: vec![image, keep_by, threshold, stride],
+        outputs: vec![OutputSlot::new(pixels)],
         functions: Vec::new(),
     })
 }
@@ -586,11 +674,14 @@ mod tests {
     #[test]
     fn the_interfaces_of_the_built_in_scenes_verify() {
         for scene in built_in_scenes() {
-            let interface = scene.interface().unwrap();
-            interface.verify().unwrap();
-            if scene.tab == "Table" {
-                assert!(interface.is_generic(), "{} takes any Table", scene.id);
-            }
+            scene.interface().unwrap().verify().unwrap();
+        }
+        for scene in [&KEEP_FIRST_ROWS, &SORT, &FILTER, &ADD_COLUMNS] {
+            assert!(
+                scene.interface().unwrap().is_generic(),
+                "{} takes any Table",
+                scene.id
+            );
         }
     }
 
