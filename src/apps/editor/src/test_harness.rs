@@ -17,7 +17,9 @@ use crate::errors::Errors;
 use crate::frame_times::WindowPresence;
 use crate::logging::LibraryEvents;
 use crate::logging::test_support::LogCapture;
-use egui_kittest::Harness;
+use egui::accesskit::Role;
+use egui_kittest::kittest::Queryable;
+use egui_kittest::{Harness, Node};
 use egui_noodle::Graph;
 use runtime::{OperationKind, Runtime, request_gpu};
 use std::collections::BTreeSet;
@@ -177,6 +179,29 @@ impl TestEditor {
     /// (`key_press`, `drag_at`, ...). Input lands on the next `step`.
     pub fn ui(&self) -> &Harness<'static, Option<EditorState>> {
         &self.harness
+    }
+
+    /// Types `text` into the empty text field showing `placeholder` (egui
+    /// gives a field its placeholder only while it is empty), focusing it
+    /// first, and fails unless the field then holds `text`: input no widget
+    /// has the focus for is dropped silently.
+    pub fn type_into(&mut self, placeholder: &str, text: &str) {
+        self.harness
+            .get_by(|node| {
+                node.role() == Role::TextInput && node.placeholder() == Some(placeholder)
+            })
+            .focus();
+        self.settle();
+        self.focused_text_field().type_text(text);
+        self.settle();
+        let typed = self.focused_text_field().value().unwrap_or_default();
+        assert_eq!(typed, text, "the field \"{placeholder}\" missed some of the text");
+    }
+
+    /// The text field with the focus. Panics when none has it.
+    pub fn focused_text_field(&self) -> Node<'_> {
+        self.harness
+            .get_by(|node| node.role() == Role::TextInput && node.is_focused())
     }
 
     /// One frame, or one per input event queued since the last.

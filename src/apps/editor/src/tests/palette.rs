@@ -7,8 +7,7 @@ use egui_kittest::kittest::Queryable;
 
 fn open_and_type(editor: &mut TestEditor, query: &str) {
     editor.run_command(commands::palette::Open).unwrap();
-    editor.ui().event(egui::Event::Text(query.to_owned()));
-    editor.settle();
+    editor.type_into("Type a command...", query);
 }
 
 #[test]

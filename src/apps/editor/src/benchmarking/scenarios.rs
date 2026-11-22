@@ -139,7 +139,7 @@ fn palette_search_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     editor
         .run_command(palette::Open)
         .expect("the palette opens");
-    type_and_erase(sampler, &mut editor)
+    type_and_erase(sampler, &mut editor, "Type a command...")
 }
 
 /// A frame of typing into the nodes menu's search.
@@ -148,7 +148,7 @@ fn nodes_menu_search_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     editor
         .run_command(nodes_menu::Open::default())
         .expect("the nodes menu opens");
-    type_and_erase(sampler, &mut editor)
+    type_and_erase(sampler, &mut editor, "Search")
 }
 
 /// A frame with every debug window open: a window no other scenario opens
@@ -187,26 +187,29 @@ fn paste_and_undo_of_a_large_graph(sampler: &Sampler) -> Result<ScenarioMeasurem
     })
 }
 
-/// Types a letter, then erases it, a frame each: the search stays short.
-fn type_and_erase(sampler: &Sampler, editor: &mut TestEditor) -> Result<ScenarioMeasurements> {
-    editor.settle();
-    let mut typed = false;
-    sampler.measure(|| {
-        let event = if typed {
-            Event::Key {
-                key: Key::Backspace,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: Modifiers::NONE,
-            }
+/// Types a letter into the text field showing `placeholder`, then erases
+/// it, a frame each: the search stays short. Typing is seen reaching the
+/// field before and after, so every frame measured is one of searching.
+fn type_and_erase(
+    sampler: &Sampler,
+    editor: &mut TestEditor,
+    placeholder: &str,
+) -> Result<ScenarioMeasurements> {
+    editor.type_into(placeholder, "o");
+    let mut typed = true;
+    let measurements = sampler.measure(|| {
+        if typed {
+            editor.ui().key_press(Key::Backspace);
         } else {
-            Event::Text("o".to_owned())
-        };
+            editor.focused_text_field().type_text("o");
+        }
         typed = !typed;
-        editor.ui().event(event);
         editor.step();
-    })
+    })?;
+    let left = editor.focused_text_field().value().unwrap_or_default();
+    let expected = if typed { "o" } else { "" };
+    assert_eq!(left, expected, "a keystroke missed the field");
+    Ok(measurements)
 }
 
 /// An editor showing [`LARGE_GRAPH_NODES`] UiNodes, half of them feeding the

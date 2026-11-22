@@ -22,11 +22,8 @@ fn open(editor: &mut TestEditor, context: NodesMenuContext) {
     editor.settle();
 }
 
-/// Types `query` into the search field, which has the focus once the menu
-/// opens.
 fn search(editor: &mut TestEditor, query: &str) {
-    editor.ui().event(egui::Event::Text(query.to_owned()));
-    editor.settle();
+    editor.type_into("Search", query);
 }
 
 fn is_shown(editor: &TestEditor, label: &str) -> bool {
