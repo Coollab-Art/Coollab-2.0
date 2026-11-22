@@ -16,8 +16,12 @@
 //! which the editor watches, with the sidecars beside them.
 
 mod source;
+mod spots;
 
 pub use source::{CopySource, Format, SceneCopySource};
+pub use spots::{
+    EntrySpot, GroupBox, MainTab, ParticleBox, SecondaryTab, entry_spots, main_tab_of,
+};
 
 use compiler::particles::ReflectedRule;
 use coollab_formats::{BuiltInScene, ParticleRuleText, built_in_scenes};
@@ -72,6 +76,9 @@ pub struct LibraryEntry {
     /// Its sidecar's, given by the library ([`SceneLibrary::set_sidecar`])
     /// and kept when the entry is read again.
     sidecar: Option<EntryMetadata>,
+    /// Where the menus list it, worked out again whenever its metadata
+    /// changes.
+    spots: Vec<EntrySpot>,
 }
 
 impl LibraryEntry {
@@ -133,15 +140,17 @@ impl LibraryEntry {
                 (interface, warnings, None)
             }
         };
-        let entry = Self {
+        let mut entry = Self {
             id: id.clone(),
             interface: Arc::new(interface),
             version_hash: source.version_hash(),
             declared: source.declared_metadata()?,
             sidecar: None,
+            spots: Vec::new(),
             source,
             rule,
         };
+        entry.locate();
         Ok((entry, warnings))
     }
 
@@ -167,6 +176,16 @@ impl LibraryEntry {
     /// What its file says of itself, merged with its sidecar.
     pub fn metadata(&self) -> EntryMetadata {
         self.declared.merged_with(self.sidecar.as_ref())
+    }
+
+    /// Where the menus list it.
+    pub fn spots(&self) -> &[EntrySpot] {
+        &self.spots
+    }
+
+    /// Works out its spots again, from its metadata as it is now.
+    fn locate(&mut self) {
+        self.spots = entry_spots(&self.interface, &self.metadata(), self.rule.as_deref());
     }
 }
 
@@ -385,6 +404,7 @@ impl SceneLibrary {
                 return;
             }
             entry.sidecar = known.sidecar.clone();
+            entry.locate();
         }
         self.revision += 1;
         if let Some(shadowed) = self
@@ -423,6 +443,7 @@ impl SceneLibrary {
         };
         if entry.sidecar != sidecar {
             entry.sidecar = sidecar;
+            entry.locate();
             self.revision += 1;
         }
     }
