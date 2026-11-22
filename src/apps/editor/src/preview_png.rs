@@ -20,6 +20,10 @@ use tokio::sync::oneshot;
 use utils::{AlreadyExists, internal_error, user_error};
 use utils::{ImageSize, Result};
 
+/// What a PNG holds: what an export renders the graph in, and the preview
+/// too, so that it shows what an export saves.
+pub(crate) const PNG_ENCODING: Encoding = Encoding::SRGB_U8_STRAIGHT;
+
 /// The frame the preview shows, at `size`, then [`png_from_readback`]: what
 /// `render.image` answers and an export writes. A fork of the preview's
 /// simulation (`Simulation::fork`), taken on the Gpu lane, rendered
@@ -54,8 +58,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                     .runtime
                     .render::<Await>(
                         &simulation,
-                        // What a PNG holds.
-                        &role_values(size, Encoding::SRGB_U8_STRAIGHT, date, clock),
+                        &role_values(size, PNG_ENCODING, date, clock),
                         None,
                     )
                     .and_then(|rendered| {

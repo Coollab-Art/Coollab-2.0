@@ -13,7 +13,7 @@ use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
 use crate::document::{EntryInProject, NodeId, SceneId, table_id};
 use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
-use crate::preview_png::GraphPng;
+use crate::preview_png::{GraphPng, PNG_ENCODING};
 use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
 use compiler::particles::Dimension;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
@@ -23,14 +23,14 @@ use coollab_formats::ui_graph::{
 use coollab_formats::{AuthoredSceneKind, ParticleRules};
 use runtime::DeviceLost;
 use runtime::{
-    Clock, Data, EntryParameter, ImageData, Live, LiveEvaluation, Runtime, RuntimeHandle,
+    Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation, Runtime, RuntimeHandle,
     SetOutcome, Simulation, ValueKey, ValueStore, WriteOrigin, roles_only,
 };
 use scene_format::CallableScenes;
 use slots::prelude::{
     DateValue, EventValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value,
 };
-use slots::{Encoding, InheritedRole};
+use slots::{ColorLosses, Encoding, InheritedRole};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -577,15 +577,9 @@ impl EditorState {
         let frame_capture = self.preview_captures.before_frame(runtime);
         // TODO(Profiling) Off in Perform mode, once it exists: nothing may hitch there.
         let profiler = self.preview_profile.profiler_mut();
-        // Once per frame: the render must find what the step made.
-        // What egui blends: premultiplied sRGB.
-        let preview_encoding = Encoding::SRGB_U8_PREMULTIPLIED;
-        let roles = role_values(
-            render_size,
-            preview_encoding,
-            runtime::wall_clock_date(),
-            clock,
-        );
+        // Once per frame: the render must find what the step made. In the
+        // export's encoding, so that the preview shows what an export saves.
+        let roles = role_values(render_size, PNG_ENCODING, runtime::wall_clock_date(), clock);
         let stepped = runtime.step::<Live>(simulation, &roles, Some(&mut *profiler));
         let rendered = stepped
             .and_then(|_| runtime.render::<Live>(simulation, &roles, Some(profiler)))
@@ -622,9 +616,19 @@ impl EditorState {
         if (self.preview_texture.as_ref()).is_some_and(|bound| bound.image.key() == image.key()) {
             return Ok(());
         }
+        // Straight alpha premultiplied in its own space, as egui blends it,
+        // is the same as blending it straight.
+        let shown = runtime.with_frame(|ctx| {
+            image.converted_to(
+                &Encoding::SRGB_U8_PREMULTIPLIED,
+                ColorLosses::default(),
+                Key::of(&(image.key(), "premultiplied for egui")),
+                ctx,
+            )
+        })?;
         // The root renders at the panel's size; the frame just after a resize
         // may alias.
-        let texture = runtime.to_gpu_texture(&image)?;
+        let texture = runtime.to_gpu_texture(&shown)?;
         let view = texture.whole_view().clone();
 
         match &mut self.preview_texture {
@@ -638,6 +642,7 @@ impl EditorState {
                     preview_texture.texture_id,
                 );
                 preview_texture.image = image;
+                preview_texture.shown = shown;
             }
             None => {
                 let texture_id = self.egui_renderer.register_native_texture(
@@ -645,7 +650,11 @@ impl EditorState {
                     &view,
                     wgpu::FilterMode::Linear,
                 );
-                self.preview_texture = Some(PreviewTexture { image, texture_id });
+                self.preview_texture = Some(PreviewTexture {
+                    image,
+                    shown,
+                    texture_id,
+                });
             }
         }
         Ok(())

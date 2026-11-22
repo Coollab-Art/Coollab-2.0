@@ -145,7 +145,7 @@ impl EditorState {
         let simulation = simulation.as_mut()?;
         let roles = super::graph::role_values(
             render_size,
-            slots::Encoding::SRGB_U8_PREMULTIPLIED,
+            crate::preview_png::PNG_ENCODING,
             runtime::wall_clock_date(),
             clock.next(),
         );

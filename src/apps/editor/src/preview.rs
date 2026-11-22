@@ -28,10 +28,14 @@ pub fn encode_png(image: &image::RgbaImage) -> Result<Vec<u8>> {
 
 /// The last frame the graph produced, and its binding into egui.
 pub struct PreviewTexture {
-    /// The image shown. Held so the runtime's texture pool cannot
-    /// recycle the texture egui is about to sample: it only reuses one
-    /// nothing else still references.
+    /// The frame, in the PNG export's encoding (`PNG_ENCODING`): what a
+    /// screenshot reads back.
     pub image: ImageData,
+    /// `image` premultiplied, as egui blends it: straight-blended over the
+    /// checkerboard, as a PNG viewer shows it. Held so the runtime's
+    /// texture pool cannot recycle the texture egui is about to sample: it
+    /// only reuses one nothing else still references.
+    pub shown: ImageData,
     pub texture_id: egui::TextureId,
 }
 
