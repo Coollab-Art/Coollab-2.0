@@ -43,8 +43,9 @@ pub enum WireReading {
     FrequencyToNumber(FrequencyUnit),
     /// Each axis rounded, then at least 1.
     Size2DToImageSize(Rounding),
-    /// 1 for true, 0 for false ([`bool_as_number`]): no subtype, so a bool
-    /// never reaches a colour (`292-Bool Wires.md`).
+    /// 1 for true, 0 for false ([`bool_as_number`]), into a kind of number
+    /// a Bool is no subkind of (`Integer`, `Normalized`): into a `Number`,
+    /// it is a subtype.
     BoolToNumber,
     /// True above the threshold ([`number_as_bool`]).
     NumberToBool(TruthThreshold),
@@ -58,8 +59,7 @@ pub enum KindStep {
     Subtype,
     /// Into the kind a shader stores it as, though it is no subtype (a date
     /// in a `vec4`, an enum in an `int`): inserted by the compiler alone for
-    /// a uniform field, never offered on a wire - a bool in a number, which a
-    /// wire offers too, is read there (`WireReading::BoolToNumber`).
+    /// a uniform field, never offered on a wire.
     ShaderStorage,
     /// A number into a kind of number of a narrower range (`Normalized`):
     /// the same value, which a domain fit brings into that range.
@@ -471,19 +471,15 @@ impl KindStep {
         }
         let reaches = |kind: TypeKind| from.is_subkind_of(&kind);
         let reading = match to {
-            TypeKind::Number
-            | TypeKind::Integer
-            | TypeKind::Normalized
-            | TypeKind::SignedNormalized
+            TypeKind::Integer | TypeKind::Normalized | TypeKind::SignedNormalized
                 if reaches(TypeKind::Bool) =>
             {
                 WireReading::BoolToNumber
             }
-            TypeKind::Bool
-                if reaches(TypeKind::Number)
-                    || reaches(TypeKind::Normalized)
-                    || reaches(TypeKind::SignedNormalized) =>
-            {
+            TypeKind::Bool if reaches(TypeKind::SignedNormalized) => {
+                WireReading::NumberToBool(TruthThreshold::SIGNED)
+            }
+            TypeKind::Bool if reaches(TypeKind::Number) || reaches(TypeKind::Normalized) => {
                 WireReading::NumberToBool(TruthThreshold::DEFAULT)
             }
             TypeKind::Number if reaches(TypeKind::Normalized) => {
@@ -666,9 +662,8 @@ impl Tempo {
 }
 
 impl WireReading {
-    /// Whether the wire may read it another way: all but a bool as a number,
-    /// which reads it the one way there is, yet is no subtype - a bool must
-    /// not reach a colour as a grey.
+    /// Whether the wire may read it another way: all but a bool as a kind of
+    /// number it is no subkind of, which it reads the one way there is.
     pub fn has_choice(&self) -> bool {
         match self {
             WireReading::BoolToNumber => false,
@@ -687,6 +682,8 @@ impl WireReading {
 
 impl TruthThreshold {
     pub const DEFAULT: TruthThreshold = TruthThreshold(FloatBits(0.5));
+    /// The middle of -1 to 1: a signed value is true when positive.
+    pub const SIGNED: TruthThreshold = TruthThreshold(FloatBits(0.));
 }
 
 /// 1 for true, 0 for false.

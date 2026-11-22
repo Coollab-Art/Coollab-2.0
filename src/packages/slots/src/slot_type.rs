@@ -1093,7 +1093,8 @@ impl TypeKind {
 /// meaningful vector read as a generic one.
 fn superkinds(kind: TypeKind) -> &'static [TypeKind] {
     match kind {
-        TypeKind::Integer => &[TypeKind::Number],
+        // False 0, true 1: black or white once a colour (`292-Bool Wires.md`).
+        TypeKind::Integer | TypeKind::Bool => &[TypeKind::Number],
         // `Normalized` is no subkind of `Number` (two readings: as is,
         // remapped), so it lists `Color` itself rather than reaching it
         // through `Number`.

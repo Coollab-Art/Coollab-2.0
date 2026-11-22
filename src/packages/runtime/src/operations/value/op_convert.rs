@@ -304,6 +304,9 @@ fn subtype_step(value: &Value, superkind: TypeKind) -> Option<Value> {
         (Value::Integer(IntegerValue(integer)), TypeKind::Number) => {
             Value::Number(NumberValue(*integer as f64))
         }
+        (Value::Bool(BoolValue(value)), TypeKind::Number) => {
+            Value::Number(NumberValue(bool_as_number(*value)))
+        }
         (Value::Normalized(NormalizedValue(level)), TypeKind::Color)
         | (Value::Number(NumberValue(level)), TypeKind::Color) => Value::Color(grey(*level as f32)),
         // The light it shows, 1 being the reference white.
@@ -360,12 +363,6 @@ type StorageConversion = fn(&Value) -> Option<Value>;
 /// of it: the one table of them.
 fn shader_storage(from: TypeKind, to: TypeKind) -> Option<StorageConversion> {
     let conversion: StorageConversion = match (from, to) {
-        (TypeKind::Bool, TypeKind::Number) => |value| match value {
-            Value::Bool(BoolValue(value)) => {
-                Some(Value::Number(NumberValue(bool_as_number(*value))))
-            }
-            _ => None,
-        },
         (TypeKind::Bool, TypeKind::Integer) => |value| match value {
             Value::Bool(BoolValue(value)) => Some(Value::Integer(IntegerValue(i64::from(*value)))),
             _ => None,
@@ -718,7 +715,7 @@ mod tests {
         assert!(
             verify(
                 DataType::BOOL,
-                DataType::NUMBER,
+                DataType::INTEGER,
                 Some(KindStep::ShaderStorage)
             )
             .is_ok()

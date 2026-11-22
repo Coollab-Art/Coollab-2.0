@@ -508,7 +508,14 @@ mod tests {
 
     #[test]
     fn a_bool_and_a_number_are_read_as_each_other() {
-        for into in [TypeKind::Number, TypeKind::Integer, TypeKind::Normalized] {
+        for into in [TypeKind::Number, TypeKind::Color, TypeKind::Radiance] {
+            assert_eq!(
+                kind_of(plugged(TypeKind::Bool, into)),
+                Some(KindStep::Subtype),
+                "into {into:?}: black or white once a colour"
+            );
+        }
+        for into in [TypeKind::Integer, TypeKind::Normalized] {
             assert_eq!(
                 kind_of(plugged(TypeKind::Bool, into)),
                 reading(WireReading::BoolToNumber),
@@ -522,6 +529,11 @@ mod tests {
                 "from {from:?}"
             );
         }
+        assert_eq!(
+            kind_of(plugged(TypeKind::SignedNormalized, TypeKind::Bool)),
+            reading(WireReading::NumberToBool(TruthThreshold::SIGNED)),
+            "true when positive"
+        );
     }
 
     #[test]

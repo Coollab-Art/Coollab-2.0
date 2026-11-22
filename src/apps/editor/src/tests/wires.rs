@@ -86,8 +86,8 @@ fn connect_wire(editor: &mut TestEditor, wire: Wire<NodeId>) {
         .unwrap();
 }
 
-/// A Bool wired into a number reads as 0 or 1, and a number into a Bool as
-/// true above a threshold, which the selected wire's Inspector edits.
+/// A Bool wired into a number is a subtype, 0 or 1, and a number into a Bool
+/// is true above a threshold, which the selected wire's Inspector edits.
 #[test]
 fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
     let mut editor = TestEditor::new();
@@ -117,7 +117,8 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
     connect_wire(&mut editor, into_bool);
     assert_eq!(
         offered_kind(&editor, into_number),
-        Some(KindStep::Reading(WireReading::BoolToNumber))
+        Some(KindStep::Subtype),
+        "a subtype, black or white once a colour"
     );
     assert_eq!(
         offered_kind(&editor, into_bool),
