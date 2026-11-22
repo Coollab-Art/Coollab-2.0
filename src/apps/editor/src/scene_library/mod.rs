@@ -251,16 +251,19 @@ mod tests {
     use super::*;
     use crate::document::{Document, NewVersion, SceneId};
     use compiler::data_graph::DataGraph;
+    use compiler::image::flat_color_image;
     use compiler::ir::{DtnConstantDyn, DtnEmbeddedFile, DtnParseCsv, UpdateRate};
     use compiler::particles::{
         Dimension, DtnParticleSystem, InitReach, MinRateFrom, ParticlePopulation,
         ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInstance, StageKind,
         SystemSource, plan_particle_system,
     };
+    use compiler::pin::IntoOutputPin;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
     use coollab_formats::{Audience, SceneCall, UiNodeKind};
     use coollab_scenes::{CopySource, SceneCopySource};
     use runtime::NodeId;
+    use slots::prelude::ColorValue;
     use slots::{ElementRole, Member, SlotId, SlotType, Table, TypeKind};
     use std::collections::HashSet;
     use std::sync::Arc;
@@ -545,8 +548,8 @@ void main() { gl_FragColor = vec4(1.0); }
         );
     }
 
-    /// A 2D system of `rules`, each input at its default, its particle Table out: a pool when one
-    /// of them spawns, a population of two particles otherwise.
+    /// A 2D system of `rules`, each value input at its default, each image black, its particle
+    /// Table out: a pool when one of them spawns, a population of two particles otherwise.
     fn system_alone(rules: Vec<Arc<ReflectedRule>>) -> utils::Result<DataGraph> {
         let mut graph = DataGraph::new();
         let spawns = (rules.iter()).any(|rule| rule.stage(StageKind::EmitCount).is_some());
@@ -587,10 +590,17 @@ void main() { gl_FragColor = vec4(1.0); }
         for instance in &instances {
             let inputs = (instance.rule.inputs(Dimension::Two)).unwrap_or_default();
             for input in inputs.iter().filter(|input| !input.contract.compile_time) {
-                let default = input.default.clone().unwrap();
+                let value = match input.default.clone() {
+                    Some(default) => graph.add_node(DtnConstantDyn::new(default)),
+                    // An image, which has none.
+                    None => {
+                        let size = graph.render_size();
+                        flat_color_image(&mut graph, size, ColorValue::BLACK).into_output_pin()
+                    }
+                };
                 system
                     .rule_input(instance.id, &input.contract.id)?
-                    .connect(graph.add_node(DtnConstantDyn::new(default)))?;
+                    .connect(value)?;
             }
         }
         let particles = graph.add_node(system).output_pin_named("particles")?;
