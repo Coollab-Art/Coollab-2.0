@@ -1,0 +1,21 @@
+```md
+Colours every newborn particle.
+
+- **Color**: their colour.
+```
+
+```json5
+{
+    inputs: [
+        {id: "color", label: "Color", type: {kind: "Color", with_alpha: true}, default: {r: 1, g: 0.6, b: 0.2, a: 1}},
+    ],
+}
+```
+
+```wgsl
+struct InitOut { color: vec4<f32> }
+
+fn init() -> InitOut {
+    return InitOut(color());
+}
+```
