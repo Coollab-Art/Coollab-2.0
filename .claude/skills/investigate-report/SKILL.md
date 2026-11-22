@@ -23,7 +23,7 @@ Read the code at the report's commit (`git show <commit>:<path>`), not at HEAD: 
 
 ## 4. Reproduce
 
-- **The project**: `project/` is a project folder the editor opens - `project.open` with `private/reports/<id>/project/project.coollab`, over the running editor's MCP, or File > Open project. Its images and videos were not sent: missing files are expected, not the bug. A report from a 2.0.0-alpha.1 editor carries a `project` in `report.json` instead, a summary to rebuild the graph from by hand.
+- **The project**: `project/` is a project folder the editor opens - `project.open` with `private/reports/<id>/project/project.coollab`, over the running editor's MCP, or File > Open project. Its images and videos were not sent: missing files are expected, not the bug.
 - **Slowness, with a `performance.json.gz`**: `/profile` takes over, from the project reproducing it.
 - **A crash or a GPU error that doesn't happen here**: compare the header's GPU and driver with this machine's, and say it didn't reproduce rather than fixing a guess.
 

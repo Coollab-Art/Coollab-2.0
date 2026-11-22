@@ -104,12 +104,6 @@ export function validate(body) {
   }
   const invalidLog = validateGzipPart(body, "log_gzip_base64", "a log", MAX_UNPACKED_LOG_BYTES)
   if (invalidLog) return invalidLog
-  // TODO(Feedback) refuse `project` once no editor of 2.0.0-alpha.1 sends
-  // reports: it sends its node graph as JSON there, kept in report.json.
-  if (body.project != null) {
-    if (body.kind !== "bug") return "only a bug report carries a project"
-    if (typeof body.project !== "object") return `"project" must be an object`
-  }
   const invalidProject = validateZipPart(body)
   if (invalidProject) return invalidProject
   return validateGzipPart(body, "performance_gzip_base64", "a performance report", MAX_UNPACKED_PERFORMANCE_BYTES)
