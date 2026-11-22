@@ -1,0 +1,6 @@
+[
+  {
+    // Each weight with its row's position, more of each as the first system grows.
+    clock: { frames: [0, 1, 3] },
+  },
+]

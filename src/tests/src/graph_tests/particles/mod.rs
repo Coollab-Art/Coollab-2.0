@@ -61,6 +61,7 @@ graph_tests!(
         test_first_run,
         test_second_run
     },
+    rows_kept_at_birth,
     spawn_from_table {
         test_first_run,
         test_second_run
