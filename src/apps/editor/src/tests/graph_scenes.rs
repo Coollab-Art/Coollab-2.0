@@ -181,7 +181,7 @@ fn an_input_pasted_beside_itself_gets_an_id_of_its_own() {
 /// `scene`.
 fn add_own(editor: &mut TestEditor, scene: SceneId, id: &str, pos: Pos2) -> NodeId {
     editor.node(AddNode {
-        placing: Placing::OwnUiNode(id.to_owned()),
+        placing: Placing::InputOutput(id.to_owned()),
         scene,
         pos,
     })

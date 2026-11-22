@@ -1,9 +1,10 @@
-use crate::command::commands::{SceneToRun, require_nodes};
+use crate::command::commands::{Placing, SceneToRun, require_nodes};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, Edit, NodeId, Origin, UiNodeKind};
+use crate::document::{Document, Edit, NodeId, UiNodeKind};
+use crate::placeable;
 use coollab_scenes::SceneLibrary;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -91,11 +92,11 @@ impl StaticRisk for PickScene {
 }
 
 /// The scenes `slot`, a function slot of the UiNode `id`, may be given,
-/// each by its name: the project's own that fit it - its graphs but those
-/// placing the UiNode's own, and what it holds of other formats - sorted by
-/// name, then the library's entries that fit it and that the project holds
-/// no copy of, in the library's order. Fit at the types the UiNode is bound
-/// to now: a Table not wired yet lets any scene reading single values in.
+/// each by its name, sorted by it: what the nodes menu offers for the
+/// UiNode's scene (`placeable::entries`) that fits it - a library entry at
+/// its current version, never an older copy. Fit at the types the UiNode is
+/// bound to now: a Table not wired yet lets any scene reading single values
+/// in.
 pub fn scenes_fitting(
     document: &Document,
     library: &SceneLibrary,
@@ -105,36 +106,23 @@ pub fn scenes_fitting(
     let Some(node) = document.node(id) else {
         return Vec::new();
     };
+    let Some(into) = document.scene_of(id) else {
+        return Vec::new();
+    };
     let fits = |interface: &Interface| {
         slot.constraint
             .verify_fit(interface, node.payload.bound_types())
             .is_ok()
     };
-    let graphs = document
-        .scene_of(id)
-        .map(|scene| document.authored_scenes_placeable_in(scene))
-        .unwrap_or_default();
-    let mut in_project: Vec<(String, SceneToRun)> = document
-        .copies_and_tables()
-        .chain(graphs)
-        .filter(|(id, _)| document.interface(*id).is_some_and(fits))
-        .map(|(id, scene)| (scene.name().to_owned(), SceneToRun::Scene(id)))
-        .collect();
-    in_project.sort_by(|(a, _), (b, _)| a.cmp(b));
-    let in_library = library
-        .entries()
-        .iter()
-        .filter(|entry| fits(entry.interface().as_ref()))
-        .filter(|entry| {
-            let origin = Origin::Library {
-                entry: entry.id.clone(),
-                version_hash: entry.version_hash(),
-            };
-            document.existing_copy(&origin).is_none()
+    let mut fitting: Vec<(String, SceneToRun)> = placeable::entries(document, library, into)
+        .into_iter()
+        .filter(|entry| entry.placeable_here.is_ok())
+        .filter(|entry| entry.interface.as_deref().is_some_and(fits))
+        .filter_map(|entry| match entry.placing {
+            Placing::Scene(scene) => Some((entry.name, scene)),
+            Placing::InputOutput(_) => None,
         })
-        .map(|entry| {
-            let name = entry.id.display_name().to_owned();
-            (name, SceneToRun::Library(entry.id.clone()))
-        });
-    in_project.into_iter().chain(in_library).collect()
+        .collect();
+    fitting.sort_by(|(a, _), (b, _)| a.cmp(b));
+    fitting
 }

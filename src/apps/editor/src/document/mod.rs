@@ -63,7 +63,7 @@ use slots::{InputSlot, Interface, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
-use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// What a commit under an origin starting with this is: off the undo
 /// history, which excludes it (`command::History`).
@@ -393,6 +393,30 @@ impl Document {
     /// UiNode of `kind`: a rule or a Table of particles outside a particle
     /// scene, an Output in one. Errs as ours when `kind` calls a rule's entry as a
     /// scene, or places a scene's as a rule.
+    /// Whether the authored scene `into` may hold a UiNode placing the
+    /// project's entry `entry`, the reason why not otherwise: what
+    /// `Edit::AddNode` refuses, a cycle of placements included.
+    pub fn verify_may_place(&self, into: SceneId, entry: SceneId) -> Result<()> {
+        let kind = self.kind_placing(entry)?;
+        self.verify_may_hold(into, &kind)?;
+        self.verify_places_no_cycle(into, &kind.scenes())
+    }
+
+    /// Whether the authored scene `into` may hold a UiNode placing an entry
+    /// of `entry_kind` the project holds no copy of yet, the reason why not
+    /// otherwise.
+    pub fn verify_may_hold_entry_of(&self, into: SceneId, entry_kind: EntryKind) -> Result<()> {
+        let Some(scene_kind) = self.scene(into).and_then(EntryInProject::authored_kind) else {
+            return Err(internal_error!(
+                "placing a node in scene {into}, which holds none"
+            ));
+        };
+        match entry_kind.may_be_placed_in(scene_kind) {
+            true => Ok(()),
+            false => Err(no_rule_in_a_node_graph()),
+        }
+    }
+
     pub fn verify_may_hold(&self, scene: SceneId, kind: &UiNodeKind) -> Result<()> {
         let Some(scene_kind) = self.scene(scene).and_then(EntryInProject::authored_kind) else {
             return Err(internal_error!(
@@ -427,8 +451,7 @@ impl Document {
                 user_error!("a node graph holds no '{}'", table.table_use.name())
                     .fix("place it in a particle scene")
             }
-            (AuthoredSceneKind::Graph, _) => user_error!("a node graph holds no particle rule")
-                .fix("place it in a particle scene"),
+            (AuthoredSceneKind::Graph, _) => no_rule_in_a_node_graph(),
             (AuthoredSceneKind::Particles, _) => {
                 user_error!("a particle scene has no Output node: its outputs are its particles")
                     .fix("place it in a node graph")
@@ -660,6 +683,7 @@ impl Document {
         let mut document = Self::of(loro);
         document.entries = derived;
         document.project()?;
+        document.refresh_spots();
         Ok(document)
     }
 
@@ -803,6 +827,12 @@ fn is_particles_in_particles(
     placed: Option<AuthoredSceneKind>,
 ) -> bool {
     into == Some(AuthoredSceneKind::Particles) && placed == Some(AuthoredSceneKind::Particles)
+}
+
+/// Why a node graph refuses a particle rule: only a particle scene holds
+/// one.
+fn no_rule_in_a_node_graph() -> Error {
+    user_error!("a node graph holds no particle rule").fix("place it in a particle scene")
 }
 
 #[cfg(test)]

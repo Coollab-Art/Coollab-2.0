@@ -39,6 +39,7 @@ impl Document {
             self.change_events.touch_everything();
             return projected;
         };
+        self.refresh_spots();
         // Not for a big document: projecting it from scratch at every commit
         // would make a test of a large paste quadratic again.
         #[cfg(test)]

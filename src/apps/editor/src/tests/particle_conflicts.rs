@@ -58,7 +58,7 @@ fn place(editor: &mut TestEditor, scene: SceneId, file: &str) -> NodeId {
 
 fn place_population(editor: &mut TestEditor, scene: SceneId) -> NodeId {
     let node = editor.node(AddNode {
-        placing: crate::command::commands::Placing::OwnUiNode("particles.from_table".to_owned()),
+        placing: crate::command::commands::Placing::InputOutput("particles.from_table".to_owned()),
         scene,
         pos: Pos2::ZERO,
     });
@@ -520,7 +520,7 @@ fn a_rule_completing_a_wire_turns_off_what_conflicts() {
     let particles = add_particle_scene(&mut editor);
     let click = place(&mut editor, particles, "click.clbparticlerule");
     let value = editor.node(AddNode {
-        placing: Placing::OwnUiNode("value.number".to_owned()),
+        placing: Placing::InputOutput("value.number".to_owned()),
         scene: particles,
         pos: Pos2::ZERO,
     });
@@ -706,7 +706,7 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
     let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
     let gravity = place(&mut editor, particles, "gravity.clbparticlerule");
     let strength = editor.node(AddNode {
-        placing: Placing::OwnUiNode("value.number".to_owned()),
+        placing: Placing::InputOutput("value.number".to_owned()),
         scene: particles,
         pos: Pos2::ZERO,
     });

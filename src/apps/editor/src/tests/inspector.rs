@@ -18,7 +18,7 @@ use slots::prelude::{ColorValue, EnumValue, Value, Vector3Value};
 fn place_value(editor: &mut TestEditor, id: &str) -> NodeId {
     let scene = editor.shown_scene();
     let node = editor.node(AddNode {
-        placing: Placing::OwnUiNode(id.to_owned()),
+        placing: Placing::InputOutput(id.to_owned()),
         scene,
         pos: Pos2::ZERO,
     });

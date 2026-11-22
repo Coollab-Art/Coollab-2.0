@@ -456,11 +456,15 @@ fn show_picks(
                     if fitting.is_empty() {
                         ui.label("No scene fits");
                     }
+                    // A library entry is picked through the project's copy of
+                    // it.
+                    let picked_from_library = (picked.and_then(|picked| document.scene(picked)))
+                        .and_then(|picked| picked.origin()?.entry());
                     for (name, placing) in fitting {
-                        let is_picked = matches!(
-                            placing,
-                            SceneToRun::Scene(placed) if Some(placed) == picked
-                        );
+                        let is_picked = match &placing {
+                            SceneToRun::Scene(placed) => Some(*placed) == picked,
+                            SceneToRun::Library(entry) => picked_from_library == Some(entry),
+                        };
                         if ui.selectable_label(is_picked, name).clicked() {
                             commands.push(graph::PickScene {
                                 node: id,

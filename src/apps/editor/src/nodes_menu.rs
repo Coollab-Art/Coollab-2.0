@@ -1,13 +1,13 @@
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, EntryInProject, PlacingRule, SceneId, UiNodeKind};
+use crate::document::{Document, PlacingRule, SceneId};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
+use crate::placeable::{self, PlaceableEntry};
 use compiler::particles::ReflectedRule;
-use coollab_formats::{AuthoredSceneKind, OwnUiNodeEntry, RuleId, own_ui_node_entries};
-use coollab_scenes::{LibraryEntry, SceneLibrary};
+use coollab_formats::RuleId;
+use coollab_scenes::{GroupBox, SceneLibrary};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use std::sync::{Arc, Mutex};
-use strum::IntoEnumIterator;
 
 /// The two places the menu's scenes come from.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -60,9 +60,9 @@ fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
 }
 
 /// The grid of every entry, from the library or the project, as the user
-/// picks at the top, to place in the authored scene `into`: only what a
-/// scene of its kind may hold - particle rules only in a particle scene.
-/// Returns the entry the user picked, if any.
+/// picks at the top, to place in the authored scene `into`: only what it may
+/// hold - particle rules only in a particle scene. Returns the entry the user
+/// picked, if any.
 fn nodes_menu(
     ui: &mut egui::Ui,
     library: &SceneLibrary,
@@ -79,13 +79,76 @@ fn nodes_menu(
     });
     ui.data_mut(|data| data.insert_temp(source_id, source));
     ui.separator();
-    let kind = (document.scene(into))
-        .and_then(EntryInProject::authored_kind)
-        .unwrap_or(AuthoredSceneKind::Graph);
+    // TODO(Editor) one flat grid per source until the menu lays the entries
+    // out in tabs and group boxes, by their spots. See `Nodes Menu,
+    // Categories.md`.
+    let entries = placeable::entries(document, library, into);
+    let mut offered: Vec<&PlaceableEntry> = (entries.iter())
+        .filter(|entry| entry.placeable_here.is_ok())
+        .filter(|entry| match source {
+            Source::Library => matches!(entry.placing, Placing::Scene(SceneToRun::Library(_))),
+            Source::Project => entry.owned_by_project,
+            Source::Graph => matches!(entry.placing, Placing::InputOutput(_)),
+        })
+        .collect();
+    offered.sort_by_key(|entry| entry.name.to_lowercase());
     match source {
-        Source::Library => library_menu(ui, library, document, into, kind),
-        Source::Project => project_menu(ui, document, into, kind),
-        Source::Graph => graph_menu(ui, kind),
+        Source::Library | Source::Project => {
+            entries_grid(ui, library, document, into, &offered, source)
+        }
+        Source::Graph => graph_menu(ui, &offered),
+    }
+}
+
+/// `offered` as a grid of tiles, a rule's hovered with what placing it does.
+fn entries_grid(
+    ui: &mut egui::Ui,
+    library: &SceneLibrary,
+    document: &Document,
+    into: SceneId,
+    offered: &[&PlaceableEntry],
+    source: Source,
+) -> Option<Placing> {
+    if offered.is_empty() && source == Source::Project {
+        ui.weak("Nothing in the project yet: File > Import files..., or drop files on the canvas.");
+        return None;
+    }
+    egui::ScrollArea::vertical()
+        .id_salt("nodes_menu_scroll")
+        .show(ui, |ui| {
+            let tiles = (offered.iter()).map(|entry| (entry.name.as_str(), entry.placing.clone()));
+            let (clicked, hovered) = node_grid(ui, egui::Id::new("nodes_menu_grid"), tiles);
+            if let Some((placing, response)) = hovered
+                && let Some(entry) = offered.iter().find(|entry| entry.placing == placing)
+                && let Some(rule) = rule_of(library, document, &placing)
+            {
+                let description = entry.metadata.description.as_deref();
+                show_rule_hover(response, document, into, rule, description);
+            }
+            clicked
+        })
+        .inner
+}
+
+/// The rule `placing` places, reflected, and the version that keys what is
+/// worked out of it; `None` for anything else.
+fn rule_of(
+    library: &SceneLibrary,
+    document: &Document,
+    placing: &Placing,
+) -> Option<(Arc<ReflectedRule>, u64)> {
+    match placing {
+        Placing::Scene(SceneToRun::Library(id)) => {
+            let entry = library.find(id)?;
+            Some((entry.rule()?.clone(), entry.version_hash()))
+        }
+        Placing::Scene(SceneToRun::Scene(id)) => {
+            let rule = document.entries().rules.get(&RuleId::of_entry(*id))?;
+            let reflected = rule.reflected.as_ref().ok()?.clone();
+            // Changes with the document: worked out again only then.
+            Some((reflected, egui::Id::new((id, document.revision())).value()))
+        }
+        Placing::InputOutput(_) => None,
     }
 }
 
@@ -98,7 +161,7 @@ fn show_rule_hover(
     response: egui::Response,
     document: &Document,
     into: SceneId,
-    (rule, version): (&Arc<ReflectedRule>, u64),
+    (rule, version): (Arc<ReflectedRule>, u64),
     description: Option<&str>,
 ) {
     response.on_hover_ui(|ui| {
@@ -121,7 +184,7 @@ fn show_rule_hover(
             _ => {
                 // Nothing to say when the scene does not project, which its
                 // compile reports.
-                let placing = document.placing_rule(into, rule).unwrap_or_default();
+                let placing = document.placing_rule(into, &rule).unwrap_or_default();
                 ui.data_mut(|data| data.insert_temp(placing_id, (key, placing.clone())));
                 placing
             }
@@ -148,121 +211,37 @@ fn show_rule_hover(
 /// scene's compile key.
 type PlacingKey = (u64, Option<u64>);
 
-/// The UiNodes a scene of `kind` holds of its own, by what they are: its
-/// values, its inputs, its outputs, its population. Buttons rather than
-/// tiles: there are many, and none has a picture to show.
-fn graph_menu(ui: &mut egui::Ui, kind: AuthoredSceneKind) -> Option<Placing> {
-    let entries =
-        || (own_ui_node_entries().iter()).filter(move |entry| entry.kind.may_be_placed_in(kind));
+/// The UiNodes a scene holds of its own, by their group box: its values, its
+/// inputs, its outputs, its Tables of particles. Buttons rather than tiles:
+/// there are many, and none has a picture to show.
+fn graph_menu(ui: &mut egui::Ui, offered: &[&PlaceableEntry]) -> Option<Placing> {
+    let group_box =
+        |entry: &PlaceableEntry| (entry.spots.first()).and_then(|spot| spot.group_box.clone());
+    let mut boxes: Vec<GroupBox> = offered
+        .iter()
+        .filter_map(|entry| group_box(entry))
+        .collect();
+    boxes.sort();
+    boxes.dedup();
     let mut picked = None;
     egui::ScrollArea::vertical()
         .id_salt("nodes_menu_graph_scroll")
         .show(ui, |ui| {
-            for section in OwnSection::iter() {
-                let in_section =
-                    |entry: &&OwnUiNodeEntry| OwnSection::of(&entry.kind) == Some(section);
-                if !entries().any(|entry| in_section(&entry)) {
-                    continue;
-                }
-                ui.heading(section.heading());
+            for shown in boxes {
+                ui.heading(shown.label());
                 ui.horizontal_wrapped(|ui| {
-                    let under = entries().filter(in_section);
-                    for entry in under {
+                    for entry in offered
+                        .iter()
+                        .filter(|entry| group_box(entry).as_ref() == Some(&shown))
+                    {
                         if ui.button(&entry.name).clicked() && picked.is_none() {
-                            picked = Some(Placing::OwnUiNode(entry.id.clone()));
+                            picked = Some(entry.placing.clone());
                         }
                     }
                 });
             }
         });
     picked
-}
-
-/// A section of the Graph tab.
-#[derive(Clone, Copy, PartialEq, strum::EnumIter)]
-enum OwnSection {
-    Values,
-    Inputs,
-    Outputs,
-    Particles,
-}
-
-impl OwnSection {
-    fn heading(self) -> &'static str {
-        match self {
-            OwnSection::Values => "Values",
-            OwnSection::Inputs => "Inputs",
-            OwnSection::Outputs => "Outputs",
-            OwnSection::Particles => "Particles",
-        }
-    }
-
-    /// The section listing a UiNode of `kind`; `None` for one placing a
-    /// scene or a rule.
-    fn of(kind: &UiNodeKind) -> Option<Self> {
-        match kind {
-            UiNodeKind::Value(_) => Some(OwnSection::Values),
-            UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) => Some(OwnSection::Inputs),
-            UiNodeKind::Output(_) => Some(OwnSection::Outputs),
-            UiNodeKind::TableOfParticles(_) => Some(OwnSection::Particles),
-            UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => None,
-        }
-    }
-}
-
-/// The project's authored scenes that may be placed in the scene `into`,
-/// of `kind`, then the entries the user brought into the project - its
-/// particle rules only in a particle scene.
-fn project_menu(
-    ui: &mut egui::Ui,
-    document: &Document,
-    into: SceneId,
-    kind: AuthoredSceneKind,
-) -> Option<Placing> {
-    let offered =
-        |id: SceneId| (document.kind_placing(id)).is_ok_and(|placed| placed.may_be_placed_in(kind));
-    let graphs: Vec<(&str, Placing)> = document
-        .authored_scenes_placeable_in(into)
-        .into_iter()
-        .filter(|(id, _)| offered(*id))
-        .map(|(id, scene)| (scene.name(), Placing::Scene(SceneToRun::Scene(id))))
-        .collect();
-    let imported: Vec<(&str, Placing)> = document
-        .imported_scenes()
-        .into_iter()
-        .filter(|(id, _)| offered(*id))
-        .map(|(id, scene)| (scene.name(), Placing::Scene(SceneToRun::Scene(id))))
-        .collect();
-    egui::ScrollArea::vertical()
-        .id_salt("nodes_menu_project_scroll")
-        .show(ui, |ui| {
-            let mut picked = None;
-            if !graphs.is_empty() {
-                ui.heading("Scenes");
-                (picked, _) = node_grid(ui, egui::Id::new("nodes_menu_project_graphs"), graphs);
-                ui.heading("Imported");
-            }
-            if imported.is_empty() {
-                ui.weak(
-                    "Nothing imported yet: File > Import files..., or drop files on the canvas.",
-                );
-                return picked;
-            }
-            let (clicked, hovered) =
-                node_grid(ui, egui::Id::new("nodes_menu_project_grid"), imported);
-            if let Some((Placing::Scene(SceneToRun::Scene(id)), response)) = hovered
-                && let Some(copy) = document.scene(id)
-                && let Some(Ok(rule)) = (document.entries().rules.get(&RuleId::of_entry(id)))
-                    .map(|rule| rule.reflected.as_ref())
-            {
-                // Changes with the document: worked out again only then.
-                let version = egui::Id::new((id, document.revision())).value();
-                let description = copy.metadata().description.as_deref();
-                show_rule_hover(response, document, into, (rule, version), description);
-            }
-            picked.or(clicked)
-        })
-        .inner
 }
 
 /// `nodes` as a grid, three a row; the one clicked, if any, and the one
@@ -290,44 +269,6 @@ fn node_grid<'a>(
         }
     });
     (picked, hovered)
-}
-
-/// The library's entries a scene of `kind` may hold: its particle rules
-/// only in a particle scene. An entry the project holds no copy of yet has
-/// no id to place a UiNode by: what it would be placed as answers instead
-/// (`EntryKind::may_be_placed_in`, which `UiNodeKind::may_be_placed_in`
-/// answers for it).
-fn library_menu(
-    ui: &mut egui::Ui,
-    library: &SceneLibrary,
-    document: &Document,
-    into: SceneId,
-    kind: AuthoredSceneKind,
-) -> Option<Placing> {
-    let offered = |entry: &&LibraryEntry| entry.source().entry_kind().may_be_placed_in(kind);
-    // TODO(Editor) one flat grid until the menu lays the entries out in tabs
-    // and group boxes, by what they work on and their metadata's categories.
-    // See `Nodes Menu, Categories.md`.
-    egui::ScrollArea::vertical()
-        .id_salt("nodes_menu_scroll")
-        .show(ui, |ui| {
-            let mut nodes: Vec<(&str, Placing)> = (library.entries().iter())
-                .filter(offered)
-                .map(|node| (node.id.display_name(), Placing::from(node.id.clone())))
-                .collect();
-            nodes.sort_by_key(|(name, _)| name.to_lowercase());
-            let (clicked, hovered) = node_grid(ui, egui::Id::new("nodes_menu_grid"), nodes);
-            if let Some((Placing::Scene(SceneToRun::Library(entry)), response)) = hovered
-                && let Some(entry) = library.find(&entry)
-                && let Some(rule) = entry.rule()
-            {
-                let description = entry.metadata().description;
-                let rule = (rule, entry.version_hash());
-                show_rule_hover(response, document, into, rule, description.as_deref());
-            }
-            clicked
-        })
-        .inner
 }
 
 /// The nodes menu, centred on screen and covering most of it - the shape

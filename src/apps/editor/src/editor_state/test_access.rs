@@ -1,6 +1,6 @@
 use super::EditorState;
 use crate::command::{Answer, Command, History, Palette, Reply};
-use crate::document::{Document, NodeId};
+use crate::document::{Document, Edit, NodeId};
 use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::NodeGraphState;
 use crate::performance_report::PerformanceBundle;
@@ -89,6 +89,11 @@ impl EditorState {
     /// For a test that edits a UiNode's file, as the watcher would.
     pub fn scene_library_mut(&mut self) -> &mut SceneLibrary {
         &mut self.scene_library
+    }
+
+    /// Applies `edits` off the history: what no command does yet.
+    pub fn apply_unrecorded(&mut self, edits: Vec<Edit>) -> utils::Result<()> {
+        self.document.apply_unrecorded(edits)
     }
 
     /// Whether a compile is in flight, a command's work is still waiting on

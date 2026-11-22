@@ -169,12 +169,12 @@ fn a_picked_scene_is_called_on_each_row() {
         .collect();
     assert_eq!(preview_values(&mut editor), doubled);
 
-    let copy = picked(&editor, on_each_row);
+    // The library entry stands for the project's copy of it.
     let node = editor.document().node(on_each_row).unwrap();
     let slot = node.payload.function_slots().next().unwrap();
     let fitting = scenes_fitting(editor.document(), editor.scene_library(), on_each_row, slot);
     assert_eq!(fitting.len(), 1);
-    assert_eq!(fitting[0].1, SceneToRun::Scene(copy));
+    assert_eq!(fitting[0].1, built_in("test.double_x").into());
 }
 
 /// A picked scene deleted leaves an error on the UiNode, which the user

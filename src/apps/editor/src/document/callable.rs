@@ -12,8 +12,10 @@
 use super::store::StoredScene;
 use super::{Asset, AssetId, AuthoredSceneSpec, Document, EntrySource, NodeId, SceneId};
 use compiler::particles::ReflectedRule;
-use coollab_formats::{GraphScene, ParticleRuleText, ParticleRules, ParticleScene, RuleId};
-use coollab_scenes::{CopySource, SceneCopySource};
+use coollab_formats::{
+    GraphScene, ParticleRuleText, ParticleRules, ParticleScene, RuleId, rule_pins,
+};
+use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
 use runtime::TableId;
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes};
 use std::collections::{BTreeMap, BTreeSet};
@@ -96,6 +98,10 @@ fn locate_on_disk(
 pub struct DerivedEntries {
     pub scenes: CallableScenes,
     pub rules: BTreeMap<RuleId, DerivedRule>,
+    /// Where the menus list each entry ([`coollab_scenes::entry_spots`]),
+    /// worked out again after every projection ([`Document::refresh_spots`]),
+    /// never per frame.
+    pub spots: BTreeMap<SceneId, Vec<EntrySpot>>,
 }
 
 /// A particle rule of the project, reflected: what a particle scene compiles,
@@ -108,6 +114,31 @@ pub struct DerivedRule {
     source_hash: u64,
     /// Why it does not load, when it does not.
     pub reflected: Result<Arc<ReflectedRule>>,
+}
+
+impl Document {
+    /// Works out where the menus list each entry of the project again: its
+    /// interface or a rule's reflection, and its metadata, may have changed.
+    pub(super) fn refresh_spots(&mut self) {
+        let spots = (self.scenes.iter())
+            .map(|(&id, scene)| {
+                let spots = match self.entries.rules.get(&RuleId::of_entry(id)) {
+                    Some(rule) => (rule.reflected.as_ref().ok())
+                        .and_then(|rule| {
+                            let dimension = rule.dimensions().next()?;
+                            let pins = rule_pins(rule, dimension)?;
+                            Some(entry_spots(&pins, &scene.metadata, Some(rule)))
+                        })
+                        .unwrap_or_default(),
+                    None => (self.interface(id))
+                        .map(|interface| entry_spots(interface, &scene.metadata, None))
+                        .unwrap_or_default(),
+                };
+                (id, spots)
+            })
+            .collect();
+        self.entries.spots = spots;
+    }
 }
 
 impl DerivedEntries {

@@ -21,6 +21,7 @@ mod palette;
 mod particle_conflicts;
 mod particles;
 mod picked_scenes;
+mod placeable;
 mod pin_values;
 mod preview;
 mod profiler;

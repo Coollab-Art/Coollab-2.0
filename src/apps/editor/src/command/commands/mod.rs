@@ -38,7 +38,7 @@ use crate::document::{
     AssetFile, AssetId, AssetPlan, Edit, NewVersion, NodeId, PortableAsset, PortableNodes,
     PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
-use coollab_formats::own_ui_node;
+use coollab_formats::input_output_entry;
 use coollab_scenes::LibraryEntryId;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
@@ -160,12 +160,12 @@ pub enum SceneToRun {
 }
 
 /// What a node is placed from: a scene it runs, or a node of the graph's
-/// own, by its id in the nodes menu (`coollab_formats::own_ui_node_entries`).
-/// Written as a [`SceneToRun`], or `{ "own_ui_node": "input.number" }`.
+/// own, by its id in the nodes menu (`coollab_formats::input_output_entries`).
+/// Written as a [`SceneToRun`], or `{ "input_output": "input.number" }`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Placing {
-    OwnUiNode(String),
+    InputOutput(String),
     #[serde(untagged)]
     Scene(SceneToRun),
 }
@@ -230,8 +230,8 @@ impl Placing {
     fn name(&self) -> String {
         match self {
             Placing::Scene(scene) => scene.name(),
-            Placing::OwnUiNode(id) => {
-                own_ui_node(id).map_or_else(|| id.clone(), |entry| entry.name.clone())
+            Placing::InputOutput(id) => {
+                input_output_entry(id).map_or_else(|| id.clone(), |entry| entry.name.clone())
             }
         }
     }
@@ -241,7 +241,11 @@ impl Placing {
     fn interface<'a>(&self, ctx: &'a CommandContext) -> Option<Cow<'a, Interface>> {
         match self {
             Placing::Scene(scene) => scene.interface(ctx).map(Cow::Borrowed),
-            Placing::OwnUiNode(id) => own_ui_node(id)?.kind.own_interface()?.ok().map(Cow::Owned),
+            Placing::InputOutput(id) => input_output_entry(id)?
+                .kind
+                .own_interface()?
+                .ok()
+                .map(Cow::Owned),
         }
     }
 
@@ -249,7 +253,7 @@ impl Placing {
     fn require(&self, ctx: &CommandContext) -> Availability {
         match self {
             Placing::Scene(scene) => scene.require(ctx),
-            Placing::OwnUiNode(id) => match self.interface(ctx) {
+            Placing::InputOutput(id) => match self.interface(ctx) {
                 Some(_) => Availability::Available,
                 None => Availability::Unavailable {
                     reason: format!(
@@ -316,8 +320,8 @@ fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> R
             let entry = to_run.scene(ctx)?;
             ctx.document.kind_placing(entry)?
         }
-        Placing::OwnUiNode(id) => {
-            let entry = own_ui_node(id)
+        Placing::InputOutput(id) => {
+            let entry = input_output_entry(id)
                 .with_context(|| format!("no node of a graph's own has the id {id}"))
                 .fix("pick one in the nodes menu's Graph tab")?;
             ctx.document.with_slot_id_free_in(scene, entry.kind.clone())

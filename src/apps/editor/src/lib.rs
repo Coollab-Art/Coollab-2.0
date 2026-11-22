@@ -52,6 +52,7 @@ mod inspector;
 mod logging;
 mod node_graph;
 mod nodes_menu;
+mod placeable;
 mod performance_report;
 mod preview;
 mod preview_capture;
