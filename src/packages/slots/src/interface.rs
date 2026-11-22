@@ -1,8 +1,8 @@
 use crate::prelude::Value;
 use crate::{
     Accepts, Archetype, ArchetypePart, EditingSpec, FunctionSlot, InheritedRole, InputContent,
-    InputSlotContract, OutputContent, OutputSlotContract, Produces, Role, Signature, SimpleType,
-    SlotId, SlotPath,
+    InputSlotContract, OptionId, OutputContent, OutputSlotContract, Produces, Role, Signature,
+    SimpleType, SlotId, SlotPath,
 };
 use utils::Result;
 
@@ -52,8 +52,16 @@ impl InputSlot {
     }
 
     /// Fed where nothing is wired by `default`, edited as `editing_spec`
-    /// says.
-    pub fn with_default(self, default: Value, editing_spec: EditingSpec) -> Self {
+    /// says. A dropdown's options are also the contract's, their labels
+    /// normalized into ids, so the two cannot disagree.
+    pub fn with_default(mut self, default: Value, editing_spec: EditingSpec) -> Self {
+        let dropdown = editing_spec.options();
+        if let (false, Some(simple)) = (dropdown.is_empty(), self.contract.simple_mut()) {
+            simple.options = OptionId::normalized_distinct(
+                dropdown.iter().map(|option| option.as_string.as_str()),
+                &[],
+            );
+        }
         Self {
             default: Some(default),
             editing_spec,

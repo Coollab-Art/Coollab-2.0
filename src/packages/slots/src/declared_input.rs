@@ -80,7 +80,11 @@ impl DeclaredInput {
         );
         if let Some(simple) = contract.simple_mut() {
             simple.domain = self.domain;
-            simple.options = self.options.clone();
+            // An Enum's are its dropdown's (`InputSlot::with_default`); any other kind's are
+            // refused by the verification.
+            if self.slot_type.kind() != &TypeKind::Enum {
+                simple.options = self.options.clone();
+            }
         }
         contract.used_when = self.used_when.clone();
         let (default, editing_spec) = match self.slot_type.kind() {
@@ -90,7 +94,7 @@ impl DeclaredInput {
                         "remove `editing`: an Enum is edited by the dropdown of its options",
                     ));
                 }
-                let options = self.enum_options();
+                let options = self.enum_options()?;
                 let default = Value::Enum(self.enum_default(&options)?);
                 (default, EditingSpec::of_options(options))
             }
@@ -168,13 +172,21 @@ impl DeclaredInput {
         }
     }
 
-    fn enum_options(&self) -> Vec<EnumOption> {
-        (self.options.iter().zip(0..))
+    /// A user error when one is listed twice: the dropdown would tell them apart by a suffix the
+    /// file never wrote.
+    fn enum_options(&self) -> Result<Vec<EnumOption>> {
+        for (index, option) in self.options.iter().enumerate() {
+            if self.options.iter().take(index).any(|earlier| earlier == option) {
+                return Err(user_error!("the option `{option}` is listed twice")
+                    .fix("remove one, or rename it"));
+            }
+        }
+        Ok((self.options.iter().zip(0..))
             .map(|(option, as_int)| EnumOption {
                 as_int,
                 as_string: option.as_str().to_owned(),
             })
-            .collect()
+            .collect())
     }
 }
 
@@ -257,6 +269,14 @@ mod tests {
     fn an_enum_default_none_of_its_options_is_refused() {
         let declared = read(
             r#"[{"id": "mode", "type": {"kind": "Enum"}, "options": ["calm", "wild"], "default": "wlid"}]"#,
+        );
+        assert!(declared_input_slots(&declared).is_err());
+    }
+
+    #[test]
+    fn an_enum_listing_an_option_twice_is_refused() {
+        let declared = read(
+            r#"[{"id": "mode", "type": {"kind": "Enum"}, "options": ["calm", "wild", "calm"]}]"#,
         );
         assert!(declared_input_slots(&declared).is_err());
     }

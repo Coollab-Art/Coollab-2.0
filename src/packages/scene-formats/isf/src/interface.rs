@@ -10,8 +10,8 @@ use compiler::image::rendered_image_slot;
 use slots::prelude::ColorValue;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth,
-    ColorAccepts, ColorParts, ColorSpace, EditingSpec, Encoding, FloatWidth, InheritedRole,
-    InputSlot, InputSlotContract, Interface, NormalizedWidth, OptionId, OutputSlot,
+    ColorAccepts, ColorParts, ColorSpace, Encoding, FloatWidth, InheritedRole,
+    InputSlot, InputSlotContract, Interface, NormalizedWidth, OutputSlot,
     OutputSlotContract, Part, Produces, RadianceToColor, Role, Shape, SimpleType, SlotId,
 };
 use std::collections::HashSet;
@@ -139,47 +139,31 @@ fn input_slot(
     id: SlotId,
     role: Option<Role>,
 ) -> Result<Option<InputSlot>> {
-    let (slot_type, accepts, default, editing_spec) = match &input.input_type {
+    let mut slot = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
         // A display colour: light wired in is shown first, tonemapped by
         // default.
         // TODO(Color) a filter's output follows its first image input, light
         // staying light.
-        isf::InputType::Image {} => (
+        isf::InputType::Image {} => InputSlot::new(InputSlotContract::new(
+            id,
             SimpleType::COLOR_IMAGE,
             image_accepts(),
-            None,
-            EditingSpec::default(),
-        ),
+        )),
         input_type => {
             let encoding = value_encoding(input_type)?;
             let (default, editing_spec) = value_input_of_type(input_type)?;
-            (
+            let contract = InputSlotContract::new(
+                id,
                 SimpleType::storing(&encoding, Shape::Single),
                 Accepts::only(encoding),
-                Some(default),
-                editing_spec,
-            )
+            );
+            InputSlot::new(contract).with_default(default, editing_spec)
         }
     };
-    let mut contract = InputSlotContract::new(id, slot_type, accepts);
-    contract.role = role;
-    if let Some(simple) = contract.simple_mut() {
-        simple.options = OptionId::normalized_distinct(
-            editing_spec
-                .options()
-                .iter()
-                .map(|option| option.as_string.as_str()),
-            &[],
-        );
-    }
-    Ok(Some(InputSlot {
-        contract,
-        label: Some(input.LABEL.clone().unwrap_or_else(|| input.NAME.clone())),
-        description: None,
-        default,
-        editing_spec,
-    }))
+    slot.contract.role = role;
+    slot.label = Some(input.LABEL.clone().unwrap_or_else(|| input.NAME.clone()));
+    Ok(Some(slot))
 }
 
 /// The encoding an ISF value input's slot accepts, which says its kind: the
@@ -210,7 +194,7 @@ mod tests {
     use super::*;
     use crate::compile::ParsedStages;
     use crate::parse_isf;
-    use slots::ColorStorage;
+    use slots::{ColorStorage, OptionId};
     use slots::{Archetype, ClockRole};
 
     fn interface(inputs: &str) -> (Interface, Vec<String>) {

@@ -26,7 +26,7 @@ use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
     Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth,
     FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
-    NormalizedWidth, OptionId, OutputSlot, OutputSlotContract, Produces, QuickFix, Role,
+    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role,
     SimpleType, SlotId, Table, TypeKind,
 };
 use tasks::TaskContext;
@@ -384,23 +384,16 @@ fn image_pixels_interface() -> Result<Interface> {
         SimpleType::COLOR_IMAGE,
         DtnImagePixels::image_accepts(),
     ));
-    let keep_by = {
-        let mut contract = InputSlotContract::new(
-            SlotId::new("keep_by")?,
-            SimpleType::single(TypeKind::Enum),
-            Accepts::only(Encoding::Enum),
-        );
-        let editing = KeepPixelsBy::editing_spec();
-        if let Some(simple) = contract.simple_mut() {
-            simple.options = OptionId::normalized_distinct(
-                (editing.options().iter()).map(|option| option.as_string.as_str()),
-                &[],
-            );
-        }
-        let default = KeepPixelsBy::default_value()
-            .internal_context("keeping pixels by something has an option")?;
-        InputSlot::new(contract).with_default(default, editing)
-    };
+    let keep_by = InputSlot::new(InputSlotContract::new(
+        SlotId::new("keep_by")?,
+        SimpleType::single(TypeKind::Enum),
+        Accepts::only(Encoding::Enum),
+    ))
+    .with_default(
+        KeepPixelsBy::default_value()
+            .internal_context("keeping pixels by something has an option")?,
+        KeepPixelsBy::editing_spec(),
+    );
     let threshold = InputSlot::new(InputSlotContract::new(
         SlotId::new("threshold")?,
         SimpleType::single(TypeKind::Number),
