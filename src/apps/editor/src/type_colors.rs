@@ -111,6 +111,15 @@ impl Family {
     }
 }
 
+/// The colour of `node`'s header: its family's, or black, as in Coollab 1,
+/// while what it places is gone or does not load - apart from every family.
+pub fn header_color(node: &UiNode, theme: Theme) -> Color32 {
+    match node.interface() {
+        Some(_) => Family::of_node(node).color(theme),
+        None => Color32::BLACK,
+    }
+}
+
 /// How many dots a pin of `slot_type` shows: the dimension of a single
 /// value of 1, 2 or 3 numbers, 0 for anything else.
 pub fn pin_dots(slot_type: &SlotType) -> u8 {
@@ -125,7 +134,10 @@ pub fn pin_dots(slot_type: &SlotType) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::{AuthoredSceneSpec, Document, imagined_node};
+    use coollab_formats::SceneCall;
     use egui::ecolor;
+    use runtime::SceneId;
     use slots::{Shape, SimpleType, TypeKind};
     use strum::IntoEnumIterator;
 
@@ -225,6 +237,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A UiNode placing a scene the project doesn't hold is black, whatever
+    /// the theme.
+    #[test]
+    fn a_ui_node_whose_scene_is_gone_is_black() {
+        let document = Document::new();
+        let kind = UiNodeKind::Scene(SceneCall::new(SceneId::from_raw(1)));
+        let node = UiNode::new(
+            document.entries(),
+            kind,
+            imagined_node(),
+            AuthoredSceneSpec::Graph,
+        );
+        assert_eq!(header_color(&node, Theme::Dark), Color32::BLACK);
+        assert_eq!(header_color(&node, Theme::Light), Color32::BLACK);
     }
 
     #[test]
