@@ -14,7 +14,7 @@ use crate::document::{
     AuthoredSceneSpec, Document, EntryInProject, PlacingRule, SceneId, UiNode, imagined_node,
 };
 use crate::node_graph::{GraphContent, NodesMenuContext, NodesMenuRequest, canvas_style};
-use crate::placeable::{self, Fits};
+use crate::placeable::{self, Fits, WireToFit};
 use crate::theme::Theme;
 use crate::type_colors::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
@@ -234,7 +234,7 @@ fn push_placing(
             scene,
             pos: at,
         }),
-        NodesMenuContext::CompleteWire(dangling) => {
+        NodesMenuContext::Wire(WireToFit::Dangling(dangling)) => {
             commands.push(commands::graph::AddNodeCompletingWire {
                 placing,
                 pos: at,
@@ -242,12 +242,14 @@ fn push_placing(
                 input,
             })
         }
-        NodesMenuContext::InsertIntoWire(wire) => commands.push(commands::graph::AddNodeIntoWire {
-            placing,
-            wire,
-            center: at,
-            input,
-        }),
+        NodesMenuContext::Wire(WireToFit::Between(wire)) => {
+            commands.push(commands::graph::AddNodeIntoWire {
+                placing,
+                wire,
+                center: at,
+                input,
+            })
+        }
     }
 }
 

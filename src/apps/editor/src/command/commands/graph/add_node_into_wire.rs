@@ -40,7 +40,7 @@ impl AddNodeIntoWire {
     fn pins(&self, ctx: &CommandContext) -> Result<(SlotId, SlotId)> {
         let interface = (self.placing.interface(ctx))
             .with_context(|| format!("{} is gone", self.placing.name()))?;
-        let fits = fit(ctx.document, &interface, WireToFit::Through(self.wire))
+        let fits = fit(ctx.document, &interface, WireToFit::Between(self.wire))
             .with_context(|| format!("{} cannot sit on the wire", self.placing.name()))
             .map_err(|error| error.fix("place it beside the wire instead"))?;
         Ok((fits.input(self.input.as_ref())?, fits.output()?))

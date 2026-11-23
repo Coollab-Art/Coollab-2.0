@@ -52,7 +52,7 @@ impl PlaceableEntry<'_> {
     /// first.
     pub fn fit(&self, document: &Document, context: NodesMenuContext) -> Result<Fits> {
         self.placeable_here.clone()?;
-        let Some(wire) = context.wire_to_fit() else {
+        let Some(wire) = context.wire() else {
             return Ok(Fits::default());
         };
         let interface = self
@@ -64,14 +64,32 @@ impl PlaceableEntry<'_> {
 }
 
 /// A wire an entry not placed yet is offered for.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema)]
 pub enum WireToFit {
-    /// Dropped from an output: it feeds one of the entry's main inputs.
-    FromOutput(OutPin<NodeId>),
-    /// Dropped from an input: one of the entry's main outputs feeds it.
-    ToInput(InPin<NodeId>),
-    /// The entry is inserted into it.
-    Through(Wire<NodeId>),
+    /// Dropped in empty space: the entry lands on its loose end.
+    Dangling(DanglingWire),
+    /// The entry goes between its two ends, centred on the `+` clicked.
+    Between(#[schemars(with = "crate::command::schema::Wire")] Wire<NodeId>),
+}
+
+/// A wire dropped in empty space, waiting for a UiNode to land on its loose end.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema)]
+pub enum DanglingWire {
+    /// Dragged from an output pin: it feeds one of the new UiNode's main
+    /// inputs.
+    FromOutput(#[schemars(with = "crate::command::schema::OutPin")] OutPin<NodeId>),
+    /// Dragged from an input pin: the new UiNode's main output feeds it.
+    ToInput(#[schemars(with = "crate::command::schema::InPin")] InPin<NodeId>),
+}
+
+impl DanglingWire {
+    /// The UiNode it hangs from.
+    pub fn node(&self) -> NodeId {
+        match self {
+            DanglingWire::FromOutput(pin) => pin.node,
+            DanglingWire::ToInput(pin) => pin.node,
+        }
+    }
 }
 
 /// The pins of an entry a wire goes through ([`fit`]).
@@ -108,15 +126,15 @@ impl Fits {
 /// into a dragged input, both when inserted into a wire. Why not otherwise.
 pub fn fit(document: &Document, interface: &Interface, wire: WireToFit) -> Result<Fits> {
     match wire {
-        WireToFit::FromOutput(from) => Ok(Fits {
+        WireToFit::Dangling(DanglingWire::FromOutput(from)) => Ok(Fits {
             inputs: inputs_accepting(document, interface, from)?,
             output: None,
         }),
-        WireToFit::ToInput(to) => Ok(Fits {
+        WireToFit::Dangling(DanglingWire::ToInput(to)) => Ok(Fits {
             inputs: Vec::new(),
             output: Some(output_plugging(document, interface, None, to)?),
         }),
-        WireToFit::Through(wire) => {
+        WireToFit::Between(wire) => {
             let inputs = inputs_accepting(document, interface, wire.from)?;
             let fed = inputs.first().map(|input| (input, wire.from));
             let output = output_plugging(document, interface, fed, wire.to)?;

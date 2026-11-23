@@ -6,8 +6,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Edit, input_id, output_id};
-use crate::node_graph::{DanglingWire, NodesMenuContext};
-use crate::placeable::fit;
+use crate::placeable::{DanglingWire, WireToFit, fit};
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;
@@ -38,11 +37,7 @@ impl AddNodeCompletingWire {
     fn pin(&self, ctx: &CommandContext) -> Result<SlotId> {
         let interface = (self.placing.interface(ctx))
             .with_context(|| format!("{} is gone", self.placing.name()))?;
-        let context = NodesMenuContext::CompleteWire(self.dangling);
-        let wire = context
-            .wire_to_fit()
-            .internal_context("a dangling wire fits no wire")?;
-        let fits = fit(ctx.document, &interface, wire)
+        let fits = fit(ctx.document, &interface, WireToFit::Dangling(self.dangling))
             .with_context(|| format!("{} cannot complete the wire", self.placing.name()))?;
         match (self.dangling, &self.input) {
             (DanglingWire::FromOutput(_), chosen) => fits.input(chosen.as_ref()),

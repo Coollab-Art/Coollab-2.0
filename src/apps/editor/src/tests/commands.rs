@@ -6,7 +6,7 @@ use crate::command::commands::{canvas, graph, preview, tasks};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{entry_id, image_output, wire};
 use crate::document::{input_id, output_id};
-use crate::node_graph::DanglingWire;
+use crate::placeable::DanglingWire;
 use crate::test_harness::TestEditor;
 use egui::{Pos2, Vec2};
 use std::collections::BTreeSet;

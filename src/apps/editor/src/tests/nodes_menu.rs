@@ -4,7 +4,8 @@
 use super::{is_shown, nodes, open_nodes_menu as open, place, set_sidecar as describe};
 use crate::command::commands::scene;
 use crate::document::test_support::image_output;
-use crate::node_graph::{DanglingWire, NodesMenuContext};
+use crate::node_graph::NodesMenuContext;
+use crate::placeable::{DanglingWire, WireToFit};
 use crate::test_harness::TestEditor;
 use coollab_scenes::{GroupBox, SpotPlace};
 use egui::{Key, Pos2};
@@ -63,7 +64,9 @@ fn a_dropped_image_wire_hides_generators_and_greys_them_in_a_search() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
-    let dragged = NodesMenuContext::CompleteWire(DanglingWire::FromOutput(image_output(generator)));
+    let dragged = NodesMenuContext::Wire(WireToFit::Dangling(DanglingWire::FromOutput(
+        image_output(generator),
+    )));
     // What the canvas labels so, besides the menu.
     let on_the_canvas = editor.ui().query_all_by_label("generator").count();
     let listed =

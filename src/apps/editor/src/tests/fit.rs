@@ -9,8 +9,9 @@ use crate::command::commands::graph::{
 };
 use crate::document::test_support::{entry_id, image_output};
 use crate::document::{NodeId, input_id, output_id};
-use crate::node_graph::{DanglingWire, NodesMenuContext};
+use crate::node_graph::NodesMenuContext;
 use crate::placeable::{self, Fits};
+use crate::placeable::{DanglingWire, WireToFit};
 use crate::test_harness::TestEditor;
 use coollab_formats::{GRAPH_UI_NODE_PIN, built_in_scenes};
 use coollab_scenes::LibraryEntryId;
@@ -55,7 +56,9 @@ fn an_image_output_s_wire_fits_modifiers_and_transitions_not_generators() {
     editor.add_blank_graph_scene();
     reload_library_file(&mut editor, "transition.fs", TRANSITION);
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
-    let dragged = NodesMenuContext::CompleteWire(DanglingWire::FromOutput(image_output(generator)));
+    let dragged = NodesMenuContext::Wire(WireToFit::Dangling(DanglingWire::FromOutput(
+        image_output(generator),
+    )));
     assert!(fit_of(&editor, "post.fs", dragged).is_ok());
     let transition = fit_of(&editor, "transition.fs", dragged).unwrap();
     assert_eq!(transition.inputs.len(), 2, "From and To both accept it");
@@ -90,10 +93,10 @@ fn an_input_s_wire_fits_generators_of_its_type() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
-    let dragged = NodesMenuContext::CompleteWire(DanglingWire::ToInput(InPin {
+    let dragged = NodesMenuContext::Wire(WireToFit::Dangling(DanglingWire::ToInput(InPin {
         node: post,
         input: input_id("input_image"),
-    }));
+    })));
     assert!(fit_of(&editor, "generator.fs", dragged).is_ok());
 }
 

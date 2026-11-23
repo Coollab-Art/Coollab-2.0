@@ -20,14 +20,14 @@ use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{Document, NodeId, Pin, PinKind, SceneId, UiNode, WirePlug};
 use crate::errors::{Errors, take_highlighted_nodes};
-use crate::placeable::WireToFit;
+use crate::placeable::{DanglingWire, WireToFit};
 use crate::project::{Origins, PlaceAt};
 use crate::theme::Theme;
 use crate::widgets::{self, Enabled};
 use coollab_formats::sort_in_interface_order;
 use egui::{Key, Modifiers, Pos2, Stroke, Ui, Vec2};
 use egui_noodle::{
-    AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Selection, Wire,
+    AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Selection,
 };
 use slots::{QuickFix, Side, SlotId, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet};
@@ -283,16 +283,16 @@ impl NodeGraphState {
                 }
                 CanvasEvent::WireDropped { from, pos } => {
                     commands.push(commands::nodes_menu::Open {
-                        context: NodesMenuContext::CompleteWire(match from {
+                        context: NodesMenuContext::Wire(WireToFit::Dangling(match from {
                             AnyPin::Out(pin) => DanglingWire::FromOutput(pin),
                             AnyPin::In(pin) => DanglingWire::ToInput(pin),
-                        }),
+                        })),
                         at: Some(pos),
                     });
                 }
                 CanvasEvent::WireInsertRequested { wire, pos } => {
                     commands.push(commands::nodes_menu::Open {
-                        context: NodesMenuContext::InsertIntoWire(wire),
+                        context: NodesMenuContext::Wire(WireToFit::Between(wire)),
                         at: Some(pos),
                     });
                 }
@@ -697,44 +697,16 @@ pub struct NodesMenuRequest {
 pub enum NodesMenuContext {
     /// Just placed - a right-click on empty canvas, or the palette.
     Place,
-    /// Completes a wire dropped in empty space.
-    CompleteWire(DanglingWire),
-    /// Added into this wire, centred on the `+` that was clicked.
-    InsertIntoWire(#[schemars(with = "crate::command::schema::Wire")] Wire<NodeId>),
-}
-
-/// A wire dropped in empty space, waiting for a UiNode to land on its loose end.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema)]
-pub enum DanglingWire {
-    /// Dragged from an output pin: it feeds one of the new UiNode's main
-    /// inputs.
-    FromOutput(#[schemars(with = "crate::command::schema::OutPin")] OutPin<NodeId>),
-    /// Dragged from an input pin: the new UiNode's main output feeds it.
-    ToInput(#[schemars(with = "crate::command::schema::InPin")] InPin<NodeId>),
+    /// Wired as the wire the menu was opened from asks.
+    Wire(WireToFit),
 }
 
 impl NodesMenuContext {
     /// The wire an entry is offered for; `None` for one just placed.
-    pub fn wire_to_fit(&self) -> Option<WireToFit> {
+    pub fn wire(&self) -> Option<WireToFit> {
         match self {
             NodesMenuContext::Place => None,
-            NodesMenuContext::CompleteWire(DanglingWire::FromOutput(from)) => {
-                Some(WireToFit::FromOutput(*from))
-            }
-            NodesMenuContext::CompleteWire(DanglingWire::ToInput(to)) => {
-                Some(WireToFit::ToInput(*to))
-            }
-            NodesMenuContext::InsertIntoWire(wire) => Some(WireToFit::Through(*wire)),
-        }
-    }
-}
-
-impl DanglingWire {
-    /// The UiNode it hangs from.
-    pub fn node(&self) -> NodeId {
-        match self {
-            DanglingWire::FromOutput(pin) => pin.node,
-            DanglingWire::ToInput(pin) => pin.node,
+            NodesMenuContext::Wire(wire) => Some(*wire),
         }
     }
 }

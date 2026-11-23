@@ -19,7 +19,8 @@ use crate::document::test_support::{
 };
 use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
-use crate::node_graph::{DanglingWire, NodesMenuContext};
+use crate::node_graph::NodesMenuContext;
+use crate::placeable::DanglingWire;
 use crate::project::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
