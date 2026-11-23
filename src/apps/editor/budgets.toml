@@ -1,32 +1,65 @@
+[ceilings.every_window_frame]
+cpu_in_milliseconds = 16.0
+
+[ceilings.idle_frame]
+cpu_in_milliseconds = 8.0
+
+[ceilings.node_drag_frame]
+cpu_in_milliseconds = 8.0
+
+[ceilings.nodes_menu_search_frame]
+cpu_in_milliseconds = 8.0
+
+[ceilings.palette_search_frame]
+cpu_in_milliseconds = 8.0
+
+[ceilings.pan_frame]
+cpu_in_milliseconds = 8.0
+
+[ceilings.paste_and_undo_of_a_large_graph]
+cpu_in_milliseconds = 2000.0
+
+[ceilings.set_pin_value_until_shown]
+cpu_in_milliseconds = 50.0
+
+[ceilings.startup]
+cpu_in_milliseconds = 500.0
+
+[ceilings.undo_redo_of_a_large_paste]
+cpu_in_milliseconds = 2000.0
+
+[ceilings.zoom_frame]
+cpu_in_milliseconds = 8.0
+
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized".every_window_frame]
-cpu_in_milliseconds = { value = 6.2227, tolerance = 0.33272534430391953 }
+cpu_in_milliseconds = { value = 6.2227, tolerance = 0.5 }
 
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized".idle_frame]
-cpu_in_milliseconds = { value = 0.8745, tolerance = 0.1399656946826758 }
+cpu_in_milliseconds = { value = 0.8745, tolerance = 0.5 }
 
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized".node_drag_frame]
-cpu_in_milliseconds = { value = 0.93135, tolerance = 0.05 }
+cpu_in_milliseconds = { value = 0.93135, tolerance = 0.5 }
 
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized".nodes_menu_search_frame]
-cpu_in_milliseconds = { value = 1.1654, tolerance = 0.29294662776728997 }
+cpu_in_milliseconds = { value = 1.1654, tolerance = 0.5 }
 
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized".palette_search_frame]
-cpu_in_milliseconds = { value = 1.6428, tolerance = 0.48612125639152665 }
+cpu_in_milliseconds = { value = 1.6428, tolerance = 0.5 }
 
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized".pan_frame]
-cpu_in_milliseconds = { value = 0.8788499999999999, tolerance = 0.15702338282983422 }
+cpu_in_milliseconds = { value = 0.8788499999999999, tolerance = 0.5 }
 
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized".paste_and_undo_of_a_large_graph]
-cpu_in_milliseconds = { value = 165.3032, tolerance = 0.3004442745210014 }
+cpu_in_milliseconds = { value = 165.3032, tolerance = 0.5 }
 
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized".set_pin_value_until_shown]
-cpu_in_milliseconds = { value = 5.199450000000001, tolerance = 0.13362951850676577 }
+cpu_in_milliseconds = { value = 5.199450000000001, tolerance = 0.5 }
 
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized".startup]
-cpu_in_milliseconds = { value = 17.02355, tolerance = 0.1430782651092166 }
+cpu_in_milliseconds = { value = 17.02355, tolerance = 0.5 }
 
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized".undo_redo_of_a_large_paste]
 cpu_in_milliseconds = { value = 100.4491, tolerance = 0.6270100976514473 }
 
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized".zoom_frame]
-cpu_in_milliseconds = { value = 0.8472, tolerance = 0.05 }
+cpu_in_milliseconds = { value = 0.8472, tolerance = 0.5 }

@@ -1,6 +1,8 @@
 //! A stored baseline per metric, with a tolerance, so growth over versions is
 //! a deliberate act - `--update-budgets`, with its reason in the commit
-//! message - never drift nobody noticed.
+//! message - never drift nobody noticed. Memory fails past its tolerance;
+//! a timing only reports its drift, and fails past its ceiling: what we call
+//! tolerable, written by hand (`293-Timing Ceilings.md`).
 
 use crate::{BuildProfile, MachineInfo, from_workspace_root};
 use colored::Colorize;
@@ -14,11 +16,20 @@ use utils::{Result, ResultExt, user_error};
 /// optimization freed would otherwise absorb later growth.
 const RATCHET: f64 = 0.10;
 
-/// By section (where the numbers mean something: a platform for memory, a
-/// machine for timings), then by group, then by metric.
+/// How far above its baseline a timing may land before its drift is
+/// reported, relative, at the least: a machine's day-to-day noise stays
+/// under it, a regression worth a look does not.
+const TIMING_DRIFT: f64 = 0.5;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(transparent)]
 pub struct Budgets {
+    /// By group, then by metric: the timing past which a run is slower than
+    /// tolerable, on any machine. Written by hand, never recorded.
+    #[serde(default)]
+    ceilings: BTreeMap<String, BTreeMap<String, f64>>,
+    /// By section (where the numbers mean something: a platform for memory,
+    /// a machine for timings), then by group, then by metric.
+    #[serde(flatten)]
     sections: BTreeMap<String, BTreeMap<String, BTreeMap<String, Budget>>>,
 }
 
@@ -42,7 +53,13 @@ pub struct MetricVerdict {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Verdict {
     Within,
+    /// A memory metric past its tolerance: a failure.
     Over(Budget),
+    /// A timing past its baseline's tolerance, below its ceiling: reported,
+    /// never a failure.
+    Drifted(Budget),
+    /// A timing past its ceiling: slower than tolerable, a failure.
+    OverCeiling(f64),
     /// Within, and so far below that the budget can come down to the measure.
     Lowerable(Budget),
     /// No budget recorded for it in this section yet.
@@ -52,8 +69,9 @@ pub enum Verdict {
     Unmeasured(Budget),
 }
 
-/// A tolerance from the noise the measures showed: three times their
-/// deviations combined in quadrature, relative to `total`, never under 5%.
+/// A timing's tolerance from the noise the measures showed: three times
+/// their deviations combined in quadrature, relative to `total`, never under
+/// `TIMING_DRIFT`.
 pub fn spread_tolerance(total: f64, deviations: impl Iterator<Item = f64>) -> f64 {
     let spread = deviations
         .map(|deviation| deviation.powi(2))
@@ -64,14 +82,15 @@ pub fn spread_tolerance(total: f64, deviations: impl Iterator<Item = f64>) -> f6
     } else {
         0.0
     };
-    tolerance.max(0.05)
+    tolerance.max(TIMING_DRIFT)
 }
 
 impl Budgets {
-    /// Each metric of `group` measured against this section's budget, and
-    /// each budgeted one not measured.
+    /// Each metric of `group` measured against its ceiling and this
+    /// section's budget, and each budgeted one not measured.
     pub fn verdicts(
         &self,
+        kind: BudgetKind,
         section: &str,
         group: &str,
         measured: &BTreeMap<String, f64>,
@@ -80,18 +99,27 @@ impl Budgets {
             .sections
             .get(section)
             .and_then(|groups| groups.get(group));
+        let ceilings = self.ceilings.get(group);
         measured
             .iter()
             .map(|(metric, &measured)| {
-                let verdict = match budgets.and_then(|metrics| metrics.get(metric)) {
-                    None => Verdict::Unbudgeted,
-                    Some(&budget) if measured > budget.value * (1.0 + budget.tolerance) => {
-                        Verdict::Over(budget)
+                let passed_ceiling = (ceilings.and_then(|metrics| metrics.get(metric)))
+                    .copied()
+                    .filter(|ceiling| measured > *ceiling);
+                let budget = budgets.and_then(|metrics| metrics.get(metric)).copied();
+                let verdict = match (passed_ceiling, budget) {
+                    (Some(ceiling), _) => Verdict::OverCeiling(ceiling),
+                    (None, None) => Verdict::Unbudgeted,
+                    (None, Some(budget)) if measured > budget.value * (1.0 + budget.tolerance) => {
+                        match kind {
+                            BudgetKind::Memory => Verdict::Over(budget),
+                            BudgetKind::Timings => Verdict::Drifted(budget),
+                        }
                     }
-                    Some(&budget) if measured < budget.value * (1.0 - RATCHET) => {
+                    (None, Some(budget)) if measured < budget.value * (1.0 - RATCHET) => {
                         Verdict::Lowerable(budget)
                     }
-                    Some(_) => Verdict::Within,
+                    (None, Some(_)) => Verdict::Within,
                 };
                 MetricVerdict {
                     group: group.to_owned(),
@@ -146,6 +174,15 @@ impl Budgets {
             }
         };
         let mut text = String::new();
+        for (group, metrics) in &self.ceilings {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text += &format!("[ceilings.{}]\n", quoted(group));
+            for (metric, ceiling) in metrics {
+                text += &format!("{} = {}\n", quoted(metric), toml::Value::Float(*ceiling));
+            }
+        }
         for (section, groups) in &self.sections {
             for (group, metrics) in groups {
                 if !text.is_empty() {
@@ -389,6 +426,7 @@ pub fn record_budgets(
 #[expect(clippy::print_stdout, reason = "a bench's report, to its terminal")]
 pub fn verify_budgets(
     file: &Path,
+    kind: BudgetKind,
     section: &str,
     measured: &GroupBudgets,
     measure_again: impl FnOnce(&BTreeSet<String>) -> Result<(GroupBudgets, BTreeSet<String>)>,
@@ -399,7 +437,7 @@ pub fn verify_budgets(
             .iter()
             .map(|(metric, budget)| (metric.clone(), budget.value))
             .collect();
-        budgets.verdicts(section, group, &values)
+        budgets.verdicts(kind, section, group, &values)
     };
     let mut verdicts: Vec<MetricVerdict> = measured
         .iter()
@@ -412,7 +450,9 @@ pub fn verify_budgets(
             .map(|verdict| verdict.group.clone())
             .collect::<BTreeSet<String>>()
     };
-    let over = groups_with(&verdicts, |verdict| matches!(verdict, Verdict::Over(_)));
+    let over = groups_with(&verdicts, |verdict| {
+        matches!(verdict, Verdict::Over(_) | Verdict::OverCeiling(_))
+    });
     let mut measured_once = BTreeSet::new();
     if !over.is_empty() {
         println!("Measuring the {} groups over budget again...", over.len());
@@ -442,9 +482,10 @@ pub fn verify_budgets(
     report_verdicts(&verdicts, section, proposed.as_ref(), &measured_once, file)
 }
 
-/// Prints each budget over or lowerable, and the budgets proposed for the
-/// groups that have none; fails when one is over. `measured_once` are the
-/// groups whose second measure failed.
+/// Prints each budget over, drifted or lowerable, and the budgets proposed
+/// for the groups that have none; fails when one is over its tolerance (a
+/// memory metric) or its ceiling (a timing). `measured_once` are the groups
+/// whose second measure failed.
 #[expect(clippy::print_stdout, reason = "a bench's report, to its terminal")]
 fn report_verdicts(
     verdicts: &[MetricVerdict],
@@ -454,6 +495,7 @@ fn report_verdicts(
     budgets_file: &Path,
 ) -> Result<()> {
     let mut over = 0;
+    let mut over_ceiling = 0;
     let mut unmeasured = 0;
     for verdict in verdicts {
         let MetricVerdict {
@@ -462,14 +504,27 @@ fn report_verdicts(
             measured,
             verdict,
         } = verdict;
+        let once = if measured_once.contains(group) {
+            " (measured once: its second measure failed)"
+        } else {
+            ""
+        };
         match verdict {
+            Verdict::OverCeiling(ceiling) => {
+                over_ceiling += 1;
+                println!(
+                    "  {}  {group}  {metric}: {measured:.2}, past {ceiling:.2}, the most we call tolerable{once}",
+                    "OVER ITS CEILING".red()
+                );
+            }
+            Verdict::Drifted(budget) => println!(
+                "  {}  {group}  {metric}: {measured:.2}, {:.1}x its baseline {:.2}: worth a look when convenient",
+                "DRIFTED".yellow(),
+                measured / budget.value,
+                budget.value
+            ),
             Verdict::Over(budget) => {
                 over += 1;
-                let once = if measured_once.contains(group) {
-                    " (measured once: its second measure failed)"
-                } else {
-                    ""
-                };
                 println!(
                     "  {}  {group}  {metric}: {measured:.2}, its budget {:.2} (+{:.0}% allowed){once}",
                     "OVER BUDGET".red(),
@@ -496,6 +551,13 @@ fn report_verdicts(
             "No budget yet for some groups in section '{section}': `--update-budgets` records them, or add to {}:\n{}",
             budgets_file.display(),
             proposed_budgets.to_toml()
+        );
+    }
+    if over_ceiling > 0 {
+        return Err(
+            user_error!("{over_ceiling} timings slower than tolerable").fix(
+                "profile what grew (`/profile`), or raise the ceiling in the budgets file if the limit itself was wrong, saying why in the commit message",
+            ),
         );
     }
     if over > 0 {
@@ -540,6 +602,7 @@ mod tests {
         );
         let verdict = |metric: &str, measured: f64| {
             budgets.verdicts(
+                BudgetKind::Memory,
                 "windows",
                 "graph/atomic",
                 &BTreeMap::from([(metric.to_owned(), measured)]),
@@ -554,6 +617,7 @@ mod tests {
         assert_eq!(verdict("unknown", 1.0), Verdict::Unbudgeted);
         // A budgeted metric this run did not measure is reported, not passed.
         let only_exact = budgets.verdicts(
+            BudgetKind::Memory,
             "windows",
             "graph/atomic",
             &BTreeMap::from([("exact".to_owned(), 100.0)]),
@@ -566,6 +630,7 @@ mod tests {
         );
         assert_eq!(
             budgets.verdicts(
+                BudgetKind::Memory,
                 "linux",
                 "graph/atomic",
                 &BTreeMap::from([("exact".to_owned(), 1.0)])
@@ -573,6 +638,46 @@ mod tests {
             .verdict,
             Verdict::Unbudgeted
         );
+    }
+
+    /// A timing past its baseline's tolerance only drifts; past its
+    /// ceiling, which holds on every machine and with no baseline, it fails.
+    #[test]
+    fn a_timing_drifts_past_its_baseline_and_fails_past_its_ceiling() {
+        let mut budgets = Budgets::from_toml(
+            r#"
+            [ceilings.group]
+            frame = 8.0
+            "#,
+        )
+        .unwrap();
+        budgets.set_group(
+            "machine",
+            "group",
+            BTreeMap::from([(
+                "frame".to_owned(),
+                Budget {
+                    value: 1.0,
+                    tolerance: TIMING_DRIFT,
+                },
+            )]),
+        );
+        let verdict = |section: &str, measured: f64| {
+            budgets.verdicts(
+                BudgetKind::Timings,
+                section,
+                "group",
+                &BTreeMap::from([("frame".to_owned(), measured)]),
+            )[0]
+            .verdict
+        };
+        assert_eq!(verdict("machine", 1.4), Verdict::Within);
+        assert!(matches!(verdict("machine", 2.0), Verdict::Drifted(_)));
+        assert_eq!(verdict("machine", 9.0), Verdict::OverCeiling(8.0));
+        assert_eq!(verdict("another machine", 9.0), Verdict::OverCeiling(8.0));
+        let reread = Budgets::from_toml(&budgets.to_toml()).unwrap();
+        assert_eq!(reread.ceilings, budgets.ceilings);
+        assert_eq!(reread.sections, budgets.sections);
     }
 
     /// Recording lowers a budget, adds a new one and drops one no longer

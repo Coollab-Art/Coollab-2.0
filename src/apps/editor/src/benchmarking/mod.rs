@@ -136,7 +136,7 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
             cli.budgets.raises(),
         ),
         BudgetAction::Verify => {
-            verify_budgets(Path::new(BUDGETS_FILE), &section, &measured, |over| {
+            verify_budgets(Path::new(BUDGETS_FILE), kind, &section, &measured, |over| {
                 let again: Vec<&Scenario> = scenarios
                     .iter()
                     .copied()

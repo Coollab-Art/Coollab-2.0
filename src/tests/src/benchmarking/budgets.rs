@@ -208,6 +208,7 @@ impl Bench {
     ) -> Result<()> {
         benchmark::verify_budgets(
             Path::new(BUDGETS_FILE),
+            kind,
             section,
             &group_budgets(kind, groups, tests),
             |over| {
