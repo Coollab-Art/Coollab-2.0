@@ -24,7 +24,7 @@ impl Theme {
     }
 }
 
-/// The 8 base colors that control the entire theme.
+/// The base colors that control the entire theme.
 /// Derived from Coollab v1's color category system.
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -33,7 +33,6 @@ pub struct Palette {
     pub bright: Color32,
     pub text: Color32,
     pub accent: Color32,
-    pub success: Color32,
     pub warning: Color32,
     pub error: Color32,
 }
@@ -46,7 +45,6 @@ impl Palette {
             bright: Color32::from_rgb(50, 57, 67),
             text: Color32::from_rgb(228, 233, 232),
             accent: Color32::from_rgb(77, 114, 227),
-            success: Color32::from_rgb(28, 161, 97),
             warning: Color32::from_rgb(212, 148, 23),
             error: Color32::from_rgb(191, 64, 92),
         }
@@ -59,7 +57,6 @@ impl Palette {
             bright: Color32::from_rgb(171, 179, 193),
             text: Color32::from_rgb(16, 18, 20),
             accent: Color32::from_rgb(77, 114, 227),
-            success: Color32::from_rgb(28, 161, 97),
             warning: Color32::from_rgb(212, 148, 23),
             error: Color32::from_rgb(191, 64, 92),
         }

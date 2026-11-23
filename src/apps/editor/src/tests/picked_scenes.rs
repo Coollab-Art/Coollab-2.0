@@ -127,14 +127,18 @@ fn picked(editor: &TestEditor, node: NodeId) -> SceneId {
 }
 
 /// The dropdown lists the scenes reading what a row of the Table wired in
-/// has and giving a number: of a Table of `x`, Double x, never Double z,
-/// nor a scene giving an image or a Table. Before a Table is wired, any
+/// has and giving a number - x greater than y too, a Bool being a number
+/// (`292-Bool Wires.md`): of a Table of `x` and `y`, Double x, never Double
+/// z, nor a scene giving an image or a Table. Before a Table is wired, any
 /// scene reading single values.
 #[test]
 fn the_dropdown_lists_only_the_scenes_fitting_the_slot() {
     let mut editor = TestEditor::new();
     let (unwired, _) = on_each_row(&mut editor, false);
-    assert_eq!(listed(&editor, unwired), ["Double x", "Double z"]);
+    assert_eq!(
+        listed(&editor, unwired),
+        ["Double x", "Double z", "x greater than y"]
+    );
     // Test editors run one at a time.
     drop(editor);
 
@@ -142,7 +146,10 @@ fn the_dropdown_lists_only_the_scenes_fitting_the_slot() {
     let (on_each_row, _) = on_each_row(&mut editor, true);
     // Nothing picked yet: the compile says so.
     assert_eq!(editor.take_error().unwrap().kind(), ErrorKind::User);
-    assert_eq!(listed(&editor, on_each_row), ["Double x"]);
+    assert_eq!(
+        listed(&editor, on_each_row),
+        ["Double x", "x greater than y"]
+    );
     // A scene that does not fit is refused, whoever asks.
     let refused = pick(&mut editor, on_each_row, built_in("test.double_z").into());
     assert!(matches!(refused, CommandCompletion::Unavailable { .. }));
@@ -173,8 +180,14 @@ fn a_picked_scene_is_called_on_each_row() {
     let node = editor.document().node(on_each_row).unwrap();
     let slot = node.payload.function_slots().next().unwrap();
     let fitting = scenes_fitting(editor.document(), editor.scene_library(), on_each_row, slot);
-    assert_eq!(fitting.len(), 1);
-    assert_eq!(fitting[0].1, built_in("test.double_x").into());
+    let double_x: SceneToRun = built_in("test.double_x").into();
+    assert_eq!(
+        fitting
+            .iter()
+            .filter(|(_, placing)| *placing == double_x)
+            .count(),
+        1
+    );
 }
 
 /// A picked scene deleted leaves an error on the UiNode, which the user
