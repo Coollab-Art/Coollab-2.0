@@ -228,10 +228,7 @@ pub(super) fn new_id() -> Result<String> {
 /// first save, written after its first changes and the files they brought
 /// in.
 pub fn write_manifest(folder: &Path, manifest: &Manifest) -> Result<()> {
-    persistence::write(
-        &folder.join(MANIFEST),
-        &manifest.encoded()?,
-    )
+    persistence::write(&folder.join(MANIFEST), &manifest.encoded()?)
 }
 
 /// Gives the project at `to` the files the one at `from` stores: moved when

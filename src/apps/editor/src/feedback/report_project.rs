@@ -245,7 +245,10 @@ mod tests {
             .unwrap();
         let (_, snapshot) = files
             .iter()
-            .find(|(path, _)| path.extension().is_some_and(|extension| extension == "loro"))
+            .find(|(path, _)| {
+                path.extension()
+                    .is_some_and(|extension| extension == "loro")
+            })
             .unwrap();
         let opened = LoroDoc::new();
         opened.import(snapshot).unwrap();

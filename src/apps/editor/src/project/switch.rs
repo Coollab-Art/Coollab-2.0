@@ -194,4 +194,3 @@ pub struct SavingAs {
     /// The project's lock on its folder (`Project::writes`).
     pub writes: Arc<Mutex<()>>,
 }
-

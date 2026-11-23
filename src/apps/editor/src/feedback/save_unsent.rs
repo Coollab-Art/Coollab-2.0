@@ -123,8 +123,7 @@ fn write_zip(report: &Report, path: &PathBuf) -> Result<()> {
         .with_context(|| format!("could not create '{}'", path.display()))
         .map_err(|error| error.fix("choose another folder"))?;
     let mut zip = zip::ZipWriter::new(file);
-    let mut add =
-        |name: &str, content: &[u8]| add_to_zip(&mut zip, Path::new(name), content);
+    let mut add = |name: &str, content: &[u8]| add_to_zip(&mut zip, Path::new(name), content);
     let mut message = format!("kind: {:?}\nversion: {}\n", report.kind, report.version);
     if let Some(email) = &report.email {
         message.push_str(&format!("email: {email}\n"));
@@ -150,7 +149,9 @@ fn write_zip(report: &Report, path: &PathBuf) -> Result<()> {
     })();
     written
         .and_then(|()| {
-            zip.finish().map(|_| ()).context("could not finish the .zip")
+            zip.finish()
+                .map(|_| ())
+                .context("could not finish the .zip")
         })
         .with_context(|| format!("could not write '{}'", path.display()))
         .map_err(|error| error.fix("choose another folder"))
