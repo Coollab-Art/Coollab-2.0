@@ -1080,9 +1080,8 @@ impl TypeKind {
                 .any(|superkind| superkind.is_subkind_of(other))
     }
 
-    /// How many numbers a value of it is, for a kind made of numbers a pin
-    /// shows the dimension of: 1 for a scalar, 2 or 3 for a vector; `None`
-    /// for any other.
+    /// How many numbers a value of it is; `None` for a kind not made of
+    /// numbers.
     pub fn component_count(self) -> Option<u8> {
         match self {
             TypeKind::Number
@@ -1111,18 +1110,16 @@ impl TypeKind {
             | TypeKind::Direction3D
             | TypeKind::Vector3
             | TypeKind::IntVector3 => Some(3),
-            // TODO(Editor) the four-component and matrix kinds show no
-            // dimension yet: rare on a user's graph.
-            TypeKind::Vector4 | TypeKind::IntVector4 | TypeKind::Matrix3 | TypeKind::Matrix4 => {
-                None
+            TypeKind::Vector4 | TypeKind::IntVector4 | TypeKind::Color | TypeKind::Radiance => {
+                Some(4)
             }
+            TypeKind::Matrix3 => Some(9),
+            TypeKind::Matrix4 => Some(16),
             TypeKind::Text
             | TypeKind::RichText
             | TypeKind::Path
             | TypeKind::Enum
             | TypeKind::Event
-            | TypeKind::Color
-            | TypeKind::Radiance
             | TypeKind::ImageEncoding => None,
         }
     }

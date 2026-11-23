@@ -29,8 +29,9 @@ pub struct NodeLayout {
     pub header_color: Color32,
     pub inputs: Vec<InputPinLayout>,
     pub outputs: Vec<OutputPinLayout>,
-    /// What `NodeContent::chain_pins` said: the pins this node would use if
-    /// dropped on a wire, or `None` if it cannot be.
+    /// What `NodeContent::chain_pins` said: the pins this node sits in a
+    /// chain by, which a delete bridges over; `None` for one that sits in
+    /// none.
     pub chain_pins: Option<(InputId, OutputId)>,
     /// Off-screen: placed from its last measured geometry, content not built.
     pub culled: bool,
@@ -129,10 +130,6 @@ impl NodeLayout {
     }
 
     /// What colour a pin of this node was drawn in.
-    pub fn pin_color<I>(&self, pin: AnyPin<I>) -> Option<Color32> {
-        self.pin_look(pin).map(|(color, _)| color)
-    }
-
     /// The pin's fill and its dots.
     pub fn pin_look<I>(&self, pin: AnyPin<I>) -> Option<(Color32, u8)> {
         match pin {
@@ -312,10 +309,6 @@ impl<I: NodeIdentifier> GraphLayout<I> {
             AnyPin::In(pin) => self.input(pin).map(|layout| layout.rect),
             AnyPin::Out(pin) => self.output(pin).map(|layout| layout.rect),
         }
-    }
-
-    pub fn pin_color(&self, pin: AnyPin<I>) -> Option<Color32> {
-        self.nodes.get(&pin.node())?.pin_color(pin)
     }
 
     pub fn pin_look(&self, pin: AnyPin<I>) -> Option<(Color32, u8)> {

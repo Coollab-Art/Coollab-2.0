@@ -86,7 +86,7 @@ pub(super) fn draw_overlay<I: NodeIdentifier>(
             current,
             drop_targets,
         } => {
-            let color = layout.pin_color(*origin).unwrap_or(Color32::GRAY);
+            let color = (layout.pin_look(*origin)).map_or(Color32::GRAY, |(color, _)| color);
             // Every pin it can land on, marked lightly.
             for target in drop_targets {
                 draw_pin_highlight(painter, layout, *target, style.drop_target_growth, style);

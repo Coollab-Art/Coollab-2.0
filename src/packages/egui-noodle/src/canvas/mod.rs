@@ -23,7 +23,7 @@ pub use content::*;
 pub use events::*;
 pub use gestures::Hovered;
 pub use layout::*;
-pub use node_ui::content_scale;
+pub use node_ui::{MAX_PIN_DOTS, content_scale};
 pub use selection::*;
 pub use style::*;
 pub use view::*;

@@ -53,7 +53,7 @@ pub use split_pin::SplitPin;
 use super::require_nodes;
 use crate::command::{Availability, CommandContext};
 use crate::document::{Document, Edit, NodeId, SceneId, UiNodeKind};
-use egui_noodle::Wire;
+use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::EditingSpec;
 use slots::{Side, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
@@ -375,4 +375,29 @@ fn edit_kind(
         .clone();
     edit(&mut kind)?;
     ctx.apply(Edit::SetKind { id: node, kind })
+}
+
+/// The edits that put the UiNode `node` into `wire`: `output` feeds the
+/// wire's target instead, and the wire's source feeds `input`.
+fn into_wire_edits(
+    document: &Document,
+    wire: Wire<NodeId>,
+    node: NodeId,
+    input: InputId,
+    output: OutputId,
+) -> Vec<Edit> {
+    // The old wire's input is rewired from the UiNode, which takes the old
+    // source in turn.
+    let out_of_node = Wire {
+        from: OutPin { node, output },
+        to: wire.to,
+    };
+    let into_node = Wire {
+        from: wire.from,
+        to: InPin { node, input },
+    };
+    [out_of_node, into_node]
+        .into_iter()
+        .flat_map(|connecting| connect_edits(document, connecting))
+        .collect()
 }

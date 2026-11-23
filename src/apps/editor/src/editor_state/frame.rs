@@ -291,9 +291,10 @@ impl EditorState {
 
     fn ui_untimed(&mut self, ui: &mut Ui) {
         let chosen = self.settings.theme();
-        if chosen != self.node_graph.theme {
-            theme::apply(ui.ctx(), &chosen.palette());
+        if self.applied_theme != Some(chosen) {
+            theme::apply(ui.ctx(), chosen);
             self.node_graph.set_theme(chosen);
+            self.applied_theme = Some(chosen);
         }
         // An idle editor runs no frame: a freeze waiting for the machine's
         // load to be sampled needs one to be judged.

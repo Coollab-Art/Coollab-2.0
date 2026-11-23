@@ -28,7 +28,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
   - **Move**: drag a node to move it with the rest of the selection; nodes snap into line with their neighbours and make wires straight (hold `Shift` not to snap).
   - **Wire**: drag from one pin to another; drop a wire on empty space to pick the node it should lead to; drag from a wired input to rewire it; right-click a wire, or select it and press `Delete`, to remove it.
   - **Cut**: `Ctrl` + drag a stroke across wires and nodes to remove them all; like `Delete`, removing a node keeps the chain connected around it.
-  - **Insert into a wire**: double-click a wire, or click the `+` that appears when hovering it, to insert a node there; or drop a node onto a wire to splice it in (hold `Alt` to move past wires); the neighbouring nodes slide aside to make room.
+  - **Insert into a wire**: double-click a wire, or click the `+` that appears when hovering it, to insert a node there; or drop a node onto a wire to put it there (hold `Alt` to move past wires); the neighbouring nodes slide aside to make room.
   - **Add**: right-click empty space, or press `A`, to place a node there.
 - **Several scenes per project**, and scenes to share as files.
 - **Your own scenes**: give a scene Inputs and Outputs, then place it in another scene like any effect.
@@ -44,7 +44,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 - ✨ A new nodes menu: search nodes by name, keyword or category, or browse tabs by what they work on (Images, Text, Math, Events, Tables, Particles, Inputs & Outputs), images sorted into generators, modifiers, renderers, transitions and blends, then by category, particle rules by what they drive. Your project's own scenes sit beside the library's. Dropping a wire shows only the nodes it can connect to, and a search still lists the others, greyed out, with why on hover
 - 🤏 A scene's name, categories, keywords and description are edited in the Inspector when no node is selected; its categories decide where the nodes menu lists it
-- 🐛 A node dropped onto a wire is spliced in by the pins that take the wire, and not at all when none does
+- 🐛 A node dropped onto a wire goes in by the pins that take the wire, and not at all when none does
 - 🤏 Pins are coloured by what they carry - images, text, numbers, events, tables - in colours told apart with every kind of colour blindness, and a number's pin shows its dimension with one, two or three dots
 - ✨ A light theme, from the command palette ("Switch between the dark and the light theme")
 - 🤏 A true/false wired into a number reads as 1 or 0, and into a colour as white or black; a number wired into a true/false is true above a threshold you set on the wire (0.5 by default, 0 for a value from -1 to 1); a Table's number column turned into true/false follows the same rule

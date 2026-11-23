@@ -208,6 +208,9 @@ pub(super) fn draw_marks<I: NodeIdentifier>(
     }
 }
 
+/// How many dots fit in a pin.
+pub const MAX_PIN_DOTS: u8 = 4;
+
 pub(super) fn draw_pin(
     painter: &egui::Painter,
     shape: PinShape,
@@ -224,13 +227,16 @@ pub(super) fn draw_pin(
 }
 
 /// `dots` small dots in a row across the middle of `rect`, dark on a light
-/// fill and light on a dark one.
+/// fill and light on a dark one, at most [`MAX_PIN_DOTS`].
 fn draw_dots(painter: &egui::Painter, rect: Rect, fill: egui::Color32, dots: u8) {
+    let dots = dots.min(MAX_PIN_DOTS);
     if dots == 0 {
         return;
     }
-    let [r, g, b, _] = fill.to_normalized_gamma_f32();
-    let is_light = 0.299 * r + 0.587 * g + 0.114 * b > 0.5;
+    // Judged on the colour as drawn opaque: a translucent pin's premultiplied
+    // channels would always read dark.
+    let opaque = egui::Rgba::from(fill).to_opaque();
+    let is_light = egui::Color32::from(opaque).intensity() > 0.5;
     let ink = match is_light {
         true => egui::Color32::from_black_alpha(200),
         false => egui::Color32::from_white_alpha(220),

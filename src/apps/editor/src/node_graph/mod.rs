@@ -22,7 +22,7 @@ use crate::document::{Document, NodeId, Pin, PinKind, SceneId, UiNode, WirePlug}
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::placeable::WireToFit;
 use crate::project::{Origins, PlaceAt};
-use crate::theme::{Palette, Theme};
+use crate::theme::Theme;
 use crate::widgets::{self, Enabled};
 use coollab_formats::sort_in_interface_order;
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
@@ -102,8 +102,8 @@ impl NodeGraphState {
     pub fn new() -> Self {
         Self {
             canvas: Canvas::new(),
-            style: v1_style(&Palette::dark()),
-            theme: Theme::Dark,
+            style: v1_style(&Theme::default().palette()),
+            theme: Theme::default(),
             last_single_selection: None,
             previewed: Previewed::default(),
             shown: None,

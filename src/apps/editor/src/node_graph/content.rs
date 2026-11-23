@@ -41,7 +41,7 @@ pub struct GraphContent<'a> {
     highlighted: Vec<NodeId>,
     /// What each UiNode's badge reads, while the performance setting is on.
     performance_badges: Option<PerformanceBadges<'a>>,
-    /// What the type colours are stepped for.
+    /// The theme the type colours are picked for.
     theme: Theme,
 }
 

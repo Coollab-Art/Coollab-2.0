@@ -1,11 +1,11 @@
-use super::{connect_edits, require_nodes, require_wire};
+use super::{require_nodes, require_wire};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, Edit, NodeId};
-use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
+use crate::document::{Edit, NodeId};
+use egui_noodle::{InputId, OutputId, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -43,7 +43,9 @@ impl Command for MoveNodeIntoWire {
                 to: node_move.to,
             })?;
         }
-        for edit in into_wire_edits(ctx.document, self.wire, self.node, self.input, self.output) {
+        for edit in
+            super::into_wire_edits(ctx.document, self.wire, self.node, self.input, self.output)
+        {
             ctx.apply(edit)?;
         }
         Ok(CommandOutput::Nothing.into())
@@ -74,29 +76,4 @@ impl Command for MoveNodeIntoWire {
 
 impl StaticRisk for MoveNodeIntoWire {
     const RISK: Risk = Risk::Undoable;
-}
-
-/// The edits that put the UiNode `node` into `wire`: `output` feeds the
-/// wire's target instead, and the wire's source feeds `input`.
-pub(super) fn into_wire_edits(
-    document: &Document,
-    wire: Wire<NodeId>,
-    node: NodeId,
-    input: InputId,
-    output: OutputId,
-) -> Vec<Edit> {
-    // The old wire's input is rewired from the UiNode, which takes the old
-    // source in turn.
-    let out_of_node = Wire {
-        from: OutPin { node, output },
-        to: wire.to,
-    };
-    let into_node = Wire {
-        from: wire.from,
-        to: InPin { node, input },
-    };
-    [out_of_node, into_node]
-        .into_iter()
-        .flat_map(|connecting| connect_edits(document, connecting))
-        .collect()
 }

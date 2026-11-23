@@ -12,7 +12,7 @@ use egui::{Pos2, Vec2};
 use std::collections::BTreeSet;
 
 #[test]
-fn splicing_a_node_into_a_wire_routes_the_wire_through_it_in_one_undo() {
+fn moving_a_node_into_a_wire_routes_the_wire_through_it_in_one_undo() {
     let mut editor = TestEditor::new();
     let (generator, post) = generator_into_post(&mut editor);
     let middle = place(&mut editor, "post.fs", Pos2::new(0.0, 300.0));

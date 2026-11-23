@@ -21,7 +21,7 @@ struct Content<'a> {
     /// Answers `may_connect` for every pair.
     wires_allowed: bool,
     /// Whether a node goes into any wire it is dragged over.
-    splices_allowed: bool,
+    insertions_allowed: bool,
     /// What every wire's badge reads.
     badge: Option<&'a str>,
 }
@@ -71,7 +71,7 @@ impl NodeContent for Content<'_> {
         node: &(),
         _wire: &Wire<u32>,
     ) -> Option<(InputId, OutputId)> {
-        if self.splices_allowed {
+        if self.insertions_allowed {
             self.chain_pins(node)
         } else {
             None
@@ -91,7 +91,7 @@ struct App {
     /// What `Content::may_connect` answers.
     wires_allowed: bool,
     /// Whether a node goes into any wire it is dragged over.
-    splices_allowed: bool,
+    insertions_allowed: bool,
     /// What every wire's badge reads.
     badge: Option<&'static str>,
 }
@@ -166,7 +166,7 @@ fn harness_with(nodes: &[(u32, Pos2)], wires: &[Wire<u32>]) -> Harness<'static, 
                     &mut Content {
                         value: &mut app.value,
                         wires_allowed: app.wires_allowed,
-                        splices_allowed: app.splices_allowed,
+                        insertions_allowed: app.insertions_allowed,
                         badge: app.badge,
                     },
                     &CanvasStyle::default(),
@@ -192,7 +192,7 @@ fn harness_with(nodes: &[(u32, Pos2)], wires: &[Wire<u32>]) -> Harness<'static, 
                 value: 0.0,
                 only_finished_moves: false,
                 wires_allowed: true,
-                splices_allowed: true,
+                insertions_allowed: true,
                 badge: None,
             },
         );
@@ -498,7 +498,7 @@ fn a_command_drag_cuts_the_wires_it_crosses() {
 }
 
 #[test]
-fn a_node_dropped_on_a_wire_is_spliced_into_it_unless_alt_is_held() {
+fn a_node_dropped_on_a_wire_is_inserted_into_it_unless_alt_is_held() {
     for (modifiers, inserts) in [(Modifiers::NONE, true), (Modifiers::ALT, false)] {
         let mut harness = harness_with_wire();
         let grab = header(&harness, BELOW);
@@ -521,9 +521,9 @@ fn a_node_dropped_on_a_wire_is_spliced_into_it_unless_alt_is_held() {
 
 /// The application refuses the node on that wire: releasing inserts nothing.
 #[test]
-fn a_node_the_application_refuses_on_a_wire_is_not_spliced() {
+fn a_node_the_application_refuses_on_a_wire_is_not_inserted() {
     let mut harness = harness_with_wire();
-    harness.state_mut().splices_allowed = false;
+    harness.state_mut().insertions_allowed = false;
     let grab = header(&harness, BELOW);
     let target = on_wire(&harness, wire(LEFT, RIGHT));
 
@@ -537,7 +537,7 @@ fn a_node_the_application_refuses_on_a_wire_is_not_spliced() {
 
 /// Which node would take the wire's place is ambiguous with several.
 #[test]
-fn several_nodes_dropped_on_a_wire_are_not_spliced() {
+fn several_nodes_dropped_on_a_wire_are_not_inserted() {
     let mut harness = harness_with(
         &[
             (LEFT, Pos2::new(-350.0, -150.0)),

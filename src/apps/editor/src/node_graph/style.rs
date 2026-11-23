@@ -13,9 +13,7 @@ pub(super) fn v1_style(palette: &Palette) -> CanvasStyle {
     const NODE_ROUNDING: f32 = 4.0;
     // v1 ImNodes SelectedNodeBorderWidth = 4.8. We ease it for egui legibility.
     const SELECTED_BORDER_WIDTH: f32 = 3.0;
-    // A muted steel blue: distinct from the greys of the body and canvas
-    // without competing with the pin colours. One colour for every UiNode until
-    // UiNodes get one per category.
+    // A muted steel blue, distinct from the greys of the body and canvas.
     const HEADER_FILL: Color32 = Color32::from_rgb(58, 92, 120);
 
     CanvasStyle {
@@ -44,6 +42,9 @@ pub(super) fn v1_style(palette: &Palette) -> CanvasStyle {
         node_stroke: Stroke::NONE,
         node_rounding: NODE_ROUNDING,
         // Header: a colour of its own so the grab zone reads at a glance.
+        // TODO(Editor) every header takes its UiNode's family colour
+        // (`type_colors`); until then one fill, which competes with some pin
+        // colours.
         header_fill: HEADER_FILL,
         header_padding: Margin {
             left: NODE_PADDING,
@@ -82,6 +83,11 @@ pub(super) fn v1_style(palette: &Palette) -> CanvasStyle {
         // Faint: the guide is a hint, the snap itself is the feedback.
         snap_guide_stroke: Stroke::new(1.0, theme::with_alpha(palette.accent, 0.4)),
         wire_cut_stroke: Stroke::new(2.0, palette.error),
+
+        // A wire's badge and `+` read as the body of a UiNode does.
+        wire_badge_text_color: palette.text,
+        wire_badge_fill: palette.medium,
+        insert_button_fill: palette.bright,
 
         ..CanvasStyle::default()
     }

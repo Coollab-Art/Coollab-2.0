@@ -209,7 +209,7 @@ fn completing_a_wire_an_entry_does_not_take_is_refused() {
 /// A placed UiNode moved into a wire it doesn't take is refused, as the
 /// canvas shows the drop.
 #[test]
-fn splicing_a_node_onto_a_wire_it_does_not_take_is_refused() {
+fn moving_a_node_into_a_wire_it_does_not_take_is_refused() {
     let mut editor = TestEditor::new();
     let scene = editor.add_blank_graph_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);

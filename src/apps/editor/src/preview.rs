@@ -106,14 +106,12 @@ pub fn show_preview(
     if shown.is_empty() {
         return;
     }
-    egui::Frame::popup(ui.style())
-        .fill(egui::Color32::from_black_alpha(220))
-        .show(ui, |ui| {
-            for report in shown {
-                show_error_body(ui, &report.error);
-                show_location_link(ui, report, commands);
-            }
-        });
+    egui::Frame::popup(ui.style()).show(ui, |ui| {
+        for report in shown {
+            show_error_body(ui, &report.error);
+            show_location_link(ui, report, commands);
+        }
+    });
 }
 
 /// Two greys in squares over `rect`, below the preview image, so a transparent image reads as

@@ -1,11 +1,11 @@
-//! The colour of each family of types, which a pin takes, and later a
-//! UiNode's header: one hue per family, told apart under colour blindness,
-//! stepped for each theme. Chosen by search, with the validator the test
-//! below runs.
+//! The colour of each family of types, which a pin takes: one hue per
+//! family, told apart under colour blindness, each fitted to the theme's
+//! background. Chosen by search, with the check the test below runs.
 
 use crate::theme::Theme;
 use coollab_scenes::{MainTab, main_tab_of};
 use egui::Color32;
+use egui::ecolor;
 use slots::SlotType;
 
 /// What a type is for the user, matching the nodes menu's main tabs.
@@ -26,7 +26,6 @@ pub enum Family {
     Unbound,
 }
 
-/// The family of `slot_type`.
 pub fn family_of(slot_type: &SlotType) -> Family {
     match main_tab_of(slot_type) {
         MainTab::Images => Family::Images,
@@ -34,7 +33,7 @@ pub fn family_of(slot_type: &SlotType) -> Family {
         MainTab::Math => Family::Math,
         MainTab::Events => Family::Events,
         MainTab::Tables => Family::Tables,
-        // Never the type's: kept for the UiNodes listed there.
+        // No type's tab: a type is never in them.
         MainTab::Particles => Family::Particles,
         MainTab::InputsAndOutputs => Family::Unbound,
     }
@@ -42,22 +41,21 @@ pub fn family_of(slot_type: &SlotType) -> Family {
 
 impl Family {
     pub fn color(self, theme: Theme) -> Color32 {
-        let rgb = |hex: u32| Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
         match (self, theme) {
-            (Family::Images, Theme::Dark) => rgb(0x72daff),
-            (Family::Images, Theme::Light) => rgb(0x018fb3),
-            (Family::Text, Theme::Dark) => rgb(0xc98de2),
-            (Family::Text, Theme::Light) => rgb(0x733b89),
-            (Family::Math, Theme::Dark) => rgb(0x57c19b),
-            (Family::Math, Theme::Light) => rgb(0x00654a),
-            (Family::Events, Theme::Dark) => rgb(0xdd5137),
-            (Family::Events, Theme::Light) => rgb(0xad2001),
-            (Family::Tables, Theme::Dark) => rgb(0xffbd24),
-            (Family::Tables, Theme::Light) => rgb(0x9b7105),
-            (Family::Particles, Theme::Dark) => rgb(0x5f7af1),
-            (Family::Particles, Theme::Light) => rgb(0x4c63d8),
-            (Family::Unbound, Theme::Dark) => rgb(0x868686),
-            (Family::Unbound, Theme::Light) => rgb(0x7a7a7a),
+            (Family::Images, Theme::Dark) => Color32::from_rgb(0x72, 0xda, 0xff),
+            (Family::Images, Theme::Light) => Color32::from_rgb(0x03, 0x7f, 0x9f),
+            (Family::Text, Theme::Dark) => Color32::from_rgb(0xc9, 0x8d, 0xe2),
+            (Family::Text, Theme::Light) => Color32::from_rgb(0x55, 0x1c, 0x69),
+            (Family::Math, Theme::Dark) => Color32::from_rgb(0x57, 0xc1, 0x9b),
+            (Family::Math, Theme::Light) => Color32::from_rgb(0x02, 0x4b, 0x36),
+            (Family::Events, Theme::Dark) => Color32::from_rgb(0xdd, 0x51, 0x37),
+            (Family::Events, Theme::Light) => Color32::from_rgb(0x82, 0x15, 0x00),
+            (Family::Tables, Theme::Dark) => Color32::from_rgb(0xff, 0xbd, 0x24),
+            (Family::Tables, Theme::Light) => Color32::from_rgb(0x90, 0x69, 0x06),
+            (Family::Particles, Theme::Dark) => Color32::from_rgb(0x5f, 0x7a, 0xf1),
+            (Family::Particles, Theme::Light) => Color32::from_rgb(0x31, 0x40, 0xb2),
+            (Family::Unbound, Theme::Dark) => Color32::from_rgb(0x86, 0x86, 0x86),
+            (Family::Unbound, Theme::Light) => Color32::from_rgb(0x65, 0x65, 0x65),
         }
     }
 }
@@ -81,12 +79,14 @@ pub fn title_color(fill: Color32) -> Color32 {
 }
 
 /// How many dots a pin of `slot_type` shows: the dimension of a single
-/// Math value, 0 for anything else.
+/// value of 1, 2 or 3 numbers, 0 for anything else.
 pub fn pin_dots(slot_type: &SlotType) -> u8 {
-    match (family_of(slot_type), slot_type.single_kind()) {
-        (Family::Math, Some(kind)) => kind.component_count().unwrap_or(0),
-        _ => 0,
-    }
+    // TODO(Editor) the four-component and matrix kinds show no dimension
+    // yet: rare on a user's graph.
+    (slot_type.single_kind())
+        .and_then(|kind| kind.component_count())
+        .filter(|count| *count <= 3)
+        .unwrap_or(0)
 }
 
 fn relative_luminance(color: Color32) -> f64 {
@@ -99,13 +99,7 @@ fn contrast_ratio(a: f64, b: f64) -> f64 {
 }
 
 fn linear_rgb(color: Color32) -> [f64; 3] {
-    let channel = |value: u8| {
-        let encoded = f64::from(value) / 255.0;
-        match encoded <= 0.04045 {
-            true => encoded / 12.92,
-            false => ((encoded + 0.055) / 1.055).powf(2.4),
-        }
-    };
+    let channel = |value: u8| f64::from(ecolor::linear_f32_from_gamma_u8(value));
     [channel(color.r()), channel(color.g()), channel(color.b())]
 }
 
@@ -177,14 +171,20 @@ mod tests {
         }
     }
 
-    /// A pin stands out of its theme's background.
+    /// A pin stands out of its theme's canvas and of a UiNode's body, whose
+    /// edge it sits on.
     #[test]
-    fn every_family_contrasts_with_its_background() {
+    fn every_family_contrasts_with_what_its_pins_sit_on() {
         for theme in [Theme::Dark, Theme::Light] {
-            let background = relative_luminance(theme.palette().background);
-            for family in Family::iter() {
-                let ratio = contrast_ratio(relative_luminance(family.color(theme)), background);
-                assert!(ratio >= 3.0, "{family:?} in {theme:?}: {ratio:.2}");
+            let palette = theme.palette();
+            for surface in [palette.background, palette.medium] {
+                for family in Family::iter() {
+                    let ratio = contrast_ratio(
+                        relative_luminance(family.color(theme)),
+                        relative_luminance(surface),
+                    );
+                    assert!(ratio >= 3.0, "{family:?} in {theme:?}: {ratio:.2}");
+                }
             }
         }
     }

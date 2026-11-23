@@ -5,7 +5,7 @@
 
 use super::{Availability, Command, CommandQueue};
 use crate::widgets::{self, Enabled};
-use egui::{Color32, Key, RichText};
+use egui::{Key, RichText};
 use utils::ranked_by_similarity;
 
 /// How many recently run commands are shown before the rest.
@@ -95,9 +95,12 @@ impl Palette {
                                     Enabled::No {
                                         why: reason.clone(),
                                     },
-                                    egui::Label::new(RichText::new(&name).color(Color32::GRAY)),
+                                    egui::Label::new(
+                                        RichText::new(&name).color(ui.visuals().weak_text_color()),
+                                    ),
                                 );
-                                ui.small(RichText::new(reason).color(Color32::GRAY).italics());
+                                let weak = ui.visuals().weak_text_color();
+                                ui.small(RichText::new(reason).color(weak).italics());
                             }
                         }
                     }

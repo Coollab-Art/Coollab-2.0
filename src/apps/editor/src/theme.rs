@@ -89,9 +89,11 @@ pub fn with_alpha(color: Color32, alpha: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), (alpha * 255.0) as u8)
 }
 
-/// Sets both colors (from the palette) and non-color style settings (rounding, spacing, etc.).
-pub fn apply(ctx: &egui::Context, palette: &Palette) {
-    let is_dark = palette.background.r() < palette.text.r();
+/// Sets both colors (from `theme`'s palette) and non-color style settings
+/// (rounding, spacing, etc.).
+pub fn apply(ctx: &egui::Context, theme: Theme) {
+    let palette = &theme.palette();
+    let is_dark = theme == Theme::Dark;
 
     // Derived colors matching v1's group modifiers
     let bright_brighter = adjust_brightness(palette.bright, 0.105);
@@ -224,8 +226,10 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
     style.spacing.scroll.bar_width = 12.0; // v1: ScrollbarSize
     style.interaction.tooltip_delay = 0.1; // v1: HoverDelayShort = 0.15
     ctx.set_global_style(style);
+}
 
-    // Fonts
+/// The editor's fonts, set once: a theme changes no font.
+pub fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert(
         "Satoshi".to_owned(),

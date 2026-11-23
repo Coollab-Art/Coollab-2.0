@@ -101,9 +101,8 @@ pub trait NodeContent {
 
     /// The pins the node `id`, dragged over `wire`, is inserted into it by;
     /// `None` when it can't go there: the canvas shows the wire refusing, and
-    /// releasing does nothing. Asked once per
-    /// wire it enters. Defaults to its [`Self::chain_pins`], whatever the
-    /// wire.
+    /// releasing does nothing. Asked once per wire it enters. Defaults to
+    /// its [`Self::chain_pins`], whatever the wire.
     fn pins_onto_wire(
         &mut self,
         id: Self::Id,
@@ -129,8 +128,9 @@ pub struct InputSpec {
     pub label: String,
     /// The pin's fill.
     pub color: Color32,
-    /// Small dots drawn inside the pin, 0 for none: a count the
-    /// application gives meaning to (a value's dimension, say).
+    /// Small dots drawn inside the pin, 0 for none and at most
+    /// [`MAX_PIN_DOTS`](crate::MAX_PIN_DOTS): a count the application gives
+    /// meaning to (a value's dimension, say).
     pub dots: u8,
     pub policy: ConnectionPolicy,
 }

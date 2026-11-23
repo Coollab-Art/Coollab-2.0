@@ -294,7 +294,7 @@ impl InputSlotContract {
 
     /// Derived from its content: a Bundle's from its members.
     // TODO(Slots) built anew on each call, a Bundle's from each of its
-    // members, and the editor calls it per pin per frame (`pin_color_for`):
+    // members, and the editor calls it per pin per frame (`family_of`):
     // build it once per contract if it ever costs.
     pub fn slot_type(&self) -> SlotType {
         match &self.content {

@@ -438,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn a_node_can_be_spliced_into_a_wire() {
+    fn a_node_can_be_inserted_into_a_wire() {
         let mut graph = Graph::new();
         let a = add(&mut graph, "a", pos2(0.0, 0.0));
         let c = add(&mut graph, "c", pos2(0.0, 0.0));
@@ -461,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn splicing_into_a_wire_that_no_longer_exists_changes_nothing() {
+    fn inserting_into_a_wire_that_no_longer_exists_changes_nothing() {
         let mut graph = Graph::new();
         let a = add(&mut graph, "a", pos2(0.0, 0.0));
         let b = add(&mut graph, "b", pos2(0.0, 0.0));

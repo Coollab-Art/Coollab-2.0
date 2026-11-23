@@ -79,7 +79,7 @@ use crate::scope_recordings::ScopeRecordings;
 use crate::settings::{SaveSettingsFile, Settings};
 use crate::slow_preview::SlowPreviewDetector;
 use crate::tabs::{Tab, create_dock_state};
-use crate::theme;
+use crate::theme::{self, Theme};
 use crate::toasts::Toasts;
 use graph::{CompileKey, Compiling};
 #[cfg(not(target_arch = "wasm32"))]
@@ -170,6 +170,9 @@ pub struct EditorState {
     /// says so once in the log.
     server: Option<Server>,
     node_graph: NodeGraphState,
+    /// The theme egui and the canvas were last set to: `None` before the
+    /// first frame.
+    applied_theme: Option<Theme>,
     /// What the preview's module was last compiled from. Recompiling when
     /// the current key differs is what keeps the preview in step with the
     /// graph, without any code path having to remember to set a flag.
@@ -309,7 +312,8 @@ impl EditorState {
         let queue = runtime.gpu().queue.clone();
 
         egui_extras::install_image_loaders(egui_ctx);
-        theme::apply(egui_ctx, &theme::Palette::dark());
+        // The theme follows on the first frame, once the settings are read.
+        theme::install_fonts(egui_ctx);
         let egui_renderer = egui_wgpu::Renderer::new(
             &device,
             target_format,
@@ -444,6 +448,7 @@ impl EditorState {
             settings,
             server,
             node_graph: NodeGraphState::new(),
+            applied_theme: None,
             last_compiled: None,
             brought_in_assets: BTreeMap::new(),
             bring_ins_looked_for_at: None,

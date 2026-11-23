@@ -1,4 +1,4 @@
-use super::{move_node_into_wire::into_wire_edits, require_wire};
+use super::{into_wire_edits, require_wire};
 use crate::command::commands::{Placing, placed_kind};
 use crate::command::schema;
 use crate::command::{

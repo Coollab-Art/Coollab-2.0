@@ -105,9 +105,6 @@ struct MonitorColumn {
     cell: fn(&mut Ui, Row<'_>, &mut CommandQueue),
 }
 
-const QUEUED: Color32 = Color32::LIGHT_GRAY;
-const RUNNING: Color32 = Color32::WHITE;
-
 fn columns() -> [MonitorColumn; 9] {
     [
         MonitorColumn {
@@ -180,11 +177,14 @@ fn columns() -> [MonitorColumn; 9] {
                 compare: Some(|a, b| state_rank(a).cmp(&state_rank(b))),
             },
             cell: |ui, row, _| {
+                let visuals = ui.visuals();
                 let (text, color) = match row {
-                    Row::Task(info) => task_state_label(info),
+                    Row::Task(info) => task_state_label(info, visuals),
                     Row::Slice(slice) => match slice.state {
-                        SliceState::Queued => ("Queued".to_owned(), QUEUED),
-                        SliceState::Running { .. } => ("Running".to_owned(), RUNNING),
+                        SliceState::Queued => ("Queued".to_owned(), visuals.weak_text_color()),
+                        SliceState::Running { .. } => {
+                            ("Running".to_owned(), visuals.strong_text_color())
+                        }
                     },
                 };
                 ui.label(RichText::new(text).color(color));
@@ -310,21 +310,22 @@ fn state_rank(info: &TaskInfo) -> u8 {
     }
 }
 
-fn task_state_label(info: &TaskInfo) -> (String, Color32) {
+/// What a task's state reads, in a colour of the theme's.
+fn task_state_label(info: &TaskInfo, visuals: &egui::Visuals) -> (String, Color32) {
     match info.state {
-        TaskState::Failed => ("Failed".to_owned(), Color32::from_rgb(0xff, 0x80, 0x40)),
-        TaskState::Cancelled => ("Cancelled".to_owned(), Color32::GRAY),
-        TaskState::Done => ("Done".to_owned(), Color32::from_rgb(0x80, 0xd0, 0x80)),
-        TaskState::Queued if info.paused => ("Paused".to_owned(), Color32::YELLOW),
+        TaskState::Failed => ("Failed".to_owned(), visuals.error_fg_color),
+        TaskState::Cancelled => ("Cancelled".to_owned(), visuals.weak_text_color()),
+        TaskState::Done => ("Done".to_owned(), visuals.text_color()),
+        TaskState::Queued if info.paused => ("Paused".to_owned(), visuals.warn_fg_color),
         TaskState::Queued => match info.ready_in_ms {
             Some(ready_in_ms) => (
                 format!("Sleeping ({:.1} s)", ready_in_ms as f64 / 1000.0),
-                Color32::GRAY,
+                visuals.weak_text_color(),
             ),
-            None => ("Queued".to_owned(), QUEUED),
+            None => ("Queued".to_owned(), visuals.weak_text_color()),
         },
-        TaskState::Running => ("Running".to_owned(), RUNNING),
-        TaskState::Waiting => ("Waiting".to_owned(), Color32::LIGHT_BLUE),
+        TaskState::Running => ("Running".to_owned(), visuals.strong_text_color()),
+        TaskState::Waiting => ("Waiting".to_owned(), visuals.hyperlink_color),
     }
 }
 
