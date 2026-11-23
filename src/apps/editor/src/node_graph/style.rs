@@ -41,10 +41,8 @@ pub(super) fn v1_style(palette: &Palette) -> CanvasStyle {
         node_fill: palette.medium,
         node_stroke: Stroke::NONE,
         node_rounding: NODE_ROUNDING,
-        // Header: a colour of its own so the grab zone reads at a glance.
-        // TODO(Editor) every header takes its UiNode's family colour
-        // (`type_colors`); until then one fill, which competes with some pin
-        // colours.
+        // Each UiNode's header takes its family's colour
+        // (`NodeContent::header_color`): this is only egui-noodle's fallback.
         header_fill: HEADER_FILL,
         header_padding: Margin {
             left: NODE_PADDING,

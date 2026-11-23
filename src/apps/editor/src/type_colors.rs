@@ -1,12 +1,14 @@
-//! The colour of each family of types, which a pin takes: one hue per
-//! family, told apart under colour blindness, each fitted to the theme's
-//! background. Chosen by search, with the check the test below runs.
+//! The colour of each family of types, which a pin and a UiNode's header
+//! take: one hue per family, told apart under colour blindness, each fitted
+//! to the theme's background. Chosen by search, with the check the test
+//! below runs.
 
+use crate::document::{UiNode, UiNodeKind};
 use crate::theme::Theme;
 use coollab_scenes::{MainTab, main_tab_of};
 use egui::Color32;
 use egui::ecolor;
-use slots::SlotType;
+use slots::{Side, SlotPath, SlotType};
 
 /// What a type is for the user, matching the nodes menu's main tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumIter)]
@@ -60,15 +62,42 @@ impl Family {
     }
 }
 
+/// The family a placed UiNode takes the colour of: the Particles' for what
+/// contributes to a particle system, else what it gives (its main output),
+/// else what it takes (its main input); `Unbound` while it is generic and
+/// nothing binds it.
+pub fn family_of_node(node: &UiNode) -> Family {
+    match node.kind() {
+        UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => return Family::Particles,
+        UiNodeKind::Scene(_)
+        | UiNodeKind::Input(_)
+        | UiNodeKind::InheritedInput(_)
+        | UiNodeKind::Output(_)
+        | UiNodeKind::Value(_) => {}
+    }
+    let Some(interface) = node.interface() else {
+        return Family::Unbound;
+    };
+    // An output's type follows the generic inputs it is bound by.
+    let any_generic = (interface.inputs.iter()).any(|input| input.contract.generic);
+    let main = (interface.main_outputs().first())
+        .map(|output| (Side::Output, &output.contract.id, any_generic))
+        .or_else(|| {
+            (interface.main_inputs().first())
+                .map(|input| (Side::Input, &input.contract.id, input.contract.generic))
+        });
+    let Some((side, id, generic)) = main else {
+        return Family::Unbound;
+    };
+    if generic && node.bound_types().is_empty() {
+        return Family::Unbound;
+    }
+    (node.pin_type_at(side, &SlotPath::of_slot(id.clone())))
+        .map_or(Family::Unbound, |pin_type| family_of(&pin_type))
+}
+
 /// Black or white, whichever reads better on `fill`: the higher WCAG
 /// contrast ratio.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the UiNodes' headers take it next, coloured by family"
-    )
-)]
 pub fn title_color(fill: Color32) -> Color32 {
     let on_black = contrast_ratio(relative_luminance(fill), 0.0);
     let on_white = contrast_ratio(relative_luminance(fill), 1.0);

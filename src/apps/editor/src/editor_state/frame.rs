@@ -464,6 +464,7 @@ impl EditorState {
             document,
             nodes_menu_request,
             commands,
+            settings.theme(),
         );
         image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks, errors, toasts);
         show_feedback_dialog(

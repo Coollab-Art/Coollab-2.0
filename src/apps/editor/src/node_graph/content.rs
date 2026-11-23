@@ -15,8 +15,8 @@ use crate::document::{
 };
 use crate::preview_profile::PreviewProfile;
 use crate::theme::Theme;
-use crate::type_colors::{family_of, pin_dots};
-use egui::{RichText, Stroke, StrokeKind, Ui};
+use crate::type_colors::{family_of, family_of_node, pin_dots, title_color};
+use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
     ConnectionPolicy, InPin, InputId, InputSpec, NodeContent, OutPin, OutputId, OutputSpec, Wire,
     WireLine,
@@ -191,9 +191,10 @@ impl NodeContent for GraphContent<'_> {
             .copied()
             .filter(|scene| self.outdated.contains_key(scene))
             .collect();
+        let title_ink = title_color(family_of_node(node).color(self.theme));
         ui.horizontal(|ui| {
             let title = ui.add(
-                egui::Label::new(title)
+                egui::Label::new(RichText::new(title).color(title_ink))
                     .selectable(false)
                     .sense(egui::Sense::click()),
             );
@@ -264,6 +265,11 @@ impl NodeContent for GraphContent<'_> {
     /// as `graph.connect` answers.
     fn may_connect(&mut self, from: OutPin<NodeId>, to: InPin<NodeId>) -> bool {
         self.document.compute_plug(from, to).may_connect()
+    }
+
+    /// Its family's colour (`type_colors::family_of_node`).
+    fn header_color(&mut self, node: &UiNode) -> Option<Color32> {
+        Some(family_of_node(node).color(self.theme))
     }
 
     /// Every UiNode but one playing its scene's part (`UiNodeKind::is_locked`).

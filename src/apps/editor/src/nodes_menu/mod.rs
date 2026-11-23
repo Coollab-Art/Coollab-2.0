@@ -12,6 +12,8 @@ use crate::command::{CommandQueue, commands};
 use crate::document::{Document, EntryInProject, PlacingRule, SceneId};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use crate::placeable::{self, Fits};
+use crate::theme::Theme;
+use crate::type_colors::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::ReflectedRule;
 use coollab_formats::{AuthoredSceneKind, RuleId};
@@ -19,6 +21,7 @@ use coollab_scenes::{
     EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab, SpotPlace,
     TypeColumn,
 };
+use egui::{Color32, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use egui_phosphor::regular as icons;
 use masonry::masonry;
@@ -126,6 +129,7 @@ pub fn show_nodes_menu_modal(
     document: &Document,
     request: &mut Option<NodesMenuRequest>,
     commands: &mut CommandQueue,
+    theme: Theme,
 ) {
     let Some(NodesMenuRequest { context, scene, at }) = *request else {
         return;
@@ -177,6 +181,7 @@ pub fn show_nodes_menu_modal(
             library: scene_library,
             into: scene,
             entries_key,
+            theme,
         };
         action = match memory.query.trim().is_empty() {
             true => view.browse(ui, &entries, &mut memory, scene_kind),
@@ -272,6 +277,7 @@ struct MenuView<'a> {
     /// What the entries were worked out for, which keys what is worked out
     /// of them.
     entries_key: EntriesKey,
+    theme: Theme,
 }
 
 impl MenuView<'_> {
@@ -490,7 +496,15 @@ impl MenuView<'_> {
                 .max_rect(rect);
             let mut child = ui.new_child(builder);
             child.set_clip_rect(rect.intersect(painted.intersect(ui.clip_rect())));
-            let shown = self.group_box(&mut child, group_box.as_ref(), entries, layout, row_height);
+            let color = group_box_family(main_tab, group_box.as_ref()).color(self.theme);
+            let shown = self.group_box(
+                &mut child,
+                group_box.as_ref(),
+                color,
+                entries,
+                layout,
+                row_height,
+            );
             match shown {
                 BoxEvent::Toggle => {
                     if let Some(group_box) = group_box {
@@ -513,6 +527,7 @@ impl MenuView<'_> {
         &self,
         ui: &mut egui::Ui,
         group_box: Option<&GroupBox>,
+        color: Color32,
         entries: &[&MenuEntry],
         layout: &BoxLayout,
         row_height: f32,
@@ -525,7 +540,7 @@ impl MenuView<'_> {
                     Some(icon) => format!("{icon} {}", group_box.label()),
                     None => group_box.label().to_owned(),
                 };
-                ui.strong(title);
+                ui.label(RichText::new(title).strong().color(color));
                 if layout.can_expand {
                     let caret = match layout.expanded {
                         true => icons::CARET_DOWN,
@@ -663,6 +678,23 @@ fn in_tab<'a>(
             .filter(move |spot| spot.main_tab == main_tab)
             .map(move |spot| (*entry, spot))
     })
+}
+
+/// The family the entries of `group_box` in `main_tab` take the colour of,
+/// as their UiNodes will (`type_colors::family_of_node`): a particle
+/// renderer gives an image, every other particle box holds what contributes
+/// to the system.
+fn group_box_family(main_tab: MainTab, group_box: Option<&GroupBox>) -> Family {
+    match (main_tab, group_box) {
+        (MainTab::Particles, Some(GroupBox::Particles(ParticleBox::Renderers))) => Family::Images,
+        (MainTab::Particles, _) => Family::Particles,
+        (MainTab::Images, _) => Family::Images,
+        (MainTab::Text, _) => Family::Text,
+        (MainTab::Math, _) => Family::Math,
+        (MainTab::Events, _) => Family::Events,
+        (MainTab::Tables, _) => Family::Tables,
+        (MainTab::InputsAndOutputs, _) => Family::Unbound,
+    }
 }
 
 /// The icon a group box's header shows: a particle box's.
