@@ -183,15 +183,16 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<LibraryEntryId> {
     let root = crate::scene_library::shipped_library_folder().unwrap();
     let mut ids = Vec::new();
     let mut changes = Vec::new();
-    for file in std::fs::read_dir(&root).unwrap() {
-        let path = file.unwrap().file_name().into_string().unwrap();
-        if !path.ends_with(".clbparticlerule") {
+    for file in walkdir::WalkDir::new(&root) {
+        let file = file.unwrap();
+        if file
+            .path()
+            .extension()
+            .is_none_or(|extension| extension != "clbparticlerule")
+        {
             continue;
         }
-        let id = LibraryEntryId::File {
-            library: Library::Shipped,
-            path,
-        };
+        let id = LibraryEntryId::from_path(file.path(), Library::Shipped, &root).unwrap();
         let (entry, warnings) = LibraryEntry::read(&root, &id).unwrap();
         changes.push(LibraryFileChange::Upsert {
             entry: Box::new(entry),
