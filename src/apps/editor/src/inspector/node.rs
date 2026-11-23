@@ -5,6 +5,7 @@ use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
 use crate::document::{Document, NodeId, Origin, SceneId, UiNode, UiNodeKind, input_id};
+use crate::node_graph::node_toggles;
 use crate::widgets::{self, Enabled};
 use coollab_formats::TableUse;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
@@ -25,17 +26,13 @@ pub(super) fn show_node(
     };
     let node = &node.payload;
     ui.heading(node.name(document.entries()));
-    if node.may_be_disabled() {
-        let mut enabled = node.enabled();
-        let toggled = ui
-            .checkbox(&mut enabled, "Enabled")
-            .on_hover_text(
-                "A disabled node is left out of its particle system, kept with its wiring.",
-            )
-            .changed();
-        if toggled {
-            commands.push(graph::SetEnabled { node: id, enabled });
-        }
+    if node.may_be_disabled() || !node.drive_toggles().is_empty() {
+        // The same toggles as on the canvas: whether it takes part, and what
+        // it drives.
+        ui.horizontal(|ui| {
+            let ink = ui.visuals().strong_text_color();
+            node_toggles(ui, id, node, ink, commands);
+        });
     }
     if document.takes_a_filter(id) {
         filter_editor(ui, document, id, node, commands);
@@ -148,8 +145,14 @@ fn value_grid(
     egui::Grid::new(("inspector_values", id))
         .num_columns(2)
         .show(ui, |ui| {
+            let toggles: Vec<SlotId> = (node.drive_toggles().into_iter())
+                .map(|(_, pin, _)| pin)
+                .collect();
             for slot in node.scene_inputs() {
-                if wired.contains(&input_id(slot.contract.id.as_str())) {
+                // Drawn above as icon toggles.
+                if wired.contains(&input_id(slot.contract.id.as_str()))
+                    || toggles.contains(&slot.contract.id)
+                {
                     continue;
                 }
                 let Some((value, _)) = node.pin_value_or_default(slot) else {

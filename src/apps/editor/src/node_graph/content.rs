@@ -8,6 +8,7 @@
 //! no second description of a UiNode's shape here to drift out of step with
 //! it. See `181-Pins Belong to the Node.md`.
 
+use crate::attribute_icons::{DISABLED_ICON, ENABLED_ICON, attribute_icon};
 use crate::command::{CommandQueue, commands};
 use crate::document::{
     Document, EntryInProject, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
@@ -15,12 +16,15 @@ use crate::document::{
 };
 use crate::preview_profile::PreviewProfile;
 use crate::theme::Theme;
+use crate::theme::with_alpha;
 use crate::type_colors::{family_of, family_of_node, pin_dots, title_color};
+use crate::widgets::icon_toggle;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
-    ConnectionPolicy, InPin, InputId, InputSpec, NodeContent, OutPin, OutputId, OutputSpec, Wire,
-    WireLine,
+    ConnectionPolicy, InPin, InputId, InputSpec, NodeContent, NodeShape, OutPin, OutputId,
+    OutputSpec, Tip, Wire, WireLine,
 };
+use slots::prelude::{BoolValue, Value};
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -199,18 +203,15 @@ impl NodeContent for GraphContent<'_> {
                     .sense(egui::Sense::click()),
             );
             title.context_menu(|ui| self.node_menu(ui, id, node, &scenes));
-            if !node.enabled() {
-                ui.add(
-                    egui::Label::new(RichText::new("disabled").weak().italics())
-                        .selectable(false),
-                )
-                .on_hover_text(
-                    "Left out of its particle system, kept with its wiring: enable it in the Inspector, or from its menu",
-                );
-            }
+            node_toggles(ui, id, node, title_ink, self.commands);
             if self.document.is_unused_input(id) {
                 ui.add(
-                    egui::Label::new(RichText::new("unused").weak().italics()).selectable(false),
+                    egui::Label::new(
+                        RichText::new("unused")
+                            .italics()
+                            .color(with_alpha(title_ink, 0.7)),
+                    )
+                    .selectable(false),
                 )
                 .on_hover_text("Nothing reads this input: wire it into a node, or delete it");
             }
@@ -220,11 +221,6 @@ impl NodeContent for GraphContent<'_> {
                         .selectable(false),
                 )
                 .on_hover_text(what.as_str());
-            }
-            if let Some(badges) = &self.performance_badges
-                && let Some(timing) = badges.profile.node_timing(id)
-            {
-                show_performance_badge(ui, timing, badges.frame_budget);
             }
             if !outdated.is_empty()
                 && ui
@@ -270,6 +266,32 @@ impl NodeContent for GraphContent<'_> {
     /// Its family's colour (`type_colors::family_of_node`).
     fn header_color(&mut self, node: &UiNode) -> Option<Color32> {
         Some(family_of_node(node).color(self.theme))
+    }
+
+    /// What crosses the scene's boundary points the way it crosses it: an
+    /// input's pin at its right tip, an output's at its left; a Value, which
+    /// crosses nothing, a plain pill.
+    fn shape(&mut self, node: &UiNode) -> NodeShape {
+        match node.kind() {
+            UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) => {
+                NodeShape::PointedPill { tip: Tip::Right }
+            }
+            UiNodeKind::Output(_) => NodeShape::PointedPill { tip: Tip::Left },
+            UiNodeKind::Value(_) => NodeShape::Pill,
+            UiNodeKind::Scene(_) | UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => {
+                NodeShape::HeaderBox
+            }
+        }
+    }
+
+    /// Its performance badge, while the setting is on: above it, so it never
+    /// makes the UiNode grow.
+    fn above(&mut self, ui: &mut Ui, id: NodeId, _node: &UiNode) {
+        if let Some(badges) = &self.performance_badges
+            && let Some(timing) = badges.profile.node_timing(id)
+        {
+            show_performance_badge(ui, timing, badges.frame_budget);
+        }
     }
 
     /// Every UiNode but one playing its scene's part (`UiNodeKind::is_locked`).
@@ -333,6 +355,50 @@ impl NodeContent for GraphContent<'_> {
 
 /// How much of its colour an inherited input's pin keeps.
 const INHERITED_PIN_OPACITY: f32 = 0.35;
+
+/// A UiNode's icon toggles: an eye for whether it takes part, where it can
+/// be left out, and a rule's attributes, each turning on or off what it
+/// drives. In `ink`, the title's.
+pub fn node_toggles(
+    ui: &mut Ui,
+    id: NodeId,
+    node: &UiNode,
+    ink: Color32,
+    commands: &mut CommandQueue,
+) {
+    if node.may_be_disabled() {
+        let enabled = node.enabled();
+        let (icon, hover) = match enabled {
+            true => (
+                ENABLED_ICON,
+                "Takes part in its particle system: click to leave it out",
+            ),
+            false => (
+                DISABLED_ICON,
+                "Left out of its particle system, kept with its wiring: click to bring it back",
+            ),
+        };
+        if icon_toggle(ui, icon, enabled, ink, hover).clicked() {
+            commands.push(commands::graph::SetEnabled {
+                node: id,
+                enabled: !enabled,
+            });
+        }
+    }
+    for (role, pin, on) in node.drive_toggles() {
+        let hover = format!(
+            "Drives its {role:?}: click to turn it {}",
+            if on { "off" } else { "on" }
+        );
+        if icon_toggle(ui, attribute_icon(role), on, ink, &hover).clicked() {
+            commands.push(commands::graph::SetPinValue {
+                node: id,
+                pin,
+                value: Some(Value::Bool(BoolValue(!on))),
+            });
+        }
+    }
+}
 
 /// "4.0 ms - 25%": the UiNode's typical time, and its share of a frame. A UiNode
 /// whose slow frames take more than twice its typical one, and noticeably

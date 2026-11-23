@@ -116,3 +116,16 @@ fn editing_a_scene_s_categories_moves_it_in_the_menu() {
             .any(|spot| spot.place == SpotPlace::GroupBox(GroupBox::Category("Mine".to_owned())))
     );
 }
+
+/// The Inputs & Outputs tab draws each UiNode intrinsic to the scene, a
+/// Number Input among them, which a click places.
+#[test]
+fn the_inputs_and_outputs_tab_places_the_ui_node_it_draws() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    open(&mut editor, NodesMenuContext::Place);
+    super::click_label(&mut editor, "Inputs & Outputs");
+    assert!(is_shown(&editor, "Number Input"));
+    super::click_label(&mut editor, "Number Input");
+    assert_eq!(nodes(&editor).len(), 1);
+}

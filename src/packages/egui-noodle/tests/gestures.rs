@@ -12,7 +12,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, ConnectionPolicy, Graph, InPin, InputId, InputSpec,
-    MovePhase, NodeContent, OutPin, OutputId, OutputSpec, Selection, Wire, testing,
+    MovePhase, NodeContent, NodeShape, OutPin, OutputId, OutputSpec, Selection, Tip, Wire, testing,
 };
 
 /// Every node has one input and one output, and a value to drag in its body.
@@ -24,6 +24,8 @@ struct Content<'a> {
     insertions_allowed: bool,
     /// What every wire's badge reads.
     badge: Option<&'a str>,
+    /// Every node's outline.
+    shape: NodeShape,
 }
 
 impl NodeContent for Content<'_> {
@@ -65,6 +67,10 @@ impl NodeContent for Content<'_> {
         self.badge
     }
 
+    fn shape(&mut self, _node: &()) -> NodeShape {
+        self.shape
+    }
+
     fn pins_onto_wire(
         &mut self,
         _id: u32,
@@ -94,6 +100,8 @@ struct App {
     insertions_allowed: bool,
     /// What every wire's badge reads.
     badge: Option<&'static str>,
+    /// What `Content::shape` answers.
+    shape: NodeShape,
 }
 
 const LEFT: u32 = 0;
@@ -168,6 +176,7 @@ fn harness_with(nodes: &[(u32, Pos2)], wires: &[Wire<u32>]) -> Harness<'static, 
                         wires_allowed: app.wires_allowed,
                         insertions_allowed: app.insertions_allowed,
                         badge: app.badge,
+                        shape: app.shape,
                     },
                     &CanvasStyle::default(),
                 );
@@ -194,6 +203,7 @@ fn harness_with(nodes: &[(u32, Pos2)], wires: &[Wire<u32>]) -> Harness<'static, 
                 wires_allowed: true,
                 insertions_allowed: true,
                 badge: None,
+                shape: NodeShape::HeaderBox,
             },
         );
     harness.run();
@@ -729,4 +739,21 @@ fn a_widget_inside_a_node_wins_over_dragging_the_node() {
 
     assert_ne!(harness.state().value, 0.0);
     assert_eq!(harness.state().graph.node(LEFT).unwrap().pos, start);
+}
+
+/// A pointed pill's pin is at its tip, and the corner beside the tip,
+/// inside its rect but outside its outline, picks nothing.
+#[test]
+fn a_pointed_pill_s_pin_is_at_its_tip_and_its_corner_picks_nothing() {
+    let mut harness = harness();
+    harness.state_mut().shape = NodeShape::PointedPill { tip: Tip::Right };
+    harness.run();
+    let layout = harness.state().canvas.layout().clone();
+    let node = &layout.nodes[&LEFT];
+    let pin = node.outputs[0].rect.center();
+    assert!((pin.x - node.rect.right()).abs() < 0.5, "at the tip's x");
+    assert!((pin.y - node.rect.center().y).abs() < 0.5, "at the tip's y");
+    let corner = node.rect.right_top() + egui::vec2(-0.5, 0.5);
+    assert_eq!(layout.node_at(corner), None);
+    assert_eq!(layout.node_at(node.rect.center()), Some(LEFT));
 }

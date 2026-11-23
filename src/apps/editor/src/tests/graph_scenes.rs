@@ -2,7 +2,7 @@
 //! another, its inputs pins of the UiNode placing it, what is set on them
 //! reaching the UiNodes inside.
 
-use super::add_intrinsic;
+use super::{add_intrinsic, place};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::{
     AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetEditingSpec, SetPinValue,
@@ -13,6 +13,7 @@ use crate::document::{
     own_value_input,
 };
 use crate::test_harness::TestEditor;
+use crate::type_colors::{Family, family_of_node};
 use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, VALUE_INPUT, built_in_scenes};
 use coollab_scenes::LibraryEntryId;
 use egui::Pos2;
@@ -627,4 +628,28 @@ fn a_scene_with_no_output_shows_a_hint_and_no_error() {
     let hint = editor.ui().query_by_label_contains("Output node");
     assert!(hint.is_some(), "a hint says what to add");
     assert!(editor.take_error().is_none());
+}
+
+/// A UiNode takes the colour of what it gives: an image generator the
+/// Images', Double x and a Number Input the Math's; an Output, giving
+/// nothing, that of what it takes.
+#[test]
+fn a_ui_node_takes_the_family_of_what_it_gives() {
+    let mut editor = TestEditor::new();
+    let scene = editor.add_blank_graph_scene();
+    let family = |editor: &TestEditor, node: NodeId| {
+        family_of_node(&editor.document().node(node).unwrap().payload)
+    };
+    let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let double = editor.node(AddNode {
+        placing: built_in("test.double_x").into(),
+        scene,
+        pos: Pos2::new(200.0, 0.0),
+    });
+    let number = add_intrinsic(&mut editor, scene, "input.number", Pos2::new(0.0, 200.0));
+    let output = add_intrinsic(&mut editor, scene, "output.image", Pos2::new(400.0, 0.0));
+    assert_eq!(family(&editor, generator), Family::Images);
+    assert_eq!(family(&editor, double), Family::Math);
+    assert_eq!(family(&editor, number), Family::Math);
+    assert_eq!(family(&editor, output), Family::Images);
 }

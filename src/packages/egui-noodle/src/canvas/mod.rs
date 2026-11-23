@@ -14,6 +14,7 @@ mod node_ui;
 mod overlay;
 mod room;
 mod selection;
+mod shape;
 mod snap;
 mod style;
 mod view;
@@ -25,6 +26,7 @@ pub use gestures::Hovered;
 pub use layout::*;
 pub use node_ui::{MAX_PIN_DOTS, content_scale};
 pub use selection::*;
+pub use shape::{NodeShape, Tip};
 pub use style::*;
 pub use view::*;
 pub use wires::*;
@@ -140,35 +142,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         node: &C::Node,
         style: &CanvasStyle,
     ) -> Vec2 {
-        const SETTLE_PASSES: usize = 4;
-        let mut known_size = None;
-        for _ in 0..SETTLE_PASSES {
-            let mut measuring_ui = ui.new_child(
-                UiBuilder::new()
-                    .id_salt("egui_noodle_measure")
-                    .max_rect(Rect::EVERYTHING)
-                    .invisible(),
-            );
-            let size = node_ui::draw_node(
-                &mut measuring_ui,
-                style,
-                1.0,
-                content,
-                node,
-                node_ui::NodePlacement {
-                    id,
-                    pos: Pos2::ZERO,
-                    known_size,
-                },
-            )
-            .rect
-            .size();
-            if known_size == Some(size) {
-                break;
-            }
-            known_size = Some(size);
-        }
-        known_size.unwrap_or(style.default_node_size)
+        measured_size(ui, content, id, node, style)
     }
 
     pub fn show<C: NodeContent<Id = I>>(
@@ -387,4 +361,93 @@ impl<I: NodeIdentifier> Canvas<I> {
             }
         }
     }
+}
+
+/// See [`Canvas::measure_node`], which needs no canvas.
+fn measured_size<C: NodeContent>(
+    ui: &mut Ui,
+    content: &mut C,
+    id: C::Id,
+    node: &C::Node,
+    style: &CanvasStyle,
+) -> Vec2 {
+    const SETTLE_PASSES: usize = 4;
+    let mut known_size = None;
+    for _ in 0..SETTLE_PASSES {
+        let mut measuring_ui = ui.new_child(
+            UiBuilder::new()
+                .id_salt("egui_noodle_measure")
+                .max_rect(Rect::EVERYTHING)
+                // Its own layout, not the one of wherever it is asked from (a
+                // grid's cell, whose layout puts an unbounded child at NaN).
+                .layout(egui::Layout::top_down(egui::Align::Min))
+                .invisible(),
+        );
+        let size = node_ui::draw_node(
+            &mut measuring_ui,
+            style,
+            1.0,
+            content,
+            node,
+            node_ui::NodePlacement {
+                id,
+                pos: Pos2::ZERO,
+                known_size,
+            },
+        )
+        .rect
+        .size();
+        if known_size == Some(size) {
+            break;
+        }
+        known_size = Some(size);
+    }
+    known_size.unwrap_or(style.default_node_size)
+}
+
+/// `node` drawn as a canvas draws it, its pins included, at `ui`'s cursor
+/// and outside any canvas: a node offered in a list, say. Returns a click
+/// response over the room it took, pins included.
+pub fn show_node<C: NodeContent>(
+    ui: &mut Ui,
+    content: &mut C,
+    id: C::Id,
+    node: &C::Node,
+    style: &CanvasStyle,
+) -> egui::Response {
+    let size = measured_size(ui, content, id, node, style);
+    // Pins sit on the node's edges, half outside it.
+    let pin_room = Vec2::new(style.pin_size, 0.0);
+    let (room, allocated) = ui.allocate_exact_size(size + pin_room, egui::Sense::hover());
+    let mut node_ui = ui.new_child(
+        UiBuilder::new()
+            .id_salt(("egui_noodle_shown", id))
+            .max_rect(room),
+    );
+    let layout = node_ui::draw_node(
+        &mut node_ui,
+        style,
+        1.0,
+        content,
+        node,
+        node_ui::NodePlacement {
+            id,
+            pos: room.min + pin_room / 2.0,
+            known_size: Some(size),
+        },
+    );
+    node_ui::draw_marks(
+        node_ui.painter(),
+        style,
+        1.0,
+        id,
+        &layout,
+        &node_ui::NodeMarks {
+            outline: None,
+            hovered_pin: None,
+        },
+    );
+    // Over the node's own widgets, so a click anywhere on it is the click:
+    // what is interacted with last is on top.
+    ui.interact(room, allocated.id, egui::Sense::click())
 }

@@ -771,3 +771,29 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
     assert_ne!(runs_after(&mut editor, 2), running, "the Init rule edited");
     drain_errors(&mut editor);
 }
+
+/// A rule's attribute icon turns what it drives off, and its eye leaves it
+/// out of the system: the toggles the canvas and the Inspector show.
+#[test]
+fn a_rule_s_icons_toggle_what_it_drives_and_whether_it_takes_part() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let rule = place(&mut editor, particles, "sphere.clbparticlerule");
+    assert!(drives_position(&editor, rule) && enabled(&editor, rule));
+    let click = |editor: &mut TestEditor, label: &str| {
+        let toggle = editor
+            .ui()
+            .query_all_by_label_contains(label)
+            .next()
+            .unwrap();
+        // Through AccessKit: the canvas draws in a transformed layer.
+        toggle.click_accesskit();
+        editor.settle();
+    };
+    click(&mut editor, "Drives its Position");
+    assert!(!drives_position(&editor, rule));
+    click(&mut editor, "Takes part in its particle system");
+    assert!(!enabled(&editor, rule));
+    // A rule alone makes no particles, which the scene's compile reports.
+    while editor.take_error().is_some() {}
+}

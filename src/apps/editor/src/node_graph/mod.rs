@@ -13,7 +13,7 @@ mod content;
 mod scene_bar;
 mod style;
 
-pub use content::{GraphContent, PerformanceBadges};
+pub use content::{GraphContent, PerformanceBadges, node_toggles};
 
 use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
@@ -96,13 +96,19 @@ struct PinMenu {
     opening: bool,
 }
 
+/// How the canvas looks in `theme`: what a UiNode drawn outside it - in the
+/// nodes menu - is drawn with too.
+pub fn canvas_style(theme: Theme) -> CanvasStyle {
+    v1_style(&theme.palette())
+}
+
 impl NodeGraphState {
     /// Starts empty - right-clicking the canvas, or dropping a wire in empty
     /// space, is how UiNodes are added.
     pub fn new() -> Self {
         Self {
             canvas: Canvas::new(),
-            style: v1_style(&Theme::default().palette()),
+            style: canvas_style(Theme::default()),
             theme: Theme::default(),
             last_single_selection: None,
             previewed: Previewed::default(),
@@ -116,7 +122,7 @@ impl NodeGraphState {
 
     /// The canvas's look and the type colours, for `theme`.
     pub fn set_theme(&mut self, theme: Theme) {
-        self.style = v1_style(&theme.palette());
+        self.style = canvas_style(theme);
         self.theme = theme;
     }
 

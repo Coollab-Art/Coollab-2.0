@@ -56,7 +56,9 @@ pub struct PlacingRule {
 /// of a project takes it, as no UiNode takes [`imagined_node`].
 const IMAGINED_RULE: RuleId = RuleId::from_raw(u64::MAX);
 
-fn imagined_node() -> NodeId {
+/// The id of a UiNode no document holds: one a check or a menu imagines
+/// placed.
+pub fn imagined_node() -> NodeId {
     NodeId::new(u64::MAX, u64::MAX)
 }
 

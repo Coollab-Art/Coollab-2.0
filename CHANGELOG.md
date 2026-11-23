@@ -45,7 +45,10 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ A new nodes menu: search nodes by name, keyword or category, or browse tabs by what they work on (Images, Text, Math, Events, Tables, Particles, Inputs & Outputs), images sorted into generators, modifiers, renderers, transitions and blends, then by category, particle rules by what they drive. Your project's own scenes sit beside the library's. Dropping a wire shows only the nodes it can connect to, and a search still lists the others, greyed out, with why on hover
 - 🤏 A scene's name, categories, keywords and description are edited in the Inspector when no node is selected; its categories decide where the nodes menu lists it
 - 🐛 A node dropped onto a wire goes in by the pins that take the wire, and not at all when none does
-- 🤏 Pins are coloured by what they carry - images, text, numbers, events, tables - in colours told apart with every kind of colour blindness, and a number's pin shows its dimension with one, two or three dots
+- 🤏 Nodes and pins are coloured by what they carry - images, text, numbers, events, tables, particles - in colours told apart with every kind of colour blindness, and a number's pin shows its dimension with one, two or three dots
+- 🤏 A scene's inputs, outputs and values are compact pills, pointed the way they cross the scene's edge, and the nodes menu shows them as they look
+- 🤏 A particle rule shows an icon per attribute it drives, a click turning it on or off, and an eye to leave it out of the system, on the canvas and in the Inspector
+- 🤏 With Performance on, a node's cost shows above it, so the node never grows
 - ✨ A light theme, from the command palette ("Switch between the dark and the light theme")
 - 🤏 A true/false wired into a number reads as 1 or 0, and into a colour as white or black; a number wired into a true/false is true above a threshold you set on the wire (0.5 by default, 0 for a value from -1 to 1); a Table's number column turned into true/false follows the same rule
 - 🤏 Your library folder takes files anywhere in it, at its top or in folders of your own. A `.clbmeta` file beside any of them (`blur.fs.clbmeta`) gives it categories, keywords and a description; an ISF's own categories and description count too

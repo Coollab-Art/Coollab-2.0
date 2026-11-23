@@ -5,7 +5,7 @@
 //! egui lacks.
 
 use crate::theme::with_alpha;
-use egui::{Response, RichText, TextEdit, Ui, Widget};
+use egui::{Color32, Response, RichText, TextEdit, Ui, Widget};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use utils::ranked_by_similarity;
@@ -258,4 +258,20 @@ pub fn chips_field(
     }
     ui.data_mut(|data| data.insert_temp(id, draft));
     changed
+}
+
+/// An icon standing for something on or off: no frame, only the icon, in
+/// `ink` while on and faded while off. Returns its response; a click is
+/// the caller's to turn into a change.
+pub fn icon_toggle(ui: &mut Ui, icon: &str, on: bool, ink: Color32, hover: &str) -> Response {
+    let ink = match on {
+        true => ink,
+        false => with_alpha(ink, 0.35),
+    };
+    let response = ui
+        .add(egui::Button::new(RichText::new(icon).color(ink)).frame(false))
+        .on_hover_text(hover);
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, hover));
+    response
 }

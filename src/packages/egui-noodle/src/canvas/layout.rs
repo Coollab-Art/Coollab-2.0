@@ -1,4 +1,4 @@
-use super::{Selection, WireLine, distance_to_polyline, polyline_intersects_rect};
+use super::{NodeShape, Selection, WireLine, distance_to_polyline, polyline_intersects_rect};
 use crate::{AnyPin, ConnectionPolicy, InPin, InputId, NodeIdentifier, OutPin, OutputId, Wire};
 use egui::{Color32, Galley, Pos2, Rect, Vec2, emath::TSTransform};
 use std::collections::BTreeMap;
@@ -27,6 +27,8 @@ pub struct NodeLayout {
     /// What the header was filled with, which is also what marks the node as
     /// selected under `SelectionColor::Own`.
     pub header_color: Color32,
+    /// Its outline inside `rect`, which picking it follows.
+    pub shape: NodeShape,
     pub inputs: Vec<InputPinLayout>,
     pub outputs: Vec<OutputPinLayout>,
     /// What `NodeContent::chain_pins` said: the pins this node sits in a
@@ -152,6 +154,7 @@ impl NodeLayout {
             rect: self.rect.translate(offset),
             header: self.header.translate(offset),
             header_color: self.header_color,
+            shape: self.shape,
             inputs: self
                 .inputs
                 .iter()
@@ -223,7 +226,7 @@ impl<I: NodeIdentifier> GraphLayout<I> {
         self.draw_order.iter().rev().copied().find(|id| {
             self.nodes
                 .get(id)
-                .is_some_and(|node| node.rect.contains(point))
+                .is_some_and(|node| node.shape.contains(node.rect, point))
         })
     }
 
@@ -327,6 +330,7 @@ mod tests {
             rect,
             header: rect,
             header_color: Color32::WHITE,
+            shape: NodeShape::HeaderBox,
             inputs: vec![],
             outputs: vec![],
             chain_pins: None,

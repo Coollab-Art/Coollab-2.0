@@ -1,3 +1,4 @@
+use super::NodeShape;
 use crate::{ConnectionPolicy, InPin, InputId, NodeIdentifier, OutPin, OutputId, Wire};
 use egui::{Color32, Ui};
 
@@ -32,8 +33,21 @@ pub trait NodeContent {
         None
     }
 
+    /// The outline `node` is drawn with. Defaults to a box with a header.
+    fn shape(&mut self, node: &Self::Node) -> NodeShape {
+        let _ = node;
+        NodeShape::HeaderBox
+    }
+
+    /// Drawn just above `node`'s outline, centred: never part of its size,
+    /// of where its pins go, or of what picks it. Defaults to nothing.
+    fn above(&mut self, ui: &mut Ui, id: Self::Id, node: &Self::Node) {
+        let _ = (ui, id, node);
+    }
+
     /// The header row. Defaults to the title as a non-selectable label - a
-    /// selectable one would swallow the drag that moves the node.
+    /// selectable one would swallow the drag that moves the node. A pill
+    /// draws only it.
     fn header(&mut self, ui: &mut Ui, id: Self::Id, node: &Self::Node) {
         let _ = id;
         let title = self.title(node);

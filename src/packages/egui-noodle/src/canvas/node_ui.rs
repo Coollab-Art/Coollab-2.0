@@ -1,4 +1,6 @@
-use super::{CanvasStyle, InputPinLayout, NodeContent, NodeLayout, OutputPinLayout, PinShape};
+use super::{
+    CanvasStyle, InputPinLayout, NodeContent, NodeLayout, NodeShape, OutputPinLayout, PinShape,
+};
 use crate::{AnyPin, NodeIdentifier};
 use egui::{
     Align, CornerRadius, Frame, Id, Layout, Margin, Rect, Shape, Stroke, StrokeKind, Style,
@@ -33,6 +35,7 @@ pub(super) fn draw_node<C: NodeContent>(
     let outputs = content.outputs(payload);
     let chain_pins = content.chain_pins(payload);
     let header_fill = content.header_color(payload).unwrap_or(style.header_fill);
+    let shape = content.shape(payload);
 
     let to_scaled = TSTransform::from_scaling(scale);
     let max_rect =
@@ -58,13 +61,26 @@ pub(super) fn draw_node<C: NodeContent>(
     let mut output_rows: Vec<Rect> = Vec::with_capacity(outputs.len());
 
     let rounding = scaled_corner_radius(style, scale);
+    let mut header_margin = scale_margin(style.header_padding, scale);
+    if shape != NodeShape::HeaderBox {
+        // Room for the round or pointed ends, about half the pill's height.
+        let end = (node_ui.spacing().interact_size.y / 2.0)
+            .round()
+            .min(f32::from(i8::MAX)) as i8;
+        header_margin.left = header_margin.left.saturating_add(end);
+        header_margin.right = header_margin.right.saturating_add(end);
+    }
     let frame = Frame::NONE.show(&mut node_ui, |ui| {
         header_bottom = Frame::NONE
-            .inner_margin(scale_margin(style.header_padding, scale))
+            .inner_margin(header_margin)
             .show(ui, |ui| content.header(ui, id, payload))
             .response
             .rect
             .bottom();
+        if shape != NodeShape::HeaderBox {
+            // A pill holds only its header.
+            return;
+        }
 
         Frame::NONE
             .inner_margin(scale_margin(style.node_padding, scale))
@@ -89,40 +105,60 @@ pub(super) fn draw_node<C: NodeContent>(
     let scaled_rect = frame.response.rect;
 
     // Now that the node's width is known, both fills can span it.
-    node_ui.painter().set(
-        background_slot,
-        Shape::Rect(RectShape::new(
-            scaled_rect,
-            rounding,
-            style.node_fill,
-            Stroke::new(style.node_stroke.width * scale, style.node_stroke.color),
-            StrokeKind::Middle,
-        )),
-    );
-    let scaled_header = Rect::from_min_max(scaled_rect.min, pos2(scaled_rect.max.x, header_bottom));
-    node_ui.painter().set(
-        header_slot,
-        Shape::rect_filled(
-            scaled_header,
-            CornerRadius {
-                nw: rounding.nw,
-                ne: rounding.ne,
-                sw: 0,
-                se: 0,
-            },
-            header_fill,
-        ),
-    );
+    let node_stroke = Stroke::new(style.node_stroke.width * scale, style.node_stroke.color);
+    let scaled_header = match shape.outline(scaled_rect) {
+        Some(outline) => {
+            node_ui.painter().set(
+                background_slot,
+                Shape::convex_polygon(outline, header_fill, node_stroke),
+            );
+            scaled_rect
+        }
+        None => {
+            node_ui.painter().set(
+                background_slot,
+                Shape::Rect(RectShape::new(
+                    scaled_rect,
+                    rounding,
+                    style.node_fill,
+                    node_stroke,
+                    StrokeKind::Middle,
+                )),
+            );
+            let scaled_header =
+                Rect::from_min_max(scaled_rect.min, pos2(scaled_rect.max.x, header_bottom));
+            node_ui.painter().set(
+                header_slot,
+                Shape::rect_filled(
+                    scaled_header,
+                    CornerRadius {
+                        nw: rounding.nw,
+                        ne: rounding.ne,
+                        sw: 0,
+                        se: 0,
+                    },
+                    header_fill,
+                ),
+            );
+            scaled_header
+        }
+    };
+    draw_above(&mut node_ui, content, id, payload, scaled_rect, scale);
 
     let to_graph = to_scaled.inverse();
     let rect = to_graph * scaled_rect;
     let pin_size = Vec2::splat(style.pin_size);
+    // A pill's pins sit at the middle of its ends - its tip, if pointed.
+    let pin_y = |row: Option<&Rect>| match (shape, row) {
+        (NodeShape::HeaderBox, Some(row)) => (to_graph * row.center()).y,
+        _ => rect.center().y,
+    };
     let inputs = inputs
         .iter()
-        .zip(&input_rows)
-        .map(|(input, row)| InputPinLayout {
+        .enumerate()
+        .map(|(index, input)| InputPinLayout {
             id: input.id,
-            rect: Rect::from_center_size(pos2(rect.left(), (to_graph * row.center()).y), pin_size),
+            rect: Rect::from_center_size(pos2(rect.left(), pin_y(input_rows.get(index))), pin_size),
             color: input.color,
             dots: input.dots,
             policy: input.policy,
@@ -130,10 +166,13 @@ pub(super) fn draw_node<C: NodeContent>(
         .collect();
     let outputs = outputs
         .iter()
-        .zip(&output_rows)
-        .map(|(output, row)| OutputPinLayout {
+        .enumerate()
+        .map(|(index, output)| OutputPinLayout {
             id: output.id,
-            rect: Rect::from_center_size(pos2(rect.right(), (to_graph * row.center()).y), pin_size),
+            rect: Rect::from_center_size(
+                pos2(rect.right(), pin_y(output_rows.get(index))),
+                pin_size,
+            ),
             color: output.color,
             dots: output.dots,
         })
@@ -143,6 +182,7 @@ pub(super) fn draw_node<C: NodeContent>(
         rect,
         header: to_graph * scaled_header,
         header_color: header_fill,
+        shape,
         inputs,
         outputs,
         chain_pins,
@@ -176,16 +216,24 @@ pub(super) fn draw_marks<I: NodeIdentifier>(
 ) {
     let to_scaled = TSTransform::from_scaling(scale);
     if let Some(color) = marks.outline {
-        // On the node's own rect with the stroke centred on its edge: the
+        // On the node's own outline with the stroke centred on its edge: the
         // inner half covers the node's anti-aliased edge pixels, the outer
         // half is the visible halo, and there is no second shape to leave a
         // gap at the rounded corners.
-        painter.rect_stroke(
-            to_scaled * layout.rect,
-            scaled_corner_radius(style, scale),
-            Stroke::new(style.selection_width * scale, color),
-            StrokeKind::Middle,
-        );
+        let stroke = Stroke::new(style.selection_width * scale, color);
+        match layout.shape.outline(to_scaled * layout.rect) {
+            Some(outline) => {
+                painter.add(Shape::closed_line(outline, stroke));
+            }
+            None => {
+                painter.rect_stroke(
+                    to_scaled * layout.rect,
+                    scaled_corner_radius(style, scale),
+                    stroke,
+                    StrokeKind::Middle,
+                );
+            }
+        }
     }
     let pin_stroke = Stroke::new(style.pin_stroke.width * scale, style.pin_stroke.color);
     for (pin, rect) in layout.pins(id) {
@@ -206,6 +254,38 @@ pub(super) fn draw_marks<I: NodeIdentifier>(
             pin_stroke,
         );
     }
+}
+
+/// What the content draws above the node (`NodeContent::above`), centred
+/// on it and just clear of its top, in a child that takes no room of the
+/// node's.
+fn draw_above<C: NodeContent>(
+    node_ui: &mut Ui,
+    content: &mut C,
+    id: C::Id,
+    payload: &C::Node,
+    scaled_rect: Rect,
+    scale: f32,
+) {
+    const GAP: f32 = 2.0;
+    const ROOM: f32 = 40.0;
+    let room = Rect::from_min_max(
+        pos2(
+            scaled_rect.left() - scaled_rect.width(),
+            scaled_rect.top() - ROOM * scale,
+        ),
+        pos2(
+            scaled_rect.right() + scaled_rect.width(),
+            scaled_rect.top() - GAP * scale,
+        ),
+    );
+    let mut above = node_ui.new_child(
+        UiBuilder::new()
+            .id_salt("above")
+            .max_rect(room)
+            .layout(Layout::bottom_up(Align::Center)),
+    );
+    content.above(&mut above, id, payload);
 }
 
 /// How many dots fit in a pin.

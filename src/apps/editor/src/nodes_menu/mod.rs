@@ -7,25 +7,29 @@ mod masonry;
 mod search;
 mod tile;
 
+use crate::attribute_icons::{CUSTOM_ATTRIBUTE_ICON, attribute_icon};
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, EntryInProject, PlacingRule, SceneId};
-use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
+use crate::document::{
+    AuthoredSceneSpec, Document, EntryInProject, PlacingRule, SceneId, UiNode, imagined_node,
+};
+use crate::node_graph::{GraphContent, NodesMenuContext, NodesMenuRequest, canvas_style};
 use crate::placeable::{self, Fits};
 use crate::theme::Theme;
 use crate::type_colors::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::ReflectedRule;
-use coollab_formats::{AuthoredSceneKind, RuleId};
+use coollab_formats::{AuthoredSceneKind, RuleId, intrinsic_ui_node_entry};
 use coollab_scenes::{
     EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab, SpotPlace,
     TypeColumn,
 };
 use egui::{Color32, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
+use egui_noodle::show_node;
 use egui_phosphor::regular as icons;
 use masonry::masonry;
-use slots::SlotId;
+use slots::{ElementRole, SlotId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
@@ -64,6 +68,9 @@ struct MenuEntry {
     search_keys: Vec<(String, f64)>,
     /// The label of each input it has, for its pin buttons.
     input_labels: BTreeMap<SlotId, String>,
+    /// For a UiNode intrinsic to the scene, it as placed there: what the
+    /// Inputs & Outputs grid draws.
+    preview: Option<Arc<UiNode>>,
 }
 
 impl MenuEntry {
@@ -250,9 +257,11 @@ fn menu_entries(
     into: SceneId,
     context: NodesMenuContext,
 ) -> Vec<MenuEntry> {
+    let placed_in = document.scene(into).and_then(EntryInProject::authored_spec);
     placeable::entries(document, library, into)
         .into_iter()
         .map(|entry| MenuEntry {
+            preview: intrinsic_preview(document, &entry.placing, placed_in),
             fit: entry.fit(document, context),
             belongs_to_project: entry.belongs_to_project(),
             has_file: placeable::file_of(document, library, &entry.placing).is_some(),
@@ -267,6 +276,25 @@ fn menu_entries(
             placing: entry.placing,
         })
         .collect()
+}
+
+/// The UiNode intrinsic to a scene `placing` places, as placed in a scene
+/// of `placed_in`; `None` for anything else.
+fn intrinsic_preview(
+    document: &Document,
+    placing: &Placing,
+    placed_in: Option<AuthoredSceneSpec>,
+) -> Option<Arc<UiNode>> {
+    let Placing::Intrinsic(id) = placing else {
+        return None;
+    };
+    let kind = intrinsic_ui_node_entry(id)?.kind.clone();
+    Some(Arc::new(UiNode::new(
+        document.entries(),
+        kind,
+        imagined_node(),
+        placed_in?,
+    )))
 }
 
 /// What the menu's views read.
@@ -430,7 +458,7 @@ impl MenuView<'_> {
                             for column in &columns {
                                 match cells.get(&(*row, *column)) {
                                     Some(entry) => {
-                                        if let Some(picked) = self.tile(ui, entry) {
+                                        if let Some(picked) = self.node_tile(ui, entry) {
                                             action = Some(picked);
                                         }
                                     }
@@ -586,6 +614,38 @@ impl MenuView<'_> {
         event
     }
 
+    /// `entry` drawn as the UiNode it places, as the canvas draws it, with
+    /// its hover; placing it when clicked. A plain tile for one with nothing
+    /// to draw.
+    fn node_tile(&self, ui: &mut egui::Ui, entry: &MenuEntry) -> Option<MenuAction> {
+        let Some(node) = &entry.preview else {
+            return self.tile(ui, entry);
+        };
+        let mut discarded = CommandQueue::default();
+        let no_updates = BTreeMap::new();
+        let mut content = GraphContent::new(
+            self.document,
+            &no_updates,
+            &mut discarded,
+            BTreeMap::new(),
+            Vec::new(),
+            None,
+            self.theme,
+        );
+        let style = canvas_style(self.theme);
+        let response = show_node(ui, &mut content, imagined_node(), node, &style);
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &entry.name));
+        self.show_hover(&response, entry, &[]);
+        // The drawn UiNode's own widgets may take the click from the tile.
+        let clicked = response.clicked()
+            || (response.contains_pointer() && ui.input(|input| input.pointer.primary_clicked()));
+        clicked.then(|| MenuAction::Place {
+            placing: entry.placing.clone(),
+            input: None,
+        })
+    }
+
     /// `entry`'s tile with its hover; what was done on it.
     fn tile(&self, ui: &mut egui::Ui, entry: &MenuEntry) -> Option<MenuAction> {
         let (response, action) = tile::show(ui, entry);
@@ -706,11 +766,11 @@ fn group_box_icon(group_box: &GroupBox) -> Option<&'static str> {
         ParticleBox::Spawn => icons::SPARKLE,
         ParticleBox::Motion => icons::ARROWS_OUT_CARDINAL,
         ParticleBox::Renderers => icons::PAINT_BRUSH,
-        ParticleBox::Color => icons::PALETTE,
-        ParticleBox::Size => icons::ARROWS_OUT,
-        ParticleBox::Rotation => icons::ARROW_CLOCKWISE,
-        ParticleBox::Lifetime => icons::HOURGLASS,
-        ParticleBox::Custom(_) => icons::TAG,
+        ParticleBox::Color => attribute_icon(ElementRole::Color),
+        ParticleBox::Size => attribute_icon(ElementRole::Size),
+        ParticleBox::Rotation => attribute_icon(ElementRole::Rotation),
+        ParticleBox::Lifetime => attribute_icon(ElementRole::Lifetime),
+        ParticleBox::Custom(_) => CUSTOM_ATTRIBUTE_ICON,
         ParticleBox::PartialSystems => icons::TREE_STRUCTURE,
     })
 }
