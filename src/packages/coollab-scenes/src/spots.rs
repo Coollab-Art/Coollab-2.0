@@ -103,6 +103,54 @@ pub struct TypeColumn {
 }
 
 impl MainTab {
+    /// The main tab a value of `slot_type` belongs in: an image, or a single
+    /// colour beside the images; a Table; a value by its kind.
+    pub fn of(slot_type: &SlotType) -> MainTab {
+        let simple = match slot_type {
+            SlotType::Bundle { .. } => return MainTab::Tables,
+            SlotType::Simple(simple) => simple,
+        };
+        if simple.shape() == Shape::Image {
+            return MainTab::Images;
+        }
+        match simple.kind() {
+            TypeKind::Color | TypeKind::Radiance => MainTab::Images,
+            TypeKind::Text | TypeKind::RichText | TypeKind::Path | TypeKind::Enum => MainTab::Text,
+            TypeKind::Event => MainTab::Events,
+            TypeKind::Bool
+            | TypeKind::Number
+            | TypeKind::Integer
+            | TypeKind::Normalized
+            | TypeKind::SignedNormalized
+            | TypeKind::Angle
+            | TypeKind::Phase
+            | TypeKind::Length
+            | TypeKind::Position2D
+            | TypeKind::Position3D
+            | TypeKind::Displacement2D
+            | TypeKind::Direction2D
+            | TypeKind::Direction3D
+            | TypeKind::Rotation2D
+            | TypeKind::Frequency
+            | TypeKind::Size2D
+            | TypeKind::ImageSize
+            | TypeKind::ImageEncoding
+            | TypeKind::TimePoint
+            | TypeKind::Duration
+            | TypeKind::Date
+            | TypeKind::Depth
+            | TypeKind::RelativeDepth
+            | TypeKind::Vector2
+            | TypeKind::Vector3
+            | TypeKind::Vector4
+            | TypeKind::IntVector2
+            | TypeKind::IntVector3
+            | TypeKind::IntVector4
+            | TypeKind::Matrix3
+            | TypeKind::Matrix4 => MainTab::Math,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             MainTab::Images => "Images",
@@ -194,54 +242,6 @@ impl SpotPlace {
     }
 }
 
-/// The main tab a value of `slot_type` belongs in: an image, or a single
-/// colour beside the images; a Table; a value by its kind.
-pub fn main_tab_of(slot_type: &SlotType) -> MainTab {
-    let simple = match slot_type {
-        SlotType::Bundle { .. } => return MainTab::Tables,
-        SlotType::Simple(simple) => simple,
-    };
-    if simple.shape() == Shape::Image {
-        return MainTab::Images;
-    }
-    match simple.kind() {
-        TypeKind::Color | TypeKind::Radiance => MainTab::Images,
-        TypeKind::Text | TypeKind::RichText | TypeKind::Path | TypeKind::Enum => MainTab::Text,
-        TypeKind::Event => MainTab::Events,
-        TypeKind::Bool
-        | TypeKind::Number
-        | TypeKind::Integer
-        | TypeKind::Normalized
-        | TypeKind::SignedNormalized
-        | TypeKind::Angle
-        | TypeKind::Phase
-        | TypeKind::Length
-        | TypeKind::Position2D
-        | TypeKind::Position3D
-        | TypeKind::Displacement2D
-        | TypeKind::Direction2D
-        | TypeKind::Direction3D
-        | TypeKind::Rotation2D
-        | TypeKind::Frequency
-        | TypeKind::Size2D
-        | TypeKind::ImageSize
-        | TypeKind::ImageEncoding
-        | TypeKind::TimePoint
-        | TypeKind::Duration
-        | TypeKind::Date
-        | TypeKind::Depth
-        | TypeKind::RelativeDepth
-        | TypeKind::Vector2
-        | TypeKind::Vector3
-        | TypeKind::Vector4
-        | TypeKind::IntVector2
-        | TypeKind::IntVector3
-        | TypeKind::IntVector4
-        | TypeKind::Matrix3
-        | TypeKind::Matrix4 => MainTab::Math,
-    }
-}
-
 /// Every place the menu lists an entry at: a particle rule (`rule`) by what
 /// it does, a scene by its pins and its metadata.
 pub fn entry_spots(
@@ -282,12 +282,12 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
     let Some(main_type) = main_pin_type(interface, archetype) else {
         return Vec::new();
     };
-    let main_tab = main_tab_of(&main_type);
+    let main_tab = MainTab::of(&main_type);
     let mut spots = scene_spots_in_tab(main_tab, archetype, metadata);
     if archetype == Some(Archetype::Renderer) {
         if let Some(output) = output_type_playing(interface, ArchetypePart::RendererOutput) {
             spots.extend(scene_spots_in_tab(
-                main_tab_of(&output),
+                MainTab::of(&output),
                 archetype,
                 metadata,
             ));
@@ -335,7 +335,7 @@ pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
         place: SpotPlace::Cell {
             row,
             column: TypeColumn {
-                main_tab: main_tab_of(&pin_type),
+                main_tab: MainTab::of(&pin_type),
                 type_name: pin_type.to_string(),
             },
         },
@@ -365,7 +365,7 @@ fn scene_spots_in_tab(
                 })
                 .collect()
         }
-        // One flat grid each; `main_tab_of` never names the last two, whose
+        // One flat grid each; `MainTab::of` never names the last two, whose
         // entries are rules, renderers and a scene's own UiNodes.
         MainTab::Text
         | MainTab::Math
@@ -640,13 +640,13 @@ fn init() -> InitOut { return InitOut(vec4(1.0), 0.1, 0.0); }
     fn images_and_single_colours_go_in_images_numbers_in_math() {
         let number = SimpleType::single(TypeKind::Number);
         assert_eq!(
-            main_tab_of(&SlotType::Simple(number.clone().in_shape(Shape::Image))),
+            MainTab::of(&SlotType::Simple(number.clone().in_shape(Shape::Image))),
             MainTab::Images
         );
         assert_eq!(
-            main_tab_of(&SlotType::Simple(SimpleType::single(TypeKind::Color))),
+            MainTab::of(&SlotType::Simple(SimpleType::single(TypeKind::Color))),
             MainTab::Images
         );
-        assert_eq!(main_tab_of(&SlotType::Simple(number)), MainTab::Math);
+        assert_eq!(MainTab::of(&SlotType::Simple(number)), MainTab::Math);
     }
 }

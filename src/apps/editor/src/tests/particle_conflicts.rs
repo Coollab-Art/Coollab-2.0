@@ -23,7 +23,7 @@ use crate::node_graph::{DanglingWire, NodesMenuContext};
 use crate::project::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
-use crate::type_colors::{Family, family_of_node};
+use crate::type_colors::Family;
 use compiler::particles::Dimension;
 use coollab_formats::GRAPH_UI_NODE_PIN;
 use coollab_formats::ui_graph::ParticleHint;
@@ -782,7 +782,7 @@ fn a_rule_s_icons_toggle_what_it_drives_and_whether_it_takes_part() {
     let rule = place(&mut editor, particles, "sphere.clbparticlerule");
     assert!(drives_position(&editor, rule) && enabled(&editor, rule));
     let payload = &editor.document().node(rule).unwrap().payload;
-    assert_eq!(family_of_node(payload), Family::Particles);
+    assert_eq!(Family::of_node(payload), Family::Particles);
     let click = |editor: &mut TestEditor, label: &str| {
         let toggle = editor
             .ui()

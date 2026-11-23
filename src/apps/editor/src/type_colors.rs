@@ -1,11 +1,12 @@
 //! The colour of each family of types, which a pin and a UiNode's header
 //! take: one hue per family, told apart under colour blindness, each fitted
 //! to the theme's background. Chosen by search, with the check the test
-//! below runs.
+//! below runs. Images are blue as in Coollab 1, Math the neutral grey of
+//! what drives them, Particles and Tables kin as amber and yellow.
 
 use crate::document::{UiNode, UiNodeKind};
 use crate::theme::Theme;
-use coollab_scenes::{MainTab, main_tab_of};
+use coollab_scenes::MainTab;
 use egui::Color32;
 use slots::{OutputContent, Side, SlotPath, SlotType};
 
@@ -23,15 +24,16 @@ pub enum Family {
     /// What contributes to a particle system: no type, but a family of
     /// UiNodes.
     Particles,
-    /// A generic pin no type is bound to yet.
+    /// A generic pin no type is bound to yet: white, which holds every
+    /// colour, outlined in the light theme by the pins' stroke.
     Unbound,
 }
 
-pub fn family_of(slot_type: &SlotType) -> Family {
-    Family::of_tab(main_tab_of(slot_type))
-}
-
 impl Family {
+    pub fn of(slot_type: &SlotType) -> Family {
+        Family::of_tab(MainTab::of(slot_type))
+    }
+
     /// The family of what a main tab of the nodes menu lists.
     pub fn of_tab(tab: MainTab) -> Family {
         match tab {
@@ -45,71 +47,68 @@ impl Family {
             MainTab::InputsAndOutputs => Family::Unbound,
         }
     }
-}
 
-impl Family {
     pub fn color(self, theme: Theme) -> Color32 {
         match (self, theme) {
-            (Family::Images, Theme::Dark) => Color32::from_rgb(0x72, 0xda, 0xff),
-            (Family::Images, Theme::Light) => Color32::from_rgb(0x03, 0x7f, 0x9f),
-            (Family::Text, Theme::Dark) => Color32::from_rgb(0xc9, 0x8d, 0xe2),
-            (Family::Text, Theme::Light) => Color32::from_rgb(0x55, 0x1c, 0x69),
-            (Family::Math, Theme::Dark) => Color32::from_rgb(0x57, 0xc1, 0x9b),
-            (Family::Math, Theme::Light) => Color32::from_rgb(0x02, 0x4b, 0x36),
-            (Family::Events, Theme::Dark) => Color32::from_rgb(0xdd, 0x51, 0x37),
-            (Family::Events, Theme::Light) => Color32::from_rgb(0x82, 0x15, 0x00),
-            (Family::Tables, Theme::Dark) => Color32::from_rgb(0xff, 0xbd, 0x24),
-            (Family::Tables, Theme::Light) => Color32::from_rgb(0x90, 0x69, 0x06),
-            (Family::Particles, Theme::Dark) => Color32::from_rgb(0x5f, 0x7a, 0xf1),
-            (Family::Particles, Theme::Light) => Color32::from_rgb(0x31, 0x40, 0xb2),
-            (Family::Unbound, Theme::Dark) => Color32::from_rgb(0x86, 0x86, 0x86),
-            (Family::Unbound, Theme::Light) => Color32::from_rgb(0x65, 0x65, 0x65),
+            (Family::Images, Theme::Dark) => Color32::from_rgb(0x41, 0x73, 0xd3),
+            (Family::Images, Theme::Light) => Color32::from_rgb(0x26, 0x5c, 0xc6),
+            (Family::Text, Theme::Dark) => Color32::from_rgb(0xd3, 0xa4, 0xe8),
+            (Family::Text, Theme::Light) => Color32::from_rgb(0x43, 0x15, 0x55),
+            (Family::Math, Theme::Dark) => Color32::from_rgb(0x94, 0x94, 0x94),
+            (Family::Math, Theme::Light) => Color32::from_rgb(0x59, 0x59, 0x59),
+            (Family::Events, Theme::Dark) => Color32::from_rgb(0xe0, 0x4c, 0x3b),
+            (Family::Events, Theme::Light) => Color32::from_rgb(0x6e, 0x1f, 0x16),
+            (Family::Tables, Theme::Dark) => Color32::from_rgb(0xf0, 0xda, 0x4f),
+            (Family::Tables, Theme::Light) => Color32::from_rgb(0x81, 0x77, 0x39),
+            (Family::Particles, Theme::Dark) => Color32::from_rgb(0xe7, 0x98, 0x25),
+            (Family::Particles, Theme::Light) => Color32::from_rgb(0x7b, 0x52, 0x1d),
+            (Family::Unbound, Theme::Dark | Theme::Light) => Color32::WHITE,
         }
     }
-}
 
-/// The family a placed UiNode takes the colour of: the Particles' for what
-/// contributes to a particle system, else what it gives (its main output),
-/// else what it takes (its main input); `Unbound` while it is generic and
-/// nothing binds it.
-pub fn family_of_node(node: &UiNode) -> Family {
-    match node.kind() {
-        UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => return Family::Particles,
-        UiNodeKind::Scene(_)
-        | UiNodeKind::Input(_)
-        | UiNodeKind::InheritedInput(_)
-        | UiNodeKind::Output(_)
-        | UiNodeKind::Value(_) => {}
-    }
-    let Some(interface) = node.interface() else {
-        return Family::Unbound;
-    };
-    // Each with the generic input whose binding gives it its type, if any:
-    // until then, it is only known as its declared bound.
-    let main = (interface.main_outputs().first())
-        .map(|output| {
-            let follows = match &output.contract.content {
-                OutputContent::SameAs(same_as) => Some(&same_as.input),
-                OutputContent::ColumnsAdded(added) => Some(&added.base.input),
-                OutputContent::KindOf(kind_of) => Some(&kind_of.input),
-                OutputContent::Simple(_) | OutputContent::Bundle(_) => None,
-            };
-            (Side::Output, &output.contract.id, follows)
-        })
-        .or_else(|| {
-            (interface.main_inputs().first()).map(|input| {
-                let id = &input.contract.id;
-                (Side::Input, id, input.contract.generic.then_some(id))
+    /// The family a placed UiNode takes the colour of: the Particles' for what
+    /// contributes to a particle system, else what it gives (its main output),
+    /// else what it takes (its main input); `Unbound` while it is generic and
+    /// nothing binds it.
+    pub fn of_node(node: &UiNode) -> Family {
+        match node.kind() {
+            UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => return Family::Particles,
+            UiNodeKind::Scene(_)
+            | UiNodeKind::Input(_)
+            | UiNodeKind::InheritedInput(_)
+            | UiNodeKind::Output(_)
+            | UiNodeKind::Value(_) => {}
+        }
+        let Some(interface) = node.interface() else {
+            return Family::Unbound;
+        };
+        // Each with the generic input whose binding gives it its type, if any:
+        // until then, it is only known as its declared bound.
+        let main = (interface.main_outputs().first())
+            .map(|output| {
+                let follows = match &output.contract.content {
+                    OutputContent::SameAs(same_as) => Some(&same_as.input),
+                    OutputContent::ColumnsAdded(added) => Some(&added.base.input),
+                    OutputContent::KindOf(kind_of) => Some(&kind_of.input),
+                    OutputContent::Simple(_) | OutputContent::Bundle(_) => None,
+                };
+                (Side::Output, &output.contract.id, follows)
             })
-        });
-    let Some((side, id, follows)) = main else {
-        return Family::Unbound;
-    };
-    if follows.is_some_and(|input| node.bound_types().type_of(input).is_none()) {
-        return Family::Unbound;
+            .or_else(|| {
+                (interface.main_inputs().first()).map(|input| {
+                    let id = &input.contract.id;
+                    (Side::Input, id, input.contract.generic.then_some(id))
+                })
+            });
+        let Some((side, id, follows)) = main else {
+            return Family::Unbound;
+        };
+        if follows.is_some_and(|input| node.bound_types().type_of(input).is_none()) {
+            return Family::Unbound;
+        }
+        (node.pin_type_at(side, &SlotPath::of_slot(id.clone())))
+            .map_or(Family::Unbound, |pin_type| Family::of(&pin_type))
     }
-    (node.pin_type_at(side, &SlotPath::of_slot(id.clone())))
-        .map_or(Family::Unbound, |pin_type| family_of(&pin_type))
 }
 
 /// How many dots a pin of `slot_type` shows: the dimension of a single
@@ -207,13 +206,17 @@ mod tests {
     }
 
     /// A pin stands out of its theme's canvas and of a UiNode's body, whose
-    /// edge it sits on.
+    /// edge it sits on - but the light theme's white, which its outline
+    /// makes stand out (`node_graph::canvas_style`).
     #[test]
     fn every_family_contrasts_with_what_its_pins_sit_on() {
         for theme in [Theme::Dark, Theme::Light] {
             let palette = theme.palette();
             for surface in [palette.background, palette.medium] {
                 for family in Family::iter() {
+                    if (family, theme) == (Family::Unbound, Theme::Light) {
+                        continue;
+                    }
                     let ratio = contrast_ratio(
                         relative_luminance(family.color(theme)),
                         relative_luminance(surface),
@@ -228,11 +231,11 @@ mod tests {
     fn a_type_s_family_is_what_it_is_for() {
         let single = |kind| SlotType::Simple(SimpleType::single(kind));
         let image = SlotType::Simple(SimpleType::single(TypeKind::Number).in_shape(Shape::Image));
-        assert_eq!(family_of(&image), Family::Images);
-        assert_eq!(family_of(&single(TypeKind::Color)), Family::Images);
-        assert_eq!(family_of(&single(TypeKind::Duration)), Family::Math);
-        assert_eq!(family_of(&single(TypeKind::Bool)), Family::Math);
-        assert_eq!(family_of(&single(TypeKind::Event)), Family::Events);
+        assert_eq!(Family::of(&image), Family::Images);
+        assert_eq!(Family::of(&single(TypeKind::Color)), Family::Images);
+        assert_eq!(Family::of(&single(TypeKind::Duration)), Family::Math);
+        assert_eq!(Family::of(&single(TypeKind::Bool)), Family::Math);
+        assert_eq!(Family::of(&single(TypeKind::Event)), Family::Events);
         assert_eq!(pin_dots(&single(TypeKind::Position2D)), 2);
         assert_eq!(pin_dots(&image), 0);
     }

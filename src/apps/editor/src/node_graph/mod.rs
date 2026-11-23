@@ -25,7 +25,7 @@ use crate::project::{Origins, PlaceAt};
 use crate::theme::Theme;
 use crate::widgets::{self, Enabled};
 use coollab_formats::sort_in_interface_order;
-use egui::{Key, Modifiers, Pos2, Ui, Vec2};
+use egui::{Key, Modifiers, Pos2, Stroke, Ui, Vec2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Selection, Wire,
 };
@@ -98,7 +98,13 @@ struct PinMenu {
 
 /// How the canvas looks in `theme`.
 pub fn canvas_style(theme: Theme) -> CanvasStyle {
-    v1_style(&theme.palette())
+    let palette = theme.palette();
+    let mut style = v1_style(&palette);
+    if theme == Theme::Light {
+        // An unbound pin is white: the outline keeps it on the light canvas.
+        style.pin_stroke = Stroke::new(1.0, palette.text);
+    }
+    style
 }
 
 impl NodeGraphState {

@@ -1,6 +1,6 @@
 use super::hint;
 use super::value_widgets::{is_edited_by_drags, range_drags, value_widget};
-use crate::command::commands::graph::scenes_fitting;
+use crate::command::commands::graph::{PLAYS_A_PART, scenes_fitting};
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
@@ -103,13 +103,7 @@ pub(super) fn show_node(
 /// keeps it in its scene; nothing for one playing none.
 fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
     if let Some(part) = part {
-        hint(
-            ui,
-            &format!(
-                "{} - one of the scene's main inputs and outputs, which stay: it can't be deleted or converted.",
-                part.label()
-            ),
-        );
+        hint(ui, &format!("{} - {PLAYS_A_PART}.", part.label()));
     }
 }
 

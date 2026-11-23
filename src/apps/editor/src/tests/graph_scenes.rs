@@ -13,7 +13,7 @@ use crate::document::{
     own_value_input,
 };
 use crate::test_harness::TestEditor;
-use crate::type_colors::{Family, family_of_node};
+use crate::type_colors::Family;
 use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, VALUE_INPUT, built_in_scenes};
 use coollab_scenes::LibraryEntryId;
 use egui::Pos2;
@@ -638,7 +638,7 @@ fn a_ui_node_takes_the_family_of_what_it_gives() {
     let mut editor = TestEditor::new();
     let scene = editor.add_blank_graph_scene();
     let family = |editor: &TestEditor, node: NodeId| {
-        family_of_node(&editor.document().node(node).unwrap().payload)
+        Family::of_node(&editor.document().node(node).unwrap().payload)
     };
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     let double = editor.node(AddNode {

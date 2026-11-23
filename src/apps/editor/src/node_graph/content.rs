@@ -17,7 +17,7 @@ use crate::document::{
 use crate::preview_profile::PreviewProfile;
 use crate::theme::Theme;
 use crate::theme::with_alpha;
-use crate::type_colors::{family_of, family_of_node, pin_dots};
+use crate::type_colors::{Family, pin_dots};
 use crate::widgets::icon_toggle;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
@@ -150,7 +150,7 @@ impl NodeContent for GraphContent<'_> {
         node.input_pins()
             .into_iter()
             .map(|pin| {
-                let color = family_of(&pin.slot_type).color(self.theme);
+                let color = Family::of(&pin.slot_type).color(self.theme);
                 InputSpec {
                     id: pin.id,
                     label: match pin.kind {
@@ -173,7 +173,7 @@ impl NodeContent for GraphContent<'_> {
             .into_iter()
             .map(|pin| OutputSpec {
                 id: pin.id,
-                color: family_of(&pin.slot_type).color(self.theme),
+                color: Family::of(&pin.slot_type).color(self.theme),
                 dots: pin_dots(&pin.slot_type),
                 label: pin.label,
             })
@@ -268,9 +268,9 @@ impl NodeContent for GraphContent<'_> {
         self.document.compute_plug(from, to).may_connect()
     }
 
-    /// Its family's colour (`type_colors::family_of_node`).
+    /// Its family's colour (`Family::of_node`).
     fn header_color(&mut self, node: &UiNode) -> Option<Color32> {
-        Some(family_of_node(node).color(self.theme))
+        Some(Family::of_node(node).color(self.theme))
     }
 
     /// What crosses the scene's boundary points the way it crosses it: an

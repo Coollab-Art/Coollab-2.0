@@ -185,8 +185,8 @@ fn filters_naming_none_of(document: &Document, removed: &[NodeId]) -> Vec<Edit> 
     edits
 }
 
-/// Why a UiNode playing its scene's part stays (`UiNodeKind::is_locked`).
-const PLAYS_A_PART: &str = "one of the scene's main inputs and outputs, which stay: make another scene from another template instead";
+/// Why a UiNode playing a part of its scene's archetype stays, after "is".
+pub const PLAYS_A_PART: &str = "one of the scene's main inputs and outputs, which stay: make another scene from another template instead";
 
 /// Whether the UiNode `node` is in `document` and plays no part of its
 /// graph's archetype (`UiNodeKind::is_locked`).

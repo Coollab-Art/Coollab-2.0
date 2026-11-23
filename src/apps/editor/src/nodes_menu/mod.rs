@@ -740,7 +740,7 @@ fn in_tab<'a>(
 }
 
 /// The family the entries of `group_box` in `main_tab` take the colour of,
-/// as their UiNodes will (`type_colors::family_of_node`): a particle
+/// as their UiNodes will (`Family::of_node`): a particle
 /// renderer gives an image, every other particle box holds what contributes
 /// to the system.
 fn group_box_family(main_tab: MainTab, group_box: Option<&GroupBox>) -> Family {
