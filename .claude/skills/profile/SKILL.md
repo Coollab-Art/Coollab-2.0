@@ -51,4 +51,4 @@ In "just measure" mode, report here: the ranked list, what each item's culprit i
 
 - Stop when nothing above the noise floor is left that a correction can fix; what needs design work is filed in the vault.
 - Report each fix's before and after, and what was filed rather than fixed.
-- With the user's agreement, record the budgets from the improved state (`--update-budgets`), so the ratchet starts from the best numbers.
+- With the user's agreement, record the baselines from the improved state (`--update-budgets`), so a later drift is measured from the best numbers. The ceilings are what we call tolerable, written by hand: a fix never lowers them.
