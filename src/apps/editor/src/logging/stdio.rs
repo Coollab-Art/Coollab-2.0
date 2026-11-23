@@ -13,7 +13,7 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
-use utils::{Error, OptionExt, Result, internal_error};
+use utils::{Error, Result, internal_error};
 
 /// The two streams captured. What is left of the console the process had,
 /// for the log's own console output: writing it to stdout now would feed
@@ -110,6 +110,7 @@ mod os {
 mod os {
     use super::*;
     use std::os::windows::io::{FromRawHandle, RawHandle};
+    use utils::OptionExt;
 
     /// The C runtime's binary mode, so a line keeps its bytes.
     const O_BINARY: i32 = 0x8000;

@@ -164,16 +164,12 @@ fn the_bug_tab_sends_once_something_is_written() {
             .is_disabled()
     };
     assert!(send_is_disabled(&editor));
-    editor
-        .ui()
-        .get_by_role(egui::accesskit::Role::MultilineTextInput)
-        .click();
-    editor.settle();
-    editor
-        .ui()
-        .get_by_role(egui::accesskit::Role::MultilineTextInput)
-        .type_text("the preview stays black");
-    editor.settle();
+    // By its placeholder: the Inspector's scene description is a multiline
+    // field too.
+    editor.type_into(
+        "What happened, and what were you doing?",
+        "the preview stays black",
+    );
     assert!(!send_is_disabled(&editor));
 }
 

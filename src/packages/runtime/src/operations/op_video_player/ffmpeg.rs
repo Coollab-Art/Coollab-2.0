@@ -334,13 +334,17 @@ fn copy_frame_to_rgba_image(
     // If stride matches width*4, data is contiguous
     let expected_stride = size.width() as usize * 4;
     let pixels = if stride == expected_stride {
-        data[..expected_stride * size.height() as usize].to_vec()
+        (data.get(..expected_stride * size.height() as usize))
+            .internal_context("a video frame holds fewer bytes than its size")?
+            .to_vec()
     } else {
         // Copy row by row, skipping stride padding
         let mut pixels = Vec::with_capacity(expected_stride * size.height() as usize);
         for y in 0..size.height() as usize {
             let row_start = y * stride;
-            pixels.extend_from_slice(&data[row_start..row_start + expected_stride]);
+            let row = (data.get(row_start..row_start + expected_stride))
+                .internal_context("a video frame's row runs past its data")?;
+            pixels.extend_from_slice(row);
         }
         pixels
     };
