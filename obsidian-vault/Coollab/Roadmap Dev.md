@@ -7,6 +7,7 @@ Cache them on disk to avoid recomputing on every open?
 ### User Settings
 
 - make a setting "size for auto-copy asset into project", above that size we ask what you want to do. And when the popup asks move / copy / leave in place, there is also a way to change the setting from there
+- currently we save user data (eg ui state like whether the performance button is toggled) in the user settings, we probably need to make a distinction
 
 ### Error reporting
 
@@ -135,9 +136,17 @@ during Play you must keep the screen on
   - my vj setup i tap to spawn circles that grow over time
   - people write / send via an app words (or drawings !) and they start floating and bouncing around (maybe we use a webcam and it automatically takes a screenshot when it detects a face and use the face as a particle?)
 
-### Timeline 
+### Animation features
 
-### Keyframed curves
+#### Timeline 
+
+#### Keyframed curves
+
+#### Oscillators
+
+### Passing functions to functions
+
+And injecting code in shaders, v1 style
 
 ### Expose Text nodes
 
