@@ -447,7 +447,12 @@ pub fn show_node<C: NodeContent>(
             hovered_pin: None,
         },
     );
-    // Over the node's own widgets, so a click anywhere on it is the click:
-    // what is interacted with last is on top.
-    ui.interact(room, allocated.id, egui::Sense::click())
+    // Moved over the node's own widgets, so a click anywhere on it is the
+    // click: an interaction keeps its place among the widgets unless moved.
+    ui.interact_opt(
+        room,
+        allocated.id,
+        egui::Sense::click(),
+        egui::InteractOptions { move_to_top: true },
+    )
 }

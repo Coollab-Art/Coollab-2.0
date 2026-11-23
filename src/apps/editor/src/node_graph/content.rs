@@ -17,7 +17,7 @@ use crate::document::{
 use crate::preview_profile::PreviewProfile;
 use crate::theme::Theme;
 use crate::theme::with_alpha;
-use crate::type_colors::{family_of, family_of_node, pin_dots, title_color};
+use crate::type_colors::{family_of, family_of_node, pin_dots};
 use crate::widgets::icon_toggle;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
@@ -195,10 +195,11 @@ impl NodeContent for GraphContent<'_> {
             .copied()
             .filter(|scene| self.outdated.contains_key(scene))
             .collect();
-        let title_ink = title_color(family_of_node(node).color(self.theme));
+        // egui-noodle sets the header's text to what reads on its fill.
+        let title_ink = (ui.visuals().override_text_color).unwrap_or(ui.visuals().text_color());
         ui.horizontal(|ui| {
             let title = ui.add(
-                egui::Label::new(RichText::new(title).color(title_ink))
+                egui::Label::new(title)
                     .selectable(false)
                     .sense(egui::Sense::click()),
             );
@@ -217,8 +218,12 @@ impl NodeContent for GraphContent<'_> {
             }
             if let Some(what) = self.node_errors.get(&id) {
                 ui.add(
-                    egui::Label::new(RichText::new("⚠").color(ui.visuals().error_fg_color))
-                        .selectable(false),
+                    egui::Label::new(
+                        RichText::new("⚠")
+                            .color(title_ink)
+                            .background_color(ui.visuals().error_fg_color),
+                    )
+                    .selectable(false),
                 )
                 .on_hover_text(what.as_str());
             }
@@ -270,8 +275,12 @@ impl NodeContent for GraphContent<'_> {
 
     /// What crosses the scene's boundary points the way it crosses it: an
     /// input's pin at its right tip, an output's at its left; a Value, which
-    /// crosses nothing, a plain pill.
+    /// crosses nothing, a plain pill. One drawing several pins on a side - a
+    /// split Bundle - keeps its box, where each has a row.
     fn shape(&mut self, node: &UiNode) -> NodeShape {
+        if node.input_pins().len() > 1 || node.output_pins().len() > 1 {
+            return NodeShape::HeaderBox;
+        }
         match node.kind() {
             UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) => {
                 NodeShape::PointedPill { tip: Tip::Right }
@@ -378,19 +387,22 @@ pub fn node_toggles(
                 "Left out of its particle system, kept with its wiring: click to bring it back",
             ),
         };
-        if icon_toggle(ui, icon, enabled, ink, hover).clicked() {
+        if icon_toggle(ui, icon, enabled, ink, "Enabled", hover).clicked() {
             commands.push(commands::graph::SetEnabled {
                 node: id,
                 enabled: !enabled,
             });
         }
     }
+    // TODO(Particles) a placed partial system shows the union of its rules'
+    // attributes, read-only, once a particle scene can hold another.
     for (role, pin, on) in node.drive_toggles() {
-        let hover = format!(
-            "Drives its {role:?}: click to turn it {}",
-            if on { "off" } else { "on" }
-        );
-        if icon_toggle(ui, attribute_icon(role), on, ink, &hover).clicked() {
+        let name = format!("Drive {}", role.label());
+        let hover = match on {
+            true => format!("Drives its {}: click to stop", role.label()),
+            false => format!("Leaves its {} be: click to drive it", role.label()),
+        };
+        if icon_toggle(ui, attribute_icon(role), on, ink, &name, &hover).clicked() {
             commands.push(commands::graph::SetPinValue {
                 node: id,
                 pin,

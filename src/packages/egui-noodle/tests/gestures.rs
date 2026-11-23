@@ -757,3 +757,18 @@ fn a_pointed_pill_s_pin_is_at_its_tip_and_its_corner_picks_nothing() {
     assert_eq!(layout.node_at(corner), None);
     assert_eq!(layout.node_at(node.rect.center()), Some(LEFT));
 }
+
+/// A press in the corner beside a pointed pill's tip, inside its bounding
+/// rect, neither selects nor moves it.
+#[test]
+fn a_press_beside_a_pointed_pill_s_tip_picks_nothing() {
+    let mut harness = harness();
+    harness.state_mut().shape = NodeShape::PointedPill { tip: Tip::Right };
+    harness.run();
+    let start = harness.state().graph.node(LEFT).unwrap().pos;
+    let rect = harness.state().canvas.layout().nodes[&LEFT].rect;
+    let corner = on_screen(&harness, rect.right_top() + Vec2::new(-1.0, 1.0));
+    drag(&mut harness, corner, corner + Vec2::new(80.0, 40.0));
+    assert_eq!(harness.state().graph.node(LEFT).unwrap().pos, start);
+    assert!(selected_nodes(&harness).is_empty());
+}

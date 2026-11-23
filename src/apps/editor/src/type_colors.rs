@@ -7,8 +7,7 @@ use crate::document::{UiNode, UiNodeKind};
 use crate::theme::Theme;
 use coollab_scenes::{MainTab, main_tab_of};
 use egui::Color32;
-use egui::ecolor;
-use slots::{Side, SlotPath, SlotType};
+use slots::{OutputContent, Side, SlotPath, SlotType};
 
 /// What a type is for the user, matching the nodes menu's main tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumIter)]
@@ -29,15 +28,22 @@ pub enum Family {
 }
 
 pub fn family_of(slot_type: &SlotType) -> Family {
-    match main_tab_of(slot_type) {
-        MainTab::Images => Family::Images,
-        MainTab::Text => Family::Text,
-        MainTab::Math => Family::Math,
-        MainTab::Events => Family::Events,
-        MainTab::Tables => Family::Tables,
-        // No type's tab: a type is never in them.
-        MainTab::Particles => Family::Particles,
-        MainTab::InputsAndOutputs => Family::Unbound,
+    Family::of_tab(main_tab_of(slot_type))
+}
+
+impl Family {
+    /// The family of what a main tab of the nodes menu lists.
+    pub fn of_tab(tab: MainTab) -> Family {
+        match tab {
+            MainTab::Images => Family::Images,
+            MainTab::Text => Family::Text,
+            MainTab::Math => Family::Math,
+            MainTab::Events => Family::Events,
+            MainTab::Tables => Family::Tables,
+            MainTab::Particles => Family::Particles,
+            // UiNodes of every type: no family of their own.
+            MainTab::InputsAndOutputs => Family::Unbound,
+        }
     }
 }
 
@@ -78,33 +84,32 @@ pub fn family_of_node(node: &UiNode) -> Family {
     let Some(interface) = node.interface() else {
         return Family::Unbound;
     };
-    // An output's type follows the generic inputs it is bound by.
-    let any_generic = (interface.inputs.iter()).any(|input| input.contract.generic);
+    // Each with the generic input whose binding gives it its type, if any:
+    // until then, it is only known as its declared bound.
     let main = (interface.main_outputs().first())
-        .map(|output| (Side::Output, &output.contract.id, any_generic))
+        .map(|output| {
+            let follows = match &output.contract.content {
+                OutputContent::SameAs(same_as) => Some(&same_as.input),
+                OutputContent::ColumnsAdded(added) => Some(&added.base.input),
+                OutputContent::KindOf(kind_of) => Some(&kind_of.input),
+                OutputContent::Simple(_) | OutputContent::Bundle(_) => None,
+            };
+            (Side::Output, &output.contract.id, follows)
+        })
         .or_else(|| {
-            (interface.main_inputs().first())
-                .map(|input| (Side::Input, &input.contract.id, input.contract.generic))
+            (interface.main_inputs().first()).map(|input| {
+                let id = &input.contract.id;
+                (Side::Input, id, input.contract.generic.then_some(id))
+            })
         });
-    let Some((side, id, generic)) = main else {
+    let Some((side, id, follows)) = main else {
         return Family::Unbound;
     };
-    if generic && node.bound_types().is_empty() {
+    if follows.is_some_and(|input| node.bound_types().type_of(input).is_none()) {
         return Family::Unbound;
     }
     (node.pin_type_at(side, &SlotPath::of_slot(id.clone())))
         .map_or(Family::Unbound, |pin_type| family_of(&pin_type))
-}
-
-/// Black or white, whichever reads better on `fill`: the higher WCAG
-/// contrast ratio.
-pub fn title_color(fill: Color32) -> Color32 {
-    let on_black = contrast_ratio(relative_luminance(fill), 0.0);
-    let on_white = contrast_ratio(relative_luminance(fill), 1.0);
-    match on_black >= on_white {
-        true => Color32::BLACK,
-        false => Color32::WHITE,
-    }
 }
 
 /// How many dots a pin of `slot_type` shows: the dimension of a single
@@ -118,23 +123,10 @@ pub fn pin_dots(slot_type: &SlotType) -> u8 {
         .unwrap_or(0)
 }
 
-fn relative_luminance(color: Color32) -> f64 {
-    let [r, g, b] = linear_rgb(color);
-    0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-fn contrast_ratio(a: f64, b: f64) -> f64 {
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
-fn linear_rgb(color: Color32) -> [f64; 3] {
-    let channel = |value: u8| f64::from(ecolor::linear_f32_from_gamma_u8(value));
-    [channel(color.r()), channel(color.g()), channel(color.b())]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::ecolor;
     use slots::{Shape, SimpleType, TypeKind};
     use strum::IntoEnumIterator;
 
@@ -155,6 +147,20 @@ mod tests {
         [0.004733, 0.691367, 0.303900],
     ];
     const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+    fn relative_luminance(color: Color32) -> f64 {
+        let [r, g, b] = linear_rgb(color);
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    fn contrast_ratio(a: f64, b: f64) -> f64 {
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    fn linear_rgb(color: Color32) -> [f64; 3] {
+        let channel = |value: u8| f64::from(ecolor::linear_f32_from_gamma_u8(value));
+        [channel(color.r()), channel(color.g()), channel(color.b())]
+    }
 
     fn seen(color: Color32, vision: &[[f64; 3]; 3]) -> [f64; 3] {
         let rgb = linear_rgb(color);
@@ -216,18 +222,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn a_title_is_black_on_a_light_fill_and_white_on_a_dark_one() {
-        assert_eq!(
-            title_color(Color32::from_rgb(0xff, 0xbd, 0x24)),
-            Color32::BLACK
-        );
-        assert_eq!(
-            title_color(Color32::from_rgb(0x20, 0x20, 0x60)),
-            Color32::WHITE
-        );
     }
 
     #[test]

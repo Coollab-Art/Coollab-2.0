@@ -66,13 +66,14 @@ pub(super) fn v1_style(palette: &Palette) -> CanvasStyle {
         // onto the wire.
         wire_width: 2.0,
 
-        // Selection: a stroke on the node's own rect and corner radius, centred
-        // on its edge. The inner half overlays the node's AA edge pixels, the
-        // outer half is the visible halo - no two-shape boundary to produce a
-        // gap at the rounded corners.
+        // Selection: a stroke on the node's own outline, centred on its edge.
+        // The inner half overlays the node's AA edge pixels, the outer half is
+        // the visible halo - no two-shape boundary to produce a gap at the
+        // rounded corners. Around a pill, which its own colour fills, it
+        // stands clear of it.
         // Selected things are marked in their own colour rather than one
-        // canvas-wide colour: a node takes its header's, a wire its own. Once
-        // headers are coloured per category, the mark carries that category.
+        // canvas-wide colour: a node takes its header's, its family's, a wire
+        // its own.
         selection_width: SELECTED_BORDER_WIDTH,
         selection_color: SelectionColor::Own,
         box_select_stroke: Stroke::new(1.0, palette.bright),

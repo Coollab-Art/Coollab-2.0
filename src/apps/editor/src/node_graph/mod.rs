@@ -96,8 +96,7 @@ struct PinMenu {
     opening: bool,
 }
 
-/// How the canvas looks in `theme`: what a UiNode drawn outside it - in the
-/// nodes menu - is drawn with too.
+/// How the canvas looks in `theme`.
 pub fn canvas_style(theme: Theme) -> CanvasStyle {
     v1_style(&theme.palette())
 }

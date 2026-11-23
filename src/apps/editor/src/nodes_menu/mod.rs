@@ -26,7 +26,7 @@ use coollab_scenes::{
 };
 use egui::{Color32, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
-use egui_noodle::show_node;
+use egui_noodle::{CanvasStyle, show_node};
 use egui_phosphor::regular as icons;
 use masonry::masonry;
 use slots::{ElementRole, SlotId};
@@ -70,7 +70,7 @@ struct MenuEntry {
     input_labels: BTreeMap<SlotId, String>,
     /// For a UiNode intrinsic to the scene, it as placed there: what the
     /// Inputs & Outputs grid draws.
-    preview: Option<Arc<UiNode>>,
+    as_placed: Option<Arc<UiNode>>,
 }
 
 impl MenuEntry {
@@ -189,6 +189,7 @@ pub fn show_nodes_menu_modal(
             into: scene,
             entries_key,
             theme,
+            canvas_style: canvas_style(theme),
         };
         action = match memory.query.trim().is_empty() {
             true => view.browse(ui, &entries, &mut memory, scene_kind),
@@ -261,7 +262,7 @@ fn menu_entries(
     placeable::entries(document, library, into)
         .into_iter()
         .map(|entry| MenuEntry {
-            preview: intrinsic_preview(document, &entry.placing, placed_in),
+            as_placed: intrinsic_as_placed(document, &entry.placing, placed_in),
             fit: entry.fit(document, context),
             belongs_to_project: entry.belongs_to_project(),
             has_file: placeable::file_of(document, library, &entry.placing).is_some(),
@@ -280,7 +281,7 @@ fn menu_entries(
 
 /// The UiNode intrinsic to a scene `placing` places, as placed in a scene
 /// of `placed_in`; `None` for anything else.
-fn intrinsic_preview(
+fn intrinsic_as_placed(
     document: &Document,
     placing: &Placing,
     placed_in: Option<AuthoredSceneSpec>,
@@ -306,6 +307,8 @@ struct MenuView<'a> {
     /// of them.
     entries_key: EntriesKey,
     theme: Theme,
+    /// What the Inputs & Outputs grid draws its UiNodes with.
+    canvas_style: CanvasStyle,
 }
 
 impl MenuView<'_> {
@@ -618,7 +621,7 @@ impl MenuView<'_> {
     /// its hover; placing it when clicked. A plain tile for one with nothing
     /// to draw.
     fn node_tile(&self, ui: &mut egui::Ui, entry: &MenuEntry) -> Option<MenuAction> {
-        let Some(node) = &entry.preview else {
+        let Some(node) = &entry.as_placed else {
             return self.tile(ui, entry);
         };
         let mut discarded = CommandQueue::default();
@@ -632,15 +635,11 @@ impl MenuView<'_> {
             None,
             self.theme,
         );
-        let style = canvas_style(self.theme);
-        let response = show_node(ui, &mut content, imagined_node(), node, &style);
+        let response = show_node(ui, &mut content, imagined_node(), node, &self.canvas_style);
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &entry.name));
         self.show_hover(&response, entry, &[]);
-        // The drawn UiNode's own widgets may take the click from the tile.
-        let clicked = response.clicked()
-            || (response.contains_pointer() && ui.input(|input| input.pointer.primary_clicked()));
-        clicked.then(|| MenuAction::Place {
+        response.clicked().then(|| MenuAction::Place {
             placing: entry.placing.clone(),
             input: None,
         })
@@ -747,13 +746,7 @@ fn in_tab<'a>(
 fn group_box_family(main_tab: MainTab, group_box: Option<&GroupBox>) -> Family {
     match (main_tab, group_box) {
         (MainTab::Particles, Some(GroupBox::Particles(ParticleBox::Renderers))) => Family::Images,
-        (MainTab::Particles, _) => Family::Particles,
-        (MainTab::Images, _) => Family::Images,
-        (MainTab::Text, _) => Family::Text,
-        (MainTab::Math, _) => Family::Math,
-        (MainTab::Events, _) => Family::Events,
-        (MainTab::Tables, _) => Family::Tables,
-        (MainTab::InputsAndOutputs, _) => Family::Unbound,
+        (main_tab, _) => Family::of_tab(main_tab),
     }
 }
 

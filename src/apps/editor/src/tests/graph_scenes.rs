@@ -632,7 +632,7 @@ fn a_scene_with_no_output_shows_a_hint_and_no_error() {
 
 /// A UiNode takes the colour of what it gives: an image generator the
 /// Images', Double x and a Number Input the Math's; an Output, giving
-/// nothing, that of what it takes.
+/// nothing, that of what it takes; a generic one nothing binds yet, grey.
 #[test]
 fn a_ui_node_takes_the_family_of_what_it_gives() {
     let mut editor = TestEditor::new();
@@ -648,6 +648,12 @@ fn a_ui_node_takes_the_family_of_what_it_gives() {
     });
     let number = add_intrinsic(&mut editor, scene, "input.number", Pos2::new(0.0, 200.0));
     let output = add_intrinsic(&mut editor, scene, "output.image", Pos2::new(400.0, 0.0));
+    let sort = editor.node(AddNode {
+        placing: built_in("table.sort").into(),
+        scene,
+        pos: Pos2::new(200.0, 200.0),
+    });
+    assert_eq!(family(&editor, sort), Family::Unbound);
     assert_eq!(family(&editor, generator), Family::Images);
     assert_eq!(family(&editor, double), Family::Math);
     assert_eq!(family(&editor, number), Family::Math);

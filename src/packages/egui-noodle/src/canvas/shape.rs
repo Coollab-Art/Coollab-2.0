@@ -8,11 +8,9 @@ pub enum NodeShape {
     #[default]
     HeaderBox,
     /// A pill holding only the header's content, on the header's colour, its
-    /// pins at the middle of its ends.
+    /// pins at the middle of its ends: one per side reads, more stack there.
     Pill,
-    /// A pill pointed at one end, where its pin is: an input of the graph
-    /// points its output out to the right, an output its input in from the
-    /// left.
+    /// A pill pointed at `tip`, where its pin sits.
     PointedPill { tip: Tip },
 }
 
@@ -32,12 +30,10 @@ impl NodeShape {
         if !rect.contains(point) {
             return false;
         }
-        let ends = match self {
-            NodeShape::HeaderBox => return true,
-            NodeShape::Pill => [End::Round, End::Round],
-            NodeShape::PointedPill { tip: Tip::Left } => [End::Pointed, End::Round],
-            NodeShape::PointedPill { tip: Tip::Right } => [End::Round, End::Pointed],
+        let Some((left, right)) = self.ends() else {
+            return true;
         };
+        let ends = [left, right];
         let radius = rect.height() / 2.0;
         let center_y = rect.center().y;
         let inside_end = |end: End, x_from_tip: f32, end_center: Pos2| match end {
@@ -61,15 +57,10 @@ impl NodeShape {
         }
     }
 
-    /// The closed outline of a pill filling `rect`, clockwise from its top
-    /// left; `None` for a header box, which is a rounded rect.
+    /// The closed outline of a pill filling `rect`, clockwise from the top
+    /// of its right end; `None` for a header box, which is a rounded rect.
     pub(super) fn outline(self, rect: Rect) -> Option<Vec<Pos2>> {
-        let (left, right) = match self {
-            NodeShape::HeaderBox => return None,
-            NodeShape::Pill => (End::Round, End::Round),
-            NodeShape::PointedPill { tip: Tip::Left } => (End::Pointed, End::Round),
-            NodeShape::PointedPill { tip: Tip::Right } => (End::Round, End::Pointed),
-        };
+        let (left, right) = self.ends()?;
         let radius = rect.height() / 2.0;
         let center_y = rect.center().y;
         let (inner_left, inner_right) = (rect.left() + radius, rect.right() - radius);
@@ -101,6 +92,18 @@ impl NodeShape {
             )),
         }
         Some(points)
+    }
+}
+
+impl NodeShape {
+    /// A pill's left and right ends; `None` for a header box.
+    fn ends(self) -> Option<(End, End)> {
+        match self {
+            NodeShape::HeaderBox => None,
+            NodeShape::Pill => Some((End::Round, End::Round)),
+            NodeShape::PointedPill { tip: Tip::Left } => Some((End::Pointed, End::Round)),
+            NodeShape::PointedPill { tip: Tip::Right } => Some((End::Round, End::Pointed)),
+        }
     }
 }
 

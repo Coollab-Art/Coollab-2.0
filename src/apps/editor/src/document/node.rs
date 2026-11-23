@@ -13,7 +13,7 @@ use coollab_formats::{AuthoredSceneKind, RuleCall, inherited_input_name, rule_pi
 pub use coollab_formats::{SceneCall, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
-use slots::prelude::Value;
+use slots::prelude::{BoolValue, Value};
 use slots::{
     BoundTypes, ElementRole, FunctionSlot, InputSlot, Interface, OutputSlot, Placement, Role, Side,
     SlotId, SlotPath, SlotType,
@@ -326,26 +326,28 @@ impl UiNode {
             .collect()
     }
 
-    /// The value `pin` takes: the one set on it, or its default; `None` for
-    /// an input only a wire feeds. A value that no longer fits the pin - its
-    /// shader changed the pin's type since it was set - comes back as the
-    /// error, and the pin takes its default.
     /// A rule's `drive_<role>` toggles: each attribute it can drive, the
-    /// pin turning it on, and whether it is on.
+    /// pin turning it on, and whether it is on; none for any other UiNode.
     pub fn drive_toggles(&self) -> Vec<(ElementRole, SlotId, bool)> {
+        let UiNodeKind::Rule(_) = self.kind else {
+            return Vec::new();
+        };
         ElementRole::iter()
             .filter_map(|role| {
                 let id = drive_toggle_id(role);
                 let slot = self.scene_inputs().find(|slot| slot.contract.id == id)?;
-                let on = match self.pin_value_or_default(slot)?.0.as_ref() {
-                    Value::Bool(value) => value.0,
-                    _ => return None,
+                let Value::Bool(BoolValue(on)) = *self.pin_value_or_default(slot)?.0 else {
+                    return None;
                 };
                 Some((role, id, on))
             })
             .collect()
     }
 
+    /// The value `pin` takes: the one set on it, or its default; `None` for
+    /// an input only a wire feeds. A value that no longer fits the pin - its
+    /// shader changed the pin's type since it was set - comes back as the
+    /// error, and the pin takes its default.
     pub fn pin_value_or_default<'a>(
         &'a self,
         pin: &'a InputSlot,

@@ -61,19 +61,15 @@ pub(super) fn draw_node<C: NodeContent>(
     let mut output_rows: Vec<Rect> = Vec::with_capacity(outputs.len());
 
     let rounding = scaled_corner_radius(style, scale);
-    let mut header_margin = scale_margin(style.header_padding, scale);
-    if shape != NodeShape::HeaderBox {
-        // Room for the round or pointed ends, about half the pill's height.
-        let end = (node_ui.spacing().interact_size.y / 2.0)
-            .round()
-            .min(f32::from(i8::MAX)) as i8;
-        header_margin.left = header_margin.left.saturating_add(end);
-        header_margin.right = header_margin.right.saturating_add(end);
-    }
+    let header_margin = header_margin(&node_ui, style, shape, scale);
     let frame = Frame::NONE.show(&mut node_ui, |ui| {
         header_bottom = Frame::NONE
             .inner_margin(header_margin)
-            .show(ui, |ui| content.header(ui, id, payload))
+            .show(ui, |ui| {
+                // Its text reads on the header's fill, whatever the theme.
+                ui.visuals_mut().override_text_color = Some(readable_on(header_fill));
+                content.header(ui, id, payload);
+            })
             .response
             .rect
             .bottom();
@@ -103,80 +99,29 @@ pub(super) fn draw_node<C: NodeContent>(
             });
     });
     let scaled_rect = frame.response.rect;
-
-    // Now that the node's width is known, both fills can span it.
-    let node_stroke = Stroke::new(style.node_stroke.width * scale, style.node_stroke.color);
-    let scaled_header = match shape.outline(scaled_rect) {
-        Some(outline) => {
-            node_ui.painter().set(
-                background_slot,
-                Shape::convex_polygon(outline, header_fill, node_stroke),
-            );
-            scaled_rect
-        }
-        None => {
-            node_ui.painter().set(
-                background_slot,
-                Shape::Rect(RectShape::new(
-                    scaled_rect,
-                    rounding,
-                    style.node_fill,
-                    node_stroke,
-                    StrokeKind::Middle,
-                )),
-            );
-            let scaled_header =
-                Rect::from_min_max(scaled_rect.min, pos2(scaled_rect.max.x, header_bottom));
-            node_ui.painter().set(
-                header_slot,
-                Shape::rect_filled(
-                    scaled_header,
-                    CornerRadius {
-                        nw: rounding.nw,
-                        ne: rounding.ne,
-                        sw: 0,
-                        se: 0,
-                    },
-                    header_fill,
-                ),
-            );
-            scaled_header
-        }
+    let fills = Fills {
+        background_slot,
+        header_slot,
+        header_fill,
+        rounding,
+        stroke: Stroke::new(style.node_stroke.width * scale, style.node_stroke.color),
     };
+    let scaled_header = paint_fills(&node_ui, style, shape, scaled_rect, header_bottom, fills);
     draw_above(&mut node_ui, content, id, payload, scaled_rect, scale);
 
     let to_graph = to_scaled.inverse();
     let rect = to_graph * scaled_rect;
-    let pin_size = Vec2::splat(style.pin_size);
-    // A pill's pins sit at the middle of its ends - its tip, if pointed.
-    let pin_y = |row: Option<&Rect>| match (shape, row) {
-        (NodeShape::HeaderBox, Some(row)) => (to_graph * row.center()).y,
-        _ => rect.center().y,
+    let rows = PinRows {
+        inputs: input_rows
+            .iter()
+            .map(|row| (to_graph * row.center()).y)
+            .collect(),
+        outputs: output_rows
+            .iter()
+            .map(|row| (to_graph * row.center()).y)
+            .collect(),
     };
-    let inputs = inputs
-        .iter()
-        .enumerate()
-        .map(|(index, input)| InputPinLayout {
-            id: input.id,
-            rect: Rect::from_center_size(pos2(rect.left(), pin_y(input_rows.get(index))), pin_size),
-            color: input.color,
-            dots: input.dots,
-            policy: input.policy,
-        })
-        .collect();
-    let outputs = outputs
-        .iter()
-        .enumerate()
-        .map(|(index, output)| OutputPinLayout {
-            id: output.id,
-            rect: Rect::from_center_size(
-                pos2(rect.right(), pin_y(output_rows.get(index))),
-                pin_size,
-            ),
-            color: output.color,
-            dots: output.dots,
-        })
-        .collect();
+    let (inputs, outputs) = pin_layouts(style, shape, rect, &rows, &inputs, &outputs);
 
     NodeLayout {
         rect,
@@ -188,6 +133,135 @@ pub(super) fn draw_node<C: NodeContent>(
         chain_pins,
         culled: false,
     }
+}
+
+/// The header's padding: the style's, and for a pill as much above its
+/// text as below, with room for its ends, about half its height.
+fn header_margin(node_ui: &Ui, style: &CanvasStyle, shape: NodeShape, scale: f32) -> Margin {
+    let mut margin = scale_margin(style.header_padding, scale);
+    if shape != NodeShape::HeaderBox {
+        let vertical = margin.top.max(margin.bottom);
+        (margin.top, margin.bottom) = (vertical, vertical);
+        let end = (node_ui.spacing().interact_size.y / 2.0)
+            .round()
+            .min(f32::from(i8::MAX)) as i8;
+        margin.left = margin.left.saturating_add(end);
+        margin.right = margin.right.saturating_add(end);
+    }
+    margin
+}
+
+/// What the node's fills go in and are painted with.
+struct Fills {
+    background_slot: egui::layers::ShapeIdx,
+    header_slot: egui::layers::ShapeIdx,
+    header_fill: egui::Color32,
+    rounding: CornerRadius,
+    stroke: Stroke,
+}
+
+/// The node's fills, now that its size is known: a pill filled whole with
+/// the header's colour, a header box's body and its header across its
+/// width. Returns the header's rect, a pill's whole one.
+fn paint_fills(
+    node_ui: &Ui,
+    style: &CanvasStyle,
+    shape: NodeShape,
+    scaled_rect: Rect,
+    header_bottom: f32,
+    fills: Fills,
+) -> Rect {
+    if let Some(outline) = shape.outline(scaled_rect) {
+        node_ui.painter().set(
+            fills.background_slot,
+            Shape::convex_polygon(outline, fills.header_fill, fills.stroke),
+        );
+        return scaled_rect;
+    }
+    node_ui.painter().set(
+        fills.background_slot,
+        Shape::Rect(RectShape::new(
+            scaled_rect,
+            fills.rounding,
+            style.node_fill,
+            fills.stroke,
+            StrokeKind::Middle,
+        )),
+    );
+    let scaled_header = Rect::from_min_max(scaled_rect.min, pos2(scaled_rect.max.x, header_bottom));
+    node_ui.painter().set(
+        fills.header_slot,
+        Shape::rect_filled(
+            scaled_header,
+            CornerRadius {
+                nw: fills.rounding.nw,
+                ne: fills.rounding.ne,
+                sw: 0,
+                se: 0,
+            },
+            fills.header_fill,
+        ),
+    );
+    scaled_header
+}
+
+/// Black or white, whichever stands out more on `fill`: the higher WCAG
+/// contrast ratio, black's being `(L + 0.05) / 0.05` and white's
+/// `1.05 / (L + 0.05)` for its relative luminance `L`.
+fn readable_on(fill: egui::Color32) -> egui::Color32 {
+    let linear = egui::Rgba::from(fill).to_opaque();
+    let luminance = 0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b();
+    let on_black = (luminance + 0.05) / 0.05;
+    let on_white = 1.05 / (luminance + 0.05);
+    match on_black >= on_white {
+        true => egui::Color32::BLACK,
+        false => egui::Color32::WHITE,
+    }
+}
+
+/// Graph space: the height of each pin's row, by side.
+struct PinRows {
+    inputs: Vec<f32>,
+    outputs: Vec<f32>,
+}
+
+/// Where each pin goes: down a header box's sides by its row, at the middle
+/// of a pill's ends - its tip, if pointed.
+fn pin_layouts(
+    style: &CanvasStyle,
+    shape: NodeShape,
+    rect: Rect,
+    rows: &PinRows,
+    inputs: &[super::InputSpec],
+    outputs: &[super::OutputSpec],
+) -> (Vec<InputPinLayout>, Vec<OutputPinLayout>) {
+    let pin_size = Vec2::splat(style.pin_size);
+    let heights = |rows: &[f32], count: usize| -> Vec<f32> {
+        match shape {
+            NodeShape::HeaderBox => rows.to_vec(),
+            NodeShape::Pill | NodeShape::PointedPill { .. } => vec![rect.center().y; count],
+        }
+    };
+    let inputs = (inputs.iter())
+        .zip(heights(&rows.inputs, inputs.len()))
+        .map(|(input, y)| InputPinLayout {
+            id: input.id,
+            rect: Rect::from_center_size(pos2(rect.left(), y), pin_size),
+            color: input.color,
+            dots: input.dots,
+            policy: input.policy,
+        })
+        .collect();
+    let outputs = (outputs.iter())
+        .zip(heights(&rows.outputs, outputs.len()))
+        .map(|(output, y)| OutputPinLayout {
+            id: output.id,
+            rect: Rect::from_center_size(pos2(rect.right(), y), pin_size),
+            color: output.color,
+            dots: output.dots,
+        })
+        .collect();
+    (inputs, outputs)
 }
 
 /// What marks one node out from the rest.
@@ -221,7 +295,15 @@ pub(super) fn draw_marks<I: NodeIdentifier>(
         // half is the visible halo, and there is no second shape to leave a
         // gap at the rounded corners.
         let stroke = Stroke::new(style.selection_width * scale, color);
-        match layout.shape.outline(to_scaled * layout.rect) {
+        // Around a pill, clear of its own fill, which a stroke on its edge
+        // in its own colour would only widen.
+        let outline_rect = match layout.shape {
+            NodeShape::HeaderBox => to_scaled * layout.rect,
+            NodeShape::Pill | NodeShape::PointedPill { .. } => {
+                (to_scaled * layout.rect).expand(style.selection_width * scale)
+            }
+        };
+        match layout.shape.outline(outline_rect) {
             Some(outline) => {
                 painter.add(Shape::closed_line(outline, stroke));
             }
@@ -423,5 +505,18 @@ fn scale_corner_radius(radius: CornerRadius, scale: f32) -> CornerRadius {
         ne: scaled(radius.ne),
         sw: scaled(radius.sw),
         se: scaled(radius.se),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_header_s_text_is_black_on_a_light_fill_and_white_on_a_dark_one() {
+        let amber = egui::Color32::from_rgb(0xff, 0xbd, 0x24);
+        assert_eq!(readable_on(amber), egui::Color32::BLACK);
+        let navy = egui::Color32::from_rgb(0x20, 0x20, 0x60);
+        assert_eq!(readable_on(navy), egui::Color32::WHITE);
     }
 }

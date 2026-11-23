@@ -125,7 +125,21 @@ impl<I: NodeIdentifier> Canvas<I> {
             ..
         } = interaction;
 
+        // A press inside a node's bounding rect but outside its outline - the
+        // corner beside a pill's tip - picks nothing.
+        let outside_outline: Vec<I> = (frames.iter())
+            .map(|(id, _)| *id)
+            .filter(|id| {
+                press_origin
+                    .or(pointer)
+                    .zip(self.layout.nodes.get(id))
+                    .is_some_and(|(at, node)| !node.shape.contains(node.rect, at))
+            })
+            .collect();
         for (id, response) in frames {
+            if outside_outline.contains(id) {
+                continue;
+            }
             if response.clicked() {
                 if modifiers.command {
                     self.selection.toggle_node(*id);

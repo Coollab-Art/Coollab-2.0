@@ -22,12 +22,13 @@ pub struct GraphLayout<I> {
 #[derive(Clone, Debug)]
 pub struct NodeLayout {
     pub rect: Rect,
-    /// The header row, across the node's width.
+    /// The header row, across the node's width; a pill's whole rect.
     pub header: Rect,
     /// What the header was filled with, which is also what marks the node as
     /// selected under `SelectionColor::Own`.
     pub header_color: Color32,
-    /// Its outline inside `rect`, which picking it follows.
+    /// Its outline inside `rect`, which a press and hovering follow; a box
+    /// selection and a cut stroke take the whole rect.
     pub shape: NodeShape,
     pub inputs: Vec<InputPinLayout>,
     pub outputs: Vec<OutputPinLayout>,

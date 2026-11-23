@@ -1,5 +1,4 @@
-//! The icon of each particle attribute: on a rule's toggles, on the canvas
-//! and in the Inspector, and on the nodes menu's particle boxes.
+//! The icon of each particle attribute, and of whether a UiNode takes part.
 
 use egui_phosphor::regular as icons;
 use slots::ElementRole;

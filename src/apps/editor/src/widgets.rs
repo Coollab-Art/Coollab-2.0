@@ -261,9 +261,17 @@ pub fn chips_field(
 }
 
 /// An icon standing for something on or off: no frame, only the icon, in
-/// `ink` while on and faded while off. Returns its response; a click is
-/// the caller's to turn into a change.
-pub fn icon_toggle(ui: &mut Ui, icon: &str, on: bool, ink: Color32, hover: &str) -> Response {
+/// `ink` while on and faded while off. `name` is what it toggles, for
+/// AccessKit, whatever its state; `hover` what clicking it does now.
+/// Returns its response; a click is the caller's to turn into a change.
+pub fn icon_toggle(
+    ui: &mut Ui,
+    icon: &str,
+    on: bool,
+    ink: Color32,
+    name: &str,
+    hover: &str,
+) -> Response {
     let ink = match on {
         true => ink,
         false => with_alpha(ink, 0.35),
@@ -271,7 +279,6 @@ pub fn icon_toggle(ui: &mut Ui, icon: &str, on: bool, ink: Color32, hover: &str)
     let response = ui
         .add(egui::Button::new(RichText::new(icon).color(ink)).frame(false))
         .on_hover_text(hover);
-    response
-        .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, hover));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, name));
     response
 }

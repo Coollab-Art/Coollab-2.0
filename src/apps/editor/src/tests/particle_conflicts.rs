@@ -23,6 +23,7 @@ use crate::node_graph::{DanglingWire, NodesMenuContext};
 use crate::project::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
+use crate::type_colors::{Family, family_of_node};
 use compiler::particles::Dimension;
 use coollab_formats::GRAPH_UI_NODE_PIN;
 use coollab_formats::ui_graph::ParticleHint;
@@ -780,6 +781,8 @@ fn a_rule_s_icons_toggle_what_it_drives_and_whether_it_takes_part() {
     let particles = add_particle_scene(&mut editor);
     let rule = place(&mut editor, particles, "sphere.clbparticlerule");
     assert!(drives_position(&editor, rule) && enabled(&editor, rule));
+    let payload = &editor.document().node(rule).unwrap().payload;
+    assert_eq!(family_of_node(payload), Family::Particles);
     let click = |editor: &mut TestEditor, label: &str| {
         let toggle = editor
             .ui()
@@ -790,9 +793,9 @@ fn a_rule_s_icons_toggle_what_it_drives_and_whether_it_takes_part() {
         toggle.click_accesskit();
         editor.settle();
     };
-    click(&mut editor, "Drives its Position");
+    click(&mut editor, "Drive Position");
     assert!(!drives_position(&editor, rule));
-    click(&mut editor, "Takes part in its particle system");
+    click(&mut editor, "Enabled");
     assert!(!enabled(&editor, rule));
     // A rule alone makes no particles, which the scene's compile reports.
     while editor.take_error().is_some() {}
