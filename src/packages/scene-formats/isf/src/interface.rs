@@ -2,7 +2,7 @@
 //! and an effect's inputs become archetype roles here, so nothing downstream
 //! matches ISF names. See `248-Scenes Declare Slots.md`.
 
-use super::compile::{determine_passes, pass_output_format};
+use super::compile::{PassTarget, determine_passes, output_target};
 use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
@@ -19,7 +19,9 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// What an image input accepts: what a shader reads raw from its texture, as
 /// VVISF-GL uploads it, sRGB with straight alpha, at any width, an overshoot
-/// kept in a float one (a FLOAT feedback buffer).
+/// kept in a float one (a FLOAT feedback buffer). Each is sampled as it
+/// arrives, none converted to another's width: the passes render in their
+/// join (`PassTarget::JoinOfImageInputs`).
 pub(super) fn image_accepts() -> Accepts {
     Accepts::Color(ColorAccepts {
         color: Some(ColorParts {
@@ -62,7 +64,11 @@ pub(crate) fn interface_of(
     let ids = SlotId::normalized_distinct(inputs.iter().map(|input| input.NAME.as_str()), &taken);
     let mut input_slots = Vec::new();
     let mut isf_names = Vec::new();
+    let mut image_inputs = Vec::new();
     for (input, id) in inputs.iter().zip(ids) {
+        if matches!(input.input_type, isf::InputType::Image {}) {
+            image_inputs.push(id.clone());
+        }
         let role = part_played_by(archetype, &input.NAME).map(Role::Archetype);
         let slot =
             input_slot(input, id, role).with_context(|| format!("input '{}'", input.NAME))?;
@@ -73,15 +79,18 @@ pub(crate) fn interface_of(
     }
     input_slots.extend(role_inputs);
     let output = {
-        let last_pass = determine_passes(isf)
-            .pop()
+        let target = output_target(isf, &determine_passes(isf))
             .with_internal_context(|| "an ISF has at least one pass".to_owned())?;
-        // ISF shaders output display colours, stored as they come: past 1
-        // in a FLOAT or PERSISTENT pass, in [0, 1] in an 8-bit one.
-        let (image_type, encoding) = rendered_image_slot(pass_output_format(&last_pass))?;
+        // ISF shaders output `Color`s, stored as they come: past 1 in a FLOAT
+        // or PERSISTENT pass, in [0, 1] in a generator's 8 bits, else in the
+        // join of what its image inputs received.
+        let produces = match target {
+            PassTarget::Format(format) => Produces::Fixed(rendered_image_slot(format)?.1),
+            PassTarget::JoinOfImageInputs => Produces::Join(image_inputs),
+        };
         let part = (archetype.output_part())
             .internal_context("each archetype an ISF is of has an output")?;
-        OutputSlotContract::new(output_id, image_type, Produces::Fixed(encoding))
+        OutputSlotContract::new(output_id, SimpleType::COLOR_IMAGE, produces)
             .with_role(Role::Archetype(part))
     };
     let interface = Interface {
@@ -141,10 +150,9 @@ fn input_slot(
 ) -> Result<Option<InputSlot>> {
     let mut slot = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
-        // A display colour: light wired in is shown first, tonemapped by
-        // default.
-        // TODO(Color) a filter's output follows its first image input, light
-        // staying light.
+        // A `Color` only, in any of its encodings (ISF shaders were written
+        // for display-referred values): `Radiance` wired in is shown as a
+        // `Color` first, tonemapped by default.
         isf::InputType::Image {} => InputSlot::new(InputSlotContract::new(
             id,
             SimpleType::COLOR_IMAGE,
@@ -177,7 +185,7 @@ pub(super) fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
         isf::InputType::Event {} => Encoding::Event(BoolWidth::U32),
         isf::InputType::Long { .. } => Encoding::Enum,
         isf::InputType::Point2D { .. } => Encoding::Vector2(FloatWidth::F32),
-        // The display values a host's picker gives, as VVISF-GL passes them.
+        // The `Color` values a host's picker gives, as VVISF-GL passes them.
         isf::InputType::Color { .. } => ColorValue::ENCODING,
         isf::InputType::Image {}
         | isf::InputType::Audio { .. }
@@ -293,28 +301,68 @@ mod tests {
         );
     }
 
-    /// The output is a display colour the last pass renders: in 8 bits unless
-    /// it asks for floats, which keep an overshoot.
+    /// What the ISF of `inputs` and `passes` outputs: always a `Color`.
+    fn produced(inputs: &str, passes: &str) -> Produces {
+        let source = format!(
+            r#"/*{{ "INPUTS": [{inputs}], "PASSES": [{passes}] }}*/ void main() {{ gl_FragColor = vec4(0.0); }}"#
+        );
+        let (interface, _) = interface_of_source(&source);
+        let output = interface.outputs[0].contract.simple().unwrap().clone();
+        assert_eq!(output.slot_type, SimpleType::COLOR_IMAGE);
+        output.produces
+    }
+
+    /// A generator renders in 8 bits unless its last pass asks for floats,
+    /// which keep an overshoot.
     #[test]
-    fn the_output_overshoots_only_when_the_last_pass_renders_floats() {
-        let output = |passes: &str| {
-            let source = format!(
-                r#"/*{{ "PASSES": [{passes}] }}*/ void main() {{ gl_FragColor = vec4(0.0); }}"#
-            );
-            let (interface, _) = interface_of_source(&source);
-            let output = interface.outputs[0].contract.simple().unwrap().clone();
-            let Produces::Fixed(encoding) = output.produces else {
-                panic!("an ISF's output encoding is fixed");
-            };
-            (output.slot_type, encoding)
+    fn a_generator_overshoots_only_when_its_last_pass_renders_floats() {
+        let Produces::Fixed(eight_bits) = produced("", "{}") else {
+            panic!("a generator's output encoding is fixed");
         };
-        let color_image = SimpleType::COLOR_IMAGE;
-        let (eight_bits, eight_bits_encoding) = output("{}");
-        assert_eq!(eight_bits, color_image);
-        assert_eq!(eight_bits_encoding.color_storage(), Some(ColorStorage::U8));
-        let (floats, floats_encoding) = output(r#"{ "TARGET": "a" }, { "FLOAT": true }"#);
-        assert_eq!(floats, color_image);
-        assert!(!floats_encoding.is_in_range(), "a float pass overshoots");
+        assert_eq!(eight_bits.color_storage(), Some(ColorStorage::U8));
+        let Produces::Fixed(floats) = produced("", r#"{ "TARGET": "a" }, { "FLOAT": true }"#)
+        else {
+            panic!("a FLOAT pass's output encoding is fixed");
+        };
+        assert!(!floats.is_in_range(), "a float pass overshoots");
+    }
+
+    /// A filter outputs the join of what each of its image inputs received,
+    /// and none of its other inputs, unless its last pass fixes a format.
+    #[test]
+    fn a_filter_outputs_the_join_of_its_image_inputs() {
+        let inputs = r#"{ "NAME": "inputImage", "TYPE": "image" },
+                        { "NAME": "amount", "TYPE": "float" },
+                        { "NAME": "mask", "TYPE": "image" }"#;
+        assert_eq!(
+            produced(inputs, "{}"),
+            Produces::Join(vec![
+                SlotId::new("input_image").unwrap(),
+                SlotId::new("mask").unwrap()
+            ])
+        );
+        assert!(matches!(
+            produced(inputs, r#"{ "PERSISTENT": true }"#),
+            Produces::Fixed(_)
+        ));
+    }
+
+    /// A last pass into a TARGET renders in the buffer's format, which the
+    /// first pass into it decides.
+    #[test]
+    fn a_last_pass_into_a_buffer_outputs_its_buffer_s_encoding() {
+        let inputs = r#"{ "NAME": "inputImage", "TYPE": "image" }"#;
+        let Produces::Fixed(floats) = produced(
+            inputs,
+            r#"{ "TARGET": "a", "FLOAT": true }, { "TARGET": "a" }"#,
+        ) else {
+            panic!("a FLOAT buffer's encoding is fixed");
+        };
+        assert!(!floats.is_in_range());
+        assert!(matches!(
+            produced(inputs, r#"{ "TARGET": "a" }, { "TARGET": "a", "FLOAT": true }"#),
+            Produces::Join(_)
+        ));
     }
 
     #[test]

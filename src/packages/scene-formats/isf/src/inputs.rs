@@ -72,6 +72,17 @@ pub(super) fn add_isf_image_inputs(
     Ok(())
 }
 
+/// The producers of the ISF's image inputs, in INPUTS order.
+pub(super) fn image_input_producers(
+    isf: &isf::ParsedIsf,
+    input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
+) -> Result<Vec<OutputPin<TypedAtConstruction>>> {
+    (isf.header.INPUTS.iter())
+        .filter(|input| matches!(input.input_type, isf::InputType::Image {}))
+        .map(|input| producer_of_input(input_producers, &input.NAME))
+        .collect()
+}
+
 /// The producer of the ISF input `name`. The interface is built from the same
 /// INPUTS, so a miss is our bug.
 fn producer_of_input(

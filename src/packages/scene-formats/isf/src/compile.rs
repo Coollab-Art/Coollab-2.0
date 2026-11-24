@@ -171,7 +171,7 @@ pub(super) fn determine_passes(isf: &isf::ParsedIsf) -> Vec<isf::Pass> {
 
 pub(super) struct NamedBuffer {
     pub name: String,
-    pub format: wgpu::TextureFormat,
+    pub target: PassTarget,
     /// The state keeping its last frame; `None` for a transient buffer.
     pub persistent_state: Option<StateSpec<DtyColorImage>>,
     /// Its size, as the last pass rendering into it says: what its persistent
@@ -203,19 +203,53 @@ fn has_custom_size((width, height): &RenderSizeKey) -> bool {
             .is_some_and(|height| height.trim() != "$HEIGHT")
 }
 
-pub(super) fn pass_output_format(pass: &isf::Pass) -> wgpu::TextureFormat {
+/// What a pass renders into.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum PassTarget {
+    /// A format the ISF fixes: a FLOAT pass's 32-bit floats, a PERSISTENT
+    /// one's 16-bit floats, a generator's 8 bits.
+    Format(wgpu::TextureFormat),
+    /// The join of its image inputs' encodings (`slots::Encoding::join`),
+    /// known at runtime: a filter renders in what it reads, so a 16-bit or
+    /// an overshooting image keeps its precision or its overshoot.
+    JoinOfImageInputs,
+}
+
+/// What `pass` of `isf` renders into: its explicit format, else the join of
+/// the ISF's image inputs, or 8 bits for a generator, which reads none.
+pub(super) fn pass_target(isf: &isf::ParsedIsf, pass: &isf::Pass) -> PassTarget {
     if pass.FLOAT == Some(true) {
-        wgpu::TextureFormat::Rgba32Float
+        PassTarget::Format(wgpu::TextureFormat::Rgba32Float)
     } else if pass.PERSISTENT == Some(true) {
         // Persistent buffers accumulate values across frames, so they need higher
         // precision to avoid rounding errors (e.g. trails that never fully fade).
-        wgpu::TextureFormat::Rgba16Float
+        PassTarget::Format(wgpu::TextureFormat::Rgba16Float)
+    } else if has_image_input(isf) {
+        PassTarget::JoinOfImageInputs
     } else {
-        wgpu::TextureFormat::Rgba8Unorm
+        PassTarget::Format(wgpu::TextureFormat::Rgba8Unorm)
     }
 }
 
-fn collect_named_buffers(passes: &[isf::Pass]) -> Vec<NamedBuffer> {
+/// What the last of `passes` renders into, which the ISF outputs: a pass
+/// into a TARGET renders in its buffer's, as the first pass into it says
+/// (`collect_named_buffers`).
+pub(super) fn output_target(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Option<PassTarget> {
+    let last = passes.last()?;
+    let deciding = match &last.TARGET {
+        Some(target) => passes
+            .iter()
+            .find(|pass| pass.TARGET.as_ref() == Some(target))?,
+        None => last,
+    };
+    Some(pass_target(isf, deciding))
+}
+
+fn has_image_input(isf: &isf::ParsedIsf) -> bool {
+    (isf.header.INPUTS.iter()).any(|input| matches!(input.input_type, isf::InputType::Image {}))
+}
+
+fn collect_named_buffers(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Vec<NamedBuffer> {
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
@@ -228,7 +262,6 @@ fn collect_named_buffers(passes: &[isf::Pass]) -> Vec<NamedBuffer> {
                 buffer.size = render_size_key(pass);
                 continue;
             }
-            let format = pass_output_format(pass);
             // ISF feedback is a history 1 step deep, read 1 step ago: what the
             // pass rendered last frame. It starts transparent, the expected ISF
             // cleared-buffer start.
@@ -241,7 +274,7 @@ fn collect_named_buffers(passes: &[isf::Pass]) -> Vec<NamedBuffer> {
             });
             named_buffers.push(NamedBuffer {
                 name: target.clone(),
-                format,
+                target: pass_target(isf, pass),
                 persistent_state,
                 size: render_size_key(pass),
             });
@@ -329,7 +362,7 @@ pub(crate) async fn add_isf_nodes(
     }
 
     let passes = determine_passes(isf);
-    let named_buffers = collect_named_buffers(&passes);
+    let named_buffers = collect_named_buffers(isf, &passes);
     // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),
     // plus the new output-size fields to add to the shared UBO.
     let render_size_fields = compute_render_size_fields(&passes);
@@ -365,6 +398,7 @@ pub(crate) async fn add_isf_nodes(
 
     let mut expansion = IsfExpansion::new(
         scene_name,
+        isf,
         &passes,
         &shared_image_entries,
         &parameters.inputs,

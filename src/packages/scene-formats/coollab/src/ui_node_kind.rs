@@ -743,21 +743,33 @@ fn is_image_of_any_colour(simple: &SimpleType) -> bool {
     simple.shape() == Shape::Image && *simple.kind() == TypeKind::Radiance
 }
 
-/// What a graph's image input of any colour, of type `simple`, accepts: the
-/// float encoding in linear light of the kind it is bound to
-/// (`image_working_encoding`).
+/// What a graph's image input of any colour, of type `simple`, accepts:
+/// every encoding of the kind it is bound to, so an image enters the graph
+/// as it arrives (an ISF inside renders in what reaches it, as at the
+/// root), only an alpha its type has not removed. The float encoding in
+/// linear light (`image_working_encoding`) first, what a conversion targets.
 fn any_colour_accepts(simple: &SimpleType) -> Accepts {
-    let alpha = working_alpha(simple);
+    let alphas = match working_alpha(simple) {
+        AlphaEncoding::Opaque => vec![AlphaEncoding::Opaque],
+        AlphaEncoding::Premultiplied | AlphaEncoding::Straight => {
+            vec![AlphaEncoding::Premultiplied, AlphaEncoding::Straight]
+        }
+    };
     Accepts::Color(ColorAccepts {
         color: Some(ColorParts {
-            spaces: Part::List(vec![ColorSpace::LinearSrgb]),
-            alphas: Part::List(vec![alpha]),
-            widths: Part::List(vec![NormalizedWidth::F16]),
+            spaces: Part::List(vec![ColorSpace::LinearSrgb, ColorSpace::Srgb]),
+            alphas: Part::List(alphas.clone()),
+            widths: Part::List(vec![
+                NormalizedWidth::F16,
+                NormalizedWidth::F32,
+                NormalizedWidth::U16,
+                NormalizedWidth::U8,
+            ]),
             range: AcceptedRange::Overshoot,
         }),
         radiance: Some(RadianceParts {
-            alphas: Part::List(vec![alpha]),
-            widths: Part::List(vec![FloatWidth::F16]),
+            alphas: Part::List(alphas),
+            widths: Part::List(vec![FloatWidth::F16, FloatWidth::F32]),
         }),
         alpha_removal: AlphaRemoval::default(),
         radiance_to_color: RadianceToColor::default(),

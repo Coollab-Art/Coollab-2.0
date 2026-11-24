@@ -2,10 +2,11 @@
 
 use super::buffer_reads::textures_reached;
 use super::compile::{
-    NamedBuffer, PER_PASS_BIND_GROUP, SHARED_BIND_GROUP, SharedImageEntry, pass_output_format,
-    sampler_binding_name, size_field_name, texture_binding_name,
+    NamedBuffer, PER_PASS_BIND_GROUP, PassTarget, SHARED_BIND_GROUP, SharedImageEntry,
+    pass_target, sampler_binding_name, size_field_name, texture_binding_name,
 };
 use super::dtn_isf_render_size_expression::DtnIsfRenderSizeExpression;
+use super::inputs::image_input_producers;
 use super::interface::image_accepts;
 use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
@@ -87,6 +88,11 @@ pub(super) fn compute_render_size_fields(passes: &[isf::Pass]) -> RenderSizeFiel
 pub(super) struct IsfExpansion<'a> {
     scene_name: &'a str,
     passes: &'a [isf::Pass],
+    /// By pass, what it renders into, unless it renders into a TARGET.
+    pass_targets: Vec<PassTarget>,
+    /// The producers of the ISF's image inputs, in INPUTS order: what a pass
+    /// rendering in their join joins.
+    image_inputs: Vec<OutputPin<TypedAtConstruction>>,
     shared_image_entries: &'a [SharedImageEntry],
     render_size_expressions: RenderSizeExpressions,
     graph: &'a mut DataGraph,
@@ -95,6 +101,7 @@ pub(super) struct IsfExpansion<'a> {
 impl<'a> IsfExpansion<'a> {
     pub(super) fn new(
         scene_name: &'a str,
+        isf: &isf::ParsedIsf,
         passes: &'a [isf::Pass],
         shared_image_entries: &'a [SharedImageEntry],
         input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
@@ -111,6 +118,8 @@ impl<'a> IsfExpansion<'a> {
         Ok(Self {
             scene_name,
             passes,
+            pass_targets: passes.iter().map(|pass| pass_target(isf, pass)).collect(),
+            image_inputs: image_input_producers(isf, input_producers)?,
             shared_image_entries,
             render_size_expressions,
             graph,
@@ -242,6 +251,8 @@ impl IsfExpansion<'_> {
         let Self {
             scene_name,
             passes,
+            pass_targets,
+            image_inputs,
             shared_image_entries,
             render_size_expressions,
             graph,
@@ -268,6 +279,8 @@ impl IsfExpansion<'_> {
         // (a triangle, or the custom-vertex quad), shared as one `DtnConstant`.
         let vertex_end = graph.add_node(DtnConstant::new(IntegerValue(vertex_count.into())));
         let vertex_shaders = add_vertex_shaders(graph, compiled_passes.vertex, passes.len())?;
+        // Shared by every pass rendering in it.
+        let mut joined_encoding = None;
         let mut output: Option<OutputPin<DtyColorImage>> = None;
         for (pass_index, ((pass, fragment_module), (vertex_shader, vertex_reads))) in passes
             .iter()
@@ -275,9 +288,21 @@ impl IsfExpansion<'_> {
             .zip(vertex_shaders)
             .enumerate()
         {
-            let output_format = match &pass.TARGET {
-                Some(target) => buffers.named(target)?.format,
-                None => pass_output_format(pass),
+            let target = match &pass.TARGET {
+                Some(target) => buffers.named(target)?.target,
+                None => *pass_targets
+                    .get(pass_index)
+                    .internal_context("a pass without its target")?,
+            };
+            let target = match target {
+                PassTarget::Format(format) => RenderTarget::Format(format),
+                PassTarget::JoinOfImageInputs => {
+                    let joined = match joined_encoding {
+                        Some(joined) => joined,
+                        None => *joined_encoding.insert(join_encodings(graph, &image_inputs)?),
+                    };
+                    RenderTarget::Encoding(joined)
+                }
             };
             let label = pass_label(scene_name, passes, pass_index);
 
@@ -290,7 +315,7 @@ impl IsfExpansion<'_> {
                 reads.extend(vertex_reads);
                 let entries =
                     buffers.binding_entries(graph, passes, pass_index, &reads, &mut warnings);
-                // A named buffer holds what the passes render: display values.
+                // A named buffer holds what the passes render: `Color`s.
                 bindings.extend(layouts.resolve_group_bindings(
                     PER_PASS_BIND_GROUP,
                     entries,
@@ -301,7 +326,7 @@ impl IsfExpansion<'_> {
             let pipeline = add_pipeline(
                 graph,
                 &label,
-                output_format,
+                target,
                 vertex_shader,
                 &fragment_module,
                 &layouts,
@@ -311,7 +336,7 @@ impl IsfExpansion<'_> {
                 graph,
                 label,
                 pipeline,
-                output_format,
+                target,
                 render_size,
                 vertex_end,
                 bindings,
@@ -551,10 +576,30 @@ fn add_vertex_shaders(
     }
 }
 
+/// What a pass renders into, once built.
+#[derive(Clone, Copy)]
+enum RenderTarget {
+    Format(wgpu::TextureFormat),
+    /// The encoding the pin gives at runtime.
+    Encoding(OutputPin<DtyImageEncoding>),
+}
+
+/// The join of the encodings of `images`, the ISF's image inputs.
+fn join_encodings(
+    graph: &mut DataGraph,
+    images: &[OutputPin<TypedAtConstruction>],
+) -> Result<OutputPin<DtyImageEncoding>> {
+    let mut join = DtnJoinImageEncodings::new();
+    for image in images {
+        join.add_image(image.clone())?;
+    }
+    Ok(graph.add_node(join))
+}
+
 fn add_pipeline(
     graph: &mut DataGraph,
     label: &str,
-    output_format: wgpu::TextureFormat,
+    target: RenderTarget,
     vertex_shader: OutputPin<DtyShader>,
     fragment_module: &naga::Module,
     layouts: &BindGroupLayouts,
@@ -568,7 +613,10 @@ fn add_pipeline(
     ));
     let mut pipeline = DtnRenderPipeline::new();
     pipeline.label = Some(format!("{label} pipeline"));
-    pipeline.add_color_target(output_format);
+    match target {
+        RenderTarget::Format(format) => pipeline.add_color_target(format),
+        RenderTarget::Encoding(encoding) => pipeline.add_color_target_of_encoding(encoding),
+    }
     pipeline.vertex_shader.connect(vertex_shader);
     pipeline.fragment_shader.connect(fragment_shader);
     layouts.connect_to_render_pipeline(&mut pipeline);
@@ -580,14 +628,20 @@ fn add_render_pass(
     graph: &mut DataGraph,
     label: String,
     pipeline: OutputPin<DtyRenderPipeline>,
-    output_format: wgpu::TextureFormat,
+    target: RenderTarget,
     render_size: OutputPin<DtyImageSize>,
     vertex_end: OutputPin<DtyInteger>,
     bindings: Vec<BindingSlot>,
 ) -> Result<OutputPin<DtyColorImage>> {
     let color_attachment = {
-        let mut color_attachment =
-            DtnInitialColorAttachment::new(encoding_of_format(output_format)?);
+        let mut color_attachment = match target {
+            RenderTarget::Format(format) => {
+                DtnInitialColorAttachment::new(encoding_of_format(format)?)
+            }
+            RenderTarget::Encoding(encoding) => {
+                DtnInitialColorAttachment::encoded_by(SimpleType::COLOR_IMAGE, encoding)?
+            }
+        };
         color_attachment.size.connect(render_size);
         color_attachment
             .clear_color

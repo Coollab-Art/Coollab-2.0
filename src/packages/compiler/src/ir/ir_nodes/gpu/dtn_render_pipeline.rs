@@ -72,7 +72,8 @@ impl DtnRenderPipeline {
     /// the encoding `encoding` gives at runtime (pin named
     /// `color_target_N_encoding` after its location), replacing what it
     /// renders over and writing every channel, as a target given a
-    /// `wgpu::TextureFormat` does.
+    /// `wgpu::TextureFormat` does. Not blending at all, rather than blending
+    /// with `BlendState::REPLACE`: a 32-bit float format can't blend.
     pub fn add_color_target_of_encoding<P: ConnectInto<DtyImageEncoding>>(
         &mut self,
         encoding: P,
@@ -81,7 +82,7 @@ impl DtnRenderPipeline {
         let (pin, result) = connected_pin(format!("color_target_{location}_encoding"), encoding);
         self.color_targets.push(ColorTargetSlot {
             format: TargetFormatSlot::OfEncoding(pin),
-            blend: Some(wgpu::BlendState::REPLACE),
+            blend: None,
             write_mask: wgpu::ColorWrites::ALL,
         });
         result
