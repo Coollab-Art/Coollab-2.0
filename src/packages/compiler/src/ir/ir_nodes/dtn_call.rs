@@ -5,7 +5,7 @@ use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins, StaticPinKind,
     TypedAtConstruction,
 };
-use runtime::NodeId;
+use runtime::{NodeId, attached_to_ui_node};
 use runtime::operations::prelude::{DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint};
 use slots::{BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
 use std::num::NonZeroU32;
@@ -224,10 +224,7 @@ impl DtnCall {
     /// `error`, attached to the UiNode that placed the call, if one did:
     /// what a UI points at.
     pub(crate) fn attach_to_placing_node(&self, error: Error) -> Error {
-        match self.call_site {
-            Some(node) => error.attach(node),
-            None => error,
-        }
+        attached_to_ui_node(error, self.call_site)
     }
 
     /// A call of `callee`, whose entry function takes and returns what

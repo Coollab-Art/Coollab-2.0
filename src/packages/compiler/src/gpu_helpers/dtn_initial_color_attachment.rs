@@ -22,15 +22,14 @@ pub struct DtnInitialColorAttachment {
 }
 
 impl DtnInitialColorAttachment {
-    /// Expanding it errs for an encoding no texture stores.
-    pub fn new(encoding: Encoding) -> Self {
-        Self::of(EncodingSlot::Fixed { encoding })
+    /// Errs for an encoding no texture stores.
+    pub fn new(encoding: Encoding) -> Result<Self> {
+        Ok(Self::of(EncodingSlot::fixed(encoding)?))
     }
 
     /// Of an image of `image_type`, in the encoding `encoding` gives at
-    /// runtime (the join of the images its pass renders from), which its
-    /// pipeline's target takes too (`add_color_target_of_encoding`).
-    pub fn encoded_by(
+    /// runtime.
+    pub fn encoded_from_pin(
         image_type: SimpleType,
         encoding: OutputPin<DtyImageEncoding>,
     ) -> Result<Self> {
@@ -57,10 +56,7 @@ impl TypedDataNode for DtnInitialColorAttachment {
         let clear_color = self.clear_color.require_producer()?;
 
         let image = {
-            let mut image = match self.encoding {
-                EncodingSlot::Fixed { encoding } => DtnUninitializedImage::new(encoding)?,
-                encoded_at_runtime => DtnUninitializedImage::of(encoded_at_runtime),
-            };
+            let mut image = DtnUninitializedImage::of(self.encoding);
             image.size.connect(size);
             graph.add_node(image)
         };

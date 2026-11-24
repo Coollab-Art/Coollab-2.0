@@ -13,16 +13,16 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ArchetypePart, BundleContract, ClockRole,
-    ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, EditingSpec, Encoding,
+    ColorAccepts, ColorParts, ColorSpace, EditingSpec, Encoding,
     FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
-    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, RadianceToColor, RadianceUnit,
+    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, RadianceToColor,
     Role, Shape, SimpleType, SlotId, SlotPath, SlotType, TypeKind,
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;
-use utils::{Result, unsupported_error};
+use utils::{OptionExt, Result, unsupported_error};
 
 /// What a UiNode is. Each variant's fields are what the user authored on it:
 /// changing one recompiles the graph holding it, except an editing spec,
@@ -743,13 +743,13 @@ fn is_image_of_any_colour(simple: &SimpleType) -> bool {
     simple.shape() == Shape::Image && *simple.kind() == TypeKind::Radiance
 }
 
-/// What a graph's image input of any colour, of type `simple`, accepts:
-/// every encoding of the kind it is bound to, so an image enters the graph
-/// as it arrives (an ISF inside renders in what reaches it, as at the
-/// root), only an alpha its type has not removed. The float encoding in
-/// linear light (`image_working_encoding`) first, what a conversion targets.
+/// What a graph's image input of any colour, of type `simple`, accepts: every
+/// encoding of the kind it is bound to, so an image enters the graph as it
+/// arrives, converted only to remove an alpha its type has not. The first of
+/// each list is what a conversion targets: the working encoding
+/// (`image_working_encoding`).
 fn any_colour_accepts(simple: &SimpleType) -> Accepts {
-    let alphas = match working_alpha(simple) {
+    let alphas = match simple.working_alpha() {
         AlphaEncoding::Opaque => vec![AlphaEncoding::Opaque],
         AlphaEncoding::Premultiplied | AlphaEncoding::Straight => {
             vec![AlphaEncoding::Premultiplied, AlphaEncoding::Straight]
@@ -977,32 +977,16 @@ fn encoding(simple: &SimpleType) -> Result<Encoding> {
 /// A float encoding of an image of `simple`, in linear light: what a
 /// conversion writes where its reader lists nothing.
 pub(crate) fn image_working_encoding(simple: &SimpleType) -> Result<Encoding> {
-    let alpha = working_alpha(simple);
     match simple.kind() {
-        TypeKind::Color => Encoding::color(
-            ColorSpace::LinearSrgb,
-            alpha,
-            ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
-        ),
-        TypeKind::Radiance => Ok(Encoding::radiance(
-            FloatWidth::F16,
-            RadianceUnit::Relative,
-            alpha,
-        )),
+        kind @ (TypeKind::Color | TypeKind::Radiance) => {
+            Encoding::working(*kind, simple.working_alpha())
+                .internal_context("a colour kind has a working encoding")
+        }
         TypeKind::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F16)),
         TypeKind::Number => Ok(Encoding::Number(FloatWidth::F16)),
         kind => Err(unsupported_error!(
             "an image of {kind:?} in a float encoding"
         )),
-    }
-}
-
-/// The alpha an image of `simple` is held with in a float encoding:
-/// premultiplied, or none.
-fn working_alpha(simple: &SimpleType) -> AlphaEncoding {
-    match simple.wrappers().with_alpha {
-        true => AlphaEncoding::Premultiplied,
-        false => AlphaEncoding::Opaque,
     }
 }
 

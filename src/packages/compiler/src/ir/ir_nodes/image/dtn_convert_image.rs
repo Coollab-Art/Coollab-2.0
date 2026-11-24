@@ -35,8 +35,8 @@ pub struct DtnConvertImage {
     /// converted at runtime; the type is the IR's.
     pub output_type: SimpleType,
     /// The reader to warn of when it clamps a `Color` past 1 that only the
-    /// image's data says it holds (`OpConvertImage::warns_of_clamp`).
-    pub warns_of_clamp: Option<ClampedReading>,
+    /// image's data says it holds (`OpConvertImage::runtime_clamp_warning`).
+    pub runtime_clamp_warning: Option<ClampedReading>,
     #[data_node(pin_in = "target_size")]
     pub(crate) fitted: Option<Fitting>,
 }
@@ -99,7 +99,7 @@ impl Default for DtnConvertImage {
             losses: ColorLosses::default(),
             reading: BoundReading::default(),
             output_type: SimpleType::RADIANCE_IMAGE,
-            warns_of_clamp: None,
+            runtime_clamp_warning: None,
             fitted: None,
         })
     }

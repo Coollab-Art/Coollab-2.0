@@ -2,7 +2,6 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, Narrowing, NormalizedWidth, TimeEncoding};
-use std::collections::BTreeMap;
 
 /// One field of a uniform buffer: where its value comes from and the byte
 /// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
@@ -52,7 +51,10 @@ impl Execute for OpUniformBuffer {
                 })?
                 .copy_from_slice(&scratch);
         }
-        warn_of_altered_integers(ctx, altered)?;
+        // A counter wrapping every frame keeps one warning, until it fits.
+        ctx.warn_while_it_holds(altered.into_iter().map(|(uniform, narrowed)| {
+            (uniform.name.clone(), move || narrowed.warning(&uniform.name))
+        }))?;
         let buffer = ctx.upload_buffer(wgpu::BufferUsages::UNIFORM, &buffer_data)?;
         Ok(ExecuteOutcome::Ready(vec![Data::UniformBuffer(
             UniformBufferData { buffer },
@@ -113,27 +115,6 @@ impl Narrowed {
         user_error!("the shader's `{field_name}` cannot hold {value}: it is {altered} to {written}")
             .fix(format!("keep it between {min} and {max}"))
     }
-}
-
-/// Warns of each field `altered` names, once: the warning a field got the
-/// first time is given again, unchanged, while its integer keeps not
-/// fitting, so it stays on the output as long as its cause without a new
-/// one each time the op runs (a counter wrapping every frame), and is
-/// forgotten once the integer fits.
-fn warn_of_altered_integers(
-    ctx: &mut GpuContext,
-    altered: Vec<(&Uniform, Narrowed)>,
-) -> Result<()> {
-    ctx.with_op_memory(|warned: &mut BTreeMap<String, Error>, ctx| {
-        warned.retain(|name, _| altered.iter().any(|(uniform, _)| uniform.name == *name));
-        for (uniform, narrowed) in altered {
-            let warning = warned
-                .entry(uniform.name.clone())
-                .or_insert_with(|| narrowed.warning(&uniform.name));
-            ctx.warn(warning.clone());
-        }
-        Ok(())
-    })
 }
 
 /// The one place a 64-bit value narrows to its 32-bit shader encoding: an

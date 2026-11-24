@@ -1,4 +1,5 @@
 use crate::Callee;
+use crate::compile::BodySignature;
 use crate::data_graph::{DataGraph, ErasedDataNode};
 use crate::ir::{DtnConstant, DtnStateRead, DtnStateWrite};
 use crate::pin::{InputPin, OutputPin, StaticPinKind, TypedAtConstruction};
@@ -60,8 +61,10 @@ impl<T: WithDataType> StateSpec<T> {
             seed: Callee::body(
                 "a state's seed",
                 Box::new(seed),
-                seed_arguments.iter().map(OutputPin::data_type).collect(),
-                vec![T::data_type()],
+                BodySignature::plugged(
+                    seed_arguments.iter().map(OutputPin::data_type).collect(),
+                    vec![T::data_type()],
+                ),
             ),
             seed_arguments,
             seeded_together_with: Vec::new(),

@@ -15,7 +15,7 @@
 //! clamped by its conversion; `clamp_warning` warns when the clamp loses
 //! what the input could otherwise have used, and where only the image's
 //! data tells whether it overshoots, its conversion warns at runtime
-//! (`OpConvertImage::warns_of_clamp`). `Radiance` read as a `Color`
+//! (`OpConvertImage::runtime_clamp_warning`). `Radiance` read as a `Color`
 //! is tonemapped instead (`271-Color and Radiance.md`). A unit's output its
 //! caller reads as another type (`GraphOutput::accepts`: a body's
 //! `Radiance` its container reads as a `Color`) is converted as before such
@@ -29,7 +29,7 @@ mod conversions;
 mod produced;
 mod rebundle;
 
-pub(crate) use conversions::{ImageConversion, clamp_warning, image_conversion};
+pub(crate) use conversions::{ImageConversion, OvershootLoss, clamp_warning, image_conversion};
 pub(crate) use produced::{ProducedEncodings, produced_encoding};
 
 use crate::convert::convert_implicitly;
@@ -180,8 +180,9 @@ fn convert_encodings(graph: &mut IrGraph) -> Result<Vec<Error>> {
                     None => pending_conversion_of(graph, &mut known, *pin)?,
                 };
                 if let Some(conversion) = conversion {
-                    warnings.extend(conversion.clamp_warning(graph, node, pin.name()));
-                    pending.push((pin_index, conversion.read_by(graph, node, pin.name())));
+                    let (conversion, warning) = conversion.read_by(graph, node, pin.name());
+                    warnings.extend(warning);
+                    pending.push((pin_index, conversion));
                 }
             }
         }
@@ -203,14 +204,16 @@ fn convert_encodings(graph: &mut IrGraph) -> Result<Vec<Error>> {
             pin.connect_dyn(converted)?;
         }
     }
-    for index in 0..graph.outputs.len() {
-        let output = graph
-            .outputs
-            .get(index)
-            .internal_context("a graph output index out of the graph")?;
-        let Some(conversion) = pending_conversion_of_output(graph, &mut known, output)? else {
-            continue;
-        };
+    // TODO(Color) warn of a clamp an output's conversion makes: its reader is
+    // the unit's caller, outside this graph, so no warning names it. None
+    // clamps yet, the Switcher's reading keeping overshoots.
+    let mut pending = Vec::new();
+    for (index, output) in graph.outputs.iter().enumerate() {
+        if let Some(conversion) = pending_conversion_of_output(graph, &mut known, output)? {
+            pending.push((index, conversion));
+        }
+    }
+    for (index, conversion) in pending {
         let converted = conversions
             .get_or_insert(conversion.clone(), || add_conversion(graph, &conversion))?;
         let output = graph
@@ -811,13 +814,13 @@ mod tests {
 
     /// The conversions `graph` holds that warn of a clamp at runtime, by
     /// the UiNode placing their reader.
-    fn warning_at_runtime(graph: &IrGraph) -> Vec<Option<NodeId>> {
+    fn readers_warned_at_runtime(graph: &IrGraph) -> Vec<Option<NodeId>> {
         graph
             .nodes
             .iter()
             .filter_map(|node| match node {
                 IrNode::ConvertImage(conversion) => conversion
-                    .warns_of_clamp
+                    .runtime_clamp_warning
                     .as_ref()
                     .map(|clamped| clamped.placed_by),
                 _ => None,
@@ -842,7 +845,7 @@ mod tests {
         );
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].find::<NodeId>(), Some(&reader()));
-        assert!(warning_at_runtime(&graph).is_empty());
+        assert!(readers_warned_at_runtime(&graph).is_empty());
         let (_, in_range) = converted_reading_of(
             |graph| {
                 let image = uninitialized(graph, Encoding::SRGB_U8_STRAIGHT);
@@ -874,7 +877,7 @@ mod tests {
             srgb_straight(NormalizedWidth::U8, AcceptedRange::Overshoot),
         );
         assert!(warnings.is_empty());
-        assert_eq!(warning_at_runtime(&graph), [Some(reader())]);
+        assert_eq!(readers_warned_at_runtime(&graph), [Some(reader())]);
     }
 
     /// An input sharing another's encoding is converted to what that one

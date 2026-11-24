@@ -2,9 +2,8 @@
 //! white at its right edge, a `Color` past 1, blurred by an ISF with no
 //! format of its own, then shown a quarter as bright by a third: the ramp
 //! from black to white. The blur renders in what it reads, floats past 1,
-//! so the overshoot crosses it kept; in 8 bits, as an ISF filter rendered
-//! before it followed its inputs, the ramp would stop a quarter of the way,
-//! a flat dark grey beyond.
+//! so the overshoot crosses it kept: were the blur to render in 8 bits, the
+//! ramp would stop a quarter of the way, a flat dark grey beyond.
 
 use crate::Result;
 use crate::coollab_tests::Project;

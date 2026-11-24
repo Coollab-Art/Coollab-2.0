@@ -14,6 +14,7 @@ use crate::op_profiler::OpSamples;
 use crate::prelude::*;
 use crate::tables::AuthoredTables;
 use crate::value_store::ValueStore;
+use std::collections::BTreeMap;
 use utils::lock;
 
 /// What records into the frame and allocates from the store, in an op
@@ -273,6 +274,26 @@ impl<'a> GpuContext<'a> {
     /// travels with the output, to whoever shows it.
     pub fn warn(&mut self, warning: Error) {
         self.warnings.push(warning);
+    }
+
+    /// Warns of each cause in `causes`, holding now: with the warning it got
+    /// the first run it held, kept in op memory and given again unchanged
+    /// while it holds - one warning as long as its cause, never a new one each
+    /// run - and forgotten once it no longer does.
+    pub fn warn_while_it_holds<Cause: Ord + Send + 'static>(
+        &mut self,
+        causes: impl IntoIterator<Item = (Cause, impl FnOnce() -> Error)>,
+    ) -> Result<()> {
+        self.with_op_memory(|warned: &mut BTreeMap<Cause, Error>, ctx| {
+            let mut holding = BTreeMap::new();
+            for (cause, warning) in causes {
+                let warning = warned.remove(&cause).unwrap_or_else(warning);
+                ctx.warn(warning.clone());
+                holding.insert(cause, warning);
+            }
+            *warned = holding;
+            Ok(())
+        })
     }
 
     pub(crate) fn take_warnings(&mut self) -> Vec<Error> {

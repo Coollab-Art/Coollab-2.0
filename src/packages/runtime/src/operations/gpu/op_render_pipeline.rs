@@ -1,7 +1,6 @@
-use crate::operations::gpu::{create_pipeline_layout, resolve_bind_group_layouts};
 use crate::Counter;
+use crate::operations::gpu::{create_pipeline_layout, encoding_from_pin, resolve_bind_group_layouts};
 use crate::prelude::*;
-use slots::prelude::ImageEncodingValue;
 
 #[derive(Debug, Clone, Hash)]
 pub struct VertexBufferLayoutDesc {
@@ -34,9 +33,9 @@ pub struct ColorTargetDesc {
 #[derive(Debug, Clone, Hash, InputPins)]
 pub enum TargetFormat {
     Fixed(wgpu::TextureFormat),
-    /// The format of an encoding known only at runtime (`texture_format_of`):
-    /// the join of the images a pass renders from (`OpJoinImageEncodings`).
-    OfEncoding(InputPin<DtyImageEncoding>),
+    /// The format of the encoding its pin gives, known only at runtime
+    /// (`texture_format_of`).
+    FromPin(InputPin<DtyImageEncoding>),
 }
 
 impl From<wgpu::ColorTargetState> for ColorTargetDesc {
@@ -60,17 +59,14 @@ impl TargetFormat {
     fn resolve(&self, ctx: &mut GpuContext) -> Result<wgpu::TextureFormat> {
         match self {
             TargetFormat::Fixed(format) => Ok(*format),
-            TargetFormat::OfEncoding(pin) => {
-                let ImageEncodingValue(encoding) = ctx.resolve(pin)?;
-                texture_format_of(&encoding)
-            }
+            TargetFormat::FromPin(pin) => texture_format_of(&encoding_from_pin(pin, ctx)?),
         }
     }
 
     fn is_known_at_runtime_only(&self) -> bool {
         match self {
             TargetFormat::Fixed(_) => false,
-            TargetFormat::OfEncoding(_) => true,
+            TargetFormat::FromPin(_) => true,
         }
     }
 }
@@ -133,13 +129,13 @@ impl Execute for OpRenderPipeline {
                 if let Some(pipeline) = kept.by_formats.get(&formats) {
                     return Ok(pipeline.clone());
                 }
-                let pipeline = Arc::new(self.link(ctx, &linked_from, &formats)?);
+                let pipeline = Arc::new(self.link_pipeline_data(ctx, &linked_from, &formats)?);
                 kept.by_formats.insert(formats.clone(), pipeline.clone());
                 kept.linked_from = Some(linked_from);
                 Ok(pipeline)
             })?
         } else {
-            Arc::new(self.link(ctx, &linked_from, &formats)?)
+            Arc::new(self.link_pipeline_data(ctx, &linked_from, &formats)?)
         };
         Ok(ExecuteOutcome::Ready(vec![Data::RenderPipeline(pipeline)]))
     }
@@ -160,20 +156,30 @@ impl OpTraits for OpRenderPipeline {
 
 impl OpRenderPipeline {
     /// The pipeline linked from `linked_from`, its colour targets in
-    /// `formats`.
-    fn link(
+    /// `formats`. Errs on a target blending into a format that can't blend.
+    fn link_pipeline_data(
         &self,
         ctx: &mut GpuContext,
         linked_from: &LinkedFrom,
         formats: &[wgpu::TextureFormat],
     ) -> Result<RenderPipelineData> {
+        let features = ctx.shared.gpu.device.features();
+        for (target, format) in self.color_targets.iter().zip(formats) {
+            let blendable = (format.guaranteed_format_features(features).flags)
+                .contains(wgpu::TextureFormatFeatureFlags::BLENDABLE);
+            if target.blend.is_some() && !blendable {
+                return Err(internal_error!(
+                    "a render pipeline blends into {format:?}, which cannot blend"
+                ));
+            }
+        }
         ctx.shared.frame.count(Counter::PipelinesLinked);
         let vertex_buffer_layouts: Vec<_> = self
             .vertex_buffer_layouts
             .iter()
             .map(|layout| Some(layout.to_wgpu()))
             .collect();
-        let pipeline = self.create(
+        let pipeline = self.create_wgpu_pipeline(
             ctx.shared.gpu,
             ctx.op_label()?,
             linked_from,
@@ -202,7 +208,7 @@ impl OpRenderPipeline {
     /// an entry-less layout. Captures wgpu's async errors
     /// (see `27-Wgpu Error Handling.md`); see
     /// `121-Render Pass Bind Group Indices.md` for the `None`-hole model.
-    fn create(
+    fn create_wgpu_pipeline(
         &self,
         gpu: &GpuDevice,
         label: &str,

@@ -937,17 +937,7 @@ impl Signature {
                     return Err(user_error!("it joins the encodings of no input"));
                 }
                 self.verify_reads_inputs(joined)?;
-                match joined.iter().find(|slot| {
-                    !self
-                        .input(slot)
-                        .and_then(InputSlotContract::simple)
-                        .is_some_and(|input| input.slot_type.kind().is_color())
-                }) {
-                    Some(slot) => Err(user_error!(
-                        "it joins the encoding of `{slot}`, which holds no colour"
-                    )),
-                    None => Ok(()),
-                }
+                self.verify_joined_inputs(joined)
             }
             Produces::Color(ColorProduces {
                 space,
@@ -971,6 +961,47 @@ impl Signature {
                 )
             }
         }
+    }
+
+    /// Each of `joined` is a `Color` input accepting one space and one alpha,
+    /// the same for all of them: `Encoding::join` keeps the first's.
+    fn verify_joined_inputs(&self, joined: &[SlotId]) -> Result<()> {
+        let mut agreed = None;
+        for slot in joined {
+            let Some(input) = self
+                .input(slot)
+                .and_then(InputSlotContract::simple)
+                .filter(|input| *input.slot_type.kind() == TypeKind::Color)
+            else {
+                return Err(user_error!(
+                    "it joins the encoding of `{slot}`, which holds no `Color`"
+                ));
+            };
+            let listed = input.accepts.listed(&TypeKind::Color).unwrap_or_default();
+            let mut pairs = Vec::new();
+            for encoding in &listed {
+                let pair = (encoding.color_space(), encoding.alpha());
+                if !pairs.contains(&pair) {
+                    pairs.push(pair);
+                }
+            }
+            let [pair] = pairs[..] else {
+                return Err(user_error!(
+                    "it joins the encoding of `{slot}`, which accepts {} colour spaces and alphas: a join needs one",
+                    pairs.len()
+                ));
+            };
+            match agreed {
+                Some(agreed) if agreed != pair => {
+                    return Err(user_error!(
+                        "it joins inputs accepting different colour spaces or alphas: `{slot}` disagrees with the first"
+                    ));
+                }
+                Some(_) => {}
+                None => agreed = Some(pair),
+            }
+        }
+        Ok(())
     }
 
     /// Every slot an encoding is read from is an input.
@@ -1252,6 +1283,7 @@ mod tests {
     use crate::{
         AcceptedRange, BoolWidth, ClockRole, ColorAccepts, ColorParts, ColorSpace, ColorStorage,
         ElementRole, FloatWidth, IntWidth, NormalizedWidth, Part, RadianceToColor,
+        RadianceUnit,
     };
 
     fn id(text: &str) -> SlotId {
@@ -1343,6 +1375,52 @@ mod tests {
         assert!(join(&["image", "amount"]).verify().is_err());
         let numbers = SimpleType::single(TypeKind::Number);
         assert!(joining(numbers, &["image"], images()).verify().is_err());
+        let radiance = InputSlotContract::new(
+            id("light"),
+            SimpleType::RADIANCE_IMAGE,
+            Accepts::only(Encoding::radiance(
+                FloatWidth::F16,
+                RadianceUnit::Relative,
+                AlphaEncoding::Premultiplied,
+            )),
+        );
+        let with_radiance = vec![image("image"), radiance];
+        assert!(
+            joining(SimpleType::COLOR_IMAGE, &["image", "light"], with_radiance)
+                .verify()
+                .is_err(),
+            "a `Radiance` input joins nothing"
+        );
+        let premultiplied = InputSlotContract::new(
+            id("mask"),
+            SimpleType::COLOR_IMAGE,
+            Accepts::only(Encoding::SRGB_U8_PREMULTIPLIED),
+        );
+        let disagreeing = vec![image("image"), premultiplied];
+        assert!(
+            joining(SimpleType::COLOR_IMAGE, &["image", "mask"], disagreeing)
+                .verify()
+                .is_err(),
+            "inputs accepting different alphas"
+        );
+        let either_alpha = InputSlotContract::new(
+            id("mask"),
+            SimpleType::COLOR_IMAGE,
+            Accepts::List(vec![
+                Encoding::SRGB_U8_STRAIGHT,
+                Encoding::SRGB_U8_PREMULTIPLIED,
+            ]),
+        );
+        assert!(
+            joining(
+                SimpleType::COLOR_IMAGE,
+                &["mask"],
+                vec![either_alpha]
+            )
+            .verify()
+            .is_err(),
+            "an input accepting two alphas"
+        );
     }
 
     #[test]

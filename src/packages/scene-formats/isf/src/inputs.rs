@@ -59,7 +59,7 @@ pub(super) fn add_isf_image_inputs(
     shared_image_entries: &mut Vec<SharedImageEntry>,
 ) -> Result<()> {
     for input in isf.header.INPUTS.iter() {
-        if matches!(input.input_type, isf::InputType::Image {}) {
+        if input.input_type.is_image() {
             let producer = producer_of_input(input_producers, &input.NAME)?;
             shared_image_entries.push(SharedImageEntry {
                 name: input.NAME.clone(),
@@ -78,7 +78,7 @@ pub(super) fn image_input_producers(
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
 ) -> Result<Vec<OutputPin<TypedAtConstruction>>> {
     (isf.header.INPUTS.iter())
-        .filter(|input| matches!(input.input_type, isf::InputType::Image {}))
+        .filter(|input| input.input_type.is_image())
         .map(|input| producer_of_input(input_producers, &input.NAME))
         .collect()
 }

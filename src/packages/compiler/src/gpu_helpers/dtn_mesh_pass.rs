@@ -968,7 +968,7 @@ fn main() -> GBuffer {
             graph.add_node(sampler)
         };
         let color_attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -1078,7 +1078,7 @@ fn main() -> GBuffer {
         )
         .unwrap();
         let attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(graph.test_render_size_parameter());
             attachment
                 .clear_color

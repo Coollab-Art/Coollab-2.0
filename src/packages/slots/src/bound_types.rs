@@ -101,10 +101,10 @@ impl Interface {
 }
 
 /// What the "any colour" input `input`, declared `declared`, is bound to
-/// with `wired` wired into it: its declared shape and alpha, of light when
-/// light is wired, else of a display colour - a display colour or a grey
-/// wired, or nothing, which an image black or a value set on it plugs. A
-/// user error on a type that is no colour.
+/// with `wired` wired into it: its declared shape and alpha, of `Radiance`
+/// when `Radiance` is wired, else of `Color` - a `Color` or a grey wired, or
+/// nothing, which an image black or a value set on it plugs. A user error on
+/// a type that is no colour.
 fn bound_colour(
     input: &SlotId,
     declared: &SimpleType,

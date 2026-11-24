@@ -1,14 +1,12 @@
 use crate::prelude::*;
 use slots::prelude::{ImageEncodingValue, Value};
 
-/// The join of its `Color` images' encodings (`Encoding::join`): what a pass
-/// rendering from all of them renders into, where they are known only at
-/// runtime (`TargetFormat::OfEncoding`, `EncodingSource::FromPin`). Keyed by
-/// its images, so it runs with them; only its value tells whether the
-/// encoding changed.
+/// The join of its `Color` images' encodings (`Encoding::join`). Re-runs
+/// whenever its images change; consumers compare the resulting encoding, not
+/// the run, to see whether the format changed.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpJoinImageEncodings {
-    pub images: Vec<InputPin<DtyAnyImage>>,
+    pub images: Vec<InputPin<DtyColorImage>>,
 }
 
 impl Execute for OpJoinImageEncodings {

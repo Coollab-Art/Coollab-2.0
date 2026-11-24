@@ -36,6 +36,7 @@ use crate::data_graph::{AddressedOutputs, DataNode, TypedDataNode};
 use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec, OutputPins,
 };
+use runtime::NodeId;
 use runtime::operations::prelude::*;
 use slots::Accepts;
 use utils::{OptionExt, Result};
@@ -230,6 +231,15 @@ macro_rules! with_node {
 }
 
 impl IrNode {
+    /// The UiNode that placed it, what its errors attach to: a call's site,
+    /// none for any other IrNode.
+    pub(crate) fn placed_by(&self) -> Option<NodeId> {
+        match self {
+            IrNode::Call(call) => call.call_site,
+            _ => None,
+        }
+    }
+
     pub(crate) fn lowers_to(&self) -> LowersTo {
         with_node!(self, node => node.lowers_to())
     }

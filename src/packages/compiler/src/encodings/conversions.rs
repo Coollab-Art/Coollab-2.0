@@ -17,10 +17,10 @@ pub(super) struct PendingConversion {
     from: OutputPinAddress,
     conversion: ImageConversion,
     /// The reader its conversion warns of when it clamps an overshoot only
-    /// the image's data says it holds
-    /// (`ImageConversion::may_lose_an_overshoot_at_runtime`): such a
-    /// conversion is its reader's own, never shared with another reader.
-    warns_of_clamp: Option<ClampedReading>,
+    /// the image's data says it holds (`OvershootLoss::OnlyItsDataTells`):
+    /// such a conversion is its reader's own, never shared with another
+    /// reader.
+    runtime_clamp_warning: Option<ClampedReading>,
 }
 
 /// How an image input reads an image it does not accept as it is.
@@ -35,14 +35,19 @@ pub(crate) struct ImageConversion {
     /// for a `Color` target, as the input declares
     /// (`Accepts::alpha_removal`, `radiance_shown_as`).
     pub(crate) losses: ColorLosses,
-    /// Whether a display colour past 1 is clamped into `target`, in [0, 1]
-    /// only by its storage (`ClampReason::Storage`): what it held is lost,
-    /// which `clamp_warning` warns of.
-    pub(crate) loses_an_overshoot: bool,
-    /// Whether what arrives, in an encoding known only at runtime, may be a
-    /// `Color` past 1 clamped into `target` as `loses_an_overshoot` says:
-    /// its conversion warns then, if it is (`OpConvertImage::warns_of_clamp`).
-    pub(crate) may_lose_an_overshoot_at_runtime: bool,
+    pub(crate) overshoot_loss: OvershootLoss,
+}
+
+/// Whether a conversion clamps a `Color` past 1 into a `target` in [0, 1]
+/// only by its storage (`ClampReason::Storage`), losing what it held.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum OvershootLoss {
+    None,
+    /// What arrives overshoots: `clamp_warning` warns of it.
+    Certain,
+    /// What arrives is in an encoding known only at runtime: its conversion
+    /// warns if it overshoots (`OpConvertImage::runtime_clamp_warning`).
+    OnlyItsDataTells,
 }
 
 pub(super) fn add_conversion(
@@ -61,7 +66,7 @@ pub(super) fn add_conversion(
     conversion.target.connect(target);
     conversion.also_accepted = pending.conversion.also_accepted.clone();
     conversion.losses = pending.conversion.losses;
-    conversion.warns_of_clamp = pending.warns_of_clamp.clone();
+    conversion.runtime_clamp_warning = pending.runtime_clamp_warning.clone();
     // What it reads is of its target's kind, which the others its reader
     // accepts are too.
     conversion.output_type = SimpleType::storing(&pending.conversion.target, Shape::Image);
@@ -100,7 +105,7 @@ pub(super) fn pending_conversion_of(
     Ok(conversion.map(|conversion| PendingConversion {
         from,
         conversion,
-        warns_of_clamp: None,
+        runtime_clamp_warning: None,
     }))
 }
 
@@ -123,7 +128,7 @@ pub(super) fn pending_conversion_of_output(
     Ok(conversion.map(|conversion| PendingConversion {
         from: output.from,
         conversion,
-        warns_of_clamp: None,
+        runtime_clamp_warning: None,
     }))
 }
 
@@ -184,16 +189,10 @@ pub(super) fn pending_conversion_to_leader(
         conversion: ImageConversion {
             target: agreed,
             also_accepted: Vec::new(),
-            loses_an_overshoot: loses_an_overshoot(accepts, produced.as_ref(), &agreed, &losses),
-            may_lose_an_overshoot_at_runtime: may_lose_an_overshoot_at_runtime(
-                accepts,
-                produced.as_ref(),
-                &agreed,
-                &losses,
-            ),
+            overshoot_loss: overshoot_loss(accepts, produced.as_ref(), &agreed, &losses),
             losses,
         },
-        warns_of_clamp: None,
+        runtime_clamp_warning: None,
     }))
 }
 
@@ -312,44 +311,31 @@ pub(crate) fn image_conversion(
         radiance: radiance_to_color,
     };
     Ok(Some(ImageConversion {
-        loses_an_overshoot: loses_an_overshoot(accepts, produced, &target, &losses),
-        may_lose_an_overshoot_at_runtime: may_lose_an_overshoot_at_runtime(
-            accepts, produced, &target, &losses,
-        ),
+        overshoot_loss: overshoot_loss(accepts, produced, &target, &losses),
         target,
         also_accepted,
         losses,
     }))
 }
 
-/// Whether what arrives in `produced` - `None` when known only at runtime,
-/// decided then (`may_lose_an_overshoot_at_runtime`) - converted into
-/// `target`, loses an overshoot clamped by the storage of a reader accepting
-/// `accepts` alone. `Radiance` shown as a `Color` (`losses`) is not clamped
-/// by accident.
-fn loses_an_overshoot(
+/// Whether what arrives in `produced` (`None`: known only at runtime),
+/// converted into `target` with `losses`, loses an overshoot to the storage
+/// of a reader accepting `accepts` alone.
+fn overshoot_loss(
     accepts: &Accepts,
     produced: Option<&Encoding>,
     target: &Encoding,
     losses: &ColorLosses,
-) -> bool {
-    losses.radiance.is_none()
-        && produced.is_some_and(|produced| produced.is_clamped_into(target))
-        && accepts.clamp_reason(&target.kind()) == Some(ClampReason::Storage)
-}
-
-/// Whether what arrives in an encoding known only at runtime (`produced`
-/// `None`) may lose an overshoot as [`loses_an_overshoot`] says, which only
-/// its data tells.
-fn may_lose_an_overshoot_at_runtime(
-    accepts: &Accepts,
-    produced: Option<&Encoding>,
-    target: &Encoding,
-    losses: &ColorLosses,
-) -> bool {
-    losses.radiance.is_none()
-        && produced.is_none()
-        && accepts.clamp_reason(&target.kind()) == Some(ClampReason::Storage)
+) -> OvershootLoss {
+    if accepts.clamp_reason(&target.kind()) != Some(ClampReason::Storage) {
+        return OvershootLoss::None;
+    }
+    match produced {
+        Some(produced) if losses.clamps_an_overshoot(produced, target) => OvershootLoss::Certain,
+        // `Radiance` shown as a `Color` is tonemapped, never clamped.
+        None if losses.radiance.is_none() => OvershootLoss::OnlyItsDataTells,
+        Some(_) | None => OvershootLoss::None,
+    }
 }
 
 /// How an image its producer declares of `produced_kind`, read as `kind` by
@@ -388,10 +374,9 @@ fn runtime_target(
 
 /// The warning `conversion` of what `from` makes, before the input
 /// `input` of `reader`, deserves when it loses an overshoot
-/// (`ImageConversion::loses_an_overshoot`). A sink asks the clamp: silent.
-/// `Radiance` is shown as a `Color` as its reader declares.
-/// Attached to the UiNode that placed `reader`, if one did. See
-/// `271-Color and Radiance.md`.
+/// (`OvershootLoss::Certain`). A sink asks the clamp: silent. `Radiance` is
+/// shown as a `Color` as its reader declares. Attached to the UiNode that
+/// placed `reader`, if one did. See `271-Color and Radiance.md`.
 pub(crate) fn clamp_warning(
     graph: &IrGraph,
     reader: &IrNode,
@@ -399,8 +384,7 @@ pub(crate) fn clamp_warning(
     from: OutputPinAddress,
     conversion: &ImageConversion,
 ) -> Option<Error> {
-    conversion
-        .loses_an_overshoot
+    (conversion.overshoot_loss == OvershootLoss::Certain)
         .then(|| clamped_reading(graph, reader, input, from).warning())
 }
 
@@ -418,33 +402,26 @@ fn clamped_reading(
         producer: (graph.nodes.get(from.node.0))
             .and_then(DataNode::label)
             .map(ToOwned::to_owned),
-        placed_by: match reader {
-            IrNode::Call(call) => call.call_site,
-            _ => None,
-        },
+        placed_by: reader.placed_by(),
     }
 }
 
 impl PendingConversion {
-    /// [`clamp_warning`], for the input `input` of `reader` it is pending
-    /// before.
-    pub(super) fn clamp_warning(
-        &self,
+    /// It, pending before the input `input` of `reader`, its conversion
+    /// warning at runtime of a clamp only the image's data tells
+    /// (`OvershootLoss::OnlyItsDataTells`), and the warning of a clamp known
+    /// now ([`clamp_warning`]).
+    pub(super) fn read_by(
+        mut self,
         graph: &IrGraph,
         reader: &IrNode,
         input: &str,
-    ) -> Option<Error> {
-        clamp_warning(graph, reader, input, self.from, &self.conversion)
-    }
-
-    /// Before the input `input` of `reader`: its conversion warns of the
-    /// clamp only the image's data can tell
-    /// (`ImageConversion::may_lose_an_overshoot_at_runtime`), naming them.
-    pub(super) fn read_by(mut self, graph: &IrGraph, reader: &IrNode, input: &str) -> Self {
-        if self.conversion.may_lose_an_overshoot_at_runtime {
-            self.warns_of_clamp = Some(clamped_reading(graph, reader, input, self.from));
+    ) -> (Self, Option<Error>) {
+        if self.conversion.overshoot_loss == OvershootLoss::OnlyItsDataTells {
+            self.runtime_clamp_warning = Some(clamped_reading(graph, reader, input, self.from));
         }
-        self
+        let warning = clamp_warning(graph, reader, input, self.from, &self.conversion);
+        (self, warning)
     }
 }
 

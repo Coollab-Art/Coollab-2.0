@@ -78,8 +78,8 @@ impl Lower for DtnRenderPipeline {
                     Ok(ColorTargetDesc {
                         format: match &target.format {
                             TargetFormatSlot::Fixed(format) => TargetFormat::Fixed(*format),
-                            TargetFormatSlot::OfEncoding(encoding) => {
-                                TargetFormat::OfEncoding(codegen.lower_pin(encoding)?)
+                            TargetFormatSlot::FromPin(encoding) => {
+                                TargetFormat::FromPin(codegen.lower_pin(encoding)?)
                             }
                         },
                         blend: target.blend,
@@ -203,12 +203,7 @@ impl Lower for DtnUninitializedImage {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpUninitializedImage {
-            encoding: match &self.encoding {
-                EncodingSlot::Fixed { encoding } => EncodingSource::Fixed(*encoding),
-                EncodingSlot::FromPin { encoding, .. } => {
-                    EncodingSource::FromPin(codegen.lower_pin(encoding)?)
-                }
-            },
+            encoding: self.encoding.lower(codegen)?,
             // What it feeds grants it more (`grant_storage_usage`).
             extra_usage: wgpu::TextureUsages::empty(),
             size: codegen.lower_pin(&self.size)?,
@@ -603,7 +598,7 @@ impl Lower for DtnConvertImage {
             losses: self.losses,
             reading: self.reading,
             fitted,
-            warns_of_clamp: self.warns_of_clamp.clone(),
+            runtime_clamp_warning: self.runtime_clamp_warning.clone(),
         };
         Ok(codegen.add_operation(
             Operation::ConvertImage(operation),

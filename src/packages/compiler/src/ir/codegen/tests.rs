@@ -117,14 +117,14 @@ fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
     let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
     let pipeline = {
         let mut pipeline = DtnRenderPipeline::new();
-        pipeline.add_color_target_of_encoding(join.clone());
+        pipeline.add_color_target_from_pin(join, None);
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
         graph.add_node(pipeline)
     };
     let color_attachment = {
         let mut attachment =
-            DtnInitialColorAttachment::encoded_by(SimpleType::COLOR_IMAGE, join).unwrap();
+            DtnInitialColorAttachment::encoded_from_pin(SimpleType::COLOR_IMAGE, join).unwrap();
         attachment.size.connect(graph.test_render_size_parameter());
         attachment
             .clear_color
@@ -155,7 +155,7 @@ fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
             _ => None,
         })
         .unwrap();
-    assert!(matches!(target_format, TargetFormat::OfEncoding(pin) if pin.from == join));
+    assert!(matches!(target_format, TargetFormat::FromPin(pin) if pin.from == join));
     let attachment_encoded_by_join = function.code.operations.iter().any(|op| {
         matches!(op, Operation::UninitializedImage(image)
             if matches!(&image.encoding, EncodingSource::FromPin(pin) if pin.from == join))

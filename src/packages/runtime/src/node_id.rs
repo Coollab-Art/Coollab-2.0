@@ -22,6 +22,15 @@ impl NodeId {
     }
 }
 
+/// `error`, attached to `node`, the UiNode it concerns, if there is one: what
+/// a UI points at.
+pub fn attached_to_ui_node(error: Error, node: Option<NodeId>) -> Error {
+    match node {
+        Some(node) => error.attach(node),
+        None => error,
+    }
+}
+
 /// How a document keys its UiNodes: `site` in hex, then `counter`.
 impl std::fmt::Display for NodeId {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

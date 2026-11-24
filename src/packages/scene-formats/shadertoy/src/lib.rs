@@ -118,9 +118,9 @@ fn roles_read(variables_read: &HashSet<String>) -> Vec<InheritedRole> {
 /// A shader reading `roles`: one input per role, the image it renders out.
 fn interface_of(roles: impl IntoIterator<Item = InheritedRole>) -> Result<Interface> {
     // Shadertoy shaders output `Color`s, which an 8-bit target stores as
-    // they come. With no channel read yet, each renders as an ISF generator
-    // does; one reading channels would render in their join, as an ISF
-    // filter does.
+    // they come.
+    // TODO(Shadertoy) a shader reading channels renders in their join, as an
+    // ISF filter does
     let (image_type, encoding) = rendered_image_slot(COLOR_FORMAT)?;
     let mut interface = Interface::image_generator(image_type, Produces::Fixed(encoding))?;
     for role in roles {
@@ -292,7 +292,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<DataGraph>
     let mut pass = DtnFullscreenPass::new(&fragment_wgsl, COLOR_FORMAT, texture_reads)?;
     pass.label = Some(format!("'{scene_name}'"));
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(encoding_of_format(COLOR_FORMAT)?);
+        let mut attachment = DtnInitialColorAttachment::new(encoding_of_format(COLOR_FORMAT)?)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color

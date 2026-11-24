@@ -21,12 +21,15 @@ pub struct ColorTargetSlot {
 
 /// The format a pipeline renders a colour target in.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "pins are large, and boxing buys nothing for a DataNode built once"
+)]
 pub enum TargetFormatSlot {
     Fixed(wgpu::TextureFormat),
-    /// The format of the encoding its pin gives, known only at runtime (the
-    /// join of the images a pass renders from, `DtnJoinImageEncodings`): the
+    /// The format of the encoding its pin gives, known only at runtime: the
     /// runtime links a pipeline for each format it gives.
-    OfEncoding(InputPin<DtyImageEncoding>),
+    FromPin(InputPin<DtyImageEncoding>),
 }
 
 /// Links a vertex + fragment shader module into a render pipeline, against the
@@ -70,19 +73,19 @@ impl DtnRenderPipeline {
 
     /// Adds the next colour target, at the next `@location`, in the format of
     /// the encoding `encoding` gives at runtime (pin named
-    /// `color_target_N_encoding` after its location), replacing what it
-    /// renders over and writing every channel, as a target given a
-    /// `wgpu::TextureFormat` does. Not blending at all, rather than blending
-    /// with `BlendState::REPLACE`: a 32-bit float format can't blend.
-    pub fn add_color_target_of_encoding<P: ConnectInto<DtyImageEncoding>>(
+    /// `color_target_N_encoding` after its location), writing every channel.
+    /// Linking errs on a `blend` into a format that can't blend (32-bit
+    /// floats).
+    pub fn add_color_target_from_pin<P: ConnectInto<DtyImageEncoding>>(
         &mut self,
         encoding: P,
+        blend: Option<wgpu::BlendState>,
     ) -> P::Output {
         let location = self.color_targets.len();
         let (pin, result) = connected_pin(format!("color_target_{location}_encoding"), encoding);
         self.color_targets.push(ColorTargetSlot {
-            format: TargetFormatSlot::OfEncoding(pin),
-            blend: None,
+            format: TargetFormatSlot::FromPin(pin),
+            blend,
             write_mask: wgpu::ColorWrites::ALL,
         });
         result
@@ -111,7 +114,7 @@ impl InputPinGroup for Vec<ColorTargetSlot> {
         (self.iter())
             .filter_map(|target| match &target.format {
                 TargetFormatSlot::Fixed(_) => None,
-                TargetFormatSlot::OfEncoding(pin) => Some(pin as &dyn InputPinView),
+                TargetFormatSlot::FromPin(pin) => Some(pin as &dyn InputPinView),
             })
             .collect()
     }
@@ -120,7 +123,7 @@ impl InputPinGroup for Vec<ColorTargetSlot> {
         (self.iter_mut())
             .filter_map(|target| match &mut target.format {
                 TargetFormatSlot::Fixed(_) => None,
-                TargetFormatSlot::OfEncoding(pin) => Some(pin as &mut dyn InputPinView),
+                TargetFormatSlot::FromPin(pin) => Some(pin as &mut dyn InputPinView),
             })
             .collect()
     }

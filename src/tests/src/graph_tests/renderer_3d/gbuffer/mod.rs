@@ -66,7 +66,7 @@ fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> 
     };
 
     let make_transparent_color_attachment = |graph: &mut DataGraph, encoding| {
-        let mut attachment = DtnInitialColorAttachment::new(encoding);
+        let mut attachment = DtnInitialColorAttachment::new(encoding).unwrap();
         attachment.size.connect(render_size);
         attachment
             .clear_color
@@ -131,7 +131,7 @@ fn lighting_pass(
         ]),
     )?;
     pass.label = Some("Lighting Pass".into());
-    let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+    let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
     attachment.size.connect(render_size);
     attachment
         .clear_color
@@ -164,7 +164,7 @@ fn normal_view(
         ]),
     )?;
     pass.label = Some("Normal View".into());
-    let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+    let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
     attachment.size.connect(render_size);
     attachment
         .clear_color

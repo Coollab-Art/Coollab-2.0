@@ -30,7 +30,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use tasks::TaskContext;
 use tracing::instrument;
-use utils::{Error, Result, ResultExt, contains_keyword, unsupported_error, user_error};
+use utils::{
+    Error, OptionExt, Result, ResultExt, contains_keyword, unsupported_error, user_error,
+};
 
 /// Bind group index for the shared group (the single UBO + input images/audio).
 pub(super) const SHARED_BIND_GROUP: u32 = 0;
@@ -232,29 +234,33 @@ pub(super) fn pass_target(isf: &isf::ParsedIsf, pass: &isf::Pass) -> PassTarget 
 }
 
 /// What the last of `passes` renders into, which the ISF outputs: a pass
-/// into a TARGET renders in its buffer's, as the first pass into it says
-/// (`collect_named_buffers`).
+/// into a TARGET renders in its buffer's (`buffer_target`).
 pub(super) fn output_target(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Option<PassTarget> {
     let last = passes.last()?;
-    let deciding = match &last.TARGET {
-        Some(target) => passes
-            .iter()
-            .find(|pass| pass.TARGET.as_ref() == Some(target))?,
-        None => last,
-    };
-    Some(pass_target(isf, deciding))
+    match &last.TARGET {
+        Some(target) => buffer_target(isf, passes, target),
+        None => Some(pass_target(isf, last)),
+    }
+}
+
+/// What the TARGET buffer `name` is rendered in: as the first of `passes`
+/// into it says. `None` when none renders into it.
+fn buffer_target(isf: &isf::ParsedIsf, passes: &[isf::Pass], name: &str) -> Option<PassTarget> {
+    let first = (passes.iter()).find(|pass| pass.TARGET.as_deref() == Some(name))?;
+    Some(pass_target(isf, first))
 }
 
 fn has_image_input(isf: &isf::ParsedIsf) -> bool {
-    (isf.header.INPUTS.iter()).any(|input| matches!(input.input_type, isf::InputType::Image {}))
+    (isf.header.INPUTS.iter()).any(|input| input.input_type.is_image())
 }
 
-fn collect_named_buffers(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Vec<NamedBuffer> {
+fn collect_named_buffers(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Result<Vec<NamedBuffer>> {
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
             // A TARGET several passes render into is one buffer, of the format
-            // its first pass says, of the size its last one does.
+            // its first pass says (`buffer_target`), of the size its last one
+            // does.
             if let Some(buffer) = named_buffers
                 .iter_mut()
                 .find(|buffer| buffer.name == *target)
@@ -274,13 +280,15 @@ fn collect_named_buffers(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Vec<Name
             });
             named_buffers.push(NamedBuffer {
                 name: target.clone(),
-                target: pass_target(isf, pass),
+                target: buffer_target(isf, passes, target).with_internal_context(|| {
+                    format!("the buffer '{target}' a pass renders into is rendered into by none")
+                })?,
                 persistent_state,
                 size: render_size_key(pass),
             });
         }
     }
-    named_buffers
+    Ok(named_buffers)
 }
 
 /// The shader's declarations, but for the shared UBO's; the shared UBO's
@@ -362,7 +370,7 @@ pub(crate) async fn add_isf_nodes(
     }
 
     let passes = determine_passes(isf);
-    let named_buffers = collect_named_buffers(isf, &passes);
+    let named_buffers = collect_named_buffers(isf, &passes)?;
     // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),
     // plus the new output-size fields to add to the shared UBO.
     let render_size_fields = compute_render_size_fields(&passes);

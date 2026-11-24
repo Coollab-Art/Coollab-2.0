@@ -1,4 +1,5 @@
 use crate::Callee;
+use crate::compile::BodySignature;
 use crate::data_graph::{DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
@@ -85,14 +86,12 @@ fn branches(
     let some = Callee::body(
         "the branch run with a value",
         some,
-        vec![inner],
-        vec![output.clone()],
+        BodySignature::plugged(vec![inner], vec![output.clone()]),
     );
     let none = Callee::body(
         "the branch run without a value",
         none,
-        Vec::new(),
-        vec![output],
+        BodySignature::plugged(Vec::new(), vec![output]),
     );
     (some, none)
 }

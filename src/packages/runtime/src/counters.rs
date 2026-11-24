@@ -56,8 +56,8 @@ pub enum Counter {
     Resizes,
     /// An image's mip chain made, for a reader that samples above level 0.
     MipmapGenerations,
-    /// A render pipeline linked: never one an op kept for a target format
-    /// known only at runtime that it rendered before.
+    /// Each render pipeline linked. A pipeline reused for a runtime target
+    /// format it already linked is not counted.
     PipelinesLinked,
 }
 

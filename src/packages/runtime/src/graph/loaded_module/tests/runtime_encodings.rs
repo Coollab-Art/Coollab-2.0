@@ -9,7 +9,7 @@ use crate::operations::{
     OpCountFromInteger, OpJoinImageEncodings, OpRenderPass, OpRenderPipeline,
     OpUninitializedImage, TargetFormat,
 };
-use crate::{Counter, OperationKind};
+use crate::Counter;
 use slots::{
     AlphaEncoding, BoundReading, ColorLosses, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
     SlotType, TypeKind,
@@ -36,9 +36,10 @@ fn uninitialized_image(encoding: Operand) -> Operation {
     })
 }
 
-/// A pass drawing a white triangle into a cleared image in the join of the
-/// encodings of an image in the value `encoding`'s: its pipeline's target
-/// and its attachment both take the join, known only at runtime.
+/// A pass drawing a white triangle into an image cleared to red, in the join
+/// of one image's encoding, which the stored value `encoding` gives: its
+/// pipeline's target and its attachment both take the join, known only at
+/// runtime.
 fn rendering_into_a_join() -> FunctionCode {
     let mut pool = Pool::default();
     let encoding = stored(&mut pool, "encoding", image_encoding_type());
@@ -75,7 +76,7 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
             fragment_shader: InputPin::new(output_of(1)),
             primitive: wgpu::PrimitiveState::default(),
             color_targets: vec![ColorTargetDesc {
-                format: TargetFormat::OfEncoding(InputPin::new(output_of(3))),
+                format: TargetFormat::FromPin(InputPin::new(output_of(3))),
                 blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             }],
@@ -115,9 +116,9 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     }
 }
 
-/// A pipeline whose target's format is known only at runtime is keyed by
-/// the images it is resolved from, so it runs again with them, but links a
-/// pipeline only for a format it has not linked yet.
+/// A pipeline whose target's format is known only at runtime links a
+/// pipeline only for a format it has not linked yet: not when its images
+/// change in size, nor for another encoding of a format it linked.
 #[test]
 fn a_pipeline_whose_target_is_resolved_at_runtime_is_linked_again_only_for_a_new_format() {
     let mut runtime = Runtime::new_headless().unwrap();
@@ -133,11 +134,6 @@ fn a_pipeline_whose_target_is_resolved_at_runtime_is_linked_again_only_for_a_new
     let (resized, _) = counted(&mut runtime, |runtime| {
         render_at(runtime, &simulation, ImageSize::new(8, 8).unwrap())
     });
-    let pipelines_run = resized
-        .by_op_kind(Counter::OpsExecuted)
-        .into_iter()
-        .any(|(kind, _)| kind == OperationKind::RenderPipeline);
-    assert!(pipelines_run, "other images: the pipeline runs again");
     assert_eq!(resized.get(Counter::PipelinesLinked), 0);
 
     let mut linked_with = |encoding: Encoding| {
@@ -189,7 +185,7 @@ fn clamping_conversion() -> FunctionCode {
                 losses: ColorLosses::default(),
                 reading: BoundReading::default(),
                 fitted: None,
-                warns_of_clamp: Some(ClampedReading {
+                runtime_clamp_warning: Some(ClampedReading {
                     reader: Some("Blur".to_owned()),
                     input: "image".to_owned(),
                     producer: None,

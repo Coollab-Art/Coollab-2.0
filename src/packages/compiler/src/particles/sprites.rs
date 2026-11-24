@@ -112,7 +112,7 @@ impl TypedDataNode for DtnParticleSprites {
             graph.add_node(split)
         };
         let color_attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(Self::IMAGE_ENCODING);
+            let mut attachment = DtnInitialColorAttachment::new(Self::IMAGE_ENCODING)?;
             attachment.size.connect(render_size);
             attachment
                 .clear_color

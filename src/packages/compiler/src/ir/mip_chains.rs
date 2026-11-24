@@ -2,7 +2,7 @@
 //! `240-Mipmaps Where Read.md` and `259-Typed Data Textures.md`.
 
 use crate::encodings::{
-    ImageConversion, ProducedEncodings, clamp_warning, image_conversion, produced_encoding,
+    ImageConversion, OvershootLoss, ProducedEncodings, clamp_warning, image_conversion, produced_encoding,
 };
 use crate::ir::{
     BindingSlot, DtnConstant, DtnMipmapped, IrGraph, IrNode, TextureSampling, output_spec,
@@ -58,7 +58,7 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
                 // TODO(Color) a chain built from an image whose encoding is
                 // known only at runtime clamps an overshoot unwarned: give
                 // `OpMipmapped` the reader to warn of, as `OpConvertImage`
-                // has (`ImageConversion::may_lose_an_overshoot_at_runtime`).
+                // has (`OvershootLoss::OnlyItsDataTells`).
                 warnings.extend(clamp_warning(
                     graph,
                     node,
@@ -125,8 +125,7 @@ fn texture_read(
                 alpha: accepts.alpha_removal(),
                 radiance: None,
             },
-            loses_an_overshoot: false,
-            may_lose_an_overshoot_at_runtime: false,
+            overshoot_loss: OvershootLoss::None,
         },
     };
     Ok(Some(TextureRead { image, read_as }))

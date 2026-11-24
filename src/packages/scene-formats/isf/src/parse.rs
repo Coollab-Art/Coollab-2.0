@@ -286,6 +286,12 @@ pub enum InputType {
     },
 }
 
+impl InputType {
+    pub fn is_image(&self) -> bool {
+        matches!(self, InputType::Image {})
+    }
+}
+
 /// Deserializes a color array that can be either 3 elements [r, g, b] (alpha defaults to 1.0)
 /// or 4 elements [r, g, b, a]. Some real-world ISF shaders omit the alpha component.
 /// Each element can be a number or a string representation of a number.

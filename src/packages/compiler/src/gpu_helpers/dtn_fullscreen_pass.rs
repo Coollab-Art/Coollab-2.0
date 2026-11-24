@@ -407,7 +407,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
                 TextureReads::All(srgb()),
             )
             .unwrap();
-            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -469,7 +469,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                     .connect(graph.add_node(DtnConstant::new(*mode)));
                 graph.add_node(sampler)
             };
-            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -537,7 +537,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             TextureReads::All(srgb()),
         )
         .unwrap();
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
         attachment.size.connect(render_size);
         attachment
             .clear_color
@@ -728,7 +728,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         let mut graph = DataGraph::new();
         let render_size = graph.render_size();
         let image = image(&mut graph, render_size);
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color

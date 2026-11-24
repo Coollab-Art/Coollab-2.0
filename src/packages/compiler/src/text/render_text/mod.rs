@@ -68,7 +68,7 @@ impl TypedDataNode for DtnRenderText {
         };
 
         let color_attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(COLOR_ENCODING);
+            let mut attachment = DtnInitialColorAttachment::new(COLOR_ENCODING)?;
             attachment.size.connect(render_size);
             // Transparent, so the text composites over whatever it is drawn onto.
             attachment

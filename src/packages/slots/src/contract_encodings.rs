@@ -53,6 +53,22 @@ pub struct RadianceParts {
 }
 
 impl ColorAccepts {
+    /// Reads the working `Color` alone (`Encoding::working`), `Radiance`
+    /// shown as a `Color` by default.
+    pub fn working(alpha: AlphaEncoding) -> ColorAccepts {
+        ColorAccepts {
+            color: Some(ColorParts {
+                spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+                alphas: Part::List(vec![alpha]),
+                widths: Part::List(vec![NormalizedWidth::F16]),
+                range: AcceptedRange::Overshoot,
+            }),
+            radiance: None,
+            alpha_removal: AlphaRemoval::default(),
+            radiance_to_color: RadianceToColor::default(),
+        }
+    }
+
     /// The same, for colours of `kind`: what a generic colour input accepts
     /// once bound (`InputSlotContract::bound_leaf_accepts`). Bound to a
     /// `Color`, it reads no `Radiance`; bound to `Radiance`, a `Color` only
@@ -229,7 +245,7 @@ pub enum Produces {
     Color(ColorProduces),
     /// The join of what the `Color` inputs named received, after their
     /// conversions (`Encoding::join`): an image rendered from all of them,
-    /// in the widest of their encodings.
+    /// in the widest of their storages, the first's space and alpha.
     Join(Vec<SlotId>),
 }
 

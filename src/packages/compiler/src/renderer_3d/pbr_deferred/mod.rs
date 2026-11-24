@@ -358,7 +358,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                             ColorValue::TRANSPARENT
                         };
                         let attachment = {
-                            let mut attachment = DtnInitialColorAttachment::new(encoding);
+                            let mut attachment = DtnInitialColorAttachment::new(encoding)?;
                             attachment.size.connect(render_size);
                             attachment
                                 .clear_color
@@ -500,7 +500,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             .input_pin("kernel_size")?
             .connect(kernel_size_val)?;
         let ssao_attachment = {
-            let mut initial = DtnInitialColorAttachment::new(AMBIENT_OCCLUSION_ENCODING);
+            let mut initial = DtnInitialColorAttachment::new(AMBIENT_OCCLUSION_ENCODING)?;
             initial.size.connect(render_size);
             initial
                 .clear_color
@@ -556,7 +556,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 SamplerAddressModes::default(),
             )))?;
         let blur_attachment = {
-            let mut initial = DtnInitialColorAttachment::new(AMBIENT_OCCLUSION_ENCODING);
+            let mut initial = DtnInitialColorAttachment::new(AMBIENT_OCCLUSION_ENCODING)?;
             initial.size.connect(render_size);
             initial
                 .clear_color
@@ -878,7 +878,7 @@ fn skybox_pass(
     pass.input_pin("render_skybox")?.connect(render_skybox)?;
 
     let composite = {
-        let mut initial = DtnInitialColorAttachment::new(COMPOSITE_ENCODING);
+        let mut initial = DtnInitialColorAttachment::new(COMPOSITE_ENCODING)?;
         initial.size.connect(render_size);
         initial
             .clear_color

@@ -1,4 +1,4 @@
-use crate::NodeId;
+use crate::{NodeId, attached_to_ui_node};
 use crate::prelude::*;
 use slots::prelude::ImageEncodingValue;
 use slots::{BoundReading, ColorLosses};
@@ -25,7 +25,8 @@ pub struct OpConvertImage {
     /// image whose encoding was known only at runtime, read by a reader in
     /// [0, 1] by its storage alone (`ClampReason::Storage`). A clamp the
     /// compiler saw was warned of when compiling.
-    pub warns_of_clamp: Option<ClampedReading>,
+    #[input_pins]
+    pub runtime_clamp_warning: Option<ClampedReading>,
 }
 
 /// The size an image is fitted to, and how.
@@ -35,20 +36,23 @@ pub struct FitTo {
     pub behaviour: ResizeBehaviour,
 }
 
-/// A reading clamping a `Color` past 1 by its storage alone, which loses
-/// what the image held there: the reader named in its warning, which the
-/// compiler gives when it sees the clamp, and a conversion when only the
-/// image's data says it (`OpConvertImage::warns_of_clamp`). See
-/// `271-Color and Radiance.md`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+/// The reader and producer a clamp warning names, and the UiNode to attach
+/// it to. See `271-Color and Radiance.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, InputPins)]
 pub struct ClampedReading {
     /// The reader's label, if it has one.
+    #[not_keyed]
     pub reader: Option<String>,
     /// The input it reads the image through.
+    #[not_keyed]
     pub input: String,
     /// The label of what made the image, if it has one.
+    #[not_keyed]
     pub producer: Option<String>,
-    /// The UiNode that placed the reader, if one did.
+    /// The UiNode that placed the reader, if one did. Keyed, unlike the
+    /// labels: an op never locates a UiNode by its origin, which two
+    /// placements share (`OpCall::call_site`), so a conversion warning of
+    /// its reader's clamp is that reader's own, never shared with another's.
     pub placed_by: Option<NodeId>,
 }
 
@@ -64,10 +68,7 @@ impl ClampedReading {
         .fix(format!(
             "bring what {producer} makes into [0, 1] first, or read it where floats are kept"
         ));
-        match self.placed_by {
-            Some(node) => warning.attach(node),
-            None => warning,
-        }
+        attached_to_ui_node(warning, self.placed_by)
     }
 }
 
@@ -84,11 +85,10 @@ impl Execute for OpConvertImage {
         let passes_through = reading == TexelReading::default()
             && fitted.is_none()
             && (self.also_accepted.iter()).any(|accepted| image.encoding().holds_as(accepted));
-        if let Some(clamped) = &self.warns_of_clamp {
-            let clamps = !passes_through
-                && self.losses.radiance.is_none()
-                && image.encoding().is_clamped_into(&target);
-            warn_of_clamp(ctx, clamped, clamps)?;
+        if let Some(clamped) = &self.runtime_clamp_warning {
+            let clamps =
+                !passes_through && self.losses.clamps_an_overshoot(image.encoding(), &target);
+            ctx.warn_while_it_holds(clamps.then_some(((), || clamped.warning())))?;
         }
         if passes_through {
             return Ok(ExecuteOutcome::Ready(vec![Data::Image(image)]));
@@ -117,23 +117,6 @@ impl Execute for OpConvertImage {
         };
         Ok(ExecuteOutcome::Ready(vec![Data::Image(converted)]))
     }
-}
-
-/// Warns of `clamped` while the conversion `clamps`, once: the warning it
-/// got the first time is given again, unchanged, while its image keeps
-/// overshooting, so it stays on the output as long as its cause, and is
-/// forgotten once the image fits (as `op_uniform_buffer.rs` warns of an
-/// integer).
-fn warn_of_clamp(ctx: &mut GpuContext, clamped: &ClampedReading, clamps: bool) -> Result<()> {
-    ctx.with_op_memory(|warned: &mut Option<Error>, ctx| {
-        if !clamps {
-            *warned = None;
-            return Ok(());
-        }
-        let warning = warned.get_or_insert_with(|| clamped.warning());
-        ctx.warn(warning.clone());
-        Ok(())
-    })
 }
 
 impl OpTraits for OpConvertImage {

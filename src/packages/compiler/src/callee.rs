@@ -4,11 +4,10 @@
 //! the DataNode it is: the compiler compiles it, through `compile_unit` like
 //! every unit. See `231-Callees Compiled by the Compiler.md`.
 
-use crate::compile::{compile_body, compile_unit, verify_signature};
+use crate::compile::{BodySignature, compile_body, compile_unit, verify_signature};
 use crate::data_graph::ErasedDataNode;
 use derivative::Derivative;
 use runtime::operations::Module;
-use runtime::operations::prelude::DataType;
 use slots::{InheritedRole, Role};
 use std::future::Future;
 use std::pin::Pin;
@@ -38,14 +37,19 @@ pub struct Callee {
     build: Arc<BuildFn>,
     #[derivative(Debug(format_with = "debug_whether_compiled"))]
     compiled: Arc<OnceLock<Result<Compiled>>>,
-    /// The roles of a body's parameters after the positional ones its
-    /// container passes: the container forwards them from its own pins of
-    /// those roles. Empty for any other callee, whose roles are pins of the
-    /// `DtnCall` calling it.
-    body_roles: Vec<InheritedRole>,
-    /// What a body's container reads its outputs as (`compile_body`);
-    /// `None` for any other callee, whose `DtnCall` reads them as they are.
-    body_outputs: Option<Vec<DataType>>,
+    /// What a gated container's body is passed and returns; `None` for any
+    /// other callee, whose `DtnCall` passes its pins and reads its outputs as
+    /// they are.
+    body: Option<Arc<Body>>,
+}
+
+/// A gated container's body, as its callee holds it.
+#[derive(Debug)]
+struct Body {
+    signature: BodySignature,
+    /// The roles of its parameters after the positional ones its container
+    /// passes: the container forwards them from its own pins of those roles.
+    roles: Vec<InheritedRole>,
 }
 
 /// What a callee compiled to.
@@ -80,8 +84,7 @@ impl Callee {
             key,
             build: Arc::new(build),
             compiled: Arc::new(OnceLock::new()),
-            body_roles: Vec::new(),
-            body_outputs: None,
+            body: None,
         }
     }
 
@@ -95,42 +98,34 @@ impl Callee {
         })
     }
 
-    /// A gated container's body, `node`, held unexpanded: verified to take
-    /// `parameters` (then parameters playing inherited roles, which its
-    /// container forwards) and return `outputs` (`verify_signature`), then
-    /// compiled as a unit of its own returning them (`compile_body`).
+    /// A gated container's body, `node`, held unexpanded: verified to have
+    /// `signature` (`verify_signature`), then compiled as a unit of its own
+    /// returning what its container reads (`compile_body`).
     pub(crate) fn body(
         name: impl Into<String>,
         node: Box<dyn ErasedDataNode>,
-        parameters: Vec<DataType>,
-        outputs: Vec<DataType>,
+        signature: BodySignature,
     ) -> Self {
-        let body_roles = node
+        let roles = node
             .input_pins()
             .iter()
-            .skip(parameters.len())
+            .skip(signature.parameters.len())
             .filter_map(|pin| pin.role().and_then(Role::inherited).cloned())
             .collect();
         let node: Arc<dyn ErasedDataNode> = node.into();
-        let body_outputs = outputs.clone();
         let callee = Self::new(name, None, move |_| {
-            let node = node.clone();
-            let (parameters, outputs) = (parameters.clone(), outputs.clone());
-            Box::pin(async move {
-                verify_signature(node.as_ref(), &parameters, &outputs)?;
-                Ok((node.clone_box(), Vec::new()))
-            })
+            let node = node.clone_box();
+            Box::pin(async move { Ok((node, Vec::new())) })
         });
         Self {
-            body_roles,
-            body_outputs: Some(body_outputs),
+            body: Some(Arc::new(Body { signature, roles })),
             ..callee
         }
     }
 
     /// The roles of a body's parameters after its positional ones, in order.
     pub fn body_roles(&self) -> &[InheritedRole] {
-        &self.body_roles
+        self.body.as_ref().map_or(&[], |body| &body.roles)
     }
 
     /// Starts compiling it, as a child of `task`, unless it already is: the
@@ -181,8 +176,11 @@ impl Callee {
     /// degraded.
     async fn build_and_compile(&self, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
         let (node, mut warnings) = (self.build)(task).await?;
-        let (module, compile_warnings) = match &self.body_outputs {
-            Some(outputs) => compile_body(node, outputs, task).await?,
+        let (module, compile_warnings) = match &self.body {
+            Some(body) => {
+                verify_signature(node.as_ref(), &body.signature)?;
+                compile_body(node, &body.signature.outputs, task).await?
+            }
             None => compile_unit(node, task).await?,
         };
         warnings.extend(compile_warnings);

@@ -15,8 +15,7 @@ pub struct OpUninitializedImage {
 }
 
 /// An image's encoding, as an op takes it: known when compiling, or only at
-/// runtime, from a pin (the join of the images a pass renders from,
-/// `OpJoinImageEncodings`).
+/// runtime, from a pin.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub enum EncodingSource {
     Fixed(Encoding),
@@ -28,12 +27,20 @@ impl EncodingSource {
     pub fn resolve(&self, ctx: &mut GpuContext) -> Result<Encoding> {
         match self {
             EncodingSource::Fixed(encoding) => Ok(*encoding),
-            EncodingSource::FromPin(pin) => {
-                let ImageEncodingValue(encoding) = ctx.resolve(pin)?;
-                Ok(encoding)
-            }
+            EncodingSource::FromPin(pin) => encoding_from_pin(pin, ctx),
         }
     }
+}
+
+/// The encoding `pin` gives: the runtime side of an encoding or a format
+/// taken from a pin (`EncodingSource::FromPin`, `TargetFormat::FromPin`).
+#[track_caller]
+pub(crate) fn encoding_from_pin(
+    pin: &InputPin<DtyImageEncoding>,
+    ctx: &mut GpuContext,
+) -> Result<Encoding> {
+    let ImageEncodingValue(encoding) = ctx.resolve(pin)?;
+    Ok(encoding)
 }
 
 impl Execute for OpUninitializedImage {

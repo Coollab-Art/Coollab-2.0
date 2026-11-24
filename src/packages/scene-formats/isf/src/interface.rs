@@ -66,7 +66,7 @@ pub(crate) fn interface_of(
     let mut isf_names = Vec::new();
     let mut image_inputs = Vec::new();
     for (input, id) in inputs.iter().zip(ids) {
-        if matches!(input.input_type, isf::InputType::Image {}) {
+        if input.input_type.is_image() {
             image_inputs.push(id.clone());
         }
         let role = part_played_by(archetype, &input.NAME).map(Role::Archetype);
@@ -119,7 +119,7 @@ fn archetype_of(inputs: &[isf::VariableBlueprint]) -> Archetype {
             .iter()
             .any(|input| input.NAME == name && is_wanted_type(&input.input_type))
     };
-    let is_image = |input_type: &isf::InputType| matches!(input_type, isf::InputType::Image {});
+    let is_image = isf::InputType::is_image;
     let is_float = |input_type: &isf::InputType| matches!(input_type, isf::InputType::Float { .. });
     if has("startImage", is_image) && has("endImage", is_image) && has("progress", is_float) {
         Archetype::Transition

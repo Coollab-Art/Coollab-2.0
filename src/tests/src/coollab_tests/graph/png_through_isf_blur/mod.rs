@@ -1,8 +1,8 @@
 //! A PNG, a `Color` in 8 bits, wired into an ISF blurring it, an Image
 //! Output giving what the ISF shows: the test pattern, softened, as bright
-//! as the file. The ISF renders in what it reads, 8 bits here, exactly as it
-//! did before it followed its inputs, and nothing is tonemapped: a `Color`
-//! never is, and the output declares one.
+//! as the file. A no-regression guard for the 8-bit case: the ISF renders in
+//! what it reads, 8 bits here, and nothing is tonemapped - a `Color` never
+//! is, and the output declares one.
 
 use crate::Result;
 use crate::coollab_tests::Project;

@@ -1,6 +1,7 @@
 // See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
 use crate::Callee;
+use crate::compile::{BodyOutput, BodySignature};
 use crate::data_graph::{DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{DtnConstant, DtnFlatColorImage, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
@@ -8,7 +9,7 @@ use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
 use slots::EditingSpec;
 use slots::prelude::{ColorValue, NumberValue, Value};
-use slots::{ClockRole, InheritedRole};
+use slots::{Accepts, ClockRole, ColorAccepts, InheritedRole, SimpleType};
 use utils::{OptionExt, Result};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
@@ -64,8 +65,10 @@ impl DtnSwitcher {
         self.scenes.push(Callee::body(
             "a switcher's scene",
             scene,
-            Vec::new(),
-            vec![DataType::COLOR_IMAGE],
+            BodySignature {
+                parameters: Vec::new(),
+                outputs: vec![shown_as_a_color()],
+            },
         ));
         self.update_role_inputs();
     }
@@ -137,8 +140,10 @@ impl DtnSwitcher {
             Callee::body(
                 "a switcher's transition",
                 transition,
-                vec![DataType::COLOR_IMAGE, DataType::COLOR_IMAGE, DataType::NUMBER],
-                vec![DataType::COLOR_IMAGE],
+                BodySignature {
+                    parameters: vec![DataType::COLOR_IMAGE, DataType::COLOR_IMAGE, DataType::NUMBER],
+                    outputs: vec![shown_as_a_color()],
+                },
             )
         });
         self.update_role_inputs();
@@ -165,6 +170,16 @@ impl DtnSwitcher {
             current_time,
             duration,
         }))
+    }
+}
+
+/// A `Color` image read back from a scene or a transition: `Radiance` shown
+/// as a `Color` reader shows it, into the working encoding.
+fn shown_as_a_color() -> BodyOutput {
+    let alpha = SimpleType::COLOR_IMAGE.working_alpha();
+    BodyOutput {
+        data_type: DataType::COLOR_IMAGE,
+        accepts: Some(Accepts::Color(ColorAccepts::working(alpha))),
     }
 }
 
