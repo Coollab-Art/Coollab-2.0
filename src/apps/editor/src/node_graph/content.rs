@@ -79,7 +79,7 @@ impl<'a> GraphContent<'a> {
     }
 
     /// The menu of the UiNode `id`, a right-click on its title away:
-    /// previewing it, enabling or disabling a rule or a Table of particles,
+    /// previewing it, enabling or disabling a rule, a Table of particles or a pack,
     /// converting a Value into an Input or back, and following what each
     /// scene it runs came from (`scenes`).
     fn node_menu(&mut self, ui: &mut Ui, id: NodeId, node: &UiNode, scenes: &[SceneId]) {

@@ -8,9 +8,10 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Set which particles a rule's stages run on, or a renderer draws: those of one of the
-/// `sources` - the "Particles from Table", "Spawn from Table" or spawner rule nodes of its
-/// particle scene, none for every source - for which the `condition` holds, a WGSL boolean
+/// Set which particles a rule's stages run on, a renderer draws, or a particle scene placed in
+/// another (a pack) runs its rules on and draws: those of one of the `sources` - the "Particles
+/// from Table", "Spawn from Table" or spawner rule nodes of its particle scene, or a pack holding
+/// any, counting as all of them, none for every source - for which the `condition` holds, a WGSL boolean
 /// expression over the particle's roles (`age > 2.0 && position.y < 0.0`) and the columns its
 /// "Spawn from Table" nodes copy into their particles, by their name, none for always. A
 /// rule's stage skipped for a particle writes nothing: a force adds nothing, an Init leaves the
@@ -47,7 +48,7 @@ impl Command for SetFilter {
         if !ctx.document.takes_a_filter(self.node) {
             return Availability::Unavailable {
                 reason: format!(
-                    "node {} is neither a rule nor a renderer of a particle scene, or is a spawner, which has no particle to test yet: select a rule that spawns nothing, or a renderer, of a particle scene",
+                    "node {} is neither a rule, a renderer nor a pack of a particle scene, or is a spawner, which has no particle to test yet: select a rule that spawns nothing, a renderer or a pack, of a particle scene",
                     self.node
                 ),
             };
