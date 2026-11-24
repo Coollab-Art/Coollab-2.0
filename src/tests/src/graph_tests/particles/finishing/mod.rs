@@ -10,7 +10,8 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
+    Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticleRuleInstance, ParticleSources,
+    reflect_rule,
 };
 use coollab_formats::read_particle_rule;
 use glam::DVec2;
@@ -60,7 +61,9 @@ pub(super) fn stopping_spray(
         Death::OfAge => {}
         Death::Never => rules.push(rule(
             3,
-            include_str!("../../../../../apps/editor/res/Library/Particle Rules/Never Die.clbparticlerule"),
+            include_str!(
+                "../../../../../apps/editor/res/Library/Particle Rules/Never Die.clbparticlerule"
+            ),
         )?),
     }
     let mut system = DtnParticleSystem::new(
@@ -83,15 +86,24 @@ pub(super) fn stopping_spray(
         (1, "size", Value::Number(NumberValue(0.03))),
     ] {
         system
-            .rule_input(NodeId::new(0, rule), &SlotId::new(slot)?)?
+            .rule_input(
+                &MemberId::of_ui_node(NodeId::new(0, rule)),
+                &SlotId::new(slot)?,
+            )?
             .connect(graph.add_node(DtnConstantDyn::new(value)))?;
     }
     system
-        .rule_input(NodeId::new(0, 1), &SlotId::new("stopped")?)?
+        .rule_input(
+            &MemberId::of_ui_node(NodeId::new(0, 1)),
+            &SlotId::new("stopped")?,
+        )?
         .connect(stopped)?;
     if let Death::KillRule = death {
         system
-            .rule_input(NodeId::new(0, 3), &SlotId::new("lifetime")?)?
+            .rule_input(
+                &MemberId::of_ui_node(NodeId::new(0, 3)),
+                &SlotId::new("lifetime")?,
+            )?
             .connect(graph.add_node(DtnConstant::new(NumberValue(0.11))))?;
     }
     let finished = graph.add_node(system).output_pin_named("finished")?;
@@ -102,7 +114,7 @@ pub(super) fn stopping_spray(
 /// The rule file `text`, placed by the UiNode `counter`.
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: NodeId::new(0, counter),
+        id: MemberId::of_ui_node(NodeId::new(0, counter)),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
         filter: Default::default(),

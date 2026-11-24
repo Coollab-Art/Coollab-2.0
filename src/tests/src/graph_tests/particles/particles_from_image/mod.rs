@@ -11,7 +11,7 @@ use compiler::data_graph::*;
 use compiler::image::{DtnImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+    Dimension, DtnParticleSprites, DtnParticleSystem, MemberId, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -57,7 +57,7 @@ fn particles_from_image() -> Result<Box<dyn ErasedDataNode>> {
             ParticleSources {
                 rules: vec![velocity, gravity, radius],
                 populations: vec![ParticlePopulation {
-                    id: population,
+                    id: MemberId::of_ui_node(population),
                     table: DtnImagePixels::table()?,
                 }],
                 ..ParticleSources::default()
@@ -82,7 +82,10 @@ fn particles_from_image() -> Result<Box<dyn ErasedDataNode>> {
             (3, "variation", Value::Normalized(NormalizedValue(0.0))),
         ] {
             system
-                .rule_input(NodeId::new(0, rule), &SlotId::new(slot)?)?
+                .rule_input(
+                    &MemberId::of_ui_node(NodeId::new(0, rule)),
+                    &SlotId::new(slot)?,
+                )?
                 .connect(graph.add_node(DtnConstantDyn::new(value)))?;
         }
         system
@@ -128,7 +131,7 @@ fn pixels(graph: &mut DataGraph) -> Result<OutputPin<TypedAtConstruction>> {
 /// The shipped rule file `text`, placed by the UiNode `counter`.
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: NodeId::new(0, counter),
+        id: MemberId::of_ui_node(NodeId::new(0, counter)),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
         filter: Default::default(),

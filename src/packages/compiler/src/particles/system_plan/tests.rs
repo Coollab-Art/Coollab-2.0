@@ -692,8 +692,8 @@ fn attribute(id: &str, public: bool) -> DeclaredAttribute {
     }
 }
 
-fn id(counter: u64) -> NodeId {
-    NodeId::new(0, counter)
+fn id(counter: u64) -> MemberId {
+    MemberId::new(0, counter)
 }
 
 fn slot(id: &str) -> SlotId {

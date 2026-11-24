@@ -341,7 +341,9 @@ fn output_spec(slot: &OutputSlot, bound_types: &BoundTypes) -> Result<OutputPinS
     .with_produces(slot.contract.bound_leaf_produces(bound_types)?))
 }
 
-fn argument_pin(
+/// The pin a call takes the input `slot` of its callee through, at a placement binding its generic
+/// slots `bound_types`: its type, label, role, encodings and default.
+pub fn argument_pin(
     slot: &InputSlot,
     bound_types: &BoundTypes,
 ) -> Result<InputPin<TypedAtConstruction>> {

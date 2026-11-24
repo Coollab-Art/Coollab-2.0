@@ -2,10 +2,9 @@
 //! Init Radius, under Gravity, drawn by soft Sprites (hardness 0) - placed twice as a pack in
 //! another particle scene: from the left and from the right, each placement its own particles,
 //! drawn apart, each filtered to its own source so that its Init Radius joins only its own births
-//! (unfiltered, the two would set the radius of the same particles, a conflict). The first
-//! placement brings its renderer, which draws every particle of the host; the second does not.
-//! Frame 60 is a second in. `pack_without_its_renderers` is the same with neither bringing its
-//! renderer.
+//! (unfiltered, the two would set the radius of the same particles, a conflict). Each brings its
+//! renderer, which its filter narrows to its own particles. Frame 60 is a second in.
+//! `pack_without_its_renderers` is the same with neither bringing its renderer.
 
 use crate::Result;
 use crate::coollab_tests::Project;
@@ -39,18 +38,18 @@ pub fn test() -> Result<Project> {
     project(true)
 }
 
-/// The fountain placed twice in the host, the first placement bringing its renderer when
-/// `first_brings_its_renderer`.
-pub fn project(first_brings_its_renderer: bool) -> Result<Project> {
+/// The fountain placed twice in the host, each placement bringing its renderer when
+/// `bring_renderers`.
+pub fn project(bring_renderers: bool) -> Result<Project> {
     let (left, right) = (NodeId::new(0, 1), NodeId::new(0, 2));
-    let fountain = |counter, label, brings_its_renderer: bool| -> Result<UiNode> {
+    let fountain = |counter, label| -> Result<UiNode> {
         Ok(UiNode {
             compile_time_values: [(
                 SlotId::new(INCLUDE_RENDERERS)?,
-                Value::Bool(BoolValue(brings_its_renderer)),
+                Value::Bool(BoolValue(bring_renderers)),
             )]
             .into(),
-            // Its rules on its own particles: a pack is one source, all its own.
+            // Its rules and renderers on its own particles: a pack is one source, all its own.
             filter: ParticleFilter {
                 sources: vec![NodeId::new(0, counter)],
                 condition: None,
@@ -61,8 +60,8 @@ pub fn project(first_brings_its_renderer: bool) -> Result<Project> {
     let host = UiGraph {
         scene: HOST,
         nodes: vec![
-            fountain(1, "left fountain", first_brings_its_renderer)?,
-            fountain(2, "right fountain", false)?,
+            fountain(1, "left fountain")?,
+            fountain(2, "right fountain")?,
         ],
         connections: Vec::new(),
     };
@@ -75,7 +74,7 @@ pub fn project(first_brings_its_renderer: bool) -> Result<Project> {
         ),
     ];
     // Read only while the fountain's renderer comes along.
-    if first_brings_its_renderer {
+    if bring_renderers {
         values.push((
             pin_key(FOUNTAIN, NodeId::new(0, 4), "hardness")?,
             Value::Normalized(NormalizedValue(0.0)),

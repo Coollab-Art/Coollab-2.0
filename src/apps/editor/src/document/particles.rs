@@ -239,7 +239,7 @@ impl Document {
     /// The columns of the Tables of the population and the Table spawners
     /// the rules of the particle scene `scene` write over; none for a scene
     /// of another kind.
-    pub fn overridden_columns(&self, scene: SceneId) -> Result<Vec<ColumnOverride>> {
+    pub fn overridden_columns(&self, scene: SceneId) -> Result<Vec<ColumnOverride<NodeId>>> {
         let Some(parts) = self.particle_scene_parts(scene)? else {
             return Ok(Vec::new());
         };
@@ -355,7 +355,7 @@ impl ParticleSceneParts {
         )
     }
 
-    fn overridden_columns(&self, document: &Document) -> Vec<ColumnOverride> {
+    fn overridden_columns(&self, document: &Document) -> Vec<ColumnOverride<NodeId>> {
         overridden_columns(
             &self.ui_graph,
             document.callable_scenes(),

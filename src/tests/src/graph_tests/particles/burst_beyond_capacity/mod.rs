@@ -12,7 +12,8 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
+    Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticleRuleInstance, ParticleSources,
+    reflect_rule,
 };
 use compiler::table::DtnSortRows;
 use coollab_formats::read_particle_rule;
@@ -68,11 +69,17 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
             ("size", Value::Number(NumberValue(0.03))),
         ] {
             system
-                .rule_input(NodeId::new(0, 1), &SlotId::new(slot)?)?
+                .rule_input(
+                    &MemberId::of_ui_node(NodeId::new(0, 1)),
+                    &SlotId::new(slot)?,
+                )?
                 .connect(graph.add_node(DtnConstantDyn::new(value)))?;
         }
         system
-            .rule_input(NodeId::new(0, 1), &SlotId::new("spraying")?)?
+            .rule_input(
+                &MemberId::of_ui_node(NodeId::new(0, 1)),
+                &SlotId::new("spraying")?,
+            )?
             .connect(first_frame)?;
         system
     };
@@ -161,7 +168,7 @@ fn empty(table: Table) -> Result<DataGraph> {
 /// The rule file `text`, placed by the UiNode `counter`.
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: NodeId::new(0, counter),
+        id: MemberId::of_ui_node(NodeId::new(0, counter)),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
         filter: Default::default(),

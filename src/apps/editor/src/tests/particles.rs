@@ -489,12 +489,12 @@ fn the_inspector_button_triggers_an_event_for_one_step() {
     assert!(is_lit(&mut editor), "no particle after the trigger");
 }
 
-//// A particle scene is placed in a node graph, or as a pack in another
+/// A particle scene is placed in a node graph, or as a pack in another
 /// particle scene of its dimension - never in one it places, which the
-/// menu does not offer and placing refuses. Its spray makes it load, as
-/// only a scene that loads is offered.
+/// menu does not offer and placing refuses as the user's error. Its spray makes
+/// it load, as only a scene that loads is offered.
 #[test]
-fn a_particle_scene_is_placed_in_another_as_a_pack_but_never_in_its_own() {
+fn a_particle_scene_is_placed_in_another_as_a_pack_but_never_in_one_it_places() {
     let mut editor = TestEditor::new();
     let graph = editor.shown_scene();
     let first = add_particle_scene(&mut editor);
@@ -522,8 +522,7 @@ fn a_particle_scene_is_placed_in_another_as_a_pack_but_never_in_its_own() {
         scene: first,
         pos: Pos2::ZERO,
     });
-    assert!(matches!(placed, Ok(CommandCompletion::Unavailable { .. })) || placed.is_err());
-    while editor.take_error().is_some() {}
+    assert_eq!(placed.unwrap_err().kind(), utils::ErrorKind::User);
 }
 
 /// A particle scene declares its minimum rate by itself: an Input UiNode

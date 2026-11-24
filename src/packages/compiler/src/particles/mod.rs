@@ -10,6 +10,7 @@ mod drawn;
 mod filter;
 mod generated;
 mod kernels;
+mod member_id;
 mod pool;
 mod reflect;
 mod roles;
@@ -23,9 +24,10 @@ mod tests;
 pub use dimension::{Dimension, PerDimension};
 pub use filter::ParticleFilter;
 pub use generated::RuleInputKind;
+pub use member_id::MemberId;
 pub use reflect::{
     CustomAttribute, Field, ReflectedRule, Stage, StageKind, StageStruct, WriteMode,
-    drive_toggle, drive_toggle_id, reflect_rule,
+    compile_time_toggle, drive_toggle, drive_toggle_id, reflect_rule, toggle_is_off,
 };
 pub use roles::{
     AtBirth, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_at_birth,

@@ -16,9 +16,9 @@ use super::{
 };
 use crate::data_graph::DataNode;
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
+use crate::particles::MemberId;
 use crate::pin::{OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::{PartNames, WgslComposer, WrittenNames};
-use runtime::NodeId;
 use runtime::operations::prelude::DtyCount;
 use slots::{Accepts, ElementRole, Encoding, InputSlot, SlotId};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -58,7 +58,7 @@ pub struct Kernel {
 pub struct BoundInput {
     /// The name of the uniform field, or of the texture binding.
     pub name: String,
-    pub rule: NodeId,
+    pub rule: MemberId,
     pub slot: SlotId,
     pub binding: InputBinding,
 }
@@ -168,7 +168,7 @@ pub fn population_columns<'a>(
     birth: &Birth,
 ) -> Result<&'a [ElementRole]> {
     (source.populations.iter())
-        .find(|population| SpawnSource::Population(population.id) == birth.source)
+        .find(|population| SpawnSource::Population(population.id.clone()) == birth.source)
         .map(|population| population.roles.as_slice())
         .internal_context("seeding the particles of a population the system does not have")
 }
@@ -182,20 +182,20 @@ pub fn population_birth(plan: &ParticleSystemPlan) -> Result<&Birth> {
 
 /// The stages a kernel calls, each by the rule placing it - those its rule does not define
 /// included, which it calls none of.
-pub(super) type CalledStages = HashSet<(NodeId, StageKind)>;
+pub(super) type CalledStages = HashSet<(MemberId, StageKind)>;
 
 /// The stage `kind` of each rule of `ids`.
 pub(super) fn stages(
-    ids: &[NodeId],
+    ids: &[MemberId],
     kind: StageKind,
-) -> impl Iterator<Item = (NodeId, StageKind)> + '_ {
-    ids.iter().map(move |id| (*id, kind))
+) -> impl Iterator<Item = (MemberId, StageKind)> + '_ {
+    ids.iter().map(move |id| (id.clone(), kind))
 }
 
 /// The stages a step's update calls: the forces, the constraints and `evolve`.
 pub(super) fn update_stages(
     plan: &ParticleSystemPlan,
-) -> impl Iterator<Item = (NodeId, StageKind)> + '_ {
+) -> impl Iterator<Item = (MemberId, StageKind)> + '_ {
     stages(&plan.forces, StageKind::Force)
         .chain(stages(&plan.constraints, StageKind::Constrain))
         .chain(stages(&plan.evolve_order, StageKind::Evolve))
@@ -248,14 +248,14 @@ fn compose_kernel(
                 .then(|| rule_input_name(index, slot))
         })?;
         let part = composer.add_part(&format!("{}\n{slot_functions}", rule.rule.wgsl))?;
-        parts.insert(rule.id, (index, part));
+        parts.insert(rule.id.clone(), (index, part));
         let filters_a_called_stage =
             (called_stages(rule, called)).any(|stage| stage.kind.is_filtered());
         if filters_a_called_stage
             && let Some(condition) =
                 (rule.filter).condition_wgsl(&plan.copied_columns(), source.dimension)?
         {
-            conditions.insert(rule.id, composer.add_part(&condition)?);
+            conditions.insert(rule.id.clone(), composer.add_part(&condition)?);
         }
     }
     let element_id = local_name(&AttributeKey::Role(ElementRole::Id), &rules)?;
@@ -388,7 +388,7 @@ fn kernel_interface(
             };
             bound_inputs.push(BoundInput {
                 name,
-                rule: rule.id,
+                rule: rule.id.clone(),
                 slot: input.contract.id.clone(),
                 binding,
             });
@@ -537,9 +537,9 @@ struct Entry<'a> {
     random_seed: &'a RandomSeed,
     plan: &'a ParticleSystemPlan,
     rules: &'a [&'a RuleInstance<'a>],
-    parts: &'a HashMap<NodeId, (usize, PartNames)>,
+    parts: &'a HashMap<MemberId, (usize, PartNames)>,
     /// The part of the condition of each rule whose filter has one.
-    conditions: &'a HashMap<NodeId, PartNames>,
+    conditions: &'a HashMap<MemberId, PartNames>,
     written: &'a WrittenNames<'a>,
     attribute_bindings: &'a [(AttributeKey, String)],
     column_bindings: &'a [(AttributeKey, String)],
@@ -562,13 +562,13 @@ impl Entry<'_> {
         body += &format!("    var force = {vec}();\n");
         let mut force_outputs = Vec::new();
         for id in &self.plan.forces {
-            let output = self.call(*id, StageKind::Force, &mut body)?;
+            let output = self.call(id, StageKind::Force, &mut body)?;
             body += &output.when_passed(format!(
                 "force += {}.{};",
                 output.result,
-                self.member(*id, StageKind::Force, "force")?
+                self.member(id, StageKind::Force, "force")?
             ));
-            force_outputs.push((*id, output));
+            force_outputs.push((id.clone(), output));
         }
         body += &self.compose_all(
             &self.plan.force_compositions,
@@ -586,8 +586,8 @@ impl Entry<'_> {
             body += "    age += parameters.dt;\n";
         }
         for id in &self.plan.constraints {
-            let output = self.call(*id, StageKind::Constrain, &mut body)?;
-            body += &self.assign_outputs(*id, StageKind::Constrain, &output)?;
+            let output = self.call(id, StageKind::Constrain, &mut body)?;
+            body += &self.assign_outputs(id, StageKind::Constrain, &output)?;
         }
         body += &self.evolve()?;
         Ok(body)
@@ -696,22 +696,22 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     /// The rules of stage `kind` in `order`, each attribute composed once its last writer ran.
     fn ordered_stage(
         &self,
-        order: &[NodeId],
+        order: &[MemberId],
         compositions: &BTreeMap<AttributeKey, Composition>,
         kind: StageKind,
     ) -> Result<String> {
         let mut body = String::new();
         let mut outputs = Vec::new();
-        let last_writer: HashMap<&AttributeKey, NodeId> = (compositions.iter())
+        let last_writer: HashMap<&AttributeKey, MemberId> = (compositions.iter())
             .filter_map(|(key, composition)| {
                 let writers = writer_ids(composition, kind);
                 let last = order.iter().rev().find(|id| writers.contains(id))?;
-                Some((key, *last))
+                Some((key, last.clone()))
             })
             .collect();
         for id in order {
-            let output = self.call(*id, kind, &mut body)?;
-            outputs.push((*id, output));
+            let output = self.call(id, kind, &mut body)?;
+            outputs.push((id.clone(), output));
             for (key, composition) in compositions {
                 if last_writer.get(key) == Some(id) {
                     body += &self.compose(key, composition, kind, &outputs)?;
@@ -725,7 +725,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         &self,
         compositions: &BTreeMap<AttributeKey, Composition>,
         kind: StageKind,
-        outputs: &[(NodeId, Called)],
+        outputs: &[(MemberId, Called)],
     ) -> Result<String> {
         let mut body = String::new();
         for (key, composition) in compositions {
@@ -740,13 +740,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         key: &AttributeKey,
         composition: &Composition,
         kind: StageKind,
-        outputs: &[(NodeId, Called)],
+        outputs: &[(MemberId, Called)],
     ) -> Result<String> {
         let local = local_name(key, self.rules)?;
         // Each write counts only for a particle its writer's filter passed.
-        let write = |id: NodeId, operator: &str| -> Result<String> {
+        let write = |id: &MemberId, operator: &str| -> Result<String> {
             let output = (outputs.iter())
-                .find(|(writer, _)| *writer == id)
+                .find(|(writer, _)| writer == id)
                 .map(|(_, output)| output)
                 .with_internal_context(|| format!("no output of {id} to compose {key:?}"))?;
             Ok(output.when_passed(format!(
@@ -756,20 +756,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             )))
         };
         let mut body = String::new();
-        if let Some(Writer::Rule(id, _)) = composition.set {
+        if let Some(Writer::Rule(id, _)) = &composition.set {
             body += &write(id, "=")?;
         }
         for id in &composition.multiply {
-            body += &write(*id, "*=")?;
+            body += &write(id, "*=")?;
         }
         for id in &composition.add {
-            body += &write(*id, "+=")?;
+            body += &write(id, "+=")?;
         }
         Ok(body)
     }
 
     /// A constraint's writes, each composed in sequence onto the previous constraints'.
-    fn assign_outputs(&self, id: NodeId, kind: StageKind, output: &Called) -> Result<String> {
+    fn assign_outputs(&self, id: &MemberId, kind: StageKind, output: &Called) -> Result<String> {
         let rule = self.rule(id)?;
         let mut body = String::new();
         for (key, field) in stage_written_fields(rule, kind) {
@@ -793,7 +793,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 
     /// Calls `id`'s stage `kind` with its input struct built from the locals, binds its result,
     /// and for a stage its rule's filter decides, whether the particle passed it.
-    fn call(&self, id: NodeId, kind: StageKind, body: &mut String) -> Result<Called> {
+    fn call(&self, id: &MemberId, kind: StageKind, body: &mut String) -> Result<Called> {
         let rule = self.rule(id)?;
         let (index, part) = self.part(id)?;
         let stage = rule
@@ -874,7 +874,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             .collect()
     }
 
-    fn member(&self, id: NodeId, kind: StageKind, field: &str) -> Result<String> {
+    fn member(&self, id: &MemberId, kind: StageKind, field: &str) -> Result<String> {
         let rule = self.rule(id)?;
         let (_, part) = self.part(id)?;
         let output = (rule.rule.stage(kind))
@@ -886,13 +886,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             .to_owned())
     }
 
-    fn rule(&self, id: NodeId) -> Result<&RuleInstance<'_>> {
-        (self.rules.iter().find(|rule| rule.id == id).copied())
+    fn rule(&self, id: &MemberId) -> Result<&RuleInstance<'_>> {
+        (self.rules.iter().find(|rule| rule.id == *id).copied())
             .with_internal_context(|| format!("no rule {id} in the system"))
     }
 
-    fn part(&self, id: NodeId) -> Result<&(usize, PartNames)> {
-        (self.parts.get(&id)).with_internal_context(|| format!("no part composed for {id}"))
+    fn part(&self, id: &MemberId) -> Result<&(usize, PartNames)> {
+        (self.parts.get(id)).with_internal_context(|| format!("no part composed for {id}"))
     }
 
     /// The written name of the buffer of `key`'s slots.
@@ -933,14 +933,15 @@ impl Called {
     }
 }
 
-fn writer_ids(composition: &Composition, kind: StageKind) -> Vec<NodeId> {
-    let set = match composition.set {
-        Some(Writer::Rule(id, stage)) if stage == kind => Some(id),
+fn writer_ids(composition: &Composition, kind: StageKind) -> Vec<MemberId> {
+    let set = match &composition.set {
+        Some(Writer::Rule(id, stage)) if *stage == kind => Some(id),
         Some(Writer::Rule(..) | Writer::Column(_)) | None => None,
     };
-    set.into_iter()
-        .chain(composition.multiply.iter().copied())
-        .chain(composition.add.iter().copied())
+    (set.into_iter())
+        .chain(&composition.multiply)
+        .chain(&composition.add)
+        .cloned()
         .collect()
 }
 
@@ -1001,7 +1002,7 @@ fn constrain(p: ConstrainIn) -> ConstrainOut {
             dimension: Dimension::Two,
             rules: vec![instance(1, &gravity), instance(2, &init_velocity)],
             populations: vec![Population {
-                id: NodeId::new(0, 9),
+                id: MemberId::new(0, 9),
                 roles: vec![ElementRole::Position],
             }],
             table_spawners: Vec::new(),
@@ -1019,7 +1020,7 @@ fn constrain(p: ConstrainIn) -> ConstrainOut {
         );
         assert_eq!(kernel.column_bindings.len(), 1);
         assert!(
-            (kernel.bound_inputs.iter()).all(|parameter| parameter.rule == NodeId::new(0, 2)),
+            (kernel.bound_inputs.iter()).all(|parameter| parameter.rule == MemberId::new(0, 2)),
             "{:?}",
             kernel.bound_inputs
         );
@@ -1028,7 +1029,7 @@ fn constrain(p: ConstrainIn) -> ConstrainOut {
                 .unwrap()
                 .bound_inputs
                 .iter()
-                .all(|parameter| parameter.rule == NodeId::new(0, 1))
+                .all(|parameter| parameter.rule == MemberId::new(0, 1))
         );
     }
 
@@ -1234,7 +1235,7 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
             ],
             populations: Vec::new(),
             table_spawners: vec![TableSpawner {
-                id: NodeId::new(0, 5),
+                id: MemberId::new(0, 5),
                 roles: vec![ElementRole::Position, ElementRole::Color],
                 copied_columns: vec![(weight.clone(), number)],
             }],
@@ -1323,7 +1324,7 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
                 dimension,
                 rules: vec![instance(1, &init_velocity), instance(2, &jitter)],
                 populations: vec![Population {
-                    id: NodeId::new(0, 9),
+                    id: MemberId::new(0, 9),
                     roles: vec![ElementRole::Position],
                 }],
                 table_spawners: Vec::new(),
@@ -1472,7 +1473,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
             dimension: Dimension::Two,
             rules,
             populations: vec![Population {
-                id: NodeId::new(0, 99),
+                id: MemberId::new(0, 99),
                 roles: Vec::new(),
             }],
             table_spawners: Vec::new(),
@@ -1522,7 +1523,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
         let gravity = rule(GRAVITY, "strength");
         let init_velocity = rule(INIT_VELOCITY, "speed");
         let kill = rule(KILL_OLD, "lifetime");
-        let filtered = |counter, rule, sources: Vec<NodeId>, condition: &str| RuleInstance {
+        let filtered = |counter, rule, sources: Vec<MemberId>, condition: &str| RuleInstance {
             filter: ParticleFilter {
                 sources,
                 condition: Some(condition.to_owned()),
@@ -1540,7 +1541,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
                     undriven: HashSet::from([ElementRole::Velocity]),
                     ..instance(2, &spray)
                 },
-                filtered(3, &gravity, vec![NodeId::new(0, 2)], "position.y > 0.0"),
+                filtered(3, &gravity, vec![MemberId::new(0, 2)], "position.y > 0.0"),
                 filtered(4, &init_velocity, Vec::new(), "age < 1.0"),
                 filtered(5, &kill, Vec::new(), "velocity.y < 0.0"),
             ],
@@ -1580,7 +1581,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
                 .collect();
             rules.push(RuleInstance {
                 filter: ParticleFilter {
-                    sources: vec![NodeId::new(0, 3)],
+                    sources: vec![MemberId::new(0, 3)],
                     condition: None,
                 },
                 ..instance(10, &gravity)
@@ -1594,11 +1595,11 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
             };
             let plan = plan_particle_system(&source).unwrap();
             let index = (spawner_births(&plan).iter())
-                .position(|birth| birth.source.id() == NodeId::new(0, 3))
+                .position(|birth| *birth.source.id() == MemberId::new(0, 3))
                 .unwrap();
             spawn_kernel(&source, &plan, index).unwrap().wgsl
         };
-        let hash = format!("{}u", source_hash(NodeId::new(0, 3)));
+        let hash = format!("{}u", source_hash(&MemberId::new(0, 3)));
         let alone = written_source(&[3]);
         let after_another = written_source(&[1, 3]);
         assert!(alone.contains(&hash), "{alone}");
@@ -1642,7 +1643,7 @@ fn evolve(p: EvolveIn) -> EvolveOut {
             rules: vec![instance(1, &phased)],
             populations: Vec::new(),
             table_spawners: vec![TableSpawner {
-                id: NodeId::new(0, 5),
+                id: MemberId::new(0, 5),
                 roles: vec![ElementRole::Position],
                 copied_columns: vec![(
                     SlotId::new("weight2").unwrap(),
@@ -1692,7 +1693,7 @@ fn evolve(p: EvolveIn) -> EvolveOut {
 
     fn instance(counter: u64, rule: &ReflectedRule) -> RuleInstance<'_> {
         RuleInstance {
-            id: NodeId::new(0, counter),
+            id: MemberId::new(0, counter),
             rule,
             undriven: HashSet::new(),
             filter: ParticleFilter::default(),

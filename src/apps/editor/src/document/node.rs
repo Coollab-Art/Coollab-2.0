@@ -8,7 +8,7 @@
 
 use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use compiler::particles::{ParticleFilter, drive_toggle_id};
-use coollab_formats::ui_graph::{packed_scene, renderer_table_input};
+use coollab_formats::ui_graph::{as_particle_scene, renderer_table_input};
 use coollab_formats::{AuthoredSceneKind, RuleCall, inherited_input_name, rule_pins};
 pub use coollab_formats::{SceneCall, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
@@ -55,7 +55,7 @@ pub struct UiNode {
     /// Which particles a rule's stages run on, or a renderer draws: every
     /// particle for any other UiNode. Beside `kind`, like `enabled`.
     /// Recompiles when it changes.
-    pub(super) filter: ParticleFilter,
+    pub(super) filter: ParticleFilter<NodeId>,
     /// The slots of the scene it places, of the rule it places, or an
     /// Input's or Output's own (`UiNodeKind::own_interface`). Derived, never
     /// edited: taken from the same `CallableScene` compilation places - the
@@ -191,7 +191,7 @@ impl UiNode {
         pin_values: BTreeMap<InputId, Value>,
         split_pins: BTreeSet<PinAddress>,
         enabled: bool,
-        filter: ParticleFilter,
+        filter: ParticleFilter<NodeId>,
     ) -> Self {
         Self {
             kind,
@@ -220,14 +220,18 @@ impl UiNode {
     ) {
         self.instance_label = format!("{} #{}", self.name(entries), id);
         let pack = match (&self.kind, placed_in.kind()) {
+            // One that does not load is no pack: the compile of the scene placing it says why.
             (UiNodeKind::Scene(call), AuthoredSceneKind::Particles) => {
-                packed_scene(&entries.scenes, call.scene)
+                as_particle_scene(&entries.scenes, call.scene)
+                    .ok()
+                    .flatten()
             }
             _ => None,
         };
         self.is_pack = pack.is_some();
         self.interface = match (&self.kind, self.kind.own_interface()) {
-            // A pack's pins are a rule's, not its scene's.
+            // A pack's pins are a rule's, not its scene's. None when its scene's Inputs collide
+            // with them, which the compile of the scene placing it reports on this UiNode.
             (UiNodeKind::Scene(_), _) if self.is_pack => {
                 pack.and_then(|scene| scene.pack_pins().ok()).cloned()
             }
@@ -306,7 +310,7 @@ impl UiNode {
         self.enabled
     }
 
-    pub fn filter(&self) -> &ParticleFilter {
+    pub fn filter(&self) -> &ParticleFilter<NodeId> {
         &self.filter
     }
 

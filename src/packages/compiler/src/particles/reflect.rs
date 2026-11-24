@@ -849,17 +849,30 @@ fn drive_toggles(stages: &[Stage]) -> Vec<InputSlot> {
         .collect()
 }
 
-/// The toggle turning writes of `role` on and off ([`drive_toggle_id`]): a compile-time Bool, on
-/// by default.
+/// The toggle turning writes of `role` on and off ([`drive_toggle_id`]).
 pub fn drive_toggle(role: ElementRole) -> InputSlot {
+    compile_time_toggle(drive_toggle_id(role), format!("Drive {}", role.label()))
+}
+
+/// A toggle compiled in, labelled `label`: a compile-time Bool, on by default.
+pub fn compile_time_toggle(id: SlotId, label: String) -> InputSlot {
     let mut contract = InputSlotContract::new(
-        drive_toggle_id(role),
+        id,
         SimpleType::single(TypeKind::Bool),
         Accepts::only(Encoding::Bool(BoolWidth::Native)),
     );
     contract.compile_time = true;
     let mut toggle =
         InputSlot::new(contract).with_default(Value::Bool(BoolValue(true)), EditingSpec::default());
-    toggle.label = Some(format!("Drive {}", role.label()));
+    toggle.label = Some(label);
     toggle
+}
+
+/// Whether the compile-time toggle `toggle` is off: its value `set` on the UiNode, else its
+/// default.
+pub fn toggle_is_off(toggle: &InputSlot, set: Option<&Value>) -> bool {
+    matches!(
+        set.or(toggle.default.as_ref()),
+        Some(Value::Bool(BoolValue(false)))
+    )
 }

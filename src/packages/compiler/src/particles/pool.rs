@@ -30,10 +30,10 @@ use super::{
 use crate::data_graph::{DataGraph, DataNode};
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
 use crate::ir::*;
+use crate::particles::MemberId;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::table::DtnRowCount;
 use crate::{Callee, RoleProducers, connect_role_inputs};
-use runtime::NodeId;
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
 use slots::prelude::{BoolValue, EventValue, FrequencyValue, IntegerValue, Value};
@@ -171,7 +171,7 @@ pub(super) struct PoolParts<'a> {
     /// The types each Table spawner's generic Table input is bound to.
     pub bound_types: &'a BoundTypes,
     /// Which rule each run-time input is of, in the interface's order.
-    pub rule_input_owners: &'a [(NodeId, SlotId)],
+    pub rule_input_owners: &'a [(MemberId, SlotId)],
     /// In the interface's order.
     pub table_spawners: &'a [PoolTableSpawner],
     /// The filters of its renderers drawing some of its particles alone.
@@ -417,9 +417,9 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
         .by_ref()
         .take(parts.table_spawners.len())
         .collect();
-    let table_of = |id: NodeId| -> Result<(&PoolTableSpawner, OutputPin<TypedAtConstruction>)> {
+    let table_of = |id: &MemberId| -> Result<(&PoolTableSpawner, OutputPin<TypedAtConstruction>)> {
         let index = (parts.table_spawners.iter())
-            .position(|spawner| spawner.id == id)
+            .position(|spawner| spawner.id == *id)
             .with_internal_context(|| format!("no Table spawner {id} in the pool"))?;
         Ok((&parts.table_spawners[index], tables[index].clone()))
     };
@@ -504,7 +504,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
             let births = births_binding(index);
             emit.input_pin(&births)?.connect(count(&mut graph, 0))?;
             emit.count_bounded_by(&births, DEAD)?;
-            if let SpawnSource::TableSpawner(id) = birth.source {
+            if let SpawnSource::TableSpawner(id) = &birth.source {
                 let (spawner, table) = table_of(id)?;
                 let rows = row_count(&mut graph, spawner, table)?;
                 emit.input_pin(&rows_binding(index))?.connect(rows)?;
@@ -519,7 +519,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
         let births = emit.output_pin_named(&births_binding(index))?;
         let spawn = {
             let mut spawn = kernel_inputs.pass(&kernel, "particle spawn")?;
-            if let SpawnSource::TableSpawner(id) = birth.source {
+            if let SpawnSource::TableSpawner(id) = &birth.source {
                 let (spawner, table) = table_of(id)?;
                 for (key, binding) in &kernel.column_bindings {
                     let id = match key {

@@ -13,7 +13,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticleSources, ParticleTableSpawner,
+    Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticleSources, ParticleTableSpawner,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::table::DtnSortRows;
@@ -62,14 +62,16 @@ fn spawned(
         Dimension::Two,
         ParticleSources {
             table_spawners: vec![ParticleTableSpawner {
-                id: spawner,
+                id: MemberId::of_ui_node(spawner),
                 table: table_type,
             }],
             ..ParticleSources::default()
         },
         MinRateFrom::Rules,
     )?;
-    system.table_spawner(spawner)?.connect(table)?;
+    system
+        .table_spawner(&MemberId::of_ui_node(spawner))?
+        .connect(table)?;
     let particle_table = system.output_table().clone();
     let particles = graph.add_node(system).output_pin_named("particles")?;
     Ok((particles, particle_table))

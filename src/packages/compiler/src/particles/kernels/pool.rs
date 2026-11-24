@@ -14,7 +14,7 @@ use crate::particles::{
     StageKind, Storage, SystemSource, TableSpawner, Writer, attribute_wgsl_type,
 };
 
-use runtime::NodeId;
+use crate::particles::MemberId;
 use runtime::operations::prelude::PoolCounter;
 use slots::{ElementRole, Encoding};
 use std::collections::BTreeMap;
@@ -121,10 +121,11 @@ pub fn stored_roles(plan: &ParticleSystemPlan) -> Vec<(ElementRole, Encoding)> {
 pub fn emit_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<Kernel> {
     let births = spawner_births(plan);
     let called = (births.iter())
-        .filter_map(|birth| match birth.source {
-            SpawnSource::SpawnerRule(id) => {
-                Some([(id, StageKind::EmitCount), (id, StageKind::Ended)])
-            }
+        .filter_map(|birth| match &birth.source {
+            SpawnSource::SpawnerRule(id) => Some([
+                (id.clone(), StageKind::EmitCount),
+                (id.clone(), StageKind::Ended),
+            ]),
             SpawnSource::Population(_) | SpawnSource::TableSpawner(_) => None,
         })
         .flatten()
@@ -144,8 +145,8 @@ pub fn spawn_kernel(
     index: usize,
 ) -> Result<Kernel> {
     let birth = birth_of_spawner(plan, index)?;
-    let (spawn, columns) = match birth.source {
-        SpawnSource::SpawnerRule(id) => (Some((id, StageKind::Spawn)), Vec::new()),
+    let (spawn, columns) = match &birth.source {
+        SpawnSource::SpawnerRule(id) => (Some((id.clone(), StageKind::Spawn)), Vec::new()),
         SpawnSource::TableSpawner(id) => (None, table_attributes(table_spawner(source, id)?)),
         SpawnSource::Population(_) => {
             return Err(internal_error!(
@@ -173,9 +174,9 @@ pub fn table_attributes(spawner: &TableSpawner) -> Vec<AttributeKey> {
         .collect()
 }
 
-fn table_spawner<'a>(source: &'a SystemSource, id: NodeId) -> Result<&'a TableSpawner> {
+fn table_spawner<'a>(source: &'a SystemSource, id: &MemberId) -> Result<&'a TableSpawner> {
     (source.table_spawners.iter())
-        .find(|spawner| spawner.id == id)
+        .find(|spawner| spawner.id == *id)
         .with_internal_context(|| format!("no Table spawner {id} in the system"))
 }
 
@@ -390,7 +391,7 @@ impl Entry<'_> {
             capacity = PoolCounter::Capacity.index(),
         );
         for (index, birth) in spawner_births(self.plan).iter().enumerate() {
-            let id = match birth.source {
+            let id = match &birth.source {
                 SpawnSource::SpawnerRule(id) => id,
                 SpawnSource::TableSpawner(_) => {
                     body += &table_emit_wgsl(index);
@@ -537,7 +538,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             };
             body += &format!("    var dies = {of_age};\n");
             for id in &self.plan.kills {
-                let killed = self.call(*id, StageKind::Kill, &mut body)?;
+                let killed = self.call(id, StageKind::Kill, &mut body)?;
                 body += &killed.when_passed(format!("dies = dies || {};", killed.result));
             }
             let stored = stored_roles(self.plan);
@@ -626,15 +627,15 @@ fn spawner_counters(index: usize) -> SpawnerCounters {
 
 /// What the Init rules reaching `birth` write, without what its spawner writes in `spawn`,
 /// which comes first.
-fn init_compositions(birth: &Birth, spawner: NodeId) -> BTreeMap<AttributeKey, Composition> {
+fn init_compositions(birth: &Birth, spawner: &MemberId) -> BTreeMap<AttributeKey, Composition> {
     (birth.compositions.iter())
         .map(|(key, composition)| {
-            let set = match composition.set {
-                Some(Writer::Rule(_, StageKind::Init)) => composition.set,
+            let set = match &composition.set {
+                Some(Writer::Rule(_, StageKind::Init)) => composition.set.clone(),
                 Some(Writer::Rule(..) | Writer::Column(_)) | None => None,
             };
-            let others = |ids: &[NodeId]| -> Vec<NodeId> {
-                ids.iter().copied().filter(|id| *id != spawner).collect()
+            let others = |ids: &[MemberId]| -> Vec<MemberId> {
+                ids.iter().filter(|id| *id != spawner).cloned().collect()
             };
             let composition = Composition {
                 set,

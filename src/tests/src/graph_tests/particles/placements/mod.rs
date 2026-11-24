@@ -10,7 +10,7 @@ use compiler::Callee;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use coollab_formats::read_particle_rule;
@@ -109,13 +109,13 @@ fn scene() -> Result<(DataGraph, Interface, Table)> {
         Dimension::Two,
         ParticleSources {
             rules: vec![ParticleRuleInstance {
-                id: NodeId::new(0, 3),
+                id: MemberId::of_ui_node(NodeId::new(0, 3)),
                 rule: Arc::new(reflect_rule(&read_particle_rule(DRAWS)?.source)?),
                 undriven: HashSet::new(),
                 filter: Default::default(),
             }],
             populations: vec![ParticlePopulation {
-                id: NodeId::new(0, 4),
+                id: MemberId::of_ui_node(NodeId::new(0, 4)),
                 table,
             }],
             ..ParticleSources::default()

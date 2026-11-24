@@ -82,7 +82,7 @@ pub struct PortableNode {
     pub split_pins: BTreeSet<PinAddress>,
     pub enabled: bool,
     /// Its sources by the ids of the UiNodes beside it, which a paste maps to their copies.
-    pub filter: ParticleFilter,
+    pub filter: ParticleFilter<NodeId>,
 }
 
 impl SceneFile {

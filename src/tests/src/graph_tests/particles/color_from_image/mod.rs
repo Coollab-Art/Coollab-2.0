@@ -11,7 +11,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
+    Dimension, DtnParticleSprites, DtnParticleSystem, MemberId, MinRateFrom, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -70,7 +70,10 @@ fn color_from_image() -> Result<Box<dyn ErasedDataNode>> {
             MinRateFrom::Rules,
         )?;
         system
-            .rule_input(NodeId::new(0, 2), &SlotId::new("image")?)?
+            .rule_input(
+                &MemberId::of_ui_node(NodeId::new(0, 2)),
+                &SlotId::new("image")?,
+            )?
             .connect(image)?;
         for (rule, slot, value) in [
             (1, "rate", Value::Number(NumberValue(3000.0))),
@@ -91,7 +94,10 @@ fn color_from_image() -> Result<Box<dyn ErasedDataNode>> {
             ),
         ] {
             system
-                .rule_input(NodeId::new(0, rule), &SlotId::new(slot)?)?
+                .rule_input(
+                    &MemberId::of_ui_node(NodeId::new(0, rule)),
+                    &SlotId::new(slot)?,
+                )?
                 .connect(graph.add_node(DtnConstantDyn::new(value)))?;
         }
         system
@@ -111,7 +117,7 @@ fn color_from_image() -> Result<Box<dyn ErasedDataNode>> {
 /// The shipped rule file `text`, placed by the UiNode `counter`.
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: NodeId::new(0, counter),
+        id: MemberId::of_ui_node(NodeId::new(0, counter)),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
         filter: Default::default(),

@@ -3,11 +3,11 @@
 use super::dimension::ALIASES;
 use super::system_plan::source_hash;
 use super::{AttributeKey, Dimension, attribute_wgsl_type, role_encoding};
+use crate::particles::MemberId;
 use crate::wgsl_composer::parse_validated_wgsl;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIERS, RESERVED};
 use naga::valid::FunctionInfo;
 use naga::{Expression, Function, Handle, Module, Statement};
-use runtime::NodeId;
 use serde::{Deserialize, Serialize};
 use slots::{ElementRole, Encoding, SlotId};
 use strum::IntoEnumIterator;
@@ -20,13 +20,14 @@ pub(super) const CONDITION: &str = "condition";
 const WRITE_A_CONDITION: &str = "write a WGSL boolean expression over the particle's roles and the columns its Table spawners copy, such as `age > 2.0 && position.y < 0.0`";
 
 /// Which particles pass: those of one of its `sources`, and for which its `condition` holds. The
-/// default lets every particle pass.
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
-pub struct ParticleFilter {
+/// default lets every particle pass. Its sources are its system's members, or as a UiNode authors
+/// it, UiNodes of its scene (`ParticleFilter<NodeId>`).
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct ParticleFilter<Source = MemberId> {
     /// The spawn sources whose particles pass, by the UiNode placing each; empty for every
     /// source. On an Init rule it picks the births the rule joins, at no cost; anywhere else it
     /// tests the hidden attribute of each particle's source (`AttributeKey::Source`).
-    pub sources: Vec<NodeId>,
+    pub sources: Vec<Source>,
     /// A WGSL boolean expression over the particle's roles, each named as rule code names it
     /// (`age > 2.0 && position.y < 0.0`), and over the role-less columns its Table spawners copy
     /// into their particles, each by its name (`weight > 2.0`).
@@ -35,21 +36,38 @@ pub struct ParticleFilter {
     pub condition: Option<String>,
 }
 
-impl ParticleFilter {
+impl<Source> Default for ParticleFilter<Source> {
+    fn default() -> Self {
+        Self {
+            sources: Vec::new(),
+            condition: None,
+        }
+    }
+}
+
+impl<Source: Clone + PartialEq> ParticleFilter<Source> {
     pub fn lets_every_particle_pass(&self) -> bool {
         self.sources.is_empty() && self.condition.is_none()
     }
 
+    /// It, naming `sources` instead of its own.
+    pub fn with_sources<To>(&self, sources: Vec<To>) -> ParticleFilter<To> {
+        ParticleFilter {
+            sources,
+            condition: self.condition.clone(),
+        }
+    }
+
     /// What passes both it and `other`: the sources both name, and both conditions; `None` when
     /// they name no source in common, so that no particle passes.
-    pub fn and(&self, other: &ParticleFilter) -> Option<ParticleFilter> {
+    pub fn and(&self, other: &ParticleFilter<Source>) -> Option<ParticleFilter<Source>> {
         let sources = match (self.sources.is_empty(), other.sources.is_empty()) {
             (true, _) => other.sources.clone(),
             (false, true) => self.sources.clone(),
             (false, false) => {
-                let common: Vec<NodeId> = (self.sources.iter())
+                let common: Vec<Source> = (self.sources.iter())
                     .filter(|source| other.sources.contains(source))
-                    .copied()
+                    .cloned()
                     .collect();
                 if common.is_empty() {
                     return None;
@@ -123,12 +141,12 @@ impl ParticleFilter {
 
 /// The WGSL boolean telling whether the particle whose hidden source `source` reads is of one of
 /// `sources` (`source_hash`); `true` for none, which names every source.
-pub(super) fn source_test(source: &str, sources: &[NodeId]) -> String {
+pub(super) fn source_test(source: &str, sources: &[MemberId]) -> String {
     if sources.is_empty() {
         return "true".to_owned();
     }
     let of_source: Vec<String> = (sources.iter())
-        .map(|id| format!("{source} == {}u", source_hash(*id)))
+        .map(|id| format!("{source} == {}u", source_hash(id)))
         .collect();
     format!("({})", of_source.join(" || "))
 }
@@ -236,7 +254,7 @@ mod tests {
     /// for; none at all when they name no source in common, which no empty list could say.
     #[test]
     fn a_filter_on_top_of_another_passes_what_both_pass() {
-        let source = |counter| NodeId::new(0, counter);
+        let source = |counter| MemberId::new(0, counter);
         let of = |sources: &[u64], condition: Option<&str>| ParticleFilter {
             sources: sources.iter().map(|counter| source(*counter)).collect(),
             condition: condition.map(str::to_owned),

@@ -84,26 +84,26 @@ pub fn turn_off_in(graph: &mut UiGraph, turn_off: &TurnOff) {
 /// particle scene `ui_graph` its rules write over at birth: each column is
 /// its attribute's starting value, which the rule's Set replaces. Never
 /// silent: the UiNode the Table is wired into and the nodes menu say it.
-/// None while its system does not plan, which its compile reports. A pack's
-/// Table, or its rule, is the pack's; one within a pack its scene says.
+/// None while its system does not plan, which its compile reports. A Table
+/// or a rule inside a pack is reported as the pack; an override within one
+/// pack is left to the pack's own scene.
 pub fn overridden_columns(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
     rules: &crate::ParticleRules,
     dimension: Dimension,
-) -> Vec<ColumnOverride> {
+) -> Vec<ColumnOverride<NodeId>> {
     let system_nodes = ParticleSystemUiNodes::of(ParticleSceneParts {
         ui_graph,
         scenes,
         rules,
         dimension,
     });
-    let owner = |id: NodeId| system_nodes.owner_of(id).unwrap_or(id);
     (DtnParticleSystem::overridden_columns(dimension, &system_nodes.sources()).unwrap_or_default())
         .into_iter()
         .map(|overridden| ColumnOverride {
-            ui_node: owner(overridden.ui_node),
-            rule: owner(overridden.rule),
+            ui_node: overridden.ui_node.placing_ui_node(),
+            rule: overridden.rule.placing_ui_node(),
             column: overridden.column,
         })
         .filter(|overridden| overridden.ui_node != overridden.rule)
@@ -169,9 +169,9 @@ pub fn particle_hints(
         hints.push(ParticleHint::NothingInitializesPosition);
     }
     let immortal_births_without_end = (plan.births.iter()).any(|birth| {
-        let endless = match birth.source {
+        let endless = match &birth.source {
             SpawnSource::SpawnerRule(spawner) => (instances.iter())
-                .find(|instance| instance.id == spawner)
+                .find(|instance| instance.id == *spawner)
                 .is_some_and(|instance| instance.rule.stage(StageKind::Ended).is_none()),
             SpawnSource::TableSpawner(_) => true,
             SpawnSource::Population(_) => false,
@@ -212,17 +212,17 @@ fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
 
 /// The conflicts of `parts`' system between its UiNodes, a pack's rules
 /// read as the pack: one within a pack is its own scene's to resolve.
-fn conflicts_of(parts: ParticleSceneParts) -> Vec<Conflict> {
+fn conflicts_of(parts: ParticleSceneParts) -> Vec<Conflict<NodeId>> {
     let system_nodes = ParticleSystemUiNodes::of(parts);
     (DtnParticleSystem::conflicts(parts.dimension, &system_nodes.sources()).unwrap_or_default())
         .iter()
-        .filter_map(|conflict| system_nodes.between_ui_nodes(conflict))
+        .filter_map(|conflict| system_nodes.conflict_as_ui_nodes(conflict))
         .collect()
 }
 
 /// What turning off resolves `conflict`, `winners` winning; `None` when
 /// nothing can.
-fn loser(conflict: &Conflict, winners: &BTreeSet<NodeId>) -> Option<TurnOff> {
+fn loser(conflict: &Conflict<NodeId>, winners: &BTreeSet<NodeId>) -> Option<TurnOff> {
     match conflict {
         Conflict::TwoPopulations(populations) => {
             let kept = kept(populations, winners)?;
@@ -277,6 +277,7 @@ fn kept(candidates: &[NodeId], winners: &BTreeSet<NodeId>) -> Option<NodeId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui_graph::tests::{PACK, with_pack};
     use crate::{ParticleRuleText, ParticleRules, RuleCall, RuleId, TableUse, UiNodeKind};
     use scene_format::SceneId;
     use std::sync::Arc;
@@ -468,25 +469,16 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
     /// rules never conflict with each other here: that is its scene's to resolve.
     #[test]
     fn a_pack_resolves_as_one_rule() {
-        let pack_scene = SceneId::from_raw(20);
-        let pack = crate::ParticleScene::new(
-            UiGraph::of_kinds(pack_scene, vec![rule(SPRAY), rule(CLICK)]),
-            Dimension::Two,
+        let scenes = with_pack(
             CallableScenes::new(),
-            rules(),
+            &rules(),
+            vec![rule(SPRAY), rule(CLICK)],
         );
-        let mut scenes = CallableScenes::new();
-        scenes.insert_keeping_compiles(scene_format::CallableScene::from_source(
-            pack_scene,
-            "pack",
-            scene_format::SceneHashes::of_whole_source(20),
-            pack,
-        ));
         let resolve = |ui_graph: &UiGraph, winners: &[u64]| {
             let winners = winners.iter().map(|counter| id(*counter)).collect();
             resolve_particle_conflicts(ui_graph, &scenes, &rules(), Dimension::Two, &winners)
         };
-        let packed = || UiNodeKind::Scene(crate::SceneCall::new(pack_scene));
+        let packed = || UiNodeKind::Scene(crate::SceneCall::new(PACK));
         assert_eq!(resolve(&graph(vec![packed()]), &[1]), []);
         assert_eq!(
             resolve(&graph(vec![packed(), rule(SPHERE)]), &[2]),

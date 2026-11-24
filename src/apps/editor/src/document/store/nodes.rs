@@ -22,7 +22,7 @@ pub(in crate::document) struct StoredNode {
     /// By `PinAddress::key`: read with [`Self::split_pins`].
     split_pins: BTreeMap<String, bool>,
     pub enabled: bool,
-    pub filter: ParticleFilter,
+    pub filter: ParticleFilter<NodeId>,
 }
 
 impl StoredNode {
@@ -67,7 +67,7 @@ pub(in crate::document) fn set_filter(
     doc: &LoroDoc,
     scene: SceneId,
     id: NodeId,
-    filter: &ParticleFilter,
+    filter: &ParticleFilter<NodeId>,
 ) -> Result<()> {
     write_filter(&node(doc, scene, id)?, filter)
 }
@@ -251,7 +251,7 @@ fn write_enabled(node: &LoroMap, enabled: bool) -> Result<()> {
 }
 
 /// Written whole: an edit of it carries the whole filter.
-fn write_filter(node: &LoroMap, filter: &ParticleFilter) -> Result<()> {
+fn write_filter(node: &LoroMap, filter: &ParticleFilter<NodeId>) -> Result<()> {
     node.insert(FILTER, to_loro(filter)?)
         .internal_context("could not write a node's filter")
 }

@@ -12,6 +12,27 @@ use std::path::Path;
 use std::sync::Arc;
 use tasks::{Config, Tasks};
 
+/// The scene of the particle scene [`with_pack`] makes.
+pub(super) const PACK: SceneId = SceneId::from_raw(20);
+
+/// `scenes` and the particle scene `PACK` of UiNodes of `kinds`, placing `rules`, made against
+/// them: a pack, placed in another particle scene.
+pub(super) fn with_pack(
+    mut scenes: CallableScenes,
+    rules: &crate::ParticleRules,
+    kinds: Vec<UiNodeKind>,
+) -> CallableScenes {
+    let pack = crate::ParticleScene::new(
+        UiGraph::of_kinds(PACK, kinds),
+        compiler::particles::Dimension::Two,
+        scenes.clone(),
+        rules.clone(),
+    );
+    let hashes = SceneHashes::of_whole_source(20);
+    scenes.insert_keeping_compiles(CallableScene::from_source(PACK, "pack", hashes, pack));
+    scenes
+}
+
 const GENERATOR: &str = r#"/*
 {
   "DESCRIPTION": "generator",

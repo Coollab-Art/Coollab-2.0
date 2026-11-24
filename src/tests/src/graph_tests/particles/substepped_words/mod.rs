@@ -10,7 +10,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+    Dimension, DtnParticleSprites, DtnParticleSystem, MemberId, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -32,7 +32,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             ParticleSources {
                 rules: vec![spring],
                 populations: vec![ParticlePopulation {
-                    id: NodeId::new(0, 3),
+                    id: MemberId::of_ui_node(NodeId::new(0, 3)),
                     table,
                 }],
                 ..ParticleSources::default()
@@ -44,7 +44,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let stiffness = 7200.0 * (1.0 - 75_f64.to_radians().cos());
         let stiffness = graph.add_node(DtnConstant::new(NumberValue(stiffness)));
         system
-            .rule_input(NodeId::new(0, 1), &SlotId::new("stiffness")?)?
+            .rule_input(
+                &MemberId::of_ui_node(NodeId::new(0, 1)),
+                &SlotId::new("stiffness")?,
+            )?
             .connect(stiffness)?;
         system
     };
@@ -63,7 +66,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 /// The rule file `text`, placed by the UiNode `counter`.
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: NodeId::new(0, counter),
+        id: MemberId::of_ui_node(NodeId::new(0, counter)),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
         filter: Default::default(),

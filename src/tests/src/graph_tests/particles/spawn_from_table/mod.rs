@@ -10,7 +10,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
+    Dimension, DtnParticleSprites, DtnParticleSystem, MemberId, MinRateFrom, ParticleRuleInstance,
     ParticleSources, ParticleTableSpawner, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -55,12 +55,17 @@ fn spawn_from_table() -> Result<Box<dyn ErasedDataNode>> {
             Dimension::Two,
             ParticleSources {
                 rules: vec![velocity, gravity, lifetime],
-                table_spawners: vec![ParticleTableSpawner { id: spawner, table }],
+                table_spawners: vec![ParticleTableSpawner {
+                    id: MemberId::of_ui_node(spawner),
+                    table,
+                }],
                 ..ParticleSources::default()
             },
             MinRateFrom::Rules,
         )?;
-        system.table_spawner(spawner)?.connect(rows)?;
+        system
+            .table_spawner(&MemberId::of_ui_node(spawner))?
+            .connect(rows)?;
         for (rule, slot, value) in [
             (1, "speed", Value::Number(NumberValue(0.6))),
             (
@@ -78,7 +83,10 @@ fn spawn_from_table() -> Result<Box<dyn ErasedDataNode>> {
             (3, "variation", Value::Normalized(NormalizedValue(0.0))),
         ] {
             system
-                .rule_input(NodeId::new(0, rule), &SlotId::new(slot)?)?
+                .rule_input(
+                    &MemberId::of_ui_node(NodeId::new(0, rule)),
+                    &SlotId::new(slot)?,
+                )?
                 .connect(graph.add_node(DtnConstantDyn::new(value)))?;
         }
         system
@@ -98,7 +106,7 @@ fn spawn_from_table() -> Result<Box<dyn ErasedDataNode>> {
 /// The shipped rule file `text`, placed by the UiNode `counter`.
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: NodeId::new(0, counter),
+        id: MemberId::of_ui_node(NodeId::new(0, counter)),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
         filter: Default::default(),

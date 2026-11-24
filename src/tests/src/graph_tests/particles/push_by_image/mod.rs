@@ -12,7 +12,7 @@ use compiler::data_graph::*;
 use compiler::image::{DtnImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+    Dimension, DtnParticleSprites, DtnParticleSystem, MemberId, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -64,7 +64,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             ParticleSources {
                 rules: vec![push, drag, color, radius],
                 populations: vec![ParticlePopulation {
-                    id: NodeId::new(0, 5),
+                    id: MemberId::of_ui_node(NodeId::new(0, 5)),
                     table: DtnImagePixels::table()?,
                 }],
                 ..ParticleSources::default()
@@ -73,10 +73,16 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         )?;
         system.population()?.connect(grid)?;
         system
-            .rule_input(NodeId::new(0, 1), &SlotId::new("image")?)?
+            .rule_input(
+                &MemberId::of_ui_node(NodeId::new(0, 1)),
+                &SlotId::new("image")?,
+            )?
             .connect(image)?;
         system
-            .rule_input(NodeId::new(0, 1), &SlotId::new("strength")?)?
+            .rule_input(
+                &MemberId::of_ui_node(NodeId::new(0, 1)),
+                &SlotId::new("strength")?,
+            )?
             .connect(strength)?;
         for (rule, slot, value) in [
             (1, "reach", Value::Number(NumberValue(0.05))),
@@ -90,7 +96,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             (4, "variation", Value::Normalized(NormalizedValue(0.0))),
         ] {
             system
-                .rule_input(NodeId::new(0, rule), &SlotId::new(slot)?)?
+                .rule_input(
+                    &MemberId::of_ui_node(NodeId::new(0, rule)),
+                    &SlotId::new(slot)?,
+                )?
                 .connect(graph.add_node(DtnConstantDyn::new(value)))?;
         }
         system
@@ -129,7 +138,7 @@ fn grid(
 /// The shipped rule file `text`, placed by the UiNode `counter`.
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: NodeId::new(0, counter),
+        id: MemberId::of_ui_node(NodeId::new(0, counter)),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
         filter: Default::default(),

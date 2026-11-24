@@ -210,7 +210,7 @@ pub enum Edit {
     /// Recompiles.
     SetFilter {
         id: NodeId,
-        filter: ParticleFilter,
+        filter: ParticleFilter<NodeId>,
     },
     /// Whether one of the UiNode's Bundle pins is split into its members'
     /// pins. The wires into or out of its members are separate edits.

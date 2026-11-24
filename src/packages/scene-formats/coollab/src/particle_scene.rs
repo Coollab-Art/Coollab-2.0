@@ -15,8 +15,8 @@
 
 use crate::RuleId;
 use crate::ui_graph::{
-    ParticleSceneParts, UiGraph, build_particle_scene_graph, pack_pins, particle_rules_min_rate,
-    particle_scene_interface,
+    ParticleSceneParts, UiGraph, build_particle_scene_graph, holds_sources, pack_pins,
+    particle_rules_min_rate, particle_scene_interface,
 };
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
@@ -47,6 +47,8 @@ pub struct ParticleScene {
     interface: Result<Interface>,
     /// Read once: the pins of a pack placing it in another particle scene.
     pack_pins: Result<Arc<Interface>>,
+    /// Read once: whether a pack placing it is a source of its host.
+    holds_sources: bool,
 }
 
 impl ParticleScene {
@@ -64,6 +66,7 @@ impl ParticleScene {
         };
         let interface = particle_scene_interface(parts);
         let pack_pins = pack_pins(parts).map(Arc::new);
+        let holds_sources = holds_sources(parts);
         Self {
             graph,
             dimension,
@@ -71,6 +74,7 @@ impl ParticleScene {
             rules,
             interface,
             pack_pins,
+            holds_sources,
         }
     }
 
@@ -85,6 +89,13 @@ impl ParticleScene {
     /// (`ui_graph::pack_pins`); why it has none when its Inputs collide with them.
     pub fn pack_pins(&self) -> Result<&Arc<Interface>> {
         self.pack_pins.as_ref().map_err(Error::clone)
+    }
+
+    /// Whether its system has a source - a population, a Table spawner or a spawner rule, its
+    /// packs' included: what makes a pack placing it a source of its host, which a filter there
+    /// may name.
+    pub fn holds_sources(&self) -> bool {
+        self.holds_sources
     }
 
     pub(crate) fn parts(&self) -> ParticleSceneParts<'_> {

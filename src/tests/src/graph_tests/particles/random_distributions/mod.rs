@@ -10,7 +10,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -29,13 +29,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             Dimension::Two,
             ParticleSources {
                 rules: vec![ParticleRuleInstance {
-                    id: NodeId::new(0, 1),
+                    id: MemberId::of_ui_node(NodeId::new(0, 1)),
                     rule: Arc::new(reflect_rule(&read_particle_rule(CHECKS)?.source)?),
                     undriven: HashSet::new(),
                     filter: Default::default(),
                 }],
                 populations: vec![ParticlePopulation {
-                    id: NodeId::new(0, 3),
+                    id: MemberId::of_ui_node(NodeId::new(0, 3)),
                     table,
                 }],
                 ..ParticleSources::default()

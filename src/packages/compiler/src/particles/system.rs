@@ -25,12 +25,12 @@ use crate::connect_role_inputs;
 use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
 use crate::gpu_helpers::{DtnAllInOneComputePass, UniformFields};
 use crate::ir::*;
+use crate::particles::MemberId;
 use crate::pin::{
     InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins,
     TypedAtConstruction,
 };
 use crate::table::DtnRowCount;
-use runtime::NodeId;
 use runtime::operations::prelude::*;
 use slots::prelude::FrequencyValue;
 use slots::{
@@ -49,7 +49,7 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_err
 /// toggle is off and the particles its stages run on.
 #[derive(Clone, Debug)]
 pub struct ParticleRuleInstance {
-    pub id: NodeId,
+    pub id: MemberId,
     /// Shared with its reflection, which the editor keeps.
     pub rule: Arc<ReflectedRule>,
     pub undriven: HashSet<ElementRole>,
@@ -85,7 +85,7 @@ pub fn highest_min_rate<'a>(
 /// from Table").
 #[derive(Clone, Debug)]
 pub struct ParticlePopulation {
-    pub id: NodeId,
+    pub id: MemberId,
     pub table: Table,
 }
 
@@ -93,7 +93,7 @@ pub struct ParticlePopulation {
 /// each column playing a role is that attribute's starting value, which a rule's Set writes over.
 #[derive(Clone, Debug)]
 pub struct ParticleTableSpawner {
-    pub id: NodeId,
+    pub id: MemberId,
     pub table: Table,
 }
 
@@ -156,7 +156,7 @@ pub struct DtnParticleSystem {
     min_rate: Option<FrequencyValue>,
     output_table: Table,
     /// Which rule each run-time input is of, in `rule_inputs`' order.
-    rule_input_owners: Vec<(NodeId, SlotId)>,
+    rule_input_owners: Vec<(MemberId, SlotId)>,
     dimension: Dimension,
     /// By id.
     rules: Vec<ParticleRuleInstance>,
@@ -191,7 +191,7 @@ enum SystemMode {
 /// What a pool's callee reads of a Table spawner.
 #[derive(Debug, Clone)]
 pub(super) struct PoolTableSpawner {
-    pub id: NodeId,
+    pub id: MemberId,
     pub table: Table,
     /// Each role a column of its Table plays, its particles' starting value of that attribute
     /// (`spawned_roles`), and that column's id.
@@ -259,11 +259,11 @@ impl DtnParticleSystem {
         let mut tables = Vec::new();
         for population in &sources.populations {
             let roles = table_roles(&population.table, dimension)?;
-            tables.push((SpawnSource::Population(population.id), roles));
+            tables.push((SpawnSource::Population(population.id.clone()), roles));
         }
         for spawner in &sources.table_spawners {
             let roles = spawned_roles(table_roles(&spawner.table, dimension)?);
-            tables.push((SpawnSource::TableSpawner(spawner.id), roles));
+            tables.push((SpawnSource::TableSpawner(spawner.id.clone()), roles));
         }
         let mut overrides = Vec::new();
         for (spawn_source, roles) in tables {
@@ -272,12 +272,12 @@ impl DtnParticleSystem {
                 .internal_context("a Table's births missing from its plan")?;
             for (role, column) in roles {
                 let set = (birth.compositions.get(&AttributeKey::Role(role)))
-                    .and_then(|composition| composition.set);
+                    .and_then(|composition| composition.set.as_ref());
                 match set {
                     Some(Writer::Rule(rule, _)) => overrides.push(ColumnOverride {
-                        ui_node: spawn_source.id(),
+                        ui_node: spawn_source.id().clone(),
                         column,
-                        rule,
+                        rule: rule.clone(),
                     }),
                     Some(Writer::Column(_)) | None => {}
                 }
@@ -302,8 +302,8 @@ impl DtnParticleSystem {
             mut table_spawners,
             renderer_filters,
         } = sources;
-        rules.sort_by_key(|rule| rule.id);
-        table_spawners.sort_by_key(|spawner| spawner.id);
+        rules.sort_by_key(|rule| rule.id.clone());
+        table_spawners.sort_by_key(|spawner| spawner.id.clone());
         let (read_populations, table_spawners) =
             read_sources(dimension, &populations, &table_spawners)?;
         let source = system_source(
@@ -316,7 +316,8 @@ impl DtnParticleSystem {
         let columns = copied_columns_of(&source.table_spawners);
         // Planning reads only the filters of the stages they test: a rule's is the user's anyway.
         for rule in &rules {
-            (rule.filter.verify(&columns, dimension)).map_err(|error| error.attach(rule.id))?;
+            (rule.filter.verify(&columns, dimension))
+                .map_err(|error| error.attach(rule.id.clone()))?;
         }
         let plan = plan_particle_system(&source)?;
         let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
@@ -489,7 +490,7 @@ impl DtnParticleSystem {
 
     /// Each Table spawner whose Table has role-less columns the particle Table leaves out, and
     /// the warning naming them and why.
-    pub fn left_out_columns(&self) -> Vec<(NodeId, Error)> {
+    pub fn left_out_columns(&self) -> Vec<(MemberId, Error)> {
         let SystemMode::Pool { table_spawners, .. } = &self.mode else {
             return Vec::new();
         };
@@ -504,7 +505,7 @@ impl DtnParticleSystem {
                     columns.join(", ")
                 )
                 .fix("the particle Table holds the columns of numbers and of 2- or 4-component vectors, named like no role nor WGSL keyword or function");
-                (spawner.id, warning)
+                (spawner.id.clone(), warning)
             })
             .collect()
     }
@@ -518,12 +519,15 @@ impl DtnParticleSystem {
     }
 
     /// The pin of the Table of the Table spawner placed by `spawner`.
-    pub fn table_spawner(&mut self, spawner: NodeId) -> Result<&mut InputPin<TypedAtConstruction>> {
+    pub fn table_spawner(
+        &mut self,
+        spawner: &MemberId,
+    ) -> Result<&mut InputPin<TypedAtConstruction>> {
         let SystemMode::Pool { table_spawners, .. } = &self.mode else {
             return Err(internal_error!("a fixed population has no Table spawner"));
         };
         let index = (table_spawners.iter())
-            .position(|candidate| candidate.id == spawner)
+            .position(|candidate| candidate.id == *spawner)
             .with_internal_context(|| format!("the system has no Table spawner {spawner}"))?;
         self.table_inputs
             .get_mut(index)
@@ -540,11 +544,11 @@ impl DtnParticleSystem {
     /// The pin of the run-time input `slot` of the rule placed by `rule`.
     pub fn rule_input(
         &mut self,
-        rule: NodeId,
+        rule: &MemberId,
         slot: &SlotId,
     ) -> Result<&mut InputPin<TypedAtConstruction>> {
         let index = (self.rule_input_owners.iter())
-            .position(|(owner, owned)| *owner == rule && owned == slot)
+            .position(|(owner, owned)| owner == rule && owned == slot)
             .with_internal_context(|| format!("the rule {rule} has no run-time input `{slot}`"))?;
         self.rule_inputs
             .get_mut(index)
@@ -553,10 +557,10 @@ impl DtnParticleSystem {
 
     /// The rule placed by a UiNode, and which of its run-time inputs, the pin named `pin` is; `None`
     /// for a pin of no rule's.
-    pub fn rule_of_input(&self, pin: &str) -> Option<(NodeId, &SlotId)> {
+    pub fn rule_of_input(&self, pin: &str) -> Option<(MemberId, &SlotId)> {
         let index = (self.rule_inputs.iter()).position(|input| input.name == pin)?;
         let (rule, slot) = self.rule_input_owners.get(index)?;
-        Some((*rule, slot))
+        Some((rule.clone(), slot))
     }
 
     pub fn output_table(&self) -> &Table {
@@ -609,7 +613,7 @@ impl DtnParticleSystem {
             } => system_source(
                 self.dimension,
                 &self.rules,
-                vec![population_source(population.id, roles)],
+                vec![population_source(population.id.clone(), roles)],
                 &[],
                 &self.renderer_filters,
             )?,
@@ -740,13 +744,14 @@ fn table_roles(table: &Table, dimension: Dimension) -> Result<Vec<(ElementRole, 
 }
 
 /// A column of the Tables of a population or a Table spawner a rule's Set writes over at birth
-/// (`DtnParticleSystem::overridden_columns`).
+/// (`DtnParticleSystem::overridden_columns`), by its system's ids, or read at the UiNodes of the
+/// scene compiled (`ColumnOverride<NodeId>`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ColumnOverride {
-    /// The UiNode - the population or the Table spawner - whose Table holds it.
-    pub ui_node: NodeId,
+pub struct ColumnOverride<Id = MemberId> {
+    /// The population or the Table spawner whose Table holds it.
+    pub ui_node: Id,
     pub column: SlotId,
-    pub rule: NodeId,
+    pub rule: Id,
 }
 
 /// The slot of the Table of a pool's Table spawner at `index`.
@@ -765,13 +770,13 @@ fn read_sources(
     let populations = (populations.iter())
         .map(|population| {
             let roles = table_roles(&population.table, dimension)?;
-            Ok(population_source(population.id, &roles))
+            Ok(population_source(population.id.clone(), &roles))
         })
         .collect::<Result<_>>()?;
     Ok((populations, pool_table_spawners(table_spawners, dimension)?))
 }
 
-fn population_source(id: NodeId, roles: &[(ElementRole, SlotId)]) -> Population {
+fn population_source(id: MemberId, roles: &[(ElementRole, SlotId)]) -> Population {
     Population {
         id,
         roles: roles.iter().map(|(role, _)| *role).collect(),
@@ -819,7 +824,7 @@ fn pool_table_spawners(
             }
         }
         spawners.push(PoolTableSpawner {
-            id: spawner.id,
+            id: spawner.id.clone(),
             table: spawner.table.clone(),
             roles: spawned_roles(playing),
             copied_columns,
@@ -939,7 +944,7 @@ fn copied_encoding(kind: TypeKind) -> std::result::Result<Encoding, NotCopied> {
 impl PoolTableSpawner {
     fn source(&self) -> TableSpawner {
         TableSpawner {
-            id: self.id,
+            id: self.id.clone(),
             roles: self.roles.iter().map(|(role, _)| *role).collect(),
             copied_columns: self.copied_columns.clone(),
         }
@@ -973,7 +978,7 @@ fn system_source<'a>(
         dimension,
         rules: (rules.iter())
             .map(|rule| RuleInstance {
-                id: rule.id,
+                id: rule.id.clone(),
                 rule: &rule.rule,
                 undriven: rule.undriven.clone(),
                 filter: rule.filter.clone(),
@@ -1163,7 +1168,7 @@ fn output_contract(
 fn rule_slots(
     rules: &[ParticleRuleInstance],
     dimension: Dimension,
-) -> Result<Vec<(InputSlot, (NodeId, SlotId))>> {
+) -> Result<Vec<(InputSlot, (MemberId, SlotId))>> {
     let mut slots = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
         let inputs = (rule.rule.inputs(dimension)).with_internal_context(|| {
@@ -1174,13 +1179,13 @@ fn rule_slots(
                 continue;
             }
             let mut slot = input.clone();
-            // Its label the input's, not its id among the system's: one rule placed twice in a
-            // unit (a particle scene's packs) declares the value it reads once.
+            // Labelled as the rule labels it, never by its id among the system's inputs: the value
+            // it reads is the rule UiNode's input.
             slot.label = Some(input.label().to_owned());
             slot.contract.id = rule_slot_id(index, &input.contract.id)?;
             // Its condition names the rule's toggles, which are compiled in, not inputs.
             slot.contract.used_when = None;
-            slots.push((slot, (rule.id, input.contract.id.clone())));
+            slots.push((slot, (rule.id.clone(), input.contract.id.clone())));
         }
     }
     Ok(slots)
@@ -1200,7 +1205,7 @@ struct CalleeParts<'a> {
     interface: &'a Interface,
     bound_types: &'a BoundTypes,
     /// Which rule each run-time input is of, in the interface's order.
-    rule_input_owners: &'a [(NodeId, SlotId)],
+    rule_input_owners: &'a [(MemberId, SlotId)],
     renderer_filters: &'a [ParticleFilter],
 }
 
@@ -1377,7 +1382,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     // Its one source is its population.
     let population = population_birth(parts.plan)?.source.id();
     for (index, filter) in parts.renderer_filters.iter().enumerate() {
-        let sources = match filter.sources.is_empty() || filter.sources.contains(&population) {
+        let sources = match filter.sources.is_empty() || filter.sources.contains(population) {
             true => DrawnSources::AllOfThem,
             false => DrawnSources::NoneOfThem,
         };
@@ -1403,14 +1408,14 @@ fn binding_of<'a>(kernel: &'a Kernel, key: &AttributeKey) -> Result<&'a str> {
 }
 
 /// The call's argument for each rule's run-time input, by the rule and the input's slot.
-pub(super) type RuleArguments = HashMap<(NodeId, SlotId), OutputPin<TypedAtConstruction>>;
+pub(super) type RuleArguments = HashMap<(MemberId, SlotId), OutputPin<TypedAtConstruction>>;
 
 /// What feeds `input`: the call's argument for its rule's input.
 pub(super) fn rule_argument(
     rule_arguments: &RuleArguments,
     input: &BoundInput,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    (rule_arguments.get(&(input.rule, input.slot.clone())))
+    (rule_arguments.get(&(input.rule.clone(), input.slot.clone())))
         .cloned()
         .with_internal_context(|| {
             format!(
@@ -1598,7 +1603,7 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
                     instance(2, INIT_VELOCITY, "speed", None),
                 ],
                 populations: vec![ParticlePopulation {
-                    id: NodeId::new(0, 3),
+                    id: MemberId::new(0, 3),
                     table,
                 }],
                 ..ParticleSources::default()
@@ -1609,7 +1614,7 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
         system.population().unwrap().connect(population).unwrap();
         for (rule, slot) in [(1, "strength"), (2, "speed")] {
             system
-                .rule_input(NodeId::new(0, rule), &SlotId::new(slot).unwrap())
+                .rule_input(&MemberId::new(0, rule), &SlotId::new(slot).unwrap())
                 .unwrap()
                 .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
                 .unwrap();
@@ -1645,7 +1650,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(
         )
         .unwrap();
         let rule = ParticleRuleInstance {
-            id: NodeId::new(0, 1),
+            id: MemberId::new(0, 1),
             rule: Arc::new(
                 reflect_rule(&ParticleRuleSource {
                     wgsl: COLOR_FROM_IMAGE.to_owned(),
@@ -1666,7 +1671,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(
             ParticleSources {
                 rules: vec![rule],
                 populations: vec![ParticlePopulation {
-                    id: NodeId::new(0, 3),
+                    id: MemberId::new(0, 3),
                     table,
                 }],
                 ..ParticleSources::default()
@@ -1676,7 +1681,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(
         .unwrap();
         system.population().unwrap().connect(population).unwrap();
         system
-            .rule_input(NodeId::new(0, 1), &SlotId::new("image").unwrap())
+            .rule_input(&MemberId::new(0, 1), &SlotId::new("image").unwrap())
             .unwrap()
             .connect(image)
             .unwrap();
@@ -1722,7 +1727,7 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
         )
         .unwrap();
         system
-            .rule_input(NodeId::new(0, 1), &SlotId::new("speed").unwrap())
+            .rule_input(&MemberId::new(0, 1), &SlotId::new("speed").unwrap())
             .unwrap()
             .connect(scene.add_node(DtnConstant::new(NumberValue(1.0))))
             .unwrap();
@@ -1752,7 +1757,7 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
                 UpdateRate::EveryFrame,
             )
             .unwrap();
-            call.call_site = Some(NodeId::new(0, counter));
+            call.call_site = Some(runtime::NodeId::new(0, counter));
             placed.push(graph.add_node(call).output_pin().unwrap());
         }
         graph.set_output(placed[0].clone());
@@ -1780,7 +1785,7 @@ fn init() -> InitOut { var at = Vec(); at.x = offset(); return InitOut(at); }
     fn an_init_rule_overrides_a_population_column_and_says_so() {
         let table = words();
         let population = ParticlePopulation {
-            id: NodeId::new(0, 3),
+            id: MemberId::new(0, 3),
             table: table.clone(),
         };
         let sources = ParticleSources {
@@ -1791,9 +1796,9 @@ fn init() -> InitOut { var at = Vec(); at.x = offset(); return InitOut(at); }
         assert_eq!(
             DtnParticleSystem::overridden_columns(Dimension::Two, &sources).unwrap(),
             [ColumnOverride {
-                ui_node: NodeId::new(0, 3),
+                ui_node: MemberId::new(0, 3),
                 column: SlotId::new("position").unwrap(),
-                rule: NodeId::new(0, 1),
+                rule: MemberId::new(0, 1),
             }]
         );
         let untouched = ParticleSources {
@@ -1811,7 +1816,7 @@ fn init() -> InitOut { var at = Vec(); at.x = offset(); return InitOut(at); }
             DtnParticleSystem::new(Dimension::Two, sources, MinRateFrom::Rules).unwrap();
         system.population().unwrap().connect(parameter).unwrap();
         system
-            .rule_input(NodeId::new(0, 1), &SlotId::new("offset").unwrap())
+            .rule_input(&MemberId::new(0, 1), &SlotId::new("offset").unwrap())
             .unwrap()
             .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
             .unwrap();
@@ -1851,7 +1856,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
         assert!(system.population().is_err());
         for (rule, slot) in [(1, "speed"), (2, "strength")] {
             system
-                .rule_input(NodeId::new(0, rule), &SlotId::new(slot).unwrap())
+                .rule_input(&MemberId::new(0, rule), &SlotId::new(slot).unwrap())
                 .unwrap()
                 .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
                 .unwrap();
@@ -1875,7 +1880,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
     /// reads among the others.
     #[test]
     fn a_filtered_renderer_s_table_compiles_in_both_modes() {
-        let filter = |sources: Vec<NodeId>| ParticleFilter {
+        let filter = |sources: Vec<MemberId>| ParticleFilter {
             sources,
             condition: Some("position.y > 0.0".to_owned()),
         };
@@ -1883,7 +1888,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
             Dimension::Two,
             ParticleSources {
                 rules: vec![instance(1, SPRAY, "speed", None)],
-                renderer_filters: vec![filter(vec![NodeId::new(0, 1)]), filter(Vec::new())],
+                renderer_filters: vec![filter(vec![MemberId::new(0, 1)]), filter(Vec::new())],
                 ..ParticleSources::default()
             },
             MinRateFrom::Rules,
@@ -1895,10 +1900,10 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
             ParticleSources {
                 rules: vec![instance(1, GRAVITY, "strength", None)],
                 populations: vec![ParticlePopulation {
-                    id: NodeId::new(0, 3),
+                    id: MemberId::new(0, 3),
                     table: table.clone(),
                 }],
-                renderer_filters: vec![filter(vec![NodeId::new(0, 3)])],
+                renderer_filters: vec![filter(vec![MemberId::new(0, 3)])],
                 ..ParticleSources::default()
             },
             MinRateFrom::Rules,
@@ -1914,7 +1919,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
                     .unwrap();
             }
             system
-                .rule_input(NodeId::new(0, rule), &SlotId::new(slot).unwrap())
+                .rule_input(&MemberId::new(0, rule), &SlotId::new(slot).unwrap())
                 .unwrap()
                 .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
                 .unwrap();
@@ -1951,7 +1956,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             Dimension::Two,
             ParticleSources {
                 rules: vec![ParticleRuleInstance {
-                    id: NodeId::new(0, 1),
+                    id: MemberId::new(0, 1),
                     rule: Arc::new(rule),
                     undriven: HashSet::new(),
                     filter: Default::default(),
@@ -1974,7 +1979,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             let mut graph = DataGraph::new();
             let table = words();
             let population = population.then(|| ParticlePopulation {
-                id: NodeId::new(0, 3),
+                id: MemberId::new(0, 3),
                 table: table.clone(),
             });
             let fixed = population.is_some();
@@ -2005,7 +2010,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             };
             for (rule, slot) in inputs {
                 system
-                    .rule_input(NodeId::new(0, *rule), &SlotId::new(*slot).unwrap())
+                    .rule_input(&MemberId::new(0, *rule), &SlotId::new(*slot).unwrap())
                     .unwrap()
                     .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
                     .unwrap();
@@ -2034,7 +2039,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             ParticleSources {
                 rules: vec![instance(2, GRAVITY, "strength", None)],
                 populations: vec![ParticlePopulation {
-                    id: NodeId::new(0, 3),
+                    id: MemberId::new(0, 3),
                     table: table.clone(),
                 }],
                 ..ParticleSources::default()
@@ -2045,7 +2050,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
         system.population().unwrap().connect(population).unwrap();
         system
-            .rule_input(NodeId::new(0, 2), &SlotId::new("strength").unwrap())
+            .rule_input(&MemberId::new(0, 2), &SlotId::new("strength").unwrap())
             .unwrap()
             .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
             .unwrap();
@@ -2085,7 +2090,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         let sources = ParticleSources {
             rules: vec![instance(2, GRAVITY, "strength", None)],
             table_spawners: vec![ParticleTableSpawner {
-                id: NodeId::new(0, 3),
+                id: MemberId::new(0, 3),
                 table,
             }],
             ..ParticleSources::default()
@@ -2116,7 +2121,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         )
         .unwrap();
         let spawner = ParticleTableSpawner {
-            id: NodeId::new(0, 3),
+            id: MemberId::new(0, 3),
             table: table.clone(),
         };
         let overriding = ParticleSources {
@@ -2127,9 +2132,9 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         assert_eq!(
             DtnParticleSystem::overridden_columns(Dimension::Two, &overriding).unwrap(),
             [ColumnOverride {
-                ui_node: NodeId::new(0, 3),
+                ui_node: MemberId::new(0, 3),
                 column: SlotId::new("position").unwrap(),
-                rule: NodeId::new(0, 1),
+                rule: MemberId::new(0, 1),
             }]
         );
 
@@ -2146,12 +2151,12 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         )
         .unwrap();
         system
-            .table_spawner(NodeId::new(0, 3))
+            .table_spawner(&MemberId::new(0, 3))
             .unwrap()
             .connect(parameter)
             .unwrap();
         system
-            .rule_input(NodeId::new(0, 2), &SlotId::new("strength").unwrap())
+            .rule_input(&MemberId::new(0, 2), &SlotId::new("strength").unwrap())
             .unwrap()
             .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
             .unwrap();
@@ -2160,7 +2165,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         assert!(!members.iter().any(|member| member.id.as_str() == "text"));
         let left_out = system.left_out_columns();
         assert!(
-            matches!(&left_out[..], [(spawner, _)] if *spawner == NodeId::new(0, 3)),
+            matches!(&left_out[..], [(spawner, _)] if *spawner == MemberId::new(0, 3)),
             "{left_out:?}"
         );
         let outputs = graph.add_node(system);
@@ -2187,7 +2192,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             )
             .unwrap()
         };
-        let (first, second) = (NodeId::new(0, 3), NodeId::new(0, 4));
+        let (first, second) = (MemberId::new(0, 3), MemberId::new(0, 4));
         let weighted = ParticleFilter {
             sources: Vec::new(),
             condition: Some("weight > 1.0 && heading.x > 0.0".to_owned()),
@@ -2203,7 +2208,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
                     table: table(TypeKind::Vector2),
                 },
                 ParticleTableSpawner {
-                    id: second,
+                    id: second.clone(),
                     table: table(TypeKind::Number),
                 },
             ],
@@ -2222,13 +2227,13 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
                 DataType::Slot(spawner.table.slot_type()),
             );
             system
-                .table_spawner(spawner.id)
+                .table_spawner(&spawner.id)
                 .unwrap()
                 .connect(parameter)
                 .unwrap();
         }
         system
-            .rule_input(NodeId::new(0, 2), &SlotId::new("strength").unwrap())
+            .rule_input(&MemberId::new(0, 2), &SlotId::new("strength").unwrap())
             .unwrap()
             .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
             .unwrap();
@@ -2279,7 +2284,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             ParticleSources {
                 rules: vec![instance(1, GRAVITY, "strength", Some(FrequencyValue(60.0)))],
                 populations: vec![ParticlePopulation {
-                    id: NodeId::new(0, 3),
+                    id: MemberId::new(0, 3),
                     table: words(),
                 }],
                 ..ParticleSources::default()
@@ -2315,7 +2320,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             ParticleSources {
                 rules: vec![instance(1, GRAVITY, "strength", None)],
                 populations: vec![ParticlePopulation {
-                    id: NodeId::new(0, 3),
+                    id: MemberId::new(0, 3),
                     table,
                 }],
                 ..ParticleSources::default()
@@ -2366,7 +2371,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         })
         .unwrap();
         ParticleRuleInstance {
-            id: NodeId::new(0, counter),
+            id: MemberId::new(0, counter),
             rule: Arc::new(rule),
             undriven: HashSet::new(),
             filter: Default::default(),
