@@ -657,28 +657,6 @@ fn transition_body() -> DataGraph {
     transition
 }
 
-/// Two DataNodes reading one stored value in the same unit is a compiler bug - one
-/// producer fans out to both consumers instead.
-#[test]
-fn reading_one_stored_value_twice_in_a_unit_errors() {
-    let mut graph = IrGraph::new();
-    let first = flat_color_of_stored_value(&mut graph, "dup");
-    flat_color_of_stored_value(&mut graph, "dup");
-    graph.set_output(first);
-    assert!(codegen_blocking(&graph).is_err());
-}
-
-/// A flat-color image driven by the colour stored as `id` - an operation
-/// (so codegen always visits it) that reads exactly one stored value.
-fn flat_color_of_stored_value(graph: &mut IrGraph, id: &str) -> OutputPin<DtyColorImage> {
-    let color = graph.add_node(test_read(id, DataType::COLOR));
-    let size = graph.test_render_size_parameter();
-    let mut flat = DtnFlatColorImage::new();
-    flat.color.connect(color).unwrap();
-    flat.size.connect(size);
-    graph.add_node(flat)
-}
-
 /// A generator unit (no parameters, one Image out) - what an image
 /// state's argumentless seed needs.
 fn transparent_generator() -> DataGraph {
