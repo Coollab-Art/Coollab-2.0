@@ -189,8 +189,8 @@ impl Output for WindowOutput {
 /// root's conversion), so a transparent pixel shows black rather than its
 /// colour. Otherwise premultiplied, but for a compositor that multiplies
 /// itself. An `*Srgb` format encodes in hardware, so it is handed linear
-/// light. A display colour is clamped into [0, 1] on the way, by the root's
-/// conversion to it; one of extended range (`Rgba16Float`) holds light.
+/// light. A `Color` is clamped into [0, 1] on the way, by the root's
+/// conversion to it; one of extended range (`Rgba16Float`) holds `Radiance`.
 fn surface_encoding(
     format: wgpu::TextureFormat,
     alpha_mode: wgpu::CompositeAlphaMode,

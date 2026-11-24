@@ -256,8 +256,8 @@ fn plug_as_is(from: &SlotType, to: &SlotType) -> Plug {
 }
 
 /// The values a source can send: the domain it declares, or its kind's. A
-/// kind with no domain sends anything once read as a number (light's
-/// luminance, a display colour's past 1).
+/// kind with no domain sends anything once read as a number (`Radiance`'s
+/// luminance, a `Color`'s past 1).
 fn source_range(slot_type: &SimpleType, declared: Option<&Domain>) -> Domain {
     declared
         .copied()
@@ -470,12 +470,12 @@ mod tests {
         assert_eq!(
             fit_of(luminance),
             Some(Domain::UNIT),
-            "a display colour can overshoot"
+            "a Color can overshoot"
         );
         assert_eq!(
             fit_of(plugged(TypeKind::Radiance, TypeKind::Normalized)),
             Some(Domain::UNIT),
-            "light's luminance can exceed 1"
+            "Radiance's luminance can exceed 1"
         );
         let integer = plugged(TypeKind::Integer, TypeKind::Normalized);
         assert_eq!(kind_of(integer.clone()), Some(KindStep::Narrowed));

@@ -53,11 +53,11 @@ pub enum TypeKind {
     /// (`InputSlotContract::options`).
     Enum,
     Event,
-    /// A display colour: 1 is the display's white. It may overshoot
+    /// Display-referred: 1 is the display's white. It may overshoot
     /// (additive accumulation, a feedback buffer). It differs from `Radiance`
     /// in meaning, not range: `271-Color and Radiance.md`.
     Color,
-    /// Scene-referred light, unbounded and linear (a renderer's, a camera's,
+    /// Scene-referred, unbounded and linear (a renderer's, a camera's,
     /// an HDR file's): 1 is the reference white.
     Radiance,
     Angle,
@@ -738,7 +738,7 @@ impl SimpleType {
     /// image is a subtype of: what an image of any colour is declared until
     /// a placement binds it.
     pub const RADIANCE_IMAGE: SimpleType = SimpleType::image(TypeKind::Radiance).with_alpha();
-    /// Display colours with alpha: what an ISF reads and shows.
+    /// `Color`s with alpha: what an ISF reads and shows.
     pub const COLOR_IMAGE: SimpleType = SimpleType::image(TypeKind::Color).with_alpha();
 
     pub fn new(kind: TypeKind, shape: Shape, wrappers: Wrappers) -> Result<Self> {
@@ -1075,7 +1075,7 @@ impl TypeKind {
         crate::Domain::of_kind(self).is_some()
     }
 
-    /// A display colour or light: what a colour encoding stores.
+    /// `Color` or `Radiance`: what a colour encoding stores.
     pub fn is_color(&self) -> bool {
         matches!(self, TypeKind::Color | TypeKind::Radiance)
     }
@@ -1142,7 +1142,7 @@ impl TypeKind {
 
 /// The kinds `kind` converts into with a single sensible reading: a value kept
 /// (`Integer` into `Number`), a greyscale read as grey (`Number` into
-/// `Color`), a display colour read as light (1 is the reference white), a
+/// `Color`), a `Color` read as `Radiance` (1 is the reference white), a
 /// meaningful vector read as a generic one.
 fn superkinds(kind: TypeKind) -> &'static [TypeKind] {
     match kind {

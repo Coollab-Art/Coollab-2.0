@@ -358,7 +358,7 @@ pub struct TexelSteps {
     pub tonemap: bool,
     /// `Radiance` from relative to the reference white to nits.
     pub to_nits: bool,
-    /// A display colour's channels into [0, 1], in straight light: what
+    /// A `Color`'s channels into [0, 1], in straight light: what
     /// the compiler narrows an overshoot into an encoding in range by.
     pub clamp_into_range: bool,
     pub encode_srgb: bool,

@@ -3,7 +3,8 @@ use slots::prelude::{ImageEncodingValue, Value};
 
 /// The join of its `Color` images' encodings (`Encoding::join`), keyed by
 /// the encoding it gives (`KeyKind::Output`): what reads it runs again only
-/// when the join changes, not each time its images do.
+/// when the join changes, not each time its images do. See
+/// `294-Declared Image Kinds and the Encoding Join.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpJoinImageEncodings {
     pub images: Vec<InputPin<DtyColorImage>>,

@@ -3,7 +3,7 @@ use crate::RadianceToColor;
 use serde::{Deserialize, Serialize};
 use utils::{FloatBits, OptionExt, Result, ResultExt, internal_error, user_error};
 
-/// How a display colour is stored: a unorm width holds [0, 1], a float one
+/// How a `Color` is stored: a unorm width holds [0, 1], a float one
 /// says whether it holds more. See `271-Color and Radiance.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum ColorStorage {
@@ -15,7 +15,7 @@ pub enum ColorStorage {
     },
 }
 
-/// Which display colours a float encoding holds.
+/// Which `Color`s a float encoding holds.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum ColorRange {
     /// [0, 1] only, as its producer promises (a tonemapped render, a 16-bit
@@ -26,7 +26,7 @@ pub enum ColorRange {
     Overshoot,
 }
 
-/// What light is measured in. See `271-Color and Radiance.md`.
+/// What `Radiance` is measured in. See `271-Color and Radiance.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum RadianceUnit {
     /// 1 is the reference white: what renderers and EXR files produce, and a
@@ -38,7 +38,7 @@ pub enum RadianceUnit {
 }
 
 /// The luminance of the reference white, in nits (BT.2408): what converts
-/// light between `RadianceUnit`s.
+/// `Radiance` between `RadianceUnit`s.
 pub const REFERENCE_WHITE_IN_NITS: f32 = 203.;
 
 impl RadianceUnit {
@@ -259,7 +259,8 @@ impl Encoding {
 
     /// The `Color` encoding a shader renders the images into: the widest
     /// storage, a float one overshooting. Errs (internal) on none, a
-    /// non-`Color`, or encodings disagreeing on their space or alpha.
+    /// non-`Color`, or encodings disagreeing on their space or alpha. See
+    /// `294-Declared Image Kinds and the Encoding Join.md`.
     pub fn join(encodings: impl IntoIterator<Item = Encoding>) -> Result<Encoding> {
         let mut joined: Option<(ColorStorage, ColorSpace, AlphaEncoding)> = None;
         for encoding in encodings {
@@ -334,7 +335,7 @@ impl Encoding {
         self.alpha().is_some_and(AlphaEncoding::has_alpha)
     }
 
-    /// Its colour space, for a colour: light's is linear.
+    /// Its colour space, for a colour: `Radiance`'s is linear.
     pub fn color_space(&self) -> Option<ColorSpace> {
         match self {
             Encoding::Color { space, .. } => Some(*space),
@@ -343,8 +344,8 @@ impl Encoding {
         }
     }
 
-    /// What its light is measured in, for a colour: a display colour's 1 is
-    /// the reference white, as it is read as light (`Color < Radiance`).
+    /// What it is measured in, for a colour: a `Color`'s 1 is the reference
+    /// white, as it is read as `Radiance` (`Color < Radiance`).
     pub fn radiance_unit(&self) -> Option<RadianceUnit> {
         match self {
             Encoding::Color { .. } => Some(RadianceUnit::Relative),
@@ -353,8 +354,8 @@ impl Encoding {
         }
     }
 
-    /// Whether it holds display colours in [0, 1] only: a unorm width, or a
-    /// float one its producer promises in range. Never light.
+    /// Whether it holds `Color`s in [0, 1] only: a unorm width, or a
+    /// float one its producer promises in range. Never `Radiance`.
     pub fn is_in_range(&self) -> bool {
         match self {
             Encoding::Color { storage, .. } => storage.is_in_range(),
@@ -363,13 +364,13 @@ impl Encoding {
     }
 
     /// Whether data in this encoding, converted into `to`, is clamped into
-    /// [0, 1]: an overshoot - a display colour past 1, or light - read where
+    /// [0, 1]: an overshoot - a `Color` past 1, or `Radiance` - read where
     /// only [0, 1] is held.
     pub fn is_clamped_into(&self, to: &Encoding) -> bool {
         self.kind().is_color() && !self.is_in_range() && to.is_in_range()
     }
 
-    /// The same display colour encoding, holding [0, 1] only: what a reading
+    /// The same `Color` encoding, holding [0, 1] only: what a reading
     /// into [0, 1] (a tonemap, a clamp) produces. Any other encoding as it is.
     pub fn narrowed_into_range(self) -> Encoding {
         match self {
@@ -387,8 +388,8 @@ impl Encoding {
     }
 
     /// Whether data in this encoding is data in `other`, bit for bit: the
-    /// same encoding, a display colour in range in the overshooting twin of
-    /// its float encoding, or one in linear light as light of the same float
+    /// same encoding, a `Color` in range in the overshooting twin of its
+    /// float encoding, or one in linear light as `Radiance` of the same float
     /// width and alpha, measured relative to the reference white
     /// (`Color < Radiance`).
     pub fn holds_as(&self, other: &Encoding) -> bool {
@@ -422,7 +423,7 @@ impl Encoding {
         self.color_space() == other.color_space() && self.alpha() == other.alpha()
     }
 
-    /// How a colour is stored: light's overshoots.
+    /// How a colour is stored: `Radiance`'s overshoots.
     pub fn color_storage(&self) -> Option<ColorStorage> {
         match self {
             Encoding::Color { storage, .. } => Some(*storage),

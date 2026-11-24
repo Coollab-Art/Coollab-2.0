@@ -1,7 +1,7 @@
 use crate::{AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth};
 use serde::{Deserialize, Serialize};
 
-/// A display colour as a picker shows it, in `ColorValue::ENCODING`: it may
+/// A `Color` as a picker shows it, in `ColorValue::ENCODING`: it may
 /// overshoot, typed past 1.
 #[derive(
     Serialize,

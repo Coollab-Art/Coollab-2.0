@@ -27,9 +27,9 @@ pub struct InputSlotContract {
     /// Table whole, its extra columns included, and an output the same as it
     /// (`OutputContent::SameAs`) gives them back. Its declared members still
     /// accept what they list; the others take what arrives. A simple input
-    /// is generic only as "any colour", declared light and bound to the
-    /// colour kind wired into it: a blur of a display colour gives one, of
-    /// light light. See [`BoundTypes`].
+    /// is generic only as "any colour", declared `Radiance` and bound to
+    /// the colour kind wired into it: a blur of a `Color` gives one, of
+    /// `Radiance` `Radiance`. See [`BoundTypes`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub generic: bool,
     #[serde(default, skip_serializing_if = "Feeding::takes_a_wire")]
@@ -724,7 +724,7 @@ impl Signature {
         match &input.content {
             InputContent::Simple(simple) => {
                 // "Any colour" accepts what it declares when bound to a
-                // display colour, its light part checked on its own.
+                // `Color`, its `Radiance` part checked on its own.
                 let accepted_kind = match input.generic {
                     true => {
                         verify_any_colour(simple)?;
@@ -810,7 +810,7 @@ impl Signature {
         Ok(())
     }
 
-    /// What `input` accepts holds `kind`, its kind (or the display colour
+    /// What `input` accepts holds `kind`, its kind (or the `Color`
     /// "any colour" may be bound to), accepts something, reads only inputs
     /// that exist, and stores an alpha exactly for a type with one.
     fn verify_accepts(&self, input: &SimpleInput, kind: &TypeKind) -> Result<()> {
@@ -1368,7 +1368,7 @@ mod tests {
         let numbers = SimpleType::single(TypeKind::Number);
         assert!(joining(numbers, &["image"], images()).verify().is_err());
         let radiance = InputSlotContract::new(
-            id("light"),
+            id("radiance"),
             SimpleType::RADIANCE_IMAGE,
             Accepts::only(Encoding::radiance(
                 FloatWidth::F16,
@@ -1378,9 +1378,13 @@ mod tests {
         );
         let with_radiance = vec![image("image"), radiance];
         assert!(
-            joining(SimpleType::COLOR_IMAGE, &["image", "light"], with_radiance)
-                .verify()
-                .is_err(),
+            joining(
+                SimpleType::COLOR_IMAGE,
+                &["image", "radiance"],
+                with_radiance
+            )
+            .verify()
+            .is_err(),
             "a `Radiance` input joins nothing"
         );
         let premultiplied = InputSlotContract::new(

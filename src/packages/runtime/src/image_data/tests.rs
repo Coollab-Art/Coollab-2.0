@@ -489,8 +489,8 @@ const LIGHT_F32: Encoding = Encoding::Radiance {
     alpha: AlphaEncoding::Straight,
 };
 
-/// Linear display colours, kept past 1: what a reading's result is read back
-/// in, a tonemap applying only into a display colour.
+/// Linear `Color`s, kept past 1: what a reading's result is read back
+/// in, a tonemap applying only into a `Color`.
 const LINEAR_COLOR_F32: Encoding = Encoding::Color {
     storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
     space: ColorSpace::LinearSrgb,
@@ -781,7 +781,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             };
             (image, value, to, subtype)
         });
-    // A display colour read as light, from its pixel in an sRGB image.
+    // A `Color` read as `Radiance`, from its pixel in an sRGB image.
     let lights = [[0.6, 0.2, 0.05], [0.9, 0.5, 0.]]
         .into_iter()
         .map(|linear| {
@@ -854,7 +854,7 @@ fn float_pixel(pixel: [f32; 4], encoding: Encoding) -> ImageData {
     )
 }
 
-/// Light converted to nits is scaled by the reference white.
+/// `Radiance` converted to nits is scaled by the reference white.
 #[test]
 fn light_is_scaled_into_nits() {
     let relative = float_pixel([0.002, 0.001, 0., 1.], LIGHT_F32);
@@ -869,7 +869,7 @@ fn light_is_scaled_into_nits() {
     assert!((f32::from(green) - expected(0.001)).abs() <= 1., "{green}");
 }
 
-/// A display colour overshooting, read where only [0, 1] is, is clamped in
+/// A `Color` overshooting, read where only [0, 1] is, is clamped in
 /// straight light, then premultiplied: half-transparent red at 2 is half
 /// red, not a full red its premultiplication would reach unclamped. The CPU
 /// clamps a value the same way at a uniform's write.

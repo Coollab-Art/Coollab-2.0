@@ -64,7 +64,7 @@ const WORLD_POSITION_ENCODING: Encoding = Encoding::Position3D {
 const OCCLUSION_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::F16);
 /// What the SSAO passes compute: how much ambient light reaches a pixel.
 const AMBIENT_OCCLUSION_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::U8);
-/// What the image-based lighting precomputes from the environment: light,
+/// What the image-based lighting precomputes from the environment: `Radiance`,
 /// with no alpha.
 const IBL_ENCODING: Encoding = Encoding::Radiance {
     width: FloatWidth::F16,

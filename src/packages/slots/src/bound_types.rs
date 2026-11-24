@@ -4,7 +4,7 @@
 //! from the types of the outputs wired in: the call needs its pins' types to
 //! be wired at all, and a compiled scene is compiled once per set of bound
 //! types. A generic input is a Bundle (any Table holding its members) or
-//! "any colour" (a display colour or light, one value or an image). The encodings those parts are produced in are resolved later,
+//! "any colour" (a `Color` or `Radiance`, one value or an image). The encodings those parts are produced in are resolved later,
 //! after expansion (`resolve_produced`). See `260-Generic Interfaces.md`.
 
 use crate::{
@@ -65,7 +65,7 @@ impl Interface {
 
     /// Binds each generic input to the type `wired` gives for it, what is
     /// wired into it whole: a Bundle to that type, "any colour" to the
-    /// colour kind of what is wired into it, a display colour when nothing
+    /// colour kind of what is wired into it, a `Color` when nothing
     /// is (`bound_colour`). Errs, as the user's, on a generic Bundle wired
     /// nothing, or a type its declared one is no supertype of.
     pub fn bind(&self, wired: impl Fn(&SlotId) -> Option<SlotType>) -> Result<BoundTypes> {
@@ -464,8 +464,8 @@ mod tests {
         blurs().signature().verify().unwrap();
     }
 
-    /// Light stays light; a display colour, a grey and nothing wired (a
-    /// black image plugs it) bind a display colour; the input keeps the
+    /// `Radiance` stays `Radiance`; a `Color`, a grey and nothing wired (a
+    /// black image plugs it) bind a `Color`; the input keeps the
     /// shape and alpha it declares.
     #[test]
     fn a_generic_colour_input_binds_the_colour_kind_wired_into_it() {
@@ -572,7 +572,7 @@ mod tests {
         ));
         assert!(
             !verifies(SimpleType::COLOR_IMAGE, srgb_any_width()),
-            "a display colour binds only itself"
+            "a Color binds only itself"
         );
         assert!(!verifies(
             SimpleType::shaped(TypeKind::Radiance, Shape::Buffer).with_alpha(),

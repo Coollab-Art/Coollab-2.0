@@ -260,6 +260,8 @@ pub enum Produces {
     /// The join of what the `Color` inputs named received, after their
     /// conversions (`Encoding::join`): an image rendered from all of them,
     /// in the widest of their storages, the space and alpha they agree on.
+    /// Resolved at compile time when each is known, at runtime otherwise
+    /// (`294-Declared Image Kinds and the Encoding Join.md`).
     Join(Vec<SlotId>),
 }
 
@@ -476,8 +478,8 @@ mod tests {
         );
     }
 
-    /// A display colour in range in a float width is its overshooting twin,
-    /// and in linear light it is light, bit for bit: it needs no conversion
+    /// A `Color` in range in a float width is its overshooting twin, and in
+    /// linear light it is `Radiance`, bit for bit: it needs no conversion
     /// where either is accepted.
     #[test]
     fn a_colour_in_range_is_accepted_as_its_wider_twins() {

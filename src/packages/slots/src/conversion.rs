@@ -35,8 +35,8 @@ pub enum WireReading {
     /// declares (`Accepts::radiance_to_color`), tonemapped by default. Into
     /// an image, the encoding conversion applies it, as an alpha step.
     RadianceToColor(RadianceToColor),
-    /// A display colour or light read as one number, a display colour
-    /// widened to light first.
+    /// A `Color` or `Radiance` read as one number, a `Color` widened to
+    /// `Radiance` first.
     ColorToNumber(ColorToNumber),
     DurationToNumber(TimeUnit),
     TimePointToNumber(TimeUnit),
@@ -912,7 +912,7 @@ mod tests {
         assert!(!number_as_bool(-1., TruthThreshold(FloatBits(0.))));
     }
 
-    /// `Number < Color < Radiance`; light reaches a display colour only
+    /// `Number < Color < Radiance`; `Radiance` reaches a `Color` only
     /// through a reading, the tonemap by default, a clamp on request.
     #[test]
     fn light_into_a_display_colour_is_read_not_a_subtype() {

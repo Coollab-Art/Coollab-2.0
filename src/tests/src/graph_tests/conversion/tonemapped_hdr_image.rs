@@ -1,4 +1,4 @@
-//! An HDR photo, light, wired into an input reading display colours, its wire
+//! An HDR photo, `Radiance`, wired into an input reading `Color`s, its wire
 //! tonemapping it (ACES fitted), per pixel: beside `atomic/load_hdr_image`, which shows
 //! the same light clipped, the bright sky keeps its gradient instead of
 //! burning out to white, and the midtones are darker and more contrasted.

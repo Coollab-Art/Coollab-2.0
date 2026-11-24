@@ -1,7 +1,7 @@
 use crate::{AlphaEncoding, Encoding, FloatWidth, RadianceUnit};
 use serde::{Deserialize, Serialize};
 
-/// Light, linear with straight alpha, in `RadianceValue::ENCODING`: 1 is the
+/// `Radiance`, linear with straight alpha, in `RadianceValue::ENCODING`: 1 is the
 /// reference white.
 #[derive(
     Serialize,
@@ -24,7 +24,7 @@ pub struct RadianceValue {
 
 impl RadianceValue {
     pub const BLACK: Self = Self::new(0., 0., 0., 1.);
-    /// How every light value holds its light.
+    /// How every `Radiance` value holds it.
     pub const ENCODING: Encoding = Encoding::Radiance {
         width: FloatWidth::F32,
         unit: RadianceUnit::Relative,

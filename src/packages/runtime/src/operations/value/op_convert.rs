@@ -785,13 +785,13 @@ mod tests {
             .converted(&Value::Radiance(RadianceValue::new(4., 0., 0., 0.5)))
             .unwrap()
         else {
-            panic!("a display colour")
+            panic!("a Color")
         };
         assert!(color.r > 0. && color.r <= 1.);
         assert_eq!(color.a, 0.5, "its alpha untouched");
     }
 
-    /// A display colour read as light is the light it shows: sRGB decoded,
+    /// A `Color` read as `Radiance` is the light it shows: sRGB decoded,
     /// 1 staying 1, an overshoot kept.
     #[test]
     fn a_display_colour_widens_into_the_light_it_shows() {
@@ -800,7 +800,7 @@ mod tests {
             DataType::RADIANCE,
         )
         .unwrap() else {
-            panic!("light")
+            panic!("Radiance")
         };
         assert!((light.r - 0.214).abs() < 1e-3, "{light:?}");
         assert!((light.g - 1.).abs() < 1e-6);
@@ -808,7 +808,7 @@ mod tests {
         assert_eq!(light.a, 0.25);
     }
 
-    /// Clamped, light keeps its in-range channels as they are, encoded, and
+    /// Clamped, `Radiance` keeps its in-range channels as they are, encoded, and
     /// clips the others, unlike the tonemap.
     #[test]
     fn light_clamped_into_a_display_colour_clips() {
@@ -820,7 +820,7 @@ mod tests {
             .converted(&Value::Radiance(RadianceValue::new(4., 0.5, 0., 1.)))
             .unwrap()
         else {
-            panic!("a display colour")
+            panic!("a Color")
         };
         assert!((color.r - 1.).abs() < 1e-6, "{color:?}");
         assert!((color.g - 0.735).abs() < 1e-3, "{color:?}");

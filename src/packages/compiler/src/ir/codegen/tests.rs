@@ -15,10 +15,10 @@ use slots::prelude::{
     ColorValue, FrequencyValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value,
 };
 use slots::{
-    Accepts, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, FloatWidth, InheritedRole,
-    InputSlot,
-    InputSlotContract, IntWidth, Interface, Member, OutputSlot, OutputSlotContract, Produces,
-    RadianceToColor, RadianceUnit, SimpleType, SlotId, SlotType, TypeKind,
+    Accepts, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, FloatWidth,
+    InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
+    OutputSlotContract, Produces, RadianceToColor, RadianceUnit, SimpleType, SlotId, SlotType,
+    TypeKind,
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -1941,7 +1941,7 @@ fn a_callee_returning_an_image_fits_a_call_declaring_its_colour_kind() {
         image.size.connect(size);
         let image = graph.add_node(image);
         graph.set_output(image);
-        Callee::compiling("a display colour image", graph)
+        Callee::compiling("a Color image", graph)
     };
     let codegen_call = |output: DataType| {
         let interface = Interface {
@@ -1952,7 +1952,7 @@ fn a_callee_returning_an_image_fits_a_call_declaring_its_colour_kind() {
         let mut graph = IrGraph::new();
         let call = graph.add_forwarding(
             DtnCall::new(
-                "a display colour image",
+                "a Color image",
                 &interface,
                 &BoundTypes::default(),
                 color_image.clone(),

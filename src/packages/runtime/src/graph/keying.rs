@@ -47,7 +47,8 @@ pub(crate) enum KeyKind {
     /// it is decided, its inputs computed first, and its outputs are keyed by
     /// its configuration and their values (`output_key`). A reader then
     /// follows the value, not what made it: an encoding joined from images
-    /// moving every frame keeps its key while it stays the same.
+    /// moving every frame keeps its key while it stays the same
+    /// (`294-Declared Image Kinds and the Encoding Join.md`).
     Output,
 }
 

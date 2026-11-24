@@ -13,7 +13,7 @@ use utils::{OptionExt, Result};
 
 /// Choose how a wire converts what it carries into what its input takes:
 /// how a number is rounded into an integer, the range a 0-1 value is
-/// remapped onto, how light is shown as a display colour, how alpha is
+/// remapped onto, how `Radiance` is shown as a `Color`, how alpha is
 /// removed... Each part offered for the wire's two types, as
 /// `graph.connect` would convert it by default. Consecutive choices on the
 /// same wire, named, merge into one undo entry.

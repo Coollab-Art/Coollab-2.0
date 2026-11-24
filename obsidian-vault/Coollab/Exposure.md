@@ -1,6 +1,6 @@
-- An Exposure UiNode the user opts into: multiplies linear light by a factor, on a colour or an image, display colours and light alike
-	- Not a parameter of the tonemap a wire chooses (`RadianceToColor::Tonemap`): that one reads the light at 1, always (`264-Wire Conversions.md`). A wire's parameter served only the colours a wire tonemaps, where a node works on any colour, before a tonemap or without one
-	- Generic over the colour kind, as the colour UiNodes whose output follows their input are (step 13b of the slots plan): a display colour out may overshoot (`ColorRange::Overshoot`), clamped only where a reader keeps [0, 1]; light stays light, a wire into a display colour then tonemapping it
+- An Exposure UiNode the user opts into: multiplies linear light by a factor, on a colour or an image, `Color` and `Radiance` alike
+	- Not a parameter of the tonemap a wire chooses (`RadianceToColor::Tonemap`): that one reads the `Radiance` at 1, always (`264-Wire Conversions.md`). A wire's parameter served only the colours a wire tonemaps, where a node works on any colour, before a tonemap or without one
+	- Generic over the colour kind, as the colour UiNodes whose output follows their input are (step 13b of the slots plan): a `Color` out may overshoot (`ColorRange::Overshoot`), clamped only where a reader keeps [0, 1]; `Radiance` stays `Radiance`, a wire into a `Color` then tonemapping it
 	- In stops (`2^stops`) or as a plain multiplier? Stops is what photographers expect, and 0 is neutral
 	- Could restore the old look of the 3D renderer, whose former tonemap folded an exposure of about 1.67 into its curve: [[3D Renderer]]
 	- See [[Color Spaces]]

@@ -1,5 +1,5 @@
 //! An ISF rendering into a FLOAT pass a grey ramp four times brighter than
-//! white at its right edge, a display colour past 1, wired into an ISF
+//! white at its right edge, a `Color` past 1, wired into an ISF
 //! showing a quarter of what it reads: the ramp from black to white. The
 //! overshoot crosses the wire kept, as an ISF's image input reads it in a
 //! float width; clamped into [0, 1] on the way, the ramp would stop at a

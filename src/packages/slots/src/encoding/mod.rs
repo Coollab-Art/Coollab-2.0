@@ -9,10 +9,10 @@ pub use narrowing::*;
 
 /// How a value of one kind is stored: its width and that kind's own
 /// parameters (a unit, a colour space). One variant per kind, so an encoding
-/// that cannot hold its kind's values - an `Integer` in a float, light in 8
+/// that cannot hold its kind's values - an `Integer` in a float, `Radiance` in 8
 /// bits - cannot be written. An encoding may hold only part of its kind's
 /// values where the compiler narrows into it by a policy of its own: a
-/// display colour in [0, 1] (`ColorRange`), as an integer narrows to 32 bits
+/// `Color` in [0, 1] (`ColorRange`), as an integer narrows to 32 bits
 /// (`Narrowing`). A Bundle has none: its layout is an encoding of its own.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Encoding {
@@ -32,7 +32,7 @@ pub enum Encoding {
         alpha: AlphaEncoding,
     },
     /// Always linear, in Rec. 709 primaries: a transfer function means
-    /// nothing for light.
+    /// nothing for `Radiance`.
     Radiance {
         width: FloatWidth,
         unit: RadianceUnit,
@@ -200,7 +200,7 @@ impl Encoding {
     /// between them only rewrites each texel's number format.
     pub fn differs_only_in_storage(&self, other: &Encoding) -> bool {
         let (kind, other_kind) = (self.kind(), other.kind());
-        // A display colour in linear light and light relative to the
+        // A `Color` in linear light and `Radiance` relative to the
         // reference white hold the same numbers.
         if kind != other_kind && !(kind.is_color() && other_kind.is_color()) {
             return false;

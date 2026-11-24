@@ -1,6 +1,6 @@
-//! An HDR photo, light, wired into an ISF reading display colours, an Image
-//! Output giving what the ISF shows. The wire shows the light as a display
-//! colour the way it does by default, tonemapped (ACES fitted): the bright
+//! An HDR photo, `Radiance`, wired into an ISF reading `Color`s, an Image
+//! Output giving what the ISF shows. The wire shows the `Radiance` as a
+//! `Color` the way it does by default, tonemapped (ACES fitted): the bright
 //! sky keeps its gradient instead of burning out to white, as the graph
 //! test `conversion/tonemapped_hdr_image` shows with the conversion spelled
 //! out.
