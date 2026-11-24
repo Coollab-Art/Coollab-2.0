@@ -37,6 +37,7 @@ use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec, OutputPins,
 };
 use runtime::operations::prelude::*;
+use slots::Accepts;
 use utils::{OptionExt, Result};
 
 /// Every atomic in the editable IR - operations and sources alike, with no
@@ -490,6 +491,10 @@ pub struct GraphOutput {
     pub name: String,
     pub from: OutputPinAddress,
     pub data_type: DataType,
+    /// What the unit's caller reads it as, where that is not what its
+    /// producer gives: `insert_conversions` converts it as it would before
+    /// an input accepting this (`compile_body`). `None`: read as it is.
+    pub accepts: Option<Accepts>,
 }
 
 /// A trait for intercepting the DataNode expansion lifecycle, allowing external
@@ -608,6 +613,7 @@ impl IrGraph {
             name: name.into(),
             from: output.address,
             data_type: output.data_type(),
+            accepts: None,
         });
     }
 }

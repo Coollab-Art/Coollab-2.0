@@ -4,7 +4,7 @@
 //! the DataNode it is: the compiler compiles it, through `compile_unit` like
 //! every unit. See `231-Callees Compiled by the Compiler.md`.
 
-use crate::compile::{compile_unit, verify_signature};
+use crate::compile::{compile_body, compile_unit, verify_signature};
 use crate::data_graph::ErasedDataNode;
 use derivative::Derivative;
 use runtime::operations::Module;
@@ -43,6 +43,9 @@ pub struct Callee {
     /// those roles. Empty for any other callee, whose roles are pins of the
     /// `DtnCall` calling it.
     body_roles: Vec<InheritedRole>,
+    /// What a body's container reads its outputs as (`compile_body`);
+    /// `None` for any other callee, whose `DtnCall` reads them as they are.
+    body_outputs: Option<Vec<DataType>>,
 }
 
 /// What a callee compiled to.
@@ -78,6 +81,7 @@ impl Callee {
             build: Arc::new(build),
             compiled: Arc::new(OnceLock::new()),
             body_roles: Vec::new(),
+            body_outputs: None,
         }
     }
 
@@ -93,8 +97,8 @@ impl Callee {
 
     /// A gated container's body, `node`, held unexpanded: verified to take
     /// `parameters` (then parameters playing inherited roles, which its
-    /// container forwards) and return `outputs`, then compiled as a unit of
-    /// its own.
+    /// container forwards) and return `outputs` (`verify_signature`), then
+    /// compiled as a unit of its own returning them (`compile_body`).
     pub(crate) fn body(
         name: impl Into<String>,
         node: Box<dyn ErasedDataNode>,
@@ -108,6 +112,7 @@ impl Callee {
             .filter_map(|pin| pin.role().and_then(Role::inherited).cloned())
             .collect();
         let node: Arc<dyn ErasedDataNode> = node.into();
+        let body_outputs = outputs.clone();
         let callee = Self::new(name, None, move |_| {
             let node = node.clone();
             let (parameters, outputs) = (parameters.clone(), outputs.clone());
@@ -118,6 +123,7 @@ impl Callee {
         });
         Self {
             body_roles,
+            body_outputs: Some(body_outputs),
             ..callee
         }
     }
@@ -175,7 +181,10 @@ impl Callee {
     /// degraded.
     async fn build_and_compile(&self, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
         let (node, mut warnings) = (self.build)(task).await?;
-        let (module, compile_warnings) = compile_unit(node, task).await?;
+        let (module, compile_warnings) = match &self.body_outputs {
+            Some(outputs) => compile_body(node, outputs, task).await?,
+            None => compile_unit(node, task).await?,
+        };
         warnings.extend(compile_warnings);
         Ok((module, warnings))
     }

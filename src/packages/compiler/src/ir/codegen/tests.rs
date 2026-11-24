@@ -14,9 +14,10 @@ use slots::prelude::{
     ColorValue, FrequencyValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value,
 };
 use slots::{
-    Accepts, BoundTypes, Bundle, BundleContract, Encoding, FloatWidth, InheritedRole, InputSlot,
+    Accepts, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, FloatWidth, InheritedRole,
+    InputSlot,
     InputSlotContract, IntWidth, Interface, Member, OutputSlot, OutputSlotContract, Produces,
-    SimpleType, SlotId, SlotType, TypeKind,
+    RadianceToColor, RadianceUnit, SimpleType, SlotId, SlotType, TypeKind,
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -398,6 +399,61 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
                 _ => false,
             });
     assert!(reads_render_size);
+}
+
+/// A switcher shows a `Color`: a scene giving `Radiance` returns it
+/// tonemapped, as a `Color` reader shows it, and a scene giving a `Color`
+/// returns it unconverted.
+#[test]
+fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
+    let radiance_scene = {
+        let mut scene = DataGraph::new();
+        let size = scene.render_size();
+        let mut image = DtnUninitializedImage::new(Encoding::radiance(
+            FloatWidth::F16,
+            RadianceUnit::Relative,
+            AlphaEncoding::Premultiplied,
+        ))
+        .unwrap();
+        image.size.connect(size);
+        let image = scene.add_node(image);
+        scene.set_output(image);
+        scene
+    };
+    let mut graph = DataGraph::new();
+    let mut switcher = switcher_in(&mut graph);
+    switcher.add_scene(Box::new(radiance_scene));
+    switcher.add_scene(Box::new(scene_declaring("color")));
+    let switcher = graph.add_node(switcher);
+    graph.set_output(switcher);
+
+    let module = compile_blocking(Box::new(graph)).unwrap();
+    let scenes = module
+        .entry_function()
+        .code
+        .operations
+        .iter()
+        .find_map(|operation| match operation {
+            Operation::Switcher(switcher) => Some(switcher.scenes.clone()),
+            _ => None,
+        })
+        .expect("the switcher is an operation of the root");
+    let shown = |scene: FunctionId| {
+        let function = module.function(scene).unwrap();
+        let returned = function.code.outputs[0].data_type.clone();
+        let tonemaps = function.code.operations.iter().any(|operation| {
+            matches!(operation, Operation::ConvertImage(convert)
+                if convert.losses.radiance == Some(RadianceToColor::Tonemap))
+        });
+        let converts = function
+            .code
+            .operations
+            .iter()
+            .any(|operation| matches!(operation, Operation::ConvertImage(_)));
+        (returned, tonemaps, converts)
+    };
+    assert_eq!(shown(scenes[0]), (DataType::COLOR_IMAGE, true, true));
+    assert_eq!(shown(scenes[1]), (DataType::COLOR_IMAGE, false, false));
 }
 
 /// The regression the declaration-on-the-DataNode design exists to prevent: a

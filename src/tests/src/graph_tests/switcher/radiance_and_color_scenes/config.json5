@@ -1,0 +1,4 @@
+[
+  { name: "radiance_scene", inputs: { active_scene: 0 } },
+  { name: "color_scene", inputs: { active_scene: 1 } },
+]

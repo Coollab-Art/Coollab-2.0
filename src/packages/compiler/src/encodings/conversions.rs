@@ -1,7 +1,7 @@
 use super::produced::{ProducedEncodings, produced_encoding};
 use crate::convert::target_showing;
 use crate::data_graph::DataNode;
-use crate::ir::{DtnConstant, DtnConvertImage, IrGraph, IrNode, output_spec};
+use crate::ir::{DtnConstant, DtnConvertImage, GraphOutput, IrGraph, IrNode, output_spec};
 use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
@@ -88,6 +88,28 @@ pub(super) fn pending_conversion_of(
         DataType::Slot(SlotType::Bundle { .. }) | DataType::Plumbing { .. } => return Ok(None),
     };
     Ok(conversion.map(|conversion| PendingConversion { from, conversion }))
+}
+
+/// The conversion `output` needs to be what its caller reads
+/// (`GraphOutput::accepts`), as an image input accepting that would.
+pub(super) fn pending_conversion_of_output(
+    graph: &IrGraph,
+    known: &mut ProducedEncodings,
+    output: &GraphOutput,
+) -> Result<Option<PendingConversion>> {
+    let Some(accepts) = &output.accepts else {
+        return Ok(None);
+    };
+    let produced_kind = declared_kind(&output_spec(&graph.nodes, output.from)?.data_type)
+        .with_internal_context(|| {
+            format!("the output `{}` is read as an image, but is fed none", output.name)
+        })?;
+    let produced = produced_encoding(graph, known, output.from)?;
+    let conversion = image_conversion(&produced_kind, accepts, &output.name, produced.as_ref())?;
+    Ok(conversion.map(|conversion| PendingConversion {
+        from: output.from,
+        conversion,
+    }))
 }
 
 /// The conversion `pin`, which shares its encoding with `leader`

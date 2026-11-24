@@ -12,7 +12,7 @@ use runtime::operations::prelude::{
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
     ColorParts, ColorSpace, InheritedRole, NormalizedWidth, Part, RadianceToColor, Shape,
-    SimpleType, SlotType,
+    SimpleType, SlotType, TypeKind,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
@@ -46,6 +46,60 @@ pub async fn compile_unit(
     task: &TaskContext,
 ) -> Result<(Module, Vec<Error>)> {
     compile_expanded(expand(node)?, task).await
+}
+
+/// A gated container's body compiled as [`compile_unit`] does, each output
+/// what its container reads, `outputs` (`verify_signature`): an image of
+/// `Radiance` where a `Color` is read is shown as a `Color` reader shows it
+/// (`ColorAccepts::radiance_to_color`), converted in the body; any other
+/// output is read as it is.
+pub(crate) async fn compile_body(
+    node: Box<dyn ErasedDataNode>,
+    outputs: &[DataType],
+    task: &TaskContext,
+) -> Result<(Module, Vec<Error>)> {
+    let mut graph = expand(node)?;
+    for (output, read_as) in graph.outputs.iter_mut().zip(outputs) {
+        if is_radiance_image_read_as_color(&output.data_type, read_as) {
+            output.accepts = Some(color_reader());
+            output.data_type = read_as.clone();
+        }
+    }
+    compile_expanded(graph, task).await
+}
+
+/// What reads a body's `Radiance` output as a `Color`: shown in [0, 1] as a
+/// `Color` reader's default shows it, into the encoding images are worked
+/// on in.
+fn color_reader() -> Accepts {
+    Accepts::Color(ColorAccepts {
+        color: Some(ColorParts {
+            spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+            alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
+            widths: Part::List(vec![NormalizedWidth::F16]),
+            range: AcceptedRange::Overshoot,
+        }),
+        radiance: None,
+        alpha_removal: AlphaRemoval::default(),
+        radiance_to_color: RadianceToColor::default(),
+    })
+}
+
+/// Whether `produced` is an image of `Radiance` and `read_as` one of
+/// `Color`: what a `Color` reader shows (`RadianceToColor`) rather than
+/// refuses.
+fn is_radiance_image_read_as_color(produced: &DataType, read_as: &DataType) -> bool {
+    let image_kind = |data_type: &DataType| {
+        data_type
+            .as_slot()
+            .and_then(SlotType::as_simple)
+            .filter(|simple| simple.shape() == Shape::Image)
+            .map(|simple| *simple.kind())
+    };
+    let is_optional = |data_type: &DataType| data_type.as_slot().map(SlotType::is_optional);
+    image_kind(produced) == Some(TypeKind::Radiance)
+        && image_kind(read_as) == Some(TypeKind::Color)
+        && is_optional(produced) == is_optional(read_as)
 }
 
 /// [`compile_unit`] past the expansion: every pass between it and codegen
@@ -185,8 +239,9 @@ pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
 /// per call, so they are legitimately unconnected - anything else unconnected is
 /// a codegen error): ones `parameters` plug into, then ones playing an
 /// inherited role, which the container forwards. Its outputs are what the
-/// container reads back, each plugging into the one of `outputs` it gives:
-/// an image of `Color` where one of `Radiance` is read.
+/// container reads back, each plugging into the one of `outputs` it gives -
+/// an image of `Color` where one of `Radiance` is read - or shown as it:
+/// an image of `Radiance` where one of `Color` is read (`compile_body`).
 pub(crate) fn verify_signature(
     node: &dyn DataNode,
     parameters: &[DataType],
@@ -223,7 +278,11 @@ pub(crate) fn verify_signature(
         .iter()
         .map(|spec| spec.data_type.clone())
         .collect();
-    if !plug_into(&actual_outputs, outputs) {
+    let outputs_fit = actual_outputs.len() == outputs.len()
+        && actual_outputs.iter().zip(outputs).all(|(produced, read_as)| {
+            produced.plugs_into(read_as) || is_radiance_image_read_as_color(produced, read_as)
+        });
+    if !outputs_fit {
         return Err(internal_error!(
             "this container needs a body returning {outputs:?}, but the node it holds returns {actual_outputs:?}"
         ));

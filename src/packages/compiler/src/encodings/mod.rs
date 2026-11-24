@@ -11,11 +11,13 @@
 //! value arriving at a uniform field of another kind than the field stores (a
 //! date in a `vec4`, an enum in an `int`) to that kind. It runs once per
 //! unit, after expansion and before codegen, in `compile_unit`, the only way
-//! to codegen. A display colour past 1 read by an input holding only
-//! [0, 1] is clamped by its conversion; `clamp_warning` warns when the clamp
-//! loses what the input could otherwise have used. Light read as a display
-//! colour is tonemapped instead (`271-Color and Radiance.md`). See
-//! `254-Encodings as Contracts.md`.
+//! to codegen. A `Color` past 1 read by an input holding only [0, 1] is
+//! clamped by its conversion; `clamp_warning` warns when the clamp loses
+//! what the input could otherwise have used. `Radiance` read as a `Color`
+//! is tonemapped instead (`271-Color and Radiance.md`). A unit's output its
+//! caller reads as another type (`GraphOutput::accepts`: a body's
+//! `Radiance` its container reads as a `Color`) is converted as before such
+//! an input. See `254-Encodings as Contracts.md`.
 //!
 //! A Bundle input's parts accept encodings each: the pass first rebuilds one
 //! a part of which needs a conversion member by member
@@ -37,7 +39,8 @@ use crate::pin::{
 };
 use crate::uniform_field::authoring_data_type_of;
 use conversions::{
-    PendingConversion, add_conversion, pending_conversion_of, pending_conversion_to_leader,
+    PendingConversion, add_conversion, pending_conversion_of, pending_conversion_of_output,
+    pending_conversion_to_leader,
 };
 use rebundle::rebundle_per_member;
 use runtime::operations::prelude::{DataType, DtyInteger};
@@ -197,6 +200,22 @@ fn convert_encodings(graph: &mut IrGraph) -> Result<Vec<Error>> {
                 .internal_context("an input pin out of its IrNode")?;
             pin.connect_dyn(converted)?;
         }
+    }
+    for index in 0..graph.outputs.len() {
+        let output = graph
+            .outputs
+            .get(index)
+            .internal_context("a graph output index out of the graph")?;
+        let Some(conversion) = pending_conversion_of_output(graph, &mut known, output)? else {
+            continue;
+        };
+        let converted = conversions
+            .get_or_insert(conversion.clone(), || add_conversion(graph, &conversion))?;
+        let output = graph
+            .outputs
+            .get_mut(index)
+            .internal_context("a graph output index out of the graph")?;
+        output.from = converted.address;
     }
     Ok(warnings)
 }
