@@ -6,7 +6,7 @@
 
 use crate::queue::{Entry, LaneQueue};
 use crate::record::{Policy, Record, Schedule};
-use crate::{Family, InPerform, Lane, OnQuit, TaskId, UserCancel, Visibility, WhenUnwanted};
+use crate::{Lane, TaskId};
 use loom::thread;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
