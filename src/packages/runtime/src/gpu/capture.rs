@@ -8,7 +8,9 @@
 use super::wgpu_context::{DeviceGeneration, GpuDevice};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use utils::{Result, ResultExt, internal_error, user_error};
+#[cfg(not(target_arch = "wasm32"))]
+use utils::ResultExt;
+use utils::{Result, internal_error, user_error};
 
 /// A debugger that can take a capture of this process's GPU work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]

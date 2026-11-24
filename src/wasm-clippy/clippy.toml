@@ -41,6 +41,8 @@ disallowed-methods = [
     { path = "wgpu::util::DeviceExt::create_buffer_init", reason = "upload through `FrameContext::upload_buffer`; this one panics after a device loss" },
     { path = "wgpu::Queue::write_buffer", reason = "record the upload in the frame: `FrameEncoder::write_buffer`" },
     { path = "wgpu::Queue::write_texture", reason = "record the upload in the frame: `FrameEncoder::write_texture`" },
+    { path = "wgpu::Device::start_graphics_debugger_capture", reason = "capture through `GpuDevice::start_capture`, which pairs the stop and refuses a second" },
+    { path = "wgpu::Device::stop_graphics_debugger_capture", reason = "end the capture by ending its `GpuCapture`" },
     { path = "std::sync::Mutex::lock", reason = "use `utils::lock`: a poisoned lock only means another thread panicked, its data stays usable" },
 ]
 

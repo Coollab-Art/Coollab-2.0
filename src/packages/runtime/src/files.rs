@@ -88,6 +88,13 @@ impl Files {
     }
 
     /// Notes that the file at `resolved` was read at `at`.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(
+            dead_code,
+            reason = "only a native read notes it: a browser reads no path"
+        )
+    )]
     pub(crate) fn note_read(&self, resolved: PathBuf, at: SystemTime) {
         let mut versions = lock(&self.versions);
         if versions.read.insert(resolved, at).is_none() {
