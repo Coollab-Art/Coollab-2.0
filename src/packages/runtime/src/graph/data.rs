@@ -190,7 +190,7 @@ pub struct UniformBufferData {
 
 /// One compiled shader stage produced by `OpShaderModule`. `entry_point` is the
 /// name the pipeline links against.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct CompiledShader {
     pub module: wgpu::ShaderModule,
     pub entry_point: String,

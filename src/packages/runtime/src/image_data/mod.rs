@@ -87,6 +87,15 @@ impl std::fmt::Debug for CpuImage {
     }
 }
 
+/// An image converted into another encoding (`ImageData::converted_to`,
+/// `resampled`, `read_as`, `mipmapped`), and whether the conversion clamped
+/// its colours into [0, 1].
+#[derive(Debug, Clone)]
+pub struct Converted {
+    pub image: ImageData,
+    pub clamp: ColorClamp,
+}
+
 impl ImageData {
     pub fn from_cpu(key: Key, image: CpuImage, encoding: Encoding) -> Self {
         Self {
@@ -179,14 +188,16 @@ impl ImageData {
     ) -> Result<ImageData> {
         let key = Key::of(&(self.key, target_size, settings));
         // In its own encoding, it loses nothing.
-        self.resampled(
-            target_size,
-            settings,
-            &self.encoding,
-            ColorLosses::default(),
-            key,
-            ctx,
-        )
+        Ok(self
+            .resampled(
+                target_size,
+                settings,
+                &self.encoding,
+                ColorLosses::default(),
+                key,
+                ctx,
+            )?
+            .image)
     }
 
     /// The image at `target_size`, placed and filtered as `settings` say, in
@@ -202,14 +213,17 @@ impl ImageData {
         losses: ColorLosses,
         key: Key,
         ctx: &mut FrameContext<'_>,
-    ) -> Result<ImageData> {
+    ) -> Result<Converted> {
         let source_size = self.size()?;
         if source_size == target_size {
             return self.converted_to(target, losses, key, ctx);
         }
         let conversion = TexelConversion::through_filtering(&self.encoding, target, losses)?;
         ctx.frame.count(Counter::Resizes);
-        self.blitted(target_size, settings, target, conversion, key, ctx)
+        Ok(Converted {
+            image: self.blitted(target_size, settings, target, conversion, key, ctx)?,
+            clamp: conversion.clamp(),
+        })
     }
 
     /// The image in `target`'s encoding, what it can't hold lost as `losses`
@@ -225,7 +239,7 @@ impl ImageData {
         fitted: Option<(ImageSize, ResizeBehaviour)>,
         key: Key,
         ctx: &mut FrameContext<'_>,
-    ) -> Result<ImageData> {
+    ) -> Result<Converted> {
         let conversion = TexelConversion::with_reading(&self.encoding, target, losses, reading)?;
         let (target_size, settings) = match fitted {
             Some(fitted) => fitted,
@@ -237,7 +251,10 @@ impl ImageData {
                 },
             ),
         };
-        self.blitted(target_size, settings, target, conversion, key, ctx)
+        Ok(Converted {
+            image: self.blitted(target_size, settings, target, conversion, key, ctx)?,
+            clamp: conversion.clamp(),
+        })
     }
 
     /// The image blitted into a texture of `target_size` in `target`'s
@@ -269,6 +286,7 @@ impl ImageData {
                 ColorLosses::default(),
                 ctx,
             )?
+            .image
             .to_gpu_texture(ctx)?
         } else {
             self.to_gpu_texture(ctx)?
@@ -387,13 +405,20 @@ impl ImageData {
         target: &Encoding,
         losses: ColorLosses,
         ctx: &mut FrameContext<'_>,
-    ) -> Result<ImageData> {
+    ) -> Result<Converted> {
         let format = texture_format_of(target)?;
         if !renders_as_float(format, ctx.gpu.device.features()) {
             let converted = self.converted_to(target, losses, key, ctx)?;
-            return Ok(ImageData { key, ..converted });
+            return Ok(Converted {
+                image: ImageData {
+                    key,
+                    ..converted.image
+                },
+                ..converted
+            });
         }
         let is_in_target = self.encoding.holds_as(target);
+        let mut clamp = ColorClamp::None;
         let destination = match &self.content {
             // A loaded file goes straight into the chain, with no upload beside it.
             ImageContent::Cpu(cpu) if is_in_target && self.existing_upload(ctx).is_none() => {
@@ -402,9 +427,12 @@ impl ImageData {
             _ => {
                 let source = self.to_gpu_texture(ctx)?;
                 if is_in_target && source.has_mip_chain() {
-                    return Ok(ImageData {
-                        key,
-                        ..self.clone()
+                    return Ok(Converted {
+                        image: ImageData {
+                            key,
+                            ..self.clone()
+                        },
+                        clamp,
                     });
                 }
                 let size = source.spec().size;
@@ -412,11 +440,13 @@ impl ImageData {
                 if is_in_target {
                     copy_level_zero(&source, &destination, ctx)?;
                 } else {
+                    let conversion = TexelConversion::between(&self.encoding, target, losses)?;
+                    clamp = conversion.clamp();
                     ctx.blit(
                         source.base_level_view(),
                         &destination,
                         BlitSettings {
-                            conversion: TexelConversion::between(&self.encoding, target, losses)?,
+                            conversion,
                             ..BlitSettings::exact_copy(size)
                         },
                     )?;
@@ -429,7 +459,10 @@ impl ImageData {
             &destination,
             TexelConversion::through_filtering(target, target, ColorLosses::default())?,
         )?;
-        Ok(ImageData::from_gpu(key, destination, *target))
+        Ok(Converted {
+            image: ImageData::from_gpu(key, destination, *target),
+            clamp,
+        })
     }
 
     /// The image in `target`'s encoding, under `key`: itself when its own
@@ -441,9 +474,12 @@ impl ImageData {
         losses: ColorLosses,
         key: Key,
         ctx: &mut FrameContext<'_>,
-    ) -> Result<ImageData> {
+    ) -> Result<Converted> {
         if self.encoding.holds_as(target) {
-            return Ok(self.clone());
+            return Ok(Converted {
+                image: self.clone(),
+                clamp: ColorClamp::None,
+            });
         }
         let conversion = TexelConversion::between(&self.encoding, target, losses)?;
         let source = self.to_gpu_texture(ctx)?;
@@ -463,7 +499,10 @@ impl ImageData {
                 ..BlitSettings::exact_copy(source.spec().size)
             },
         )?;
-        Ok(ImageData::from_gpu(key, destination, *target))
+        Ok(Converted {
+            image: ImageData::from_gpu(key, destination, *target),
+            clamp: conversion.clamp(),
+        })
     }
 
     /// The format of its texture: its own, or the one its pixels are

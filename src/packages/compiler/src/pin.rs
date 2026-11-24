@@ -28,7 +28,7 @@ use slots::{
     Accepts, EditingSpec, InheritedRole, MemberPath, Produces, Role, Shape, SimpleType, SlotId,
     SlotType, TypeKind,
 };
-use utils::{Error, Result, internal_error, list_by_similarity, user_error};
+use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
 
 /// Index of an IrNode in `IrGraph::nodes` (the editable IR; operations and sources
 /// are not distinguished here - that is `codegen`'s job).
@@ -316,12 +316,17 @@ pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<S
 /// The type of the image `producer` outputs, which a DataNode passing it
 /// through outputs too: our bug for anything but an image.
 pub(crate) fn image_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result<SimpleType> {
-    match producer.data_type().as_slot() {
-        Some(SlotType::Simple(simple)) if simple.shape() == Shape::Image => Ok(simple.clone()),
-        _ => Err(internal_error!(
-            "an image was expected, not a {}",
-            producer.data_type()
-        )),
+    let data_type = producer.data_type();
+    image_simple_type(&data_type)
+        .cloned()
+        .with_internal_context(|| format!("an image was expected, not a {data_type}"))
+}
+
+/// The type of the images `data_type` declares; `None` for anything else.
+pub(crate) fn image_simple_type(data_type: &DataType) -> Option<&SimpleType> {
+    match data_type.as_slot()? {
+        SlotType::Simple(simple) if simple.shape() == Shape::Image => Some(simple),
+        SlotType::Simple(_) | SlotType::Bundle { .. } => None,
     }
 }
 

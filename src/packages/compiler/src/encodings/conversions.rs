@@ -1,8 +1,12 @@
 use super::produced::{ProducedEncodings, produced_encoding};
 use crate::convert::target_showing;
 use crate::data_graph::DataNode;
+use crate::image::image_type_of;
 use crate::ir::{DtnConstant, DtnConvertImage, GraphOutput, IrGraph, IrNode, output_spec};
-use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction};
+use crate::pin::{
+    InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction,
+    image_simple_type,
+};
 use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
 use slots::{
@@ -69,7 +73,7 @@ pub(super) fn add_conversion(
     conversion.runtime_clamp_warning = pending.runtime_clamp_warning.clone();
     // What it reads is of its target's kind, which the others its reader
     // accepts are too.
-    conversion.output_type = SimpleType::storing(&pending.conversion.target, Shape::Image);
+    conversion.output_type = image_type_of(&pending.conversion.target);
     Ok(graph.add_atomic(conversion).into_output_pin())
 }
 
@@ -84,29 +88,21 @@ pub(super) fn pending_conversion_of(
     let (Some(accepts), Some(from)) = (pin.root_accepts(), pin.from()) else {
         return Ok(None);
     };
-    let produced_kind = declared_kind(&output_spec(&graph.nodes, from)?.data_type);
     let conversion = match pin.data_type() {
         // An image of the kind it declares: no pin reads any image but one
         // being fed one.
         DataType::AnyImage { .. } => {
-            let produced_kind = produced_kind.with_internal_context(|| {
-                format!("`{}` reads an image, but is fed none", pin.name())
-            })?;
-            let produced = produced_encoding(graph, known, from)?;
-            image_conversion(&produced_kind, accepts, pin.name(), produced.as_ref())?
+            return pending_image_conversion(graph, known, from, accepts, pin.name());
         }
         DataType::Slot(SlotType::Simple(simple)) => {
+            let produced_kind = declared_kind(&output_spec(&graph.nodes, from)?.data_type);
             leaf_conversion(&simple, accepts, pin.name(), produced_kind, || {
                 produced_encoding(graph, known, from)
             })?
         }
         DataType::Slot(SlotType::Bundle { .. }) | DataType::Plumbing { .. } => return Ok(None),
     };
-    Ok(conversion.map(|conversion| PendingConversion {
-        from,
-        conversion,
-        runtime_clamp_warning: None,
-    }))
+    Ok(conversion.map(|conversion| PendingConversion::new(from, conversion)))
 }
 
 /// The conversion `output` needs to be what its caller reads
@@ -119,17 +115,23 @@ pub(super) fn pending_conversion_of_output(
     let Some(accepts) = &output.accepts else {
         return Ok(None);
     };
-    let produced_kind = declared_kind(&output_spec(&graph.nodes, output.from)?.data_type)
-        .with_internal_context(|| {
-            format!("the output `{}` is read as an image, but is fed none", output.name)
-        })?;
-    let produced = produced_encoding(graph, known, output.from)?;
-    let conversion = image_conversion(&produced_kind, accepts, &output.name, produced.as_ref())?;
-    Ok(conversion.map(|conversion| PendingConversion {
-        from: output.from,
-        conversion,
-        runtime_clamp_warning: None,
-    }))
+    pending_image_conversion(graph, known, output.from, accepts, &output.name)
+}
+
+/// The conversion the image `from` makes needs, read through `accepts` by
+/// the input or output `name`.
+fn pending_image_conversion(
+    graph: &IrGraph,
+    known: &mut ProducedEncodings,
+    from: OutputPinAddress,
+    accepts: &Accepts,
+    name: &str,
+) -> Result<Option<PendingConversion>> {
+    let produced_kind = declared_kind(&output_spec(&graph.nodes, from)?.data_type)
+        .with_internal_context(|| format!("`{name}` reads an image, but is fed none"))?;
+    let produced = produced_encoding(graph, known, from)?;
+    let conversion = image_conversion(&produced_kind, accepts, name, produced.as_ref())?;
+    Ok(conversion.map(|conversion| PendingConversion::new(from, conversion)))
 }
 
 /// The conversion `pin`, which shares its encoding with `leader`
@@ -184,16 +186,15 @@ pub(super) fn pending_conversion_to_leader(
         alpha: accepts.alpha_removal(),
         radiance: radiance_shown_as(accepts, &agreed.kind(), &produced_kind),
     };
-    Ok(Some(PendingConversion {
+    Ok(Some(PendingConversion::new(
         from,
-        conversion: ImageConversion {
+        ImageConversion {
             target: agreed,
             also_accepted: Vec::new(),
             overshoot_loss: overshoot_loss(accepts, produced.as_ref(), &agreed, &losses),
             losses,
         },
-        runtime_clamp_warning: None,
-    }))
+    )))
 }
 
 /// The conversion an input of `simple` accepting `accepts`, named `name`,
@@ -390,7 +391,7 @@ pub(crate) fn clamp_warning(
 
 /// The reading by the input `input` of `reader` of what `from` makes, as a
 /// clamp's warning names it.
-fn clamped_reading(
+pub(crate) fn clamped_reading(
     graph: &IrGraph,
     reader: &IrNode,
     input: &str,
@@ -407,6 +408,14 @@ fn clamped_reading(
 }
 
 impl PendingConversion {
+    fn new(from: OutputPinAddress, conversion: ImageConversion) -> Self {
+        Self {
+            from,
+            conversion,
+            runtime_clamp_warning: None,
+        }
+    }
+
     /// It, pending before the input `input` of `reader`, its conversion
     /// warning at runtime of a clamp only the image's data tells
     /// (`OvershootLoss::OnlyItsDataTells`), and the warning of a clamp known
@@ -427,8 +436,5 @@ impl PendingConversion {
 
 /// The kind of the images `data_type` declares; `None` for anything else.
 pub(super) fn declared_kind(data_type: &DataType) -> Option<TypeKind> {
-    match data_type.as_slot()? {
-        SlotType::Simple(simple) if simple.shape() == Shape::Image => Some(*simple.kind()),
-        SlotType::Simple(_) | SlotType::Bundle { .. } => None,
-    }
+    image_simple_type(data_type).map(|simple| *simple.kind())
 }

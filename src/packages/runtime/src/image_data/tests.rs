@@ -151,11 +151,13 @@ fn an_image_is_converted_only_to_an_encoding_it_is_not_in() {
                 Key::of(&2u8),
                 ctx,
             )
-            .unwrap();
+            .unwrap()
+            .image;
         assert_eq!(same.key(), image.key());
         let converted = image
             .converted_to(&premultiplied, ColorLosses::default(), Key::of(&3u8), ctx)
-            .unwrap();
+            .unwrap()
+            .image;
         assert_eq!(converted.encoding(), &premultiplied);
         let [red, _, _, alpha] = converted.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0;
         assert_eq!(alpha, 127);
@@ -193,7 +195,8 @@ fn an_image_is_resampled_in_linear_light() {
                 Key::of(&2u8),
                 ctx,
             )
-            .unwrap();
+            .unwrap()
+            .image;
         let [red, _, _, _] = shrunk.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0;
         assert!(red.abs_diff(188) <= 2, "{red}");
 
@@ -207,7 +210,8 @@ fn an_image_is_resampled_in_linear_light() {
                 Key::of(&3u8),
                 ctx,
             )
-            .unwrap();
+            .unwrap()
+            .image;
         assert_eq!(same_size.encoding(), &Encoding::SRGB_U8_PREMULTIPLIED);
         let since = ctx.store.counters().snapshot().since(&before);
         assert_eq!(since.get(Counter::Resizes), 0);
@@ -243,6 +247,7 @@ fn a_16_bit_image_is_uploaded_in_halves() {
                 ctx,
             )
             .unwrap()
+            .image
             .to_cpu_image_rgba8(ctx)
             .unwrap();
         assert_eq!(bytes.get_pixel(0, 0).0, [255, 128, 0, 255]);
@@ -264,7 +269,8 @@ fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
                 ColorLosses::default(),
                 ctx,
             )
-            .unwrap();
+            .unwrap()
+            .image;
         let texture = mipmapped.to_gpu_texture(ctx).unwrap();
         assert_eq!(
             texture.mip_level_count(),
@@ -279,7 +285,8 @@ fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
                 ColorLosses::default(),
                 ctx,
             )
-            .unwrap();
+            .unwrap()
+            .image;
         assert_eq!(*again.to_gpu_texture(ctx).unwrap(), *texture);
 
         // Already on the GPU, its pixels are copied into the chain.
@@ -291,7 +298,8 @@ fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
                 ColorLosses::default(),
                 ctx,
             )
-            .unwrap();
+            .unwrap()
+            .image;
         let texture = mipmapped.to_gpu_texture(ctx).unwrap();
         assert_eq!(
             texture.mip_level_count(),
@@ -324,7 +332,8 @@ fn a_normal_map_is_converted_from_its_mapped_storage() {
                 Key::of(&2u8),
                 ctx,
             )
-            .unwrap();
+            .unwrap()
+            .image;
         let bytes = converted.to_cpu_image_rgba8(ctx).unwrap();
         let [x, y, z, _] = bytes.get_pixel(0, 0).0;
         assert_eq!(x, 255);
@@ -352,7 +361,8 @@ fn a_mip_level_of_directions_is_renormalised() {
     in_frame(&runtime, &store, 1, |ctx| {
         let mipmapped = image
             .mipmapped(Key::of(&2u8), &mapped, ColorLosses::default(), ctx)
-            .unwrap();
+            .unwrap()
+            .image;
         let [x, y, z, _] = level_one_pixel(&mipmapped, ctx);
         assert!(x.abs_diff(218) <= 2 && y.abs_diff(218) <= 2, "{x} {y}");
         assert!(z.abs_diff(128) <= 1, "{z}");
@@ -379,7 +389,8 @@ fn a_mip_level_of_colours_is_filtered_in_linear_light() {
                 ColorLosses::default(),
                 ctx,
             )
-            .unwrap();
+            .unwrap()
+            .image;
         let [red, _, _, alpha] = level_one_pixel(&mipmapped, ctx);
         assert!(red.abs_diff(188) <= 2, "{red}");
         assert_eq!(alpha, 255);
@@ -437,7 +448,8 @@ fn converted_to_rgba8(
                 Key::of(&2u8),
                 ctx,
             )
-            .unwrap();
+            .unwrap()
+            .image;
         converted.to_cpu_image_rgba8(ctx).unwrap()
     })
 }
@@ -531,7 +543,8 @@ fn read_as_rgba8(
                 Key::of(&(pull, "read")),
                 ctx,
             )
-            .unwrap();
+            .unwrap()
+            .image;
         let cpu = read.to_cpu_image_rgba8(ctx).unwrap();
         cpu.pixels().map(|pixel| pixel.0).collect()
     })
@@ -938,7 +951,8 @@ fn a_mip_level_without_alpha_averages_plainly() {
                 },
                 ctx,
             )
-            .unwrap();
+            .unwrap()
+            .image;
         let [red, green, _, alpha] = level_one_pixel(&mipmapped, ctx);
         assert!(red.abs_diff(188) <= 2, "{red}");
         assert_eq!(green, 0);
@@ -960,7 +974,8 @@ fn a_mipmapped_image_is_in_its_target_encoding() {
     in_frame(&runtime, &store, 1, |ctx| {
         let mipmapped = red(1)
             .mipmapped(Key::of(&2u8), &linear, ColorLosses::default(), ctx)
-            .unwrap();
+            .unwrap()
+            .image;
         assert_eq!(mipmapped.encoding(), &linear);
         let texture = mipmapped.to_gpu_texture(ctx).unwrap();
         assert_eq!(texture.format(), wgpu::TextureFormat::Rgba16Float);
@@ -1016,7 +1031,8 @@ fn a_mipmapped_image_is_not_written_in_place() {
                 ColorLosses::default(),
                 ctx,
             )
-            .unwrap();
+            .unwrap()
+            .image;
         let texture = mipmapped.to_gpu_texture(ctx).unwrap();
         let written = mipmapped
             .into_writable(Key::of(&3u8), WriteMode::Update, render_target(), ctx)

@@ -490,8 +490,9 @@ fn parameters_read_while_deciding(
 /// passes at the argument slots its callees read while deciding - all its
 /// pins when one of those is data it makes, or an earlier call's output, and
 /// when its callee's steps or a callee's step half run while it is decided
-/// (`decide_call`), reading every argument - and the path whose file's
-/// version keys it.
+/// (`decide_call`), reading every argument - the path whose file's version
+/// keys it, and every pin of an op keyed by what it gives, which runs while
+/// it is decided.
 fn pins_read_while_deciding(
     operation: &Operation,
     plan_inputs: &[Operand],
@@ -501,7 +502,7 @@ fn pins_read_while_deciding(
     let steps_a_callee_while_decided = operation.plan_state_change()
         == PlanStateChange::CalleeSteps
         || callees.iter().any(|callee| callee.analysis.steps_as_halves);
-    if steps_a_callee_while_decided {
+    if steps_a_callee_while_decided || matches!(operation.key_kind(), Some(KeyKind::Output)) {
         return operation.inputs();
     }
     let mut pins = plan_inputs.to_vec();
@@ -536,12 +537,37 @@ fn pin_leaves<'a>(
 /// What each op's key depends on from outside it, its operands' and the
 /// functions it calls, `callee_leaves`, included.
 fn op_leaves(function: &Function, callee_leaves: &[Vec<ExternalLeaf>]) -> Vec<HashSet<Leaf>> {
+    leaves_passed_on(function, callee_leaves, |_| true)
+}
+
+/// [`op_leaves`], but those an op keyed by what it gives depends on
+/// (`KeyKind::Output`) stop at it: what reads it keeps its key while they
+/// move, until what it gives moves.
+fn leaves_moving_keys(
+    function: &Function,
+    callee_leaves: &[Vec<ExternalLeaf>],
+) -> Vec<HashSet<Leaf>> {
+    leaves_passed_on(function, callee_leaves, |operation| {
+        !matches!(operation.key_kind(), Some(KeyKind::Output))
+    })
+}
+
+/// What each op depends on from outside the function: its own leaves, and
+/// those of each operand that `passes_on` its leaves.
+fn leaves_passed_on(
+    function: &Function,
+    callee_leaves: &[Vec<ExternalLeaf>],
+    passes_on: impl Fn(&Operation) -> bool,
+) -> Vec<HashSet<Leaf>> {
+    let operations = &function.code.operations;
     // In index order, so an op's operands are done before it.
-    let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(function.code.operations.len());
-    for (operation, from_callees) in function.code.operations.iter().zip(callee_leaves) {
+    let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(operations.len());
+    for (operation, from_callees) in operations.iter().zip(callee_leaves) {
         let mut all: HashSet<Leaf> = own_leaves(function, operation).collect();
         for from in operation.inputs() {
-            if let Operand::Op { op, .. } = from {
+            if let Operand::Op { op, .. } = from
+                && passes_on(&operations[op.0])
+            {
                 all.extend(leaves[op.0].iter().cloned());
             }
         }
@@ -764,7 +790,7 @@ impl FunctionAnalysis {
                 reachable: &reachable,
                 is_root: &is_root,
                 consumers: &consumers,
-                op_leaves: &op_leaves,
+                leaves_moving_keys: &leaves_moving_keys(function, &callee_leaves),
                 read_while_deciding: &read_while_deciding,
                 lends_its_entry: &lends_its_entry,
                 between_lent_entry_and_write: &between_lent_entry_and_write,
@@ -885,7 +911,7 @@ struct OpAnalyses<'a> {
     reachable: &'a [bool],
     is_root: &'a [bool],
     consumers: &'a [Vec<OpIndex>],
-    op_leaves: &'a [HashSet<Leaf>],
+    leaves_moving_keys: &'a [HashSet<Leaf>],
     read_while_deciding: &'a [bool],
     lends_its_entry: &'a [bool],
     between_lent_entry_and_write: &'a [bool],
@@ -895,7 +921,8 @@ struct OpAnalyses<'a> {
 /// again, and what stands in for the op while its next job runs is found
 /// there - one read while deciding another op, and one a consumer re-reads
 /// while it stays valid, its key moving with fewer leaves than the
-/// consumer's, unless it is in a lending chain (`LendingChain`).
+/// consumer's (`leaves_moving_keys`), unless it is in a lending chain
+/// (`LendingChain`).
 fn publishing_ops(function: &Function, analyses: &OpAnalyses) -> Vec<bool> {
     function
         .code
@@ -914,7 +941,8 @@ fn publishing_ops(function: &Function, analyses: &OpAnalyses) -> Vec<bool> {
                     || analyses.read_while_deciding[index]
                     || (!analyses.between_lent_entry_and_write[index]
                         && analyses.consumers[index].iter().any(|consumer| {
-                            !analyses.op_leaves[consumer.0].is_subset(&analyses.op_leaves[index])
+                            let leaves = analyses.leaves_moving_keys;
+                            !leaves[consumer.0].is_subset(&leaves[index])
                         })))
         })
         .collect()

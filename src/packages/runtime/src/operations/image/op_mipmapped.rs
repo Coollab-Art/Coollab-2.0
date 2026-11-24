@@ -1,6 +1,7 @@
+use crate::operations::gpu::encoding_from_pin;
+use crate::operations::image::op_convert_image::warn_of_a_runtime_clamp;
 use crate::prelude::*;
 use slots::ColorLosses;
-use slots::prelude::ImageEncodingValue;
 
 /// The image in the `target` encoding with its mip chain, for a pass that
 /// reads it above level 0: no other texture has one. Level 0 is converted
@@ -17,12 +18,16 @@ pub struct OpMipmapped {
     /// How an image loses what `target` can't hold: its alpha, its
     /// `Radiance` shown as a `Color`.
     pub losses: ColorLosses,
+    /// Who to warn when it clamps a `Color` past 1 into `target`, as
+    /// `OpConvertImage::runtime_clamp_warning`.
+    #[input_pins]
+    pub runtime_clamp_warning: Option<ClampedReading>,
 }
 
 impl Execute for OpMipmapped {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let image = ctx.resolve(&self.image)?;
-        let ImageEncodingValue(target) = ctx.resolve(&self.target)?;
+        let target = encoding_from_pin(&self.target, ctx)?;
         let target = if self
             .also_accepted
             .iter()
@@ -34,7 +39,8 @@ impl Execute for OpMipmapped {
         };
         let key = ctx.output_key(0);
         let mipmapped = image.mipmapped(key, &target, self.losses, &mut ctx.frame_context())?;
-        Ok(ExecuteOutcome::Ready(vec![Data::Image(mipmapped)]))
+        warn_of_a_runtime_clamp(ctx, self.runtime_clamp_warning.as_ref(), mipmapped.clamp)?;
+        Ok(ExecuteOutcome::Ready(vec![Data::Image(mipmapped.image)]))
     }
 }
 

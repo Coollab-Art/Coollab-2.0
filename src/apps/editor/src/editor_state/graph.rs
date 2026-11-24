@@ -618,14 +618,16 @@ impl EditorState {
         }
         // Straight alpha premultiplied in its own space, as egui blends it,
         // is the same as blending it straight.
-        let shown = runtime.with_frame(|ctx| {
-            image.converted_to(
-                &Encoding::SRGB_U8_PREMULTIPLIED,
-                ColorLosses::default(),
-                Key::of(&(image.key(), "premultiplied for egui")),
-                ctx,
-            )
-        })?;
+        let shown = runtime
+            .with_frame(|ctx| {
+                image.converted_to(
+                    &Encoding::SRGB_U8_PREMULTIPLIED,
+                    ColorLosses::default(),
+                    Key::of(&(image.key(), "premultiplied for egui")),
+                    ctx,
+                )
+            })?
+            .image;
         // The root renders at the panel's size; the frame just after a resize
         // may alias.
         let texture = runtime.to_gpu_texture(&shown)?;

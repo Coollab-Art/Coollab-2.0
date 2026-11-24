@@ -6,7 +6,7 @@ use super::compile::{PassTarget, determine_passes, output_target};
 use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
-use compiler::image::rendered_image_slot;
+use runtime::encoding_of_format;
 use slots::prelude::ColorValue;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth,
@@ -85,7 +85,7 @@ pub(crate) fn interface_of(
         // or PERSISTENT pass, in [0, 1] in a generator's 8 bits, else in the
         // join of what its image inputs received.
         let produces = match target {
-            PassTarget::Format(format) => Produces::Fixed(rendered_image_slot(format)?.1),
+            PassTarget::Format(format) => Produces::Fixed(encoding_of_format(format)?),
             PassTarget::JoinOfImageInputs => Produces::Join(image_inputs),
         };
         let part = (archetype.output_part())
@@ -360,7 +360,10 @@ mod tests {
         };
         assert!(!floats.is_in_range());
         assert!(matches!(
-            produced(inputs, r#"{ "TARGET": "a" }, { "TARGET": "a", "FLOAT": true }"#),
+            produced(
+                inputs,
+                r#"{ "TARGET": "a" }, { "TARGET": "a", "FLOAT": true }"#
+            ),
             Produces::Join(_)
         ));
     }

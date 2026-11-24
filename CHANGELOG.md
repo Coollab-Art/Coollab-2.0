@@ -209,3 +209,6 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 Half-transparent pixels show in the preview over a checkerboard, so you see what is transparent
 - 🤏 A glow, or particles overlapping, keeps its light in an exported PNG instead of being cut where it is brighter than it is opaque, and the preview shows exactly what the PNG will hold
 - 🤏 When Coollab stalls for a moment (loading a big file, a busy computer), the preview's animations no longer jump ahead to catch up: their time slows down for that frame instead
+- 🐛 A switcher can mix a 3D scene or an HDR image with ordinary images: the brighter-than-white ones are tonemapped as the preview shows them, instead of being refused
+- 🤏 An effect keeps the precision of the image it is given: a 16-bit image stays smooth through a blur instead of banding, and parts brighter than white stay bright through it instead of being cut
+- 🤏 A warning names the node where an image brighter than white gets cut to white when only its pixels could tell

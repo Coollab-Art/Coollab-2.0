@@ -964,7 +964,7 @@ impl Signature {
     }
 
     /// Each of `joined` is a `Color` input accepting one space and one alpha,
-    /// the same for all of them: `Encoding::join` keeps the first's.
+    /// the same for all of them, as `Encoding::join` requires.
     fn verify_joined_inputs(&self, joined: &[SlotId]) -> Result<()> {
         let mut agreed = None;
         for slot in joined {
@@ -977,28 +977,21 @@ impl Signature {
                     "it joins the encoding of `{slot}`, which holds no `Color`"
                 ));
             };
-            let listed = input.accepts.listed(&TypeKind::Color).unwrap_or_default();
-            let mut pairs = Vec::new();
-            for encoding in &listed {
-                let pair = (encoding.color_space(), encoding.alpha());
-                if !pairs.contains(&pair) {
-                    pairs.push(pair);
-                }
-            }
-            let [pair] = pairs[..] else {
+            let pairs: HashSet<_> = (input.accepts.listed(&TypeKind::Color))
+                .unwrap_or_default()
+                .iter()
+                .map(|encoding| (encoding.color_space(), encoding.alpha()))
+                .collect();
+            let count = pairs.len();
+            let (1, Some(pair)) = (count, pairs.into_iter().next()) else {
                 return Err(user_error!(
-                    "it joins the encoding of `{slot}`, which accepts {} colour spaces and alphas: a join needs one",
-                    pairs.len()
+                    "it joins the encoding of `{slot}`, which accepts {count} colour spaces and alphas: a join needs one"
                 ));
             };
-            match agreed {
-                Some(agreed) if agreed != pair => {
-                    return Err(user_error!(
-                        "it joins inputs accepting different colour spaces or alphas: `{slot}` disagrees with the first"
-                    ));
-                }
-                Some(_) => {}
-                None => agreed = Some(pair),
+            if *agreed.get_or_insert(pair) != pair {
+                return Err(user_error!(
+                    "it joins inputs accepting different colour spaces or alphas: `{slot}` disagrees with the first"
+                ));
             }
         }
         Ok(())
@@ -1282,8 +1275,7 @@ mod tests {
     use crate::val_enum::EnumValue;
     use crate::{
         AcceptedRange, BoolWidth, ClockRole, ColorAccepts, ColorParts, ColorSpace, ColorStorage,
-        ElementRole, FloatWidth, IntWidth, NormalizedWidth, Part, RadianceToColor,
-        RadianceUnit,
+        ElementRole, FloatWidth, IntWidth, NormalizedWidth, Part, RadianceToColor, RadianceUnit,
     };
 
     fn id(text: &str) -> SlotId {
@@ -1412,13 +1404,9 @@ mod tests {
             ]),
         );
         assert!(
-            joining(
-                SimpleType::COLOR_IMAGE,
-                &["mask"],
-                vec![either_alpha]
-            )
-            .verify()
-            .is_err(),
+            joining(SimpleType::COLOR_IMAGE, &["mask"], vec![either_alpha])
+                .verify()
+                .is_err(),
             "an input accepting two alphas"
         );
     }

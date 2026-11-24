@@ -141,7 +141,11 @@ impl DtnSwitcher {
                 "a switcher's transition",
                 transition,
                 BodySignature {
-                    parameters: vec![DataType::COLOR_IMAGE, DataType::COLOR_IMAGE, DataType::NUMBER],
+                    parameters: vec![
+                        DataType::COLOR_IMAGE,
+                        DataType::COLOR_IMAGE,
+                        DataType::NUMBER,
+                    ],
                     outputs: vec![shown_as_a_color()],
                 },
             )
@@ -173,13 +177,14 @@ impl DtnSwitcher {
     }
 }
 
-/// A `Color` image read back from a scene or a transition: `Radiance` shown
-/// as a `Color` reader shows it, into the working encoding.
+/// A `Color` image read back from a scene or a transition: a `Color` as it
+/// is, `Radiance` shown as a `Color` reader shows it, into the working
+/// encoding.
 fn shown_as_a_color() -> BodyOutput {
     let alpha = SimpleType::COLOR_IMAGE.working_alpha();
     BodyOutput {
         data_type: DataType::COLOR_IMAGE,
-        accepts: Some(Accepts::Color(ColorAccepts::working(alpha))),
+        accepts: Some(Accepts::Color(ColorAccepts::every_color(alpha))),
     }
 }
 

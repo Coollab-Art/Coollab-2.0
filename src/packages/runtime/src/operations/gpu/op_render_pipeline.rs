@@ -1,5 +1,5 @@
 use crate::Counter;
-use crate::operations::gpu::{create_pipeline_layout, encoding_from_pin, resolve_bind_group_layouts};
+use crate::operations::gpu::{FixedOrFromPin, create_pipeline_layout, resolve_bind_group_layouts};
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
@@ -29,56 +29,16 @@ pub struct ColorTargetDesc {
     pub write_mask: wgpu::ColorWrites,
 }
 
-/// The format a pipeline renders a colour target in.
-#[derive(Debug, Clone, Hash, InputPins)]
-pub enum TargetFormat {
-    Fixed(wgpu::TextureFormat),
-    /// The format of the encoding its pin gives, known only at runtime
-    /// (`texture_format_of`).
-    FromPin(InputPin<DtyImageEncoding>),
-}
-
-impl From<wgpu::ColorTargetState> for ColorTargetDesc {
-    fn from(state: wgpu::ColorTargetState) -> Self {
-        Self {
-            format: TargetFormat::Fixed(state.format),
-            blend: state.blend,
-            write_mask: state.write_mask,
-        }
-    }
-}
-
-impl From<wgpu::TextureFormat> for ColorTargetDesc {
-    fn from(format: wgpu::TextureFormat) -> Self {
-        wgpu::ColorTargetState::from(format).into()
-    }
-}
-
-impl TargetFormat {
-    #[track_caller]
-    fn resolve(&self, ctx: &mut GpuContext) -> Result<wgpu::TextureFormat> {
-        match self {
-            TargetFormat::Fixed(format) => Ok(*format),
-            TargetFormat::FromPin(pin) => texture_format_of(&encoding_from_pin(pin, ctx)?),
-        }
-    }
-
-    fn is_known_at_runtime_only(&self) -> bool {
-        match self {
-            TargetFormat::Fixed(_) => false,
-            TargetFormat::FromPin(_) => true,
-        }
-    }
-}
+/// The format a pipeline renders a colour target in: that of the encoding
+/// its pin gives, when known only at runtime (`texture_format_of`).
+pub type TargetFormat = FixedOrFromPin<wgpu::TextureFormat>;
 
 /// Links a vertex + fragment shader module into a `wgpu::RenderPipeline`,
 /// against the bind-group layouts arriving through pins (position = group
 /// index, a wgpu requirement; a `None` slot is an empty `@group(N)` that needs
 /// no bind group at draw). Its output carries the layouts, which the render
 /// pass builds its bind groups on. A target whose format is known only at
-/// runtime keys it by the images it is resolved from, so it runs again with
-/// them: it links a pipeline only for formats it has not linked yet, and
-/// gives the one it linked for the others. See
+/// runtime is linked again when the encoding its pin gives changes. See
 /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpRenderPipeline {
@@ -92,52 +52,19 @@ pub struct OpRenderPipeline {
     pub vertex_buffer_layouts: Vec<VertexBufferLayoutDesc>,
 }
 
-/// What `OpRenderPipeline` keeps between runs when a target's format is
-/// known only at runtime: the pipelines it linked from `linked_from`, by
-/// their targets' formats.
-#[derive(Default)]
-struct LinkedPipelines {
-    linked_from: Option<LinkedFrom>,
-    by_formats: HashMap<Vec<wgpu::TextureFormat>, Arc<RenderPipelineData>>,
-}
-
-/// The objects a pipeline is linked from, but for its targets' formats.
-#[derive(PartialEq)]
-struct LinkedFrom {
-    vertex: Arc<CompiledShader>,
-    fragment: Arc<CompiledShader>,
-    bind_group_layouts: Vec<Option<wgpu::BindGroupLayout>>,
-}
-
 impl Execute for OpRenderPipeline {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let formats = (self.color_targets.iter())
-            .map(|target| target.format.resolve(ctx))
+            .map(|target| {
+                target
+                    .format
+                    .resolve(ctx, |encoding| texture_format_of(&encoding))
+            })
             .collect::<Result<Vec<_>>>()?;
-        let linked_from = LinkedFrom {
-            vertex: ctx.resolve(&self.vertex_shader)?,
-            fragment: ctx.resolve(&self.fragment_shader)?,
-            bind_group_layouts: resolve_bind_group_layouts(&self.bind_group_layouts, ctx)?,
-        };
-        let known_at_runtime_only = (self.color_targets.iter())
-            .any(|target| target.format.is_known_at_runtime_only());
-        let pipeline = if known_at_runtime_only {
-            ctx.with_op_memory(|kept: &mut LinkedPipelines, ctx| {
-                if kept.linked_from.as_ref() != Some(&linked_from) {
-                    *kept = LinkedPipelines::default();
-                }
-                if let Some(pipeline) = kept.by_formats.get(&formats) {
-                    return Ok(pipeline.clone());
-                }
-                let pipeline = Arc::new(self.link_pipeline_data(ctx, &linked_from, &formats)?);
-                kept.by_formats.insert(formats.clone(), pipeline.clone());
-                kept.linked_from = Some(linked_from);
-                Ok(pipeline)
-            })?
-        } else {
-            Arc::new(self.link_pipeline_data(ctx, &linked_from, &formats)?)
-        };
-        Ok(ExecuteOutcome::Ready(vec![Data::RenderPipeline(pipeline)]))
+        let pipeline = self.link_pipeline_data(ctx, &formats)?;
+        Ok(ExecuteOutcome::Ready(vec![Data::RenderPipeline(Arc::new(
+            pipeline,
+        ))]))
     }
 }
 
@@ -155,14 +82,16 @@ impl OpTraits for OpRenderPipeline {
 }
 
 impl OpRenderPipeline {
-    /// The pipeline linked from `linked_from`, its colour targets in
-    /// `formats`. Errs on a target blending into a format that can't blend.
+    /// The pipeline, its colour targets in `formats`. Errs on a target
+    /// blending into a format that can't blend.
     fn link_pipeline_data(
         &self,
         ctx: &mut GpuContext,
-        linked_from: &LinkedFrom,
         formats: &[wgpu::TextureFormat],
     ) -> Result<RenderPipelineData> {
+        let vertex = ctx.resolve(&self.vertex_shader)?;
+        let fragment = ctx.resolve(&self.fragment_shader)?;
+        let bind_group_layouts = resolve_bind_group_layouts(&self.bind_group_layouts, ctx)?;
         let features = ctx.shared.gpu.device.features();
         for (target, format) in self.color_targets.iter().zip(formats) {
             let blendable = (format.guaranteed_format_features(features).flags)
@@ -182,7 +111,8 @@ impl OpRenderPipeline {
         let pipeline = self.create_wgpu_pipeline(
             ctx.shared.gpu,
             ctx.op_label()?,
-            linked_from,
+            (&vertex, &fragment),
+            &bind_group_layouts,
             formats,
             &vertex_buffer_layouts,
         )?;
@@ -198,7 +128,7 @@ impl OpRenderPipeline {
                 .depth_stencil
                 .as_ref()
                 .map(|depth_stencil| depth_stencil.format),
-            bind_group_layouts: linked_from.bind_group_layouts.clone(),
+            bind_group_layouts,
         })
     }
 
@@ -212,13 +142,13 @@ impl OpRenderPipeline {
         &self,
         gpu: &GpuDevice,
         label: &str,
-        linked_from: &LinkedFrom,
+        (vertex, fragment): (&CompiledShader, &CompiledShader),
+        bind_group_layouts: &[Option<wgpu::BindGroupLayout>],
         formats: &[wgpu::TextureFormat],
         vertex_buffer_layouts: &[Option<wgpu::VertexBufferLayout>],
     ) -> Result<wgpu::RenderPipeline> {
         gpu.catch_errors("link render pipeline", || {
-            let pipeline_layout =
-                create_pipeline_layout(gpu, Some(label), &linked_from.bind_group_layouts);
+            let pipeline_layout = create_pipeline_layout(gpu, Some(label), bind_group_layouts);
 
             let targets: Vec<Option<wgpu::ColorTargetState>> = (self.color_targets.iter())
                 .zip(formats)
@@ -230,7 +160,6 @@ impl OpRenderPipeline {
                     })
                 })
                 .collect();
-            let (vertex, fragment) = (&linked_from.vertex, &linked_from.fragment);
 
             gpu.device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {

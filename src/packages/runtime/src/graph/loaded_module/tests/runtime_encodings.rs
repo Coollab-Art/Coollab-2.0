@@ -1,18 +1,18 @@
 //! Encodings known only at runtime: a pass rendering into the join of its
-//! images' encodings, its pipeline linked again only for a new format, and
+//! images' encodings, its pipeline linked again only for a new encoding, and
 //! a conversion warning of the overshoot it clamps when only the image says
 //! it overshoots.
 
 use super::*;
+use crate::Counter;
 use crate::operations::{
     ClampedReading, ColorTargetDesc, EncodingSource, OpColorAttachment, OpConvertImage,
-    OpCountFromInteger, OpJoinImageEncodings, OpRenderPass, OpRenderPipeline,
+    OpCountFromInteger, OpJoinImageEncodings, OpMipmapped, OpRenderPass, OpRenderPipeline,
     OpUninitializedImage, TargetFormat,
 };
-use crate::Counter;
 use slots::{
-    AlphaEncoding, BoundReading, ColorLosses, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
-    SlotType, TypeKind,
+    AlphaEncoding, BoundReading, ColorLosses, ColorRange, ColorSpace, ColorStorage, Encoding,
+    FloatWidth, SlotType, TypeKind,
 };
 
 fn image_encoding_type() -> DataType {
@@ -116,49 +116,45 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     }
 }
 
-/// A pipeline whose target's format is known only at runtime links a
-/// pipeline only for a format it has not linked yet: not when its images
-/// change in size, nor for another encoding of a format it linked.
+/// A pipeline whose target's format is known only at runtime is linked
+/// again only when the encoding its pin gives changes: not when the images
+/// that encoding is joined from change in size, which keeps the join's key
+/// (`KeyKind::Output`), and so the pipeline's.
 #[test]
-fn a_pipeline_whose_target_is_resolved_at_runtime_is_linked_again_only_for_a_new_format() {
+fn a_pipeline_whose_target_is_resolved_at_runtime_is_linked_again_only_when_its_encoding_changes() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
         .instantiate(module_of(rendering_into_a_join()))
         .unwrap();
-    let (first, output) = counted(&mut runtime, |runtime| {
-        step_and_render(runtime, &mut simulation)
-    });
+    let mut step_at = |runtime: &mut Runtime, width: u32| {
+        runtime
+            .step::<Await>(
+                &mut simulation,
+                &roles_at(ImageSize::new(width, width).unwrap()),
+                None,
+            )
+            .unwrap()
+            .into_done()
+            .unwrap();
+    };
+    let (first, _) = counted(&mut runtime, |runtime| step_at(runtime, 4));
     assert_eq!(first.get(Counter::PipelinesLinked), 1);
-    assert_eq!(*output.encoding(), Encoding::SRGB_U8_STRAIGHT);
-
-    let (resized, _) = counted(&mut runtime, |runtime| {
-        render_at(runtime, &simulation, ImageSize::new(8, 8).unwrap())
-    });
+    // Asked for again, the pipeline is published from then on: the store
+    // keeps what a later step asks for again.
+    step_at(&mut runtime, 8);
+    let (resized, _) = counted(&mut runtime, |runtime| step_at(runtime, 16));
     assert_eq!(resized.get(Counter::PipelinesLinked), 0);
 
-    let mut linked_with = |encoding: Encoding| {
-        set(
-            &mut simulation,
-            "encoding",
-            Value::ImageEncoding(ImageEncodingValue(encoding)),
-        );
-        let (counted, output) = counted(&mut runtime, |runtime| {
-            step_and_render(runtime, &mut simulation)
-        });
-        assert_eq!(*output.encoding(), encoding);
-        counted.get(Counter::PipelinesLinked)
-    };
-    assert_eq!(
-        linked_with(Encoding::SRGB_U8_PREMULTIPLIED),
-        0,
-        "the same format"
+    set(
+        &mut simulation,
+        "encoding",
+        Value::ImageEncoding(ImageEncodingValue(srgb_f16_overshoot())),
     );
-    assert_eq!(linked_with(srgb_f16_overshoot()), 1);
-    assert_eq!(
-        linked_with(Encoding::SRGB_U8_STRAIGHT),
-        0,
-        "a format it linked before"
-    );
+    let (changed, output) = counted(&mut runtime, |runtime| {
+        step_and_render(runtime, &mut simulation)
+    });
+    assert_eq!(*output.encoding(), srgb_f16_overshoot());
+    assert_eq!(changed.get(Counter::PipelinesLinked), 1);
 }
 
 /// The UiNode placing the reader `clamping_conversion` warns of.
@@ -166,9 +162,20 @@ fn reader() -> NodeId {
     NodeId::new(0, 1)
 }
 
+/// Who `clamping_conversion` warns.
+fn clamped_reading() -> ClampedReading {
+    ClampedReading {
+        reader: Some("Blur".to_owned()),
+        input: "image".to_owned(),
+        producer: None,
+        placed_by: Some(reader()),
+    }
+}
+
 /// An image in the value `encoding`'s encoding, converted to 8 bits for a
-/// reader in [0, 1] by its storage alone.
-fn clamping_conversion() -> FunctionCode {
+/// reader in [0, 1] by its storage alone, by the op `converting` makes of
+/// the image and the target encoding.
+fn clamping_conversion(converting: fn(Operand, Operand) -> Operation) -> FunctionCode {
     let mut pool = Pool::default();
     let encoding = stored(&mut pool, "encoding", image_encoding_type());
     let target = constant(
@@ -178,20 +185,7 @@ fn clamping_conversion() -> FunctionCode {
     FunctionCode {
         operations: vec![
             uninitialized_image(encoding),
-            Operation::ConvertImage(OpConvertImage {
-                image: InputPin::new(output_of(0)),
-                target: InputPin::new(target),
-                also_accepted: Vec::new(),
-                losses: ColorLosses::default(),
-                reading: BoundReading::default(),
-                fitted: None,
-                runtime_clamp_warning: Some(ClampedReading {
-                    reader: Some("Blur".to_owned()),
-                    input: "image".to_owned(),
-                    producer: None,
-                    placed_by: Some(reader()),
-                }),
-            }),
+            converting(output_of(0), target),
         ],
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -201,32 +195,55 @@ fn clamping_conversion() -> FunctionCode {
     }
 }
 
-/// A conversion known only at runtime to clamp an overshoot into a reader
-/// in [0, 1] by its storage alone warns, at its reader; an image in range
-/// is not clamped, and is not warned of.
+/// A conversion, or a mip chain built in another encoding, known only at
+/// runtime to clamp an overshoot into a reader in [0, 1] by its storage
+/// alone warns, at its reader; an image in range is not clamped, and is not
+/// warned of.
 #[test]
 fn a_clamp_known_only_at_runtime_warns_at_runtime() {
-    let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime
-        .instantiate(module_of(clamping_conversion()))
-        .unwrap();
-    let mut warnings_with = |encoding: Encoding| {
-        set(
-            &mut simulation,
-            "encoding",
-            Value::ImageEncoding(ImageEncodingValue(encoding)),
-        );
-        step(&mut runtime, &mut simulation);
-        simulation.warnings()
+    let converting = |image, target| {
+        Operation::ConvertImage(OpConvertImage {
+            image: InputPin::new(image),
+            target: InputPin::new(target),
+            also_accepted: Vec::new(),
+            losses: ColorLosses::default(),
+            reading: BoundReading::default(),
+            fitted: None,
+            runtime_clamp_warning: Some(clamped_reading()),
+        })
     };
-    let warnings = warnings_with(srgb_f16_overshoot());
-    assert_eq!(warnings.len(), 1);
-    assert_eq!(warnings[0].find::<NodeId>(), Some(&reader()));
-    let in_range = Encoding::color(
-        ColorSpace::Srgb,
-        AlphaEncoding::Straight,
-        ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
-    )
-    .unwrap();
-    assert!(warnings_with(in_range).is_empty());
+    let mipmapping = |image, target| {
+        Operation::Mipmapped(OpMipmapped {
+            image: InputPin::new(image),
+            target: InputPin::new(target),
+            also_accepted: Vec::new(),
+            losses: ColorLosses::default(),
+            runtime_clamp_warning: Some(clamped_reading()),
+        })
+    };
+    for operation in [converting as fn(_, _) -> _, mipmapping] {
+        let mut runtime = Runtime::new_headless().unwrap();
+        let mut simulation = runtime
+            .instantiate(module_of(clamping_conversion(operation)))
+            .unwrap();
+        let mut warnings_with = |encoding: Encoding| {
+            set(
+                &mut simulation,
+                "encoding",
+                Value::ImageEncoding(ImageEncodingValue(encoding)),
+            );
+            step(&mut runtime, &mut simulation);
+            simulation.warnings()
+        };
+        let warnings = warnings_with(srgb_f16_overshoot());
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].find::<NodeId>(), Some(&reader()));
+        let in_range = Encoding::color(
+            ColorSpace::Srgb,
+            AlphaEncoding::Straight,
+            ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
+        )
+        .unwrap();
+        assert!(warnings_with(in_range).is_empty());
+    }
 }

@@ -124,9 +124,7 @@ impl CallPull<'_> {
             return Ok(());
         };
         let warnings = self.warnings_of(op, warnings, state.read(), shared)?;
-        lock(&state.read().executed).push((self.path.clone(), op));
-        (shared.store.counters()).increment_for_op(Counter::OpsExecuted, Some(kind));
-        self.ops[op.0].executed = true;
+        self.note_executed(op, state.read(), shared);
         self.ops[op.0].self_cpu_time = self_cpu_time;
         self.remember_key(op, key);
         let outputs = KeyedOutputs {
@@ -136,6 +134,61 @@ impl CallPull<'_> {
         };
         self.keep_and_publish(op, outputs, state.read(), shared);
         Ok(())
+    }
+
+    /// Counts `op` as executed this pull.
+    fn note_executed(&mut self, op: OpIndex, state: &SimulationState, shared: &SharedContext<'_>) {
+        let kind = OperationKind::from(&self.function.function.code.operations[op.0]);
+        lock(&state.executed).push((self.path.clone(), op));
+        (shared.store.counters()).increment_for_op(Counter::OpsExecuted, Some(kind));
+        self.ops[op.0].executed = true;
+    }
+
+    /// The status of `op`, keyed by what it gives (`KeyKind::Output`), and
+    /// its outputs: its operands computed, then it run at once. What it warns
+    /// of goes with its plan's (`warnings_of`).
+    pub(super) fn run_while_deciding(
+        &mut self,
+        module: &LoadedModule,
+        op: OpIndex,
+        mut state: StateAccess<'_>,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<(OpStatus, Option<Vec<Data>>)> {
+        let function = self.function;
+        let operands = function.analysis.operands[op.0].iter().copied();
+        if let Err(error) = self.materialize(module, operands, state.reborrow(), shared) {
+            return Ok((OpStatus::Failed(error), None));
+        }
+        // An operand turned out pending as it ran: a call it made waits on a
+        // job.
+        if let Some(status) = self.status_from_operands(op, state.read(), shared) {
+            return Ok((status, None));
+        }
+        let operation = &function.function.code.operations[op.0];
+        let RunsAs::Inline(inline) = operation.runs_as() else {
+            return Err(internal_error!(
+                "{op:?} is keyed by what it gives, but runs as a job"
+            ));
+        };
+        // Its outputs are values, which take no key of their own from it.
+        let runs_under = op_key(op, operation, &self.key_context(shared))?;
+        let ran = self.run_in_context(module, state.reborrow(), op, runs_under, shared, |ctx| {
+            inline.execute(ctx)
+        });
+        let (outputs, warnings) = match ran {
+            Ok((ExecuteOutcome::Ready(outputs), warnings)) => (outputs, warnings),
+            Ok((ExecuteOutcome::ReadyExceptUnread(_) | ExecuteOutcome::Pending, _)) => {
+                return Err(internal_error!(
+                    "{op:?} is keyed by what it gives, but makes calls"
+                ));
+            }
+            Err(error) => return Ok((OpStatus::Failed(error), None)),
+        };
+        let key = output_key(op, &self.key_context(shared), &outputs)?;
+        self.ops[op.0].plan_warnings.extend(warnings);
+        self.note_executed(op, state.read(), shared);
+        self.remember_key(op, key);
+        Ok((OpStatus::Current(key), Some(outputs)))
     }
 
     /// What degrades `op`'s outputs: its `own` warnings, its plan's and its

@@ -1,6 +1,7 @@
 use crate::image_data::with_render_usage_where_supported;
 use crate::prelude::*;
 use slots::prelude::ImageEncodingValue;
+use std::hash::Hash;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUninitializedImage {
@@ -14,26 +15,33 @@ pub struct OpUninitializedImage {
     pub size: InputPin<DtyImageSize>,
 }
 
-/// An image's encoding, as an op takes it: known when compiling, or only at
-/// runtime, from a pin.
+/// What an op takes known when compiling, or only at runtime from the
+/// encoding a pin gives.
 #[derive(Debug, Clone, Hash, InputPins)]
-pub enum EncodingSource {
-    Fixed(Encoding),
+pub enum FixedOrFromPin<T: Hash> {
+    Fixed(T),
     FromPin(InputPin<DtyImageEncoding>),
 }
 
-impl EncodingSource {
+/// An image's encoding, as an op takes it.
+pub type EncodingSource = FixedOrFromPin<Encoding>;
+
+impl<T: Hash + Copy> FixedOrFromPin<T> {
+    /// Its value, the encoding its pin gives made one by `from_encoding`.
     #[track_caller]
-    pub fn resolve(&self, ctx: &mut GpuContext) -> Result<Encoding> {
+    pub fn resolve(
+        &self,
+        ctx: &mut GpuContext,
+        from_encoding: impl FnOnce(Encoding) -> Result<T>,
+    ) -> Result<T> {
         match self {
-            EncodingSource::Fixed(encoding) => Ok(*encoding),
-            EncodingSource::FromPin(pin) => encoding_from_pin(pin, ctx),
+            FixedOrFromPin::Fixed(value) => Ok(*value),
+            FixedOrFromPin::FromPin(pin) => from_encoding(encoding_from_pin(pin, ctx)?),
         }
     }
 }
 
-/// The encoding `pin` gives: the runtime side of an encoding or a format
-/// taken from a pin (`EncodingSource::FromPin`, `TargetFormat::FromPin`).
+/// The encoding `pin` gives.
 #[track_caller]
 pub(crate) fn encoding_from_pin(
     pin: &InputPin<DtyImageEncoding>,
@@ -46,7 +54,7 @@ pub(crate) fn encoding_from_pin(
 impl Execute for OpUninitializedImage {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let size = ctx.resolve(&self.size)?.0;
-        let encoding = self.encoding.resolve(ctx)?;
+        let encoding = self.encoding.resolve(ctx, Ok)?;
         let texture = ctx.acquire_texture(&uninitialized_image_spec(
             size,
             texture_format_of(&encoding)?,

@@ -2,13 +2,14 @@
 //! `240-Mipmaps Where Read.md` and `259-Typed Data Textures.md`.
 
 use crate::encodings::{
-    ImageConversion, OvershootLoss, ProducedEncodings, clamp_warning, image_conversion, produced_encoding,
+    ImageConversion, OvershootLoss, ProducedEncodings, clamp_warning, clamped_reading,
+    image_conversion, produced_encoding,
 };
 use crate::ir::{
     BindingSlot, DtnConstant, DtnMipmapped, IrGraph, IrNode, TextureSampling, output_spec,
 };
 use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress};
-use runtime::operations::prelude::MipmapMode;
+use runtime::operations::prelude::{ClampedReading, MipmapMode};
 use slots::ColorLosses;
 use slots::prelude::{EnumValueBridge, ImageEncodingValue, Value};
 use utils::{Error, OptionExt, Result, internal_error};
@@ -24,11 +25,15 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
     // In the order the passes read them, so the graph comes out the same every
     // time.
     let mut known = ProducedEncodings::default();
-    let mut mipmapped_of: Vec<(TextureRead, OutputPinAddress)> = Vec::new();
+    // A chain warning at runtime of a clamp names its reader: it is that
+    // reader's own.
+    let mut mipmapped_of: Vec<((TextureRead, Option<ClampedReading>), OutputPinAddress)> =
+        Vec::new();
     for read in reads_above_level_zero(graph, &mut known)? {
         if mipmapped_of.iter().any(|(of, _)| *of == read) {
             continue;
         }
+        let (read, runtime_clamp_warning) = read;
         let mut mipmapped = DtnMipmapped::new(&read.read_as.target);
         mipmapped.image.connect(OutputPin::new_typed(
             read.image,
@@ -39,8 +44,9 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
             .connect(graph.add_atomic(DtnConstant::new(ImageEncodingValue(read.read_as.target))));
         mipmapped.also_accepted = read.read_as.also_accepted.clone();
         mipmapped.losses = read.read_as.losses;
+        mipmapped.runtime_clamp_warning = runtime_clamp_warning.clone();
         let mipmapped = graph.add_node(mipmapped).into_output_pin().address;
-        mipmapped_of.push((read, mipmapped));
+        mipmapped_of.push(((read, runtime_clamp_warning), mipmapped));
     }
     let mut rewires = Vec::new();
     // Each binding rewired reads the chain as it is: what its conversion
@@ -54,11 +60,9 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
             let Some(read) = texture_read(graph, &mut known, slot)? else {
                 continue;
             };
+            let read = with_runtime_clamp_warning(graph, node, &slot.name, read);
             if let Some((_, mipmapped)) = mipmapped_of.iter().find(|(of, _)| *of == read) {
-                // TODO(Color) a chain built from an image whose encoding is
-                // known only at runtime clamps an overshoot unwarned: give
-                // `OpMipmapped` the reader to warn of, as `OpConvertImage`
-                // has (`OvershootLoss::OnlyItsDataTells`).
+                let (read, _) = read;
                 warnings.extend(clamp_warning(
                     graph,
                     node,
@@ -131,12 +135,27 @@ fn texture_read(
     Ok(Some(TextureRead { image, read_as }))
 }
 
+/// `read`, by the input `input` of `reader`, and who its chain warns at
+/// runtime of a clamp only the image's data tells
+/// (`OvershootLoss::OnlyItsDataTells`).
+fn with_runtime_clamp_warning(
+    graph: &IrGraph,
+    reader: &IrNode,
+    input: &str,
+    read: TextureRead,
+) -> (TextureRead, Option<ClampedReading>) {
+    let warning = (read.read_as.overshoot_loss == OvershootLoss::OnlyItsDataTells)
+        .then(|| clamped_reading(graph, reader, input, read.image));
+    (read, warning)
+}
+
 /// How the images the passes read above level 0 are read, in the order the
-/// passes bind them.
+/// passes bind them, and who each one's chain warns
+/// (`with_runtime_clamp_warning`).
 fn reads_above_level_zero(
     graph: &IrGraph,
     known: &mut ProducedEncodings,
-) -> Result<Vec<TextureRead>> {
+) -> Result<Vec<(TextureRead, Option<ClampedReading>)>> {
     let mut reads = Vec::new();
     for node in &graph.nodes {
         let bindings = bindings_of(node);
@@ -164,7 +183,7 @@ fn reads_above_level_zero(
                 continue;
             }
             match texture_read(graph, known, slot)? {
-                Some(read) => reads.push(read),
+                Some(read) => reads.push(with_runtime_clamp_warning(graph, node, &slot.name, read)),
                 // Every sampled texture declares what it accepts
                 // (`TextureReads`).
                 None if slot.resource.from.is_some() => {

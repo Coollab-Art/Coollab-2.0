@@ -1,8 +1,9 @@
 use crate::data_graph::{DataNode, DynOutputNode};
+use crate::image::image_type_of;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, named_by_pin};
 use runtime::operations::prelude::*;
-use slots::{ColorLosses, Encoding, Produces, Shape, SimpleType, SlotType};
+use slots::{ColorLosses, Encoding, Produces, SimpleType, SlotType};
 
 /// The image in the `target` encoding with its mip chain, for the passes
 /// that read it above level 0: `place_mip_chains` gives one to each such
@@ -26,6 +27,9 @@ pub struct DtnMipmapped {
     /// How an image loses what `target` can't hold - its alpha, its
     /// `Radiance` shown as a `Color` - as its readers declare.
     pub losses: ColorLosses,
+    /// The reader to warn of when it clamps a `Color` past 1 that only the
+    /// image's data says it holds (`OpMipmapped::runtime_clamp_warning`).
+    pub runtime_clamp_warning: Option<ClampedReading>,
     /// What it outputs, an image of what its target stores.
     #[data_node(ir_only)]
     image_type: SimpleType,
@@ -38,7 +42,8 @@ impl DtnMipmapped {
             label: None,
             also_accepted: Vec::new(),
             losses: ColorLosses::default(),
-            image_type: SimpleType::storing(target, Shape::Image),
+            runtime_clamp_warning: None,
+            image_type: image_type_of(target),
         })
     }
 }

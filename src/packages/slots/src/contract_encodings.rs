@@ -53,14 +53,28 @@ pub struct RadianceParts {
 }
 
 impl ColorAccepts {
-    /// Reads the working `Color` alone (`Encoding::working`), `Radiance`
-    /// shown as a `Color` by default.
-    pub fn working(alpha: AlphaEncoding) -> ColorAccepts {
+    /// Reads every `Color` encoding of a type whose working alpha is `alpha`
+    /// (`SimpleType::working_alpha`: any alpha unless opaque), the working
+    /// one first (`Encoding::working_color`), which a conversion targets;
+    /// `Radiance` shown as a `Color` by default.
+    pub fn every_color(alpha: AlphaEncoding) -> ColorAccepts {
+        let alphas = match alpha {
+            AlphaEncoding::Opaque => vec![AlphaEncoding::Opaque],
+            AlphaEncoding::Premultiplied => {
+                vec![AlphaEncoding::Premultiplied, AlphaEncoding::Straight]
+            }
+            AlphaEncoding::Straight => vec![AlphaEncoding::Straight, AlphaEncoding::Premultiplied],
+        };
         ColorAccepts {
             color: Some(ColorParts {
-                spaces: Part::List(vec![ColorSpace::LinearSrgb]),
-                alphas: Part::List(vec![alpha]),
-                widths: Part::List(vec![NormalizedWidth::F16]),
+                spaces: Part::List(vec![Encoding::WORKING_COLOR_SPACE, ColorSpace::Srgb]),
+                alphas: Part::List(alphas),
+                widths: Part::List(vec![
+                    Encoding::WORKING_COLOR_STORAGE.width(),
+                    NormalizedWidth::F32,
+                    NormalizedWidth::U16,
+                    NormalizedWidth::U8,
+                ]),
                 range: AcceptedRange::Overshoot,
             }),
             radiance: None,
@@ -245,7 +259,7 @@ pub enum Produces {
     Color(ColorProduces),
     /// The join of what the `Color` inputs named received, after their
     /// conversions (`Encoding::join`): an image rendered from all of them,
-    /// in the widest of their storages, the first's space and alpha.
+    /// in the widest of their storages, the space and alpha they agree on.
     Join(Vec<SlotId>),
 }
 

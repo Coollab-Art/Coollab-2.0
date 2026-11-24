@@ -1,4 +1,5 @@
 use crate::data_graph::{DataNode, DynOutputNode};
+use crate::image::image_type_of;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
@@ -44,10 +45,7 @@ impl DtnFlatImage {
 /// An image of what its encoding stores.
 impl DynOutputNode for DtnFlatImage {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(SimpleType::storing(
-            &self.encoding,
-            Shape::Image,
-        )))
+        DataType::Slot(SlotType::Simple(image_type_of(&self.encoding)))
     }
 }
 

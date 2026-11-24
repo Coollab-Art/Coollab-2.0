@@ -3,10 +3,9 @@
 use super::buffer_reads::textures_reached;
 use super::compile::{
     NamedBuffer, PER_PASS_BIND_GROUP, PassTarget, SHARED_BIND_GROUP, SharedImageEntry,
-    pass_target, sampler_binding_name, size_field_name, texture_binding_name,
+    SharedImages, pass_target, sampler_binding_name, size_field_name, texture_binding_name,
 };
 use super::dtn_isf_render_size_expression::DtnIsfRenderSizeExpression;
-use super::inputs::image_input_producers;
 use super::interface::image_accepts;
 use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
@@ -89,10 +88,7 @@ pub(super) struct IsfExpansion<'a> {
     scene_name: &'a str,
     isf: &'a isf::ParsedIsf<'a>,
     passes: &'a [isf::Pass],
-    /// The producers of the ISF's image inputs, in INPUTS order: what a pass
-    /// rendering in their join joins.
-    image_input_producers: Vec<OutputPin<TypedAtConstruction>>,
-    shared_image_entries: &'a [SharedImageEntry],
+    shared_images: &'a SharedImages,
     render_size_expressions: RenderSizeExpressions,
     graph: &'a mut DataGraph,
 }
@@ -102,7 +98,7 @@ impl<'a> IsfExpansion<'a> {
         scene_name: &'a str,
         isf: &'a isf::ParsedIsf<'a>,
         passes: &'a [isf::Pass],
-        shared_image_entries: &'a [SharedImageEntry],
+        shared_images: &'a SharedImages,
         input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
         render_size: OutputPin<DtyImageSize>,
         graph: &'a mut DataGraph,
@@ -118,8 +114,7 @@ impl<'a> IsfExpansion<'a> {
             scene_name,
             isf,
             passes,
-            image_input_producers: image_input_producers(isf, input_producers)?,
-            shared_image_entries,
+            shared_images,
             render_size_expressions,
             graph,
         })
@@ -197,7 +192,7 @@ impl IsfExpansion<'_> {
         // Size fields store a `vec2` but are fed an `ImageSize`, which the
         // compiler converts (`insert_conversions`).
         let scene_name = self.scene_name;
-        for entry in self.shared_image_entries {
+        for entry in &self.shared_images.entries {
             let mut image_size = DtnImageSize::new(entry.producer.clone());
             image_size.label = Some(format!("Size of '{}' ({scene_name})", entry.name));
             let producer = self.graph.add_node(image_size);
@@ -251,8 +246,7 @@ impl IsfExpansion<'_> {
             scene_name,
             isf,
             passes,
-            image_input_producers,
-            shared_image_entries,
+            shared_images,
             render_size_expressions,
             graph,
         } = self;
@@ -270,7 +264,7 @@ impl IsfExpansion<'_> {
         let layouts =
             BindGroupLayouts::add_to_graph(graph, reflected_layouts, &format!("'{scene_name}'"));
         let shared_bindings =
-            add_shared_bindings(graph, &layouts, shared_image_entries, shared_ubo)?;
+            add_shared_bindings(graph, &layouts, &shared_images.entries, shared_ubo)?;
         let mut buffers = NamedBufferReads::new(graph, named_buffers, &render_size_expressions)?;
         let mut warnings = Vec::new();
 
@@ -297,7 +291,7 @@ impl IsfExpansion<'_> {
                     let joined = match joined_encoding {
                         Some(joined) => joined,
                         None => *joined_encoding
-                            .insert(join_encodings(graph, &image_input_producers)?),
+                            .insert(join_encodings(graph, &shared_images.image_inputs)?),
                     };
                     PassTargetPin::Encoding(joined)
                 }
@@ -583,6 +577,31 @@ enum PassTargetPin {
     Encoding(OutputPin<DtyImageEncoding>),
 }
 
+impl PassTargetPin {
+    /// Adds the colour target rendering into it to `pipeline`.
+    fn add_color_target_to(self, pipeline: &mut DtnRenderPipeline) {
+        match self {
+            PassTargetPin::Format(format) => pipeline.add_color_target(format),
+            PassTargetPin::Encoding(encoding) => {
+                pipeline.add_color_target_from_pin(encoding, None);
+            }
+        }
+    }
+
+    /// The attachment a pass renders into it through, its size and clear
+    /// colour unplugged.
+    fn initial_color_attachment(self) -> Result<DtnInitialColorAttachment> {
+        match self {
+            PassTargetPin::Format(format) => {
+                DtnInitialColorAttachment::new(encoding_of_format(format)?)
+            }
+            PassTargetPin::Encoding(encoding) => {
+                DtnInitialColorAttachment::encoded_from_pin(SimpleType::COLOR_IMAGE, encoding)
+            }
+        }
+    }
+}
+
 /// The join of the encodings of `images`, the ISF's image inputs.
 fn join_encodings(
     graph: &mut DataGraph,
@@ -612,10 +631,7 @@ fn add_pipeline(
     ));
     let mut pipeline = DtnRenderPipeline::new();
     pipeline.label = Some(format!("{label} pipeline"));
-    match target {
-        PassTargetPin::Format(format) => pipeline.add_color_target(format),
-        PassTargetPin::Encoding(encoding) => pipeline.add_color_target_from_pin(encoding, None),
-    }
+    target.add_color_target_to(&mut pipeline);
     pipeline.vertex_shader.connect(vertex_shader);
     pipeline.fragment_shader.connect(fragment_shader);
     layouts.connect_to_render_pipeline(&mut pipeline);
@@ -633,14 +649,7 @@ fn add_render_pass(
     bindings: Vec<BindingSlot>,
 ) -> Result<OutputPin<DtyColorImage>> {
     let color_attachment = {
-        let mut color_attachment = match target {
-            PassTargetPin::Format(format) => {
-                DtnInitialColorAttachment::new(encoding_of_format(format)?)?
-            }
-            PassTargetPin::Encoding(encoding) => {
-                DtnInitialColorAttachment::encoded_from_pin(SimpleType::COLOR_IMAGE, encoding)?
-            }
-        };
+        let mut color_attachment = target.initial_color_attachment()?;
         color_attachment.size.connect(render_size);
         color_attachment
             .clear_color

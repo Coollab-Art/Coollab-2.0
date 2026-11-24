@@ -4,9 +4,9 @@
 use super::*;
 use crate::data_graph::DynOutputNode;
 use crate::pin::InputPin as GraphInputPin;
-use runtime::Placeholder;
 use runtime::operations::wgpu;
 use runtime::operations::{CallRate, FixedRate, MinRate};
+use runtime::{Placeholder, attached_to_ui_node};
 use slots::{Narrowing, SlotType, Table, TypeKind};
 use utils::unsupported_error;
 
@@ -76,12 +76,7 @@ impl Lower for DtnRenderPipeline {
             color_targets: (self.color_targets.iter())
                 .map(|target| {
                     Ok(ColorTargetDesc {
-                        format: match &target.format {
-                            TargetFormatSlot::Fixed(format) => TargetFormat::Fixed(*format),
-                            TargetFormatSlot::FromPin(encoding) => {
-                                TargetFormat::FromPin(codegen.lower_pin(encoding)?)
-                            }
-                        },
+                        format: target.format.lower(codegen)?,
                         blend: target.blend,
                         write_mask: target.write_mask,
                     })
@@ -696,7 +691,10 @@ impl DtnCall {
     /// `error`, of its callee, as the error of the UiNode that placed the call:
     /// what a UI points at.
     fn at_node(&self, error: Error) -> Error {
-        self.attach_to_placing_node(error.context(format!("the node '{}'", self.label)))
+        attached_to_ui_node(
+            error.context(format!("the node '{}'", self.label)),
+            self.call_site,
+        )
     }
 
     /// `module`'s entry reads each parameter as the argument part at its

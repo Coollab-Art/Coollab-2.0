@@ -51,13 +51,15 @@ pub(super) fn add_isf_variable_inputs(
 }
 
 /// Every ISF image input is one of the scene's interface inputs, whose producer
-/// every pass binds directly, in the shared group.
+/// every pass binds directly, in the shared group. Returns their producers, in
+/// INPUTS order.
 pub(super) fn add_isf_image_inputs(
     isf: &isf::ParsedIsf,
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-) -> Result<()> {
+) -> Result<Vec<OutputPin<TypedAtConstruction>>> {
+    let mut producers = Vec::new();
     for input in isf.header.INPUTS.iter() {
         if input.input_type.is_image() {
             let producer = producer_of_input(input_producers, &input.NAME)?;
@@ -67,20 +69,10 @@ pub(super) fn add_isf_image_inputs(
                 accepts: image_accepts(),
             });
             code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP);
+            producers.push(producer);
         }
     }
-    Ok(())
-}
-
-/// The producers of the ISF's image inputs, in INPUTS order.
-pub(super) fn image_input_producers(
-    isf: &isf::ParsedIsf,
-    input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
-) -> Result<Vec<OutputPin<TypedAtConstruction>>> {
-    (isf.header.INPUTS.iter())
-        .filter(|input| input.input_type.is_image())
-        .map(|input| producer_of_input(input_producers, &input.NAME))
-        .collect()
+    Ok(producers)
 }
 
 /// The producer of the ISF input `name`. The interface is built from the same

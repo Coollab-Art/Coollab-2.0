@@ -284,16 +284,25 @@ impl<'a> GpuContext<'a> {
         &mut self,
         causes: impl IntoIterator<Item = (Cause, impl FnOnce() -> Error)>,
     ) -> Result<()> {
+        let causes: Vec<_> = causes.into_iter().collect();
+        // Nothing to warn of, nor to forget.
+        if causes.is_empty() && !self.has_op_memory() {
+            return Ok(());
+        }
         self.with_op_memory(|warned: &mut BTreeMap<Cause, Error>, ctx| {
-            let mut holding = BTreeMap::new();
+            warned.retain(|kept, _| causes.iter().any(|(cause, _)| cause == kept));
             for (cause, warning) in causes {
-                let warning = warned.remove(&cause).unwrap_or_else(warning);
-                ctx.warn(warning.clone());
-                holding.insert(cause, warning);
+                ctx.warn(warned.entry(cause).or_insert_with(warning).clone());
             }
-            *warned = holding;
             Ok(())
         })
+    }
+
+    /// Whether the running op keeps anything between frames
+    /// (`with_op_memory`).
+    fn has_op_memory(&self) -> bool {
+        let key = (self.scope.path.clone(), self.scope.op);
+        lock(&self.scope.state.read().op_memory).contains_key(&key)
     }
 
     pub(crate) fn take_warnings(&mut self) -> Vec<Error> {

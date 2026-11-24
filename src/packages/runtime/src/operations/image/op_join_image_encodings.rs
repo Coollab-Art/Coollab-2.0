@@ -1,9 +1,9 @@
 use crate::prelude::*;
 use slots::prelude::{ImageEncodingValue, Value};
 
-/// The join of its `Color` images' encodings (`Encoding::join`). Re-runs
-/// whenever its images change; consumers compare the resulting encoding, not
-/// the run, to see whether the format changed.
+/// The join of its `Color` images' encodings (`Encoding::join`), keyed by
+/// the encoding it gives (`KeyKind::Output`): what reads it runs again only
+/// when the join changes, not each time its images do.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpJoinImageEncodings {
     pub images: Vec<InputPin<DtyColorImage>>,
@@ -11,13 +11,12 @@ pub struct OpJoinImageEncodings {
 
 impl Execute for OpJoinImageEncodings {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let mut encodings = Vec::with_capacity(self.images.len());
-        for image in &self.images {
-            encodings.push(*ctx.resolve(image)?.encoding());
-        }
-        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::ImageEncoding(
-            ImageEncodingValue(Encoding::join(&encodings)?),
-        ))]))
+        let encodings = (self.images.iter())
+            .map(|image| Ok(*ctx.resolve(image)?.encoding()))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(
+            Value::ImageEncoding(ImageEncodingValue(Encoding::join(encodings)?)),
+        )]))
     }
 }
 
@@ -28,7 +27,7 @@ impl OpTraits for OpJoinImageEncodings {
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        keying: Keying::Kind(|_| KeyKind::Pure),
+        keying: Keying::Kind(|_| KeyKind::Output),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

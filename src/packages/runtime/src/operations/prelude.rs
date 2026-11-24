@@ -9,20 +9,19 @@ pub use crate::operations::function::{
 };
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
-    BindGroupLayoutDesc, Binding, BindingAccess, BindingLocation, BindingResource, DtyMipmapMode,
-    DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode, OpBindGroupLayout,
-    OpColorAttachment, OpComputePass, OpComputePipeline, OpDepthStencilAttachment, OpGrowBuffer,
-    OpIndexBuffer, OpPoolSnapshot, OpPresizePool, OpReadBack, OpRenderPass, OpRenderPipeline,
-    OpSampler, OpShaderModule, OpUniformBuffer, OpUninitializedBuffer, OpUninitializedDepth,
-    OpUninitializedImage, OpVertexBuffer, OpZeroedBuffer, PoolCounter, SamplerAddressMode,
-    SamplerAddressModes, SamplerFilter, Uniform, VertexBufferLayoutDesc, ColorTargetDesc,
-    TargetFormat, EncodingSource,
+    BindGroupLayoutDesc, Binding, BindingAccess, BindingLocation, BindingResource, ColorTargetDesc,
+    DtyMipmapMode, DtySamplerAddressMode, DtySamplerFilter, EncodingSource, FixedOrFromPin,
+    IndexData, MipmapMode, OpBindGroupLayout, OpColorAttachment, OpComputePass, OpComputePipeline,
+    OpDepthStencilAttachment, OpGrowBuffer, OpIndexBuffer, OpPoolSnapshot, OpPresizePool,
+    OpReadBack, OpRenderPass, OpRenderPipeline, OpSampler, OpShaderModule, OpUniformBuffer,
+    OpUninitializedBuffer, OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer,
+    OpZeroedBuffer, PoolCounter, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
+    TargetFormat, Uniform, VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{
     ClampedReading, FileDepth, FilePixels, FitTo, OpConvertImage, OpDecodeImage, OpFlatColorImage,
-    OpFlatImage, OpJoinImageEncodings,
-    OpImageSize, OpMipmapped, OpResizeImage,
+    OpFlatImage, OpImageSize, OpJoinImageEncodings, OpMipmapped, OpResizeImage,
 };
 pub use crate::operations::input_pin::InputPins;
 pub use crate::operations::interpolation_filter::*;

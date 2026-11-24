@@ -38,15 +38,14 @@ pub fn resolve_produced(
         Produces::NamedBy(input) => inputs.held(input)?,
         Produces::AtRuntime => None,
         Produces::Join(joined) => {
-            let mut received = Vec::with_capacity(joined.len());
-            for input in joined {
-                let Some(encoding) = inputs.received(input, path)? else {
-                    return Ok(None);
-                };
-                received.push(encoding);
-            }
+            let received = (joined.iter())
+                .map(|input| inputs.received(input, path))
+                .collect::<Result<Option<Vec<_>>>>()?;
+            let Some(received) = received else {
+                return Ok(None);
+            };
             Some(
-                Encoding::join(&received)
+                Encoding::join(received)
                     .internal_context("resolving an output joining its inputs' encodings")?,
             )
         }

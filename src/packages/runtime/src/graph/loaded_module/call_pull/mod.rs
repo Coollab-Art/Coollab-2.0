@@ -20,7 +20,7 @@ use crate::NodeId;
 use crate::counters::Counter;
 use crate::gpu::cache_store::KeyAsked;
 use crate::gpu::frame_encoder::RunningOp;
-use crate::graph::keying::{KeyContext, op_key, planned_key};
+use crate::graph::keying::{KeyContext, op_key, output_key, planned_key};
 use crate::graph::pin_resolver::{CallArgument, kept_outputs};
 use crate::graph::plan::{CallHalf, CallPlan, PlanContext, Planned, PlannedArgument, PlannedCall};
 use crate::graph::state_store::LentReturn;
@@ -612,20 +612,25 @@ impl<'a> CallPull<'a> {
             None => {
                 match self.status_after_its_path(module, op, operation, state.reborrow(), shared)? {
                     Some(status) => (status, None),
-                    None => {
-                        let key = match self.kept_key(op, operation) {
-                            Some(key) => {
-                                keyed = Keyed::Kept;
-                                key
-                            }
-                            None => op_key(op, operation, &self.key_context(shared))?,
-                        };
-                        let status = match operation.runs_as() {
-                            RunsAs::Job(_) => self.job_status(op, key, state.read(), shared),
-                            RunsAs::Inline(_) => OpStatus::Current(key),
-                        };
-                        (status, None)
-                    }
+                    None => match self.kept_key(op, operation) {
+                        Some(key) => {
+                            keyed = Keyed::Kept;
+                            (
+                                self.status_under(op, operation, key, state.read(), shared),
+                                None,
+                            )
+                        }
+                        None if matches!(operation.key_kind(), Some(KeyKind::Output)) => {
+                            self.run_while_deciding(module, op, state.reborrow(), shared)?
+                        }
+                        None => {
+                            let key = op_key(op, operation, &self.key_context(shared))?;
+                            (
+                                self.status_under(op, operation, key, state.read(), shared),
+                                None,
+                            )
+                        }
+                    },
                 }
             }
         };
@@ -638,6 +643,21 @@ impl<'a> CallPull<'a> {
             self.keep_planned_outputs(op, outputs, state.read(), shared)?;
         }
         Ok(keyed)
+    }
+
+    /// The status of `op`, making no call, under `key`: its job's for a job.
+    fn status_under(
+        &mut self,
+        op: OpIndex,
+        operation: &Operation,
+        key: Key,
+        state: &SimulationState,
+        shared: &SharedContext<'_>,
+    ) -> OpStatus {
+        match operation.runs_as() {
+            RunsAs::Job(_) => self.job_status(op, key, state, shared),
+            RunsAs::Inline(_) => OpStatus::Current(key),
+        }
     }
 
     /// For an op keyed by its file's version, which is keyed by where its

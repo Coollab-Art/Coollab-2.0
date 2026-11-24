@@ -1,6 +1,6 @@
-use crate::{NodeId, attached_to_ui_node};
+use crate::operations::gpu::encoding_from_pin;
 use crate::prelude::*;
-use slots::prelude::ImageEncodingValue;
+use crate::{Converted, NodeId, attached_to_ui_node};
 use slots::{BoundReading, ColorLosses};
 use utils::{Error, user_error};
 
@@ -58,8 +58,11 @@ pub struct ClampedReading {
 
 impl ClampedReading {
     pub fn warning(&self) -> Error {
-        let named =
-            |label: &Option<String>| label.as_ref().map_or("a node".to_owned(), |label| format!("'{label}'"));
+        let named = |label: &Option<String>| {
+            label
+                .as_ref()
+                .map_or("a node".to_owned(), |label| format!("'{label}'"))
+        };
         let (reader, producer) = (named(&self.reader), named(&self.producer));
         let warning = user_error!(
             "{reader} reads its '{}' in 8 bits or as [0, 1]: what {producer} makes past 1 is clamped",
@@ -75,7 +78,7 @@ impl ClampedReading {
 impl Execute for OpConvertImage {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let image = ctx.resolve(&self.image)?;
-        let ImageEncodingValue(target) = ctx.resolve(&self.target)?;
+        let target = encoding_from_pin(&self.target, ctx)?;
         let key = ctx.output_key(0);
         let fitted = match &self.fitted {
             Some(fitted) => Some((ctx.resolve(&fitted.target_size)?.0, fitted.behaviour)),
@@ -85,15 +88,12 @@ impl Execute for OpConvertImage {
         let passes_through = reading == TexelReading::default()
             && fitted.is_none()
             && (self.also_accepted.iter()).any(|accepted| image.encoding().holds_as(accepted));
-        if let Some(clamped) = &self.runtime_clamp_warning {
-            let clamps =
-                !passes_through && self.losses.clamps_an_overshoot(image.encoding(), &target);
-            ctx.warn_while_it_holds(clamps.then_some(((), || clamped.warning())))?;
-        }
-        if passes_through {
-            return Ok(ExecuteOutcome::Ready(vec![Data::Image(image)]));
-        }
-        let converted = if reading != TexelReading::default() {
+        let converted = if passes_through {
+            Converted {
+                image,
+                clamp: ColorClamp::None,
+            }
+        } else if reading != TexelReading::default() {
             image.read_as(
                 &target,
                 self.losses,
@@ -115,8 +115,26 @@ impl Execute for OpConvertImage {
                 None => image.converted_to(&target, self.losses, key, &mut ctx.frame_context())?,
             }
         };
-        Ok(ExecuteOutcome::Ready(vec![Data::Image(converted)]))
+        warn_of_a_runtime_clamp(ctx, self.runtime_clamp_warning.as_ref(), converted.clamp)?;
+        Ok(ExecuteOutcome::Ready(vec![Data::Image(converted.image)]))
     }
+}
+
+/// Warns of `clamped`, while it holds, when a conversion of an image whose
+/// encoding was known only at runtime clamped it into [0, 1].
+pub(crate) fn warn_of_a_runtime_clamp(
+    ctx: &mut GpuContext,
+    clamped: Option<&ClampedReading>,
+    clamp: ColorClamp,
+) -> Result<()> {
+    let Some(clamped) = clamped else {
+        return Ok(());
+    };
+    let holds = match clamp {
+        ColorClamp::IntoRange => true,
+        ColorClamp::None => false,
+    };
+    ctx.warn_while_it_holds(holds.then_some(((), || clamped.warning())))
 }
 
 impl OpTraits for OpConvertImage {

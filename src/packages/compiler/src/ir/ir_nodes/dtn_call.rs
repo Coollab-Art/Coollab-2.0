@@ -5,11 +5,11 @@ use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins, StaticPinKind,
     TypedAtConstruction,
 };
-use runtime::{NodeId, attached_to_ui_node};
+use runtime::NodeId;
 use runtime::operations::prelude::{DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint};
 use slots::{BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
 use std::num::NonZeroU32;
-use utils::{Error, Result, internal_error};
+use utils::{Result, internal_error};
 
 /// How often a call steps its callee, at the rate `Rate` gives: the producer
 /// a `DtnCall` wires into its rate pin, or the value a UI sets. The rate is
@@ -221,12 +221,6 @@ pub struct DtnCall {
 }
 
 impl DtnCall {
-    /// `error`, attached to the UiNode that placed the call, if one did:
-    /// what a UI points at.
-    pub(crate) fn attach_to_placing_node(&self, error: Error) -> Error {
-        attached_to_ui_node(error, self.call_site)
-    }
-
     /// A call of `callee`, whose entry function takes and returns what
     /// `interface` declares, its generic slots bound as `bound_types` says (the
     /// callee compiled for those types), one input pin per input and one

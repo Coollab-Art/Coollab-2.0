@@ -1,5 +1,5 @@
 use crate::data_graph::DataNode;
-use crate::ir::impl_ir_node;
+use crate::ir::{FixedOrFromPinSlot, impl_ir_node};
 use crate::pin::{ConnectInto, InputPin, InputPinGroup, InputPinView, connected_pin};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
@@ -11,25 +11,12 @@ pub struct BindGroupLayoutSlot {
 }
 
 /// A colour target of a pipeline, `wgpu::ColorTargetState` but for its
-/// format, which may come from a pin.
+/// format, which may be that of the encoding a pin gives.
 #[derive(Debug, Clone)]
 pub struct ColorTargetSlot {
-    pub format: TargetFormatSlot,
+    pub format: FixedOrFromPinSlot<wgpu::TextureFormat>,
     pub blend: Option<wgpu::BlendState>,
     pub write_mask: wgpu::ColorWrites,
-}
-
-/// The format a pipeline renders a colour target in.
-#[derive(Debug, Clone)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "pins are large, and boxing buys nothing for a DataNode built once"
-)]
-pub enum TargetFormatSlot {
-    Fixed(wgpu::TextureFormat),
-    /// The format of the encoding its pin gives, known only at runtime: the
-    /// runtime links a pipeline for each format it gives.
-    FromPin(InputPin<DtyImageEncoding>),
 }
 
 /// Links a vertex + fragment shader module into a render pipeline, against the
@@ -65,7 +52,9 @@ impl DtnRenderPipeline {
     pub fn add_color_target(&mut self, target: impl Into<wgpu::ColorTargetState>) {
         let target = target.into();
         self.color_targets.push(ColorTargetSlot {
-            format: TargetFormatSlot::Fixed(target.format),
+            format: FixedOrFromPinSlot::Fixed {
+                value: target.format,
+            },
             blend: target.blend,
             write_mask: target.write_mask,
         });
@@ -84,7 +73,7 @@ impl DtnRenderPipeline {
         let location = self.color_targets.len();
         let (pin, result) = connected_pin(format!("color_target_{location}_encoding"), encoding);
         self.color_targets.push(ColorTargetSlot {
-            format: TargetFormatSlot::FromPin(pin),
+            format: FixedOrFromPinSlot::FromPin { encoding: pin },
             blend,
             write_mask: wgpu::ColorWrites::ALL,
         });
@@ -112,19 +101,13 @@ impl DtnRenderPipeline {
 impl InputPinGroup for Vec<ColorTargetSlot> {
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
         (self.iter())
-            .filter_map(|target| match &target.format {
-                TargetFormatSlot::Fixed(_) => None,
-                TargetFormatSlot::FromPin(pin) => Some(pin as &dyn InputPinView),
-            })
+            .flat_map(|target| target.format.input_pins())
             .collect()
     }
 
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
         (self.iter_mut())
-            .filter_map(|target| match &mut target.format {
-                TargetFormatSlot::Fixed(_) => None,
-                TargetFormatSlot::FromPin(pin) => Some(pin as &mut dyn InputPinView),
-            })
+            .flat_map(|target| target.format.input_pins_mut())
             .collect()
     }
 }

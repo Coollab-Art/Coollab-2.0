@@ -35,9 +35,9 @@ impl Execute for OpUniformBuffer {
         let mut buffer_data = vec![0u8; self.size_in_bytes as usize];
         let mut scratch = Vec::<u8>::new();
         let mut altered = Vec::new();
-        for uniform in &self.uniforms {
+        for (index, uniform) in self.uniforms.iter().enumerate() {
             if let Some(narrowed) = uniform.write_bytes(ctx, &mut scratch)? {
-                altered.push((uniform, narrowed));
+                altered.push((index, uniform, narrowed));
             }
             let start = uniform.offset_in_bytes as usize;
             let end = start + scratch.len();
@@ -52,9 +52,11 @@ impl Execute for OpUniformBuffer {
                 .copy_from_slice(&scratch);
         }
         // A counter wrapping every frame keeps one warning, until it fits.
-        ctx.warn_while_it_holds(altered.into_iter().map(|(uniform, narrowed)| {
-            (uniform.name.clone(), move || narrowed.warning(&uniform.name))
-        }))?;
+        ctx.warn_while_it_holds(
+            altered
+                .into_iter()
+                .map(|(index, uniform, narrowed)| (index, move || narrowed.warning(&uniform.name))),
+        )?;
         let buffer = ctx.upload_buffer(wgpu::BufferUsages::UNIFORM, &buffer_data)?;
         Ok(ExecuteOutcome::Ready(vec![Data::UniformBuffer(
             UniformBufferData { buffer },

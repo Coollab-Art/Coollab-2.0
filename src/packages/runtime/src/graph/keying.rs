@@ -25,7 +25,8 @@ pub(crate) struct KeyContext<'a> {
 }
 
 /// How an op's key is made. Every op but a handful is `Pure`; the others
-/// read something keying has to fold in itself. See
+/// read something keying has to fold in itself, or are keyed by what they
+/// give. See
 /// `218-Keys and Pull Execution.md`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum KeyKind {
@@ -42,6 +43,12 @@ pub(crate) enum KeyKind {
     /// An authored table read from the tables store: `Pure`, plus the
     /// version the store holds it at (`tables.rs`).
     TableVersion { table: TableId },
+    /// What it gives, for an op whose outputs are small values: it runs while
+    /// it is decided, its inputs computed first, and its outputs are keyed by
+    /// its configuration and their values (`output_key`). A reader then
+    /// follows the value, not what made it: an encoding joined from images
+    /// moving every frame keeps its key while it stays the same.
+    Output,
 }
 
 impl KeyKind {
@@ -49,7 +56,7 @@ impl KeyKind {
     /// the function; `None` when nothing does.
     pub(crate) fn external_leaf(self) -> Option<ExternalLeaf> {
         match self {
-            KeyKind::Pure => None,
+            KeyKind::Pure | KeyKind::Output => None,
             KeyKind::AudioCapture => Some(ExternalLeaf::AudioCapture),
             KeyKind::FileVersion { .. } => Some(ExternalLeaf::FileVersions),
             KeyKind::TableVersion { .. } => Some(ExternalLeaf::AuthoredTables),
@@ -126,7 +133,9 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
         .internal_context("an op making calls was keyed as one making none")?;
     let pure = pure_key(kind_and_configuration_key(op, ctx)?, op, ctx)?;
     Ok(match kind {
-        KeyKind::Pure => pure,
+        // What it runs under while it is decided, its outputs keyed by
+        // `output_key` once it ran.
+        KeyKind::Pure | KeyKind::Output => pure,
         KeyKind::AudioCapture => Key::of(&(pure, ctx.leaf_key(&ExternalLeaf::AudioCapture)?)),
         // Its own file's version: a change to another file moves nothing.
         KeyKind::FileVersion { path } => {
@@ -161,6 +170,23 @@ pub(crate) fn planned_key(
         choice,
         callee_output_keys,
     )))
+}
+
+/// The key of `outputs`, which `op` gave, for an op keyed by what it gives
+/// (`KeyKind::Output`). Errs on an output that is no value.
+pub(crate) fn output_key(op: OpIndex, ctx: &KeyContext<'_>, outputs: &[Data]) -> Result<Key> {
+    let mut hasher = KeyHasher::new();
+    kind_and_configuration_key(op, ctx)?.hash(&mut hasher);
+    for output in outputs {
+        let Data::Value(value) = output else {
+            return Err(internal_error!(
+                "{op:?} is keyed by what it gives, but gave {}, not a value",
+                <&'static str>::from(output)
+            ));
+        };
+        value.hash(&mut hasher);
+    }
+    Ok(hasher.finish_key())
 }
 
 fn kind_and_configuration_key(op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {

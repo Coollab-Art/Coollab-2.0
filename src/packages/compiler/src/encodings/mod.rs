@@ -29,7 +29,9 @@ mod conversions;
 mod produced;
 mod rebundle;
 
-pub(crate) use conversions::{ImageConversion, OvershootLoss, clamp_warning, image_conversion};
+pub(crate) use conversions::{
+    ImageConversion, OvershootLoss, clamp_warning, clamped_reading, image_conversion,
+};
 pub(crate) use produced::{ProducedEncodings, produced_encoding};
 
 use crate::convert::convert_implicitly;
@@ -214,8 +216,8 @@ fn convert_encodings(graph: &mut IrGraph) -> Result<Vec<Error>> {
         }
     }
     for (index, conversion) in pending {
-        let converted = conversions
-            .get_or_insert(conversion.clone(), || add_conversion(graph, &conversion))?;
+        let converted =
+            conversions.get_or_insert(conversion.clone(), || add_conversion(graph, &conversion))?;
         let output = graph
             .outputs
             .get_mut(index)
@@ -306,9 +308,7 @@ mod tests {
             (Encoding::SRGB_U8_STRAIGHT, true),
         ] {
             let mut graph = IrGraph::new();
-            let mut image = DtnUninitializedImage::new(arriving).unwrap();
-            image.size.connect(graph.test_render_size_parameter());
-            let image = graph.add_node(image);
+            let image = uninitialized(&mut graph, arriving);
             let mut resized = DtnResizeImage::new(image).unwrap();
             resized
                 .placement
@@ -384,13 +384,8 @@ mod tests {
         let mut graph = IrGraph::new();
         let mut produced = DtnBundle::new(bundle);
         for id in ["linear", "srgb"] {
-            let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
-            image.size.connect(graph.test_render_size_parameter());
-            produced
-                .input_pin(id)
-                .unwrap()
-                .connect(graph.add_node(image))
-                .unwrap();
+            let image = uninitialized(&mut graph, Encoding::SRGB_U8_STRAIGHT);
+            produced.input_pin(id).unwrap().connect(image).unwrap();
         }
         let produced = graph.add_node(produced);
         let mut call = DtnCall::new(
@@ -454,9 +449,7 @@ mod tests {
     #[test]
     fn a_reader_of_what_a_producer_declares_gets_no_conversion() {
         let mut graph = IrGraph::new();
-        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
-        image.size.connect(graph.test_render_size_parameter());
-        let image = graph.add_node(image);
+        let image = uninitialized(&mut graph, Encoding::SRGB_U8_STRAIGHT);
         let once = resized(&mut graph, image);
         let twice = resized(&mut graph, once);
         graph.set_output(twice);
@@ -472,14 +465,7 @@ mod tests {
     /// whose input accepts `accepts`, its conversions inserted, and their
     /// warnings.
     fn converted_reading(arriving: Encoding, accepts: Accepts) -> (IrGraph, Vec<utils::Error>) {
-        converted_reading_of(
-            |graph| {
-                let mut image = DtnUninitializedImage::new(arriving).unwrap();
-                image.size.connect(graph.test_render_size_parameter());
-                graph.add_node(image)
-            },
-            accepts,
-        )
+        converted_reading_of(|graph| uninitialized(graph, arriving), accepts)
     }
 
     /// [`converted_reading`] of what `image` adds to the graph.
@@ -547,11 +533,7 @@ mod tests {
     /// [0, 1], or a sink, asks the clamp; a reader keeping floats keeps it.
     #[test]
     fn only_a_clamp_by_storage_alone_warns() {
-        let overshoot = Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
-            space: ColorSpace::Srgb,
-            alpha: AlphaEncoding::Straight,
-        };
+        let overshoot = srgb_f16_overshoot();
         let in_8_bits = |range| srgb_straight(NormalizedWidth::U8, range);
         let warnings = warnings_reading(overshoot, in_8_bits(AcceptedRange::Overshoot));
         assert_eq!(warnings.len(), 1);
@@ -657,9 +639,7 @@ mod tests {
         let accepts = srgb_straight(NormalizedWidth::U8, AcceptedRange::Overshoot);
         let (graph, _) = converted_reading_of(
             |graph| {
-                let mut image = DtnUninitializedImage::new(radiance).unwrap();
-                image.size.connect(graph.test_render_size_parameter());
-                let image = graph.add_node(image);
+                let image = uninitialized(graph, radiance);
                 convert_image_with(
                     graph,
                     image,
@@ -713,9 +693,7 @@ mod tests {
             Callee::compiling("passes its image", graph)
         };
         let mut graph = IrGraph::new();
-        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
-        image.size.connect(graph.test_render_size_parameter());
-        let image = graph.add_node(image);
+        let image = uninitialized(&mut graph, Encoding::SRGB_U8_STRAIGHT);
         let mut call = DtnCall::new(
             "call",
             &interface,
@@ -929,12 +907,8 @@ mod tests {
             ("first", linear_premultiplied()),
             ("second", Encoding::SRGB_U8_STRAIGHT),
         ] {
-            let mut image = DtnUninitializedImage::new(encoding).unwrap();
-            image.size.connect(graph.test_render_size_parameter());
-            call.input_pin(input)
-                .unwrap()
-                .connect(graph.add_node(image))
-                .unwrap();
+            let image = uninitialized(&mut graph, encoding);
+            call.input_pin(input).unwrap().connect(image).unwrap();
         }
         let call = graph.add_node(call).output_pin().unwrap();
         graph.set_output(call);

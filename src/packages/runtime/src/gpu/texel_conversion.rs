@@ -20,7 +20,23 @@ pub struct TexelConversion {
     pub reading: TexelReading,
 }
 
+/// Whether a conversion clamps a colour's channels into [0, 1], losing
+/// what passed 1 (`TexelSteps::clamp_into_range`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorClamp {
+    None,
+    IntoRange,
+}
+
 impl TexelConversion {
+    /// Whether it clamps a colour into [0, 1], before or after filtering.
+    pub fn clamp(&self) -> ColorClamp {
+        match self.per_texel.clamp_into_range || self.after_filtering.clamp_into_range {
+            true => ColorClamp::IntoRange,
+            false => ColorClamp::None,
+        }
+    }
+
     /// From texels encoded as `from` to texels encoded as `to`, each
     /// converted on its own, what `to` can't hold lost as `losses` says:
     /// what a copy of the same size needs.

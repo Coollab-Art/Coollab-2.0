@@ -12,17 +12,16 @@ use scene_format::SceneId;
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ArchetypePart, BundleContract, ClockRole,
-    ColorAccepts, ColorParts, ColorSpace, EditingSpec, Encoding,
+    Accepts, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec, Encoding,
     FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
-    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, RadianceToColor,
-    Role, Shape, SimpleType, SlotId, SlotPath, SlotType, TypeKind,
+    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, Shape, SimpleType, SlotId,
+    SlotPath, SlotType, TypeKind,
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;
-use utils::{OptionExt, Result, unsupported_error};
+use utils::{Result, unsupported_error};
 
 /// What a UiNode is. Each variant's fields are what the user authored on it:
 /// changing one recompiles the graph holding it, except an editing spec,
@@ -749,31 +748,12 @@ fn is_image_of_any_colour(simple: &SimpleType) -> bool {
 /// each list is what a conversion targets: the working encoding
 /// (`image_working_encoding`).
 fn any_colour_accepts(simple: &SimpleType) -> Accepts {
-    let alphas = match simple.working_alpha() {
-        AlphaEncoding::Opaque => vec![AlphaEncoding::Opaque],
-        AlphaEncoding::Premultiplied | AlphaEncoding::Straight => {
-            vec![AlphaEncoding::Premultiplied, AlphaEncoding::Straight]
-        }
-    };
-    Accepts::Color(ColorAccepts {
-        color: Some(ColorParts {
-            spaces: Part::List(vec![ColorSpace::LinearSrgb, ColorSpace::Srgb]),
-            alphas: Part::List(alphas.clone()),
-            widths: Part::List(vec![
-                NormalizedWidth::F16,
-                NormalizedWidth::F32,
-                NormalizedWidth::U16,
-                NormalizedWidth::U8,
-            ]),
-            range: AcceptedRange::Overshoot,
-        }),
-        radiance: Some(RadianceParts {
-            alphas: Part::List(alphas),
-            widths: Part::List(vec![FloatWidth::F16, FloatWidth::F32]),
-        }),
-        alpha_removal: AlphaRemoval::default(),
-        radiance_to_color: RadianceToColor::default(),
-    })
+    let mut accepts = ColorAccepts::every_color(simple.working_alpha());
+    accepts.radiance = accepts.color.as_ref().map(|color| RadianceParts {
+        alphas: color.alphas.clone(),
+        widths: Part::List(vec![Encoding::WORKING_RADIANCE_WIDTH, FloatWidth::F32]),
+    });
+    Accepts::Color(accepts)
 }
 
 /// An output `id` of type `slot_type`, labelled `label`: an output of a
@@ -978,10 +958,8 @@ fn encoding(simple: &SimpleType) -> Result<Encoding> {
 /// conversion writes where its reader lists nothing.
 pub(crate) fn image_working_encoding(simple: &SimpleType) -> Result<Encoding> {
     match simple.kind() {
-        kind @ (TypeKind::Color | TypeKind::Radiance) => {
-            Encoding::working(*kind, simple.working_alpha())
-                .internal_context("a colour kind has a working encoding")
-        }
+        TypeKind::Color => Ok(Encoding::working_color(simple.working_alpha())),
+        TypeKind::Radiance => Ok(Encoding::working_radiance(simple.working_alpha())),
         TypeKind::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F16)),
         TypeKind::Number => Ok(Encoding::Number(FloatWidth::F16)),
         kind => Err(unsupported_error!(

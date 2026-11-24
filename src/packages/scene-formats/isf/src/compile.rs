@@ -30,9 +30,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use tasks::TaskContext;
 use tracing::instrument;
-use utils::{
-    Error, OptionExt, Result, ResultExt, contains_keyword, unsupported_error, user_error,
-};
+use utils::{Error, Result, ResultExt, contains_keyword, unsupported_error, user_error};
 
 /// Bind group index for the shared group (the single UBO + input images/audio).
 pub(super) const SHARED_BIND_GROUP: u32 = 0;
@@ -198,6 +196,14 @@ pub(super) struct SharedImageEntry {
     pub accepts: Accepts,
 }
 
+/// The images every pass binds in the shared group, and the ISF's image
+/// inputs among them, in INPUTS order: what a pass rendering in their join
+/// joins.
+pub(super) struct SharedImages {
+    pub entries: Vec<SharedImageEntry>,
+    pub image_inputs: Vec<OutputPin<TypedAtConstruction>>,
+}
+
 fn has_custom_size((width, height): &RenderSizeKey) -> bool {
     width.as_ref().is_some_and(|width| width.trim() != "$WIDTH")
         || height
@@ -254,13 +260,12 @@ fn has_image_input(isf: &isf::ParsedIsf) -> bool {
     (isf.header.INPUTS.iter()).any(|input| input.input_type.is_image())
 }
 
-fn collect_named_buffers(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Result<Vec<NamedBuffer>> {
+fn collect_named_buffers(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Vec<NamedBuffer> {
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
             // A TARGET several passes render into is one buffer, of the format
-            // its first pass says (`buffer_target`), of the size its last one
-            // does.
+            // its first pass says, of the size its last one does.
             if let Some(buffer) = named_buffers
                 .iter_mut()
                 .find(|buffer| buffer.name == *target)
@@ -280,15 +285,14 @@ fn collect_named_buffers(isf: &isf::ParsedIsf, passes: &[isf::Pass]) -> Result<V
             });
             named_buffers.push(NamedBuffer {
                 name: target.clone(),
-                target: buffer_target(isf, passes, target).with_internal_context(|| {
-                    format!("the buffer '{target}' a pass renders into is rendered into by none")
-                })?,
+                // The first pass into it.
+                target: pass_target(isf, pass),
                 persistent_state,
                 size: render_size_key(pass),
             });
         }
     }
-    Ok(named_buffers)
+    named_buffers
 }
 
 /// The shader's declarations, but for the shared UBO's; the shared UBO's
@@ -301,7 +305,7 @@ fn build_shader_code(
     named_buffers: &[NamedBuffer],
     parameters: &IsfParameters,
     graph: &mut DataGraph,
-) -> Result<(ShaderCodeBuilder, GlslUniformBlock, Vec<SharedImageEntry>)> {
+) -> Result<(ShaderCodeBuilder, GlslUniformBlock, SharedImages)> {
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniform_block = GlslUniformBlock::new();
     let mut shared_image_entries = Vec::<SharedImageEntry>::new();
@@ -314,7 +318,7 @@ fn build_shader_code(
         &mut uniform_block,
     )?;
 
-    add_isf_image_inputs(
+    let image_inputs = add_isf_image_inputs(
         isf,
         &parameters.inputs,
         &mut code_builder,
@@ -333,7 +337,11 @@ fn build_shader_code(
         code_builder.add_texture_2d(&buffer.name, PER_PASS_BIND_GROUP);
     }
 
-    Ok((code_builder, uniform_block, shared_image_entries))
+    let shared_images = SharedImages {
+        entries: shared_image_entries,
+        image_inputs,
+    };
+    Ok((code_builder, uniform_block, shared_images))
 }
 
 /// Appends the whole compiled ISF `isf`, with its `stages` and the `files`
@@ -370,7 +378,7 @@ pub(crate) async fn add_isf_nodes(
     }
 
     let passes = determine_passes(isf);
-    let named_buffers = collect_named_buffers(isf, &passes)?;
+    let named_buffers = collect_named_buffers(isf, &passes);
     // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),
     // plus the new output-size fields to add to the shared UBO.
     let render_size_fields = compute_render_size_fields(&passes);
@@ -380,7 +388,7 @@ pub(crate) async fn add_isf_nodes(
         .map(|(name, _)| name.clone())
         .collect();
 
-    let (code_builder, uniform_block, shared_image_entries) = build_shader_code(
+    let (code_builder, uniform_block, shared_images) = build_shader_code(
         isf,
         &variables_read,
         files,
@@ -408,7 +416,7 @@ pub(crate) async fn add_isf_nodes(
         scene_name,
         isf,
         &passes,
-        &shared_image_entries,
+        &shared_images,
         &parameters.inputs,
         parameters.roles.required(&InheritedRole::render_size())?,
         graph,

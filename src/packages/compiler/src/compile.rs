@@ -61,9 +61,9 @@ pub(crate) struct BodySignature {
 #[derive(Debug, Clone)]
 pub(crate) struct BodyOutput {
     pub(crate) data_type: DataType,
-    /// What reads an image output not plugging into `data_type`, converted
-    /// in the body as before an input accepting it (`GraphOutput::accepts`).
-    /// `None`: it must plug.
+    /// What reads an image output, which `insert_conversions` converts in
+    /// the body as before an input accepting it (`GraphOutput::accepts`).
+    /// `None`: it is read as it is, and must plug into `data_type`.
     pub(crate) accepts: Option<Accepts>,
 }
 
@@ -83,8 +83,8 @@ impl BodySignature {
 }
 
 /// A gated container's body compiled as [`compile_unit`] does, each output
-/// what its container reads (`verify_signature`): one not plugging into it
-/// is converted in the body, read through its `accepts`.
+/// what its container reads (`verify_signature`): one read through an
+/// `accepts` is converted in the body, where it needs to be.
 pub(crate) async fn compile_body(
     node: Box<dyn ErasedDataNode>,
     outputs: &[BodyOutput],
@@ -92,38 +92,14 @@ pub(crate) async fn compile_body(
 ) -> Result<(Module, Vec<Error>)> {
     let mut graph = expand(node)?;
     for (output, read) in graph.outputs.iter_mut().zip(outputs) {
-        if let Some(accepts) = &read.accepts
-            && !output.data_type.plugs_into(&read.data_type)
-        {
+        if let Some(accepts) = &read.accepts {
             output.accepts = Some(accepts.clone());
-            // `insert_conversions` converts it to the type it now declares.
+            // `insert_conversions` converts it to the type it now declares,
+            // or errs when nothing can.
             output.data_type = read.data_type.clone();
         }
     }
     compile_expanded(graph, task).await
-}
-
-/// Whether an image output of `produced`, read through `accepts` by an
-/// input named `name`, is converted into an image of `read_as`: its kind a
-/// colour, its wrappers kept, the kind `accepts` converts it to
-/// `read_as`'s.
-fn converts_into(produced: &DataType, read_as: &DataType, accepts: &Accepts, name: &str) -> bool {
-    let image = |data_type: &DataType| {
-        data_type
-            .as_slot()
-            .and_then(SlotType::as_simple)
-            .filter(|simple| simple.shape() == Shape::Image)
-            .cloned()
-    };
-    let (Some(produced), Some(read_as)) = (image(produced), image(read_as)) else {
-        return false;
-    };
-    produced.kind().is_color()
-        && produced.wrappers().optional == read_as.wrappers().optional
-        && image_conversion(produced.kind(), accepts, name, None)
-            .ok()
-            .flatten()
-            .is_some_and(|conversion| conversion.target.kind() == *read_as.kind())
 }
 
 /// [`compile_unit`] past the expansion: every pass between it and codegen
@@ -264,8 +240,8 @@ pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
 /// a codegen error): ones `parameters` plug into, then ones playing an
 /// inherited role, which the container forwards. Its outputs are what the
 /// container reads back, each plugging into the one of `outputs` it gives -
-/// an image of `Color` where one of `Radiance` is read - or converted into
-/// it through its `accepts` (`compile_body`).
+/// an image of `Color` where one of `Radiance` is read - unless read through
+/// its `accepts`, which `compile_body` converts it to.
 pub(crate) fn verify_signature(node: &dyn DataNode, signature: &BodySignature) -> Result<()> {
     let BodySignature {
         parameters,
@@ -298,12 +274,11 @@ pub(crate) fn verify_signature(node: &dyn DataNode, signature: &BodySignature) -
         }
     }
     let actual_outputs = node.output_pin_specs();
+    // What can't be converted into what it is read as, `insert_conversions`
+    // refuses.
     let outputs_fit = actual_outputs.len() == outputs.len()
         && actual_outputs.iter().zip(outputs).all(|(produced, read)| {
-            produced.data_type.plugs_into(&read.data_type)
-                || read.accepts.as_ref().is_some_and(|accepts| {
-                    converts_into(&produced.data_type, &read.data_type, accepts, &produced.name)
-                })
+            read.accepts.is_some() || produced.data_type.plugs_into(&read.data_type)
         });
     if !outputs_fit {
         let read: Vec<&DataType> = outputs.iter().map(|output| &output.data_type).collect();
@@ -518,7 +493,14 @@ mod tests {
         assert!(verify(&generator, &[], &[DataType::COLOR_IMAGE]).is_ok());
         assert!(verify(&generator, &[], &[DataType::RADIANCE_IMAGE]).is_ok());
         // Right outputs, but this container feeds a parameter the body doesn't take.
-        assert!(verify(&generator, &[DataType::NUMBER_BUFFER], &[DataType::COLOR_IMAGE]).is_err());
+        assert!(
+            verify(
+                &generator,
+                &[DataType::NUMBER_BUFFER],
+                &[DataType::COLOR_IMAGE]
+            )
+            .is_err()
+        );
         // Right parameters, wrong output type.
         assert!(verify(&generator, &[], &[DataType::NUMBER_BUFFER]).is_err());
     }
@@ -546,7 +528,7 @@ mod tests {
             }],
         };
         assert!(verify_signature(&generator, &read_as_color(None)).is_err());
-        let working = Accepts::Color(ColorAccepts::working(AlphaEncoding::Premultiplied));
+        let working = Accepts::Color(ColorAccepts::every_color(AlphaEncoding::Premultiplied));
         assert!(verify_signature(&generator, &read_as_color(Some(working))).is_ok());
     }
 
