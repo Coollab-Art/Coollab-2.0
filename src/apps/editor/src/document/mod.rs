@@ -419,12 +419,22 @@ impl Document {
                     "placing the entry {entry} as a {placed_as:?}, which it is not"
                 ));
             }
-            if is_particles_in_particles(
-                Some(scene_kind),
-                held.and_then(EntryInProject::authored_kind),
-            ) {
-                return Err(user_error!("a particle scene is not placed in another yet")
-                    .fix("place it in a node graph"));
+            // A particle scene placed in another is a pack, inlined into its
+            // host's system, which runs in one dimension.
+            let into_dimension = self.scene(scene).and_then(EntryInProject::dimension);
+            let placed_dimension = held.and_then(EntryInProject::dimension);
+            if let (Some(into), Some(placed)) = (into_dimension, placed_dimension)
+                && into != placed
+            {
+                return Err(user_error!(
+                    "a {} particle scene is not placed in a {} one",
+                    placed.label(),
+                    into.label()
+                )
+                .fix(format!(
+                    "place a {} particle scene, or place it in a node graph",
+                    into.label()
+                )));
             }
         }
         if kind.may_be_placed_in(scene_kind) {
@@ -799,17 +809,6 @@ impl Document {
             .map(|(_, _, scene)| scene.order + 1.0)
             .fold(0.0, f64::max)
     }
-}
-
-/// Whether a scene of the kind `placed` placed in one of the kind `into` is
-/// a particle scene in a particle scene, which neither holds.
-// TODO(Particles) a particle scene placed in another is a pack, its rules
-// inlined into the host's system (step 7c).
-fn is_particles_in_particles(
-    into: Option<AuthoredSceneKind>,
-    placed: Option<AuthoredSceneKind>,
-) -> bool {
-    into == Some(AuthoredSceneKind::Particles) && placed == Some(AuthoredSceneKind::Particles)
 }
 
 /// Why a node graph refuses a particle rule: only a particle scene holds

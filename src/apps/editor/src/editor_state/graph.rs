@@ -269,7 +269,8 @@ impl EditorState {
             Ok(built) => built,
             Err(error) => return self.fail_to_start_compile(error, None),
         };
-        if makes_no_particles(ui_graph.nodes.iter().map(|node| &node.kind)) {
+        let kinds = ui_graph.nodes.iter().map(|node| &node.kind);
+        if makes_no_particles(kinds, self.document.callable_scenes()) {
             return self.show_empty_preview();
         }
         let Some(dimension) = self

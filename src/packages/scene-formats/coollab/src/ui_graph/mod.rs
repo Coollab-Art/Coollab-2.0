@@ -62,11 +62,12 @@ pub use particle_resolution::{
     turn_off_in,
 };
 pub use particles::{
-    MIN_RATE_INPUT, build_particle_preview_graph, makes_no_particles, particle_rules_min_rate,
-    particle_sources, renderer_table_input, shows_only_with_its_particle_scene, takes_a_filter,
+    INCLUDE_RENDERERS, MIN_RATE_INPUT, build_particle_preview_graph, makes_no_particles,
+    packed_scene, particle_rules_min_rate, particle_sources, renderer_table_input,
+    shows_only_with_its_particle_scene, takes_a_filter,
 };
 pub(crate) use particles::{
-    ParticleSceneParts, build_particle_scene_graph, particle_scene_interface,
+    ParticleSceneParts, build_particle_scene_graph, pack_pins, particle_scene_interface,
 };
 
 use crate::ui_node_kind::split_hashes;

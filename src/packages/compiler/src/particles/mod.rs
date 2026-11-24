@@ -25,7 +25,7 @@ pub use filter::ParticleFilter;
 pub use generated::RuleInputKind;
 pub use reflect::{
     CustomAttribute, Field, ReflectedRule, Stage, StageKind, StageStruct, WriteMode,
-    drive_toggle_id, reflect_rule,
+    drive_toggle, drive_toggle_id, reflect_rule,
 };
 pub use roles::{
     AtBirth, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_at_birth,

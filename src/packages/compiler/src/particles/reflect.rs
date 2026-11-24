@@ -836,8 +836,7 @@ fn custom_attribute(
     })
 }
 
-/// A `drive_<role>` toggle per role a stage writes, in the roles' order: a compile-time Bool,
-/// on by default.
+/// A `drive_<role>` toggle per role a stage writes, in the roles' order.
 fn drive_toggles(stages: &[Stage]) -> Vec<InputSlot> {
     let written = |role: ElementRole| {
         stages.iter().any(|stage| {
@@ -846,18 +845,21 @@ fn drive_toggles(stages: &[Stage]) -> Vec<InputSlot> {
     };
     ElementRole::iter()
         .filter(|role| written(*role))
-        .map(|role| {
-            let id = drive_toggle_id(role);
-            let mut contract = InputSlotContract::new(
-                id,
-                SimpleType::single(TypeKind::Bool),
-                Accepts::only(Encoding::Bool(BoolWidth::Native)),
-            );
-            contract.compile_time = true;
-            let mut toggle = InputSlot::new(contract)
-                .with_default(Value::Bool(BoolValue(true)), EditingSpec::default());
-            toggle.label = Some(format!("Drive {}", role.label()));
-            toggle
-        })
+        .map(drive_toggle)
         .collect()
+}
+
+/// The toggle turning writes of `role` on and off ([`drive_toggle_id`]): a compile-time Bool, on
+/// by default.
+pub fn drive_toggle(role: ElementRole) -> InputSlot {
+    let mut contract = InputSlotContract::new(
+        drive_toggle_id(role),
+        SimpleType::single(TypeKind::Bool),
+        Accepts::only(Encoding::Bool(BoolWidth::Native)),
+    );
+    contract.compile_time = true;
+    let mut toggle =
+        InputSlot::new(contract).with_default(Value::Bool(BoolValue(true)), EditingSpec::default());
+    toggle.label = Some(format!("Drive {}", role.label()));
+    toggle
 }

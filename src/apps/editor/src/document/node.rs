@@ -8,7 +8,7 @@
 
 use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use compiler::particles::{ParticleFilter, drive_toggle_id};
-use coollab_formats::ui_graph::renderer_table_input;
+use coollab_formats::ui_graph::{packed_scene, renderer_table_input};
 use coollab_formats::{AuthoredSceneKind, RuleCall, inherited_input_name, rule_pins};
 pub use coollab_formats::{SceneCall, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
@@ -82,6 +82,10 @@ pub struct UiNode {
     /// input is; a wire into it makes the UiNode an ordinary one, drawing
     /// what is wired (`draws_particles`). Set with `interface`.
     pub(super) implicit_input: Option<SlotId>,
+    /// Whether it is a pack: a particle scene placed in another, its pins a
+    /// rule's (`coollab_formats::ParticleScene::pack_pins`). Set with
+    /// `interface`.
+    pub(super) is_pack: bool,
 }
 
 /// Which pin of a UiNode: its side and its path. In `UiNode::split_pins`,
@@ -199,6 +203,7 @@ impl UiNode {
             placement: Placement::default(),
             instance_label: String::new(),
             implicit_input: None,
+            is_pack: false,
         }
     }
 
@@ -214,7 +219,18 @@ impl UiNode {
         placed_in: AuthoredSceneSpec,
     ) {
         self.instance_label = format!("{} #{}", self.name(entries), id);
+        let pack = match (&self.kind, placed_in.kind()) {
+            (UiNodeKind::Scene(call), AuthoredSceneKind::Particles) => {
+                packed_scene(&entries.scenes, call.scene)
+            }
+            _ => None,
+        };
+        self.is_pack = pack.is_some();
         self.interface = match (&self.kind, self.kind.own_interface()) {
+            // A pack's pins are a rule's, not its scene's.
+            (UiNodeKind::Scene(_), _) if self.is_pack => {
+                pack.and_then(|scene| scene.pack_pins().ok()).cloned()
+            }
             (UiNodeKind::Scene(call), _) => entries.scenes.interface(call.scene).cloned(),
             (UiNodeKind::Rule(call), _) => match placed_in {
                 // A rule's pins depend on the dimension it is placed in.
@@ -294,13 +310,19 @@ impl UiNode {
         &self.filter
     }
 
-    /// Whether it may be disabled: a rule or a Table of particles - a
-    /// population or a spawner - for now.
+    /// Whether it may be disabled: a rule, a Table of particles - a
+    /// population or a spawner - or a pack, for now.
     pub fn may_be_disabled(&self) -> bool {
-        matches!(
-            self.kind,
-            UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_)
-        )
+        self.is_pack
+            || matches!(
+                self.kind,
+                UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_)
+            )
+    }
+
+    /// Whether it is a pack: a particle scene placed in another.
+    pub fn is_pack(&self) -> bool {
+        self.is_pack
     }
 
     /// The values its compile-time inputs take where one is set on them
@@ -326,12 +348,13 @@ impl UiNode {
             .collect()
     }
 
-    /// A rule's `drive_<role>` toggles: each attribute it can drive, the
-    /// pin turning it on, and whether it is on; none for any other UiNode.
+    /// A rule's or a pack's `drive_<role>` toggles: each attribute it can
+    /// drive, the pin turning it on, and whether it is on; none for any other
+    /// UiNode.
     pub fn drive_toggles(&self) -> Vec<(ElementRole, SlotId, bool)> {
-        let UiNodeKind::Rule(_) = self.kind else {
+        if !self.is_pack && !matches!(self.kind, UiNodeKind::Rule(_)) {
             return Vec::new();
-        };
+        }
         ElementRole::iter()
             .filter_map(|role| {
                 let id = drive_toggle_id(role);

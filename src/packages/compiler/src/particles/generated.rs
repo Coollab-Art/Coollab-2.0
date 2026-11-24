@@ -160,10 +160,8 @@ pub(super) struct RandomSeed {
 
 /// What tells the random stream of the stage `stage` of the rule placed by `rule` apart from
 /// every other stage's, so two instances of one rule, and two stages of one, draw apart. Stable
-/// across runs and versions: an export draws as the last one did.
-// TODO(Particles) a pack (7c) inlining one scene twice into a system places its rules twice under
-// the same UiNode ids, which would draw from the same streams (and clash as rules): 7c must
-// namespace a rule's id by the pack's placement before it reaches here.
+/// across runs and versions: an export draws as the last one did. A scene inlined twice into a
+/// system (a particle scene's packs) gives its rules an id per placement, so they draw apart too.
 fn random_stream(rule: NodeId, stage: StageKind) -> u32 {
     let hash = stable_hash(&format!("{rule}/{}", stage.function_name()));
     #[expect(

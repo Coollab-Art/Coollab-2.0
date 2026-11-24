@@ -519,6 +519,26 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     assert_eq!(shown(scenes[1]), (DataType::COLOR_IMAGE, false, false));
 }
 
+/// Two DataNodes reading one value in one unit - one scene inlined twice, as a particle scene's
+/// packs are - read it once; two declaring it apart are our bug.
+#[test]
+fn a_value_read_twice_in_one_unit_is_read_once() {
+    let mut graph = DataGraph::new();
+    let first = graph.add_node(test_read("x", DataType::NUMBER));
+    let second = graph.add_node(test_read("x", DataType::NUMBER));
+    graph.add_output("first", first);
+    graph.add_output("second", second);
+    let module = compile_blocking(Box::new(graph)).unwrap();
+    assert_eq!(module.entry_function().code.stored_reads.len(), 1);
+
+    let mut graph = DataGraph::new();
+    let number = graph.add_node(test_read("x", DataType::NUMBER));
+    let integer = graph.add_node(test_read("x", DataType::INTEGER));
+    graph.add_output("number", number);
+    graph.add_output("integer", integer);
+    assert!(compile_blocking(Box::new(graph)).is_err());
+}
+
 /// The regression the declaration-on-the-DataNode design exists to prevent: a
 /// *gated* unit's body may read stored values, and they land on that unit's
 /// own function - reachable from the root, but not hoisted into it.

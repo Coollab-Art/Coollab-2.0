@@ -73,6 +73,7 @@ impl Family {
     pub fn of_node(node: &UiNode) -> Family {
         match node.kind() {
             UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => return Family::Particles,
+            UiNodeKind::Scene(_) if node.is_pack() => return Family::Particles,
             UiNodeKind::Scene(_)
             | UiNodeKind::Input(_)
             | UiNodeKind::InheritedInput(_)

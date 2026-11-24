@@ -5,6 +5,7 @@ use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee};
 use derivative::Derivative;
 use slots::Interface;
+use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result, session_hash};
@@ -40,6 +41,10 @@ pub struct CallableScene {
     callees: Arc<Mutex<Vec<(BoundSlots, Callee)>>>,
     #[derivative(Debug = "ignore")]
     new_callee: Arc<NewCallee>,
+    /// What it was made from, for a format inlining another's content rather than calling it
+    /// ([`Self::source`]); `None` for a scene that does not load.
+    #[derivative(Debug = "ignore")]
+    source: Option<Arc<dyn Any + Send + Sync>>,
 }
 
 /// How many callees a scene keeps, the least recently placed dropped first:
@@ -90,6 +95,7 @@ impl CallableScene {
         };
         let scene_name: Arc<str> = name.as_str().into();
         let source = Arc::new(source);
+        let any_source: Arc<dyn Any + Send + Sync> = source.clone();
         let new_callee = move |bound: &BoundSlots| {
             let (source, scene_name) = (source.clone(), scene_name.clone());
             let key = compile_key(id, hashes.compile, bound);
@@ -117,6 +123,7 @@ impl CallableScene {
             hashes,
             callees: Arc::default(),
             new_callee: Arc::new(new_callee),
+            source: Some(any_source),
         }
     }
 
@@ -151,6 +158,7 @@ impl CallableScene {
             hashes: SceneHashes::of_whole_source(source_hash),
             callees: Arc::default(),
             new_callee: Arc::new(new_callee),
+            source: None,
         }
     }
 
@@ -173,6 +181,13 @@ impl CallableScene {
     /// from: unchanged by an edit that only its interface reads.
     pub fn compile_hash(&self) -> u64 {
         self.hashes.compile
+    }
+
+    /// What it was made from, when that is of the format `S`: for a format inlining a scene
+    /// placed in its own rather than calling it (a particle scene's packs); `None` for a scene of
+    /// another format, or one that does not load.
+    pub fn source<S: SceneFormat + Send + Sync + 'static>(&self) -> Option<&S> {
+        self.source.as_deref()?.downcast_ref()
     }
 
     /// Its interface, or why it does not load.

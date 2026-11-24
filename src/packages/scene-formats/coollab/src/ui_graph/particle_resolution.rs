@@ -33,7 +33,8 @@ pub enum TurnOff {
 /// toggles of an attribute two set are turned off, and the population is
 /// disabled beside a spawner - a rule or a Table spawner - or a kill rule,
 /// unless the population wins and the other does not, which disables the
-/// other. Between UiNodes none of
+/// other. A pack is one rule, driving the roles its rules drive, and
+/// spawning or killing when one of them does. Between UiNodes none of
 /// which wins, the one of the highest id does: arbitrary, an id ordering by
 /// the session that minted it first, but the same answer every time.
 pub fn resolve_particle_conflicts(
@@ -83,7 +84,8 @@ pub fn turn_off_in(graph: &mut UiGraph, turn_off: &TurnOff) {
 /// particle scene `ui_graph` its rules write over at birth: each column is
 /// its attribute's starting value, which the rule's Set replaces. Never
 /// silent: the UiNode the Table is wired into and the nodes menu say it.
-/// None while its system does not plan, which its compile reports.
+/// None while its system does not plan, which its compile reports. A pack's
+/// Table, or its rule, is the pack's; one within a pack its scene says.
 pub fn overridden_columns(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
@@ -96,7 +98,16 @@ pub fn overridden_columns(
         rules,
         dimension,
     });
-    DtnParticleSystem::overridden_columns(dimension, &system_nodes.sources()).unwrap_or_default()
+    let owner = |id: NodeId| system_nodes.owner_of(id).unwrap_or(id);
+    (DtnParticleSystem::overridden_columns(dimension, &system_nodes.sources()).unwrap_or_default())
+        .into_iter()
+        .map(|overridden| ColumnOverride {
+            ui_node: owner(overridden.ui_node),
+            rule: owner(overridden.rule),
+            column: overridden.column,
+        })
+        .filter(|overridden| overridden.ui_node != overridden.rule)
+        .collect()
 }
 
 /// What a hint is about: what a particle scene's rules leave to defaults
@@ -199,10 +210,14 @@ fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
         && constant.is_some_and(|number| number >= f64::from(f32::MAX))
 }
 
-/// The conflicts of `parts`' system.
+/// The conflicts of `parts`' system between its UiNodes, a pack's rules
+/// read as the pack: one within a pack is its own scene's to resolve.
 fn conflicts_of(parts: ParticleSceneParts) -> Vec<Conflict> {
     let system_nodes = ParticleSystemUiNodes::of(parts);
-    DtnParticleSystem::conflicts(parts.dimension, &system_nodes.sources()).unwrap_or_default()
+    (DtnParticleSystem::conflicts(parts.dimension, &system_nodes.sources()).unwrap_or_default())
+        .iter()
+        .filter_map(|conflict| system_nodes.between_ui_nodes(conflict))
+        .collect()
 }
 
 /// What turning off resolves `conflict`, `winners` winning; `None` when
@@ -446,6 +461,41 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
         let mut disabled = ui_graph.clone();
         disabled.nodes[0].enabled = false;
         assert_ne!(ui_graph.compile_hash(), disabled.compile_hash());
+    }
+
+    /// A pack is one rule: an Init rule placed beside one whose spawner sets the position turns
+    /// the pack's toggle off, and a pack enabled beside the population disables it. Its own
+    /// rules never conflict with each other here: that is its scene's to resolve.
+    #[test]
+    fn a_pack_resolves_as_one_rule() {
+        let pack_scene = SceneId::from_raw(20);
+        let pack = crate::ParticleScene::new(
+            UiGraph::of_kinds(pack_scene, vec![rule(SPRAY), rule(CLICK)]),
+            Dimension::Two,
+            CallableScenes::new(),
+            rules(),
+        );
+        let mut scenes = CallableScenes::new();
+        scenes.insert_keeping_compiles(scene_format::CallableScene::from_source(
+            pack_scene,
+            "pack",
+            scene_format::SceneHashes::of_whole_source(20),
+            pack,
+        ));
+        let resolve = |ui_graph: &UiGraph, winners: &[u64]| {
+            let winners = winners.iter().map(|counter| id(*counter)).collect();
+            resolve_particle_conflicts(ui_graph, &scenes, &rules(), Dimension::Two, &winners)
+        };
+        let packed = || UiNodeKind::Scene(crate::SceneCall::new(pack_scene));
+        assert_eq!(resolve(&graph(vec![packed()]), &[1]), []);
+        assert_eq!(
+            resolve(&graph(vec![packed(), rule(SPHERE)]), &[2]),
+            [drive_off(1, ElementRole::Position)]
+        );
+        assert_eq!(
+            resolve(&graph(vec![population(), packed()]), &[2]),
+            [TurnOff::Disable(id(1))]
+        );
     }
 
     /// A spawner's particles die of age, unless Never Die makes them live forever, and no kill

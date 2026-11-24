@@ -40,6 +40,31 @@ impl ParticleFilter {
         self.sources.is_empty() && self.condition.is_none()
     }
 
+    /// What passes both it and `other`: the sources both name, and both conditions; `None` when
+    /// they name no source in common, so that no particle passes.
+    pub fn and(&self, other: &ParticleFilter) -> Option<ParticleFilter> {
+        let sources = match (self.sources.is_empty(), other.sources.is_empty()) {
+            (true, _) => other.sources.clone(),
+            (false, true) => self.sources.clone(),
+            (false, false) => {
+                let common: Vec<NodeId> = (self.sources.iter())
+                    .filter(|source| other.sources.contains(source))
+                    .copied()
+                    .collect();
+                if common.is_empty() {
+                    return None;
+                }
+                common
+            }
+        };
+        let condition = match (&self.condition, &other.condition) {
+            (Some(mine), Some(theirs)) => Some(format!("({mine}) && ({theirs})")),
+            (Some(one), None) | (None, Some(one)) => Some(one.clone()),
+            (None, None) => None,
+        };
+        Some(ParticleFilter { sources, condition })
+    }
+
     /// What its condition reads, each with the encoding it is stored in, in `dimension`: the roles
     /// it names, then those of `columns` - the role-less columns the Table spawners copy into
     /// their particles (`copied_columns_of`). A user error as [`Self::verify`] says.
@@ -205,6 +230,30 @@ mod tests {
             .into_iter())
         .map(|(key, _)| key)
         .collect()
+    }
+
+    /// A filter on top of another passes the sources both name and what both conditions hold
+    /// for; none at all when they name no source in common, which no empty list could say.
+    #[test]
+    fn a_filter_on_top_of_another_passes_what_both_pass() {
+        let source = |counter| NodeId::new(0, counter);
+        let of = |sources: &[u64], condition: Option<&str>| ParticleFilter {
+            sources: sources.iter().map(|counter| source(*counter)).collect(),
+            condition: condition.map(str::to_owned),
+        };
+        let every = ParticleFilter::default();
+        let one_and_two = of(&[1, 2], Some("age > 1.0"));
+        assert_eq!(every.and(&one_and_two), Some(one_and_two.clone()));
+        assert_eq!(one_and_two.and(&every), Some(one_and_two.clone()));
+        let both = one_and_two.and(&of(&[2, 3], Some("age < 2.0"))).unwrap();
+        assert_eq!(both.sources, [source(2)]);
+        let condition = both.condition.unwrap();
+        assert!(condition.contains("age > 1.0") && condition.contains("age < 2.0"));
+        assert!(
+            filter(&condition).verify(&[], Dimension::Two).is_ok(),
+            "{condition}"
+        );
+        assert_eq!(one_and_two.and(&of(&[3], None)), None);
     }
 
     /// A member named like a role is no read of it, nor a number's exponent.

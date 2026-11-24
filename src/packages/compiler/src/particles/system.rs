@@ -1174,6 +1174,9 @@ fn rule_slots(
                 continue;
             }
             let mut slot = input.clone();
+            // Its label the input's, not its id among the system's: one rule placed twice in a
+            // unit (a particle scene's packs) declares the value it reads once.
+            slot.label = Some(input.label().to_owned());
             slot.contract.id = rule_slot_id(index, &input.contract.id)?;
             // Its condition names the rule's toggles, which are compiled in, not inputs.
             slot.contract.used_when = None;

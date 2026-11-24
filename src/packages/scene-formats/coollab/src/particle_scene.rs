@@ -8,13 +8,14 @@
 //! finishing - and its renderers' images, added - with no renderer placed,
 //! the sprite renderer's at its defaults,
 //! which no UiNode places. Every particle scene takes its minimum rate, on
-//! top of the highest its rules ask for (`rules_min_rate`). See
+//! top of the highest its rules ask for (`rules_min_rate`). Placed in another
+//! particle scene, it is a pack, inlined into its host's system (`Pack`). See
 //! `particles.rs` in `ui_graph` for its lowering, and
 //! `279-Particle Scene.md`.
 
 use crate::RuleId;
 use crate::ui_graph::{
-    ParticleSceneParts, UiGraph, build_particle_scene_graph, particle_rules_min_rate,
+    ParticleSceneParts, UiGraph, build_particle_scene_graph, pack_pins, particle_rules_min_rate,
     particle_scene_interface,
 };
 use compiler::BoundSlots;
@@ -44,6 +45,8 @@ pub struct ParticleScene {
     rules: ParticleRules,
     /// Read once: what its graph is built against.
     interface: Result<Interface>,
+    /// Read once: the pins of a pack placing it in another particle scene.
+    pack_pins: Result<Arc<Interface>>,
 }
 
 impl ParticleScene {
@@ -53,18 +56,21 @@ impl ParticleScene {
         scenes: CallableScenes,
         rules: ParticleRules,
     ) -> Self {
-        let interface = particle_scene_interface(ParticleSceneParts {
+        let parts = ParticleSceneParts {
             ui_graph: &graph,
             scenes: &scenes,
             rules: &rules,
             dimension,
-        });
+        };
+        let interface = particle_scene_interface(parts);
+        let pack_pins = pack_pins(parts).map(Arc::new);
         Self {
             graph,
             dimension,
             scenes,
             rules,
             interface,
+            pack_pins,
         }
     }
 
@@ -75,7 +81,13 @@ impl ParticleScene {
         particle_rules_min_rate(&self.graph, &self.scenes, &self.rules, self.dimension)
     }
 
-    fn parts(&self) -> ParticleSceneParts<'_> {
+    /// The pins of a pack placing it in another particle scene: a rule's
+    /// (`ui_graph::pack_pins`); why it has none when its Inputs collide with them.
+    pub fn pack_pins(&self) -> Result<&Arc<Interface>> {
+        self.pack_pins.as_ref().map_err(Error::clone)
+    }
+
+    pub(crate) fn parts(&self) -> ParticleSceneParts<'_> {
         ParticleSceneParts {
             ui_graph: &self.graph,
             scenes: &self.scenes,

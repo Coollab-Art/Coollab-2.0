@@ -180,11 +180,12 @@ fn show_empty_preview_hint(ui: &mut egui::Ui, document: &Document, node_graph: &
         Some(AuthoredSceneKind::Particles) => {
             let graph = shown.and_then(EntryInProject::graph_source);
             let kinds = graph.into_iter().flat_map(|graph| graph.graph().nodes());
-            if !makes_no_particles(kinds.map(|(_, node)| node.payload.kind())) {
+            let kinds = kinds.map(|(_, node)| node.payload.kind());
+            if !makes_no_particles(kinds, document.callable_scenes()) {
                 return;
             }
             format!(
-                "Add a rule, '{}' or '{}' to the scene to see its particles here.",
+                "Add a rule, '{}', '{}' or another particle scene to the scene to see its particles here.",
                 TableUse::Population.name(),
                 TableUse::Spawner.name()
             )

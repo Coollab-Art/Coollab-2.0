@@ -72,11 +72,12 @@ impl Document {
             Edit::AddNode {
                 id, scene, kind, ..
             } => match kind {
-                UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => {
+                // A scene placed may be a pack, which wins as a rule does.
+                UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) | UiNodeKind::Scene(_) => {
                     changes.winners.insert(*id);
+                    changes.scenes.insert(*scene);
                 }
-                UiNodeKind::Scene(_)
-                | UiNodeKind::Input(_)
+                UiNodeKind::Input(_)
                 | UiNodeKind::InheritedInput(_)
                 | UiNodeKind::Output(_)
                 | UiNodeKind::Value(_) => {
@@ -276,21 +277,21 @@ impl Document {
     }
 
     /// What a filter in the particle scene `scene` may name as its sources,
-    /// each with its label: its Tables of particles and its spawner rules.
-    /// None for a scene of another kind.
+    /// each with its label: its Tables of particles, its spawner rules and
+    /// its packs holding any. None for a scene of another kind.
     pub fn particle_sources(&self, scene: SceneId) -> Result<Vec<(NodeId, String)>> {
         let Some(parts) = self.particle_scene_parts(scene)? else {
             return Ok(Vec::new());
         };
-        Ok(
-            (ui_graph::particle_sources(&parts.ui_graph, &parts.rules).into_iter())
-                .map(|source| (source, self.label_of(source)))
-                .collect(),
-        )
+        let sources =
+            ui_graph::particle_sources(&parts.ui_graph, self.callable_scenes(), &parts.rules);
+        Ok((sources.into_iter())
+            .map(|source| (source, self.label_of(source)))
+            .collect())
     }
 
-    /// Whether the UiNode `id` takes a filter: a rule spawning nothing, or a
-    /// renderer, of a particle scene.
+    /// Whether the UiNode `id` takes a filter: a rule spawning nothing, a
+    /// pack, or a renderer, of a particle scene.
     pub fn takes_a_filter(&self, id: NodeId) -> bool {
         let in_particle_scene = (self.scene_of(id))
             .and_then(|scene| self.scene(scene))

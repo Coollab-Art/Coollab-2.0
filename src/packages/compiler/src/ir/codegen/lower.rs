@@ -934,21 +934,20 @@ impl Lower for DtnStoredReadDyn {
         LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        // Two IrNodes reading one value is a compiler bug: a producer fans out
-        // to many consumers, so a second read IrNode is never needed. (Across
-        // units it is legitimate - each has its own function - so this only
-        // checks within one.)
-        if codegen
-            .out
-            .code
-            .stored_reads
-            .iter()
-            .any(|read| read.key == self.read.key)
-        {
-            return Err(internal_error!(
-                "the value {} is read twice in one compilation unit - connect the existing node's producer to both consumers instead",
-                self.read.key
-            ));
+        // Two IrNodes reading one value in one unit read it once: a scene
+        // inlined twice into one unit (a particle scene's packs) reads each of
+        // its values from both placements. Two declaring it apart are our bug.
+        let reads = &codegen.out.code.stored_reads;
+        if let Some(index) = reads.iter().position(|read| read.key == self.read.key) {
+            if reads.get(index) != Some(&*self.read) {
+                return Err(internal_error!(
+                    "the value {} is read twice in one compilation unit, declared apart",
+                    self.read.key
+                ));
+            }
+            return Ok(GeneratedNode::Operand(Operand::Stored(StoredReadIndex(
+                index,
+            ))));
         }
         Ok(GeneratedNode::Operand(
             codegen.out.code.add_stored_read((*self.read).clone()),
