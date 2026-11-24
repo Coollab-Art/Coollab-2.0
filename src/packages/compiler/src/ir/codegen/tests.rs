@@ -519,13 +519,15 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     assert_eq!(shown(scenes[1]), (DataType::COLOR_IMAGE, false, false));
 }
 
-/// Two DataNodes reading one value in one unit - one scene inlined twice, as a particle scene's
-/// packs are - read it once; two declaring it apart are our bug.
+/// Two DataNodes reading one value in one unit - one scene inlined twice - read it once; two
+/// reading it with different declarations are our bug, but for its label, which is only shown.
 #[test]
 fn a_value_read_twice_in_one_unit_is_read_once() {
     let mut graph = DataGraph::new();
     let first = graph.add_node(test_read("x", DataType::NUMBER));
-    let second = graph.add_node(test_read("x", DataType::NUMBER));
+    let mut relabelled = test_read("x", DataType::NUMBER);
+    relabelled.read.declaration.label = "another label".to_owned();
+    let second = graph.add_node(relabelled);
     graph.add_output("first", first);
     graph.add_output("second", second);
     let module = compile_blocking(Box::new(graph)).unwrap();
