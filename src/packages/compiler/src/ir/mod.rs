@@ -112,6 +112,7 @@ pub enum IrNode {
     ResizeImage(Box<DtnResizeImage>),
     ConvertImage(Box<DtnConvertImage>),
     Mipmapped(Box<DtnMipmapped>),
+    JoinImageEncodings(DtnJoinImageEncodings),
     ImageSize(DtnImageSize),
     SplitImageSize(DtnSplitImageSize),
     ImageSizeFromComponents(DtnImageSizeFromComponents),
@@ -204,6 +205,7 @@ macro_rules! with_node {
             IrNode::ResizeImage($node) => $body,
             IrNode::ConvertImage($node) => $body,
             IrNode::Mipmapped($node) => $body,
+            IrNode::JoinImageEncodings($node) => $body,
             IrNode::ImageSize($node) => $body,
             IrNode::SplitImageSize($node) => $body,
             IrNode::ImageSizeFromComponents($node) => $body,
@@ -297,6 +299,7 @@ impl IrNode {
             | IrNode::ResizeImage(_)
             | IrNode::ConvertImage(_)
             | IrNode::Mipmapped(_)
+            | IrNode::JoinImageEncodings(_)
             | IrNode::ImageSize(_)
             | IrNode::SplitImageSize(_)
             | IrNode::ImageSizeFromComponents(_)

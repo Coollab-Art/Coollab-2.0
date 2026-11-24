@@ -13,7 +13,9 @@
 //! unit, after expansion and before codegen, in `compile_unit`, the only way
 //! to codegen. A `Color` past 1 read by an input holding only [0, 1] is
 //! clamped by its conversion; `clamp_warning` warns when the clamp loses
-//! what the input could otherwise have used. `Radiance` read as a `Color`
+//! what the input could otherwise have used, and where only the image's
+//! data tells whether it overshoots, its conversion warns at runtime
+//! (`OpConvertImage::warns_of_clamp`). `Radiance` read as a `Color`
 //! is tonemapped instead (`271-Color and Radiance.md`). A unit's output its
 //! caller reads as another type (`GraphOutput::accepts`: a body's
 //! `Radiance` its container reads as a `Color`) is converted as before such
@@ -179,7 +181,7 @@ fn convert_encodings(graph: &mut IrGraph) -> Result<Vec<Error>> {
                 };
                 if let Some(conversion) = conversion {
                     warnings.extend(conversion.clamp_warning(graph, node, pin.name()));
-                    pending.push((pin_index, conversion));
+                    pending.push((pin_index, conversion.read_by(graph, node, pin.name())));
                 }
             }
         }
@@ -728,6 +730,151 @@ mod tests {
             1,
             "only the call's input is converted"
         );
+    }
+
+    fn srgb_f16_overshoot() -> Encoding {
+        Encoding::Color {
+            storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
+            space: ColorSpace::Srgb,
+            alpha: AlphaEncoding::Straight,
+        }
+    }
+
+    /// A call of a scene rendering from `image` and `mask`, each accepting
+    /// every sRGB straight `Color` as it is, its output their join
+    /// (`Produces::Join`), as an ISF filter's.
+    fn joining_call(
+        graph: &mut IrGraph,
+        image: OutputPin<TypedAtConstruction>,
+        mask: OutputPin<TypedAtConstruction>,
+    ) -> OutputPin<TypedAtConstruction> {
+        let input = |id: &str| {
+            InputSlot::new(InputSlotContract::new(
+                SlotId::new(id).unwrap(),
+                SimpleType::COLOR_IMAGE,
+                Accepts::Color(ColorAccepts {
+                    color: Some(ColorParts {
+                        spaces: Part::List(vec![ColorSpace::Srgb]),
+                        alphas: Part::List(vec![AlphaEncoding::Straight]),
+                        widths: Part::List(vec![
+                            NormalizedWidth::U8,
+                            NormalizedWidth::U16,
+                            NormalizedWidth::F16,
+                            NormalizedWidth::F32,
+                        ]),
+                        range: AcceptedRange::Overshoot,
+                    }),
+                    radiance: None,
+                    alpha_removal: AlphaRemoval::default(),
+                    radiance_to_color: RadianceToColor::default(),
+                }),
+            ))
+        };
+        let interface = Interface {
+            inputs: vec![input("image"), input("mask")],
+            outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                SlotId::new("output").unwrap(),
+                SimpleType::COLOR_IMAGE,
+                Produces::Join(vec![
+                    SlotId::new("image").unwrap(),
+                    SlotId::new("mask").unwrap(),
+                ]),
+            ))],
+            functions: Vec::new(),
+        };
+        interface.signature().verify().unwrap();
+        let callee = {
+            let mut graph = DataGraph::new();
+            let image = graph.add_node(DtnParameterDyn::new(0, DataType::COLOR_IMAGE));
+            graph.add_node(DtnParameterDyn::new(1, DataType::COLOR_IMAGE));
+            graph.set_output(image);
+            Callee::compiling("masks its image", graph)
+        };
+        let mut call = DtnCall::new(
+            "join",
+            &interface,
+            &BoundTypes::default(),
+            callee,
+            UpdateRate::EveryFrame,
+        )
+        .unwrap();
+        call.input_pin("image").unwrap().connect(image).unwrap();
+        call.input_pin("mask").unwrap().connect(mask).unwrap();
+        graph.add_node(call).output_pin().unwrap()
+    }
+
+    fn uninitialized(graph: &mut IrGraph, encoding: Encoding) -> OutputPin<TypedAtConstruction> {
+        let mut image = DtnUninitializedImage::new(encoding).unwrap();
+        image.size.connect(graph.test_render_size_parameter());
+        graph.add_node(image)
+    }
+
+    /// The conversions `graph` holds that warn of a clamp at runtime, by
+    /// the UiNode placing their reader.
+    fn warning_at_runtime(graph: &IrGraph) -> Vec<Option<NodeId>> {
+        graph
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                IrNode::ConvertImage(conversion) => conversion
+                    .warns_of_clamp
+                    .as_ref()
+                    .map(|clamped| clamped.placed_by),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// An output joining its inputs is their join once each is known: an
+    /// 8-bit image joined with an overshooting one overshoots, which a
+    /// reader in 8 bits clamps, warned of when compiling and not again at
+    /// runtime.
+    #[test]
+    fn a_call_output_joining_known_inputs_is_resolved_when_compiling() {
+        let in_8_bits = srgb_straight(NormalizedWidth::U8, AcceptedRange::Overshoot);
+        let (graph, warnings) = converted_reading_of(
+            |graph| {
+                let image = uninitialized(graph, Encoding::SRGB_U8_STRAIGHT);
+                let mask = uninitialized(graph, srgb_f16_overshoot());
+                joining_call(graph, image, mask)
+            },
+            in_8_bits.clone(),
+        );
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].find::<NodeId>(), Some(&reader()));
+        assert!(warning_at_runtime(&graph).is_empty());
+        let (_, in_range) = converted_reading_of(
+            |graph| {
+                let image = uninitialized(graph, Encoding::SRGB_U8_STRAIGHT);
+                let mask = uninitialized(graph, Encoding::SRGB_U8_STRAIGHT);
+                joining_call(graph, image, mask)
+            },
+            in_8_bits,
+        );
+        assert!(in_range.is_empty());
+    }
+
+    /// An output joining an input whose encoding only its data knows is known
+    /// only at runtime: no warning when compiling, and the reader's
+    /// conversion warns of a clamp at runtime, naming it.
+    #[test]
+    fn a_call_output_joining_an_input_known_at_runtime_warns_at_runtime() {
+        let (graph, warnings) = converted_reading_of(
+            |graph| {
+                let image = uninitialized(graph, Encoding::SRGB_U8_STRAIGHT);
+                let mask = {
+                    let mut file = DtnLoadImage::new();
+                    file.pixels = FilePixels::Color;
+                    file.path
+                        .connect(graph.add_node(DtnConstant::new(PathValue::new("a.exr"))));
+                    graph.add_node(file).unwrap()
+                };
+                joining_call(graph, image, mask)
+            },
+            srgb_straight(NormalizedWidth::U8, AcceptedRange::Overshoot),
+        );
+        assert!(warnings.is_empty());
+        assert_eq!(warning_at_runtime(&graph), [Some(reader())]);
     }
 
     /// An input sharing another's encoding is converted to what that one

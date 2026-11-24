@@ -92,8 +92,8 @@ pub enum Encoding {
     Matrix4(FloatWidth),
 }
 
-/// The widths of a float with no range of its own.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+/// The widths of a float with no range of its own, narrowest first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
 pub enum FloatWidth {
     F16,
     F32,

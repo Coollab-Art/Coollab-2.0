@@ -138,7 +138,7 @@ fn main() -> @location(0) vec4f {
         ShaderStage::Fragment,
     ));
     let mut pipeline = DtnRenderPipeline::new();
-    pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+    pipeline.add_color_target(wgpu::TextureFormat::Rgba8Unorm);
     pipeline.vertex_shader.connect(vertex);
     pipeline.fragment_shader.connect(fragment);
     graph.add_node(pipeline)

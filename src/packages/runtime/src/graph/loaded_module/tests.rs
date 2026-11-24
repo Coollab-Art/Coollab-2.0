@@ -37,6 +37,7 @@ mod min_rate;
 mod origins;
 mod planned_calls;
 mod profiling;
+mod runtime_encodings;
 
 fn shader_module_function(code: &str) -> FunctionCode {
     FunctionCode {

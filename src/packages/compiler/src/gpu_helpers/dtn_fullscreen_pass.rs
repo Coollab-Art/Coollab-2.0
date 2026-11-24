@@ -192,11 +192,11 @@ impl TypedDataNode for DtnFullscreenPass {
 
         let pipeline = {
             let mut pipeline = DtnRenderPipeline::new();
-            pipeline.color_targets = vec![wgpu::ColorTargetState {
+            pipeline.add_color_target(wgpu::ColorTargetState {
                 format: self.color_format,
                 blend: self.blend,
                 write_mask: wgpu::ColorWrites::ALL,
-            }];
+            });
             pipeline
                 .vertex_shader
                 .connect(graph.add_node(DtnShaderModule::wgsl(

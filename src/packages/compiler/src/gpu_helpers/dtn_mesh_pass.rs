@@ -393,10 +393,9 @@ impl TypedDataNode for DtnMeshPass {
             let mut pipeline = DtnRenderPipeline::new();
             pipeline.label = Some(label_prefix.clone());
             pipeline.primitive = self.primitive_state;
-            pipeline.color_targets = color_order
-                .iter()
-                .map(|index| self.color_targets[*index].state.clone())
-                .collect();
+            for index in &color_order {
+                pipeline.add_color_target(self.color_targets[*index].state.clone());
+            }
             pipeline.depth_stencil_state = depth_stencil_state;
             pipeline.vertex_shader.connect(
                 graph.add_node(DtnShaderModule::wgsl(self.vertex_wgsl, ShaderStage::Vertex)),

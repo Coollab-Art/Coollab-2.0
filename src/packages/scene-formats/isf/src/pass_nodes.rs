@@ -568,7 +568,7 @@ fn add_pipeline(
     ));
     let mut pipeline = DtnRenderPipeline::new();
     pipeline.label = Some(format!("{label} pipeline"));
-    pipeline.color_targets = vec![output_format.into()];
+    pipeline.add_color_target(output_format);
     pipeline.vertex_shader.connect(vertex_shader);
     pipeline.fragment_shader.connect(fragment_shader);
     layouts.connect_to_render_pipeline(&mut pipeline);

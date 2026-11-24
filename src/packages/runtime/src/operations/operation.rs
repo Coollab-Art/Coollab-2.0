@@ -91,6 +91,7 @@ pub enum Operation {
     ResizeImage(OpResizeImage),
     ConvertImage(OpConvertImage),
     Mipmapped(OpMipmapped),
+    JoinImageEncodings(OpJoinImageEncodings),
     ImageSize(OpImageSize),
     SplitImageSize(OpSplitImageSize),
     ImageSizeFromComponents(OpImageSizeFromComponents),
@@ -168,6 +169,7 @@ macro_rules! for_each_operation {
             Operation::ResizeImage($op) => $body,
             Operation::ConvertImage($op) => $body,
             Operation::Mipmapped($op) => $body,
+            Operation::JoinImageEncodings($op) => $body,
             Operation::ImageSize($op) => $body,
             Operation::SplitImageSize($op) => $body,
             Operation::ImageSizeFromComponents($op) => $body,
@@ -236,6 +238,7 @@ impl Operation {
             Operation::ResizeImage(op) => RunsAs::Inline(op),
             Operation::ConvertImage(op) => RunsAs::Inline(op),
             Operation::Mipmapped(op) => RunsAs::Inline(op),
+            Operation::JoinImageEncodings(op) => RunsAs::Inline(op),
             Operation::ImageSize(op) => RunsAs::Inline(op),
             Operation::SplitImageSize(op) => RunsAs::Inline(op),
             Operation::ImageSizeFromComponents(op) => RunsAs::Inline(op),
@@ -347,6 +350,7 @@ impl Operation {
             | Operation::AnimateTextScale(_)
             | Operation::ShapeText(_)
             | Operation::ImageSize(_)
+            | Operation::JoinImageEncodings(_)
             | Operation::SplitImageSize(_)
             | Operation::ImageSizeFromComponents(_)
             | Operation::Convert(_)

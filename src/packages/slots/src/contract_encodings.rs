@@ -227,6 +227,10 @@ pub enum Produces {
     AtRuntime,
     /// A colour, part by part.
     Color(ColorProduces),
+    /// The join of what the `Color` inputs named received, after their
+    /// conversions (`Encoding::join`): an image rendered from all of them,
+    /// in the widest of their encodings.
+    Join(Vec<SlotId>),
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]

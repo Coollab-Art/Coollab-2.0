@@ -55,6 +55,10 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
                 continue;
             };
             if let Some((_, mipmapped)) = mipmapped_of.iter().find(|(of, _)| *of == read) {
+                // TODO(Color) a chain built from an image whose encoding is
+                // known only at runtime clamps an overshoot unwarned: give
+                // `OpMipmapped` the reader to warn of, as `OpConvertImage`
+                // has (`ImageConversion::may_lose_an_overshoot_at_runtime`).
                 warnings.extend(clamp_warning(
                     graph,
                     node,
@@ -122,6 +126,7 @@ fn texture_read(
                 radiance: None,
             },
             loses_an_overshoot: false,
+            may_lose_an_overshoot_at_runtime: false,
         },
     };
     Ok(Some(TextureRead { image, read_as }))

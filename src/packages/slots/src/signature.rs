@@ -927,6 +927,28 @@ impl Signature {
             }
             Produces::SameAs(slot) | Produces::NamedBy(slot) => self.verify_reads_inputs([slot]),
             Produces::AtRuntime => Ok(()),
+            Produces::Join(joined) => {
+                if !matches!(kind, TypeKind::Color) {
+                    return Err(user_error!(
+                        "a {kind:?} joins no encodings: only `Color`s join"
+                    ));
+                }
+                if joined.is_empty() {
+                    return Err(user_error!("it joins the encodings of no input"));
+                }
+                self.verify_reads_inputs(joined)?;
+                match joined.iter().find(|slot| {
+                    !self
+                        .input(slot)
+                        .and_then(InputSlotContract::simple)
+                        .is_some_and(|input| input.slot_type.kind().is_color())
+                }) {
+                    Some(slot) => Err(user_error!(
+                        "it joins the encoding of `{slot}`, which holds no colour"
+                    )),
+                    None => Ok(()),
+                }
+            }
             Produces::Color(ColorProduces {
                 space,
                 alpha,
@@ -1292,6 +1314,35 @@ mod tests {
             inputs,
             outputs: vec![image_output("image")],
         }
+    }
+
+    /// An output joins the encodings of `Color` inputs only, at least one,
+    /// and is a `Color` itself.
+    #[test]
+    fn a_join_reads_colour_inputs_into_a_colour() {
+        let image = |name: &str| {
+            InputSlotContract::new(
+                id(name),
+                SimpleType::COLOR_IMAGE,
+                Accepts::only(Encoding::SRGB_U8_STRAIGHT),
+            )
+        };
+        let joining = |slot_type: SimpleType, joined: &[&str], inputs| Signature {
+            inputs,
+            outputs: vec![OutputSlotContract::new(
+                id("output"),
+                slot_type,
+                Produces::Join(joined.iter().map(|name| id(name)).collect()),
+            )],
+        };
+        let images = || vec![image("image"), image("mask"), number("amount")];
+        let join = |joined: &[&str]| joining(SimpleType::COLOR_IMAGE, joined, images());
+        assert!(join(&["image", "mask"]).verify().is_ok());
+        assert!(join(&[]).verify().is_err());
+        assert!(join(&["image", "missing"]).verify().is_err());
+        assert!(join(&["image", "amount"]).verify().is_err());
+        let numbers = SimpleType::single(TypeKind::Number);
+        assert!(joining(numbers, &["image"], images()).verify().is_err());
     }
 
     #[test]

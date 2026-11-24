@@ -1,8 +1,10 @@
 use crate::data_graph::*;
 use crate::ir::*;
 use crate::pin::*;
-use runtime::operations::prelude::{DataType, DtyColor, DtyColorAttachment, DtyImageSize};
-use slots::Encoding;
+use runtime::operations::prelude::{
+    DataType, DtyColor, DtyColorAttachment, DtyImageEncoding, DtyImageSize,
+};
+use slots::{Encoding, SimpleType};
 use utils::Result;
 
 /// A fresh `encoding` image of `size` wrapped in a color attachment that clears to
@@ -13,13 +15,29 @@ use utils::Result;
 #[data_node(no_default)]
 pub struct DtnInitialColorAttachment {
     pub label: Option<String>,
-    encoding: Encoding,
+    #[data_node(pin_group)]
+    encoding: EncodingSlot,
     pub size: InputPin<DtyImageSize>,
     pub clear_color: InputPin<DtyColor>,
 }
 
 impl DtnInitialColorAttachment {
+    /// Expanding it errs for an encoding no texture stores.
     pub fn new(encoding: Encoding) -> Self {
+        Self::of(EncodingSlot::Fixed { encoding })
+    }
+
+    /// Of an image of `image_type`, in the encoding `encoding` gives at
+    /// runtime (the join of the images its pass renders from), which its
+    /// pipeline's target takes too (`add_color_target_of_encoding`).
+    pub fn encoded_by(
+        image_type: SimpleType,
+        encoding: OutputPin<DtyImageEncoding>,
+    ) -> Result<Self> {
+        Ok(Self::of(EncodingSlot::from_pin(image_type, encoding)?))
+    }
+
+    fn of(encoding: EncodingSlot) -> Self {
         dtn_initial_color_attachment_with_pins!({
             label: None,
             encoding,
@@ -39,7 +57,10 @@ impl TypedDataNode for DtnInitialColorAttachment {
         let clear_color = self.clear_color.require_producer()?;
 
         let image = {
-            let mut image = DtnUninitializedImage::new(self.encoding)?;
+            let mut image = match self.encoding {
+                EncodingSlot::Fixed { encoding } => DtnUninitializedImage::new(encoding)?,
+                encoded_at_runtime => DtnUninitializedImage::of(encoded_at_runtime),
+            };
             image.size.connect(size);
             graph.add_node(image)
         };

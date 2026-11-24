@@ -1,28 +1,53 @@
 use crate::image_data::with_render_usage_where_supported;
 use crate::prelude::*;
+use slots::prelude::ImageEncodingValue;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUninitializedImage {
     /// What its pixels hold; its texture's format follows it
     /// (`texture_format_of`).
-    pub encoding: Encoding,
+    #[input_pins]
+    pub encoding: EncodingSource,
     /// What it is written through beyond what every image allows (sampling,
     /// copies, rendering): `STORAGE_BINDING` for a compute pass's target.
     pub extra_usage: wgpu::TextureUsages,
     pub size: InputPin<DtyImageSize>,
 }
 
+/// An image's encoding, as an op takes it: known when compiling, or only at
+/// runtime, from a pin (the join of the images a pass renders from,
+/// `OpJoinImageEncodings`).
+#[derive(Debug, Clone, Hash, InputPins)]
+pub enum EncodingSource {
+    Fixed(Encoding),
+    FromPin(InputPin<DtyImageEncoding>),
+}
+
+impl EncodingSource {
+    #[track_caller]
+    pub fn resolve(&self, ctx: &mut GpuContext) -> Result<Encoding> {
+        match self {
+            EncodingSource::Fixed(encoding) => Ok(*encoding),
+            EncodingSource::FromPin(pin) => {
+                let ImageEncodingValue(encoding) = ctx.resolve(pin)?;
+                Ok(encoding)
+            }
+        }
+    }
+}
+
 impl Execute for OpUninitializedImage {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let size = ctx.resolve(&self.size)?.0;
+        let encoding = self.encoding.resolve(ctx)?;
         let texture = ctx.acquire_texture(&uninitialized_image_spec(
             size,
-            texture_format_of(&self.encoding)?,
+            texture_format_of(&encoding)?,
             self.extra_usage,
             ctx.shared.gpu.device.features(),
         ))?;
         Ok(ExecuteOutcome::Ready(vec![Data::Image(
-            ImageData::from_gpu(ctx.output_key(0), texture, self.encoding),
+            ImageData::from_gpu(ctx.output_key(0), texture, encoding),
         )]))
     }
 }

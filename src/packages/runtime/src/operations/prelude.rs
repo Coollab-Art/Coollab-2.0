@@ -15,11 +15,13 @@ pub use crate::operations::gpu::{
     OpIndexBuffer, OpPoolSnapshot, OpPresizePool, OpReadBack, OpRenderPass, OpRenderPipeline,
     OpSampler, OpShaderModule, OpUniformBuffer, OpUninitializedBuffer, OpUninitializedDepth,
     OpUninitializedImage, OpVertexBuffer, OpZeroedBuffer, PoolCounter, SamplerAddressMode,
-    SamplerAddressModes, SamplerFilter, Uniform, VertexBufferLayoutDesc,
+    SamplerAddressModes, SamplerFilter, Uniform, VertexBufferLayoutDesc, ColorTargetDesc,
+    TargetFormat, EncodingSource,
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{
-    FileDepth, FilePixels, FitTo, OpConvertImage, OpDecodeImage, OpFlatColorImage, OpFlatImage,
+    ClampedReading, FileDepth, FilePixels, FitTo, OpConvertImage, OpDecodeImage, OpFlatColorImage,
+    OpFlatImage, OpJoinImageEncodings,
     OpImageSize, OpMipmapped, OpResizeImage,
 };
 pub use crate::operations::input_pin::InputPins;

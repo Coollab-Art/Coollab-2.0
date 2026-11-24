@@ -316,8 +316,8 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
             vertex_shader: InputPin::new(output_of(0)),
             fragment_shader: InputPin::new(output_of(1)),
             primitive: wgpu::PrimitiveState::default(),
-            color_targets: vec![wgpu::ColorTargetState {
-                format: FORMAT,
+            color_targets: vec![ColorTargetDesc {
+                format: TargetFormat::Fixed(FORMAT),
                 blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             }],
@@ -338,7 +338,7 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 
 fn uninitialized_image(size: Operand) -> Operation {
     Operation::UninitializedImage(OpUninitializedImage {
-        encoding: Encoding::SRGB_U8_STRAIGHT,
+        encoding: EncodingSource::Fixed(Encoding::SRGB_U8_STRAIGHT),
         extra_usage: wgpu::TextureUsages::empty(),
         size: InputPin::new(size),
     })

@@ -37,6 +37,19 @@ pub fn resolve_produced(
         Produces::SameAs(input) => inputs.received(input, path)?,
         Produces::NamedBy(input) => inputs.held(input)?,
         Produces::AtRuntime => None,
+        Produces::Join(joined) => {
+            let mut received = Vec::with_capacity(joined.len());
+            for input in joined {
+                let Some(encoding) = inputs.received(input, path)? else {
+                    return Ok(None);
+                };
+                received.push(encoding);
+            }
+            Some(
+                Encoding::join(&received)
+                    .internal_context("resolving an output joining its inputs' encodings")?,
+            )
+        }
         Produces::Color(parts) => {
             let space = resolve_part(&parts.space, path, inputs, Encoding::color_space)?;
             let alpha = resolve_part(&parts.alpha, path, inputs, Encoding::alpha)?;
@@ -120,6 +133,35 @@ mod tests {
                 .iter()
                 .find_map(|(name, encoding)| (*name == input.as_str()).then_some(*encoding))
         }
+    }
+
+    /// An output joining its inputs is their join once each is known, and
+    /// known only at runtime while any is.
+    #[test]
+    fn a_join_is_known_once_every_input_it_joins_is() {
+        let overshoot = Encoding::Color {
+            storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
+            space: ColorSpace::Srgb,
+            alpha: AlphaEncoding::Straight,
+        };
+        let produces = Produces::Join(vec![id("image"), id("mask")]);
+        let resolve = |known: Vec<(&'static str, Encoding)>| {
+            resolve_produced(
+                &produces,
+                Some(&TypeKind::Color),
+                &MemberPath::root(),
+                &mut Known(known),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            resolve(vec![
+                ("image", Encoding::SRGB_U8_STRAIGHT),
+                ("mask", overshoot)
+            ]),
+            Some(overshoot)
+        );
+        assert_eq!(resolve(vec![("image", Encoding::SRGB_U8_STRAIGHT)]), None);
     }
 
     /// A colour produced part by part takes each part from where it says:

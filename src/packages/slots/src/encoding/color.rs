@@ -1,7 +1,7 @@
 use super::{Encoding, FloatWidth, NormalizedWidth};
 use crate::RadianceToColor;
 use serde::{Deserialize, Serialize};
-use utils::{FloatBits, Result, user_error};
+use utils::{FloatBits, Result, ResultExt, internal_error, user_error};
 
 /// How a display colour is stored: a unorm width holds [0, 1], a float one
 /// says whether it holds more. See `271-Color and Radiance.md`.
@@ -249,6 +249,47 @@ impl Encoding {
         })
     }
 
+    /// The `Color` encoding holding every one of `encodings` without loss of
+    /// range or precision: what a pass rendering from several images (an
+    /// ISF's inputs) renders into. Its storage is the widest: U8 < U16 <
+    /// float in range, the widest float width, and a float overshooting when
+    /// any of them overshoots. Its space and alpha are the first's: readers
+    /// that join their inputs accept a single space and alpha, so the
+    /// compiler converted what they read to it and the inputs agree; where
+    /// they don't, the first is the image a filter follows, and its space
+    /// always fits the joined storage, never narrower than its own (a linear
+    /// colour is never in 8 bits). The one rule the compiler (`Produces::Join`)
+    /// and the runtime join by. Errs on no encoding, or one of another kind.
+    pub fn join(encodings: &[Encoding]) -> Result<Encoding> {
+        let mut storages = Vec::with_capacity(encodings.len());
+        for encoding in encodings {
+            let Encoding::Color { storage, .. } = encoding else {
+                return Err(internal_error!(
+                    "joining {encoding:?}: only `Color` encodings join"
+                ));
+            };
+            storages.push(*storage);
+        }
+        let Some(Encoding::Color { space, alpha, .. }) = encodings.first() else {
+            return Err(internal_error!("joining no encoding"));
+        };
+        let widest_float = (storages.iter())
+            .filter_map(|storage| match storage {
+                ColorStorage::Float { width, .. } => Some(*width),
+                ColorStorage::U8 | ColorStorage::U16 => None,
+            })
+            .max();
+        let overshoots = !storages.iter().all(|storage| storage.is_in_range());
+        let storage = match widest_float {
+            Some(width) if overshoots => ColorStorage::float(width, ColorRange::Overshoot),
+            Some(width) => ColorStorage::float(width, ColorRange::InRange),
+            None if storages.contains(&ColorStorage::U16) => ColorStorage::U16,
+            None => ColorStorage::U8,
+        };
+        Encoding::color(*space, *alpha, storage)
+            .internal_context("joining colour encodings, the first's space kept")
+    }
+
     /// `Radiance` stored as given: always linear, in a float width.
     pub const fn radiance(width: FloatWidth, unit: RadianceUnit, alpha: AlphaEncoding) -> Encoding {
         Encoding::Radiance { width, unit, alpha }
@@ -493,6 +534,51 @@ mod tests {
             RadianceUnit::Relative,
             AlphaEncoding::Straight,
         )
+    }
+
+    /// The join keeps every input's range and precision: an overshoot makes
+    /// it an overshooting float, 16 bits beat 8, and one encoding is its own
+    /// join.
+    #[test]
+    fn a_join_is_the_widest_storage_and_overshoots_when_any_input_does() {
+        use ColorRange::{InRange, Overshoot};
+        use ColorSpace::Srgb;
+        use NormalizedWidth::{F16, F32, U8, U16};
+        let srgb = |width, range| color(Srgb, width, range).unwrap();
+        let joined = |encodings: &[Encoding]| Encoding::join(encodings).unwrap();
+        assert_eq!(
+            joined(&[srgb(U8, InRange), srgb(F16, Overshoot)]),
+            srgb(F16, Overshoot)
+        );
+        assert_eq!(joined(&[srgb(U16, InRange), srgb(U8, InRange)]), srgb(U16, InRange));
+        assert_eq!(
+            joined(&[srgb(U16, InRange), srgb(F16, InRange)]),
+            srgb(F16, InRange)
+        );
+        assert_eq!(
+            joined(&[srgb(F32, InRange), srgb(F16, Overshoot)]),
+            srgb(F32, Overshoot),
+            "the widest float, overshooting"
+        );
+        assert_eq!(joined(&[srgb(U8, InRange)]), srgb(U8, InRange));
+    }
+
+    /// Inputs disagreeing on space and alpha join in the first's; only
+    /// `Color`s join, and at least one.
+    #[test]
+    fn a_join_keeps_the_first_space_and_alpha_and_refuses_other_kinds() {
+        let linear_premultiplied = Encoding::color(
+            ColorSpace::LinearSrgb,
+            AlphaEncoding::Premultiplied,
+            ColorStorage::U16,
+        )
+        .unwrap();
+        assert_eq!(
+            Encoding::join(&[linear_premultiplied, Encoding::SRGB_U8_STRAIGHT]).unwrap(),
+            linear_premultiplied
+        );
+        assert!(Encoding::join(&[Encoding::SRGB_U8_STRAIGHT, radiance_f16()]).is_err());
+        assert!(Encoding::join(&[]).is_err());
     }
 
     /// A linear `Color` in 8 bits would band: it is refused.

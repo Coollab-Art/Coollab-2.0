@@ -1,6 +1,7 @@
 use super::*;
 use crate::data_graph::DataGraph;
 use crate::data_graph::ErasedDataNode;
+use crate::gpu_helpers::DtnInitialColorAttachment;
 use crate::image::{flat_color_image, flat_color_initial};
 use crate::ir::UpdateRate;
 use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
@@ -33,10 +34,9 @@ fn add_render_pass(
     let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
     let pipeline = {
         let mut pipeline = DtnRenderPipeline::new();
-        pipeline.color_targets = attachment_images
-            .iter()
-            .map(|_| wgpu::TextureFormat::Rgba8Unorm.into())
-            .collect();
+        for _ in &attachment_images {
+            pipeline.add_color_target(wgpu::TextureFormat::Rgba8Unorm);
+        }
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
         graph.add_node(pipeline)
@@ -86,7 +86,7 @@ fn render_pass_with_unplugged_vertex_end_errors() {
     let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
     let pipeline = {
         let mut pipeline = DtnRenderPipeline::new();
-        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.add_color_target(wgpu::TextureFormat::Rgba8Unorm);
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
         graph.add_node(pipeline)
@@ -98,6 +98,69 @@ fn render_pass_with_unplugged_vertex_end_errors() {
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
     assert!(codegen_blocking(&graph).is_err());
+}
+
+/// A pass rendering into the join of its images' encodings, known only at
+/// runtime, codegens: its pipeline's target and its attachment both read
+/// the join's op.
+#[test]
+fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
+    let mut graph = IrGraph::new();
+    let join = {
+        let mut join = DtnJoinImageEncodings::new();
+        for _ in 0..2 {
+            join.add_image(add_uninitialized_image(&mut graph)).unwrap();
+        }
+        graph.add_node(join)
+    };
+    let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+    let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+    let pipeline = {
+        let mut pipeline = DtnRenderPipeline::new();
+        pipeline.add_color_target_of_encoding(join.clone());
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        graph.add_node(pipeline)
+    };
+    let color_attachment = {
+        let mut attachment =
+            DtnInitialColorAttachment::encoded_by(SimpleType::COLOR_IMAGE, join).unwrap();
+        attachment.size.connect(graph.test_render_size_parameter());
+        attachment
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+        graph.add_node(attachment).unwrap()
+    };
+    let mut render_pass = DtnRenderPass::new();
+    render_pass.pipeline.connect(pipeline);
+    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
+    render_pass.add_color_attachment("color", color_attachment, SimpleType::COLOR_IMAGE);
+    let pass = graph.add_node(render_pass);
+    graph.set_output(pass.output_pin().unwrap());
+
+    let module = codegen_blocking(&graph).unwrap();
+    let function = module.entry_function();
+    let join = Operand::Op {
+        op: OpIndex(op_index_where(function, |op| {
+            matches!(op, Operation::JoinImageEncodings(_))
+        })),
+        output: 0,
+    };
+    let target_format = function
+        .code
+        .operations
+        .iter()
+        .find_map(|op| match op {
+            Operation::RenderPipeline(pipeline) => Some(pipeline.color_targets[0].format.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert!(matches!(target_format, TargetFormat::OfEncoding(pin) if pin.from == join));
+    let attachment_encoded_by_join = function.code.operations.iter().any(|op| {
+        matches!(op, Operation::UninitializedImage(image)
+            if matches!(&image.encoding, EncodingSource::FromPin(pin) if pin.from == join))
+    });
+    assert!(attachment_encoded_by_join);
 }
 
 /// Index of the single operation matching `matches`; panics on 0 or 2+.
@@ -557,7 +620,7 @@ fn transition_body() -> DataGraph {
     let fragment = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
     let pipeline = {
         let mut pipeline = DtnRenderPipeline::new();
-        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.add_color_target(wgpu::TextureFormat::Rgba8Unorm);
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
         transition.add_node(pipeline)
@@ -1005,7 +1068,7 @@ fn codegens_shader_pipeline_render_pass_chain() {
 
     let pipeline = {
         let mut pipeline = DtnRenderPipeline::new();
-        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.add_color_target(wgpu::TextureFormat::Rgba8Unorm);
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
         graph.add_node(pipeline)
@@ -1114,7 +1177,7 @@ fn codegen_pass_over_layouts(
     let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
     let pipeline = {
         let mut pipeline = DtnRenderPipeline::new();
-        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.add_color_target(wgpu::TextureFormat::Rgba8Unorm);
         for (group_index, entries) in layouts {
             let layout = graph.add_node(DtnBindGroupLayout {
                 label: None,
