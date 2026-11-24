@@ -489,31 +489,41 @@ fn the_inspector_button_triggers_an_event_for_one_step() {
     assert!(is_lit(&mut editor), "no particle after the trigger");
 }
 
-/// A particle scene is placed in a node graph, never in another particle
-/// scene yet: it is not offered there, and placing it is refused. Its
-/// spray makes it load, as only a scene that loads is offered.
+//// A particle scene is placed in a node graph, or as a pack in another
+/// particle scene of its dimension - never in one it places, which the
+/// menu does not offer and placing refuses. Its spray makes it load, as
+/// only a scene that loads is offered.
 #[test]
-fn a_particle_scene_is_not_placed_in_another() {
+fn a_particle_scene_is_placed_in_another_as_a_pack_but_never_in_its_own() {
     let mut editor = TestEditor::new();
     let graph = editor.shown_scene();
     let first = add_particle_scene(&mut editor);
     place_spray(&mut editor, first);
     let second = add_particle_scene(&mut editor);
-    let offered = |editor: &TestEditor, into: SceneId| {
+    place_spray(&mut editor, second);
+    let offered = |editor: &TestEditor, scene: SceneId, into: SceneId| {
         (placeable::entries(editor.document(), editor.scene_library(), into).iter()).any(|entry| {
-            entry.placing == Placing::Scene(SceneToRun::Scene(first))
+            entry.placing == Placing::Scene(SceneToRun::Scene(scene))
                 && entry.placeable_here.is_ok()
         })
     };
-    assert!(offered(&editor, graph));
-    assert!(!offered(&editor, second));
-    let placed = editor.run_command(AddNode {
+    assert!(offered(&editor, first, graph));
+    assert!(offered(&editor, first, second));
+    let pack = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(first)),
         scene: second,
         pos: Pos2::ZERO,
     });
-    assert!(placed.is_err());
-    editor.take_error();
+    editor.settle();
+    assert!(editor.document().node(pack).unwrap().payload.is_pack());
+    assert!(!offered(&editor, second, first));
+    let placed = editor.run_command(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(second)),
+        scene: first,
+        pos: Pos2::ZERO,
+    });
+    assert!(matches!(placed, Ok(CommandCompletion::Unavailable { .. })) || placed.is_err());
+    while editor.take_error().is_some() {}
 }
 
 /// A particle scene declares its minimum rate by itself: an Input UiNode

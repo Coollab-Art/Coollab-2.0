@@ -6,12 +6,12 @@
 //! and what seeds them again, and its hints.
 
 use super::open_nodes_menu;
-use crate::command::commands::Placing;
 use crate::command::commands::graph::{
     AddNode, AddNodeCompletingWire, Connect, Delete, MoveNodes, Paste, SetEnabled, SetFilter,
     SetLabel, SetPinValue,
 };
 use crate::command::commands::scene::NewScene;
+use crate::command::commands::{Placing, SceneToRun};
 use crate::command::commands::{canvas, history, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{
@@ -298,6 +298,108 @@ fn a_population_and_a_spawner_resolve_on_enabled() {
     assert!(!enabled(&editor, click));
     assert!(!last_notice(&editor).is_empty());
     drain_errors(&mut editor);
+}
+
+/// A particle scene holding a spawner setting where its births start, and
+/// another placing it: the pack, the spawner in its scene, and its host.
+fn add_pack(editor: &mut TestEditor) -> (NodeId, NodeId, SceneId) {
+    let packed = add_particle_scene(editor);
+    let click = place(editor, packed, "click.clbparticlerule");
+    let host = add_particle_scene(editor);
+    let pack = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(packed)),
+        scene: host,
+        pos: Pos2::ZERO,
+    });
+    editor.settle();
+    (pack, click, host)
+}
+
+/// A pack is one rule of its host, driving what its rules drive: placing an
+/// Init rule setting where births start turns the pack's toggle off, in the
+/// placing's undo entry, with a notice naming it - not its rule's, which is
+/// its own scene's.
+#[test]
+fn placing_an_init_rule_beside_a_pack_turns_the_pack_s_toggle_off() {
+    let mut editor = TestEditor::new();
+    let (pack, click, host) = add_pack(&mut editor);
+    let pins: Vec<SlotId> = (editor.document().node(pack).unwrap().payload)
+        .drive_toggles()
+        .into_iter()
+        .map(|(_, pin, _)| pin)
+        .collect();
+    assert_eq!(pins, [SlotId::new("drive_position").unwrap()]);
+    assert!(drives_position(&editor, pack));
+
+    let sphere = place(&mut editor, host, "sphere.clbparticlerule");
+    assert!(!drives_position(&editor, pack));
+    assert!(drives_position(&editor, sphere));
+    let label = (editor
+        .document()
+        .node(pack)
+        .unwrap()
+        .payload
+        .instance_label())
+    .to_owned();
+    assert!(last_notice(&editor).contains(&label));
+    assert!(drives_position(&editor, click));
+
+    editor.run_command(history::Undo).unwrap();
+    editor.settle();
+    assert!(editor.document().node(sphere).is_none());
+    assert!(drives_position(&editor, pack));
+    drain_errors(&mut editor);
+}
+
+/// A pack holding a spawner is exclusive with its host's population through
+/// its `enabled`, as a spawner is: enabling it disables the population.
+#[test]
+fn enabling_a_pack_holding_a_spawner_turns_the_population_off() {
+    let mut editor = TestEditor::new();
+    let (pack, _, host) = add_pack(&mut editor);
+    let population = place_population(&mut editor, host);
+    assert!(enabled(&editor, population));
+    assert!(!enabled(&editor, pack));
+
+    editor
+        .run_command(SetEnabled {
+            node: pack,
+            enabled: true,
+        })
+        .unwrap();
+    editor.settle();
+    assert!(enabled(&editor, pack));
+    assert!(!enabled(&editor, population));
+    assert!(!last_notice(&editor).is_empty());
+    drain_errors(&mut editor);
+}
+
+/// A pack runs in its host's system, of one dimension: a 3D particle scene is
+/// not placed in a 2D one, which the nodes menu greys with why.
+#[test]
+fn a_particle_scene_of_another_dimension_is_no_pack() {
+    let mut editor = TestEditor::new();
+    editor.expect_errors_carrying::<ParticleHint>();
+    editor
+        .run_command(scene::Add {
+            scene: NewScene::Particles {
+                dimension: Dimension::Three,
+            },
+        })
+        .unwrap();
+    let three = editor.shown_scene();
+    let host = add_particle_scene(&mut editor);
+    let refused = editor.run_command(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(three)),
+        scene: host,
+        pos: Pos2::ZERO,
+    });
+    assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
+    let placements = editor.document().placements();
+    let placeable = editor
+        .document()
+        .verify_may_place_project_entry(host, three, &placements);
+    assert_eq!(placeable.unwrap_err().kind(), utils::ErrorKind::User);
 }
 
 /// A rule file changed on disk is the most recent change: once its copy

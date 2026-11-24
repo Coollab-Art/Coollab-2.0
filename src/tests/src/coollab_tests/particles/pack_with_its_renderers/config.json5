@@ -1,0 +1,6 @@
+[
+  {
+    // A second in.
+    clock: { frames: [60] },
+  },
+]
