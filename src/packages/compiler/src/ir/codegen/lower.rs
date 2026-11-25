@@ -968,7 +968,7 @@ impl Lower for DtnStoredReadDyn {
         // its own function - so this only checks within one.
         if (codegen.out.code.stored_reads.iter()).any(|read| read.key == self.read.key) {
             return Err(internal_error!(
-                "the value {} is read twice in one compilation unit - connect the existing read to both consumers instead",
+                "the value {} is read twice in one compilation unit",
                 self.read.key
             ));
         }

@@ -1,10 +1,10 @@
 use super::hint;
-use super::value_widgets::{is_edited_by_sliders, range_drags, value_widget};
+use super::value_widgets::{is_edited_by_sliders, soft_range_ends, value_widget};
 use crate::command::commands::graph::{PLAYS_A_PART, scenes_fitting};
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
-use crate::document::{Document, NodeId, Origin, SceneId, UiNode, UiNodeKind, input_id};
+use crate::document::{Document, NodeId, Origin, UiNode, UiNodeKind, input_id};
 use crate::node_graph::node_toggles;
 use crate::widgets::{self, Enabled};
 use coollab_formats::TableUse;
@@ -130,12 +130,7 @@ fn value_grid(
                 .and_then(|scene| scene.dimension())
                 .is_some()
         })
-        // Unknown when its graph does not project, which its compile reports.
-        .map(|scene| {
-            per_compile(ui, document, scene, "rules_min_rate", || {
-                document.particle_rules_min_rate(scene).ok().flatten()
-            })
-        });
+        .map(|scene| document.particle_rules_min_rate(scene));
     egui::Grid::new(("inspector_values", id))
         .num_columns(2)
         .show(ui, |ui| {
@@ -219,10 +214,7 @@ fn overridden_columns(ui: &mut Ui, document: &Document, id: NodeId) {
     let Some(scene) = document.scene_of(id) else {
         return;
     };
-    // Unknown when its graph does not project, which its compile reports.
-    let overridden = per_compile(ui, document, scene, "overridden_columns", || {
-        document.overridden_columns(scene).unwrap_or_default()
-    });
+    let overridden = document.overridden_columns(scene);
     for column in overridden.iter().filter(|column| column.ui_node == id) {
         ui.colored_label(
             ui.visuals().warn_fg_color,
@@ -258,10 +250,7 @@ fn filter_editor(
     ui.separator();
     ui.label(RichText::new("Filter").strong())
         .on_hover_text("For the particles it leaves out, a rule's stages are skipped - a force adds nothing, an Init leaves the attribute as it was - and a renderer draws nothing.");
-    // Unknown when its graph does not project, which its compile reports.
-    let sources = per_compile(ui, document, scene, "particle_sources", || {
-        document.particle_sources(scene).unwrap_or_default()
-    });
+    let sources = document.particle_sources(scene);
     ui.label("Of the particles of")
         .on_hover_text("None checked: every source's.");
     for (source, label) in sources {
@@ -293,24 +282,6 @@ fn filter_editor(
     if let Some(text) = committed {
         commands.push(set_filter(filter.sources.clone(), Some(text)));
     }
-}
-
-/// What `compute` tells of the particle scene `scene`, worked out once per
-/// change of its compile key, which covers everything it reads: it projects
-/// the scene's graph, too slow for every frame the Inspector is drawn.
-/// `what` names it among the others kept so.
-fn per_compile<T: Clone + Send + Sync + 'static>(
-    ui: &Ui,
-    document: &Document,
-    scene: SceneId,
-    what: &'static str,
-    compute: impl FnOnce() -> T,
-) -> T {
-    let Ok(key) = document.compiled_scene_key(scene) else {
-        return compute();
-    };
-    let id = egui::Id::new(("inspector_per_compile", what, scene));
-    widgets::cached(ui.ctx(), id, key, compute)
 }
 
 /// The minimum rate a particle scene steps at, of its input at `input_hz`
@@ -357,9 +328,9 @@ fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueu
 }
 
 /// How the value of a Value UiNode, or an Input's default, is edited: the
-/// soft range its sliders span, each bound dragged, a button adding one
-/// and another removing it, with `graph.set_editing_spec`, coalesced while
-/// dragged. Nothing for a type no slider edits.
+/// soft range its control spans, each end dragged or infinite, with
+/// `graph.set_editing_spec`, coalesced while dragged. Nothing for a type no
+/// slider edits.
 fn editing_spec_editor(
     ui: &mut Ui,
     id: NodeId,
@@ -375,21 +346,16 @@ fn editing_spec_editor(
     }
     let mut released = false;
     let mut edited = spec.clone();
+    // An end made finite starts at the value.
+    let value_now = match (value.float_components(), value.integer_components()) {
+        (Some(components), _) => components.first().copied(),
+        (None, Some(components)) => components.first().map(|&component| component as f64),
+        (None, None) => None,
+    }
+    .unwrap_or(0.0);
     ui.horizontal(|ui| {
         ui.label("Range");
-        match &mut edited.soft_range {
-            None => {
-                if ui.small_button("Add a range").clicked() {
-                    edited.soft_range = Some(spec.soft_range_or_fallback(value.kind()));
-                }
-            }
-            Some(range) => {
-                range_drags(ui, range, &mut released);
-                if ui.small_button("Remove").clicked() {
-                    edited.soft_range = None;
-                }
-            }
-        }
+        soft_range_ends(ui, &mut edited.soft_range, value_now, &mut released);
     });
     if edited != *spec {
         commands.push(graph::SetEditingSpec {

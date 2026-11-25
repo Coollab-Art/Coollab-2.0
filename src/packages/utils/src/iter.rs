@@ -13,7 +13,7 @@ pub fn first_duplicate<T: Eq + Hash>(items: impl IntoIterator<Item = T>) -> Opti
     None
 }
 
-/// `items`, each whose key `key_of` gives an earlier one's left out.
+/// `items`, keeping only the first of each key `key_of` gives, in order.
 pub fn first_per_key<T, K: Eq + Hash>(
     items: impl IntoIterator<Item = T>,
     key_of: impl Fn(&T) -> K,

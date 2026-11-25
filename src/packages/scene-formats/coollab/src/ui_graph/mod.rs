@@ -58,27 +58,26 @@ mod wiring;
 
 pub use compiler::particles::ColumnOverride;
 pub use particle_resolution::{
-    ParticleHint, TurnOff, overridden_columns, particle_hints, resolve_particle_conflicts,
-    turn_off_in,
+    ParticleHint, TurnOff, overridden_columns, resolve_particle_conflicts, turn_off_in,
 };
 pub use particles::{
     INCLUDE_RENDERERS, MIN_RATE_INPUT, ParticleRole, ParticleSceneParts,
     build_particle_preview_graph, include_renderers_id, makes_no_particles, particle_role,
-    particle_rules_min_rate, particle_sources, renderer_table_input,
-    shows_only_with_its_particle_scene,
+    renderer_table_input, shows_only_with_its_particle_scene,
 };
 pub(crate) use particles::{
     ParticleSystemUiNodes, build_particle_scene_graph, pack_pins, particle_scene_interface,
+    particle_sources,
 };
 
 use crate::ui_node_kind::split_hashes;
-use crate::{OutputDeclaration, UiNodeKind};
+use crate::{AuthoredSceneKind, OutputDeclaration, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use compiler::ir::UpdateRate;
 use compiler::particles::ParticleFilter;
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
-use place::place_ui_node;
+use place::{PlacedIn, place_ui_node};
 use runtime::NodeId;
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
@@ -311,7 +310,7 @@ pub fn build_scene_graph(
     let mut lowered = lower(
         ui_graph,
         scenes,
-        &[],
+        PlacedIn::compiled(AuthoredSceneKind::Graph),
         &wanted,
         graph,
         &InputsFrom::Parameters(parameters),
@@ -394,7 +393,7 @@ pub fn build_preview_graph(
     let mut lowered = lower(
         ui_graph,
         scenes,
-        &[],
+        PlacedIn::compiled(AuthoredSceneKind::Graph),
         &[previewed],
         DataGraph::new(),
         &InputsFrom::Defaults,
@@ -412,12 +411,11 @@ pub fn build_preview_graph(
     Ok((lowered.graph, lowered.warnings))
 }
 
-/// The UiNodes `wanted` depend on, built into `graph`, producers first: those of a scene the
-/// pack UiNodes `packs` inline (the outermost first), or of the scene compiled when it is empty.
+/// The UiNodes `wanted` depend on, `placed_in` a scene, built into `graph`, producers first.
 fn lower(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
-    packs: &[NodeId],
+    placed_in: PlacedIn,
     wanted: &[UiNodeIndex],
     mut graph: DataGraph,
     inputs: &InputsFrom,
@@ -438,7 +436,7 @@ fn lower(
         let node_warnings = place_ui_node(
             ui_graph,
             scenes,
-            packs,
+            placed_in,
             &mut graph,
             &mut producers,
             index,

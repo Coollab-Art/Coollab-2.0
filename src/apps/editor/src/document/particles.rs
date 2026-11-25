@@ -10,7 +10,7 @@ use compiler::ir::UpdateRate;
 use compiler::particles::{Dimension, ParticleFilter, ReflectedRule, drive_toggle_id};
 use coollab_formats::ui_graph::{
     self, ColumnOverride, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff, UiGraph,
-    overridden_columns, particle_hints, particle_rules_min_rate, resolve_particle_conflicts,
+    overridden_columns, resolve_particle_conflicts,
 };
 use coollab_formats::{ParticleRules, RuleCall, RuleId, UiNodeKind};
 use slots::prelude::{BoolValue, FrequencyValue, Value};
@@ -38,7 +38,7 @@ pub struct ParticleChanges {
 /// its UiNodes do not take, does: its edits, and what to tell the user of
 /// them; `None` when there was nothing to do.
 #[derive(Default)]
-pub struct ConflictResolution {
+pub struct ParticleEdits {
     pub edits: Vec<Edit>,
     pub notice: Option<String>,
 }
@@ -159,7 +159,7 @@ impl Document {
         changes: &ParticleChanges,
         mut apply: impl FnMut(&mut Self, Vec<Edit>) -> Result<()>,
     ) -> Result<Vec<String>> {
-        let cleared = self.filters_not_taken_cleared();
+        let cleared = self.edits_clearing_untaken_filters();
         apply(self, cleared.edits)?;
         let resolution = self.particle_conflict_resolution(changes)?;
         apply(self, resolution.edits)?;
@@ -173,7 +173,7 @@ impl Document {
     /// What clears the filter of each UiNode holding one it does not take
     /// (`UiNode::holds_a_filter_it_does_not_take`), and the notice listing
     /// each: such a filter must not exist, the lowering refusing it.
-    pub fn filters_not_taken_cleared(&self) -> ConflictResolution {
+    pub fn edits_clearing_untaken_filters(&self) -> ParticleEdits {
         let mut edits = Vec::new();
         let mut cleared = Vec::new();
         for (id, node) in self.nodes() {
@@ -193,7 +193,7 @@ impl Document {
             });
         }
         let notice = (!cleared.is_empty()).then(|| cleared.join(". "));
-        ConflictResolution { edits, notice }
+        ParticleEdits { edits, notice }
     }
 
     /// What resolves the conflicts `changes` may have made, once their
@@ -201,10 +201,7 @@ impl Document {
     /// win, the others' toggles are turned off or the others disabled
     /// (`coollab_formats::ui_graph::resolve_particle_conflicts`), and the
     /// notice lists each.
-    fn particle_conflict_resolution(
-        &self,
-        changes: &ParticleChanges,
-    ) -> Result<ConflictResolution> {
+    fn particle_conflict_resolution(&self, changes: &ParticleChanges) -> Result<ParticleEdits> {
         let mut scenes: BTreeSet<SceneId> = (changes.winners.iter())
             .filter_map(|winner| self.scene_of(*winner))
             .chain(changes.scenes.iter().copied())
@@ -215,7 +212,7 @@ impl Document {
         let mut edits = Vec::new();
         let mut turned_off = Vec::new();
         for scene in scenes {
-            let Some(parts) = self.particle_scene_parts(scene)? else {
+            let Some(parts) = self.translated_particle_scene(scene)? else {
                 continue;
             };
             for turn_off in parts.resolve(self, &changes.winners) {
@@ -239,14 +236,14 @@ impl Document {
                 turned_off.join(", ")
             )
         });
-        Ok(ConflictResolution { edits, notice })
+        Ok(ParticleEdits { edits, notice })
     }
 
     /// What placing `rule` in the particle scene `scene` would turn off,
     /// and which columns of the Tables of its population and its Table
     /// spawners it would write over.
     pub fn placing_rule(&self, scene: SceneId, rule: &Arc<ReflectedRule>) -> Result<PlacingRule> {
-        let Some(mut parts) = self.particle_scene_parts(scene)? else {
+        let Some(mut parts) = self.translated_particle_scene(scene)? else {
             return Ok(PlacingRule::default());
         };
         parts.ui_graph.nodes.push(ui_graph::UiNode {
@@ -281,45 +278,40 @@ impl Document {
 
     /// The columns of the Tables of the population and the Table spawners
     /// the rules of the particle scene `scene` write over; none for a scene
-    /// of another kind.
-    pub fn overridden_columns(&self, scene: SceneId) -> Result<Vec<ColumnOverride<NodeId>>> {
-        let Some(parts) = self.particle_scene_parts(scene)? else {
-            return Ok(Vec::new());
-        };
-        Ok(parts.overridden_columns(self))
+    /// of another kind, or one that does not load.
+    pub fn overridden_columns(&self, scene: SceneId) -> Vec<ColumnOverride<NodeId>> {
+        (self.entries().particle_scenes.get(&scene))
+            .map(|particles| particles.overridden_columns().to_vec())
+            .unwrap_or_default()
     }
 
     /// The hints about the particle scene `scene`'s system; none for a scene
-    /// of another kind.
-    pub fn particle_hints(&self, scene: SceneId) -> Result<Vec<ParticleHint>> {
-        let Some(parts) = self.particle_scene_parts(scene)? else {
-            return Ok(Vec::new());
-        };
-        Ok(particle_hints(parts.parts(self)))
+    /// of another kind, or one that does not load.
+    pub fn particle_hints(&self, scene: SceneId) -> Vec<ParticleHint> {
+        (self.entries().particle_scenes.get(&scene))
+            .map(|particles| particles.hints().to_vec())
+            .unwrap_or_default()
     }
 
     /// The highest minimum rate the rules of the particle scene `scene`'s
     /// system ask for, which it steps at least at, whatever its minimum
     /// rate input says; `None` when none asks, or for a scene of another
-    /// kind.
-    pub fn particle_rules_min_rate(&self, scene: SceneId) -> Result<Option<FrequencyValue>> {
-        let Some(parts) = self.particle_scene_parts(scene)? else {
-            return Ok(None);
-        };
-        Ok(particle_rules_min_rate(parts.parts(self)))
+    /// kind, or one that does not load.
+    pub fn particle_rules_min_rate(&self, scene: SceneId) -> Option<FrequencyValue> {
+        (self.entries().particle_scenes.get(&scene))?.rules_min_rate()
     }
 
     /// What a filter in the particle scene `scene` may name as its sources,
     /// each with its label: its Tables of particles, its spawner rules and
-    /// its packs holding any. None for a scene of another kind.
-    pub fn particle_sources(&self, scene: SceneId) -> Result<Vec<(NodeId, String)>> {
-        let Some(parts) = self.particle_scene_parts(scene)? else {
-            return Ok(Vec::new());
+    /// its packs holding any. None for a scene of another kind, or one that
+    /// does not load.
+    pub fn particle_sources(&self, scene: SceneId) -> Vec<(NodeId, String)> {
+        let Some(particles) = self.entries().particle_scenes.get(&scene) else {
+            return Vec::new();
         };
-        let sources = ui_graph::particle_sources(parts.parts(self));
-        Ok((sources.into_iter())
-            .map(|source| (source, self.label_of(source)))
-            .collect())
+        (particles.sources().iter())
+            .map(|source| (*source, self.label_of(*source)))
+            .collect()
     }
 
     /// Whether the UiNode `id` takes a filter: a rule spawning nothing, a
@@ -330,7 +322,7 @@ impl Document {
 
     /// The particle scene `scene` as its system is told from; `None` for a
     /// scene of another kind.
-    pub(crate) fn particle_scene_parts(
+    pub(crate) fn translated_particle_scene(
         &self,
         scene: SceneId,
     ) -> Result<Option<TranslatedParticleScene>> {

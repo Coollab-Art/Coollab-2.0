@@ -8,8 +8,9 @@
 use super::UiGraph;
 use super::particles::{ParticleSceneParts, ParticleSystemUiNodes};
 use compiler::particles::{
-    AttributeKey, Birth, ColumnOverride, Composition, Conflict, DtnParticleSystem, Field, Mode,
-    ParticleRuleInstance, SpawnSource, StageKind, Writer, drive_toggle_id,
+    AttributeKey, Birth, ColumnOverride, Composition, Conflict, Dimension, DtnParticleSystem,
+    Field, Mode, ParticleRuleInstance, ParticleSources, SpawnSource, StageKind, Writer,
+    drive_toggle_id,
 };
 use runtime::{NodeId, UiNodePath};
 use slots::ElementRole;
@@ -82,13 +83,25 @@ pub fn turn_off_in(graph: &mut UiGraph, turn_off: &TurnOff) {
 /// or a rule inside a pack is reported as the pack; an override within one
 /// pack is left to the pack's own scene.
 pub fn overridden_columns(parts: ParticleSceneParts) -> Vec<ColumnOverride<NodeId>> {
-    let system_nodes = ParticleSystemUiNodes::of(parts);
-    let sources = system_nodes.sources();
-    (DtnParticleSystem::overridden_columns(parts.dimension, &sources).unwrap_or_default())
-        .into_iter()
-        .map(|overridden| overridden.map_ids(UiNodePath::outermost))
-        .filter(|overridden| overridden.ui_node != overridden.rule)
-        .collect()
+    ParticleSystemUiNodes::of(parts).overridden_columns()
+}
+
+impl ParticleSystemUiNodes<'_> {
+    /// [`overridden_columns`], of its scene.
+    pub(crate) fn overridden_columns(&self) -> Vec<ColumnOverride<NodeId>> {
+        let sources = self.sources();
+        (DtnParticleSystem::overridden_columns(self.parts.dimension, &sources).unwrap_or_default())
+            .into_iter()
+            .map(|overridden| overridden.map_ids(UiNodePath::outermost))
+            .filter(|overridden| overridden.ui_node != overridden.rule)
+            .collect()
+    }
+
+    /// The hints about its system as it plans; none while it does not plan, which its compile
+    /// reports.
+    pub(crate) fn hints(&self) -> Vec<ParticleHint> {
+        particle_hints(self.parts.dimension, self.sources())
+    }
 }
 
 /// What a hint is about: what a particle scene's rules leave to defaults
@@ -122,11 +135,9 @@ impl ParticleHint {
     }
 }
 
-/// The hints about the particle scene `ui_graph`'s system as it plans; none
-/// while it does not plan, which its compile reports.
-pub fn particle_hints(parts: ParticleSceneParts) -> Vec<ParticleHint> {
-    let sources = ParticleSystemUiNodes::of(parts).sources();
-    let Ok(plan) = DtnParticleSystem::plan_of(parts.dimension, &sources) else {
+/// The hints about a system of `sources` in `dimension` as it plans.
+fn particle_hints(dimension: Dimension, sources: ParticleSources) -> Vec<ParticleHint> {
+    let Ok(plan) = DtnParticleSystem::plan_of(dimension, &sources) else {
         return Vec::new();
     };
     let instances = sources.rules;
@@ -215,15 +226,14 @@ fn loser(conflict: &Conflict<NodeId>, winners: &BTreeSet<NodeId>) -> Option<Turn
             writers,
             ..
         } => {
-            // Rules only: a population's column is a starting value, no Set.
-            let mut rules = Vec::new();
-            for writer in writers {
-                if let Writer::Rule(id, _) = writer
-                    && !rules.contains(id)
-                {
-                    rules.push(*id);
-                }
-            }
+            // Rules only: a population's column is a starting value, no Set. Each named once
+            // (`conflict_as_ui_nodes`).
+            let rules: Vec<NodeId> = (writers.iter())
+                .filter_map(|writer| match writer {
+                    Writer::Rule(id, _) => Some(*id),
+                    Writer::Column(..) => None,
+                })
+                .collect();
             let kept = kept(&rules, winners)?;
             (rules.into_iter())
                 .find(|rule| *rule != kept)
@@ -379,13 +389,14 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
     }
 
     fn hints(ui_graph: &UiGraph) -> Vec<ParticleHint> {
-        particle_hints(ParticleSceneParts {
+        ParticleSystemUiNodes::of(ParticleSceneParts {
             ui_graph,
             scenes: &CallableScenes::new(),
             rules: &rules(),
             packs: &ParticleScenes::new(),
             dimension: Dimension::Two,
         })
+        .hints()
     }
 
     fn drive_off(node: u64, role: ElementRole) -> TurnOff {

@@ -63,7 +63,7 @@ impl EditorState {
         // take cleared. Made after `written`, so they are saved, and off the
         // history, so they can't be undone.
         let session_name = session(document.loro());
-        let cleared = document.filters_not_taken_cleared();
+        let cleared = document.edits_clearing_untaken_filters();
         let mut first = vec![Edit::RecordSession {
             session: session_name.clone(),
             person: self.me(),

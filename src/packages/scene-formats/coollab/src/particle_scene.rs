@@ -15,12 +15,13 @@
 
 use crate::RuleId;
 use crate::ui_graph::{
-    ParticleSceneParts, ParticleSystemUiNodes, UiGraph, build_particle_scene_graph, pack_pins,
-    particle_scene_interface,
+    ColumnOverride, ParticleHint, ParticleSceneParts, ParticleSystemUiNodes, UiGraph,
+    build_particle_scene_graph, pack_pins, particle_scene_interface, particle_sources,
 };
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use compiler::particles::{Dimension, ReflectedRule};
+use runtime::NodeId;
 use scene_format::{CallableScenes, SceneFormat, SceneId};
 use slots::Interface;
 use slots::prelude::FrequencyValue;
@@ -35,8 +36,8 @@ use utils::{Error, Result};
 pub type ParticleRules = BTreeMap<RuleId, Result<Arc<ReflectedRule>>>;
 
 /// The particle scenes a particle scene's UiNodes place, each a pack inlined into its system, by
-/// the id of their scene: handed typed by whoever derives it, as its rules are. A scene placed
-/// there that does not load is none of them, and its UiNode an error.
+/// the id of their scene. A scene placed there that does not load is none of them, and its
+/// UiNode an error.
 pub type ParticleScenes = BTreeMap<SceneId, Arc<ParticleScene>>;
 
 /// A particle scene, the scenes its UiNodes run, the rules they place and
@@ -58,6 +59,12 @@ pub struct ParticleScene {
     holds_sources: bool,
     /// Read once: the highest minimum rate its rules ask for.
     rules_min_rate: Option<FrequencyValue>,
+    /// Read once: [`Self::hints`].
+    hints: Vec<ParticleHint>,
+    /// Read once: [`Self::overridden_columns`].
+    overridden_columns: Vec<ColumnOverride<NodeId>>,
+    /// Read once: [`Self::sources`].
+    sources: Vec<NodeId>,
 }
 
 impl ParticleScene {
@@ -80,6 +87,9 @@ impl ParticleScene {
         let pack_pins = pack_pins(&system).map(Arc::new);
         let holds_sources = system.holds_sources();
         let rules_min_rate = system.rules_min_rate();
+        let hints = system.hints();
+        let overridden_columns = system.overridden_columns();
+        let sources = particle_sources(parts);
         Self {
             graph,
             dimension,
@@ -90,6 +100,9 @@ impl ParticleScene {
             pack_pins,
             holds_sources,
             rules_min_rate,
+            hints,
+            overridden_columns,
+            sources,
         }
     }
 
@@ -111,6 +124,24 @@ impl ParticleScene {
     /// may name.
     pub fn holds_sources(&self) -> bool {
         self.holds_sources
+    }
+
+    /// The hints about what its rules leave to defaults; none while its system does not plan,
+    /// which its compile reports.
+    pub fn hints(&self) -> &[ParticleHint] {
+        &self.hints
+    }
+
+    /// The columns of the Tables of its population and its Table spawners its rules write over
+    /// (`ui_graph::overridden_columns`).
+    pub fn overridden_columns(&self) -> &[ColumnOverride<NodeId>] {
+        &self.overridden_columns
+    }
+
+    /// The UiNodes a filter in it may name as its sources, enabled or not: its Tables of
+    /// particles, its spawner rules and its packs holding any.
+    pub fn sources(&self) -> &[NodeId] {
+        &self.sources
     }
 
     pub(crate) fn parts(&self) -> ParticleSceneParts<'_> {

@@ -263,7 +263,7 @@ impl EditorState {
         let Some(inspected) = inspected else {
             return Some(scene);
         };
-        let translated = self.document.particle_scene_parts(scene).ok()??;
+        let translated = self.document.translated_particle_scene(scene).ok()??;
         let index = (translated.ui_graph.nodes.iter()).position(|node| node.id == inspected)?;
         let parts = translated.parts(&self.document);
         shows_only_with_its_particle_scene(parts, UiNodeIndex(index)).then_some(scene)
@@ -294,8 +294,8 @@ impl EditorState {
         let entries = self.document.entries();
         let rules =
             entries.particle_rules(ui_graph.nodes.iter().filter_map(|node| node.kind.rule()));
-        let packs =
-            entries.particle_scenes(ui_graph.nodes.iter().flat_map(|node| node.kind.scenes()));
+        let packs = entries
+            .particle_scenes_among(ui_graph.nodes.iter().flat_map(|node| node.kind.scenes()));
         let started = self.tasks.spawn(PreviewCompile {
             ui_graph,
             previewed: PreviewedPart::ParticleScene {
@@ -316,14 +316,7 @@ impl EditorState {
     /// rules leave to defaults that may hide a mistake. None for anything
     /// else shown.
     fn show_particle_hints(&mut self, scene: Option<SceneId>) {
-        let hints = match scene.map(|scene| self.document.particle_hints(scene)) {
-            Some(Ok(hints)) => hints,
-            Some(Err(error)) => {
-                self.errors.report(error, None);
-                Vec::new()
-            }
-            None => Vec::new(),
-        };
+        let hints = scene.map_or_else(Vec::new, |scene| self.document.particle_hints(scene));
         let statuses =
             (hints.into_iter()).map(|hint| (StatusKey::ParticleHint(hint), hint.error(), None));
         self.errors

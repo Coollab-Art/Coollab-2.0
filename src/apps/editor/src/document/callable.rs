@@ -178,7 +178,7 @@ impl DerivedEntries {
     }
 
     /// The particle scenes among `ids`, as a particle scene placing them inlines them.
-    pub fn particle_scenes(&self, ids: impl IntoIterator<Item = SceneId>) -> ParticleScenes {
+    pub fn particle_scenes_among(&self, ids: impl IntoIterator<Item = SceneId>) -> ParticleScenes {
         (ids.into_iter())
             .filter_map(|id| Some((id, self.particle_scenes.get(&id)?.clone())))
             .collect()
@@ -500,7 +500,7 @@ impl Document {
             }
             EntrySource::Particles { dimension, .. } => {
                 let rules = self.entries.particle_rules(places);
-                let packs = self.entries.particle_scenes(runs);
+                let packs = self.entries.particle_scenes_among(runs);
                 let source = Arc::new(ParticleScene::new(
                     ui_graph, *dimension, scenes, rules, packs,
                 ));

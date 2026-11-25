@@ -7,17 +7,16 @@
 //! unwired and filled implicitly, their images added; or with no renderer
 //! placed, the sprite renderer at its defaults, which no UiNode places.
 
-use super::place::{ImplicitInput, place_scene};
+use super::place::{ImplicitInput, PlacedIn, is_wired, place_scene, wired_placement};
 use super::wiring::{
-    NodeWires, Target, connect_and_plug, converted_producer, unwired_image, wired_slot_type,
-    wires_into,
+    NodeWires, Target, connect_and_plug, converted_producer, unwired_image, wires_into,
 };
 use super::{InputsFrom, UiGraph, UiNode, UiNodeIndex, lower, node_at, upstream_of};
 use crate::built_in::default_particle_renderer;
 use crate::graph_scene::{inherited_roles, input_slots, wired_type};
 use crate::particle_scene::{ParticleRules, ParticleScene, ParticleScenes};
 use crate::ui_node_kind::graph_ui_node_pin_id;
-use crate::{RuleId, TableUse, UiNodeKind};
+use crate::{AuthoredSceneKind, RuleId, TableUse, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use compiler::image::{ADDED_LIGHT_ENCODING, DtnAddedImages};
@@ -584,7 +583,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
             return None;
         }
         let undriven = undriven_roles(&pins.inputs, node);
-        let include_renderers = !is_toggle_off(&pins.inputs, node, &include_renderers_id());
+        let include_renderers = !has_toggle_off(&pins.inputs, node, &include_renderers_id());
         let inlined = &mut self.members[first_member..];
         for instance in inlined.iter_mut().filter_map(Member::rule_mut) {
             instance.undriven.extend(undriven.iter().copied());
@@ -753,7 +752,8 @@ impl<'a> ParticleSystemUiNodes<'a> {
     }
 
     /// `error`, which its system located on one of its members (a `UiNodePath` attached), located
-    /// on that member's UiNode too, and a pack's on the outermost pack, where the editor shows it.
+    /// on that member's UiNode too, and a pack's on the outermost pack: the UiNode of the scene
+    /// compiled placing it.
     fn located(&self, error: Error) -> Error {
         let member = (error.find::<UiNodePath>().cloned()).and_then(|id| self.member(&id));
         match member {
@@ -860,12 +860,12 @@ fn at_ui_node_in<'n>(
 /// one `drive_<role>` toggle per role its enabled rules drive, its packs' included (off turns
 /// that role off on every one of them), and [`INCLUDE_RENDERERS`]. No output: its particles are
 /// its host's. Its minimum rate is not one: the host's applies.
-pub(crate) fn pack_pins(system: &ParticleSystemUiNodes) -> Result<Interface> {
-    let parts = system.parts;
+pub(crate) fn pack_pins(system_nodes: &ParticleSystemUiNodes) -> Result<Interface> {
+    let parts = system_nodes.parts;
     let mut inputs = input_slots(parts.ui_graph)?;
     let drives = |role: ElementRole| {
         let toggle = drive_toggle_id(role);
-        system.rules().any(|instance| {
+        system_nodes.rules().any(|instance| {
             !instance.undriven.contains(&role)
                 && (instance.rule.inputs(parts.dimension))
                     .is_some_and(|inputs| inputs.iter().any(|input| input.contract.id == toggle))
@@ -925,12 +925,12 @@ fn rule_instance(
 /// The roles whose `drive_<role>` toggle, among `inputs`, `node` has off: a rule's or a pack's.
 fn undriven_roles(inputs: &[InputSlot], node: &UiNode) -> HashSet<ElementRole> {
     ElementRole::iter()
-        .filter(|role| is_toggle_off(inputs, node, &drive_toggle_id(*role)))
+        .filter(|role| has_toggle_off(inputs, node, &drive_toggle_id(*role)))
         .collect()
 }
 
 /// Whether `node` has off its compile-time toggle `id`, among its `inputs`; not one it lacks.
-fn is_toggle_off(inputs: &[InputSlot], node: &UiNode, id: &SlotId) -> bool {
+fn has_toggle_off(inputs: &[InputSlot], node: &UiNode, id: &SlotId) -> bool {
     (inputs.iter())
         .find(|input| input.contract.id == *id)
         .is_some_and(|toggle| toggle_is_off(toggle, node.compile_time_values.get(id)))
@@ -941,7 +941,7 @@ fn is_toggle_off(inputs: &[InputSlot], node: &UiNode, id: &SlotId) -> bool {
 /// while no wire feeds that input. A wired one is an ordinary UiNode,
 /// drawing what is wired. See `281-Renderer Archetype.md`.
 fn draws_particles(ui_graph: &UiGraph, index: UiNodeIndex, particles: &SlotId) -> bool {
-    !(ui_graph.connections.iter()).any(|wire| wire.to == index && wire.to_input.slot == *particles)
+    !is_wired(ui_graph, index, particles)
 }
 
 /// The input of a Renderer playing its `RendererInput`, when it takes a
@@ -976,7 +976,7 @@ pub fn shows_only_with_its_particle_scene(parts: ParticleSceneParts, index: UiNo
 /// The UiNodes of the particle scene `parts` a filter may name as its sources
 /// (`ParticleFilter::sources`), enabled or not: its Tables of particles, its
 /// spawner rules, and its packs holding any, each one source.
-pub fn particle_sources(parts: ParticleSceneParts) -> Vec<NodeId> {
+pub(crate) fn particle_sources(parts: ParticleSceneParts) -> Vec<NodeId> {
     (parts.ui_graph.nodes.iter())
         .filter(|node| parts.role_of(&node.kind).is_source())
         .map(|node| node.id)
@@ -1191,9 +1191,8 @@ fn rules_roles(system_nodes: &ParticleSystemUiNodes) -> Result<Vec<InheritedRole
         let node = node_at(parts.ui_graph, index)?;
         let inputs = rule_inputs(&instance.rule, node, parts.dimension)?;
         let unwired_image = inputs.iter().any(|input| {
-            let wired = (parts.ui_graph.connections.iter())
-                .any(|wire| wire.to == index && wire.to_input.slot == input.contract.id);
-            input.contract.slot_type().is_image() && !wired
+            input.contract.slot_type().is_image()
+                && !is_wired(parts.ui_graph, index, &input.contract.id)
         });
         if unwired_image {
             return Ok(vec![InheritedRole::render_size()]);
@@ -1235,7 +1234,7 @@ pub(super) fn particle_table(name: &str, wired: Option<SlotType>) -> Result<Tabl
 }
 
 /// Its minimum rate: the user's, on top of the highest its rules ask for,
-/// which its system folds in as a floor (`particle_rules_min_rate`), so a
+/// which its system folds in as a floor (`ParticleScene::rules_min_rate`), so a
 /// value below it changes nothing. 0 Hz by default: no minimum of the
 /// user's, the rules' alone, and with no rule asking, one step a frame.
 fn min_rate_slot() -> Result<InputSlot> {
@@ -1256,14 +1255,6 @@ fn min_rate_slot() -> Result<InputSlot> {
             .to_owned(),
     );
     Ok(slot)
-}
-
-/// The highest minimum rate the rules of the particle scene `parts`' system
-/// ask for, which it steps at least at, whatever its minimum rate input says,
-/// its packs' rules included; `None` when none asks. A rule left out of it
-/// asks for nothing.
-pub fn particle_rules_min_rate(parts: ParticleSceneParts) -> Option<FrequencyValue> {
-    ParticleSystemUiNodes::of(parts).rules_min_rate()
 }
 
 /// The image output of the renderer at `index`.
@@ -1391,45 +1382,61 @@ fn lower_particles(
         .map(|index| Ok(system.drawn_output(index)?.0))
         .collect::<Result<_>>()?;
     let system_outputs = graph.add_node(system);
-    let particles = system_outputs.output_pin_named(PARTICLES_OUTPUT)?;
-    let drawn = (drawn_ids.iter())
-        .map(|id| system_outputs.output_pin_named(id.as_str()))
-        .collect::<Result<Vec<_>>>()?;
     let mut outputs: Vec<(SlotId, OutputPin<TypedAtConstruction>)> = (system_outputs.iter())
         .map(|(name, producer)| Ok((SlotId::new(name)?, producer.clone())))
         .collect::<Result<_>>()?;
-    let mut images = Vec::new();
-    for (member, renderer) in system_nodes.renderers() {
-        let drawn_particles = match renderer.drawn_table {
-            Some(table) => (drawn.get(table).cloned())
-                .internal_context("a filtered renderer without its drawn Table")?,
-            None => particles.clone(),
-        };
-        let producers = producers_of(&producers, &member.id().enclosing())?;
-        let located = at_member(compiled, member);
-        let (image, warned) = place_renderer(
-            member.parts,
-            &mut graph,
-            producers,
-            member.index,
-            member.id().clone(),
-            drawn_particles,
-        )
-        .map_err(&located)?;
-        warnings.extend(warned.into_iter().map(&located));
-        images.push(image);
-    }
-    let image = if images.is_empty() {
-        place_implicit_renderer(&mut graph, particles)?
-    } else {
-        added_images(&mut graph, images)?
-    };
+    let (image, warned) = renderers_image(
+        &system_nodes,
+        &mut graph,
+        &producers,
+        &system_outputs,
+        &drawn_ids,
+    )?;
+    warnings.extend(warned);
     outputs.push((SlotId::new(IMAGE_OUTPUT)?, image));
     Ok(LoweredParticles {
         graph,
         outputs,
         warnings,
     })
+}
+
+/// The renderers of `system_nodes` into `graph`, each drawing the particle Table of
+/// `system_outputs` it draws - the one of `drawn_ids` its filter numbers, or all of them - and
+/// their images added; with none, the implicit renderer's image. Also their warnings.
+fn renderers_image(
+    system_nodes: &ParticleSystemUiNodes,
+    graph: &mut DataGraph,
+    producers: &ProducersByScene,
+    system_outputs: &OutputPins,
+    drawn_ids: &[SlotId],
+) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
+    let compiled = system_nodes.parts.ui_graph;
+    let particles = system_outputs.output_pin_named(PARTICLES_OUTPUT)?;
+    let drawn = (drawn_ids.iter())
+        .map(|id| system_outputs.output_pin_named(id.as_str()))
+        .collect::<Result<Vec<_>>>()?;
+    let mut images = Vec::new();
+    let mut warnings = Vec::new();
+    for (member, renderer) in system_nodes.renderers() {
+        let drawn_particles = match renderer.drawn_table {
+            Some(table) => (drawn.get(table).cloned())
+                .internal_context("a filtered renderer without its drawn Table")?,
+            None => particles.clone(),
+        };
+        let producers = producers_of(producers, member.id().enclosing())?;
+        let located = at_member(compiled, member);
+        let (image, warned) =
+            place_renderer(member, graph, producers, drawn_particles).map_err(&located)?;
+        warnings.extend(warned.into_iter().map(&located));
+        images.push(image);
+    }
+    let image = if images.is_empty() {
+        place_implicit_renderer(graph, particles)?
+    } else {
+        added_images(graph, images)?
+    };
+    Ok((image, warnings))
 }
 
 /// What lowering the UiNodes of each scene of a system built: their outputs, by the pack UiNodes
@@ -1504,7 +1511,17 @@ fn lower_scene(
         graph,
         producers,
         warnings,
-    } = lower(parts.ui_graph, parts.scenes, path, &wanted, graph, inputs)?;
+    } = lower(
+        parts.ui_graph,
+        parts.scenes,
+        PlacedIn {
+            kind: AuthoredSceneKind::Particles,
+            packs: path,
+        },
+        &wanted,
+        graph,
+        inputs,
+    )?;
     Ok((graph, producers, warnings))
 }
 
@@ -1566,8 +1583,15 @@ fn pack_parameters(
 ) -> Result<(PackParameters, Vec<Error>)> {
     let (host, pins) = (pack.host, pack.pins);
     let node = node_at(host.ui_graph, pack.ui_node)?;
-    let wired = wires_into(host.ui_graph, host.scenes, graph, producers, pack.ui_node)?;
-    let placement = pins.placement(|input| wired_slot_type(&wired, input))?;
+    let (wired, placement) = wired_placement(
+        host.ui_graph,
+        host.scenes,
+        graph,
+        producers,
+        pack.ui_node,
+        pins,
+        None,
+    )?;
     if let Some(input) = placement.rows_read.keys().next() {
         return Err(unsupported_error!(
             "a pack reading the rows of what is wired into '{input}' one at a time"
@@ -1666,16 +1690,15 @@ fn connect_rule_inputs(
     Ok(warnings)
 }
 
-/// The renderer UiNode at `index` into the graph, drawing `particles`, its call placed at
-/// `call_site`: its image, and its scene's warnings.
+/// The renderer `member` into the graph, drawing `particles`: its image, and its scene's
+/// warnings.
 fn place_renderer(
-    parts: ParticleSceneParts,
+    member: &Member,
     graph: &mut DataGraph,
     producers: &HashMap<UiNodeIndex, OutputPins>,
-    index: UiNodeIndex,
-    call_site: UiNodePath,
     particles: OutputPin<TypedAtConstruction>,
 ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
+    let (parts, index) = (member.parts, member.index);
     let ui_node = node_at(parts.ui_graph, index)?;
     let call = (ui_node.kind.as_scene_call()).internal_context("a renderer places no scene")?;
     let interface = parts.scenes.get(call.scene)?.interface()?;
@@ -1687,21 +1710,24 @@ fn place_renderer(
         id: particles_id,
         producer: particles,
     };
+    let placed_in = PlacedIn {
+        kind: AuthoredSceneKind::Particles,
+        packs: member.id().enclosing(),
+    };
     let (outputs, warnings) = place_scene(
         parts.ui_graph,
         parts.scenes,
         graph,
         producers,
         index,
+        placed_in,
         Some(implicit),
-        Some(call_site),
     )?;
-    let image_id = &(interface.outputs.iter())
-        .find(|output| output.contract.slot_type().is_image())
-        .internal_context("a renderer outputs no image")?
-        .contract
-        .id;
-    Ok((outputs.output_pin_named(image_id.as_str())?, warnings))
+    let (_, image) = image_output(interface).internal_context("a renderer outputs no image")?;
+    Ok((
+        outputs.output_pin_named(image.contract.id.as_str())?,
+        warnings,
+    ))
 }
 
 /// The light of `images`, renderers' images, added into one.
@@ -1880,12 +1906,13 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
             Some(Value::Frequency(FrequencyValue(0.0)))
         );
         assert_eq!(
-            particle_rules_min_rate(parts(
+            ParticleSystemUiNodes::of(parts(
                 &ui_graph,
                 &scenes(),
                 &rules(),
                 &ParticleScenes::new()
-            )),
+            ))
+            .rules_min_rate(),
             Some(FrequencyValue(60.0))
         );
         let outputs: Vec<&str> = (interface.outputs.iter())
@@ -2258,7 +2285,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         }
         assert_eq!(ids(&ui_graph), placed);
         assert_eq!(
-            particle_rules_min_rate(parts(&ui_graph, &scenes, &rules, &packs)),
+            ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs)).rules_min_rate(),
             Some(FrequencyValue(60.0))
         );
         let (graph, warnings) =
@@ -2498,7 +2525,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
     }
 
     /// An error its system locates on a member - a rule of the scene, a pack's - is located on
-    /// the UiNode placing it in the scene compiled, where the editor shows it.
+    /// the UiNode placing it in the scene compiled.
     #[test]
     fn an_error_on_a_member_is_located_on_the_ui_node_placing_it() {
         let rules = rules();

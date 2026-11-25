@@ -54,8 +54,9 @@ impl EditorState {
                     None,
                 ),
             }
-            // A filter set by one on a rule another made a spawner, merged.
-            let cleared = self.document.filters_not_taken_cleared();
+            // Merging another session's edits may leave a filter on a rule that became a
+            // spawner.
+            let cleared = self.document.edits_clearing_untaken_filters();
             match self.document.apply_unrecorded(cleared.edits) {
                 Ok(()) => {
                     if let Some(notice) = cleared.notice {

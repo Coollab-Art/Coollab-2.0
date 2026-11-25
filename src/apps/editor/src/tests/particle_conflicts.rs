@@ -777,7 +777,7 @@ fn an_init_rule_overrides_the_table_s_column_and_says_so() {
     let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
     assert_eq!(editor.notices().len(), notices, "nothing turned off");
     assert!(enabled(&editor, population) && drives_position(&editor, sphere));
-    let overridden = editor.document().overridden_columns(particles).unwrap();
+    let overridden = editor.document().overridden_columns(particles);
     assert_eq!(overridden.len(), 1);
     assert_eq!(overridden[0].ui_node, population);
     assert_eq!(overridden[0].rule, sphere);

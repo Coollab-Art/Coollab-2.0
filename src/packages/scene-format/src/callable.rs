@@ -5,7 +5,6 @@ use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee};
 use derivative::Derivative;
 use slots::Interface;
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result, session_hash};
