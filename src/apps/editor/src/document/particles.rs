@@ -1,15 +1,16 @@
 //! What the document says about its particle scenes' systems: their
 //! conflicts, resolved as the most recent change wins once a change's
-//! edits are made, what placing a rule would turn off or override, the
-//! columns of the Tables of a population or a Table spawner its rules
-//! override, and the hints about what their rules leave to defaults.
+//! edits are made, the filters its UiNodes do not take, cleared then too,
+//! what placing a rule would turn off or override, the columns of the
+//! Tables of a population or a Table spawner its rules override, and the
+//! hints about what their rules leave to defaults.
 
 use super::{Document, Edit, NodeId, SceneId, input_id};
 use compiler::ir::UpdateRate;
-use compiler::particles::{Dimension, ReflectedRule, drive_toggle_id};
+use compiler::particles::{Dimension, ParticleFilter, ReflectedRule, drive_toggle_id};
 use coollab_formats::ui_graph::{
-    self, ColumnOverride, ParticleHint, ParticleSceneParts, TurnOff, UiGraph, overridden_columns,
-    particle_hints, particle_rules_min_rate, resolve_particle_conflicts,
+    self, ColumnOverride, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff, UiGraph,
+    overridden_columns, particle_hints, particle_rules_min_rate, resolve_particle_conflicts,
 };
 use coollab_formats::{ParticleRules, RuleCall, RuleId, UiNodeKind};
 use slots::prelude::{BoolValue, FrequencyValue, Value};
@@ -21,7 +22,7 @@ use utils::Result;
 /// UiNodes they make win - placed, enabled, a toggle turned on, their rule
 /// changed - and the scenes their other edits may put in conflict. Noted
 /// as each edit is made ([`Document::note_particle_change`]), and resolved
-/// once all of them are ([`Document::particle_conflict_resolution`]), so no
+/// once all of them are ([`Document::settle_particle_changes`]), so no
 /// way of making a change can skip it.
 #[derive(Default)]
 pub struct ParticleChanges {
@@ -33,8 +34,9 @@ pub struct ParticleChanges {
     every_scene: bool,
 }
 
-/// What resolving a change's particle conflicts does: its edits, and what
-/// to tell the user of them; `None` when nothing conflicted.
+/// What resolving a change's particle conflicts, or clearing the filters
+/// its UiNodes do not take, does: its edits, and what to tell the user of
+/// them; `None` when there was nothing to do.
 #[derive(Default)]
 pub struct ConflictResolution {
     pub edits: Vec<Edit>,
@@ -148,12 +150,58 @@ impl Document {
         }
     }
 
+    /// Settles what `changes`' edits, all made, leave the particle scenes,
+    /// `apply` making each step's edits: the filters UiNodes hold and do not
+    /// take cleared first - the systems the conflicts are read from refuse
+    /// them - then the conflicts resolved. The notices to show.
+    pub fn settle_particle_changes(
+        &mut self,
+        changes: &ParticleChanges,
+        mut apply: impl FnMut(&mut Self, Vec<Edit>) -> Result<()>,
+    ) -> Result<Vec<String>> {
+        let cleared = self.filters_not_taken_cleared();
+        apply(self, cleared.edits)?;
+        let resolution = self.particle_conflict_resolution(changes)?;
+        apply(self, resolution.edits)?;
+        Ok(cleared
+            .notice
+            .into_iter()
+            .chain(resolution.notice)
+            .collect())
+    }
+
+    /// What clears the filter of each UiNode holding one it does not take
+    /// (`UiNode::holds_a_filter_it_does_not_take`), and the notice listing
+    /// each: such a filter must not exist, the lowering refusing it.
+    pub fn filters_not_taken_cleared(&self) -> ConflictResolution {
+        let mut edits = Vec::new();
+        let mut cleared = Vec::new();
+        for (id, node) in self.nodes() {
+            if !node.payload.holds_a_filter_it_does_not_take() {
+                continue;
+            }
+            edits.push(Edit::SetFilter {
+                id,
+                filter: ParticleFilter::default(),
+            });
+            let label = node.payload.instance_label();
+            cleared.push(match node.payload.particle_role() {
+                ParticleRole::Rule { spawns: true, .. } => {
+                    format!("'{label}' became a spawner: its filter was removed")
+                }
+                _ => format!("'{label}' takes no filter: its filter was removed"),
+            });
+        }
+        let notice = (!cleared.is_empty()).then(|| cleared.join(". "));
+        ConflictResolution { edits, notice }
+    }
+
     /// What resolves the conflicts `changes` may have made, once their
     /// edits are made, in each particle scene they reach: their winners
     /// win, the others' toggles are turned off or the others disabled
     /// (`coollab_formats::ui_graph::resolve_particle_conflicts`), and the
     /// notice lists each.
-    pub fn particle_conflict_resolution(
+    fn particle_conflict_resolution(
         &self,
         changes: &ParticleChanges,
     ) -> Result<ConflictResolution> {

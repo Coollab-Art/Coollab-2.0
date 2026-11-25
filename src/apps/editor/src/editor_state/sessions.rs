@@ -54,6 +54,19 @@ impl EditorState {
                     None,
                 ),
             }
+            // A filter set by one on a rule another made a spawner, merged.
+            let cleared = self.document.filters_not_taken_cleared();
+            match self.document.apply_unrecorded(cleared.edits) {
+                Ok(()) => {
+                    if let Some(notice) = cleared.notice {
+                        self.toasts.notice(notice);
+                    }
+                }
+                Err(error) => self.errors.report(
+                    error.context("could not remove the filters merged onto what takes none"),
+                    None,
+                ),
+            }
             self.share_missing_files();
         }
         self.update_session();

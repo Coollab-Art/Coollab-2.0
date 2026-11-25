@@ -179,7 +179,8 @@ impl EditorState {
     /// offer, off the undo history: undo never steps through each save of
     /// an image being painted. One that fails is reported once per version.
     /// A rule changed is the most recent change: what conflicts with its
-    /// UiNodes is turned off too, and the user told - the project then
+    /// UiNodes is turned off too, and a filter they no longer take - their
+    /// rule become a spawner - cleared, and the user told - the project then
     /// saved as modified, at its opening too.
     fn follow_origins(&mut self) {
         let following: Vec<(SceneId, NewVersion)> = self
@@ -220,23 +221,20 @@ impl EditorState {
                 );
                 continue;
             }
-            // Landed: what fails from here is resolving what it conflicts
-            // with, as a command's edits end.
-            let resolved = (self.document)
-                .particle_conflict_resolution(&changes)
-                .and_then(|resolution| {
-                    self.document.apply_unrecorded(resolution.edits)?;
-                    Ok(resolution.notice)
-                });
-            match resolved {
-                Ok(notice) => {
-                    if let Some(notice) = notice {
+            // Landed: what fails from here is settling what it leaves the
+            // particle scenes, as a command's edits end.
+            let settled = (self.document).settle_particle_changes(&changes, |document, edits| {
+                document.apply_unrecorded(edits)
+            });
+            match settled {
+                Ok(notices) => {
+                    for notice in notices {
                         self.toasts.notice(notice);
                     }
                 }
                 Err(error) => self.errors.report(
                     error.context(format!(
-                        "could not turn off what conflicts with the newer version of '{name}'"
+                        "could not adapt the particle scenes to the newer version of '{name}'"
                     )),
                     None,
                 ),

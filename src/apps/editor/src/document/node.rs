@@ -302,6 +302,16 @@ impl UiNode {
         &self.filter
     }
 
+    /// Whether it holds a filter it does not take (`ParticleRole::takes_a_filter`): a rule
+    /// become a spawner, a UiNode pasted or merged where it takes none. A scene that does not
+    /// load may be a renderer or a pack: no one can tell, its filter kept.
+    pub fn holds_a_filter_it_does_not_take(&self) -> bool {
+        let cannot_tell = self.kind.scene().is_some() && self.interface.is_none();
+        !self.filter.lets_every_particle_pass()
+            && !self.particle_role.takes_a_filter()
+            && !cannot_tell
+    }
+
     /// Whether it may be disabled: a rule, a Table of particles - a
     /// population or a spawner - or a pack, for now.
     pub fn may_be_disabled(&self) -> bool {

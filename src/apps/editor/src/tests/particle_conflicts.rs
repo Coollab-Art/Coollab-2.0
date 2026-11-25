@@ -1,9 +1,10 @@
 //! A particle scene's conflicts resolved as the most recent change wins -
 //! placing a rule however it is placed, turning a toggle on, enabling a rule
 //! or the population, a rule file changing - in the change's undo entry,
-//! with a notice; the columns of its population's Table its rules override,
-//! said; its toggles and `enabled` recompiling it, what keeps its particles
-//! and what seeds them again, and its hints.
+//! with a notice, and a filter a rule become a spawner holds removed; the
+//! columns of its population's Table its rules override, said; its toggles
+//! and `enabled` recompiling it, what keeps its particles and what seeds
+//! them again, and its hints.
 
 use super::open_nodes_menu;
 use crate::command::commands::graph::{
@@ -15,7 +16,7 @@ use crate::command::commands::{Placing, SceneToRun};
 use crate::command::commands::{canvas, history, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{
-    CLICK, SPHERE_FARTHER, SPRAY_POSITIONED, entry_id, rule_entry,
+    CLICK, SPHERE_FARTHER, SPRAY, SPRAY_POSITIONED, entry_id, rule_entry,
 };
 use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
@@ -438,6 +439,60 @@ fn a_rule_file_update_introducing_a_conflict_resolves_it() {
     assert_eq!(editor.notices().len(), notices + 1);
     // Changes of this session the project saves: it is modified.
     assert!(editor.document().own_change_count() > changes_before);
+    drain_errors(&mut editor);
+}
+
+/// A rule's copy updated so that it becomes a spawner, which has no particle
+/// to test, loses its filter in the update's undo entry, with a notice
+/// naming it; undo brings both the rule and its filter back.
+#[test]
+fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    editor
+        .run_command(SetFilter {
+            node: sphere,
+            sources: Vec::new(),
+            condition: Some("age < 1.0".to_owned()),
+        })
+        .unwrap();
+    editor.settle();
+    let filter = |editor: &TestEditor| {
+        let node = editor.document().node(sphere).unwrap();
+        node.payload.filter().clone()
+    };
+    let notices = editor.notices().len();
+
+    let (entry, warnings) = rule_entry("sphere.clbparticlerule", SPRAY);
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Upsert {
+            entry: Box::new(entry),
+            warnings,
+        }],
+        None,
+    );
+    editor.settle();
+    let UiNodeKind::Rule(rule) = editor.document().node(sphere).unwrap().payload.kind() else {
+        panic!("a rule");
+    };
+    let copy = rule.entry.entry();
+    editor
+        .run_command(scene::UpdateFromOrigin { scene: copy })
+        .unwrap();
+    editor.settle();
+    assert!(filter(&editor).lets_every_particle_pass());
+    assert_eq!(editor.notices().len(), notices + 1);
+    let label = (editor.document().node(sphere).unwrap().payload).instance_label();
+    assert!(last_notice(&editor).contains(label));
+
+    editor.run_command(history::Undo).unwrap();
+    editor.settle();
+    assert_eq!(filter(&editor).condition.as_deref(), Some("age < 1.0"));
+    assert!(
+        editor.document().takes_a_filter(sphere),
+        "its rule spawns nothing again"
+    );
     drain_errors(&mut editor);
 }
 

@@ -58,14 +58,17 @@ impl EditorState {
         } = opened;
         let mut document = Document::from_loro(loro, derived)?;
         let written = document.own_change_count();
-        // Who this session is, for the others; and a scene to place UiNodes
-        // in, which a project always has. Made after `written`, so they are
-        // saved, and off the history, so they can't be undone.
+        // Who this session is, for the others; a scene to place UiNodes in,
+        // which a project always has; and the filters its UiNodes do not
+        // take cleared. Made after `written`, so they are saved, and off the
+        // history, so they can't be undone.
         let session_name = session(document.loro());
+        let cleared = document.filters_not_taken_cleared();
         let mut first = vec![Edit::RecordSession {
             session: session_name.clone(),
             person: self.me(),
         }];
+        first.extend(cleared.edits);
         if document.authored_scene_count() == 0 {
             let (id, name) = (new_scene_id()?, "Scene 1".to_owned());
             first.extend(graph_scene_edits(
@@ -117,6 +120,9 @@ impl EditorState {
         self.share_missing_files();
         for warning in warnings {
             self.errors.report(warning, None);
+        }
+        if let Some(notice) = cleared.notice {
+            self.toasts.notice(notice);
         }
         Ok(())
     }

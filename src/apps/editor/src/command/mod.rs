@@ -576,18 +576,18 @@ impl<'a> CommandContext<'a> {
         edit.apply(self.document)
     }
 
-    /// Resolves the particle conflicts the command's edits may have made,
-    /// once they are all made: the UiNodes it placed, enabled, turned a
-    /// toggle on or changed the rule of win, the others' toggles turned off
-    /// or the others disabled, in its undo entry, and a notice listing each
-    /// (`Document::particle_conflict_resolution`).
-    fn resolve_particle_conflicts(&mut self) -> Result<()> {
+    /// Settles what the command's edits leave the particle scenes, once
+    /// they are all made, in its undo entry: the filters UiNodes hold and do
+    /// not take cleared, and the conflicts resolved - the UiNodes it placed,
+    /// enabled, turned a toggle on or changed the rule of win, the others'
+    /// toggles turned off or the others disabled - with a notice listing
+    /// each (`Document::settle_particle_changes`).
+    fn settle_particle_changes(&mut self) -> Result<()> {
         let changes = take(&mut self.particle_changes);
-        let resolution = self.document.particle_conflict_resolution(&changes)?;
-        for edit in resolution.edits {
-            edit.apply(self.document)?;
-        }
-        if let Some(notice) = resolution.notice {
+        let notices = (self.document).settle_particle_changes(&changes, |document, edits| {
+            edits.into_iter().try_for_each(|edit| edit.apply(document))
+        })?;
+        for notice in notices {
             self.toasts.notice(notice);
         }
         Ok(())
@@ -732,11 +732,12 @@ pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<Co
     ctx.history.begin_entry(ctx.document, coalesce, now)?;
     ctx.particle_changes = ParticleChanges::default();
     // A change of a particle scene's system ends with its conflicts
-    // resolved, whichever command made it.
+    // resolved and the filters it leaves untaken cleared, whichever command
+    // made it.
     let executed = ctx
         .execute_in_current_history_entry(command)
         .and_then(|outcome| {
-            ctx.resolve_particle_conflicts()?;
+            ctx.settle_particle_changes()?;
             Ok(outcome)
         });
     match executed {

@@ -390,6 +390,16 @@ impl<'a> ParticleSystemUiNodes<'a> {
             let index = UiNodeIndex(index);
             let id = MemberId::inside(path, node.id);
             let role = parts.role_of(&node.kind);
+            // The editor clears a filter its UiNode does not take, a rule become a spawner's.
+            if role.is_system_part()
+                && !role.takes_a_filter()
+                && !node.filter.lets_every_particle_pass()
+            {
+                let error =
+                    internal_error!("it holds a filter, though it spawns particles: none to test");
+                self.errors.push(at_node(node)(error));
+                continue;
+            }
             let kind = match role {
                 ParticleRole::Rule { entry, .. } => match rule_instance(parts, node, entry, id) {
                     Ok(instance) => MemberKind::Rule(instance),
@@ -2513,17 +2523,21 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         compile(graph);
     }
 
-    /// A spawner takes no filter, having no particle to test yet: one its UiNode holds - authored
-    /// while its rule spawned nothing - is ignored, even one that does not compile.
+    /// A spawner takes no filter, having no particle to test yet, and the editor clears one its
+    /// UiNode holds - authored while its rule spawned nothing: one left is a bug, the spawner
+    /// left out with an internal error on its UiNode.
     #[test]
-    fn a_spawner_s_filter_is_ignored() {
+    fn a_spawner_holding_a_filter_is_an_internal_error() {
         let mut ui_graph = graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })]);
-        ui_graph.nodes[0].filter.condition = Some("position.x >".to_owned());
+        ui_graph.nodes[0].filter.condition = Some("age < 1.0".to_owned());
         let (scenes, rules, packs) = (scenes(), rules(), ParticleScenes::new());
         let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
-        assert!(system.errors.is_empty(), "{:?}", system.errors);
-        let spawner = system.rules().next().unwrap();
-        assert!(spawner.filter.lets_every_particle_pass());
+        assert_eq!(system.rules().count(), 0);
+        let [error] = system.errors.as_slice() else {
+            panic!("one error: {:?}", system.errors);
+        };
+        assert_eq!(error.kind(), utils::ErrorKind::Internal);
+        assert_eq!(error.find::<NodeId>(), Some(&ui_graph.nodes[0].id));
     }
 
     /// A pack of rules only, holding no source, reaches every particle of its host, as its rules
