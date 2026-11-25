@@ -1,6 +1,6 @@
 use super::*;
 use crate::particles::{
-    DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, reflect_rule,
+    DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, reflect_rule, ui_node_path,
 };
 use slots::FloatWidth;
 
@@ -692,8 +692,8 @@ fn attribute(id: &str, public: bool) -> DeclaredAttribute {
     }
 }
 
-fn id(counter: u64) -> MemberId {
-    MemberId::new(0, counter)
+fn id(counter: u64) -> UiNodePath {
+    ui_node_path(0, counter)
 }
 
 fn slot(id: &str) -> SlotId {

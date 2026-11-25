@@ -10,11 +10,10 @@ use crate::{
 };
 use compiler::data_graph::DataGraph;
 use compiler::ir::{DtnConstant, DtnForEachRow};
-use compiler::particles::MemberId;
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{BoundFunction, BoundSlots, convert_implicitly};
 use runtime::operations::prelude::DataType;
-use runtime::{CallSite, EntryDeclaration, NodeId};
+use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{CallableScenes, SceneId};
 use slots::{Accepts, BoundTypes, Interface, Placement, Shape, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -40,7 +39,7 @@ pub(super) fn place_ui_node(
             producers,
             index,
             None,
-            Some(MemberId::inside(packs, ui_node.id).call_site()),
+            Some(UiNodePath::inside(packs, ui_node.id)),
         )?,
         UiNodeKind::Input(input) => {
             let producer = match inputs {
@@ -218,7 +217,7 @@ pub(super) fn place_scene(
     producers: &HashMap<UiNodeIndex, OutputPins>,
     index: UiNodeIndex,
     implicit: Option<ImplicitInput>,
-    call_site: Option<CallSite>,
+    call_site: Option<UiNodePath>,
 ) -> Result<(OutputPins, Vec<Error>)> {
     let ui_node = node_at(ui_graph, index)?;
     let scene_call = (ui_node.kind.as_scene_call()).internal_context("placing no scene")?;

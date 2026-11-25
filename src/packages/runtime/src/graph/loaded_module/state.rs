@@ -3,7 +3,7 @@ use crate::gpu::cache_store::KeyAsked;
 use crate::jobs::JobHandle;
 use crate::operations::{CallRate, FunctionId, SwitcherState, TickSchedule};
 use crate::prelude::*;
-use crate::{CallSite, NodeId};
+use crate::{NodeId, UiNodePath};
 use std::any::Any;
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -31,7 +31,7 @@ pub const ENTRY_PLACEMENT: i64 = 0;
 #[derive(Debug)]
 pub(crate) struct CallLink {
     pub caller: CallPath,
-    pub site: CallAt,
+    pub calling_op: CallingOp,
     pub callee: CallIndex,
 }
 
@@ -51,14 +51,14 @@ impl CallPath {
     /// The path of the call `callee` made by `op`, one of the ops of
     /// `function`, which runs at this path.
     pub(crate) fn child(&self, function: &Function, op: OpIndex, callee: CallIndex) -> Self {
-        let site = CallAt::of(function, op);
-        let placement = placement_at(self.placement, &site);
+        let calling_op = CallingOp::of(function, op);
+        let placement = placement_at(self.placement, &calling_op);
         Self {
-            key: Key::of(&(self.key, &site, callee)),
+            key: Key::of(&(self.key, &calling_op, callee)),
             placement,
             last: Some(Arc::new(CallLink {
                 caller: self.clone(),
-                site,
+                calling_op,
                 callee,
             })),
         }
@@ -108,8 +108,8 @@ impl CallPath {
         let mut outermost = None;
         let mut path = self;
         while let Some(link) = path.last_link() {
-            if let CallAt::Placed(site) = &link.site {
-                outermost = Some(site.ui_node);
+            if let CallingOp::Placed(site) = &link.calling_op {
+                outermost = Some(site.outermost());
             }
             path = &link.caller;
         }
@@ -137,7 +137,7 @@ impl std::fmt::Debug for CallPath {
         let mut links = Vec::new();
         let mut path = self;
         while let Some(link) = path.last_link() {
-            links.push((&link.site, link.callee));
+            links.push((&link.calling_op, link.callee));
             path = &link.caller;
         }
         links.reverse();
@@ -145,28 +145,28 @@ impl std::fmt::Debug for CallPath {
     }
 }
 
-/// An op making calls, by what placed it when a UiNode did (stable across a
-/// recompile), else by its index (a state read).
+/// How an op making calls is found again in a function: by the site of the call a UiNode placed
+/// (stable across a recompile), else by its index (a state read).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) enum CallAt {
-    Placed(CallSite),
-    Op(OpIndex),
+pub(crate) enum CallingOp {
+    Placed(UiNodePath),
+    Unplaced(OpIndex),
 }
 
-/// The placement of a call made at `site` by a caller of placement `caller`: a site a UiNode
-/// placed moves it, one it did not (an op's) keeps the caller's.
-fn placement_at(caller: i64, site: &CallAt) -> i64 {
-    match site {
-        CallAt::Placed(site) => {
+/// The placement of a call `calling_op` makes for a caller of placement `caller`: a call a UiNode
+/// placed moves it, one it did not keeps the caller's.
+fn placement_at(caller: i64, calling_op: &CallingOp) -> i64 {
+    match calling_op {
+        CallingOp::Placed(site) => {
             let hash = stable_hash(&format!("{caller}/{site}"));
             i64::from_ne_bytes(hash.to_ne_bytes())
         }
-        CallAt::Op(_) => caller,
+        CallingOp::Unplaced(_) => caller,
     }
 }
 
-impl CallAt {
-    /// Where `op`, one of `function`'s ops, makes its calls.
+impl CallingOp {
+    /// How `op`, one of `function`'s ops, is found again.
     fn of(function: &Function, op: OpIndex) -> Self {
         match function
             .code
@@ -175,22 +175,22 @@ impl CallAt {
             .and_then(Operation::call_site)
         {
             Some(site) => Self::Placed(site.clone()),
-            None => Self::Op(op),
+            None => Self::Unplaced(op),
         }
     }
 
-    /// The op of `function` at this site, if it still has one.
+    /// The op of `function` it is, if it still has one.
     pub(crate) fn op_in(&self, function: &Function) -> Option<OpIndex> {
         match self {
-            CallAt::Placed(site) => function
+            CallingOp::Placed(site) => function
                 .code
                 .operations
                 .iter()
                 .position(|operation| operation.call_site() == Some(site))
                 .map(OpIndex),
-            // An op a UiNode placed is found by its UiNode: at its index, the
-            // site of the call is the UiNode's, not this one.
-            CallAt::Op(op) => (op.0 < function.code.operations.len()
+            // An op a UiNode placed is found by its call site: an index now
+            // holding one is not this op.
+            CallingOp::Unplaced(op) => (op.0 < function.code.operations.len()
                 && Self::of(function, *op) == *self)
                 .then_some(*op),
         }
@@ -641,13 +641,13 @@ mod tests {
     #[test]
     fn a_placement_moves_with_each_placed_call_only() {
         let placed = |caller, counter| {
-            let site = CallSite::of_ui_node(NodeId::new(0, counter));
-            placement_at(caller, &CallAt::Placed(site))
+            let site = UiNodePath::of_ui_node(NodeId::new(0, counter));
+            placement_at(caller, &CallingOp::Placed(site))
         };
         let (one, two) = (placed(ENTRY_PLACEMENT, 1), placed(ENTRY_PLACEMENT, 2));
         assert_ne!(one, two);
         assert_ne!(placed(one, 3), placed(two, 3));
-        assert_eq!(placement_at(one, &CallAt::Op(OpIndex(4))), one);
+        assert_eq!(placement_at(one, &CallingOp::Unplaced(OpIndex(4))), one);
     }
 
     /// Pinned: a saved project's particles draw the same numbers in every version.
@@ -656,7 +656,7 @@ mod tests {
         assert_eq!(
             placement_at(
                 ENTRY_PLACEMENT,
-                &CallAt::Placed(CallSite::of_ui_node(NodeId::new(0x1f, 3)))
+                &CallingOp::Placed(UiNodePath::of_ui_node(NodeId::new(0x1f, 3)))
             ),
             6_167_109_688_301_661_764
         );

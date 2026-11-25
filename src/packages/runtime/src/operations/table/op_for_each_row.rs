@@ -1,5 +1,5 @@
 use super::row_pairing::{RowTable, paired_rows};
-use crate::CallSite;
+use crate::UiNodePath;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::Value;
@@ -28,11 +28,11 @@ pub struct OpForEachRow {
     /// How each output of `body` is gathered, in its order: a column of
     /// this encoding, a Table's (`SimpleType::column_encoding`).
     pub columns: Vec<Encoding>,
-    /// The UiNode applied to every row, if one is: its identity across
-    /// recompiles and what its errors and costs are attributed to, as a
-    /// call's; not keyed, as a call's (`OpCall::call_site`).
+    /// The call site of the UiNode applied to every row, if one is: its
+    /// identity across recompiles and what its errors and costs are attributed
+    /// to, as a call's; not keyed, as a call's (`OpCall::call_site`).
     #[not_keyed]
-    pub call_site: Option<CallSite>,
+    pub call_site: Option<UiNodePath>,
 }
 
 /// What one parameter of a body called per row gets.

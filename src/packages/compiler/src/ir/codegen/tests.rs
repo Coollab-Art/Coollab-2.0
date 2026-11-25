@@ -8,8 +8,8 @@ use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
 use runtime::operations::CallRate;
 use runtime::operations::wgpu;
-use runtime::{CallSite, NodeId};
 use runtime::{EntryDeclaration, SceneId, ValueKey};
+use runtime::{NodeId, UiNodePath};
 use slots::SlotPath;
 use slots::prelude::{
     ColorValue, FrequencyValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value,
@@ -2082,7 +2082,7 @@ fn two_calls_placed_by_one_node_are_refused() {
             UpdateRate::EveryFrame,
         )
         .unwrap();
-        call.call_site = Some(CallSite::of_ui_node(NodeId::new(0, 1)));
+        call.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 1)));
         call
     };
     let mut graph = DataGraph::new();
@@ -2108,7 +2108,7 @@ fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
         UpdateRate::EveryFrame,
     )
     .unwrap();
-    call.call_site = Some(CallSite::of_ui_node(NodeId::new(0, 7)));
+    call.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 7)));
     let mut graph = DataGraph::new();
     let call = graph.add_node(call);
     graph.set_output(call.output_pin().unwrap());
@@ -2136,7 +2136,7 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
         UpdateRate::EveryFrame,
     )
     .unwrap();
-    call.call_site = Some(CallSite::of_ui_node(NodeId::new(0, 7)));
+    call.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 7)));
     let mut graph = IrGraph::new();
     let call = graph.add_forwarding(call);
     graph.set_output(call.output_pin().unwrap());

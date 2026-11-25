@@ -3,11 +3,11 @@
 use super::dimension::ALIASES;
 use super::system_plan::source_hash;
 use super::{AttributeKey, Dimension, attribute_wgsl_type, role_encoding};
-use crate::particles::MemberId;
 use crate::wgsl_composer::parse_validated_wgsl;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIERS, RESERVED};
 use naga::valid::FunctionInfo;
 use naga::{Expression, Function, Handle, Module, Statement};
+use runtime::UiNodePath;
 use serde::{Deserialize, Serialize};
 use slots::{ElementRole, Encoding, SlotId};
 use strum::IntoEnumIterator;
@@ -23,7 +23,7 @@ const WRITE_A_CONDITION: &str = "write a WGSL boolean expression over the partic
 /// default lets every particle pass. Its sources are its system's members, or as a UiNode authors
 /// it, UiNodes of its scene (`ParticleFilter<NodeId>`).
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub struct ParticleFilter<Source = MemberId> {
+pub struct ParticleFilter<Source = UiNodePath> {
     /// The spawn sources whose particles pass, by the UiNode placing each; empty for every
     /// source. On an Init rule it picks the births the rule joins, at no cost; anywhere else it
     /// tests the hidden attribute of each particle's source (`AttributeKey::Source`).
@@ -145,7 +145,7 @@ impl<Source: Clone + PartialEq> ParticleFilter<Source> {
 
 /// The WGSL boolean telling whether the particle whose hidden source `source` reads is of one of
 /// `sources` (`source_hash`); `true` for none, which names every source.
-pub(super) fn source_test(source: &str, sources: &[MemberId]) -> String {
+pub(super) fn source_test(source: &str, sources: &[UiNodePath]) -> String {
     if sources.is_empty() {
         return "true".to_owned();
     }
@@ -236,6 +236,7 @@ fn reads_argument(function: &Function, info: &FunctionInfo, index: usize) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::particles::ui_node_path;
     use slots::FloatWidth;
 
     fn filter(condition: &str) -> ParticleFilter {
@@ -258,7 +259,7 @@ mod tests {
     /// for; none at all when they name no source in common, which no empty list could say.
     #[test]
     fn a_filter_on_top_of_another_passes_what_both_pass() {
-        let source = |counter| MemberId::new(0, counter);
+        let source = |counter| ui_node_path(0, counter);
         let of = |sources: &[u64], condition: Option<&str>| ParticleFilter {
             sources: sources.iter().map(|counter| source(*counter)).collect(),
             condition: condition.map(str::to_owned),

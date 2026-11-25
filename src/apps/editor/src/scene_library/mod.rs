@@ -307,15 +307,15 @@ mod tests {
     use compiler::image::flat_color_image;
     use compiler::ir::{DtnConstantDyn, DtnEmbeddedFile, DtnParseCsv, UpdateRate};
     use compiler::particles::{
-        Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticlePopulation,
-        ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInputKind,
-        RuleInstance, StageKind, SystemSource, plan_particle_system,
+        Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+        ParticleSources, Population, ReflectedRule, RuleInputKind, RuleInstance, StageKind,
+        SystemSource, plan_particle_system,
     };
     use compiler::pin::IntoOutputPin;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
     use coollab_formats::{Audience, SceneCall, UiNodeKind};
     use coollab_scenes::{CopySource, SceneCopySource};
-    use runtime::NodeId;
+    use runtime::{NodeId, UiNodePath};
     use slots::prelude::ColorValue;
     use slots::{ElementRole, Member, SlotId, SlotType, Table, TypeKind};
     use std::collections::HashSet;
@@ -549,7 +549,7 @@ void main() { gl_FragColor = vec4(1.0); }
             let source = SystemSource {
                 dimension: Dimension::Three,
                 rules: vec![RuleInstance {
-                    id: MemberId::of_ui_node(NodeId::new(0, 1)),
+                    id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
                     rule: &rule,
                     undriven: HashSet::new(),
                     filter: Default::default(),
@@ -557,7 +557,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 // A pool of its own when it spawns, a population otherwise.
                 populations: (rule.stage(StageKind::EmitCount).is_none())
                     .then(|| Population {
-                        id: MemberId::of_ui_node(NodeId::new(0, 0)),
+                        id: UiNodePath::of_ui_node(NodeId::new(0, 0)),
                         roles: vec![ElementRole::Position],
                     })
                     .into_iter()
@@ -629,7 +629,7 @@ void main() { gl_FragColor = vec4(1.0); }
         let spawns = (rules.iter()).any(|rule| rule.stage(StageKind::EmitCount).is_some());
         let instances: Vec<ParticleRuleInstance> = (rules.into_iter().zip(1..))
             .map(|(rule, counter)| ParticleRuleInstance {
-                id: MemberId::of_ui_node(NodeId::new(0, counter)),
+                id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
                 rule,
                 undriven: HashSet::new(),
                 filter: Default::default(),
@@ -644,7 +644,7 @@ void main() { gl_FragColor = vec4(1.0); }
             Vec::new(),
         )?;
         let population = (!spawns).then(|| ParticlePopulation {
-            id: MemberId::of_ui_node(NodeId::new(0, 0)),
+            id: UiNodePath::of_ui_node(NodeId::new(0, 0)),
             table: table.clone(),
         });
         let sources = ParticleSources {

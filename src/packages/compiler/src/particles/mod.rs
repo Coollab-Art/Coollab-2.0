@@ -10,7 +10,6 @@ mod drawn;
 mod filter;
 mod generated;
 mod kernels;
-mod member_id;
 mod pool;
 mod reflect;
 mod roles;
@@ -21,10 +20,12 @@ mod taint;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+use runtime::{NodeId, UiNodePath};
+
 pub use dimension::{Dimension, PerDimension};
 pub use filter::ParticleFilter;
 pub use generated::RuleInputKind;
-pub use member_id::MemberId;
 pub use reflect::{
     CustomAttribute, Field, ReflectedRule, Stage, StageKind, StageStruct, WriteMode,
     compile_time_toggle, drive_toggle, drive_toggle_id, reflect_rule, toggle_is_off,
@@ -76,4 +77,10 @@ pub struct DeclaredAttribute {
     /// Also a column of the system's output Table, `<instance>.<id>`.
     #[serde(default)]
     pub public: bool,
+}
+
+/// The path of the UiNode `NodeId::new(site, counter)` of the scene compiled.
+#[cfg(test)]
+pub(crate) fn ui_node_path(site: u64, counter: u64) -> UiNodePath {
+    UiNodePath::of_ui_node(NodeId::new(site, counter))
 }

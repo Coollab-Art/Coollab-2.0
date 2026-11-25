@@ -1,4 +1,4 @@
-use crate::CallSite;
+use crate::UiNodePath;
 use crate::clock::Clock;
 use crate::jobs::ModeKind;
 use crate::operations::input_pin::UntypedInputPin;
@@ -18,17 +18,18 @@ pub struct OpCall {
     pub function: FunctionId,
     /// One per parameter of `function`, in its order.
     pub arguments: Vec<UntypedInputPin>,
-    /// What placed it, if a UiNode did: the call's identity across recompiles
-    /// (`CallAt::Placed`: carrying the state over finds the call by it), and
-    /// the UiNode the errors and the costs of everything it runs are
-    /// attributed to, through the call path - never the callee's origins,
+    /// Its call site, if a UiNode placed it: the call's identity across
+    /// recompiles (`CallingOp::Placed`: carrying the state over finds the call
+    /// by it), its outermost UiNode the one the errors and the costs of
+    /// everything it runs are attributed to, through the call path - never the
+    /// callee's origins,
     /// which two placements share. Part of the function holding it, so two
     /// scenes of identical code placing calls by two different UiNodes stay
     /// two functions, but not of its configuration's key: two placements of a
     /// scene with the same arguments compute the same output, and share it
     /// (`224-Scenes as Called Functions.md`, `229-State Across Recompiles.md`).
     #[not_keyed]
-    pub call_site: Option<CallSite>,
+    pub call_site: Option<UiNodePath>,
     /// How often it steps its callee.
     #[input_pins]
     pub rate: CallRate,
@@ -627,7 +628,7 @@ mod tests {
             Operation::Call(OpCall {
                 function: scene,
                 arguments: vec![],
-                call_site: Some(CallSite::of_ui_node(NodeId::new(0, node))),
+                call_site: Some(UiNodePath::of_ui_node(NodeId::new(0, node))),
                 rate: CallRate::EveryFrame,
             })
         };

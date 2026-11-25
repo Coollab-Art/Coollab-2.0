@@ -2,13 +2,13 @@
 //! ties broken by instance id so the order is deterministic.
 
 use super::AttributeKey;
-use crate::particles::MemberId;
+use runtime::UiNodePath;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use utils::{Error, Result, user_error};
 
 /// What one rule reads and writes in one stage.
 pub(super) struct RuleAccess {
-    pub id: MemberId,
+    pub id: UiNodePath,
     pub reads: HashSet<AttributeKey>,
     pub writes: HashSet<AttributeKey>,
 }
@@ -18,8 +18,8 @@ pub(super) struct RuleAccess {
 /// consuming them (two constraints on `position`, two rules multiplying `radius` by what it
 /// was): it waits for no one on that attribute. A cycle is a user error, each rule left
 /// unordered attached.
-pub(super) fn order_by_reads_and_writes(accesses: &[RuleAccess]) -> Result<Vec<MemberId>> {
-    let mut waits_for: HashMap<MemberId, BTreeSet<MemberId>> = HashMap::new();
+pub(super) fn order_by_reads_and_writes(accesses: &[RuleAccess]) -> Result<Vec<UiNodePath>> {
+    let mut waits_for: HashMap<UiNodePath, BTreeSet<UiNodePath>> = HashMap::new();
     for reader in accesses {
         let consumed: HashSet<&AttributeKey> = reader.reads.difference(&reader.writes).collect();
         let writers = (accesses.iter())
@@ -29,7 +29,7 @@ pub(super) fn order_by_reads_and_writes(accesses: &[RuleAccess]) -> Result<Vec<M
         waits_for.insert(reader.id.clone(), writers.collect());
     }
     let mut ordered = Vec::new();
-    let mut remaining: BTreeSet<MemberId> =
+    let mut remaining: BTreeSet<UiNodePath> =
         accesses.iter().map(|access| access.id.clone()).collect();
     while let Some(next) = (remaining.iter())
         .find(|id| {

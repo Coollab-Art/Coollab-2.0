@@ -16,7 +16,6 @@ pub(crate) use planned_calls::{DecidedCall, DecidedCalls, make_call};
 use super::loaded_function::{CallsAtLoad, LoadedFunction, OutputReader, PullMasks, WantedOutputs};
 use super::state::{CallMemory, CallPath, KeyInLineage, SimulationState, StateAccess};
 use super::{CallScope, LoadedModule, Pulled, PulledOutput};
-use crate::NodeId;
 use crate::counters::Counter;
 use crate::gpu::cache_store::KeyAsked;
 use crate::gpu::frame_encoder::RunningOp;
@@ -28,6 +27,7 @@ use crate::jobs::{JobStatus, JobSuccession, ModeKind, Placeholder};
 use crate::op_profiler::{OpCallId, OpOutcome, OpSample};
 use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
+use crate::{NodeId, UiNodePath};
 use std::collections::HashSet;
 use std::mem;
 use std::time::Duration;
@@ -1264,7 +1264,7 @@ impl<'a> CallPull<'a> {
                 id: self.op_call_id(OpIndex(index)),
                 kind: OperationKind::from(operation),
                 outcome: decision.outcome(),
-                call_site: outermost.or(operation.call_site().map(|site| site.ui_node)),
+                call_site: outermost.or(operation.call_site().map(UiNodePath::outermost)),
                 self_cpu_time: decision.self_cpu_time,
                 // Back a frame or two later (`Runtime::poll_profiles`).
                 gpu_time: None,
@@ -1512,7 +1512,7 @@ pub(super) fn op_warnings(operation: &Operation, warnings: Vec<Error>) -> Vec<Er
 /// whether it crosses the call deciding it or running it - so the caller
 /// finds every UiNode it went through, the outermost last.
 pub(super) fn located(operation: &Operation, error: Error) -> Error {
-    match operation.call_site().map(|site| site.ui_node) {
+    match operation.call_site().map(UiNodePath::outermost) {
         Some(node) if error.find_all::<NodeId>().last() != Some(&&node) => error.attach(node),
         Some(_) | None => error,
     }

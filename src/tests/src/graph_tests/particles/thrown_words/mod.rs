@@ -8,14 +8,14 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MemberId, MinRateFrom, ParticlePopulation,
+    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use glam::DVec2;
-use runtime::NodeId;
+use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, TypeKind};
 use std::collections::HashSet;
@@ -32,7 +32,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             ParticleSources {
                 rules: vec![gravity, init_velocity],
                 populations: vec![ParticlePopulation {
-                    id: MemberId::of_ui_node(NodeId::new(0, 3)),
+                    id: UiNodePath::of_ui_node(NodeId::new(0, 3)),
                     table,
                 }],
                 ..ParticleSources::default()
@@ -43,7 +43,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let strength = graph.add_node(DtnConstant::new(NumberValue(2.0)));
         system
             .rule_input(
-                &MemberId::of_ui_node(NodeId::new(0, 1)),
+                &UiNodePath::of_ui_node(NodeId::new(0, 1)),
                 &SlotId::new("strength")?,
             )?
             .connect(strength)?;
@@ -52,14 +52,14 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         ))));
         system
             .rule_input(
-                &MemberId::of_ui_node(NodeId::new(0, 1)),
+                &UiNodePath::of_ui_node(NodeId::new(0, 1)),
                 &SlotId::new("direction")?,
             )?
             .connect(down)?;
         let speed = graph.add_node(DtnConstant::new(NumberValue(0.6)));
         system
             .rule_input(
-                &MemberId::of_ui_node(NodeId::new(0, 2)),
+                &UiNodePath::of_ui_node(NodeId::new(0, 2)),
                 &SlotId::new("speed")?,
             )?
             .connect(speed)?;
@@ -80,7 +80,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 /// The rule file `text`, placed by the UiNode `counter`.
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: MemberId::of_ui_node(NodeId::new(0, counter)),
+        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
         filter: Default::default(),

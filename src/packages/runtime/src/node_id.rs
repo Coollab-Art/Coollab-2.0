@@ -22,38 +22,67 @@ impl NodeId {
     }
 }
 
-/// What placed a call: its identity across recompiles, which tells apart the calls of two
-/// placements of one scene, and the UiNode its errors and costs point at. A call a UiNode of the
-/// scene compiled places has that UiNode alone; one a particle scene's pack brings, the pack
-/// UiNode, then the UiNodes inside it leading to the one placing it.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct CallSite {
-    /// The UiNode of the scene compiled: the one placing the call, or the outermost pack
-    /// bringing it.
-    pub ui_node: NodeId,
-    /// The UiNodes inside `ui_node`, the outermost first, down to the one placing the call;
-    /// empty for a call `ui_node` places itself.
-    pub inner: Vec<NodeId>,
+/// A UiNode placed through the UiNodes placing the scenes inlined into the one compiled, the
+/// outermost first: what tells apart two placements of one scene across recompiles - a call's
+/// site, a particle system's member (a rule, a population, a Table spawner or a renderer). A
+/// UiNode of the scene compiled is a path of itself alone.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct UiNodePath {
+    /// The UiNodes placing the scenes leading to `own`'s, the outermost first.
+    enclosing: Vec<NodeId>,
+    own: NodeId,
 }
 
-impl CallSite {
-    pub fn of_ui_node(ui_node: NodeId) -> Self {
+impl UiNodePath {
+    /// The path of `own`, a UiNode of the scene compiled.
+    pub fn of_ui_node(own: NodeId) -> Self {
         Self {
-            ui_node,
-            inner: Vec::new(),
+            enclosing: Vec::new(),
+            own,
         }
+    }
+
+    /// The path of `own`, a UiNode of the scene the UiNodes `enclosing` place, the outermost
+    /// first.
+    pub fn inside(enclosing: &[NodeId], own: NodeId) -> Self {
+        Self {
+            enclosing: enclosing.to_vec(),
+            own,
+        }
+    }
+
+    /// The UiNode of the scene compiled: `own`, or the outermost placing it. What its errors and
+    /// costs are located on.
+    pub fn outermost(&self) -> NodeId {
+        self.enclosing.first().copied().unwrap_or(self.own)
+    }
+
+    /// The innermost UiNode: the one placing what it identifies.
+    pub fn own(&self) -> NodeId {
+        self.own
+    }
+
+    /// The UiNodes placing the scenes leading to [`Self::own`]'s, the outermost first.
+    pub fn enclosing(&self) -> &[NodeId] {
+        &self.enclosing
+    }
+
+    /// A hash of its text, stable across runs and versions (`utils::stable_hash`): what a value
+    /// telling it apart on the GPU derives from.
+    pub fn stable_hash(&self) -> u64 {
+        utils::stable_hash(&self.to_string())
     }
 }
 
-/// Its UiNodes' ids, the outermost first, separated by `/`: a call of a UiNode of the scene
-/// compiled is its own id.
-impl std::fmt::Display for CallSite {
+/// Its UiNodes' ids, the outermost first, separated by `/`: a UiNode of the scene compiled alone
+/// is its own id. Stored hashed (`stable_hash`, and a call's state's placement), so changing it
+/// loses what a saved project or a running simulation keeps under it.
+impl std::fmt::Display for UiNodePath {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}", self.ui_node)?;
-        for node in &self.inner {
-            write!(formatter, "/{node}")?;
+        for node in &self.enclosing {
+            write!(formatter, "{node}/")?;
         }
-        Ok(())
+        write!(formatter, "{}", self.own)
     }
 }
 

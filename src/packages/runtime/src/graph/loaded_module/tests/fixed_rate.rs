@@ -2,9 +2,9 @@
 //! on its caller's clock, whatever the frame rate.
 
 use super::*;
-use crate::CallSite;
 use crate::Clock;
 use crate::NodeId;
+use crate::UiNodePath;
 use crate::operations::{CallRate, FixedRate};
 use slots::prelude::FrequencyValue;
 use slots::{ClockRole, SlotType};
@@ -33,7 +33,7 @@ pub(super) fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Mo
             .chain([Operation::Call(OpCall {
                 function: scene,
                 arguments: vec![],
-                call_site: Some(CallSite::of_ui_node(NodeId::new(0, 1))),
+                call_site: Some(UiNodePath::of_ui_node(NodeId::new(0, 1))),
                 rate: CallRate::Fixed(FixedRate {
                     rate: InputPin::new(rate),
                     max_ticks_per_frame: None,

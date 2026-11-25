@@ -11,15 +11,15 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MemberId, MinRateFrom, ParticleRuleInstance,
+    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use glam::DVec2;
-use runtime::NodeId;
 use runtime::operations::prelude::Comparison;
+use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{ClockRole, InheritedRole, SlotId};
 use std::collections::HashSet;
@@ -79,14 +79,14 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
         ] {
             system
                 .rule_input(
-                    &MemberId::of_ui_node(NodeId::new(0, rule)),
+                    &UiNodePath::of_ui_node(NodeId::new(0, rule)),
                     &SlotId::new(slot)?,
                 )?
                 .connect(graph.add_node(DtnConstantDyn::new(value)))?;
         }
         system
             .rule_input(
-                &MemberId::of_ui_node(NodeId::new(0, 3)),
+                &UiNodePath::of_ui_node(NodeId::new(0, 3)),
                 &SlotId::new("burst")?,
             )?
             .connect(finished)?;
@@ -141,14 +141,14 @@ fn stopping_spray_finished(graph: &mut DataGraph) -> Result<OutputPin<TypedAtCon
     ] {
         system
             .rule_input(
-                &MemberId::of_ui_node(NodeId::new(0, rule)),
+                &UiNodePath::of_ui_node(NodeId::new(0, rule)),
                 &SlotId::new(slot)?,
             )?
             .connect(graph.add_node(DtnConstantDyn::new(value)))?;
     }
     system
         .rule_input(
-            &MemberId::of_ui_node(NodeId::new(0, 1)),
+            &UiNodePath::of_ui_node(NodeId::new(0, 1)),
             &SlotId::new("stopped")?,
         )?
         .connect(stopped)?;
@@ -158,7 +158,7 @@ fn stopping_spray_finished(graph: &mut DataGraph) -> Result<OutputPin<TypedAtCon
 /// The rule file `text`, placed by the UiNode `counter`.
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: MemberId::of_ui_node(NodeId::new(0, counter)),
+        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
         filter: Default::default(),

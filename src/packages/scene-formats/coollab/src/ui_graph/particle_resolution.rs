@@ -8,10 +8,10 @@
 use super::UiGraph;
 use super::particles::{ParticleSceneParts, ParticleSystemUiNodes};
 use compiler::particles::{
-    AttributeKey, Birth, ColumnOverride, Composition, Conflict, DtnParticleSystem, Field, MemberId,
-    Mode, ParticleRuleInstance, SpawnSource, StageKind, Writer, drive_toggle_id,
+    AttributeKey, Birth, ColumnOverride, Composition, Conflict, DtnParticleSystem, Field, Mode,
+    ParticleRuleInstance, SpawnSource, StageKind, Writer, drive_toggle_id,
 };
-use runtime::NodeId;
+use runtime::{NodeId, UiNodePath};
 use slots::ElementRole;
 use slots::prelude::{BoolValue, Value};
 use std::collections::BTreeSet;
@@ -86,7 +86,7 @@ pub fn overridden_columns(parts: ParticleSceneParts) -> Vec<ColumnOverride<NodeI
     let sources = system_nodes.sources();
     (DtnParticleSystem::overridden_columns(parts.dimension, &sources).unwrap_or_default())
         .into_iter()
-        .map(|overridden| overridden.map_ids(MemberId::placing_ui_node))
+        .map(|overridden| overridden.map_ids(UiNodePath::outermost))
         .filter(|overridden| overridden.ui_node != overridden.rule)
         .collect()
 }

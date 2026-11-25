@@ -10,13 +10,13 @@ use compiler::Callee;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use compiler::pin::InputPinGroup;
 use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
-use runtime::{CallSite, NodeId};
+use runtime::{NodeId, UiNodePath};
 use slots::{
     BoundTypes, ElementRole, InputSlot, Interface, Member, SlotId, SlotType, Table, TypeKind,
 };
@@ -45,7 +45,7 @@ fn placements() -> Result<Box<dyn ErasedDataNode>> {
             callee.clone(),
             UpdateRate::EveryFrame,
         )?;
-        call.call_site = Some(CallSite::of_ui_node(NodeId::new(0, counter)));
+        call.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, counter)));
         placed.push(graph.add_node(call).output_pin()?);
     }
     let lifetime = particle_table
@@ -110,13 +110,13 @@ fn scene() -> Result<(DataGraph, Interface, Table)> {
         Dimension::Two,
         ParticleSources {
             rules: vec![ParticleRuleInstance {
-                id: MemberId::of_ui_node(NodeId::new(0, 3)),
+                id: UiNodePath::of_ui_node(NodeId::new(0, 3)),
                 rule: Arc::new(reflect_rule(&read_particle_rule(DRAWS)?.source)?),
                 undriven: HashSet::new(),
                 filter: Default::default(),
             }],
             populations: vec![ParticlePopulation {
-                id: MemberId::of_ui_node(NodeId::new(0, 4)),
+                id: UiNodePath::of_ui_node(NodeId::new(0, 4)),
                 table,
             }],
             ..ParticleSources::default()

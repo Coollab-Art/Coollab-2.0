@@ -2,8 +2,8 @@
 //! call it still makes (`SimulationState::carry_over`).
 
 use super::*;
-use crate::CallSite;
 use crate::NodeId;
+use crate::UiNodePath;
 
 const STATE: StateId = StateId(7);
 
@@ -55,7 +55,7 @@ fn call(function: FunctionId, arguments: Vec<Operand>, call_site: Option<NodeId>
             .into_iter()
             .map(|from| UntypedInputPin { from })
             .collect(),
-        call_site: call_site.map(CallSite::of_ui_node),
+        call_site: call_site.map(UiNodePath::of_ui_node),
         rate: CallRate::EveryFrame,
     })
 }
@@ -67,7 +67,7 @@ pub(super) fn path_of_call_site(module: &Module, node: u64) -> CallPath {
         .code.operations
         .iter()
         .position(|operation| {
-            matches!(operation, Operation::Call(OpCall { call_site: Some(call_site), .. }) if *call_site == CallSite::of_ui_node(NodeId::new(0, node)))
+            matches!(operation, Operation::Call(OpCall { call_site: Some(call_site), .. }) if *call_site == UiNodePath::of_ui_node(NodeId::new(0, node)))
         })
         .unwrap();
     CallPath::entry().child(entry, OpIndex(op), CallIndex::Fixed(0))

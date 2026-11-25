@@ -12,13 +12,13 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use coollab_formats::read_particle_rule;
-use runtime::NodeId;
 use runtime::operations::prelude::DataType;
+use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, Member, SlotId, SlotType, Table, TypeKind};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -47,7 +47,7 @@ fn random_streams() -> Result<Box<dyn ErasedDataNode>> {
                     )?,
                 ],
                 populations: vec![ParticlePopulation {
-                    id: MemberId::of_ui_node(NodeId::new(0, 3)),
+                    id: UiNodePath::of_ui_node(NodeId::new(0, 3)),
                     table,
                 }],
                 ..ParticleSources::default()
@@ -129,7 +129,7 @@ fn empty(table: Table) -> Result<DataGraph> {
 /// `undriven` left to the other instance.
 fn rule(counter: u64, undriven: HashSet<ElementRole>) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: MemberId::of_ui_node(NodeId::new(0, counter)),
+        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
         rule: Arc::new(reflect_rule(&read_particle_rule(DRAWS)?.source)?),
         undriven,
         filter: Default::default(),

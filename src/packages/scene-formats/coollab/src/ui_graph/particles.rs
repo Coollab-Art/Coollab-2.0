@@ -23,7 +23,7 @@ use compiler::data_graph::DataGraph;
 use compiler::image::{ADDED_LIGHT_ENCODING, DtnAddedImages};
 use compiler::ir::{DtnConstant, argument_pin};
 use compiler::particles::{
-    AttributeKey, Conflict, Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticleFilter,
+    AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ParticleFilter,
     ParticlePopulation, ParticleRuleInstance, ParticleSources, ParticleTableSpawner, ReflectedRule,
     StageKind, compile_time_toggle, drive_toggle, drive_toggle_id, highest_min_rate, toggle_is_off,
 };
@@ -34,7 +34,7 @@ use compiler::pin::{
 use compiler::plug_unwired_value_inputs_with_stored_reads;
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_constants};
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
-use runtime::{CallSite, NodeId, ValueKey};
+use runtime::{NodeId, UiNodePath, ValueKey};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::{FrequencyValue, Value};
 use slots::{
@@ -247,7 +247,7 @@ pub(crate) enum MemberKind {
 
 /// A renderer drawing its system's particles.
 pub(crate) struct Renderer {
-    pub id: MemberId,
+    pub id: UiNodePath,
     pub filter: ParticleFilter,
     /// Which of its system's drawn Tables it draws (`DtnParticleSystem::drawn_output`), when its
     /// filter lets some particles out; `None` while it draws them all.
@@ -272,11 +272,11 @@ pub(crate) struct Pack<'a> {
     /// Its pins (`ParticleScene::pack_pins`).
     pub pins: &'a Interface,
     /// What spawns particles in it, its own packs' included: what a filter naming it names.
-    pub sources: Vec<MemberId>,
+    pub sources: Vec<UiNodePath>,
 }
 
 impl Member<'_> {
-    pub fn id(&self) -> &MemberId {
+    pub fn id(&self) -> &UiNodePath {
         match &self.kind {
             MemberKind::Rule(instance) => &instance.id,
             MemberKind::Population(population) => &population.id,
@@ -388,7 +388,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
                 continue;
             }
             let index = UiNodeIndex(index);
-            let id = MemberId::inside(path, node.id);
+            let id = UiNodePath::inside(path, node.id);
             let role = parts.role_of(&node.kind);
             // The editor clears a filter its UiNode does not take, a rule become a spawner's.
             if role.is_system_part()
@@ -550,7 +550,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
         for instance in inlined.iter_mut().filter_map(Member::rule_mut) {
             instance.undriven.extend(undriven.iter().copied());
         }
-        let sources: Vec<MemberId> = (inlined.iter())
+        let sources: Vec<UiNodePath> = (inlined.iter())
             .filter(|member| member.is_source())
             .map(|member| member.id().clone())
             .collect();
@@ -565,7 +565,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
         }
         if !include_renderers {
             self.members.retain(|member| {
-                !(member.id().packs.starts_with(&pack_path)
+                !(member.id().enclosing().starts_with(&pack_path)
                     && matches!(member.kind, MemberKind::Renderer(_)))
             });
         }
@@ -580,7 +580,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
         let tail = self.members.split_off(first);
         self.members
             .extend(tail.into_iter().filter_map(|mut member| {
-                (!member.id().packs.starts_with(path) || member.narrow_filter(filter))
+                (!member.id().enclosing().starts_with(path) || member.narrow_filter(filter))
                     .then_some(member)
             }));
     }
@@ -604,7 +604,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
                     match pack {
                         // A pack of no source keeps its own id, which no particle's source is.
                         Some(pack) if !pack.sources.is_empty() => pack.sources.clone(),
-                        Some(_) | None => vec![MemberId::inside(path, *source)],
+                        Some(_) | None => vec![UiNodePath::inside(path, *source)],
                     }
                 })
                 .collect();
@@ -709,14 +709,14 @@ impl<'a> ParticleSystemUiNodes<'a> {
         self.members.iter().filter_map(Member::rule)
     }
 
-    pub fn member(&self, id: &MemberId) -> Option<&Member<'a>> {
+    pub fn member(&self, id: &UiNodePath) -> Option<&Member<'a>> {
         self.members.iter().find(|member| member.id() == id)
     }
 
-    /// `error`, which its system located on one of its members (a `MemberId` attached), located
+    /// `error`, which its system located on one of its members (a `UiNodePath` attached), located
     /// on that member's UiNode too, and a pack's on the outermost pack, where the editor shows it.
     fn located(&self, error: Error) -> Error {
-        let member = (error.find::<MemberId>().cloned()).and_then(|id| self.member(&id));
+        let member = (error.find::<UiNodePath>().cloned()).and_then(|id| self.member(&id));
         match member {
             Some(member) => at_member(self.parts.ui_graph, member)(error),
             None => error,
@@ -739,7 +739,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// and its packs.
     fn ui_nodes_read(&self, path: &[NodeId]) -> Vec<UiNodeIndex> {
         (self.members.iter())
-            .filter(|member| member.id().packs == path)
+            .filter(|member| member.id().enclosing() == path)
             .map(|member| member.index)
             .chain(
                 (self.packs.iter())
@@ -749,11 +749,11 @@ impl<'a> ParticleSystemUiNodes<'a> {
             .collect()
     }
 
-    /// `conflict`, read at the UiNodes of the scene compiled ([`MemberId::placing_ui_node`]),
+    /// `conflict`, read at the UiNodes of the scene compiled ([`UiNodePath::outermost`]),
     /// each named once: a pack as one rule. `None` for a conflict within one pack, its own
     /// scene's to resolve.
     pub fn conflict_as_ui_nodes(&self, conflict: &Conflict) -> Option<Conflict<NodeId>> {
-        match conflict.map_ids(MemberId::placing_ui_node) {
+        match conflict.map_ids(UiNodePath::outermost) {
             Conflict::TwoPopulations(populations) => {
                 let owners = first_per_key(populations, |owner| *owner);
                 (owners.len() > 1).then_some(Conflict::TwoPopulations(owners))
@@ -790,7 +790,12 @@ fn at_pack<'n>(compiled: &'n UiGraph, pack: &'n Pack) -> impl Fn(Error) -> Error
 /// What adds `member`'s UiNode to an error, and the outermost pack inlining it into the scene
 /// `compiled`.
 fn at_member<'n>(compiled: &'n UiGraph, member: &'n Member) -> impl Fn(Error) -> Error + 'n {
-    at_ui_node_in(compiled, member.parts, member.index, &member.id().packs)
+    at_ui_node_in(
+        compiled,
+        member.parts,
+        member.index,
+        &member.id().enclosing(),
+    )
 }
 
 /// What adds the UiNode at `index` of `parts` to an error, and the outermost of the pack UiNodes
@@ -859,7 +864,7 @@ fn rule_instance(
     parts: ParticleSceneParts,
     node: &UiNode,
     entry: RuleId,
-    id: MemberId,
+    id: UiNodePath,
 ) -> Result<ParticleRuleInstance> {
     let rule = (parts.rules.get(&entry))
         .ok_or_else(|| {
@@ -992,7 +997,7 @@ fn particle_system(
 /// it arises, so only what two sessions merged reaches here.
 fn conflict_within_a_pack(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
     let pack = (conflict.ids().first())
-        .map(|id| id.placing_ui_node())
+        .map(|id| id.outermost())
         .and_then(|pack| ui_graph.nodes.iter().find(|node| node.id == pack));
     let Some(pack) = pack else {
         return internal_error!("a conflict within a pack names no UiNode of its host");
@@ -1369,14 +1374,14 @@ fn lower_particles(
                 .internal_context("a filtered renderer without its drawn Table")?,
             None => particles.clone(),
         };
-        let producers = producers_of(&producers, &member.id().packs)?;
+        let producers = producers_of(&producers, &member.id().enclosing())?;
         let located = at_member(compiled, member);
         let (image, warned) = place_renderer(
             member.parts,
             &mut graph,
             producers,
             member.index,
-            member.id().call_site(),
+            member.id().clone(),
             drawn_particles,
         )
         .map_err(&located)?;
@@ -1484,7 +1489,7 @@ fn connect_members(
     let compiled = system_nodes.parts.ui_graph;
     let mut warnings = Vec::new();
     for member in &system_nodes.members {
-        let producers = producers_of(producers, &member.id().packs)?;
+        let producers = producers_of(producers, &member.id().enclosing())?;
         let located = at_member(compiled, member);
         let (parts, index) = (member.parts, member.index);
         let table_wired_into = |graph: &mut DataGraph| -> Result<OutputPin<TypedAtConstruction>> {
@@ -1567,7 +1572,7 @@ fn plug_unwired_rule_inputs(
     graph: &mut DataGraph,
     system: &mut DtnParticleSystem,
 ) -> Result<()> {
-    let owners: HashMap<String, (MemberId, SlotId)> = (system.input_pins().iter())
+    let owners: HashMap<String, (UiNodePath, SlotId)> = (system.input_pins().iter())
         .filter_map(|pin| {
             let (rule, slot) = system.rule_of_input(pin.name())?;
             Some((pin.name().to_owned(), (rule.clone(), slot.clone())))
@@ -1582,7 +1587,7 @@ fn plug_unwired_rule_inputs(
             .with_internal_context(|| format!("the rule {rule} is no member"))?;
         Ok(ValueKey::UnwiredNodeInput {
             scene: member.parts.ui_graph.scene,
-            node: rule.ui_node,
+            node: rule.own(),
             slot: SlotPath::of_slot(slot.clone()),
         })
     })
@@ -1597,7 +1602,7 @@ fn connect_rule_inputs(
     producers: &HashMap<UiNodeIndex, OutputPins>,
     system: &mut DtnParticleSystem,
     index: UiNodeIndex,
-    rule: &MemberId,
+    rule: &UiNodePath,
 ) -> Result<Vec<Error>> {
     let node = node_at(parts.ui_graph, index)?;
     let reflected = (node.kind.rule())
@@ -1637,7 +1642,7 @@ fn place_renderer(
     graph: &mut DataGraph,
     producers: &HashMap<UiNodeIndex, OutputPins>,
     index: UiNodeIndex,
-    call_site: CallSite,
+    call_site: UiNodePath,
     particles: OutputPin<TypedAtConstruction>,
 ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
     let ui_node = node_at(parts.ui_graph, index)?;
@@ -2191,11 +2196,8 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
 
     /// The id the system knows the UiNode `NodeId::new(0, inner)` of a pack's scene by, inlined
     /// by the pack UiNode `NodeId::new(0, pack)`.
-    fn packed(pack: u64, inner: u64) -> MemberId {
-        MemberId {
-            packs: vec![NodeId::new(0, pack)],
-            ui_node: NodeId::new(0, inner),
-        }
+    fn packed(pack: u64, inner: u64) -> UiNodePath {
+        UiNodePath::inside(&[NodeId::new(0, pack)], NodeId::new(0, inner))
     }
 
     /// A particle scene placed twice in another inlines its rules twice, each placement under
@@ -2213,7 +2215,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
             UiNodeKind::Scene(SceneCall::new(PACK)),
             UiNodeKind::Scene(SceneCall::new(PACK)),
         ]);
-        let ids = |ui_graph: &UiGraph| -> Vec<MemberId> {
+        let ids = |ui_graph: &UiGraph| -> Vec<UiNodePath> {
             (ParticleSystemUiNodes::of(parts(ui_graph, &scenes, &rules, &packs)).rules())
                 .map(|instance| instance.id.clone())
                 .collect()
@@ -2373,7 +2375,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         ui_graph.nodes[0].filter.condition = Some("age > 1.0".to_owned());
         ui_graph.nodes[2].filter.sources = vec![NodeId::new(0, 1)];
         let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
-        let filter_of = |id: &MemberId| {
+        let filter_of = |id: &UiNodePath| {
             (system.rules())
                 .find(|instance| instance.id == *id)
                 .map(|instance| instance.filter.clone())
@@ -2385,7 +2387,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         );
         assert_eq!(filter_of(&packed(1, 1)).condition, None, "a spawner");
         assert_eq!(
-            filter_of(&MemberId::of_ui_node(NodeId::new(0, 3))).sources,
+            filter_of(&UiNodePath::of_ui_node(NodeId::new(0, 3))).sources,
             [packed(1, 1)]
         );
         let (_, renderer) = system.renderers().next().unwrap();
@@ -2454,14 +2456,14 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         ]);
         let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
         let plan = DtnParticleSystem::plan_of(Dimension::Two, &system.sources()).unwrap();
-        let joined_by = |spawner: MemberId| {
+        let joined_by = |spawner: UiNodePath| {
             (plan.births.iter())
                 .find(|birth| *birth.source.id() == spawner)
                 .map(|birth| birth.init_order.clone())
                 .unwrap()
         };
         assert_eq!(joined_by(packed(1, 1)), [packed(1, 2)]);
-        assert!(joined_by(MemberId::of_ui_node(NodeId::new(0, 2))).is_empty());
+        assert!(joined_by(UiNodePath::of_ui_node(NodeId::new(0, 2))).is_empty());
     }
 
     /// An error its system locates on a member - a rule of the scene, a pack's - is located on
@@ -2479,12 +2481,12 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
             UiNodeKind::Scene(SceneCall::new(PACK)),
         ]);
         let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
-        let located_at = |id: MemberId| {
+        let located_at = |id: UiNodePath| {
             let error = system.located(user_error!("a rule's error").attach(id));
             error.find_all::<NodeId>().last().copied().copied()
         };
         assert_eq!(
-            located_at(MemberId::of_ui_node(NodeId::new(0, 1))),
+            located_at(UiNodePath::of_ui_node(NodeId::new(0, 1))),
             Some(NodeId::new(0, 1))
         );
         assert_eq!(located_at(packed(2, 1)), Some(NodeId::new(0, 2)));
@@ -2511,14 +2513,11 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         let (graph, warnings) =
             build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
-        let sites: Vec<CallSite> = (graph.nodes().iter())
+        let sites: Vec<UiNodePath> = (graph.nodes().iter())
             .filter_map(|node| node.as_any().downcast_ref::<compiler::ir::DtnCall>())
             .filter_map(|call| call.call_site.clone())
             .collect();
-        let pack_site = |pack| CallSite {
-            ui_node: NodeId::new(0, pack),
-            inner: vec![NodeId::new(0, 2)],
-        };
+        let pack_site = |pack| UiNodePath::inside(&[NodeId::new(0, pack)], NodeId::new(0, 2));
         assert_eq!(sites, [pack_site(1), pack_site(2)]);
         compile(graph);
     }
@@ -2536,14 +2535,11 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         ]);
         let (graph, _) =
             build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
-        let sites: Vec<CallSite> = (graph.nodes().iter())
+        let sites: Vec<UiNodePath> = (graph.nodes().iter())
             .filter_map(|node| node.as_any().downcast_ref::<compiler::ir::DtnCall>())
             .filter_map(|call| call.call_site.clone())
             .collect();
-        let pack_site = |pack| CallSite {
-            ui_node: NodeId::new(0, pack),
-            inner: vec![NodeId::new(0, 1)],
-        };
+        let pack_site = |pack| UiNodePath::inside(&[NodeId::new(0, pack)], NodeId::new(0, 1));
         assert_eq!(sites, [pack_site(1), pack_site(2)]);
         compile(graph);
     }

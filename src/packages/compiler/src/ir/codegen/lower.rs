@@ -6,7 +6,7 @@ use crate::data_graph::DynOutputNode;
 use crate::pin::InputPin as GraphInputPin;
 use runtime::operations::wgpu;
 use runtime::operations::{CallRate, FixedRate, MinRate};
-use runtime::{Placeholder, attached_to_ui_node};
+use runtime::{Placeholder, UiNodePath, attached_to_ui_node};
 use slots::{Narrowing, SlotType, Table, TypeKind};
 use utils::unsupported_error;
 
@@ -703,8 +703,8 @@ impl DtnCall {
         Ok(compiled)
     }
 
-    /// Notes what placed it, if a UiNode did: one site placing two calls in
-    /// one function would give them one state, a bug.
+    /// Notes its call site, if a UiNode placed it: one site placing two calls
+    /// in one function would give them one state, a bug.
     fn note_placement(&self, codegen: &mut Codegen<'_>) -> Result<()> {
         if let Some(site) = &self.call_site
             && !codegen.placed_calls.insert(site.clone())
@@ -721,7 +721,7 @@ impl DtnCall {
     fn at_node(&self, error: Error) -> Error {
         attached_to_ui_node(
             error.context(format!("the node '{}'", self.label)),
-            self.call_site.as_ref().map(|site| site.ui_node),
+            self.call_site.as_ref().map(UiNodePath::outermost),
         )
     }
 

@@ -14,7 +14,7 @@ use crate::particles::{
     StageKind, Storage, SystemSource, TableSpawner, Writer, attribute_wgsl_type,
 };
 
-use crate::particles::MemberId;
+use runtime::UiNodePath;
 use runtime::operations::prelude::PoolCounter;
 use slots::{ElementRole, Encoding};
 use std::collections::BTreeMap;
@@ -174,7 +174,7 @@ pub fn table_attributes(spawner: &TableSpawner) -> Vec<AttributeKey> {
         .collect()
 }
 
-fn table_spawner<'a>(source: &'a SystemSource, id: &MemberId) -> Result<&'a TableSpawner> {
+fn table_spawner<'a>(source: &'a SystemSource, id: &UiNodePath) -> Result<&'a TableSpawner> {
     (source.table_spawners.iter())
         .find(|spawner| spawner.id == *id)
         .with_internal_context(|| format!("no Table spawner {id} in the system"))
@@ -628,14 +628,14 @@ fn spawner_counters(index: usize) -> SpawnerCounters {
 
 /// What the Init rules reaching `birth` write, without what its spawner writes in `spawn`,
 /// which comes first.
-fn init_compositions(birth: &Birth, spawner: &MemberId) -> BTreeMap<AttributeKey, Composition> {
+fn init_compositions(birth: &Birth, spawner: &UiNodePath) -> BTreeMap<AttributeKey, Composition> {
     (birth.compositions.iter())
         .map(|(key, composition)| {
             let set = match &composition.set {
                 Some(Writer::Rule(_, StageKind::Init)) => composition.set.clone(),
                 Some(Writer::Rule(..) | Writer::Column(_)) | None => None,
             };
-            let others = |ids: &[MemberId]| -> Vec<MemberId> {
+            let others = |ids: &[UiNodePath]| -> Vec<UiNodePath> {
                 ids.iter().filter(|id| *id != spawner).cloned().collect()
             };
             let composition = Composition {

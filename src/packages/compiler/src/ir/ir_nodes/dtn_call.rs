@@ -5,7 +5,7 @@ use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins, StaticPinKind,
     TypedAtConstruction,
 };
-use runtime::CallSite;
+use runtime::UiNodePath;
 use runtime::operations::prelude::{DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint};
 use slots::{BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
 use std::num::NonZeroU32;
@@ -200,10 +200,10 @@ fn own_pin_name(field: &str) -> String {
 #[data_node(no_default)]
 pub struct DtnCall {
     pub label: String,
-    /// What placed it, if a UiNode did: the call's identity across recompiles,
-    /// and the UiNode its callee's errors, warnings and costs point at
-    /// (`OpCall::call_site`).
-    pub call_site: Option<CallSite>,
+    /// Its call site, if a UiNode placed it: the call's identity across
+    /// recompiles, its outermost UiNode the one its callee's errors, warnings
+    /// and costs point at (`OpCall::call_site`).
+    pub call_site: Option<UiNodePath>,
     callee: Callee,
     arguments: Vec<InputPin<TypedAtConstruction>>,
     /// One per output of its callee, in order.

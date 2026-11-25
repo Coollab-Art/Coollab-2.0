@@ -37,8 +37,8 @@ use crate::pin::{
     InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec,
     OutputPins,
 };
-use runtime::NodeId;
 use runtime::operations::prelude::*;
+use runtime::{NodeId, UiNodePath};
 use slots::Accepts;
 use utils::{OptionExt, Result};
 
@@ -238,7 +238,7 @@ impl IrNode {
     /// none for any other IrNode.
     pub(crate) fn placed_by(&self) -> Option<NodeId> {
         match self {
-            IrNode::Call(call) => call.call_site.as_ref().map(|site| site.ui_node),
+            IrNode::Call(call) => call.call_site.as_ref().map(UiNodePath::outermost),
             _ => None,
         }
     }

@@ -13,13 +13,12 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticleRuleInstance, ParticleSources,
-    reflect_rule,
+    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::table::DtnSortRows;
 use coollab_formats::read_particle_rule;
-use runtime::NodeId;
 use runtime::operations::prelude::DataType;
+use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{SlotId, Table};
 use std::collections::HashSet;
@@ -42,7 +41,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         .connect(graph.add_node(DtnConstant::new(FrequencyValue(240.0))));
     system
         .rule_input(
-            &MemberId::of_ui_node(NodeId::new(0, 2)),
+            &UiNodePath::of_ui_node(NodeId::new(0, 2)),
             &SlotId::new("lifetime")?,
         )?
         .connect(graph.add_node(DtnConstant::new(NumberValue(0.011))))?;
@@ -74,7 +73,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 /// The rule file `text`, placed by the UiNode `counter`.
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: MemberId::of_ui_node(NodeId::new(0, counter)),
+        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
         filter: Default::default(),

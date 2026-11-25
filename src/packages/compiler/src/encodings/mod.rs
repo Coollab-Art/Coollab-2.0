@@ -281,8 +281,8 @@ mod tests {
     use crate::ir::{DtnCall, DtnConstant, DtnParameterDyn, DtnResizeImage, DtnUninitializedImage};
     use crate::pin::IntoOutputPin;
     use crate::test_utils::codegen_blocking;
-    use runtime::CallSite;
     use runtime::NodeId;
+    use runtime::UiNodePath;
     use runtime::operations::prelude::Operand;
     use runtime::operations::prelude::{
         DataType, FilePixels, InterpolationFilter, Operation, ResizePlacement,
@@ -502,7 +502,7 @@ mod tests {
             UpdateRate::EveryFrame,
         )
         .unwrap();
-        call.call_site = Some(CallSite::of_ui_node(reader()));
+        call.call_site = Some(UiNodePath::of_ui_node(reader()));
         call.input_pin("image").unwrap().connect(image).unwrap();
         let call = graph.add_node(call).output_pin().unwrap();
         graph.set_output(call);

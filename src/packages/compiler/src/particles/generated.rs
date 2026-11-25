@@ -5,7 +5,7 @@
 
 use super::{Dimension, StageKind};
 use crate::image::uv_of_position_wgsl;
-use crate::particles::MemberId;
+use runtime::UiNodePath;
 use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{ColorValue, Value};
@@ -138,7 +138,7 @@ pub(super) fn built_in_names(dimension: Dimension) -> Result<Vec<String>> {
 /// The statement an entry point runs before it calls the stage `stage` of the rule placed by
 /// `rule`, when the stage draws from its random stream: the stream seeded from `seed`'s
 /// expressions.
-pub(super) fn random_seed_wgsl(rule: &MemberId, stage: StageKind, seed: &RandomSeed) -> String {
+pub(super) fn random_seed_wgsl(rule: &UiNodePath, stage: StageKind, seed: &RandomSeed) -> String {
     format!(
         "    random_state = random_mix({}, {}u, {}, {});\n",
         seed.element_id,
@@ -162,7 +162,7 @@ pub(super) struct RandomSeed {
 /// every other stage's, so two instances of one rule, and two stages of one, draw apart. Stable
 /// across runs and versions: an export draws as the last one did. Two placements of one scene
 /// inlined into one system are two sets of members, which draw apart too.
-fn random_stream(rule: &MemberId, stage: StageKind) -> u32 {
+fn random_stream(rule: &UiNodePath, stage: StageKind) -> u32 {
     let hash = stable_hash(&format!("{rule}/{}", stage.function_name()));
     #[expect(
         clippy::cast_possible_truncation,
@@ -392,11 +392,12 @@ fn typed_literal(value: &Value) -> Result<(&'static str, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::particles::ui_node_path;
     use slots::prelude::{IntegerValue, NumberValue, Vector2Value};
 
     #[test]
     fn two_instances_and_two_stages_draw_from_streams_apart() {
-        let (one, two) = (MemberId::new(0, 1), MemberId::new(0, 2));
+        let (one, two) = (ui_node_path(0, 1), ui_node_path(0, 2));
         assert_ne!(
             random_stream(&one, StageKind::Init),
             random_stream(&two, StageKind::Init)
@@ -411,7 +412,7 @@ mod tests {
     #[test]
     fn a_random_stream_is_stable() {
         assert_eq!(
-            random_stream(&MemberId::new(0x1f, 3), StageKind::Spawn),
+            random_stream(&ui_node_path(0x1f, 3), StageKind::Spawn),
             3_907_671_384
         );
     }

@@ -11,13 +11,13 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MemberId, MinRateFrom, ParticleRuleInstance,
+    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use glam::DVec2;
-use runtime::NodeId;
+use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -98,7 +98,7 @@ fn attractor() -> Result<Box<dyn ErasedDataNode>> {
 /// The shipped rule file `text`, placed by the UiNode `counter`.
 fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: MemberId::of_ui_node(NodeId::new(0, counter)),
+        id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
         rule: Arc::new(reflect_rule(&read_particle_rule(text)?.source)?),
         undriven: HashSet::new(),
         filter: Default::default(),
@@ -119,7 +119,7 @@ fn feed_inputs(
             let slot = &input.contract.id;
             let value = (values.iter())
                 .find(|(counter, id, _)| {
-                    MemberId::of_ui_node(NodeId::new(0, *counter)) == rule.id
+                    UiNodePath::of_ui_node(NodeId::new(0, *counter)) == rule.id
                         && *id == slot.as_str()
                 })
                 .map(|(_, _, value)| value.clone())

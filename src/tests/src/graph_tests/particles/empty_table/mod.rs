@@ -8,13 +8,13 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MemberId, MinRateFrom, ParticlePopulation,
+    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleSources, ParticleTableSpawner, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
-use runtime::NodeId;
+use runtime::{NodeId, UiNodePath};
 use slots::{ElementRole, Member, Role, SlotId, SlotType, Table, TypeKind};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -35,7 +35,7 @@ macro_rules! shipped {
 pub fn test_spawned_from_it() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let (rows, table) = empty_table(&mut graph)?;
-    let id = MemberId::of_ui_node(NodeId::new(0, 2));
+    let id = UiNodePath::of_ui_node(NodeId::new(0, 2));
     let mut system = DtnParticleSystem::new(
         Dimension::Two,
         ParticleSources {
@@ -60,7 +60,7 @@ pub fn test_its_population() -> Result<Box<dyn ErasedDataNode>> {
         Dimension::Two,
         ParticleSources {
             populations: vec![ParticlePopulation {
-                id: MemberId::of_ui_node(NodeId::new(0, 2)),
+                id: UiNodePath::of_ui_node(NodeId::new(0, 2)),
                 table,
             }],
             ..ParticleSources::default()
@@ -87,7 +87,7 @@ fn draw(mut graph: DataGraph, mut system: DtnParticleSystem) -> Result<Box<dyn E
 /// The shipped Init Lifetime, which a pool's particles need to die.
 fn lifetime() -> Result<ParticleRuleInstance> {
     Ok(ParticleRuleInstance {
-        id: MemberId::of_ui_node(NodeId::new(0, 1)),
+        id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
         rule: Arc::new(reflect_rule(
             &read_particle_rule(shipped!("Init Lifetime"))?.source,
         )?),

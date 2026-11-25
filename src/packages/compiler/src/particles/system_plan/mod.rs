@@ -10,8 +10,8 @@ use super::{
     AtBirth, CustomAttribute, Dimension, Field, ParticleFilter, ReflectedRule, StageKind,
     WriteMode, role_at_birth, role_encoding,
 };
-use crate::particles::MemberId;
 use order::{RuleAccess, order_by_reads_and_writes};
+use runtime::UiNodePath;
 use runtime::operations::prelude::StateId;
 use slots::{ElementRole, Encoding, IntWidth, SlotId};
 use std::collections::{BTreeMap, HashSet};
@@ -32,7 +32,7 @@ pub struct SystemSource<'a> {
 
 /// A rule placed in a system, by the UiNode placing it.
 pub struct RuleInstance<'a> {
-    pub id: MemberId,
+    pub id: UiNodePath,
     pub rule: &'a ReflectedRule,
     /// The roles whose `drive_<role>` toggle is off: their writes are dropped before anything
     /// else.
@@ -44,7 +44,7 @@ pub struct RuleInstance<'a> {
 }
 
 pub struct Population {
-    pub id: MemberId,
+    pub id: UiNodePath,
     /// The roles its Table's columns seed.
     // TODO(Particles) the role-less columns it passes through, by id, once the output Table
     // forwards them.
@@ -54,7 +54,7 @@ pub struct Population {
 /// A spawner of one particle per row of its Table, each column playing a role giving the
 /// particle its starting value of that attribute.
 pub struct TableSpawner {
-    pub id: MemberId,
+    pub id: UiNodePath,
     /// The roles its Table's columns play.
     pub roles: Vec<ElementRole>,
     /// Its Table's role-less columns each particle it gives birth to copies from its row
@@ -66,13 +66,13 @@ pub struct TableSpawner {
 /// Table spawner.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum SpawnSource {
-    Population(MemberId),
-    SpawnerRule(MemberId),
-    TableSpawner(MemberId),
+    Population(UiNodePath),
+    SpawnerRule(UiNodePath),
+    TableSpawner(UiNodePath),
 }
 
 impl SpawnSource {
-    pub fn id(&self) -> &MemberId {
+    pub fn id(&self) -> &UiNodePath {
         match self {
             SpawnSource::Population(id)
             | SpawnSource::SpawnerRule(id)
@@ -86,7 +86,7 @@ impl SpawnSource {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum AttributeKey {
     Role(ElementRole),
-    Custom(MemberId, SlotId),
+    Custom(UiNodePath, SlotId),
     /// A role-less column of the Tables of the Table spawners copying one of this name
     /// (`TableSpawner::copied_columns`): each particle they give birth to copies it from its
     /// row - a particle is a snapshot of its row - a particle of another source holding zero. A
@@ -143,7 +143,7 @@ pub struct Attribute {
 /// starting value - or a rule's stage. Each by its system's id, or read at the UiNodes of the scene
 /// compiled (`Writer<NodeId>`, [`Conflict::map_ids`]).
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub enum Writer<Id = MemberId> {
+pub enum Writer<Id = UiNodePath> {
     Column(Id),
     Rule(Id, StageKind),
 }
@@ -167,8 +167,8 @@ impl<Id> Writer<Id> {
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct Composition {
     pub set: Option<Writer>,
-    pub multiply: Vec<MemberId>,
-    pub add: Vec<MemberId>,
+    pub multiply: Vec<UiNodePath>,
+    pub add: Vec<UiNodePath>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -184,7 +184,7 @@ pub enum Mode {
 pub struct Birth {
     pub source: SpawnSource,
     /// After the source's own write.
-    pub init_order: Vec<MemberId>,
+    pub init_order: Vec<UiNodePath>,
     pub compositions: BTreeMap<AttributeKey, Composition>,
 }
 
@@ -195,7 +195,7 @@ pub struct ParticleSystemPlan {
     /// By source.
     pub births: Vec<Birth>,
     /// Summed, by instance id.
-    pub forces: Vec<MemberId>,
+    pub forces: Vec<UiNodePath>,
     /// What the `force` stages write besides `force` (a rule's own phase).
     pub force_compositions: BTreeMap<AttributeKey, Composition>,
     /// Whether the built-in integration runs: something writes `force` or `velocity`.
@@ -210,11 +210,11 @@ pub struct ParticleSystemPlan {
     /// (`274-Particle Rule Files.md`).
     pub dies_of_age: bool,
     /// Soft ones first, then hard ones, each composing on the previous one's result.
-    pub constraints: Vec<MemberId>,
-    pub evolve_order: Vec<MemberId>,
+    pub constraints: Vec<UiNodePath>,
+    pub evolve_order: Vec<UiNodePath>,
     pub evolve_compositions: BTreeMap<AttributeKey, Composition>,
     /// By instance id.
-    pub kills: Vec<MemberId>,
+    pub kills: Vec<UiNodePath>,
 }
 
 impl ParticleSystemPlan {
@@ -243,7 +243,7 @@ pub enum ConflictAt {
 /// Each by its system's id, or read at the UiNodes of the scene compiled (`Conflict<NodeId>`,
 /// [`Conflict::map_ids`]).
 #[derive(Clone, PartialEq, Debug)]
-pub enum Conflict<Id = MemberId> {
+pub enum Conflict<Id = UiNodePath> {
     /// Two rules' Sets of one attribute for the same particles. A column of a population's or a
     /// Table spawner's Table is none: it is the attribute's starting value, which a rule's Set
     /// writes over.
@@ -570,7 +570,7 @@ pub fn copied_columns_of(table_spawners: &[TableSpawner]) -> Vec<(SlotId, Encodi
 
 fn custom_attribute<'a>(
     source: &'a SystemSource,
-    id: &MemberId,
+    id: &UiNodePath,
     attribute: &SlotId,
 ) -> Option<&'a CustomAttribute> {
     let rule = source.rules.iter().find(|rule| rule.id == *id)?;
@@ -586,8 +586,8 @@ struct PendingComposition {
     starting_value: Option<Writer>,
     /// The rules' Sets: two are a conflict.
     set_writers: Vec<Writer>,
-    multiply: Vec<MemberId>,
-    add: Vec<MemberId>,
+    multiply: Vec<UiNodePath>,
+    add: Vec<UiNodePath>,
 }
 
 impl PendingComposition {
@@ -607,7 +607,7 @@ struct PendingBirth {
 
 /// Each spawn source's births, by source: its own write, then the Init rules reaching it.
 fn births(source: &SystemSource) -> Vec<PendingBirth> {
-    let columns = |id: &MemberId, roles: &[ElementRole]| {
+    let columns = |id: &UiNodePath, roles: &[ElementRole]| {
         let mut compositions: BTreeMap<AttributeKey, PendingComposition> = BTreeMap::new();
         for role in roles {
             (compositions.entry(AttributeKey::Role(*role)).or_default()).starting_value =
@@ -698,7 +698,7 @@ fn rules_defining<'a, 'b>(
         .collect()
 }
 
-fn ids_defining(source: &SystemSource, kind: StageKind) -> Vec<MemberId> {
+fn ids_defining(source: &SystemSource, kind: StageKind) -> Vec<UiNodePath> {
     (rules_defining(source, kind).into_iter())
         .map(|rule| rule.id.clone())
         .collect()
@@ -725,8 +725,7 @@ fn defines(rule: &RuleInstance, kind: StageKind) -> bool {
 }
 
 fn reaches(rule: &RuleInstance, source: &SpawnSource) -> bool {
-    defines(rule, StageKind::Init)
-        && rule.filter.passes_source(source.id())
+    defines(rule, StageKind::Init) && rule.filter.passes_source(source.id())
 }
 
 /// Every attribute `rule` writes in any stage.
@@ -836,7 +835,7 @@ pub(super) fn filter_reads(
 /// Never 0, which a particle born before the attribute existed holds: of no source a filter
 /// names. Never the source's index, which a recompile shifts
 /// (`285-Particle Filters and Several Renderers.md`).
-pub fn source_hash(source: &MemberId) -> u32 {
+pub fn source_hash(source: &UiNodePath) -> u32 {
     let hash = source.stable_hash();
     #[expect(
         clippy::cast_possible_truncation,

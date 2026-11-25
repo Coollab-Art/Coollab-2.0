@@ -13,12 +13,12 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticleSources, ParticleTableSpawner,
+    Dimension, DtnParticleSystem, MinRateFrom, ParticleSources, ParticleTableSpawner,
 };
 use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use compiler::table::DtnSortRows;
-use runtime::NodeId;
 use runtime::operations::prelude::DataType;
+use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Bundle, ElementRole, Member, Role, SlotId, SlotType, Table, TypeKind};
 use std::sync::Arc;
@@ -62,7 +62,7 @@ fn spawned(
         Dimension::Two,
         ParticleSources {
             table_spawners: vec![ParticleTableSpawner {
-                id: MemberId::of_ui_node(spawner),
+                id: UiNodePath::of_ui_node(spawner),
                 table: table_type,
             }],
             ..ParticleSources::default()
@@ -70,7 +70,7 @@ fn spawned(
         MinRateFrom::Rules,
     )?;
     system
-        .table_spawner(&MemberId::of_ui_node(spawner))?
+        .table_spawner(&UiNodePath::of_ui_node(spawner))?
         .connect(table)?;
     let particle_table = system.output_table().clone();
     let particles = graph.add_node(system).output_pin_named("particles")?;
