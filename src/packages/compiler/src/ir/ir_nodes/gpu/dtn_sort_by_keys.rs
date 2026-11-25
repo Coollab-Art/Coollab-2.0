@@ -1,39 +1,68 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{ConnectInto, InputPin, OutputPinSpec, OutputPins, connected_pin};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
 use runtime::operations::prelude::*;
 use slots::{Encoding, IntWidth, MemberPath, Produces};
 
-/// `values` sorted by its key words on the GPU, stably (`OpSortByKeys`):
-/// the most significant word added first, so (cell, element id) sorts by
-/// cell, then by element id. An output per key word, `key_N`, each sorted,
-/// then `values`, as many as `values` counts.
+/// `values` sorted by its key words on the GPU (`OpSortByKeys`, whose doc
+/// says how). An output per key word output sorted, `key_N` (N its position
+/// among the key words), then `values`.
 #[derive(Debug, Clone, DataNode)]
-#[data_node(op = OpSortByKeys)]
+#[data_node(no_default)]
 pub struct DtnSortByKeys {
     pub label: Option<String>,
-    pub(crate) keys: Vec<InputPin<DtyBuffer<DtyInteger>>>,
+    /// The most significant first.
+    #[data_node(pin_in = "key")]
+    pub(crate) keys: Vec<KeyWordSlot>,
     pub values: InputPin<DtyBuffer<DtyInteger>>,
 }
 
+/// A key word of a `DtnSortByKeys`, its pin with what the op is told of it.
+#[derive(Debug, Clone)]
+pub(crate) struct KeyWordSlot {
+    pub(crate) key: InputPin<DtyBuffer<DtyInteger>>,
+    pub(crate) bits: KeyBits,
+    pub(crate) output: KeyWordOutput,
+}
+
 impl DtnSortByKeys {
-    pub fn new() -> Self {
-        Self::default()
+    /// A sort by `key`, its most significant key word.
+    pub fn new(
+        key: OutputPin<DtyBuffer<DtyInteger>>,
+        bits: KeyBits,
+        output: KeyWordOutput,
+    ) -> Self {
+        let mut sort = dtn_sort_by_keys_with_pins!({
+            label: None,
+            keys: Vec::new(),
+        });
+        sort.add_key_word(key, bits, output);
+        sort
     }
 
-    /// Sorts by `key` too, after the key words added before (pin named
-    /// `key_N`, N its position).
-    pub fn add_key_word<P: ConnectInto<DtyBuffer<DtyInteger>>>(&mut self, key: P) -> P::Output {
-        let (pin, result) = connected_pin(format!("key_{}", self.keys.len()), key);
-        self.keys.push(pin);
-        result
+    /// Sorts by `key` too, less significant than the key words added
+    /// before.
+    pub fn add_key_word(
+        &mut self,
+        key: OutputPin<DtyBuffer<DtyInteger>>,
+        bits: KeyBits,
+        output: KeyWordOutput,
+    ) {
+        let mut pin = InputPin::new(format!("key_{}", self.keys.len()));
+        pin.connect(key);
+        self.keys.push(KeyWordSlot {
+            key: pin,
+            bits,
+            output,
+        });
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.keys
             .iter()
-            .map(|key| key.name.as_str())
+            .filter(|word| word.output == KeyWordOutput::Sorted)
+            .map(|word| word.key.name.as_str())
             .chain(["values"])
             .map(|name| {
                 OutputPinSpec::new(name, DtyBuffer::<DtyInteger>::data_type()).with_produces(vec![
@@ -65,24 +94,35 @@ mod tests {
     use super::*;
     use crate::data_graph::DataGraph;
     use crate::ir::DtnParameterDyn;
+    use crate::test_utils::compile_blocking;
+
+    /// The sort of a grid: by (cell, element id), the cells wanted sorted,
+    /// the element ids only sorted by.
+    fn grid_sort(graph: &mut DataGraph) -> DtnSortByKeys {
+        let mut buffer = |position| {
+            graph
+                .add_node(DtnParameterDyn::new(
+                    position,
+                    DtyBuffer::<DtyInteger>::data_type(),
+                ))
+                .try_typed::<DtyBuffer<DtyInteger>>()
+                .unwrap()
+        };
+        let mut sort = DtnSortByKeys::new(buffer(0), KeyBits::BelowCapacity, KeyWordOutput::Sorted);
+        sort.add_key_word(buffer(1), KeyBits::BelowCapacity, KeyWordOutput::Omitted);
+        sort.values.connect(buffer(2));
+        sort
+    }
 
     /// A sort by (cell, element id) whose sorted values a graph outputs
     /// codegens, both key words reaching the op.
     #[test]
     fn a_sort_by_two_key_words_codegens() {
         let mut graph = DataGraph::new();
-        let buffer = || DtyBuffer::<DtyInteger>::data_type();
-        let mut sort = DtnSortByKeys::new();
-        for position in 0..2 {
-            sort.add_key_word(graph.add_node(DtnParameterDyn::new(position, buffer())))
-                .unwrap();
-        }
-        sort.values
-            .connect(graph.add_node(DtnParameterDyn::new(2, buffer())))
-            .unwrap();
+        let sort = grid_sort(&mut graph);
         let sorted = graph.add_node(sort);
         graph.set_output(sorted.output_pin_named("values").unwrap());
-        let module = crate::test_utils::compile_blocking(Box::new(graph)).unwrap();
+        let module = compile_blocking(Box::new(graph)).unwrap();
         let sort = module
             .entry_function()
             .code
@@ -94,5 +134,18 @@ mod tests {
             })
             .unwrap();
         assert_eq!(sort.keys.len(), 2);
+    }
+
+    /// Only the key words wanted sorted are outputs, the values always.
+    #[test]
+    fn a_key_word_only_sorted_by_is_no_output() {
+        let mut graph = DataGraph::new();
+        let sort = grid_sort(&mut graph);
+        let names: Vec<String> = sort
+            .output_pin_specs()
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect();
+        assert_eq!(names, ["key_0", "values"]);
     }
 }

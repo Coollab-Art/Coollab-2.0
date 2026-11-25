@@ -12,6 +12,8 @@ pub(crate) enum BufferAccess {
     ReadOnly,
     /// `var<storage, read_write>`.
     ReadWrite,
+    /// `var<uniform>`, at an offset each dispatch's `set_bind_group` gives.
+    UniformAtDynamicOffset,
 }
 
 /// A compute pipeline running a shader's `main` over buffers bound in group
@@ -39,13 +41,18 @@ impl BufferPipeline {
                     binding,
                     visibility: wgpu::ShaderStages::COMPUTE,
                     ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage {
-                            read_only: match access {
-                                BufferAccess::ReadOnly => true,
-                                BufferAccess::ReadWrite => false,
-                            },
+                        ty: match access {
+                            BufferAccess::ReadOnly => {
+                                wgpu::BufferBindingType::Storage { read_only: true }
+                            }
+                            BufferAccess::ReadWrite => {
+                                wgpu::BufferBindingType::Storage { read_only: false }
+                            }
+                            BufferAccess::UniformAtDynamicOffset => {
+                                wgpu::BufferBindingType::Uniform
+                            }
                         },
-                        has_dynamic_offset: false,
+                        has_dynamic_offset: matches!(access, BufferAccess::UniformAtDynamicOffset),
                         min_binding_size: None,
                     },
                     count: None,

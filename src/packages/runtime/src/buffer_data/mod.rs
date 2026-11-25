@@ -6,7 +6,7 @@ mod text_column;
 mod values;
 
 pub use elements::*;
-pub use sort_by_keys::sorted_by_keys;
+pub use sort_by_keys::{KeyBits, KeyWord, KeyWordOutput, sorted_by_keys};
 pub use text_column::{TextColumn, TextColumnBuilder};
 
 use crate::count_data::{COUNT_SIZE_IN_BYTES, CountData, GpuCount, count_from_bytes};
@@ -358,10 +358,7 @@ impl BufferData {
         element: Encoding,
         ctx: &mut FrameContext<'_>,
     ) -> Result<BufferData> {
-        if let BufferContent::Gpu { buffer, .. } = &self.content
-            && self.encoding == element
-            && buffer.is_uniquely_held()
-        {
+        if self.gpu_buffer_held_alone(element).is_some() {
             ctx.frame.count(Counter::InPlaceWrites);
             return Ok(BufferData { key, ..self });
         }
@@ -384,6 +381,19 @@ impl BufferData {
             CountData::OnGpu(count) => {
                 BufferData::from_gpu_counted(key, copy, size_in_bytes, element, count)
             }
+        }
+    }
+
+    /// Its buffer on the GPU, when it holds its elements there as `element`
+    /// and nothing else holds it: what a pass may write in place.
+    fn gpu_buffer_held_alone(&self, element: Encoding) -> Option<&PooledBuffer> {
+        match &self.content {
+            BufferContent::Gpu { buffer, .. }
+                if self.encoding == element && buffer.is_uniquely_held() =>
+            {
+                Some(buffer)
+            }
+            BufferContent::Cpu(_) | BufferContent::Text(_) | BufferContent::Gpu { .. } => None,
         }
     }
 

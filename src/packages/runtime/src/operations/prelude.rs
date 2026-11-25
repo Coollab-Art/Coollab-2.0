@@ -1,5 +1,6 @@
 // What the ops' files, the rest of the crate and the compiler work with: every
 // `Op*` struct and what it is built from, but `InputPin` (see its doc).
+pub use crate::buffer_data::{KeyBits, KeyWordOutput};
 pub use crate::image_data::WriteMode;
 pub use crate::operations::audio::{OpAudioInput, OpAudioVolume, OpColumnsToImage, OpFft};
 pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};
@@ -16,7 +17,7 @@ pub use crate::operations::gpu::{
     OpReadBack, OpRenderPass, OpRenderPipeline, OpSampler, OpShaderModule, OpSortByKeys,
     OpUniformBuffer, OpUninitializedBuffer, OpUninitializedDepth, OpUninitializedImage,
     OpVertexBuffer, OpZeroedBuffer, PoolCounter, SamplerAddressMode, SamplerAddressModes,
-    SamplerFilter, TargetFormat, Uniform, VertexBufferLayoutDesc,
+    SamplerFilter, SortKeyWord, TargetFormat, Uniform, VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{

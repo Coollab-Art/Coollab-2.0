@@ -463,6 +463,34 @@ impl Lower for DtnGatherElements {
     }
 }
 
+impl Lower for DtnSortByKeys {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpSortByKeys {
+            keys: self
+                .keys
+                .iter()
+                .map(|word| {
+                    Ok(SortKeyWord {
+                        key: codegen.lower_pin(&word.key)?,
+                        bits: word.bits,
+                        output: word.output,
+                    })
+                })
+                .collect::<Result<_>>()?,
+            values: codegen.lower_pin(&self.values)?,
+        };
+        Ok(codegen.add_operation(
+            Operation::SortByKeys(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
+    }
+}
+
 impl Lower for DtnGrowBuffer {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
