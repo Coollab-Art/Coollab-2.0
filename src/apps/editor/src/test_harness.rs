@@ -248,11 +248,11 @@ impl TestEditor {
             .get(&egui::ViewportId::ROOT))
         .and_then(|viewport| {
             (viewport.commands.iter())
-                .filter_map(|command| match command {
+                .rev()
+                .find_map(|command| match command {
                     egui::ViewportCommand::CursorPosition(at) => Some(*at),
                     _ => None,
                 })
-                .last()
         });
         if let Some(at) = moved_to {
             self.harness.event(egui::Event::PointerMoved(at));

@@ -4,7 +4,7 @@ use crate::{
     InputContent, InputSlotContract, OptionId, OutputContent, OutputSlotContract, Produces, Role,
     Signature, SimpleType, SlotId, SlotPath,
 };
-use utils::Result;
+use utils::{Result, ResultExt, user_error};
 
 /// An input as its author declares it: what binds the compiled code, what
 /// it receives with nothing set, and what only the UI reads.
@@ -195,7 +195,40 @@ impl Interface {
     /// follow: its [`Signature`]'s, then its function slots'.
     pub fn verify(&self) -> Result<()> {
         self.signature().verify()?;
-        self.verify_function_slots()
+        self.verify_function_slots()?;
+        self.verify_values()
+    }
+
+    /// Errors on an input whose domain holds no value of its kind, or whose
+    /// default or identity is outside its domain: what any format declares
+    /// is refused when its scene is read, never fitted each frame.
+    pub fn verify_values(&self) -> Result<()> {
+        for input in &self.inputs {
+            let (Some(domain), Some(simple)) = (input.domain(), input.contract.simple()) else {
+                continue;
+            };
+            let in_input = || format!("in input \"{}\"", input.label());
+            domain
+                .default_fit(*simple.slot_type.kind())
+                .with_context(in_input)?;
+            for (what, value) in [("default", &input.default), ("identity", &input.identity)] {
+                let Some(value) = value else {
+                    continue;
+                };
+                if input
+                    .fitted_if_outside(value)
+                    .with_context(in_input)?
+                    .is_some()
+                {
+                    return Err(user_error!("its {what} is outside its domain")
+                        .context(in_input())
+                        .fix(format!(
+                            "pick a {what} inside its domain, or widen the domain"
+                        )));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The input playing `part`; archetype parts are played once at most.

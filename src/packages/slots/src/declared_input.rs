@@ -111,23 +111,18 @@ impl DeclaredInput {
         Ok(slot)
     }
 
-    /// Its identity, read as its default is (an Enum's, an option's id), and
-    /// inside its domain.
+    /// Its identity, read as its default is (an Enum's, an option's id); the
+    /// interface's verification refuses one outside its domain.
     fn identity_value(&self, slot: &InputSlot) -> Result<Option<Value>> {
         let Some(payload) = &self.identity else {
             return Ok(None);
         };
-        let identity = match self.slot_type.kind() {
+        Ok(Some(match self.slot_type.kind() {
             TypeKind::Enum => {
                 Value::Enum(self.enum_option(payload, "identity", slot.editing_spec.options())?)
             }
             kind => Value::from_payload(*kind, payload).context("reading its identity")?,
-        };
-        if slot.fitted_if_outside(&identity)?.is_some() {
-            return Err(user_error!("its identity {payload} is outside its domain")
-                .fix("pick an identity inside its domain, or widen the domain"));
-        }
-        Ok(Some(identity))
+        }))
     }
 
     /// An image: no default, domain, options nor editing, which only a value has.
@@ -376,7 +371,7 @@ mod tests {
             r#"[
                 {"id": "mix", "type": {"kind": "Number"},
                  "domain": {"min": {"Inclusive": 0.0}, "max": {"Inclusive": 1.0}}},
-                {"id": "count", "type": {"kind": "Integer"},
+                {"id": "count", "type": {"kind": "Integer"}, "default": 1,
                  "domain": {"min": {"Inclusive": 1.0}, "max": "Unbounded"}}
             ]"#,
         );
@@ -398,6 +393,26 @@ mod tests {
                 .fitted_if_outside(&Value::Integer(IntegerValue(-4)))
                 .unwrap(),
             Some(Value::Integer(IntegerValue(1)))
+        );
+    }
+
+    #[test]
+    fn a_default_outside_its_domain_or_a_domain_with_no_value_of_the_kind_is_refused() {
+        let slots = |json: &str| declared_input_slots(&read(json));
+        assert!(
+            slots(
+                r#"[{"id": "gain", "type": {"kind": "Number"}, "default": -1.0,
+                     "domain": {"min": {"Inclusive": 0.0}, "max": "Unbounded"}}]"#
+            )
+            .is_err()
+        );
+        assert!(
+            slots(
+                r#"[{"id": "count", "type": {"kind": "Integer"}, "default": 0,
+                     "domain": {"min": {"Inclusive": 0.2}, "max": {"Inclusive": 0.8}}}]"#
+            )
+            .is_err(),
+            "no integer in (0.2, 0.8)"
         );
     }
 

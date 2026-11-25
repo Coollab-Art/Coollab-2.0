@@ -394,8 +394,8 @@ impl UiNode {
                     .fix("set the value again, or reset it to its default");
                     (Cow::Owned(fitted), Some(outside))
                 }
-                // TODO(Slots) refuse, when its scene is read, an input whose
-                // domain holds no value of its kind: its default is outside it too.
+                // A domain holding no value of its kind: its scene is refused
+                // when read (`Interface::verify_values`), so never here.
                 Err(error) => (Cow::Borrowed(default), Some(error)),
             },
         })

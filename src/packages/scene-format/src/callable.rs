@@ -94,8 +94,13 @@ impl CallableScene {
         source: Arc<S>,
     ) -> Self {
         let name = name.into();
+        // A default or an identity outside its input's domain is refused
+        // here, whatever the format: the scene does not load.
         let (interface, interface_warnings) = match source.interface() {
-            Ok((interface, warnings)) => (Ok(Arc::new(interface)), warnings),
+            Ok((interface, warnings)) => match interface.verify_values() {
+                Ok(()) => (Ok(Arc::new(interface)), warnings),
+                Err(error) => (Err(error), warnings),
+            },
             Err(error) => (Err(error), Vec::new()),
         };
         let scene_name: Arc<str> = name.as_str().into();
