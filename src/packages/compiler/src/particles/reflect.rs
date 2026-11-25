@@ -7,8 +7,8 @@ use super::generated::{
 };
 use super::taint::{StageReach, slots_reaching_result};
 use super::{
-    DeclaredAttribute, Dimension, ParticleRuleSource, attribute_encoding_of, attribute_wgsl_type,
-    force_encoding, role_encoding,
+    DeclaredAttribute, Dimension, Need, ParticleRuleSource, attribute_encoding_of,
+    attribute_wgsl_type, force_encoding, role_encoding,
 };
 use crate::wgsl_composer::parse_validated_wgsl;
 use naga::common::wgsl::TypeContext;
@@ -21,7 +21,9 @@ use slots::{
 };
 use std::collections::{HashMap, HashSet};
 use strum::IntoEnumIterator;
-use utils::{OptionExt, Result, ResultExt, first_duplicate, internal_error, user_error};
+use utils::{
+    OptionExt, Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error,
+};
 
 /// The field a rule's `force` stage writes its push into.
 const FORCE_FIELD: &str = "force";
@@ -39,6 +41,9 @@ pub enum StageKind {
     Ended,
     Spawn,
     Init,
+    /// What a particle takes of one of its neighbours, summed over them all for the stage taking
+    /// the sum: a neighbour rule's (`Neighbors`).
+    Interact,
     Force,
     Constrain,
     Evolve,
@@ -53,6 +58,7 @@ impl StageKind {
         match self {
             StageKind::EmitCount | StageKind::Ended | StageKind::Spawn => false,
             StageKind::Init
+            | StageKind::Interact
             | StageKind::Force
             | StageKind::Constrain
             | StageKind::Evolve
@@ -66,6 +72,7 @@ impl StageKind {
             StageKind::Ended => "ended",
             StageKind::Spawn => "spawn",
             StageKind::Init => "init",
+            StageKind::Interact => "interact",
             StageKind::Force => "force",
             StageKind::Constrain => "constrain",
             StageKind::Evolve => "evolve",
@@ -83,11 +90,13 @@ impl StageKind {
             StageKind::EmitCount => format!("fn {name}() -> u32"),
             StageKind::Ended => format!("fn {name}() -> bool"),
             StageKind::Kill => format!("fn {name}(p: <input struct>) -> bool"),
-            StageKind::Spawn
-            | StageKind::Init
-            | StageKind::Force
-            | StageKind::Constrain
-            | StageKind::Evolve => format!(
+            StageKind::Interact => format!(
+                "fn {name}(p: <input struct>, other: <input struct>) -> <struct of numbers summed over the neighbours>"
+            ),
+            StageKind::Force | StageKind::Constrain => format!(
+                "fn {name}(p: <input struct>) -> <output struct>, fn {name}() -> <output struct>, or fn {name}(p: <input struct>, neighbors: <the struct `interact` returns>) -> <output struct>"
+            ),
+            StageKind::Spawn | StageKind::Init | StageKind::Evolve => format!(
                 "fn {name}(p: <input struct>) -> <output struct>, or fn {name}() -> <output struct>"
             ),
         }
@@ -113,6 +122,25 @@ pub enum Field {
 pub struct StageStruct {
     pub name: String,
     pub fields: Vec<Field>,
+}
+
+/// What a neighbour rule reads of the other particles: those within its radius, each given with
+/// the particle to its `interact`, whose results are summed for the one stage taking the sum.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Neighbors {
+    /// Its input saying how far a neighbour is at most: a run-time Number.
+    pub radius: SlotId,
+    pub sum: NeighborSum,
+    /// The stage taking the sum, as its second argument.
+    pub consumer: StageKind,
+}
+
+/// The struct `interact` returns, summed field by field over a particle's neighbours, from zero.
+#[derive(Clone, PartialEq, Debug)]
+pub struct NeighborSum {
+    pub name: String,
+    /// Each a number or a vector of numbers.
+    pub fields: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -155,6 +183,8 @@ pub struct ReflectedRule {
     pub hard: bool,
     /// Positive and finite.
     pub min_rate: Option<FrequencyValue>,
+    /// What it reads of its neighbours, for a rule that needs them.
+    pub neighbors: Option<Neighbors>,
     /// Its stage functions and helpers as written, which a kernel composes.
     pub wgsl: String,
 }
@@ -226,6 +256,7 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         return Err(last_error.unwrap_or_else(|| internal_error!("no dimension was tried")));
     };
     let stages = first.stages.clone();
+    let neighbors = first.neighbors.clone();
     let attributes = source
         .attributes
         .iter()
@@ -286,6 +317,7 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         write_modes,
         hard: source.hard,
         min_rate: source.min_rate.clone(),
+        neighbors,
         wgsl: source.wgsl.clone(),
     })
 }
@@ -424,6 +456,7 @@ struct DimensionReflection {
     attribute_encodings: HashMap<SlotId, Encoding>,
     /// Per authored input, in order.
     slot_uses: Vec<SlotUse>,
+    neighbors: Option<Neighbors>,
 }
 
 fn reflect_in_dimension(
@@ -446,6 +479,8 @@ fn reflect_in_dimension(
         dimension,
         attributes: &source.attributes,
         attribute_encodings: HashMap::new(),
+        interact: None,
+        sum_takers: Vec::new(),
     };
     let function_names: Vec<Vec<String>> = inputs.iter().map(slot_function_names).collect();
     let slot_functions: HashMap<Handle<Function>, usize> = (module.functions.iter())
@@ -478,11 +513,145 @@ fn reflect_in_dimension(
         stages.push(stage);
     }
     stages.sort_by_key(|stage| stage.kind);
+    let neighbors = neighbors_of(source, inputs, &reader)?;
+    // Its radius sizes the grid, whatever its stages do with it.
+    if let Some(neighbors) = &neighbors
+        && let Some(index) = (inputs.iter()).position(|input| input.contract.id == neighbors.radius)
+    {
+        slot_uses[index] = SlotUse::Always;
+    }
     Ok(DimensionReflection {
         stages,
         attribute_encodings: reader.attribute_encodings,
         slot_uses,
+        neighbors,
     })
+}
+
+/// What a rule reads of its neighbours, from what its json5 block `needs`, its `interact` and the
+/// stages taking its sum. A user error when they disagree.
+fn neighbors_of(
+    source: &ParticleRuleSource,
+    inputs: &[InputSlot],
+    reader: &StageReader,
+) -> Result<Option<Neighbors>> {
+    let radius = match source.needs.as_slice() {
+        [] => None,
+        [Need::Neighbors { radius }] => Some(radius),
+        _ => {
+            return Err(user_error!("the rule needs its neighbours twice")
+                .fix("keep one `neighbors` in its `needs`"));
+        }
+    };
+    let interact = reader.interact;
+    for (kind, ty, line) in &reader.sum_takers {
+        if interact.map(|(sum, _)| sum) != Some(*ty) {
+            return Err(user_error!(
+                "line {line}: the second argument of `{}` is not what `interact` returns",
+                kind.function_name()
+            )
+            .fix(kind.expected_signature()));
+        }
+    }
+    let ((sum_type, line), radius) = match (interact, radius) {
+        (None, None) => return Ok(None),
+        (None, Some(_)) => {
+            return Err(
+                user_error!("the rule needs its neighbours but defines no `interact`")
+                    .fix(StageKind::Interact.expected_signature()),
+            );
+        }
+        (Some((_, line)), None) => {
+            return Err(user_error!(
+                "line {line}: the rule defines `interact` but needs no neighbours"
+            )
+            .fix(r#"add `needs: [{neighbors: {radius: "<the id of an input>"}}]` to its json5 block"#));
+        }
+        (Some(interact), Some(radius)) => (interact, radius),
+    };
+    let input = (inputs.iter())
+        .find(|input| input.contract.id == *radius)
+        .ok_or_else(|| {
+            user_error!(
+                "its neighbours' radius is the input `{radius}`, which the rule does not declare"
+            )
+            .fix("name one of its inputs, a Number")
+        })?;
+    if input.contract.compile_time || !matches!(input.default, Some(Value::Number(_))) {
+        return Err(
+            user_error!("its neighbours' radius, the input `{radius}`, is no Number")
+                .fix("name a Number input"),
+        );
+    }
+    let consumer = match reader.sum_takers.as_slice() {
+        [] => {
+            return Err(user_error!(
+                "line {line}: no stage takes the sum of what `interact` returns"
+            )
+            .fix("take it as the second argument of `force`: fn force(p: ForceIn, neighbors: <its struct>) -> ForceOut"));
+        }
+        [(kind, _, _)] => *kind,
+        [_, (_, _, second), ..] => {
+            return Err(user_error!(
+                "line {second}: two stages take the sum of what `interact` returns"
+            )
+            .fix("take it in one of them"));
+        }
+    };
+    if consumer == StageKind::Constrain {
+        return Err(unsupported_error!(
+            "a constraint reading its neighbours (`constrain` taking the sum of `interact`)"
+        ));
+    }
+    let module = reader.module;
+    let Type {
+        name: Some(name),
+        inner: TypeInner::Struct { members, .. },
+    } = &module.types[sum_type]
+    else {
+        return Err(
+            user_error!("line {line}: `interact` returns something else than a struct")
+                .fix(StageKind::Interact.expected_signature()),
+        );
+    };
+    let fields = members
+        .iter()
+        .map(|member| {
+            let field =
+                (member.name.clone()).internal_context("a WGSL struct member has a name")?;
+            if !is_summable(&module.types[member.ty].inner) {
+                return Err(user_error!(
+                    "line {line}: the field `{field}` of `{name}` is a `{}`, which is not summed",
+                    module.types.type_to_string(member.ty)
+                )
+                .fix("make it an `f32`, an `i32`, a `u32` or a vector of them"));
+            }
+            Ok(field)
+        })
+        .collect::<Result<_>>()?;
+    Ok(Some(Neighbors {
+        radius: radius.clone(),
+        sum: NeighborSum {
+            name: name.clone(),
+            fields,
+        },
+        consumer,
+    }))
+}
+
+/// Whether a value of `inner` adds up with `+`: a 32-bit number, or a vector of them.
+fn is_summable(inner: &TypeInner) -> bool {
+    let is_number = |scalar: &Scalar| {
+        scalar.width == 4
+            && matches!(
+                scalar.kind,
+                naga::ScalarKind::Float | naga::ScalarKind::Sint | naga::ScalarKind::Uint
+            )
+    };
+    match inner {
+        TypeInner::Scalar(scalar) | TypeInner::Vector { scalar, .. } => is_number(scalar),
+        _ => false,
+    }
 }
 
 /// The fields of `output`, `function`'s result, its only `return` gives a literal number, each
@@ -631,6 +800,10 @@ struct StageReader<'a> {
     dimension: Dimension,
     attributes: &'a [DeclaredAttribute],
     attribute_encodings: HashMap<SlotId, Encoding>,
+    /// The type `interact` returns, and its line.
+    interact: Option<(Handle<Type>, usize)>,
+    /// Each stage taking a neighbour sum, the type of that argument and its line.
+    sum_takers: Vec<(StageKind, Handle<Type>, usize)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -648,11 +821,19 @@ impl StageReader<'_> {
             )
             .fix(kind.expected_signature())
         };
-        let argument = match function.arguments.as_slice() {
-            [] => None,
-            [argument] => Some(argument.ty),
+        let (argument, second) = match function.arguments.as_slice() {
+            [] => (None, None),
+            [argument] => (Some(argument.ty), None),
+            [argument, second] => (Some(argument.ty), Some(second.ty)),
             _ => return Err(wrong_signature()),
         };
+        let takes_two = matches!(
+            kind,
+            StageKind::Interact | StageKind::Force | StageKind::Constrain
+        );
+        if second.is_some() && !takes_two {
+            return Err(wrong_signature());
+        }
         let result = function.result.as_ref().map(|result| result.ty);
         let returns = |scalar: Scalar| {
             result.is_some_and(|ty| self.module.types[ty].inner == TypeInner::Scalar(scalar))
@@ -677,6 +858,20 @@ impl StageReader<'_> {
                     None,
                 )
             }
+            StageKind::Interact => {
+                // The particle and its neighbour, read alike; the sum's fields are no attribute.
+                let (Some(argument), Some(other), Some(result)) = (argument, second, result) else {
+                    return Err(wrong_signature());
+                };
+                if other != argument {
+                    return Err(wrong_signature());
+                }
+                self.interact = Some((result, line));
+                (
+                    Some(self.stage_struct(argument, kind, Side::Input, line)?),
+                    None,
+                )
+            }
             StageKind::Spawn
             | StageKind::Init
             | StageKind::Force
@@ -685,6 +880,9 @@ impl StageReader<'_> {
                 let Some(result) = result else {
                     return Err(wrong_signature());
                 };
+                if let Some(sum) = second {
+                    self.sum_takers.push((kind, sum, line));
+                }
                 let input = (argument)
                     .map(|argument| self.stage_struct(argument, kind, Side::Input, line))
                     .transpose()?;

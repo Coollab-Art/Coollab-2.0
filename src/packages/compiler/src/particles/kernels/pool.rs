@@ -97,9 +97,10 @@ pub fn stored_roles(plan: &ParticleSystemPlan) -> Vec<(ElementRole, Encoding)> {
             (AttributeKey::Column(_), _) => None,
             // Hidden.
             (AttributeKey::Source, _) => None,
-            (AttributeKey::Role(role), Storage::ReadOnly | Storage::ReadWrite) => {
-                Some((*role, attribute.encoding))
-            }
+            (
+                AttributeKey::Role(role),
+                Storage::ReadOnly | Storage::ReadWrite | Storage::DoubleBuffered,
+            ) => Some((*role, attribute.encoding)),
         })
         .collect()
 }

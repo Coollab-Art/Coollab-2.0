@@ -129,7 +129,22 @@ pub enum Storage {
     Folded,
     /// Written only at birth, read-only in the update kernel.
     ReadOnly,
+    /// Updated in place: each particle reads and writes its own slot alone.
     ReadWrite,
+    /// Updated, and read from other particles by the update kernel - a neighbour's, in its
+    /// traversal of the grid: read from the step's buffer and written to a fresh one, so every
+    /// particle reads its neighbours as the step found them.
+    DoubleBuffered,
+}
+
+impl Storage {
+    /// Whether the update writes it.
+    pub fn is_updated(self) -> bool {
+        match self {
+            Storage::ReadWrite | Storage::DoubleBuffered => true,
+            Storage::Folded | Storage::ReadOnly => false,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -215,6 +230,10 @@ pub struct ParticleSystemPlan {
     pub evolve_compositions: BTreeMap<AttributeKey, Composition>,
     /// By instance id.
     pub kills: Vec<UiNodePath>,
+    /// The rules reading their neighbours, by instance id: through one grid, built each step after
+    /// the births, which the update kernel traverses once for them all. Empty, the system builds
+    /// no grid.
+    pub neighbor_rules: Vec<UiNodePath>,
 }
 
 impl ParticleSystemPlan {
@@ -396,6 +415,20 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
             .any(|rule| writes(rule).contains(&AttributeKey::Role(ElementRole::Velocity)));
     let dies_of_age = mode == Mode::Pool;
     let attributes = attributes(source, mode, integrate, !forces.is_empty())?;
+    let neighbor_rules = ids_defining(source, StageKind::Interact);
+    let places_its_particles = (attributes.iter()).any(|attribute| {
+        attribute.key == AttributeKey::Role(ElementRole::Position)
+            && attribute.storage != Storage::Folded
+    });
+    if let Some(rule) = neighbor_rules.first()
+        && !places_its_particles
+    {
+        return Err(user_error!(
+            "a rule reads its neighbours, but every particle stays at the origin"
+        )
+        .fix("give the particles a position: a Table's column, an Init rule, a velocity")
+        .attach(rule.clone()));
+    }
     let advance_age =
         (attributes.iter()).any(|attribute| attribute.key == AttributeKey::Role(ElementRole::Age));
     let kept: HashSet<&AttributeKey> = attributes.iter().map(|attribute| &attribute.key).collect();
@@ -446,6 +479,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         evolve_order: order_by_reads_and_writes(&accesses(source, &evolving, StageKind::Evolve)?)?,
         evolve_compositions: finish(update_compositions(source, StageKind::Evolve)),
         kills: ids_defining(source, StageKind::Kill),
+        neighbor_rules,
         attributes,
     })
 }
@@ -474,19 +508,29 @@ fn attributes(
     }
     let columns = copied_columns_of(&source.table_spawners);
     born.extend((columns.iter()).map(|(id, _)| AttributeKey::Column(id.clone())));
+    // What the update reads of other particles: their position, which places them in the grid
+    // and measures how far they are, and what the `interact` stages read.
+    let mut read_from_neighbors = HashSet::new();
     for rule in &source.rules {
         for stage in &rule.rule.stages {
-            read.extend(stage_reads(source, rule, stage.kind)?);
+            let reads = stage_reads(source, rule, stage.kind)?;
+            if stage.kind == StageKind::Interact {
+                read_from_neighbors.insert(AttributeKey::Role(ElementRole::Position));
+                read_from_neighbors.extend(reads.iter().cloned());
+            }
+            read.extend(reads);
             let written = stage_writes(rule, stage.kind);
             match stage.kind {
                 StageKind::Spawn | StageKind::Init => born.extend(written),
                 StageKind::Force | StageKind::Constrain | StageKind::Evolve => {
                     updated.extend(written);
                 }
-                StageKind::EmitCount | StageKind::Ended | StageKind::Kill => {}
+                StageKind::EmitCount | StageKind::Ended | StageKind::Interact | StageKind::Kill => {
+                }
             }
         }
     }
+    read.extend(read_from_neighbors.iter().cloned());
     if integrate {
         updated.insert(AttributeKey::Role(ElementRole::Position));
         read.insert(AttributeKey::Role(ElementRole::Position));
@@ -524,6 +568,7 @@ fn attributes(
     keys.into_iter()
         .map(|key| {
             let storage = match (updated.contains(&key), born.contains(&key)) {
+                (true, _) if read_from_neighbors.contains(&key) => Storage::DoubleBuffered,
                 (true, _) => Storage::ReadWrite,
                 (false, true) => Storage::ReadOnly,
                 (false, false) => Storage::Folded,

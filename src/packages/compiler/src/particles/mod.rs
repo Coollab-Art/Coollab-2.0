@@ -1,7 +1,8 @@
 //! Particle systems: rules written as WGSL functions over one particle, reflected and analysed
 //! here, planned into a system (`plan_particle_system`) whose kernels are composed from them, run
 //! by [`DtnParticleSystem`] - a fixed population, one particle per row of a Table, or a pool its
-//! spawners give birth to (`pool.rs`) - and drawn by [`DtnParticleSprites`]. The compiler never
+//! spawners give birth to (`pool.rs`), its neighbour rules reading each other through a grid it
+//! builds each step (`grid.rs`) - and drawn by [`DtnParticleSprites`]. The compiler never
 //! sees a rule file: a format reads one into a [`ParticleRuleSource`]. See
 //! `274-Particle Rule Files.md`.
 
@@ -9,6 +10,7 @@ mod dimension;
 mod drawn;
 mod filter;
 mod generated;
+mod grid;
 mod kernels;
 mod pool;
 mod reflect;
@@ -27,8 +29,8 @@ pub use dimension::{Dimension, PerDimension};
 pub use filter::ParticleFilter;
 pub use generated::RuleInputKind;
 pub use reflect::{
-    CustomAttribute, Field, ReflectedRule, Stage, StageKind, StageStruct, WriteMode,
-    compile_time_toggle, drive_toggle, drive_toggle_id, reflect_rule, toggle_is_off,
+    CustomAttribute, Field, NeighborSum, Neighbors, ReflectedRule, Stage, StageKind, StageStruct,
+    WriteMode, compile_time_toggle, drive_toggle, drive_toggle_id, reflect_rule, toggle_is_off,
 };
 pub use roles::{
     AtBirth, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_at_birth,
@@ -67,6 +69,18 @@ pub struct ParticleRuleSource {
     /// The rate below which it misbehaves (a collider tunnelled through, a stiff spring
     /// exploding): a system steps at least this often.
     pub min_rate: Option<FrequencyValue>,
+    /// The structures it reads besides its own particle.
+    pub needs: Vec<Need>,
+}
+
+/// A structure a rule reads besides its own particle, which its system builds each step and
+/// shares between the rules needing it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Need {
+    /// The other particles within the radius its input `radius` gives, each of which its
+    /// `interact` stage is called with, the results summed.
+    Neighbors { radius: SlotId },
 }
 
 /// A custom attribute as its rule declares it: its type is that of the fields naming it.

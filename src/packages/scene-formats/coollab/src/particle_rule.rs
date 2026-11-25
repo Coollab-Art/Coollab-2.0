@@ -9,7 +9,8 @@
 //! `"Displacement"` are refused: no input holds one yet.
 
 use compiler::particles::{
-    DeclaredAttribute, Dimension, ParticleRuleSource, PerDimension, ReflectedRule, reflect_rule,
+    DeclaredAttribute, Dimension, Need, ParticleRuleSource, PerDimension, ReflectedRule,
+    reflect_rule,
 };
 use scene_format::{EntryMetadata, FileFormat, ReadBy, SceneId};
 use serde::{Deserialize, Serialize};
@@ -141,6 +142,7 @@ pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
             add: declaration.add,
             hard: declaration.hard,
             min_rate: declaration.min_rate_hz,
+            needs: declaration.needs,
         },
     })
 }
@@ -245,6 +247,9 @@ struct RuleDeclaration {
     /// The rate below which it misbehaves, in steps per second.
     #[serde(default)]
     min_rate_hz: Option<FrequencyValue>,
+    /// What it reads besides its own particle: `[{neighbors: {radius: "<input id>"}}]`.
+    #[serde(default)]
+    needs: Vec<Need>,
 }
 
 #[cfg(test)]

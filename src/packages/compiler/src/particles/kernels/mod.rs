@@ -8,6 +8,10 @@ use super::generated::{
     RandomSeed, RuleInputKind, built_in_functions_wgsl, parameter_stored_as, parameter_wgsl_type,
     random_seed_wgsl, slot_bound_functions_wgsl,
 };
+use super::grid::{
+    GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_CELLS, GRID_END, GRID_HASH, GRID_SLOTS,
+    GRID_START, cells_around, grid_functions_wgsl,
+};
 use super::system_plan::{attribute_key, sorted, source_hash, stage_written_fields};
 use super::{
     AttributeKey, Birth, Composition, Dimension, Field, Mode, ParticleSystemPlan, RuleInstance,
@@ -46,6 +50,9 @@ pub struct Kernel {
     pub bound_inputs: Vec<BoundInput>,
     /// The storage buffer of each stored attribute.
     pub attribute_bindings: Vec<(AttributeKey, String)>,
+    /// The fresh buffer the update writes each double-buffered attribute to
+    /// (`Storage::DoubleBuffered`), its `attribute_bindings` read alone.
+    pub next_bindings: Vec<(AttributeKey, String)>,
     /// The Table's columns a seeding or a spawning kernel reads, each by the attribute it gives
     /// its particles.
     pub column_bindings: Vec<(AttributeKey, String)>,
@@ -191,11 +198,13 @@ pub(super) fn stages(
     ids.iter().map(move |id| (id.clone(), kind))
 }
 
-/// The stages a step's update calls: the forces, the constraints and `evolve`.
+/// The stages a step's update calls: the neighbour rules' `interact`, the forces, the constraints
+/// and `evolve`.
 pub(super) fn update_stages(
     plan: &ParticleSystemPlan,
 ) -> impl Iterator<Item = (UiNodePath, StageKind)> + '_ {
-    stages(&plan.forces, StageKind::Force)
+    stages(&plan.neighbor_rules, StageKind::Interact)
+        .chain(stages(&plan.forces, StageKind::Force))
         .chain(stages(&plan.constraints, StageKind::Constrain))
         .chain(stages(&plan.evolve_order, StageKind::Evolve))
 }
@@ -283,6 +292,7 @@ fn compose_kernel(
             conditions: &conditions,
             written,
             attribute_bindings: &interface.attribute_bindings,
+            next_bindings: &interface.next_bindings,
             column_bindings: &interface.column_bindings,
         })
     })?;
@@ -293,6 +303,7 @@ fn compose_kernel(
             .collect::<Result<Vec<_>>>()
     };
     let attribute_bindings = written_bindings(interface.attribute_bindings)?;
+    let next_bindings = written_bindings(interface.next_bindings)?;
     let column_bindings = written_bindings(interface.column_bindings)?;
     let bound_inputs = (interface.bound_inputs.into_iter())
         .map(|input| {
@@ -310,6 +321,7 @@ fn compose_kernel(
         wgsl: composed.wgsl,
         bound_inputs,
         attribute_bindings,
+        next_bindings,
         column_bindings,
     })
 }
@@ -352,6 +364,12 @@ fn kernel_interface(
         Purpose::Seed { .. } => (String::new(), "0.0"),
     };
     wgsl += &built_in_functions_wgsl(dt, source.dimension);
+    // An update traversing the grid, for the neighbour rules.
+    let traverses_grid = matches!(purpose, Purpose::Update | Purpose::PoolUpdate { .. })
+        && !plan.neighbor_rules.is_empty();
+    if traverses_grid {
+        wgsl += &grid_functions_wgsl(source.dimension);
+    }
     let draws_random =
         (rules.iter()).any(|rule| called_stages(rule, called).any(|stage| stage.draws_random));
     if draws_random {
@@ -366,7 +384,14 @@ fn kernel_interface(
     for (index, rule) in rules.iter().enumerate() {
         for input in run_time_inputs(rule, source.dimension)? {
             let slot = &input.contract.id;
-            if !called_stages(rule, called).any(|stage| stage.reads.contains(slot)) {
+            // The traversal reads each neighbour rule's radius, whatever its stages read.
+            let is_grid_radius = traverses_grid
+                && is_called(rule, called)
+                && (rule.rule.neighbors.as_ref())
+                    .is_some_and(|neighbors| neighbors.radius == *slot);
+            if !is_grid_radius
+                && !called_stages(rule, called).any(|stage| stage.reads.contains(slot))
+            {
                 continue;
             }
             let name = rule_input_name(index, &input.contract.id);
@@ -400,6 +425,7 @@ fn kernel_interface(
         );
     }
     let mut attribute_bindings = Vec::new();
+    let mut next_bindings = Vec::new();
     let mut column_bindings = Vec::new();
     let mut next_binding = 1u32;
     let mut binding = || {
@@ -418,17 +444,36 @@ fn kernel_interface(
     for attribute in bound {
         let name = attribute_binding(&attribute.key, rules)?;
         // A seeding kernel writes its attribute's first value, a spawning one every attribute's.
+        // An update reads a double-buffered attribute's buffer, and writes it to the next one.
         let access = match (purpose, attribute.storage) {
             (Purpose::Seed { .. } | Purpose::Spawn { .. }, _)
             | (Purpose::Update | Purpose::PoolUpdate { .. }, Storage::ReadWrite) => "read_write",
             (Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Emit, _) => "read",
         };
+        let ty = attribute_wgsl_type(attribute.encoding)?;
         wgsl += &format!(
-            "@group(0) @binding({}) var<storage, {access}> {name}: array<{}>;\n",
+            "@group(0) @binding({}) var<storage, {access}> {name}: array<{ty}>;\n",
             binding(),
-            attribute_wgsl_type(attribute.encoding)?
         );
+        if matches!(purpose, Purpose::Update | Purpose::PoolUpdate { .. })
+            && attribute.storage == Storage::DoubleBuffered
+        {
+            let next = format!("next_{}", local_name(&attribute.key, rules)?);
+            wgsl += &format!(
+                "@group(0) @binding({}) var<storage, read_write> {next}: array<{ty}>;\n",
+                binding(),
+            );
+            next_bindings.push((attribute.key.clone(), next));
+        }
         attribute_bindings.push((attribute.key.clone(), name));
+    }
+    if traverses_grid {
+        for name in [GRID_CELLS, GRID_SLOTS, GRID_START, GRID_END] {
+            wgsl += &format!(
+                "@group(0) @binding({}) var<storage, read> {name}: array<u32>;\n",
+                binding()
+            );
+        }
     }
     if let Purpose::Seed { from_columns, .. } | Purpose::Spawn { from_columns } = purpose {
         for key in from_columns {
@@ -472,6 +517,7 @@ fn kernel_interface(
         prelude: wgsl,
         bound_inputs,
         attribute_bindings,
+        next_bindings,
         column_bindings,
     })
 }
@@ -501,6 +547,7 @@ struct KernelInterface {
     prelude: String,
     bound_inputs: Vec<BoundInput>,
     attribute_bindings: Vec<(AttributeKey, String)>,
+    next_bindings: Vec<(AttributeKey, String)>,
     column_bindings: Vec<(AttributeKey, String)>,
 }
 
@@ -541,6 +588,7 @@ struct Entry<'a> {
     conditions: &'a HashMap<UiNodePath, PartNames>,
     written: &'a WrittenNames<'a>,
     attribute_bindings: &'a [(AttributeKey, String)],
+    next_bindings: &'a [(AttributeKey, String)],
     column_bindings: &'a [(AttributeKey, String)],
 }
 
@@ -557,6 +605,9 @@ impl Entry<'_> {
     fn update_stages(&self) -> Result<String> {
         // The aliases are gone from the written parts: naga resolves them.
         let mut body = String::new();
+        if !self.plan.neighbor_rules.is_empty() {
+            body += &self.traversal()?;
+        }
         let vec = attribute_wgsl_type(force_encoding(self.dimension))?;
         body += &format!("    var force = {vec}();\n");
         let mut force_outputs = Vec::new();
@@ -639,7 +690,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             let local = local_name(&attribute.key, self.rules)?;
             let value = match attribute.storage {
                 Storage::Folded => self.default_wgsl(attribute)?,
-                Storage::ReadOnly | Storage::ReadWrite => {
+                Storage::ReadOnly | Storage::ReadWrite | Storage::DoubleBuffered => {
                     format!("{}[{at}]", self.binding(&attribute.key)?)
                 }
             };
@@ -671,15 +722,141 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     fn stores(&self, at: &str) -> Result<String> {
         let mut stores = String::new();
         for attribute in &self.plan.attributes {
-            if attribute.storage == Storage::ReadWrite {
-                stores += &format!(
-                    "    {}[{at}] = {};\n",
-                    self.binding(&attribute.key)?,
-                    local_name(&attribute.key, self.rules)?
-                );
-            }
+            let binding = match attribute.storage {
+                Storage::ReadWrite => self.binding(&attribute.key)?,
+                Storage::DoubleBuffered => self.next_binding(&attribute.key)?,
+                Storage::Folded | Storage::ReadOnly => continue,
+            };
+            stores += &format!(
+                "    {binding}[{at}] = {};\n",
+                local_name(&attribute.key, self.rules)?
+            );
         }
         Ok(stores)
+    }
+
+    /// Each neighbour rule's sum of what its `interact` returns over the particle's neighbours,
+    /// in `neighbors<index>`: one traversal of the cells around the particle in the grid
+    /// (`grid.rs`), each cell once, whatever their hashes, and in it, every other particle,
+    /// each rule taking those within its own radius. A neighbour is read as the step found it,
+    /// from the buffers the update does not write.
+    // TODO(Particles) a filtered neighbour rule traverses for every particle, its filter tested
+    // only on the stage taking its sum.
+    fn traversal(&self) -> Result<String> {
+        let mut body = String::new();
+        let mut reaches = Vec::new();
+        let mut interactions = String::new();
+        for id in &self.plan.neighbor_rules {
+            let rule = self.rule(id)?;
+            let (index, part) = self.part(id)?;
+            let (neighbors, stage) = (rule.rule.neighbors.as_ref())
+                .zip(rule.rule.stage(StageKind::Interact))
+                .with_internal_context(|| format!("{id} reads no neighbours"))?;
+            let input = (stage.input.as_ref()).internal_context("an `interact` with no input")?;
+            body += &format!(
+                "    var neighbors{index} = {}();\n    let reach{index} = max({}(), 0.0);\n",
+                self.written.part_item(part, &neighbors.sum.name)?,
+                self.written.part_item(part, neighbors.radius.as_str())?,
+            );
+            // One stream over every neighbour, in the grid's order, which is the same each run.
+            if stage.draws_random {
+                body.push_str(&random_seed_wgsl(id, StageKind::Interact, self.random_seed));
+            }
+            reaches.push(format!("reach{index}"));
+            let input_struct = self.written.part_item(part, &input.name)?;
+            let others = (input.fields.iter())
+                .map(|field| self.neighbor_value(rule, field))
+                .collect::<Result<Vec<_>>>()?;
+            let mut sums = String::new();
+            for field in &neighbors.sum.fields {
+                let member = self.written.part_member(part, &neighbors.sum.name, field)?;
+                sums += &format!(
+                    "                    neighbors{index}.{member} += interacted{index}.{member};\n"
+                );
+            }
+            interactions += &format!(
+                "                if distance_squared < reach{index} * reach{index} {{
+                    let interacted{index} = {interact}({input_struct}({mine}), {input_struct}({others}));
+{sums}                }}
+",
+                interact = self.written.part_item(part, StageKind::Interact.function_name())?,
+                mine = self.input_values(rule, input)?.join(", "),
+                others = others.join(", "),
+            );
+        }
+        let largest_reach = (reaches.iter()).skip(1).fold(
+            reaches.first().cloned().unwrap_or_default(),
+            |largest, reach| format!("max({largest}, {reach})"),
+        );
+        let (count, particle) = match self.plan.mode {
+            Mode::Fixed => (ROW_COUNT, "index"),
+            Mode::Pool => (ALIVE_COUNT, "slot"),
+        };
+        let cells = cells_around(self.dimension);
+        let position = self.neighbor_value_of(&AttributeKey::Role(ElementRole::Position))?;
+        body += &format!(
+            "    {{
+        let cell = {cell_of}(position, {cell_size}({largest_reach}));
+        let table_length = arrayLength(&{GRID_START});
+        var visited: array<u32, {cells}>;
+        for (var around = 0u; around < {cells}u; around++) {{
+            let hash = {hash}({around_fn}(cell, around), table_length);
+            var seen = false;
+            for (var earlier = 0u; earlier < around; earlier++) {{
+                seen = seen || visited[earlier] == hash;
+            }}
+            visited[around] = hash;
+            let start = {GRID_START}[hash];
+            if seen || start >= {count} || {GRID_CELLS}[start] != hash {{ continue; }}
+            let end = {GRID_END}[hash];
+            for (var sorted = start; sorted < end; sorted++) {{
+                let other = {GRID_SLOTS}[sorted];
+                if other == {particle} {{ continue; }}
+                let offset = {position} - position;
+                let distance_squared = dot(offset, offset);
+{interactions}            }}
+        }}
+    }}
+",
+            cell_of = self.written.prelude_item(GRID_CELL_OF)?,
+            cell_size = self.written.prelude_item(GRID_CELL_SIZE)?,
+            hash = self.written.prelude_item(GRID_HASH)?,
+            around_fn = self.written.prelude_item(GRID_CELL_AROUND)?,
+        );
+        Ok(body)
+    }
+
+    /// The value of `field` of `rule`'s input at the neighbour `other`, as the step found it.
+    fn neighbor_value(&self, rule: &RuleInstance, field: &Field) -> Result<String> {
+        match field {
+            Field::NormalizedAge => Ok(format!(
+                "select(clamp({age} / {lifetime}, 0.0, 1.0), 1.0, {lifetime} <= 0.0)",
+                age = self.neighbor_value_of(&AttributeKey::Role(ElementRole::Age))?,
+                lifetime = self.neighbor_value_of(&AttributeKey::Role(ElementRole::Lifetime))?,
+            )),
+            Field::Role(_) | Field::Custom(_) => {
+                let key = (attribute_key(rule, field))
+                    .internal_context("a role or a custom attribute is an attribute")?;
+                self.neighbor_value_of(&key)
+            }
+            Field::Force => Err(internal_error!("a neighbour's `force` read")),
+        }
+    }
+
+    /// `key` at the neighbour `other`: read from its buffer, or folded to its default.
+    fn neighbor_value_of(&self, key: &AttributeKey) -> Result<String> {
+        let attribute = (self.plan.attributes.iter())
+            .find(|attribute| attribute.key == *key)
+            .with_internal_context(|| format!("a neighbour's {key:?}, unkept"))?;
+        match attribute.storage {
+            Storage::Folded => self.default_wgsl(attribute),
+            Storage::ReadOnly | Storage::DoubleBuffered => {
+                Ok(format!("{}[other]", self.binding(key)?))
+            }
+            Storage::ReadWrite => Err(internal_error!(
+                "a neighbour's {key:?} read where the update writes it in place"
+            )),
+        }
     }
 
     /// `evolve` in order, each attribute composed once its last writer ran, so the rules reading
@@ -799,7 +976,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             .rule
             .stage(kind)
             .with_internal_context(|| format!("{id} has no stage {}", kind.function_name()))?;
-        let arguments = match &stage.input {
+        let mut arguments = match &stage.input {
             Some(input) => format!(
                 "{}({})",
                 self.written.part_item(part, &input.name)?,
@@ -807,6 +984,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             ),
             None => String::new(),
         };
+        // The stage taking its neighbours' sum, which the traversal summed.
+        if (rule.rule.neighbors.as_ref()).is_some_and(|neighbors| neighbors.consumer == kind) {
+            arguments += &format!(", neighbors{index}");
+        }
         let output = format!("result{index}_{}", kind.function_name());
         if stage.draws_random {
             body.push_str(&random_seed_wgsl(id, kind, self.random_seed));
@@ -900,6 +1081,15 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             .find(|(candidate, _)| candidate == key)
             .map(|(_, name)| name.as_str())
             .with_internal_context(|| format!("{key:?} has no buffer"))?;
+        self.written.prelude_item(name)
+    }
+
+    /// The written name of the fresh buffer the update writes the double-buffered `key` to.
+    fn next_binding(&self, key: &AttributeKey) -> Result<&str> {
+        let name = (self.next_bindings.iter())
+            .find(|(candidate, _)| candidate == key)
+            .map(|(_, name)| name.as_str())
+            .with_internal_context(|| format!("{key:?} has no next buffer"))?;
         self.written.prelude_item(name)
     }
 
@@ -1387,6 +1577,7 @@ fn evolve() -> EvolveOut { return EvolveOut(fade()); }
             add: Vec::new(),
             hard: false,
             min_rate: None,
+            needs: Vec::new(),
         })
         .unwrap();
         let update = update_kernel_of(vec![instance(1, &born_moving)]);
@@ -1465,6 +1656,56 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
             "{}",
             update.wgsl
         );
+    }
+
+    /// A neighbour rule drawing random numbers as it meets its neighbours.
+    const JOSTLE: &str = r"
+struct InteractIn { position: Vec, opacity: f32 }
+struct Jostle { push: Vec, count: f32 }
+fn interact(p: InteractIn, other: InteractIn) -> Jostle {
+    return Jostle((p.position - other.position) * other.opacity + random_direction(), 1.0);
+}
+struct ForceIn { velocity: Vec }
+struct ForceOut { force: Vec }
+fn force(p: ForceIn, neighbors: Jostle) -> ForceOut { return ForceOut(neighbors.push - p.velocity); }
+";
+
+    /// The update traversing the grid validates in both dimensions - the 27 cells around a
+    /// particle in 3D, which no system runs yet - reading its radius, writing `position` to a
+    /// fresh buffer since neighbours read it, `velocity` in place.
+    #[test]
+    fn the_update_traverses_the_grid_in_both_dimensions() {
+        let jostle = rule_with(JOSTLE, "radius", |source| {
+            source.needs = vec![crate::particles::Need::Neighbors {
+                radius: SlotId::new("radius").unwrap(),
+            }];
+        });
+        for dimension in [Dimension::Two, Dimension::Three] {
+            let source = SystemSource {
+                dimension,
+                rules: vec![instance(1, &jostle)],
+                populations: vec![Population {
+                    id: ui_node_path(0, 9),
+                    roles: vec![ElementRole::Position],
+                }],
+                table_spawners: Vec::new(),
+                external_reads: Vec::new(),
+            };
+            let plan = plan_particle_system(&source).unwrap();
+            let kernel = update_kernel(&source, &plan).unwrap();
+            verify_valid(&kernel);
+            assert!(
+                kernel
+                    .wgsl
+                    .contains(&format!("array<u32, {}>", cells_around(dimension))),
+                "{}",
+                kernel.wgsl
+            );
+            assert_eq!(kernel.bound_inputs.len(), 1, "{:?}", kernel.bound_inputs);
+            let next: Vec<&AttributeKey> =
+                kernel.next_bindings.iter().map(|(key, _)| key).collect();
+            assert_eq!(next, [&AttributeKey::Role(ElementRole::Position)]);
+        }
     }
 
     /// The update kernel of a system of `rules` over a population seeding nothing, validated.
@@ -1636,6 +1877,7 @@ fn evolve(p: EvolveIn) -> EvolveOut {
             add: Vec::new(),
             hard: false,
             min_rate: None,
+            needs: Vec::new(),
         })
         .unwrap();
         let source = SystemSource {
@@ -1686,6 +1928,7 @@ fn evolve(p: EvolveIn) -> EvolveOut {
             add: Vec::new(),
             hard: false,
             min_rate: None,
+            needs: Vec::new(),
         };
         edit(&mut source);
         reflect_rule(&source).unwrap()

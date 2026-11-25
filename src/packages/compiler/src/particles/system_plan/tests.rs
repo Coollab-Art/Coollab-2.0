@@ -623,6 +623,60 @@ fn evolve() -> Out { return Out(cross(Vec(), Vec())); }
     assert!(plan_particle_system(&system(vec![instance(1, &only_3d)], vec![unseeded()])).is_err());
 }
 
+/// Separation: each particle pushed from its neighbours, reading their `opacity` too.
+const SEPARATION: &str = r"
+struct InteractIn { position: Vec, opacity: f32 }
+struct Push { away: Vec }
+fn interact(p: InteractIn, other: InteractIn) -> Push {
+    return Push((p.position - other.position) * other.opacity);
+}
+struct ForceIn { velocity: Vec }
+struct ForceOut { force: Vec }
+fn force(p: ForceIn, neighbors: Push) -> ForceOut { return ForceOut(neighbors.away - p.velocity); }
+";
+
+/// What the update reads of other particles and also writes is double-buffered: `position`,
+/// integrated, and `opacity`, faded; `velocity` and `age`, written but read of each particle
+/// alone, are written in place. A system without a neighbour rule double-buffers nothing.
+#[test]
+fn what_neighbours_read_and_the_update_writes_is_double_buffered() {
+    let separation = rule_with(SEPARATION, |source| {
+        let declared: Vec<slots::DeclaredInput> = serde_json::from_str(
+            r#"[{"id": "radius", "type": {"kind": "Number"}, "default": 0.1}]"#,
+        )
+        .unwrap();
+        source.inputs = PerDimension::same(slots::declared_input_slots(&declared).unwrap());
+        source.needs = vec![crate::particles::Need::Neighbors {
+            radius: SlotId::new("radius").unwrap(),
+        }];
+    });
+    let fade = rule(FADE);
+    let plan = plan_particle_system(&system(
+        vec![instance(1, &separation), instance(2, &fade)],
+        vec![population(9)],
+    ))
+    .unwrap();
+    assert_eq!(plan.neighbor_rules, [ui_node_path(0, 1)]);
+    let storage = |role| {
+        (plan.attributes.iter())
+            .find(|attribute| attribute.key == AttributeKey::Role(role))
+            .map(|attribute| attribute.storage)
+    };
+    assert_eq!(
+        storage(ElementRole::Position),
+        Some(Storage::DoubleBuffered)
+    );
+    assert_eq!(storage(ElementRole::Velocity), Some(Storage::ReadWrite));
+    assert_eq!(storage(ElementRole::Age), Some(Storage::ReadWrite));
+    assert_eq!(storage(ElementRole::Opacity), Some(Storage::DoubleBuffered));
+
+    let gravity = rule(GRAVITY);
+    let plan =
+        plan_particle_system(&system(vec![instance(1, &gravity)], vec![population(9)])).unwrap();
+    assert!(plan.neighbor_rules.is_empty());
+    assert!((plan.attributes.iter()).all(|attribute| attribute.storage != Storage::DoubleBuffered));
+}
+
 fn rule(wgsl: &str) -> ReflectedRule {
     rule_with(wgsl, |_| {})
 }
@@ -636,6 +690,7 @@ fn rule_with(wgsl: &str, edit: impl FnOnce(&mut ParticleRuleSource)) -> Reflecte
         add: Vec::new(),
         hard: false,
         min_rate: None,
+        needs: Vec::new(),
     };
     edit(&mut source);
     reflect_rule(&source).unwrap()
