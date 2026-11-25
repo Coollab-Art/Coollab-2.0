@@ -1,11 +1,13 @@
 mod conversion;
 mod elements;
 mod gather;
+mod sort_by_keys;
 pub(crate) mod storage_pass;
 mod text_column;
 mod values;
 
 pub use elements::*;
+pub use sort_by_keys::sorted_by_keys;
 pub use text_column::{TextColumn, TextColumnBuilder};
 
 use crate::count_data::{COUNT_SIZE_IN_BYTES, CountData, GpuCount, count_from_bytes};

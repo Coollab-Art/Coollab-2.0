@@ -93,6 +93,7 @@ pub enum IrNode {
     PresizePool(Box<DtnPresizePool>),
     ReadBack(DtnReadBack),
     GatherElements(DtnGatherElements),
+    SortByKeys(DtnSortByKeys),
     // Boxed: it holds the Table it sorts, any number of columns.
     SortOrder(Box<DtnSortOrder>),
     IndicesOfTrue(DtnIndicesOfTrue),
@@ -192,6 +193,7 @@ macro_rules! with_node {
             IrNode::PresizePool($node) => $body,
             IrNode::ReadBack($node) => $body,
             IrNode::GatherElements($node) => $body,
+            IrNode::SortByKeys($node) => $body,
             IrNode::SortOrder($node) => $body,
             IrNode::IndicesOfTrue($node) => $body,
             IrNode::PairRows($node) => $body,
@@ -296,6 +298,7 @@ impl IrNode {
             | IrNode::PresizePool(_)
             | IrNode::ReadBack(_)
             | IrNode::GatherElements(_)
+            | IrNode::SortByKeys(_)
             | IrNode::SortOrder(_)
             | IrNode::IndicesOfTrue(_)
             | IrNode::PairRows(_)

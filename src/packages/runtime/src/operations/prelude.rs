@@ -13,10 +13,10 @@ pub use crate::operations::gpu::{
     DtyMipmapMode, DtySamplerAddressMode, DtySamplerFilter, EncodingSource, FixedOrFromPin,
     IndexData, MipmapMode, OpBindGroupLayout, OpColorAttachment, OpComputePass, OpComputePipeline,
     OpDepthStencilAttachment, OpGrowBuffer, OpIndexBuffer, OpPoolSnapshot, OpPresizePool,
-    OpReadBack, OpRenderPass, OpRenderPipeline, OpSampler, OpShaderModule, OpUniformBuffer,
-    OpUninitializedBuffer, OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer,
-    OpZeroedBuffer, PoolCounter, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
-    TargetFormat, Uniform, VertexBufferLayoutDesc,
+    OpReadBack, OpRenderPass, OpRenderPipeline, OpSampler, OpShaderModule, OpSortByKeys,
+    OpUniformBuffer, OpUninitializedBuffer, OpUninitializedDepth, OpUninitializedImage,
+    OpVertexBuffer, OpZeroedBuffer, PoolCounter, SamplerAddressMode, SamplerAddressModes,
+    SamplerFilter, TargetFormat, Uniform, VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{

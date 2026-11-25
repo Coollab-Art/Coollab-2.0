@@ -8,8 +8,8 @@
 
 mod gpu_timing;
 
-pub(crate) use gpu_timing::FrameTimer;
 pub use gpu_timing::PassTimestamps;
+pub(crate) use gpu_timing::{FrameTimer, GpuTiming};
 
 use crate::NodeId;
 use crate::gpu::wgpu_context::DeviceGeneration;
@@ -17,7 +17,7 @@ use crate::graph::{CallPath, PullKind};
 use crate::operations::FunctionId;
 use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
-use gpu_timing::{GpuTimes, GpuTiming};
+use gpu_timing::GpuTimes;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 use utils::{DurationSummary, quantile_of_sorted};

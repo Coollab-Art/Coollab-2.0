@@ -1,6 +1,7 @@
-//! The compute passes a buffer runs on itself - a conversion, a gather - over
-//! storage buffers alone, one invocation per element or word.
+//! The compute passes a buffer runs on itself - a conversion, a gather, a
+//! sort - over storage buffers alone.
 
+use crate::operations::gpu::indirect::Dispatch;
 use crate::prelude::*;
 
 /// A compute pipeline over storage buffers bound in order, built once per
@@ -104,6 +105,25 @@ fn main(
         if invocations == 0 {
             return Ok(());
         }
+        let workgroups = invocations.div_ceil(Self::WORKGROUP_SIZE);
+        let max_per_dimension =
+            u64::from(ctx.gpu.device.limits().max_compute_workgroups_per_dimension);
+        let (x, y) = (
+            workgroups.min(max_per_dimension),
+            workgroups.div_ceil(max_per_dimension),
+        );
+        self.run(buffers, &Dispatch::Direct([x as u32, y as u32, 1]), ctx)
+    }
+
+    /// Records `dispatch` in the frame, each buffer of `buffers` bound over
+    /// its first bytes, as many as it says, in order: for a shader of
+    /// workgroups of its own, not [`StoragePass::wgsl`]'s.
+    pub(crate) fn run(
+        &self,
+        buffers: &[(&PooledBuffer, u64)],
+        dispatch: &Dispatch,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<()> {
         let entries: Vec<wgpu::BindGroupEntry<'_>> = buffers
             .iter()
             .zip(0..)
@@ -127,17 +147,13 @@ fn main(
                         entries: &entries,
                     })
             })?;
-        let workgroups = invocations.div_ceil(Self::WORKGROUP_SIZE);
-        let max_per_dimension =
-            u64::from(ctx.gpu.device.limits().max_compute_workgroups_per_dimension);
-        let (x, y) = (
-            workgroups.min(max_per_dimension),
-            workgroups.div_ceil(max_per_dimension),
-        );
         let mut pass = ctx.frame.begin_compute_pass(Some(self.label));
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &bind_group, &[]);
-        pass.dispatch_workgroups(x as u32, y as u32, 1);
+        match dispatch {
+            Dispatch::Direct([x, y, z]) => pass.dispatch_workgroups(*x, *y, *z),
+            Dispatch::Indirect(arguments) => pass.dispatch_workgroups_indirect(arguments, 0),
+        }
         Ok(())
     }
 }

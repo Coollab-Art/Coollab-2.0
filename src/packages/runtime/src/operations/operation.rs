@@ -75,6 +75,7 @@ pub enum Operation {
     PoolSnapshot(OpPoolSnapshot),
     PresizePool(OpPresizePool),
     GatherElements(OpGatherElements),
+    SortByKeys(OpSortByKeys),
     SortOrder(OpSortOrder),
     ReadBack(OpReadBack),
     IndicesOfTrue(OpIndicesOfTrue),
@@ -153,6 +154,7 @@ macro_rules! for_each_operation {
             Operation::PoolSnapshot($op) => $body,
             Operation::PresizePool($op) => $body,
             Operation::GatherElements($op) => $body,
+            Operation::SortByKeys($op) => $body,
             Operation::SortOrder($op) => $body,
             Operation::ReadBack($op) => $body,
             Operation::IndicesOfTrue($op) => $body,
@@ -248,6 +250,7 @@ impl Operation {
             Operation::PoolSnapshot(op) => RunsAs::Inline(op),
             Operation::PresizePool(op) => RunsAs::Inline(op),
             Operation::GatherElements(op) => RunsAs::Inline(op),
+            Operation::SortByKeys(op) => RunsAs::Inline(op),
             Operation::IndicesOfTrue(op) => RunsAs::Inline(op),
             Operation::PairRows(op) => RunsAs::Inline(op),
             Operation::ForEachRow(op) => RunsAs::Inline(op),
@@ -317,6 +320,7 @@ impl Operation {
             | Operation::ConvertImage(_)
             | Operation::Mipmapped(_)
             | Operation::ColumnsToImage(_)
+            | Operation::SortByKeys(_)
             | Operation::VideoPlayer(_) => true,
             Operation::StateRead(_)
             | Operation::StateWrite(_)
