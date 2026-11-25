@@ -1,7 +1,7 @@
 //! The number widget's arithmetic, apart from egui: what a drag does to the
 //! value, where the fill runs, where the ruler's ticks fall.
 
-use slots::{DragSpeed, SoftRange, ValueRange};
+use slots::{DragSpeed, EditingSpec, SoftRange, ValueRange};
 
 /// A CSS cm, in points: what a drag speed per cm is measured against.
 pub const POINTS_PER_CM: f64 = 96.0 / 2.54;
@@ -18,22 +18,21 @@ const POINTS_PER_SPEED_DOUBLING: f64 = 40.0;
 /// crosses to the other sign.
 const ZERO_REST_IN_POINTS: f64 = 10.0;
 
-/// What multiplies the drag speed, `up` points above the press height
+/// What multiplies the drag speed, `up_in_points` above the press height
 /// (negative below): continuous, x1 within the dead zone.
-pub fn speed_multiplier(up: f64) -> f64 {
-    let beyond = up.signum() * (up.abs() - SPEED_DEAD_ZONE_IN_POINTS).max(0.0);
+pub fn speed_multiplier(up_in_points: f64) -> f64 {
+    let beyond = up_in_points.signum() * (up_in_points.abs() - SPEED_DEAD_ZONE_IN_POINTS).max(0.0);
     (beyond / POINTS_PER_SPEED_DOUBLING).exp2().clamp(1e-4, 1e4)
 }
 
 /// How a logarithmic drag maps its position, moving by decades, onto values:
-/// `near_zero` is the smallest magnitude it shows before 0, `zero_band` the
-/// width, in decades, of the rest on 0 before it crosses to the other sign.
-/// Dragging right always increases the value, whatever its sign. A linear
-/// drag's position is the value itself.
+/// `near_zero` is the smallest magnitude it shows before 0, and the drag
+/// rests on 0 over `zero_rest_in_decades` before crossing to the other sign.
+/// Dragging right always increases the value, whatever its sign.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LogMapping {
     pub near_zero: f64,
-    pub zero_band: f64,
+    pub zero_rest_in_decades: f64,
 }
 
 impl LogMapping {
@@ -41,12 +40,12 @@ impl LogMapping {
     pub fn new(near_zero: f64, decades_per_cm: f64) -> Self {
         Self {
             near_zero,
-            zero_band: decades_per_cm * ZERO_REST_IN_POINTS / POINTS_PER_CM,
+            zero_rest_in_decades: decades_per_cm * ZERO_REST_IN_POINTS / POINTS_PER_CM,
         }
     }
 
     pub fn position_of(&self, value: f64) -> f64 {
-        let half = self.zero_band / 2.0;
+        let half = self.zero_rest_in_decades / 2.0;
         if value.abs() < self.near_zero {
             return 0.0;
         }
@@ -54,7 +53,7 @@ impl LogMapping {
     }
 
     pub fn value_at(&self, position: f64) -> f64 {
-        let half = self.zero_band / 2.0;
+        let half = self.zero_rest_in_decades / 2.0;
         if position.abs() <= half {
             return 0.0;
         }
@@ -67,20 +66,18 @@ impl LogMapping {
 pub fn near_zero(step: Option<f64>, range: &SoftRange) -> f64 {
     step.or_else(|| {
         range
-            .finite()
+            .both_ends()
             .map(|range| (range.max.0 - range.min.0).abs() * 1e-4)
             .filter(|span| *span > 0.0)
     })
     .unwrap_or(1e-4)
 }
 
-/// How far the drag position moves for `points` of horizontal travel.
-pub fn position_travel(points: f64, speed: DragSpeed, multiplier: f64) -> f64 {
-    let per_cm = match speed {
-        DragSpeed::Linear { per_cm } => per_cm,
-        DragSpeed::Logarithmic { decades_per_cm } => decades_per_cm,
-    };
-    points / POINTS_PER_CM * per_cm * multiplier
+/// How far the drag position moves for `points` of horizontal travel, in
+/// the position's unit: the value's on a linear scale, decades on a
+/// logarithmic one.
+pub fn travel_in_position(points: f64, speed: DragSpeed, multiplier: f64) -> f64 {
+    points / POINTS_PER_CM * speed.per_cm() * multiplier
 }
 
 /// Where in a field the fill runs, as fractions of its width, and whether
@@ -93,27 +90,23 @@ pub struct Fill {
 }
 
 /// The fill of `value` across `range`, from `anchor` (both values); `None`
-/// when the range cannot be shown (an infinite end, empty, or on a
-/// logarithmic scale spanning 0).
+/// when the range cannot be shown (empty, or on a logarithmic scale spanning
+/// 0).
 pub fn fill(value: f64, anchor: f64, range: ValueRange, logarithmic: bool) -> Option<Fill> {
     let (min, max) = (range.min.0, range.max.0);
-    if max <= min {
+    if max <= min || (logarithmic && min * max <= 0.0) {
         return None;
     }
-    let fraction: Box<dyn Fn(f64) -> f64> = if logarithmic {
-        if min * max <= 0.0 {
-            return None;
-        }
-        let (low, high) = (min.abs().log10(), max.abs().log10());
-        Box::new(move |value: f64| {
-            if value * min <= 0.0 {
-                // Of the other sign, or 0: past the end nearer 0.
-                return if min > 0.0 { 0.0 } else { 1.0 };
-            }
+    let (low, high) = (min.abs().log10(), max.abs().log10());
+    let fraction = |value: f64| {
+        if !logarithmic {
+            (value - min) / (max - min)
+        } else if value * min <= 0.0 {
+            // Of the other sign, or 0: past the end nearer 0.
+            if min > 0.0 { 0.0 } else { 1.0 }
+        } else {
             (value.abs().log10() - low) / (high - low)
-        })
-    } else {
-        Box::new(move |value: f64| (value - min) / (max - min))
+        }
     };
     Some(Fill {
         from: fraction(anchor).clamp(0.0, 1.0),
@@ -160,7 +153,9 @@ pub fn tick_spacing(value_per_point: f64, min_points: f64) -> f64 {
 
 /// The decimals that show a value to `spacing`, a tick spacing or a step.
 pub fn decimals_for(spacing: f64) -> usize {
-    (-spacing.abs().log10()).ceil().clamp(0.0, 12.0) as usize
+    (-spacing.abs().log10())
+        .ceil()
+        .clamp(0.0, f64::from(EditingSpec::MAX_PRECISION)) as usize
 }
 
 #[cfg(test)]
@@ -190,7 +185,10 @@ mod tests {
         }
         for value in [0.5, 3.0, -2.0, -0.01] {
             let back = mapping.value_at(mapping.position_of(value));
-            assert!((back - value).abs() < 1e-9 * value.abs(), "{value} came back {back}");
+            assert!(
+                (back - value).abs() < 1e-9 * value.abs(),
+                "{value} came back {back}"
+            );
         }
     }
 
@@ -198,9 +196,12 @@ mod tests {
     fn a_logarithmic_drag_rests_on_zero_before_crossing() {
         let mapping = LogMapping::new(1e-3, 1.0);
         assert_eq!(mapping.value_at(0.0), 0.0);
-        assert_eq!(mapping.value_at(mapping.zero_band / 2.0 * 0.99), 0.0);
-        assert!(mapping.value_at(mapping.zero_band) > 0.0);
-        assert!(mapping.value_at(-mapping.zero_band) < 0.0);
+        assert_eq!(
+            mapping.value_at(mapping.zero_rest_in_decades / 2.0 * 0.99),
+            0.0
+        );
+        assert!(mapping.value_at(mapping.zero_rest_in_decades) > 0.0);
+        assert!(mapping.value_at(-mapping.zero_rest_in_decades) < 0.0);
         assert_eq!(mapping.position_of(0.0), 0.0);
     }
 
@@ -217,12 +218,25 @@ mod tests {
         let signed = ValueRange::new(-1.0, 1.0);
         assert_eq!(fill_anchor(None, signed, false, false), 0.0);
         assert_eq!(fill_anchor(Some(0.5), signed, false, false), 0.5);
-        assert_eq!(fill_anchor(Some(4.0), signed, false, false), 0.0, "outside, ignored");
+        assert_eq!(
+            fill_anchor(Some(4.0), signed, false, false),
+            0.0,
+            "outside, ignored"
+        );
         let unit = ValueRange::new(0.0, 1.0);
         assert_eq!(fill_anchor(None, unit, false, false), 0.0);
-        assert_eq!(fill_anchor(None, ValueRange::new(2.0, 10.0), false, false), 2.0);
-        assert_eq!(fill_anchor(None, ValueRange::new(0.1, 10.0), true, false), 1.0);
-        assert_eq!(fill_anchor(None, ValueRange::new(-0.5, 0.5), false, true), -0.5);
+        assert_eq!(
+            fill_anchor(None, ValueRange::new(2.0, 10.0), false, false),
+            2.0
+        );
+        assert_eq!(
+            fill_anchor(None, ValueRange::new(0.1, 10.0), true, false),
+            1.0
+        );
+        assert_eq!(
+            fill_anchor(None, ValueRange::new(-0.5, 0.5), false, true),
+            -0.5
+        );
     }
 
     #[test]
@@ -253,7 +267,7 @@ mod tests {
     #[test]
     fn a_cm_of_travel_moves_by_the_speed() {
         let speed = DragSpeed::Linear { per_cm: 0.5 };
-        assert!((position_travel(POINTS_PER_CM, speed, 1.0) - 0.5).abs() < 1e-12);
-        assert!((position_travel(POINTS_PER_CM, speed, 2.0) - 1.0).abs() < 1e-12);
+        assert!((travel_in_position(POINTS_PER_CM, speed, 1.0) - 0.5).abs() < 1e-12);
+        assert!((travel_in_position(POINTS_PER_CM, speed, 2.0) - 1.0).abs() < 1e-12);
     }
 }

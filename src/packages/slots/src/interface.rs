@@ -1,8 +1,8 @@
 use crate::prelude::Value;
 use crate::{
-    Accepts, Archetype, ArchetypePart, Domain, EditingSpec, FunctionSlot, InheritedRole, InputContent,
-    InputSlotContract, OptionId, OutputContent, OutputSlotContract, Produces, Role, Signature,
-    SimpleType, SlotId, SlotPath,
+    Accepts, Archetype, ArchetypePart, Domain, EditingSpec, FunctionSlot, InheritedRole,
+    InputContent, InputSlotContract, OptionId, OutputContent, OutputSlotContract, Produces, Role,
+    Signature, SimpleType, SlotId, SlotPath,
 };
 use utils::Result;
 
@@ -19,9 +19,8 @@ pub struct InputSlot {
     /// changing it recompiles nothing.
     pub default: Option<Value>,
     /// The value at which it leaves what it acts on unchanged (a blur's
-    /// radius 0, a gain's 1), its type's when set. Outside the contract for
-    /// the reason `default` is: nothing compiled reads it. A number's
-    /// control fills from it; a bypass or a fade between scenes will read it.
+    /// radius 0, a gain's 1), of its type when set. Outside the contract for
+    /// the reason `default` is: nothing compiled reads it.
     pub identity: Option<Value>,
     pub editing_spec: EditingSpec,
 }
@@ -66,30 +65,25 @@ impl InputSlot {
             .or_else(|| Domain::of_kind(simple.slot_type.kind()))
     }
 
-    /// `value` brought into its domain, each component as
-    /// [`Domain::fitted`] brings it; `None` when it is inside already, or the
-    /// input has no domain. Errors on a domain holding no value of its kind.
-    pub fn fitted(&self, value: &Value) -> Result<Option<Value>> {
+    /// `value` brought into its domain as a value no wire brings is
+    /// ([`DomainFit::default_for`]), when it is outside it; `None` when it is
+    /// inside, holds no number, or the input has no domain. Errors on a
+    /// domain holding no value of its kind.
+    pub fn fitted_if_outside(&self, value: &Value) -> Result<Option<Value>> {
         let Some(domain) = self.domain() else {
             return Ok(None);
         };
-        let kind = value.kind();
-        let mut fitted = value.clone();
-        let mut changed = false;
-        if let Some(components) = fitted.float_components_mut() {
-            for component in components {
-                let inside = domain.fitted(*component, kind)?;
-                changed |= inside != *component;
-                *component = inside;
-            }
-        } else if let Some(components) = fitted.integer_components_mut() {
-            for component in components {
-                let inside = domain.fitted(*component as f64, kind)? as i64;
-                changed |= inside != *component;
-                *component = inside;
-            }
-        }
-        Ok(changed.then_some(fitted))
+        let fit = domain.default_fit(value.kind())?;
+        // Read every frame: no copy unless a number moves.
+        let outside = match (value.float_components(), value.integer_components()) {
+            (Some(components), _) => components
+                .iter()
+                .any(|&number| fit.fitted(number) != number),
+            (None, Some(components)) => (components.iter())
+                .any(|&number| fit.fitted(number as f64).round() as i64 != number),
+            (None, None) => false,
+        };
+        Ok(if outside { value.fitted(fit) } else { None })
     }
 
     /// Fed where nothing is wired by `default`, edited as `editing_spec`

@@ -5,14 +5,14 @@ use crate::command::commands::{graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button;
 use crate::document::{Document, NodeId, WirePlug};
-use crate::number_widget::NumberWidget;
+use crate::number_widget::{NumberWidget, gesture_ended};
 use crate::wire_conversion::ChoiceLabel;
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
-    AlphaRemoval, Backdrop, Bound, ColorSpace, ColorToNumber, Domain, DomainFit, DragSpeed,
-    FrequencyUnit, NormalizedToNumber, RadianceToColor, Rounding, Tempo, TimeUnit, TruthThreshold,
-    ValueRange, WireReading,
+    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DomainFit, DragSpeed, FrequencyUnit,
+    NormalizedToNumber, RadianceToColor, Rounding, Tempo, TimeUnit, TruthThreshold, ValueRange,
+    WireReading,
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
@@ -60,7 +60,7 @@ pub(super) fn show_wire(
     };
     let target_range = (target.editing_spec)
         .display_range(target.domain().as_ref())
-        .finite();
+        .both_ends();
     let mut edited = current;
     let mut released = false;
     ui.push_id(("inspector_wire", wire), |ui| {
@@ -168,7 +168,7 @@ fn reading_editor(
             if let TimeUnit::Beats(Tempo(bpm)) = unit {
                 let tempo = NumberWidget::new(&mut bpm.0)
                     .speed(DragSpeed::Linear { per_cm: 10.0 })
-                    .domain(Domain::new(Bound::exclusive(0.0), Bound::Unbounded).ok())
+                    .domain(Some(Domain::POSITIVE))
                     .suffix(" BPM");
                 labelled_number(ui, "Tempo", tempo, released);
             }
@@ -179,7 +179,8 @@ fn reading_editor(
         // Nothing to choose: true is 1, false 0.
         WireReading::BoolToNumber => {}
         WireReading::NumberToBool(TruthThreshold(threshold)) => {
-            let threshold = NumberWidget::new(&mut threshold.0).speed(DragSpeed::Linear { per_cm: 0.2 });
+            let threshold =
+                NumberWidget::new(&mut threshold.0).speed(DragSpeed::Linear { per_cm: 0.2 });
             labelled_number(ui, "True above", threshold, released);
         }
     }
@@ -190,8 +191,8 @@ fn reading_editor(
 fn labelled_number(ui: &mut Ui, label: &str, number: NumberWidget<'_, f64>, released: &mut bool) {
     ui.horizontal(|ui| {
         ui.label(label);
-        let response = ui.add_sized([96.0, ui.spacing().interact_size.y], number);
-        *released |= response.drag_stopped() || response.lost_focus();
+        let response = ui.add(number.width(96.0));
+        *released |= gesture_ended(&response);
     });
 }
 

@@ -2,7 +2,7 @@
 // integer - see `162-Value Widths and Shader Types.md`. A shader's 32-bit
 // encodings are an `Encoding`, not a `Value`.
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
-use crate::{Encoding, TypeKind};
+use crate::{Encoding, ResolvedDomainFit, TypeKind};
 use std::path::PathBuf;
 use utils::{Error, OptionExt, ResultExt, user_error};
 use utils::{ImageSize, Result};
@@ -287,6 +287,40 @@ impl Value {
             Value::IntVector4(IntVector4Value(vector)) => vector.as_mut(),
             _ => return None,
         })
+    }
+
+    /// Its numbers, an integer's widened: [`Self::float_components`] or
+    /// [`Self::integer_components`].
+    pub fn numeric_components(&self) -> Option<Vec<f64>> {
+        match (self.float_components(), self.integer_components()) {
+            (Some(components), _) => Some(components.to_vec()),
+            (None, Some(components)) => Some(
+                components
+                    .iter()
+                    .map(|&component| component as f64)
+                    .collect(),
+            ),
+            (None, None) => None,
+        }
+    }
+
+    /// Each of its numbers brought into a domain by `fit`, an integer's
+    /// rounded; `None` for a value holding no number.
+    pub fn fitted(&self, fit: ResolvedDomainFit) -> Option<Value> {
+        if self.float_components().is_none() && self.integer_components().is_none() {
+            return None;
+        }
+        let mut fitted = self.clone();
+        if let Some(components) = fitted.float_components_mut() {
+            for component in components {
+                *component = fit.fitted(*component);
+            }
+        } else if let Some(components) = fitted.integer_components_mut() {
+            for component in components {
+                *component = fit.fitted(*component as f64).round() as i64;
+            }
+        }
+        Some(fitted)
     }
 
     /// A value of `kind` from its serialized payload without the kind around it: `9.81` for a

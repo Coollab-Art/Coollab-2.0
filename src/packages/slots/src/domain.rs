@@ -9,10 +9,6 @@ use utils::{FloatBits, Result, user_error};
 pub struct Domain {
     min: Bound,
     max: Bound,
-    /// Its values go round a cycle, `max` the same as `min` (a phase, an
-    /// angle in turns): what goes past one end comes back at the other. A
-    /// drag wraps, a wire into it starts at [`DomainFit::Wrap`], and an
-    /// interpolation between two of its values must go the short way round.
     periodic: bool,
 }
 
@@ -47,6 +43,13 @@ impl Domain {
         periodic: false,
     };
 
+    /// (0, infinity).
+    pub const POSITIVE: Domain = Domain {
+        min: Bound::exclusive(0.0),
+        max: Bound::Unbounded,
+        periodic: false,
+    };
+
     /// Errors on a `NaN` bound, or a `min` above `max`.
     pub fn new(min: Bound, max: Bound) -> Result<Self> {
         let (low, high) = (min.value(), max.value());
@@ -71,11 +74,17 @@ impl Domain {
         Self::new(Bound::inclusive(min), Bound::inclusive(max))
     }
 
-    /// The cycle `[min, max)`: see [`Self::is_periodic`]. Errors on a `NaN`
-    /// or infinite end, or an empty cycle.
+    /// The cycle `[min, max)` (a phase, an angle in turns), `max` the same
+    /// value as `min`: what goes past one end comes back at the other, and an
+    /// interpolation between two of its values goes the short way round.
+    /// Errors on a `NaN` or infinite end, or an empty cycle. See
+    /// `298-Editing Specs and Periodic Domains.md`.
     pub fn periodic(min: f64, max: f64) -> Result<Self> {
         if !(min.is_finite() && max.is_finite()) {
-            return Err(user_error!("a cycle from {min} to {max} needs two finite ends"));
+            return Err(
+                user_error!("a cycle from {min} to {max} needs two finite ends")
+                    .fix("give both ends of the cycle as numbers"),
+            );
         }
         if min >= max {
             return Err(user_error!("a cycle from {min} to {max} is empty").fix("swap its ends"));
@@ -95,16 +104,16 @@ impl Domain {
         self.max
     }
 
-    /// Whether its values go round a cycle (see the field's doc).
+    /// Whether it is a cycle ([`Self::periodic`]).
     pub fn is_periodic(&self) -> bool {
         self.periodic
     }
 
-    /// `value`, of a slot of `kind`, brought into it as a value no wire
-    /// brings is: wrapped round a cycle, clamped otherwise
-    /// ([`DomainFit::default_for`]).
-    pub fn fitted(&self, value: f64, kind: TypeKind) -> Result<f64> {
-        Ok(ResolvedDomainFit::new(DomainFit::default_for(self), self, kind)?.fitted(value))
+    /// How a value of `kind` no wire brings comes into it: wrapped round a
+    /// cycle, clamped otherwise ([`DomainFit::default_for`]). Errors on a
+    /// domain holding no value of `kind`.
+    pub fn default_fit(&self, kind: TypeKind) -> Result<ResolvedDomainFit> {
+        ResolvedDomainFit::new(DomainFit::default_for(self), self, kind)
     }
 
     /// The values a slot of `kind` can hold when it declares no domain, or
@@ -294,17 +303,23 @@ mod tests {
     #[test]
     fn a_value_with_no_wire_wraps_round_a_cycle_and_is_clamped_otherwise() {
         let cycle = Domain::periodic(0.0, 1.0).unwrap();
-        assert!((cycle.fitted(1.25, TypeKind::Number).unwrap() - 0.25).abs() < 1e-12);
-        assert!((cycle.fitted(-0.25, TypeKind::Number).unwrap() - 0.75).abs() < 1e-12);
+        assert!((cycle.default_fit(TypeKind::Number).unwrap().fitted(1.25) - 0.25).abs() < 1e-12);
+        assert!((cycle.default_fit(TypeKind::Number).unwrap().fitted(-0.25) - 0.75).abs() < 1e-12);
         let unit = inclusive(0.0, 1.0);
-        assert_eq!(unit.fitted(1.25, TypeKind::Number).unwrap(), 1.0);
-        assert_eq!(unit.fitted(-3.0, TypeKind::Number).unwrap(), 0.0);
+        assert_eq!(
+            unit.default_fit(TypeKind::Number).unwrap().fitted(1.25),
+            1.0
+        );
+        assert_eq!(
+            unit.default_fit(TypeKind::Number).unwrap().fitted(-3.0),
+            0.0
+        );
     }
 
     #[test]
     fn an_exclusive_end_fits_inside_it() {
         let below_one = Domain::new(Bound::inclusive(0.0), Bound::exclusive(1.0)).unwrap();
-        assert!(below_one.fitted(5.0, TypeKind::Number).unwrap() < 1.0);
+        assert!(below_one.default_fit(TypeKind::Number).unwrap().fitted(5.0) < 1.0);
     }
 
     #[test]

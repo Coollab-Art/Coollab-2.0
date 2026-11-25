@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_by_pin};
 use runtime::operations::prelude::*;
 use slots::{
-    ResolvedConversion, ResolvedReading, ColorLosses, Encoding, KindStep, MemberPath, Produces,
+    ColorLosses, Encoding, KindStep, MemberPath, Produces, ResolvedConversion, ResolvedReading,
     SimpleType, SlotType, WireReading,
 };
 

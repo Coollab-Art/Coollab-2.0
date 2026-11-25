@@ -620,7 +620,8 @@ impl Document {
                 return None;
             }
             let placed = placed?;
-            (placed.pin_value(input)).or_else(|| placed.scene_input(input)?.default.as_ref())
+            let controller = placed.scene_input(input)?;
+            (placed.pin_value_as_set(controller)).or(controller.default.as_ref())
         })
     }
 

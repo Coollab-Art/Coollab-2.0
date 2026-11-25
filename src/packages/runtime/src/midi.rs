@@ -2,8 +2,8 @@
 // TODO(MIDI) moves into the `control` package as its first backend, its
 // mappings owning their ranges; no app calls it until then.
 use crate::{SetOutcome, ValueKey, ValueStore, WriteOrigin};
-use slots::{EditingSpec, TypeKind, ValueRange};
 use slots::prelude::*;
+use slots::{Domain, EditingSpec, ValueRange};
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -312,15 +312,17 @@ pub fn apply_continuous_value(
     value: &mut Value,
     onto: &EditingSpec,
 ) -> Result<()> {
-    // A fader needs two ends: an input whose soft range lacks one gets a
-    // span suiting its kind.
-    // TODO(Midi) the slot's domain filling an infinite end
-    // (`EditingSpec::display_range`), once a mapping knows its slot's domain.
-    let range = onto.soft_range.finite().unwrap_or(match value.kind() {
-        TypeKind::SignedNormalized => ValueRange::new(-1.0, 1.0),
-        TypeKind::Integer => ValueRange::new(0.0, 10.0),
-        _ => ValueRange::new(0.0, 1.0),
-    });
+    // A fader needs two ends: its kind's domain fills an end the soft range
+    // leaves infinite, and a span suiting its kind stands in for an
+    // unbounded one.
+    // TODO(MIDI) the slot's own domain, once a mapping knows it.
+    let range = (onto.display_range(Domain::of_kind(&value.kind()).as_ref()))
+        .both_ends()
+        .unwrap_or(if value.kind().is_integer() {
+            ValueRange::new(0.0, 10.0)
+        } else {
+            ValueRange::new(0.0, 1.0)
+        });
     if let Some(scalar) = value.scalar_mut() {
         *scalar = onto.snapped(range.from_unit().applied(normalized_value));
         return Ok(());

@@ -63,8 +63,9 @@ fn is_wayland(_window: &Window) -> bool {
 }
 
 /// Applies `command` when it is one about the cursor, recording a refused
-/// one in [`PointerCapabilities`]: whether it was one.
-pub fn apply_cursor_command(window: &Window, ctx: &Context, command: &ViewportCommand) -> bool {
+/// one in [`PointerCapabilities`]. Returns false, applying nothing, for a
+/// command not about the cursor.
+pub fn try_apply_cursor_command(window: &Window, ctx: &Context, command: &ViewportCommand) -> bool {
     match command {
         ViewportCommand::CursorVisible(visible) => window.set_cursor_visible(*visible),
         ViewportCommand::CursorGrab(grab) => {

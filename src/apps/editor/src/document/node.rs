@@ -356,6 +356,12 @@ impl UiNode {
             .collect()
     }
 
+    /// The value set on `pin`, when it is of the type the pin takes now -
+    /// inside its domain or not.
+    pub fn pin_value_as_set<'a>(&'a self, pin: &InputSlot) -> Option<&'a Value> {
+        (self.pin_value(input_id(pin.contract.id.as_str()))).filter(|value| pin_takes(pin, value))
+    }
+
     /// The value `pin` takes: the one set on it, or its default; `None` for
     /// an input only a wire feeds. A value that no longer fits the pin comes
     /// back with the error saying why: of another type (its shader changed
@@ -367,31 +373,31 @@ impl UiNode {
     ) -> Option<(Cow<'a, Value>, Option<Error>)> {
         let default = pin.default.as_ref()?;
         Some(match self.pin_value(input_id(pin.contract.id.as_str())) {
-            Some(value) if pin_takes(pin, value) => match pin.fitted(value) {
+            None => (Cow::Borrowed(default), None),
+            Some(value) if !pin_takes(pin, value) => {
+                let of_another_type = user_error!(
+                    "the value set on pin \"{}\" is a {}, but the pin now takes a {}",
+                    pin.label(),
+                    DataType::of_value(value),
+                    pin.contract.slot_type()
+                )
+                .fix("set the value again, or reset it to its default");
+                (Cow::Borrowed(default), Some(of_another_type))
+            }
+            Some(value) => match pin.fitted_if_outside(value) {
                 Ok(None) => (Cow::Borrowed(value), None),
                 Ok(Some(fitted)) => {
                     let outside = user_error!(
-                        "the value set on pin \"{}\" is outside its range now: it is brought into it",
+                        "the value set on pin \"{}\" is outside what it accepts now: it is brought into it",
                         pin.label()
                     )
                     .fix("set the value again, or reset it to its default");
                     (Cow::Owned(fitted), Some(outside))
                 }
+                // TODO(Slots) refuse, when its scene is read, an input whose
+                // domain holds no value of its kind: its default is outside it too.
                 Err(error) => (Cow::Borrowed(default), Some(error)),
             },
-            Some(value) => (
-                Cow::Borrowed(default),
-                Some(
-                    user_error!(
-                        "the value set on pin \"{}\" is a {}, but the pin now takes a {}",
-                        pin.label(),
-                        DataType::of_value(value),
-                        pin.contract.slot_type()
-                    )
-                    .fix("set the value again, or reset it to its default"),
-                ),
-            ),
-            None => (Cow::Borrowed(default), None),
         })
     }
 

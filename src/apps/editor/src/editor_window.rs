@@ -206,7 +206,9 @@ impl EditorWindow {
     /// as the keys' would, in the next frame's input.
     fn apply_viewport_commands(&mut self, commands: Vec<egui::ViewportCommand>) {
         let others: Vec<_> = (commands.into_iter())
-            .filter(|command| !cursor::apply_cursor_command(&self.window, &self.egui_ctx, command))
+            .filter(|command| {
+                !cursor::try_apply_cursor_command(&self.window, &self.egui_ctx, command)
+            })
             .collect();
         let mut actions = Vec::new();
         egui_winit::process_viewport_commands(

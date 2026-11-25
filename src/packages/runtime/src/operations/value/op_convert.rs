@@ -2,9 +2,9 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    ResolvedConversion, ResolvedDomainFit, ColorToNumber, FrequencyUnit, KindStep, NormalizedToNumber,
-    REC_709_LUMINANCE_WEIGHTS, RadianceToColor, Rounding, SlotType, TimeUnit, TypeKind,
-    WireReading, bool_as_number, number_as_bool,
+    ColorToNumber, FrequencyUnit, KindStep, NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS,
+    RadianceToColor, ResolvedConversion, Rounding, SlotType, TimeUnit, TypeKind, WireReading,
+    bool_as_number, number_as_bool,
 };
 use utils::ImageSize;
 
@@ -60,7 +60,9 @@ impl OpConvert {
             None => without_alpha,
         };
         let fitted = match reading.fit {
-            Some(fit) => fitted_value(&converted, fit),
+            Some(fit) => converted.fitted(fit).with_internal_context(|| {
+                format!("a {:?} value has no domain to fit into", converted.kind())
+            }),
             None => Ok(converted),
         }
         .and_then(|fitted| {
@@ -423,14 +425,6 @@ fn number_of(value: &Value) -> Option<f64> {
     }
 }
 
-/// `value` fitted into its domain, as a value of the same kind.
-fn fitted_value(value: &Value, fit: ResolvedDomainFit) -> Result<Value> {
-    let kind = value.kind();
-    number_of(value)
-        .and_then(|number| value_of_kind(kind, fit.fitted(number)))
-        .with_internal_context(|| format!("a {kind:?} value has no domain to fit into"))
-}
-
 fn rounded(value: f64, rounding: Rounding) -> f64 {
     match rounding {
         Rounding::Round => value.round(),
@@ -503,7 +497,10 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{Backdrop, ResolvedReading, Domain, DomainFit, Tempo, TruthThreshold, ValueRange};
+    use slots::{
+        Backdrop, Domain, DomainFit, ResolvedDomainFit, ResolvedReading, Tempo, TruthThreshold,
+        ValueRange,
+    };
     use strum::IntoEnumIterator;
 
     fn op(to: DataType, kind: Option<KindStep>) -> OpConvert {
@@ -669,8 +666,9 @@ mod tests {
     #[test]
     fn a_number_narrowed_into_a_normalized_is_one() {
         let mut narrowed = op(DataType::NORMALIZED, Some(KindStep::Narrowed));
-        narrowed.conversion.reading.fit =
-            Some(ResolvedDomainFit::new(DomainFit::Clamp, &Domain::UNIT, TypeKind::Normalized).unwrap());
+        narrowed.conversion.reading.fit = Some(
+            ResolvedDomainFit::new(DomainFit::Clamp, &Domain::UNIT, TypeKind::Normalized).unwrap(),
+        );
         assert_eq!(
             narrowed.converted(&Value::Number(NumberValue(3.))).unwrap(),
             Value::Normalized(NormalizedValue(1.))

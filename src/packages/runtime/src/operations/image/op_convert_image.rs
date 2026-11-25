@@ -1,7 +1,7 @@
 use crate::operations::gpu::encoding_from_pin;
 use crate::prelude::*;
 use crate::{Converted, NodeId, attached_to_ui_node};
-use slots::{ResolvedReading, ColorLosses};
+use slots::{ColorLosses, ResolvedReading};
 use utils::{Error, user_error};
 
 /// `image` in the `target` encoding and, `fitted`, at its size, placed and

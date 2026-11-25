@@ -1,8 +1,8 @@
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ResolvedDomainFit, ResolvedReading, ColorLosses, ColorRange,
-    ColorSpace, ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, KindStep,
+    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
+    ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, KindStep,
     NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
-    RadianceUnit, Rounding, TypeKind, WireReading,
+    RadianceUnit, ResolvedDomainFit, ResolvedReading, Rounding, TypeKind, WireReading,
 };
 use utils::{Result, internal_error, unsupported_error};
 
@@ -219,7 +219,9 @@ impl TexelReading {
     fn fit_params(self) -> [f32; 4] {
         match self.fit {
             Some(ResolvedDomainFit::Clamp { min, max }) => [min.0 as f32, max.0 as f32, 0., 0.],
-            Some(ResolvedDomainFit::Wrap { start, period }) => [start.0 as f32, period.0 as f32, 0., 0.],
+            Some(ResolvedDomainFit::Wrap { start, period }) => {
+                [start.0 as f32, period.0 as f32, 0., 0.]
+            }
             Some(ResolvedDomainFit::Remap(affine)) => affine_params(affine),
             None => [0.; 4],
         }

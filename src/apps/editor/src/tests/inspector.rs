@@ -3,15 +3,17 @@
 //! issues nothing.
 
 use super::place;
-use crate::command::commands::graph::AddNode;
-use crate::command::commands::{Placing, preview};
+use crate::command::commands::graph::{AddNode, SetEditingSpec, SetPinValue};
+use crate::command::commands::{Placing, canvas, preview};
 use crate::document::{NodeId, input_id};
-use crate::test_harness::TestEditor;
+use crate::number_widget::POINTS_PER_CM;
+use crate::test_harness::{TestEditor, primary_button};
 use coollab_formats::VALUE_INPUT;
 use egui::Pos2;
 use egui::accesskit::{Action, ActionData, ActionRequest, Role};
 use egui_kittest::kittest::{NodeT, Queryable};
-use slots::prelude::{ColorValue, EnumValue, NumberValue, Value, Vector3Value};
+use slots::prelude::{ColorValue, EnumValue, NormalizedValue, NumberValue, Value, Vector3Value};
+use slots::{EditingSpec, SlotId};
 
 /// A Value UiNode of the type `id` names in the nodes menu (`value.color`),
 /// placed and selected.
@@ -81,7 +83,7 @@ fn a_vector_is_edited_component_by_component() {
 }
 
 /// A CSS cm, in points.
-const CM: f32 = 96.0 / 2.54;
+const CM: f32 = POINTS_PER_CM as f32;
 
 /// Where the first number widget is, on screen.
 fn first_number(editor: &TestEditor) -> Pos2 {
@@ -96,7 +98,11 @@ fn drag_through(editor: &mut TestEditor, points: &[Pos2]) -> Vec<egui::ViewportC
         egui::Event::PointerMoved(points[0]),
         primary_button(points[0], true),
     ];
-    events.extend(points[1..].iter().map(|point| egui::Event::PointerMoved(*point)));
+    events.extend(
+        points[1..]
+            .iter()
+            .map(|point| egui::Event::PointerMoved(*point)),
+    );
     events.push(primary_button(last, false));
     let commands = frames(editor, events);
     editor.settle();
@@ -110,20 +116,16 @@ fn frames(editor: &mut TestEditor, events: Vec<egui::Event>) -> Vec<egui::Viewpo
     for event in events {
         editor.ui().event(event);
         editor.step();
-        if let Some(viewport) = editor.ui().output().viewport_output.get(&egui::ViewportId::ROOT) {
+        if let Some(viewport) = editor
+            .ui()
+            .output()
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+        {
             commands.extend(viewport.commands.iter().cloned());
         }
     }
     commands
-}
-
-fn primary_button(pos: Pos2, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
 }
 
 fn number_on(editor: &TestEditor, node: NodeId) -> f64 {
@@ -146,12 +148,15 @@ fn a_drag_moves_a_number_by_its_speed_and_a_typed_value_past_its_range_is_kept()
         .collect();
     drag_through(&mut editor, &[&[start][..], &path].concat());
     let dragged = number_on(&editor, value);
-    assert!((0.8..=1.05).contains(&dragged), "10 cm at 0.1 per cm moved it to {dragged}");
+    assert!(
+        (0.8..=1.05).contains(&dragged),
+        "10 cm at 0.1 per cm moved it to {dragged}"
+    );
 
     editor
-        .run_command(crate::command::commands::graph::SetEditingSpec {
+        .run_command(SetEditingSpec {
             node: value,
-            editing_spec: slots::EditingSpec::of_soft_range(0.0, 1.0),
+            editing_spec: EditingSpec::of_soft_range(0.0, 1.0),
         })
         .unwrap();
     editor.settle();
@@ -192,7 +197,11 @@ fn a_drag_hides_the_cursor_and_puts_it_back_where_it_was_pressed() {
     let start = first_number(&editor);
     let commands = drag_through(
         &mut editor,
-        &[start, start + egui::vec2(20.0, 0.0), start + egui::vec2(60.0, 0.0)],
+        &[
+            start,
+            start + egui::vec2(20.0, 0.0),
+            start + egui::vec2(60.0, 0.0),
+        ],
     );
     let hidden = commands
         .iter()
@@ -226,7 +235,7 @@ fn the_cursor_comes_back_when_the_dragged_number_goes_away() {
     );
     assert!(pressed.contains(&egui::ViewportCommand::CursorVisible(false)));
     editor
-        .run_command(crate::command::commands::canvas::Select {
+        .run_command(canvas::Select {
             nodes: Default::default(),
             wires: Default::default(),
         })
@@ -245,7 +254,6 @@ fn the_cursor_comes_back_when_the_dragged_number_goes_away() {
 /// or from `graph.set_pin_value`, whose answer says so.
 #[test]
 fn a_value_past_the_domain_is_brought_into_it() {
-    use slots::prelude::NormalizedValue;
     let mut editor = TestEditor::new();
     let value = place_value(&mut editor, "value.normalized");
     set_spin_button(&mut editor, 0, 3.0);
@@ -254,16 +262,19 @@ fn a_value_past_the_domain_is_brought_into_it() {
         Some(Value::Normalized(NormalizedValue(1.0)))
     );
 
-    let answer = editor.run_command_json(crate::command::commands::graph::SetPinValue {
+    let answer = editor.run_command_json(SetPinValue {
         node: value,
-        pin: slots::SlotId::new(VALUE_INPUT).unwrap(),
+        pin: SlotId::new(VALUE_INPUT).unwrap(),
         value: Some(Value::Normalized(NormalizedValue(-2.0))),
     });
     assert_eq!(
         set_on(&editor, value, VALUE_INPUT),
         Some(Value::Normalized(NormalizedValue(0.0)))
     );
-    assert!(answer.to_string().contains("domain"), "{answer}");
+    assert_eq!(
+        answer["set"],
+        serde_json::to_value(Value::Normalized(NormalizedValue(0.0))).unwrap()
+    );
 }
 
 /// A colour is a picker: shown, it sets nothing - the round trip through

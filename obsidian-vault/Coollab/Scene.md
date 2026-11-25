@@ -95,7 +95,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 ## Design friction, from step 7 items 11-14 (Values and Input defaults as inputs no wire feeds)
 
 - The colour widget is egui's picker, which works in linear [0, 1]: a `Color` typed past 1 comes back clamped once edited (`TODO(Color)` in `inspector/value_widgets.rs`; `Radiance` is edited as a colour plus an intensity in stops, `light_editor`), and its popup reports no release, so a picker's edits merge into one undo entry until the next command.
-- An `EditingSpec`'s soft range has both ends or none: an ISF input with a MIN and no MAX loses its MIN, and ISF's per-axis Point2D MIN/MAX became one range over both axes (`270-Editing Specs and Authored Defaults.md`). A one-sided range, or a range per component, if a widget needs one?
+- ISF's per-axis Point2D MIN/MAX became one soft range over both axes (`270-Editing Specs and Authored Defaults.md`). A range per component, if a widget needs one?
 
 ## Design friction, from step 7a of the particle plan (entries, the particle scene)
 

@@ -374,8 +374,13 @@ pub(super) fn value_input_of_type(
                 Some(as_int) => EnumValue::from_int(*as_int, &options),
                 None => EnumValue::from_option(&options[0]), // VALUES is non-empty (checked above)
             };
-            let identity = IDENTITY.map(|as_int| Value::Enum(EnumValue::from_int(as_int, &options)));
-            (Value::Enum(default), identity, EditingSpec::of_options(options))
+            let identity =
+                IDENTITY.map(|as_int| Value::Enum(EnumValue::from_int(as_int, &options)));
+            (
+                Value::Enum(default),
+                identity,
+                EditingSpec::of_options(options),
+            )
         }
         isf::InputType::Color {
             DEFAULT, IDENTITY, ..

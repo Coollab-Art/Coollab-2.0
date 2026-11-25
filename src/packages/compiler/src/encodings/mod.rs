@@ -297,7 +297,7 @@ mod tests {
         Produces, RadianceToColor, SimpleType, SlotId,
     };
     use slots::{
-        Accepts, ResolvedConversion, ResolvedReading, Encoding, RadianceUnit, SlotType, TypeKind,
+        Accepts, Encoding, RadianceUnit, ResolvedConversion, ResolvedReading, SlotType, TypeKind,
         WireReading,
     };
 

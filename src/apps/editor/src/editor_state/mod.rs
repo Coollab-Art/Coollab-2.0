@@ -52,7 +52,6 @@ use crate::color_emoji::ColorEmoji;
 use crate::command::server::{Server, task_event};
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::debug_options::{self, DebugMenu};
-use crate::number_widget;
 use crate::directories::Directories;
 use crate::document::{AssetId, Document, NodeId, NodeIdMinter, SceneId};
 use crate::errors::{Errors, StatusKey};
@@ -66,6 +65,7 @@ use crate::import_prompt::LargeImport;
 use crate::logging::LibraryEvents;
 use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
+use crate::number_widget;
 use crate::preview::PreviewTexture;
 use crate::preview_capture::PreviewCaptures;
 use crate::preview_png::WindowCaptureSender;
@@ -313,7 +313,7 @@ impl EditorState {
         let queue = runtime.gpu().queue.clone();
 
         egui_extras::install_image_loaders(egui_ctx);
-        number_widget::install_guard(egui_ctx);
+        number_widget::install_cursor_guard(egui_ctx);
         // The theme follows on the first frame, once the settings are read.
         theme::install_fonts(egui_ctx);
         let egui_renderer = egui_wgpu::Renderer::new(

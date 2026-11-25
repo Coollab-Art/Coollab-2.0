@@ -571,7 +571,7 @@ mod tests {
     use crate::command::History;
     use crate::document::new_scene_id;
     use crate::document::test_support::*;
-    use crate::document::{AssetFile, NodeIdMinter, input_id};
+    use crate::document::{AssetFile, NodeIdMinter, input_id, own_value_input};
     use slots::prelude::NumberValue;
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -1168,7 +1168,7 @@ mod tests {
         .unwrap();
         Edit::SetPinValue {
             id,
-            input: input_id(coollab_formats::VALUE_INPUT),
+            input: own_value_input(),
             value: Some(Value::Normalized(NormalizedValue(3.0))),
         }
         .apply(&mut document)

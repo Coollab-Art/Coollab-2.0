@@ -111,23 +111,21 @@ impl DeclaredInput {
         Ok(slot)
     }
 
-    /// Its identity, read as its default is, and inside its domain.
+    /// Its identity, read as its default is (an Enum's, an option's id), and
+    /// inside its domain.
     fn identity_value(&self, slot: &InputSlot) -> Result<Option<Value>> {
         let Some(payload) = &self.identity else {
             return Ok(None);
         };
-        let kind = *self.slot_type.kind();
-        if kind == TypeKind::Enum {
-            return Err(unsupported_error!("an Enum's identity"));
-        }
-        let identity = Value::from_payload(kind, payload).context("reading its identity")?;
-        if let (Some(domain), Some(components)) = (slot.domain(), identity.float_components()) {
-            for component in components {
-                if domain.fitted(*component, kind)? != *component {
-                    return Err(user_error!("its identity {component} is outside its domain")
-                        .fix("pick an identity inside its domain, or widen the domain"));
-                }
+        let identity = match self.slot_type.kind() {
+            TypeKind::Enum => {
+                Value::Enum(self.enum_option(payload, "identity", slot.editing_spec.options())?)
             }
+            kind => Value::from_payload(*kind, payload).context("reading its identity")?,
+        };
+        if slot.fitted_if_outside(&identity)?.is_some() {
+            return Err(user_error!("its identity {payload} is outside its domain")
+                .fix("pick an identity inside its domain, or widen the domain"));
         }
         Ok(Some(identity))
     }
@@ -177,26 +175,39 @@ impl DeclaredInput {
     }
 
     fn enum_default(&self, options: &[EnumOption]) -> Result<EnumValue> {
+        match &self.default {
+            Some(payload) => self.enum_option(payload, "default", options),
+            None => options
+                .first()
+                .map(EnumValue::from_option)
+                .ok_or_else(|| user_error!("an Enum has no option").fix("list its options")),
+        }
+    }
+
+    /// The option `payload`, its `what` (its default, its identity), names
+    /// by its id.
+    fn enum_option(
+        &self,
+        payload: &serde_json::Value,
+        what: &str,
+        options: &[EnumOption],
+    ) -> Result<EnumValue> {
         let listed = || {
             (self.options.iter())
                 .map(|option| format!("`{option}`"))
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        match &self.default {
-            Some(serde_json::Value::String(label)) => {
+        match payload {
+            serde_json::Value::String(label) => {
                 match options.iter().find(|option| option.as_string == *label) {
                     Some(option) => Ok(EnumValue::from_option(option)),
-                    None => Err(user_error!("its default `{label}` is none of its options")
+                    None => Err(user_error!("its {what} `{label}` is none of its options")
                         .fix(format!("pick one of {}", listed()))),
                 }
             }
-            Some(other) => Err(user_error!("its default {other} is not an option's id")
+            other => Err(user_error!("its {what} {other} is not an option's id")
                 .fix(format!("pick one of {}", listed()))),
-            None => options
-                .first()
-                .map(EnumValue::from_option)
-                .ok_or_else(|| user_error!("an Enum has no option").fix("list its options")),
         }
     }
 
@@ -371,19 +382,29 @@ mod tests {
         );
         let slots = declared_input_slots(&declared).unwrap();
         assert_eq!(
-            slots[0].fitted(&Value::Number(NumberValue(3.0))).unwrap(),
+            slots[0]
+                .fitted_if_outside(&Value::Number(NumberValue(3.0)))
+                .unwrap(),
             Some(Value::Number(NumberValue(1.0)))
         );
-        assert_eq!(slots[0].fitted(&Value::Number(NumberValue(0.5))).unwrap(), None);
         assert_eq!(
-            slots[1].fitted(&Value::Integer(IntegerValue(-4))).unwrap(),
+            slots[0]
+                .fitted_if_outside(&Value::Number(NumberValue(0.5)))
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            slots[1]
+                .fitted_if_outside(&Value::Integer(IntegerValue(-4)))
+                .unwrap(),
             Some(Value::Integer(IntegerValue(1)))
         );
     }
 
     #[test]
     fn an_identity_is_read_as_its_default_is_and_refused_outside_its_domain() {
-        let identity = |json: &str| declared_input_slots(&read(json)).map(|slots| slots[0].identity.clone());
+        let identity =
+            |json: &str| declared_input_slots(&read(json)).map(|slots| slots[0].identity.clone());
         assert_eq!(
             identity(r#"[{"id": "gain", "type": {"kind": "Number"}, "identity": 1.0}]"#).unwrap(),
             Some(Value::Number(NumberValue(1.0)))
@@ -394,6 +415,23 @@ mod tests {
                      "domain": {"min": {"Inclusive": 0.0}, "max": "Unbounded"}}]"#
             )
             .is_err()
+        );
+        assert!(
+            identity(
+                r#"[{"id": "count", "type": {"kind": "Integer"}, "identity": 0,
+                     "domain": {"min": {"Inclusive": 1.0}, "max": "Unbounded"}}]"#
+            )
+            .is_err(),
+            "an integer's identity is checked too"
+        );
+        assert_eq!(
+            identity(r#"[{"id": "mode", "type": {"kind": "Enum"}, "options": ["calm", "wild"], "identity": "calm"}]"#)
+                .unwrap()
+                .and_then(|identity| match identity {
+                    Value::Enum(option) => option.as_str().map(str::to_owned),
+                    _ => None,
+                }),
+            Some("calm".to_owned())
         );
     }
 

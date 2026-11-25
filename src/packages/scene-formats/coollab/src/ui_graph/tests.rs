@@ -586,9 +586,9 @@ mod scenes_of_numbers {
     use scene_format::SceneFormat;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
-        Accepts, ResolvedDomainFit, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot,
-        InputSlotContract, IntWidth, Interface, KindStep, NormalizedToNumber, NormalizedWidth,
-        OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, TypeKind, WireReading,
+        Accepts, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot, InputSlotContract,
+        IntWidth, Interface, KindStep, NormalizedToNumber, NormalizedWidth, OutputSlot,
+        OutputSlotContract, Produces, ResolvedDomainFit, SimpleType, SlotId, TypeKind, WireReading,
     };
     use tasks::TaskContext;
 

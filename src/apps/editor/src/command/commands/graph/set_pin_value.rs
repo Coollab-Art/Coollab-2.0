@@ -14,9 +14,10 @@ use utils::{OptionExt, Result};
 /// what a widget in the Inspector sends - a Value UiNode's value and an Input
 /// UiNode's default among them (their input `own_value`), which recompiles
 /// nothing, but on a rule's `drive_<role>` toggle, which does: turning one
-/// on turns the other rules' toggles of that attribute off, and says so.
-/// Consecutive values on the same pin merge into one undo entry, which
-/// `EndEntry` with the same key closes.
+/// on turns the other rules' toggles of that attribute off, and says so. A
+/// value outside the pin's domain is brought into it (clamped, or wrapped
+/// round a cycle), and the answer says so. Consecutive values on the same
+/// pin merge into one undo entry, which `EndEntry` with the same key closes.
 #[derive(Deserialize, JsonSchema)]
 pub struct SetPinValue {
     pub node: NodeId,
@@ -38,17 +39,18 @@ impl SetPinValue {
 }
 
 impl Command for SetPinValue {
-    /// A value outside the pin's domain is brought into it (clamped, or
-    /// wrapped round a cycle) rather than refused, and the answer says so.
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let input = input_id(self.pin.as_str());
         let pin = (ctx.document.node(self.node))
-            .and_then(|node| node.payload.scene_input(input.clone()))
+            .and_then(|node| node.payload.scene_input(input))
             .with_internal_context(|| {
-                format!("node {} has no pin \"{}\", which availability checked", self.node, self.pin)
+                format!(
+                    "node {} has no pin \"{}\", which availability checked",
+                    self.node, self.pin
+                )
             })?;
         let fitted = match &self.value {
-            Some(value) => pin.fitted(value)?,
+            Some(value) => pin.fitted_if_outside(value)?,
             None => None,
         };
         let output = match &fitted {

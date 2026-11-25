@@ -1,8 +1,7 @@
-use crate::number_widget::NumberWidget;
+use crate::number_widget::{NumberWidget, gesture_ended};
 use egui::{Response, RichText, Ui};
 use slots::prelude::*;
-use slots::{ColorSpace, DragSpeed, EditingSpec, InputSlot, SoftRange, TypeKind, ValueRange};
-use utils::FloatBits;
+use slots::{ColorSpace, DragSpeed, InputSlot, SoftRange, TypeKind, ValueRange};
 
 /// A widget editing `value`, of `slot`, as its editing spec says, what it
 /// holds once edited, and whether the gesture ended (a drag released, a
@@ -18,21 +17,18 @@ pub(super) fn value_widget(
     value: &Value,
     slot: &InputSlot,
 ) -> Option<(Value, bool)> {
-    let drag_ended = |response: &Response| response.drag_stopped() || response.lost_focus();
     let mut edited = value.clone();
     let released = if let Some(components) = edited.float_components_mut() {
-        drag_ended(&component_widgets(ui, components, value.kind(), slot))
+        gesture_ended(&component_widgets(ui, components, value.kind(), slot))
     } else if let Some(components) = edited.integer_components_mut() {
-        drag_ended(&component_widgets(ui, components, value.kind(), slot))
+        gesture_ended(&component_widgets(ui, components, value.kind(), slot))
     } else {
         match &mut edited {
             Value::Bool(BoolValue(checked)) => ui.checkbox(checked, "").changed(),
-            Value::Text(TextValue(text)) => drag_ended(&ui.text_edit_singleline(text)),
+            Value::Text(TextValue(text)) => ui.text_edit_singleline(text).lost_focus(),
             Value::Color(color) => color_picker(ui, color),
             Value::Radiance(radiance) => radiance_editor(ui, radiance),
-            Value::Enum(selected) => {
-                enum_dropdown(ui, id, selected, slot.editing_spec.options())
-            }
+            Value::Enum(selected) => enum_dropdown(ui, id, selected, slot.editing_spec.options()),
             // A number or a vector of them, edited above, or a type no
             // widget edits yet.
             _ => {
@@ -44,14 +40,9 @@ pub(super) fn value_widget(
     Some((edited, released))
 }
 
-/// Whether [`value_widget`] edits `value` with number widgets, which a soft
-/// range spans.
-pub(super) fn is_edited_by_number_widgets(value: &Value) -> bool {
-    value.float_components().is_some() || value.integer_components().is_some()
-}
-
-/// A number widget per component, in a row, each edited as `slot`'s spec
-/// says, its domain and identity applying to each: their responses as one.
+/// A number widget per component, in a row sharing its width, each edited
+/// as `slot`'s spec says, its domain and identity applying to each: their
+/// responses as one.
 fn component_widgets<T: egui::emath::Numeric>(
     ui: &mut Ui,
     components: &mut [T],
@@ -62,12 +53,13 @@ fn component_widgets<T: egui::emath::Numeric>(
     let domain = slot.domain();
     let speed = spec.drag_speed(domain.as_ref(), kind);
     let range = spec.display_range(domain.as_ref());
-    let identity = slot.identity.as_ref().map(components_of).unwrap_or_default();
+    let identity = (slot.identity.as_ref())
+        .and_then(Value::numeric_components)
+        .unwrap_or_default();
     let count = components.len().max(1) as f32;
     ui.horizontal(|ui| {
         let gaps = ui.spacing().item_spacing.x * (count - 1.0);
         let width = ((ui.available_width() - gaps) / count).clamp(48.0, 160.0);
-        let height = ui.spacing().interact_size.y;
         let mut all: Option<Response> = None;
         for (index, component) in components.iter_mut().enumerate() {
             let widget = NumberWidget::new(component)
@@ -76,8 +68,9 @@ fn component_widgets<T: egui::emath::Numeric>(
                 .domain(domain)
                 .identity(identity.get(index).copied())
                 .step(spec.step)
-                .precision(spec.precision);
-            let response = ui.add_sized([width, height], widget);
+                .precision(spec.precision)
+                .width(width);
+            let response = ui.add(widget);
             all = Some(match all {
                 Some(all) => all.union(response),
                 None => response,
@@ -87,21 +80,6 @@ fn component_widgets<T: egui::emath::Numeric>(
     })
     .inner
     .unwrap_or_else(|| ui.label(""))
-}
-
-/// The numbers `value` holds, integers widened.
-fn components_of(value: &Value) -> Vec<f64> {
-    match (value.float_components(), value.integer_components()) {
-        (Some(components), _) => components.to_vec(),
-        (None, Some(components)) => components.iter().map(|&component| component as f64).collect(),
-        (None, None) => Vec::new(),
-    }
-}
-
-/// How fast a drag over `range`, a range with no input around it, goes: as
-/// an input showing it would ([`EditingSpec::drag_speed`]).
-fn speed_across(range: ValueRange) -> DragSpeed {
-    EditingSpec::of_soft_range(range.min.0, range.max.0).drag_speed(None, TypeKind::Number)
 }
 
 /// The picker's colour is linear, a colour value sRGB with straight alpha
@@ -150,18 +128,18 @@ fn radiance_editor(ui: &mut Ui, radiance: &mut RadianceValue) -> bool {
     ui.horizontal(|ui| {
         let (picked, picker_ended) =
             color_button_gesture(ui, |ui| ui.color_edit_button_rgba_unmultiplied(&mut tint));
-        let dragged = ui.add_sized(
-            [96.0, ui.spacing().interact_size.y],
+        let dragged = ui.add(
             NumberWidget::new(&mut stops)
                 .speed(DragSpeed::Linear { per_cm: 1.0 })
-                .suffix(" stops"),
+                .suffix(" stops")
+                .width(96.0),
         );
         if picked.changed() || dragged.changed() {
             let intensity = stops.exp2();
             let [r, g, b, a] = tint;
             *radiance = RadianceValue::new(r * intensity, g * intensity, b * intensity, a);
         }
-        picker_ended || dragged.drag_stopped() || dragged.lost_focus()
+        picker_ended || gesture_ended(&dragged)
     })
     .inner
 }
@@ -223,20 +201,17 @@ fn enum_dropdown(
 
 /// A number widget per end of `range`.
 pub(super) fn range_drags(ui: &mut Ui, range: &mut ValueRange, released: &mut bool) {
-    let speed = speed_across(*range);
+    let speed = DragSpeed::across(*range);
     for end in [&mut range.min.0, &mut range.max.0] {
-        let response = ui.add_sized(
-            [72.0, ui.spacing().interact_size.y],
-            NumberWidget::new(end).speed(speed),
-        );
-        *released |= response.drag_stopped() || response.lost_focus();
+        let response = ui.add(NumberWidget::new(end).speed(speed).width(72.0));
+        *released |= gesture_ended(&response);
     }
 }
 
 /// A number widget per end of `range`, dragged at `speed`, each with a
 /// toggle making it infinite; an end made finite starts at `value_now`.
-/// Dragging one end past the other moves that one along, so the range is
-/// never empty.
+/// Setting one end past the other takes the other along
+/// ([`SoftRange::set_min`]), so the range is never empty.
 pub(super) fn soft_range_ends(
     ui: &mut Ui,
     range: &mut SoftRange,
@@ -244,23 +219,24 @@ pub(super) fn soft_range_ends(
     value_now: f64,
     released: &mut bool,
 ) {
-    for (end, label) in [(&mut range.min, "no min"), (&mut range.max, "no max")] {
+    type Setter = fn(&mut SoftRange, Option<f64>);
+    let ends: [(Option<f64>, &str, Setter); 2] = [
+        (range.min(), "no min", SoftRange::set_min),
+        (range.max(), "no max", SoftRange::set_max),
+    ];
+    for (end, label, set) in ends {
         let mut infinite = end.is_none();
         if ui.checkbox(&mut infinite, label).changed() {
-            *end = (!infinite).then_some(FloatBits(value_now));
+            set(range, (!infinite).then_some(value_now));
             *released = true;
+            continue;
         }
-        if let Some(FloatBits(end)) = end {
-            let response = ui.add_sized(
-                [72.0, ui.spacing().interact_size.y],
-                NumberWidget::new(end).speed(speed),
-            );
-            *released |= response.drag_stopped() || response.lost_focus();
+        if let Some(mut end) = end {
+            let response = ui.add(NumberWidget::new(&mut end).speed(speed).width(72.0));
+            if response.changed() {
+                set(range, Some(end));
+            }
+            *released |= gesture_ended(&response);
         }
-    }
-    if let (Some(min), Some(max)) = (&mut range.min, &mut range.max)
-        && min.0 > max.0
-    {
-        *max = *min;
     }
 }

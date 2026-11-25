@@ -11,8 +11,8 @@ use crate::operations::{
     OpUninitializedImage, TargetFormat,
 };
 use slots::{
-    AlphaEncoding, ResolvedReading, ColorLosses, ColorRange, ColorSpace, ColorStorage, Encoding,
-    FloatWidth, SlotType, TypeKind,
+    AlphaEncoding, ColorLosses, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
+    ResolvedReading, SlotType, TypeKind,
 };
 
 fn image_encoding_type() -> DataType {

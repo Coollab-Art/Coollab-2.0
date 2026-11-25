@@ -4,22 +4,24 @@
 //! to type it, as a math expression. A fill shows where the value sits in
 //! the range it shows, from the value where the input does nothing. The
 //! cursor is hidden while dragging and comes back where it was pressed
-//! (`pointer`).
+//! (`pointer`). See `299-Number Widget.md`.
 
 mod math;
 mod pointer;
 mod ruler;
 
-pub use pointer::install_guard;
+pub use math::POINTS_PER_CM;
+pub use pointer::install_cursor_guard;
 
 use egui::emath::Numeric;
 use egui::{
-    Color32, CursorIcon, Event, Id, Key, Pos2, Response, Sense, Stroke, TextEdit, Ui, Widget,
+    CursorIcon, Event, Id, Key, Pos2, Rect, Response, Sense, Stroke, TextEdit, Ui, Widget,
     WidgetInfo, vec2,
 };
-use math::{LogMapping, POINTS_PER_CM, fill, fill_anchor, near_zero, position_travel, speed_multiplier};
+use math::{LogMapping, fill, fill_anchor, near_zero, speed_multiplier, travel_in_position};
 use ruler::RulerScale;
-use slots::{Domain, DragSpeed, SoftRange, Step, TypeKind};
+use slots::{Bound, Domain, DragSpeed, EditingSpec, ResolvedDomainFit, SoftRange, Step, TypeKind};
+use utils::{Error, Result, ResultExt, user_error};
 
 /// A number dragged or typed. Edits stay inside `domain` (clamped, or
 /// wrapped round a cycle); a value already outside it is shown as it is,
@@ -32,19 +34,34 @@ pub struct NumberWidget<'a, T: Numeric> {
     identity: Option<f64>,
     step: Option<Step>,
     precision: Option<u8>,
-    suffix: String,
+    suffix: &'a str,
+    width_in_points: Option<f32>,
+}
+
+/// Whether the gesture editing a number ended this frame - a drag released,
+/// a typed value committed, a value set at once (by a screen reader or an
+/// agent) - closing the undo entry its edits merge into.
+pub fn gesture_ended(response: &Response) -> bool {
+    response.drag_stopped()
+        || response.lost_focus()
+        || (response.changed() && !response.dragged() && !response.has_focus())
 }
 
 /// A drag in progress, in the widget's memory.
 #[derive(Clone, Copy, Debug)]
 struct Drag {
     press: Pos2,
-    /// The value unsnapped on a linear scale, the position on a logarithmic
-    /// one: what travel moves, snapped only when written.
-    position: f64,
-    /// Points travelled up since the press (down negative).
-    up: f64,
-    mapping: Option<LogMapping>,
+    up_in_points: f64,
+    position: DragPosition,
+}
+
+/// Where a drag holds the value, apart from snapping: what travel moves.
+#[derive(Clone, Copy, Debug)]
+enum DragPosition {
+    /// The value itself, unsnapped.
+    Linear(f64),
+    /// A position in decades, which `mapping` turns into a value.
+    Logarithmic { position: f64, mapping: LogMapping },
 }
 
 /// The text being typed, in the widget's memory, and why the last try did
@@ -52,23 +69,23 @@ struct Drag {
 #[derive(Clone, Debug, Default)]
 struct Typing {
     text: String,
-    refused: Option<String>,
-    focused_once: bool,
+    refused: Option<Error>,
+    focus_requested: bool,
 }
 
 impl<'a, T: Numeric> NumberWidget<'a, T> {
+    /// Dragged as an input declaring nothing would be.
     pub fn new(value: &'a mut T) -> Self {
         Self {
             value,
-            speed: DragSpeed::Linear {
-                per_cm: if T::INTEGRAL { 1.0 } else { 0.1 },
-            },
+            speed: EditingSpec::default().drag_speed(None, kind_of::<T>()),
             range: SoftRange::default(),
             domain: None,
             identity: None,
             step: None,
             precision: None,
-            suffix: String::new(),
+            suffix: "",
+            width_in_points: None,
         }
     }
 
@@ -98,196 +115,261 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
         Self { precision, ..self }
     }
 
-    pub fn suffix(self, suffix: impl Into<String>) -> Self {
+    pub fn suffix(self, suffix: &'a str) -> Self {
+        Self { suffix, ..self }
+    }
+
+    /// Twice an interaction's width when none is given.
+    pub fn width(self, width_in_points: f32) -> Self {
         Self {
-            suffix: suffix.into(),
+            width_in_points: Some(width_in_points),
             ..self
         }
     }
+}
 
-    fn kind() -> TypeKind {
-        if T::INTEGRAL {
-            TypeKind::Integer
-        } else {
-            TypeKind::Number
-        }
-    }
-
-    /// `value` as the widget writes it: inside the domain, on the step, a
-    /// whole number for an integer.
-    fn written(&self, value: f64) -> f64 {
-        let value = self.fitted(value);
-        let value = match self.step {
-            Some(step) => self.fitted(step.snapped(value)),
-            None => value,
-        };
-        if T::INTEGRAL { value.round() } else { value }
-    }
-
-    fn fitted(&self, value: f64) -> f64 {
-        match &self.domain {
-            Some(domain) => domain.fitted(value, Self::kind()).unwrap_or(value),
-            None => value,
-        }
-    }
-
-    fn is_logarithmic(&self) -> bool {
-        matches!(self.speed, DragSpeed::Logarithmic { .. })
-    }
-
-    fn formatted(&self, value: f64) -> String {
-        let number = match self.precision {
-            Some(decimals) => format!("{value:.0$}", usize::from(decimals)),
-            None if T::INTEGRAL => format!("{value}"),
-            None => egui::emath::format_with_decimals_in_range(value, 0..=6),
-        };
-        format!("{number}{}", self.suffix)
+/// The kind a number of `T` is fitted and dragged as.
+fn kind_of<T: Numeric>() -> TypeKind {
+    if T::INTEGRAL {
+        TypeKind::Integer
+    } else {
+        TypeKind::Number
     }
 }
 
 impl<T: Numeric> Widget for NumberWidget<'_, T> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let height = ui.spacing().interact_size.y;
-        let width = ui.available_width().max(ui.spacing().interact_size.x);
-        let (id, rect) = ui.allocate_space(vec2(width, height));
-        let typing_id = id.with("typing");
-        if let Some(typing) = ui.data(|data| data.get_temp::<Typing>(typing_id)) {
-            return self.typing(ui, id, rect, typing);
-        }
-        let mut response = ui.interact(rect, id, Sense::click_and_drag());
+        let width = (self.width_in_points).unwrap_or(2.0 * ui.spacing().interact_size.x);
+        let (id, rect) = ui.allocate_space(vec2(width, ui.spacing().interact_size.y));
         let before = self.value.to_f64();
-        let mut value = before;
-
-        ui.input(|input| {
-            use egui::accesskit::{Action, ActionData};
-            for request in input.accesskit_action_requests(id, Action::SetValue) {
-                if let Some(ActionData::NumericValue(set)) = request.data {
-                    value = self.written(set);
+        let (value, response) = {
+            let field = Field::new(&self);
+            match ui.data(|data| data.get_temp::<Typing>(id.with("typing"))) {
+                Some(typing) => {
+                    let (typed, response) = field.typing(ui, id, rect, typing);
+                    (typed.unwrap_or(before), response)
                 }
+                None => field.shown(ui, id, rect, before),
             }
-            let steps = input.num_accesskit_action_requests(id, Action::Increment) as f64
-                - input.num_accesskit_action_requests(id, Action::Decrement) as f64;
-            if steps != 0.0 {
-                let by = self.step.map_or_else(
-                    || position_travel(POINTS_PER_CM, self.speed, 1.0),
-                    |step| step.size.0,
-                );
-                value = self.written(value + steps * by);
-            }
-        });
-
-        let drag_id = id.with("drag");
-        if response.drag_started()
-            && let Some(press) = ui.input(|input| input.pointer.press_origin())
-        {
-            let mapping = match self.speed {
-                DragSpeed::Logarithmic { decades_per_cm } => Some(LogMapping::new(
-                    near_zero(self.step.map(|step| step.size.0), &self.range),
-                    decades_per_cm,
-                )),
-                DragSpeed::Linear { .. } => None,
-            };
-            let position = match mapping {
-                Some(mapping) => mapping.position_of(value),
-                None => value,
-            };
-            let drag = Drag {
-                press,
-                position,
-                up: 0.0,
-                mapping,
-            };
-            ui.data_mut(|data| data.insert_temp(drag_id, drag));
-            pointer::hide(ui.ctx(), id, press);
-        }
-        if response.dragged()
-            && let Some(mut drag) = ui.data(|data| data.get_temp::<Drag>(drag_id))
-        {
-            let travel = pointer::travel(ui);
-            drag.up -= f64::from(travel.y);
-            let multiplier = speed_multiplier(drag.up);
-            drag.position += position_travel(f64::from(travel.x), self.speed, multiplier);
-            drag.position = match drag.mapping {
-                // Bounded in its own space, so a drag far past a bound
-                // turns back at once.
-                Some(mapping) => match &self.domain {
-                    Some(domain) if !domain.is_periodic() => {
-                        let at = |bound: slots::Bound| bound.value().map(|end| mapping.position_of(end));
-                        drag.position
-                            .max(at(domain.min()).unwrap_or(f64::NEG_INFINITY))
-                            .min(at(domain.max()).unwrap_or(f64::INFINITY))
-                    }
-                    Some(_) | None => drag.position,
-                },
-                None => self.fitted(drag.position),
-            };
-            value = self.written(match drag.mapping {
-                Some(mapping) => mapping.value_at(drag.position),
-                None => drag.position,
-            });
-            ui.data_mut(|data| data.insert_temp(drag_id, drag));
-            let scale = match drag.mapping {
-                Some(mapping) => RulerScale::Logarithmic {
-                    position: drag.position,
-                    decades_per_point: position_travel(1.0, self.speed, multiplier),
-                    mapping,
-                },
-                None => RulerScale::Linear {
-                    value: drag.position,
-                    value_per_point: position_travel(1.0, self.speed, multiplier),
-                },
-            };
-            ruler::show(ui.ctx(), id, drag.press, &scale, multiplier);
-        }
-        if response.drag_stopped() {
-            ui.data_mut(|data| data.remove::<Drag>(drag_id));
-            pointer::restore(ui.ctx());
-        }
-
-        if (response.clicked() || response.double_clicked()) && !response.dragged() {
-            let typing = Typing {
-                text: format!("{value}"),
-                ..Typing::default()
-            };
-            ui.data_mut(|data| data.insert_temp(typing_id, typing));
-            ui.ctx().request_repaint();
-        }
-
+        };
         if value != before {
             *self.value = T::from_f64(value);
-            response.mark_changed();
         }
-        response = response.on_hover_cursor(CursorIcon::ResizeHorizontal);
-        self.paint(ui, &response, value);
-        response.widget_info(|| WidgetInfo::drag_value(ui.is_enabled(), value));
-        ui.ctx().accesskit_node_builder(response.id, |builder| {
-            use egui::accesskit::Action;
-            builder.add_action(Action::SetValue);
-            builder.add_action(Action::Increment);
-            builder.add_action(Action::Decrement);
-            builder.clear_label();
-            builder.set_value(self.formatted(value));
-        });
         response
     }
 }
 
 impl<T: Numeric> NumberWidget<'_, T> {
+    fn formatted(&self, value: f64) -> String {
+        let mut text = match self.precision {
+            Some(decimals) => format!("{value:.0$}", usize::from(decimals)),
+            None if T::INTEGRAL => format!("{value}"),
+            None => egui::emath::format_with_decimals_in_range(value, 0..=6),
+        };
+        text.push_str(self.suffix);
+        text
+    }
+}
+
+/// A widget with its domain's fit resolved for the frame: a domain holding
+/// no value of its kind fits nothing, and the field says so (`unfit`).
+struct Field<'w, 'a, T: Numeric> {
+    widget: &'w NumberWidget<'a, T>,
+    fit: Option<ResolvedDomainFit>,
+    unfit: Option<Error>,
+    log_mapping: Option<LogMapping>,
+}
+
+impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
+    fn new(widget: &'w NumberWidget<'a, T>) -> Self {
+        let fit = (widget.domain.as_ref()).map(|domain| domain.default_fit(kind_of::<T>()));
+        let (fit, unfit) = match fit.transpose() {
+            Ok(fit) => (fit, None),
+            Err(error) => (None, Some(error)),
+        };
+        let log_mapping = match widget.speed {
+            DragSpeed::Logarithmic { decades_per_cm } => Some(LogMapping::new(
+                near_zero(widget.step.map(Step::size), &widget.range),
+                decades_per_cm,
+            )),
+            DragSpeed::Linear { .. } => None,
+        };
+        Self {
+            widget,
+            fit,
+            unfit,
+            log_mapping,
+        }
+    }
+
+    fn fitted(&self, value: f64) -> f64 {
+        self.fit.map_or(value, |fit| fit.fitted(value))
+    }
+
+    /// `value` as a drag writes it: on the step, then as a typed value is.
+    fn written(&self, value: f64) -> f64 {
+        let snapped = (self.widget.step).map_or(value, |step| step.snapped(self.fitted(value)));
+        self.typed_written(snapped)
+    }
+
+    /// `value` as a typed one is written: inside the domain, a whole number
+    /// for an integer, but not snapped - a typed value is taken as typed.
+    fn typed_written(&self, value: f64) -> f64 {
+        let value = self.fitted(value);
+        if T::INTEGRAL { value.round() } else { value }
+    }
+
+    /// The field shown, not typed into: the value its interactions leave,
+    /// from `before`, and its response.
+    fn shown(&self, ui: &mut Ui, id: Id, rect: Rect, before: f64) -> (f64, Response) {
+        let mut response = ui.interact(rect, id, Sense::click_and_drag());
+        let value = self.edited(ui, &response, before);
+        if value != before {
+            response.mark_changed();
+        }
+        response = response.on_hover_cursor(CursorIcon::ResizeHorizontal);
+        if let Some(unfit) = &self.unfit {
+            response = response.on_hover_ui(|ui| {
+                ui.label(unfit.to_string());
+            });
+        }
+        self.paint(ui, &response, value);
+        self.describe(ui, &response, value);
+        (value, response)
+    }
+
+    /// The value this frame's interactions leave, from `value`: a screen
+    /// reader's or an agent's requests, a drag, a click opening the typing.
+    fn edited(&self, ui: &Ui, response: &Response, value: f64) -> f64 {
+        let id = response.id;
+        let mut value = self.accessibility_requests(ui, id, value);
+        let drag_id = id.with("drag");
+        if response.drag_started()
+            && let Some(press) = ui.input(|input| input.pointer.press_origin())
+        {
+            self.start_drag(ui, id, press, value);
+        }
+        if response.dragged()
+            && let Some(drag) = ui.data(|data| data.get_temp::<Drag>(drag_id))
+        {
+            value = self.continue_drag(ui, id, drag);
+        }
+        if response.drag_stopped() {
+            ui.data_mut(|data| data.remove::<Drag>(drag_id));
+            pointer::restore(ui.ctx());
+        }
+        if (response.clicked() || response.double_clicked()) && !response.dragged() {
+            let typing = Typing {
+                text: format!("{value}"),
+                ..Typing::default()
+            };
+            ui.data_mut(|data| data.insert_temp(id.with("typing"), typing));
+            ui.ctx().request_repaint();
+        }
+        value
+    }
+
+    /// `value` after this frame's screen reader or agent requests: a value
+    /// set, or steps up or down - each the step, else a cm of drag.
+    fn accessibility_requests(&self, ui: &Ui, id: Id, value: f64) -> f64 {
+        use egui::accesskit::{Action, ActionData};
+        let (set, steps) = ui.input(|input| {
+            let set = (input.accesskit_action_requests(id, Action::SetValue))
+                .filter_map(|request| match request.data {
+                    Some(ActionData::NumericValue(set)) => Some(set),
+                    _ => None,
+                })
+                .last();
+            let steps = input.num_accesskit_action_requests(id, Action::Increment) as f64
+                - input.num_accesskit_action_requests(id, Action::Decrement) as f64;
+            (set, steps)
+        });
+        let value = set.map_or(value, |set| self.written(set));
+        if steps == 0.0 {
+            return value;
+        }
+        let a_cm = travel_in_position(POINTS_PER_CM, self.widget.speed, 1.0);
+        self.written(match (self.widget.step, self.log_mapping) {
+            (Some(step), _) => value + steps * step.size(),
+            (None, Some(mapping)) => mapping.value_at(mapping.position_of(value) + steps * a_cm),
+            (None, None) => value + steps * a_cm,
+        })
+    }
+
+    fn start_drag(&self, ui: &Ui, id: Id, press: Pos2, value: f64) {
+        let position = match self.log_mapping {
+            Some(mapping) => DragPosition::Logarithmic {
+                position: mapping.position_of(value),
+                mapping,
+            },
+            None => DragPosition::Linear(value),
+        };
+        let drag = Drag {
+            press,
+            up_in_points: 0.0,
+            position,
+        };
+        ui.data_mut(|data| data.insert_temp(id.with("drag"), drag));
+        pointer::hide(ui.ctx(), id, press);
+    }
+
+    /// The value this frame's travel moves `drag` to; draws the ruler.
+    fn continue_drag(&self, ui: &Ui, id: Id, mut drag: Drag) -> f64 {
+        let travel = pointer::travel(ui);
+        drag.up_in_points -= f64::from(travel.y);
+        let multiplier = speed_multiplier(drag.up_in_points);
+        let per_point = travel_in_position(1.0, self.widget.speed, multiplier);
+        let moved = f64::from(travel.x) * per_point;
+        let (value, scale) = match &mut drag.position {
+            // Fitted itself, so a drag far past a bound turns back at once.
+            DragPosition::Linear(value) => {
+                *value = self.fitted(*value + moved);
+                let scale = RulerScale::Linear {
+                    value: *value,
+                    value_per_point: per_point,
+                };
+                (*value, scale)
+            }
+            DragPosition::Logarithmic { position, mapping } => {
+                *position = self.bounded_in_position(*position + moved, mapping);
+                let scale = RulerScale::Logarithmic {
+                    position: *position,
+                    decades_per_point: per_point,
+                    mapping: *mapping,
+                };
+                (mapping.value_at(*position), scale)
+            }
+        };
+        ui.data_mut(|data| data.insert_temp(id.with("drag"), drag));
+        ruler::show(ui.ctx(), id, drag.press, &scale, multiplier);
+        self.written(value)
+    }
+
+    /// `position` held inside the domain's ends, in position space; a cycle
+    /// wraps once written instead.
+    fn bounded_in_position(&self, position: f64, mapping: &LogMapping) -> f64 {
+        let Some(domain) = self.widget.domain.filter(|domain| !domain.is_periodic()) else {
+            return position;
+        };
+        let at = |bound: Bound| bound.value().map(|end| mapping.position_of(end));
+        position
+            .max(at(domain.min()).unwrap_or(f64::NEG_INFINITY))
+            .min(at(domain.max()).unwrap_or(f64::INFINITY))
+    }
+
     fn paint(&self, ui: &Ui, response: &Response, value: f64) {
         let visuals = ui.style().interact(response);
         let rect = response.rect;
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, visuals.corner_radius, visuals.bg_fill);
-        if let Some(range) = self.range.finite() {
-            let periodic = self.domain.is_some_and(|domain| domain.is_periodic());
-            let logarithmic = self.is_logarithmic();
-            let anchor = fill_anchor(self.identity, range, logarithmic, periodic);
+        if let Some(range) = self.widget.range.both_ends() {
+            let periodic = (self.widget.domain).is_some_and(|domain| domain.is_periodic());
+            let logarithmic = self.log_mapping.is_some();
+            let anchor = fill_anchor(self.widget.identity, range, logarithmic, periodic);
             if let Some(fill) = fill(value, anchor, range, logarithmic) {
                 let (from, to) = (fill.from.min(fill.to), fill.from.max(fill.to));
-                let fill_rect = egui::Rect::from_x_y_ranges(
-                    rect.left() + rect.width() * from as f32..=rect.left() + rect.width() * to as f32,
-                    rect.y_range(),
-                );
+                let x = |fraction: f64| rect.left() + rect.width() * fraction as f32;
+                let fill_rect = Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range());
                 let color = if fill.past_the_range {
                     ui.visuals().warn_fg_color.gamma_multiply(0.35)
                 } else {
@@ -296,98 +378,123 @@ impl<T: Numeric> NumberWidget<'_, T> {
                 painter.rect_filled(fill_rect, visuals.corner_radius, color);
             }
         }
-        let outside_the_domain = self.fitted(value) != value;
-        let stroke = if outside_the_domain {
+        let stroke = if self.unfit.is_some() {
+            Stroke::new(1.5, ui.visuals().error_fg_color)
+        } else if self.fitted(value) != value {
             Stroke::new(1.5, ui.visuals().warn_fg_color)
         } else {
             visuals.bg_stroke
         };
-        painter.rect_stroke(rect, visuals.corner_radius, stroke, egui::StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            visuals.corner_radius,
+            stroke,
+            egui::StrokeKind::Inside,
+        );
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            self.formatted(value),
+            self.widget.formatted(value),
             egui::TextStyle::Button.resolve(ui.style()),
             visuals.text_color(),
         );
     }
 
-    /// The field being typed into: Enter or leaving it commits, Escape
-    /// cancels; an expression that does not evaluate keeps it open on Enter,
-    /// framed in the error colour, and is dropped on leaving.
-    fn typing(self, ui: &mut Ui, id: Id, rect: egui::Rect, mut typing: Typing) -> Response {
+    /// What a screen reader, an agent and the tests read and do with it.
+    fn describe(&self, ui: &Ui, response: &Response, value: f64) {
+        response.widget_info(|| WidgetInfo::drag_value(ui.is_enabled(), value));
+        ui.ctx().accesskit_node_builder(response.id, |builder| {
+            use egui::accesskit::Action;
+            builder.add_action(Action::SetValue);
+            builder.add_action(Action::Increment);
+            builder.add_action(Action::Decrement);
+            builder.clear_label();
+            builder.set_value(self.widget.formatted(value));
+        });
+    }
+
+    /// The field being typed into, and the value typed once committed: Enter
+    /// or leaving it commits, Escape cancels; an expression that does not
+    /// evaluate keeps it open on Enter, framed in the error colour, and is
+    /// dropped on leaving.
+    fn typing(
+        &self,
+        ui: &mut Ui,
+        id: Id,
+        rect: Rect,
+        mut typing: Typing,
+    ) -> (Option<f64>, Response) {
         let typing_id = id.with("typing");
-        let edit_id = id.with("edit");
-        let frame_color = typing
-            .refused
-            .as_ref()
-            .map_or(Color32::TRANSPARENT, |_| ui.visuals().error_fg_color);
         let mut response = ui.put(
             rect,
             TextEdit::singleline(&mut typing.text)
-                .id(edit_id)
+                .id(id.with("edit"))
                 .horizontal_align(egui::Align::Center)
                 .background_color(ui.visuals().extreme_bg_color),
         );
-        if frame_color != Color32::TRANSPARENT {
+        if let Some(refused) = &typing.refused {
+            let frame = Stroke::new(1.5, ui.visuals().error_fg_color);
             ui.painter()
-                .rect_stroke(rect, 2.0, Stroke::new(1.5, frame_color), egui::StrokeKind::Outside);
+                .rect_stroke(rect, 2.0, frame, egui::StrokeKind::Outside);
+            response = response.on_hover_ui(|ui| {
+                ui.label(refused.to_string());
+            });
         }
-        if let Some(reason) = &typing.refused {
-            response = response.on_hover_text(reason);
-        }
-        if !typing.focused_once {
+        if !typing.focus_requested {
             response.request_focus();
-            typing.focused_once = true;
+            typing.focus_requested = true;
         }
         let (escaped, entered) = ui.input(|input| {
-            (
-                input.key_pressed(Key::Escape),
-                input.events.iter().any(|event| {
-                    matches!(event, Event::Key { key: Key::Enter, pressed: true, .. })
-                }),
-            )
+            let entered = (input.events.iter()).any(|event| {
+                matches!(
+                    event,
+                    Event::Key {
+                        key: Key::Enter,
+                        pressed: true,
+                        ..
+                    }
+                )
+            });
+            (input.key_pressed(Key::Escape), entered)
         });
         if !response.lost_focus() {
             ui.data_mut(|data| data.insert_temp(typing_id, typing));
-            return response;
+            return (None, response);
         }
+        ui.data_mut(|data| data.remove::<Typing>(typing_id));
         if escaped {
-            ui.data_mut(|data| data.remove::<Typing>(typing_id));
-            return response;
+            return (None, response);
         }
         match evaluated(&typing.text) {
             Ok(typed) => {
-                ui.data_mut(|data| data.remove::<Typing>(typing_id));
-                let typed = self.fitted(typed);
-                let typed = if T::INTEGRAL { typed.round() } else { typed };
-                if typed != self.value.to_f64() {
-                    *self.value = T::from_f64(typed);
-                    response.mark_changed();
+                let typed = self.typed_written(typed);
+                if typed == self.widget.value.to_f64() {
+                    return (None, response);
                 }
+                response.mark_changed();
+                (Some(typed), response)
             }
-            Err(reason) if entered => {
-                typing.refused = Some(reason);
-                typing.focused_once = false;
+            Err(refused) if entered => {
+                typing.refused = Some(refused);
+                typing.focus_requested = false;
                 ui.data_mut(|data| data.insert_temp(typing_id, typing));
+                (None, response)
             }
-            Err(_) => {
-                ui.data_mut(|data| data.remove::<Typing>(typing_id));
-            }
+            Err(_) => (None, response),
         }
-        response
     }
 }
 
 /// `text` as a math expression (`1e3`, `46/3`, `pi*2`, `sqrt(2)`): the
 /// syntax of the Math expression node, read by the same evaluator.
-fn evaluated(text: &str) -> Result<f64, String> {
-    let value = meval::eval_str(text.trim()).map_err(|error| error.to_string())?;
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(format!("{text} is not a finite number"))
+fn evaluated(text: &str) -> Result<f64> {
+    let value = meval::eval_str(text.trim())
+        .with_context(|| format!("\"{text}\" is no number nor math expression"))?;
+    if !value.is_finite() {
+        return Err(user_error!("\"{text}\" is not a finite number")
+            .fix("type a finite number, or an expression giving one"));
     }
+    Ok(value)
 }
 
 #[cfg(test)]
@@ -396,7 +503,7 @@ mod tests {
 
     #[test]
     fn a_typed_expression_is_evaluated() {
-        assert_eq!(evaluated("1e3"), Ok(1000.0));
+        assert_eq!(evaluated("1e3").unwrap(), 1000.0);
         assert!((evaluated("46/3").unwrap() - 46.0 / 3.0).abs() < 1e-12);
         assert!((evaluated(" pi*2 ").unwrap() - std::f64::consts::TAU).abs() < 1e-12);
         assert!(evaluated("1/0").is_err());

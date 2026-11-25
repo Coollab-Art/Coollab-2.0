@@ -14,7 +14,7 @@ use crate::widgets::{self, Enabled};
 use egui::{Button, Response, TextEdit, Ui};
 use egui_extras::{Column as TableColumn, TableBuilder};
 use runtime::operations::{bool_cell_text, parse_bool_cell};
-use slots::{EditingSpec, ElementRole, Role, SlotId, TypeKind};
+use slots::{ElementRole, Role, SlotId, TypeKind};
 use std::str::FromStr;
 use strum::IntoEnumIterator;
 use table::{AuthoredTable, COLUMN_KINDS, Column, ColumnAlpha};
@@ -228,8 +228,8 @@ fn show_cell(
         text,
     };
     let (response, edited): (Response, Option<String>) = match column.kind {
-        TypeKind::Number => drag_cell::<f64>(ui, text, TypeKind::Number),
-        TypeKind::Integer => drag_cell::<i64>(ui, text, TypeKind::Integer),
+        TypeKind::Number => drag_cell::<f64>(ui, text),
+        TypeKind::Integer => drag_cell::<i64>(ui, text),
         TypeKind::Bool => bool_cell(ui, text),
         _ => text_cell(ui, text),
     };
@@ -243,20 +243,17 @@ fn show_cell(
     }
 }
 
-/// A number widget over `text` read as a `T`, dragged as an input of
-/// `kind` declaring nothing would be, a text field when it does not read as
-/// one: the edited text when it changed. `{}` writes the shortest text that
-/// reads back as the same number, so a cell round-trips exactly.
+/// A number widget over `text` read as a `T`, a text field when it does not
+/// read as one: the edited text when it changed. `{}` writes the shortest
+/// text that reads back as the same number, so a cell round-trips exactly.
 fn drag_cell<T: egui::emath::Numeric + FromStr + ToString>(
     ui: &mut Ui,
     text: &str,
-    kind: TypeKind,
 ) -> (Response, Option<String>) {
     let Ok(mut value) = text.trim().parse::<T>() else {
         return text_cell(ui, text);
     };
-    let speed = EditingSpec::default().drag_speed(None, kind);
-    let response = ui.add(NumberWidget::new(&mut value).speed(speed));
+    let response = ui.add(NumberWidget::new(&mut value));
     let changed = response.changed();
     (response, changed.then(|| value.to_string()))
 }

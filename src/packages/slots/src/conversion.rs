@@ -204,7 +204,7 @@ pub enum DomainFit {
     Remap(ValueRange),
 }
 
-/// The span `min..=max` of a remap.
+/// A finite span `min..=max`: a remap's, or a soft range with both ends.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ValueRange {
     pub min: FloatBits<f64>,
@@ -372,13 +372,15 @@ impl Offer {
 
     /// `choice`, which it admits, as an op applies it. Errs on a domain
     /// holding no value of the target's kind.
-    pub fn bound(&self, choice: &Conversion) -> Result<ResolvedConversion> {
+    pub fn resolved(&self, choice: &Conversion) -> Result<ResolvedConversion> {
         let kind = match (self.kind, choice.kind) {
             (Some(KindStep::Reading(_)), Some(reading)) => Some(KindStep::Reading(reading)),
             (kind, _) => kind,
         };
         let fit = match (choice.domain, &self.fit_into, self.target) {
-            (Some(fit), Some(domain), Some((kind, _))) => Some(ResolvedDomainFit::new(fit, domain, kind)?),
+            (Some(fit), Some(domain), Some((kind, _))) => {
+                Some(ResolvedDomainFit::new(fit, domain, kind)?)
+            }
             (Some(_), _, _) => return Err(internal_error!("a domain fit into no domain")),
             (None, _, _) => None,
         };
@@ -558,7 +560,7 @@ impl ResolvedDomainFit {
     /// domain holding none of them, and on a wrap or a remap into a domain
     /// open at one end, which `DomainFit::suits` rules out.
     pub fn new(fit: DomainFit, domain: &Domain, kind: TypeKind) -> Result<Self> {
-        let is_integer = kind == TypeKind::Integer;
+        let is_integer = kind.is_integer();
         let (mut min, mut max) = (
             match domain.min() {
                 Bound::Unbounded => f64::NEG_INFINITY,
@@ -616,7 +618,9 @@ impl ResolvedDomainFit {
     pub fn fitted(self, value: f64) -> f64 {
         match self {
             ResolvedDomainFit::Clamp { min, max } => value.max(min.0).min(max.0),
-            ResolvedDomainFit::Wrap { start, period } => start.0 + (value - start.0).rem_euclid(period.0),
+            ResolvedDomainFit::Wrap { start, period } => {
+                start.0 + (value - start.0).rem_euclid(period.0)
+            }
             ResolvedDomainFit::Remap(affine) => affine.applied(value),
         }
     }
@@ -708,12 +712,12 @@ pub fn number_as_bool(number: f64, threshold: TruthThreshold) -> bool {
 mod tests {
     use super::*;
 
-    fn bound(fit: DomainFit, domain: Domain, kind: TypeKind) -> ResolvedDomainFit {
+    fn resolved_fit(fit: DomainFit, domain: Domain, kind: TypeKind) -> ResolvedDomainFit {
         ResolvedDomainFit::new(fit, &domain, kind).unwrap()
     }
 
     fn number_fit(fit: DomainFit, min: f64, max: f64) -> ResolvedDomainFit {
-        bound(fit, Domain::inclusive(min, max).unwrap(), TypeKind::Number)
+        resolved_fit(fit, Domain::inclusive(min, max).unwrap(), TypeKind::Number)
     }
 
     #[test]
@@ -731,7 +735,7 @@ mod tests {
         let wrap = number_fit(DomainFit::Wrap, 0., 1.);
         assert!((wrap.fitted(-0.25) - 0.75).abs() < 1e-12);
         assert!((wrap.fitted(1.25) - 0.25).abs() < 1e-12);
-        let whole = bound(
+        let whole = resolved_fit(
             DomainFit::Wrap,
             Domain::inclusive(0., 9.).unwrap(),
             TypeKind::Integer,
@@ -742,13 +746,13 @@ mod tests {
 
     #[test]
     fn a_clamp_stays_inside_an_excluded_bound() {
-        let phase = Domain::new(Bound::inclusive(0.), Bound::exclusive(1.)).unwrap();
-        let clamped = bound(DomainFit::Clamp, phase, TypeKind::Number).fitted(3.);
+        let below_one = Domain::new(Bound::inclusive(0.), Bound::exclusive(1.)).unwrap();
+        let clamped = resolved_fit(DomainFit::Clamp, below_one, TypeKind::Number).fitted(3.);
         assert!(clamped < 1. && clamped > 0.99);
         assert!((clamped as f32) < 1., "still inside once an f32");
-        let remapped = bound(
+        let remapped = resolved_fit(
             DomainFit::Remap(ValueRange::new(0., 2.)),
-            phase,
+            below_one,
             TypeKind::Number,
         );
         assert!(remapped.fitted(2.) < 1., "a remap lands inside too");
@@ -760,7 +764,7 @@ mod tests {
     fn an_integer_clamps_to_the_whole_values_inside() {
         let half = Domain::inclusive(0., 0.5).unwrap();
         assert_eq!(
-            bound(DomainFit::Clamp, half, TypeKind::Integer).fitted(3.),
+            resolved_fit(DomainFit::Clamp, half, TypeKind::Integer).fitted(3.),
             0.
         );
         let none = Domain::inclusive(0.2, 0.8).unwrap();
@@ -769,7 +773,10 @@ mod tests {
 
     #[test]
     fn a_wrap_into_a_domain_open_at_one_end_is_refused() {
-        assert!(ResolvedDomainFit::new(DomainFit::Wrap, &Domain::NON_NEGATIVE, TypeKind::Number).is_err());
+        assert!(
+            ResolvedDomainFit::new(DomainFit::Wrap, &Domain::NON_NEGATIVE, TypeKind::Number)
+                .is_err()
+        );
     }
 
     fn rounding_offer() -> Offer {
@@ -830,7 +837,7 @@ mod tests {
         };
         let default = Conversion::default();
         assert_eq!(
-            offer(Shape::Single).bound(&default).unwrap().alpha,
+            offer(Shape::Single).resolved(&default).unwrap().alpha,
             Some(AlphaRemoval::Drop)
         );
         assert!(!offer(Shape::Single).is_implicit(&default));
@@ -892,7 +899,7 @@ mod tests {
         let clamping = offer(Shape::Image, RadianceToColor::Clamp);
         let default = clamping.default_choice();
         assert_eq!(
-            clamping.bound(&default).unwrap().radiance_to_color(),
+            clamping.resolved(&default).unwrap().radiance_to_color(),
             Some(RadianceToColor::Clamp)
         );
         assert!(clamping.is_implicit(&default));

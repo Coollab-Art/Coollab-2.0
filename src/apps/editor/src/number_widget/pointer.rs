@@ -4,7 +4,7 @@
 //! since is the drag's: in points, with the acceleration the user knows, so a
 //! declared speed means the same with every mouse. Where it cannot be moved
 //! (Wayland) it is locked and the mouse's own movement read; where neither
-//! is granted it stays visible (`PointerCapabilities`).
+//! is granted it stays visible (`PointerCapabilities`). See `299-Number Widget.md`.
 
 use crate::cursor::PointerCapabilities;
 use egui::viewport::CursorGrab;
@@ -20,7 +20,7 @@ struct HiddenCursor {
     press: Pos2,
     /// Where the pointer was last frame, for a frame whose move back to the
     /// press has not arrived yet.
-    previous: Pos2,
+    last_pointer_pos: Pos2,
     locked: bool,
 }
 
@@ -43,7 +43,7 @@ pub fn hide(ctx: &Context, owner: Id, press: Pos2) {
     let hidden = HiddenCursor {
         owner,
         press,
-        previous: press,
+        last_pointer_pos: press,
         locked,
     };
     ctx.data_mut(|data| data.insert_temp(id(), hidden));
@@ -61,9 +61,9 @@ pub fn travel(ui: &Ui) -> Vec2 {
         return ui.input(|input| input.pointer.motion().unwrap_or_default());
     }
     let (latest, moved_back) = ui.input(|input| {
-        let moved_back = input.events.iter().any(|event| {
-            matches!(event, Event::PointerMoved(at) if at.distance(hidden.press) < 0.5)
-        });
+        let moved_back = input.events.iter().any(
+            |event| matches!(event, Event::PointerMoved(at) if at.distance(hidden.press) < 0.5),
+        );
         (input.pointer.latest_pos(), moved_back)
     });
     let Some(latest) = latest else {
@@ -72,9 +72,9 @@ pub fn travel(ui: &Ui) -> Vec2 {
     let from = if moved_back {
         hidden.press
     } else {
-        hidden.previous
+        hidden.last_pointer_pos
     };
-    hidden.previous = latest;
+    hidden.last_pointer_pos = latest;
     ctx.data_mut(|data| data.insert_temp(id(), hidden));
     if latest != hidden.press {
         ctx.send_viewport_cmd(ViewportCommand::CursorPosition(hidden.press));
@@ -102,12 +102,15 @@ pub fn restore(ctx: &Context) {
 /// Brings the cursor back at the end of any frame where the widget that hid
 /// it no longer drags (it stopped being drawn mid-drag, the window lost the
 /// mouse): installed once per context.
-pub fn install_guard(ctx: &Context) {
+pub fn install_cursor_guard(ctx: &Context) {
     ctx.on_end_pass(
         "number_widget_cursor_guard",
         Arc::new(|ui: &mut Ui| {
             let ctx = ui.ctx();
-            let owner = ctx.data(|data| data.get_temp::<HiddenCursor>(id()).map(|hidden| hidden.owner));
+            let owner = ctx.data(|data| {
+                data.get_temp::<HiddenCursor>(id())
+                    .map(|hidden| hidden.owner)
+            });
             if owner.is_some_and(|owner| ctx.dragged_id() != Some(owner)) {
                 restore(ctx);
             }

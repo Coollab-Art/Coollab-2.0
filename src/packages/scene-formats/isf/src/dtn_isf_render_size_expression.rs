@@ -2,7 +2,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::pin::*;
 use runtime::operations::prelude::*;
-use slots::{ResolvedConversion, InheritedRole, Rounding, WireReading};
+use slots::{InheritedRole, ResolvedConversion, Rounding, WireReading};
 use utils::OptionExt;
 use utils::Result;
 

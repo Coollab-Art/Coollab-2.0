@@ -10,7 +10,7 @@ use crate::ir::{DtnConstant, DtnConvertImage, DtnConvertTo};
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::ImageEncodingValue;
-use slots::{ResolvedConversion, Encoding, RadianceToColor, SimpleType};
+use slots::{Encoding, RadianceToColor, ResolvedConversion, SimpleType};
 use utils::{Result, internal_error};
 
 /// Inserts a `DtnConvertTo` converting `producer` to `to` the one way the

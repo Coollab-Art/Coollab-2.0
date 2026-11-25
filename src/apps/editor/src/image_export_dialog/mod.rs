@@ -11,14 +11,14 @@ use crate::command::keymap::Chord;
 use crate::command::{Command, CommandId, CommandOutput, CommandQueue, commands};
 use crate::command_button::command_button;
 use crate::errors::{Errors, Location};
-use crate::toasts::Toasts;
 use crate::number_widget::NumberWidget;
+use crate::toasts::Toasts;
 use crate::widgets::{self, Enabled};
 use egui::{Button, Key, Modifiers, RichText, Ui};
 use exists_check::ExistsCheck;
+use slots::{Domain, DragSpeed};
 use std::path::{Path, PathBuf};
 use tasks::{TaskEnd, TaskHandle, Tasks};
-use slots::{Domain, DragSpeed};
 use utils::{AlreadyExists, ImageSize};
 use winit::window::Window;
 
@@ -194,20 +194,22 @@ fn show_size(ui: &mut Ui, size: ImageSize, commands: &mut CommandQueue) {
     let mut height = size.height();
     // A size below the minimum is not the field's to correct: it clamps only
     // what is typed or dragged (`guidelines/editor.md`).
-    let dimensions = Domain::inclusive(f64::from(ImageSize::MIN_DIMENSION), f64::from(u32::MAX)).ok();
+    #[expect(clippy::unwrap_used, reason = "two finite ends in order")]
+    let dimensions =
+        Domain::inclusive(f64::from(ImageSize::MIN_DIMENSION), f64::from(u32::MAX)).unwrap();
     let field = |dimension| {
         NumberWidget::new(dimension)
             .speed(DragSpeed::Logarithmic {
                 decades_per_cm: 0.1,
             })
-            .domain(dimensions)
+            .domain(Some(dimensions))
             .suffix(" px")
+            .width(80.0)
     };
-    let size_of = [80.0, ui.spacing().interact_size.y];
     ui.label("Size");
-    let width_changed = ui.add_sized(size_of, field(&mut width)).changed();
+    let width_changed = ui.add(field(&mut width)).changed();
     ui.label("x");
-    let height_changed = ui.add_sized(size_of, field(&mut height)).changed();
+    let height_changed = ui.add(field(&mut height)).changed();
     if width_changed || height_changed {
         commands.push(commands::image_export_dialog::Set {
             width: width_changed.then_some(width),

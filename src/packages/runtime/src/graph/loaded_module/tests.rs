@@ -15,8 +15,8 @@ use crate::{
     Simulation, StoredRead, ValueKey, WriteOrigin, roles_only,
 };
 use slots::prelude::*;
-use slots::{ResolvedConversion, KindStep, Rounding, WireReading};
 use slots::{InheritedRole, Role};
+use slots::{KindStep, ResolvedConversion, Rounding, WireReading};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -297,9 +297,9 @@ fn int_from_an_op(pool: &mut Pool, id: &str) -> Operation {
             from: stored(pool, id, DataType::NUMBER),
         },
         to: DataType::INTEGER,
-        conversion: ResolvedConversion::of_kind_step(KindStep::Reading(WireReading::NumberToInteger(
-            Rounding::Round,
-        ))),
+        conversion: ResolvedConversion::of_kind_step(KindStep::Reading(
+            WireReading::NumberToInteger(Rounding::Round),
+        )),
     })
 }
 

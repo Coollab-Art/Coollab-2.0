@@ -15,8 +15,8 @@ use runtime::{NodeId, ValueKey};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::ColorValue;
 use slots::{
-    Accepts, ResolvedConversion, Bundle, Conversion, InputSlotContract, Interface, Member,
-    OutputSlotContract, Plug, PlugEnd, PlugTo, Shape, SimpleType, SlotId, SlotPath, SlotType, plug,
+    Accepts, Bundle, Conversion, InputSlotContract, Interface, Member, OutputSlotContract, Plug,
+    PlugEnd, PlugTo, ResolvedConversion, Shape, SimpleType, SlotId, SlotPath, SlotType, plug,
     refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -263,7 +263,7 @@ pub(super) fn converted_producer(
     if offer.is_implicit(choice) {
         return Ok((wire.producer.clone(), warning));
     }
-    let conversion = offer.bound(choice)?;
+    let conversion = offer.resolved(choice)?;
     let converted = if to_simple.shape() == Shape::Image {
         converted_image(graph, wire, conversion, to_simple, target)?
     } else {

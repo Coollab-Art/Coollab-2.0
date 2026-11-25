@@ -62,15 +62,11 @@ pub fn show_large_import_prompt(
             ui.label("Ask above");
             let mut limit = limit_in_megabytes;
             let field = NumberWidget::new(&mut limit)
-                .speed(DragSpeed::Logarithmic {
-                    decades_per_cm: 0.2,
-                })
+                .speed(DragSpeed::DEFAULT_LOGARITHMIC)
                 .domain(Some(Domain::NON_NEGATIVE))
-                .suffix(" MB");
-            if ui
-                .add_sized([96.0, ui.spacing().interact_size.y], field)
-                .changed()
-            {
+                .suffix(" MB")
+                .width(96.0);
+            if ui.add(field).changed() {
                 commands.push(user_settings::Set {
                     id: "import_ask_above_in_megabytes".to_owned(),
                     value: serde_json::json!(limit),

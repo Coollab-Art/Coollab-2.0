@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use utils::{FloatBits, Result, user_error};
 
 /// How a UI edits the values of an input: presentation only
-/// (`270-Editing Specs and Authored Defaults.md`). What the
+/// (`270-Editing Specs and Authored Defaults.md`, `298-Editing Specs and Periodic Domains.md`). What the
 /// compiled code receives is the slot's type and domain, where it starts its
 /// default (`InputSlot::default`), so editing a spec never changes what
 /// renders. The Player reads none.
@@ -16,7 +16,8 @@ pub struct EditingSpec {
     pub soft_range: SoftRange,
     pub scale: Scale,
     pub step: Option<Step>,
-    /// The decimals a widget shows; it never rounds a value.
+    /// The decimals a widget shows, at most [`Self::MAX_PRECISION`]; it
+    /// never rounds a value.
     pub precision: Option<u8>,
     pub hint: EditingHint,
 }
@@ -25,12 +26,13 @@ pub struct EditingSpec {
 /// component of a vector: a value typed outside it is still taken. An end
 /// left `None` is infinite, the domain's end standing in for it
 /// ([`EditingSpec::display_range`]).
+/// Its ends are finite and in order, whatever builds it.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize, schemars::JsonSchema,
 )]
 pub struct SoftRange {
-    pub min: Option<FloatBits<f64>>,
-    pub max: Option<FloatBits<f64>>,
+    min: Option<FloatBits<f64>>,
+    max: Option<FloatBits<f64>>,
 }
 
 /// How a control moves along the values, and how fast a drag goes, each
@@ -56,11 +58,12 @@ pub enum DragSpeed {
 }
 
 /// The grid `origin + k * size` a drag snaps to (`size: 2, origin: 1` for an
-/// odd kernel size). A typed value is taken as typed.
+/// odd kernel size). A typed value is taken as typed. Its size is positive
+/// and finite, its origin finite, whatever builds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Step {
-    pub size: FloatBits<f64>,
-    pub origin: FloatBits<f64>,
+    size: FloatBits<f64>,
+    origin: FloatBits<f64>,
 }
 
 /// What a type's widget needs beyond a range and a step.
@@ -81,6 +84,9 @@ pub enum EditingHint {
 const CM_TO_CROSS_A_RANGE: f64 = 5.0;
 
 impl EditingSpec {
+    /// The most decimals a widget shows.
+    pub const MAX_PRECISION: u8 = 12;
+
     /// A dropdown of `options`.
     pub fn of_options(options: Vec<EnumOption>) -> Self {
         Self {
@@ -116,36 +122,36 @@ impl EditingSpec {
 
     /// The span a control shows: each end the soft range's, else the
     /// domain's (`domain`, the slot's, `None` for a kind with none), else
-    /// infinite. Each widget decides what it needs of it (a fill, both ends).
+    /// infinite; a soft end past the domain's is held at it. Each widget
+    /// decides what it needs of it (a fill, both ends).
     pub fn display_range(&self, domain: Option<&Domain>) -> SoftRange {
-        let end = |soft: Option<FloatBits<f64>>, bound: Option<Bound>| {
-            soft.or_else(|| bound.and_then(Bound::value).map(FloatBits))
+        let bound = |bound: fn(&Domain) -> Bound| domain.map(bound).and_then(Bound::value);
+        let (domain_min, domain_max) = (bound(Domain::min), bound(Domain::max));
+        let inside = |end: f64| {
+            let end = domain_min.map_or(end, |min| end.max(min));
+            domain_max.map_or(end, |max| end.min(max))
         };
-        SoftRange {
-            min: end(self.soft_range.min, domain.map(Domain::min)),
-            max: end(self.soft_range.max, domain.map(Domain::max)),
-        }
+        SoftRange::new(
+            self.soft_range.min().map(inside).or(domain_min),
+            self.soft_range.max().map(inside).or(domain_max),
+        )
     }
 
     /// How fast a drag goes: the declared speed, else the display range
-    /// crossed in 5 cm when it has both ends (on a logarithmic scale, both of
-    /// one sign and non-zero), else one suiting a value of `kind`. Never from
-    /// the step: a step snaps to whole multiples or caps the precision, and
-    /// neither says how fast a drag should go.
+    /// crossed in [`CM_TO_CROSS_A_RANGE`] cm when it has both ends (on a
+    /// logarithmic scale, both of one sign and non-zero), else one suiting a
+    /// value of `kind`. Never from the step.
+    // A step snaps to whole multiples or caps the precision: neither says how
+    // fast a drag should go.
     pub fn drag_speed(&self, domain: Option<&Domain>, kind: TypeKind) -> DragSpeed {
-        let range = self.display_range(domain).finite();
+        let range = self.display_range(domain).both_ends();
         match self.scale {
             Scale::Linear { drag_speed } => DragSpeed::Linear {
                 per_cm: drag_speed.map(|speed| speed.0).unwrap_or_else(|| {
                     match range.filter(|range| range.max.0 > range.min.0) {
                         Some(range) => (range.max.0 - range.min.0) / CM_TO_CROSS_A_RANGE,
-                        None => match kind {
-                            TypeKind::Integer
-                            | TypeKind::IntVector2
-                            | TypeKind::IntVector3
-                            | TypeKind::IntVector4 => 1.0,
-                            _ => 0.1,
-                        },
+                        None if kind.is_integer() => 1.0,
+                        None => 0.1,
                     }
                 }),
             },
@@ -157,10 +163,31 @@ impl EditingSpec {
                         .filter(|decades| *decades > 0.0);
                     match decades {
                         Some(decades) => decades / CM_TO_CROSS_A_RANGE,
-                        None => 0.2,
+                        None => DragSpeed::DEFAULT_LOGARITHMIC.per_cm(),
                     }
                 }),
             },
+        }
+    }
+}
+
+impl DragSpeed {
+    /// What a logarithmic drag goes at with nothing to decide it from.
+    pub const DEFAULT_LOGARITHMIC: DragSpeed = DragSpeed::Logarithmic {
+        decades_per_cm: 0.2,
+    };
+
+    /// The speed of a drag over `range`, a range belonging to no input: as an
+    /// input spanning it would drag ([`EditingSpec::drag_speed`]).
+    pub fn across(range: ValueRange) -> Self {
+        EditingSpec::of_soft_range(range.min.0, range.max.0).drag_speed(None, TypeKind::Number)
+    }
+
+    /// Its number, per CSS cm, in its scale's unit: the value's, or decades.
+    pub fn per_cm(self) -> f64 {
+        match self {
+            DragSpeed::Linear { per_cm } => per_cm,
+            DragSpeed::Logarithmic { decades_per_cm } => decades_per_cm,
         }
     }
 }
@@ -169,24 +196,21 @@ impl SoftRange {
     /// Errors on a `NaN` or infinite end (an infinite end is `None`), or a
     /// `min` above `max`.
     pub fn verified(min: Option<f64>, max: Option<f64>) -> Result<Self> {
-        if [min, max]
-            .into_iter()
-            .flatten()
-            .any(|end| !end.is_finite())
-        {
-            return Err(
-                user_error!("a soft range's end is not a finite number")
-                    .fix("leave an infinite end out, as null"),
-            );
+        if [min, max].into_iter().flatten().any(|end| !end.is_finite()) {
+            return Err(user_error!("a soft range's end is not a finite number")
+                .fix("leave an infinite end out, as null"));
         }
         if let (Some(min), Some(max)) = (min, max)
             && min > max
         {
-            return Err(user_error!("a soft range from {min} to {max} is empty").fix("swap its ends"));
+            return Err(
+                user_error!("a soft range from {min} to {max} is empty").fix("swap its ends")
+            );
         }
         Ok(Self::new(min, max))
     }
 
+    /// Ends already verified.
     fn new(min: Option<f64>, max: Option<f64>) -> Self {
         Self {
             min: min.map(FloatBits),
@@ -194,12 +218,47 @@ impl SoftRange {
         }
     }
 
-    /// Its two ends, when it has both.
-    pub fn finite(&self) -> Option<ValueRange> {
-        Some(ValueRange::new(self.min?.0, self.max?.0))
+    pub fn min(&self) -> Option<f64> {
+        self.min.map(|end| end.0)
     }
 
-    fn is_infinite(&self) -> bool {
+    pub fn max(&self) -> Option<f64> {
+        self.max.map(|end| end.0)
+    }
+
+    /// Its low end set to `min`, infinite when `None`; a finite `min` above
+    /// its high end takes the high end along, a non-finite one is ignored.
+    pub fn set_min(&mut self, min: Option<f64>) {
+        if min.is_some_and(|min| !min.is_finite()) {
+            return;
+        }
+        self.min = min.map(FloatBits);
+        if let (Some(min), Some(max)) = (self.min, self.max)
+            && min.0 > max.0
+        {
+            self.max = Some(min);
+        }
+    }
+
+    /// Its high end set to `max`, as [`Self::set_min`] sets the low one.
+    pub fn set_max(&mut self, max: Option<f64>) {
+        if max.is_some_and(|max| !max.is_finite()) {
+            return;
+        }
+        self.max = max.map(FloatBits);
+        if let (Some(min), Some(max)) = (self.min, self.max)
+            && min.0 > max.0
+        {
+            self.min = Some(max);
+        }
+    }
+
+    /// Its two ends, when it has both.
+    pub fn both_ends(&self) -> Option<ValueRange> {
+        Some(ValueRange::new(self.min()?, self.max()?))
+    }
+
+    fn has_no_end(&self) -> bool {
         self.min.is_none() && self.max.is_none()
     }
 }
@@ -211,6 +270,33 @@ impl Default for Scale {
 }
 
 impl Step {
+    /// Errors on a size that is not a positive number, or an origin that is
+    /// not a finite one.
+    pub fn new(size: f64, origin: f64) -> Result<Self> {
+        if !(size.is_finite() && size > 0.0) {
+            return Err(user_error!("a step of {size} is not a positive number")
+                .fix("give a positive step, or none"));
+        }
+        if !origin.is_finite() {
+            return Err(
+                user_error!("a step_origin of {origin} is not a finite number")
+                    .fix("give a finite origin, or leave it out for 0"),
+            );
+        }
+        Ok(Self {
+            size: FloatBits(size),
+            origin: FloatBits(origin),
+        })
+    }
+
+    pub fn size(self) -> f64 {
+        self.size.0
+    }
+
+    pub fn origin(self) -> f64 {
+        self.origin.0
+    }
+
     pub fn snapped(self, value: f64) -> f64 {
         self.origin.0 + ((value - self.origin.0) / self.size.0).round() * self.size.0
     }
@@ -228,7 +314,7 @@ impl EditingHint {
 #[serde(deny_unknown_fields)]
 struct EditingSpecFields {
     /// `{"min": 0, "max": null}`: an end `null` is infinite.
-    #[serde(default, skip_serializing_if = "SoftRange::is_infinite")]
+    #[serde(default, skip_serializing_if = "SoftRange::has_no_end")]
     soft_range: SoftRange,
     /// `"linear"` when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -260,20 +346,21 @@ enum ScaleName {
 impl TryFrom<EditingSpecFields> for EditingSpec {
     type Error = utils::Error;
     fn try_from(fields: EditingSpecFields) -> Result<Self> {
-        let soft_range = SoftRange::verified(
-            fields.soft_range.min.map(|end| end.0),
-            fields.soft_range.max.map(|end| end.0),
-        )?;
+        let soft_range = SoftRange::verified(fields.soft_range.min(), fields.soft_range.max())?;
         let speed = |speed: Option<FloatBits<f64>>, key: &str| -> Result<Option<FloatBits<f64>>> {
             match speed {
-                Some(FloatBits(speed)) if !(speed.is_finite() && speed > 0.0) => {
-                    Err(user_error!("a {key} of {speed} is not a positive number"))
-                }
+                Some(FloatBits(speed)) if !(speed.is_finite() && speed > 0.0) => Err(user_error!(
+                    "a {key} of {speed} is not a positive number"
+                )
+                .fix("give a positive speed, or leave it out for one decided from the range")),
                 speed => Ok(speed),
             }
         };
-        let scale = match (fields.scale.unwrap_or(ScaleName::Linear), fields.drag_speed, fields.drag_log_speed)
-        {
+        let scale = match (
+            fields.scale.unwrap_or(ScaleName::Linear),
+            fields.drag_speed,
+            fields.drag_log_speed,
+        ) {
             (ScaleName::Linear, drag_speed, None) => Scale::Linear {
                 drag_speed: speed(drag_speed, "drag_speed")?,
             },
@@ -290,21 +377,22 @@ impl TryFrom<EditingSpecFields> for EditingSpec {
             }
         };
         let step = match (fields.step, fields.step_origin) {
-            (Some(FloatBits(size)), _) if !(size.is_finite() && size > 0.0) => {
-                return Err(user_error!("a step of {size} is not a positive number"));
+            (Some(FloatBits(size)), origin) => {
+                Some(Step::new(size, origin.map_or(0.0, |origin| origin.0))?)
             }
-            (_, Some(FloatBits(origin))) if !origin.is_finite() => {
-                return Err(user_error!("a step_origin of {origin} is not a finite number"));
-            }
-            (Some(size), origin) => Some(Step {
-                size,
-                origin: origin.unwrap_or(FloatBits(0.0)),
-            }),
             (None, Some(_)) => {
                 return Err(user_error!("a step_origin with no step").fix("add the step it starts"));
             }
             (None, None) => None,
         };
+        if let Some(precision) = fields.precision.filter(|&p| p > EditingSpec::MAX_PRECISION) {
+            return Err(
+                user_error!("a precision of {precision} decimals").fix(format!(
+                    "show at most {} decimals",
+                    EditingSpec::MAX_PRECISION
+                )),
+            );
+        }
         Ok(EditingSpec {
             soft_range,
             scale,
@@ -342,7 +430,7 @@ mod tests {
     use super::*;
 
     fn spec(json: &str) -> Result<EditingSpec> {
-        serde_json::from_str(json).map_err(|error| user_error!("{error}"))
+        Ok(serde_json::from_str(json)?)
     }
 
     #[test]
@@ -350,9 +438,32 @@ mod tests {
         let at_least_zero = spec(r#"{"soft_range": {"min": 0, "max": null}}"#).unwrap();
         let unit = Domain::inclusive(-1.0, 1.0).unwrap();
         let shown = at_least_zero.display_range(Some(&unit));
-        assert_eq!(shown.finite(), Some(ValueRange::new(0.0, 1.0)));
+        assert_eq!(shown.both_ends(), Some(ValueRange::new(0.0, 1.0)));
         let unbounded = at_least_zero.display_range(Some(&Domain::UNBOUNDED));
-        assert_eq!((unbounded.min, unbounded.max), (Some(FloatBits(0.0)), None));
+        assert_eq!((unbounded.min(), unbounded.max()), (Some(0.0), None));
+    }
+
+    #[test]
+    fn a_soft_end_past_the_domain_is_shown_at_the_domain_s() {
+        let wide = EditingSpec::of_soft_range(-5.0, 2.0);
+        let unit = Domain::inclusive(0.0, 1.0).unwrap();
+        assert_eq!(
+            wide.display_range(Some(&unit)).both_ends(),
+            Some(ValueRange::new(0.0, 1.0))
+        );
+    }
+
+    #[test]
+    fn setting_one_end_past_the_other_takes_the_other_along() {
+        let mut range = SoftRange::verified(Some(0.0), Some(1.0)).unwrap();
+        range.set_min(Some(3.0));
+        assert_eq!((range.min(), range.max()), (Some(3.0), Some(3.0)));
+        range.set_max(Some(-1.0));
+        assert_eq!((range.min(), range.max()), (Some(-1.0), Some(-1.0)));
+        range.set_max(Some(f64::INFINITY));
+        assert_eq!(range.max(), Some(-1.0), "a non-finite end is ignored");
+        range.set_min(None);
+        assert_eq!(range.min(), None);
     }
 
     #[test]
@@ -373,7 +484,8 @@ mod tests {
             DragSpeed::Linear { per_cm: 1.0 }
         );
         let log = spec(r#"{"scale": "log", "soft_range": {"min": 0.01, "max": 100}}"#).unwrap();
-        let DragSpeed::Logarithmic { decades_per_cm } = log.drag_speed(None, TypeKind::Number) else {
+        let DragSpeed::Logarithmic { decades_per_cm } = log.drag_speed(None, TypeKind::Number)
+        else {
             panic!("a logarithmic scale drags in decades");
         };
         assert!((decades_per_cm - 4.0 / 5.0).abs() < 1e-12);
@@ -389,10 +501,16 @@ mod tests {
 
     #[test]
     fn a_spec_refuses_what_it_could_not_mean() {
-        assert!(spec(r#"{"drag_log_speed": 1}"#).is_err(), "a log speed on a linear scale");
+        assert!(
+            spec(r#"{"drag_log_speed": 1}"#).is_err(),
+            "a log speed on a linear scale"
+        );
         assert!(spec(r#"{"scale": "log", "drag_speed": 1}"#).is_err());
         assert!(spec(r#"{"soft_range": {"min": 2, "max": 1}}"#).is_err());
-        assert!(spec(r#"{"step_origin": 1}"#).is_err(), "an origin with no step");
+        assert!(
+            spec(r#"{"step_origin": 1}"#).is_err(),
+            "an origin with no step"
+        );
         assert!(spec(r#"{"drag_speed": -1}"#).is_err());
         assert!(spec(r#"{"step": 0}"#).is_err());
     }

@@ -1086,6 +1086,19 @@ impl TypeKind {
                 .any(|superkind| superkind.is_subkind_of(other))
     }
 
+    /// Whether its numbers are whole: fitted into a domain, dragged and
+    /// stored as integers.
+    pub fn is_integer(self) -> bool {
+        matches!(
+            self,
+            TypeKind::Integer
+                | TypeKind::IntVector2
+                | TypeKind::IntVector3
+                | TypeKind::IntVector4
+                | TypeKind::ImageSize
+        )
+    }
+
     /// How many numbers a value of it is; `None` for a kind not made of
     /// numbers.
     pub fn component_count(self) -> Option<u8> {

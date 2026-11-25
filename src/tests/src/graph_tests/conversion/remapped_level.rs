@@ -9,7 +9,7 @@ use compiler::ir::*;
 use compiler::pin::IntoOutputPin;
 use runtime::operations::prelude::*;
 use slots::prelude::*;
-use slots::{ResolvedConversion, NormalizedToNumber, ValueRange, WireReading};
+use slots::{NormalizedToNumber, ResolvedConversion, ValueRange, WireReading};
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

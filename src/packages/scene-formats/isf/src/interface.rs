@@ -406,7 +406,7 @@ mod tests {
         assert_eq!(amount.default, Some(Value::Number(NumberValue(0.25))));
         assert_eq!(amount.identity, Some(Value::Number(NumberValue(0.0))));
         assert_eq!(
-            amount.editing_spec.soft_range.finite(),
+            amount.editing_spec.soft_range.both_ends(),
             Some(ValueRange::new(-1.0, 2.0))
         );
         assert_eq!(amount.contract.simple().unwrap().domain, None);
