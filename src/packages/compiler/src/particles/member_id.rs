@@ -4,7 +4,8 @@ use std::fmt::{Display, Formatter};
 /// What a particle system knows a rule, a population or a Table spawner by: the UiNode placing it
 /// in its scene, and the UiNodes of the scenes placing that scene inlined into the one compiled
 /// (`packs`, the outermost first; none for a UiNode of the scene compiled). So two placements of
-/// one scene are two independent sets, whose ids survive recompiles and relabels.
+/// one scene are two independent sets, whose ids survive recompiles and relabels
+/// (`295-Particle Packs.md`).
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct MemberId {
     pub packs: Vec<NodeId>,

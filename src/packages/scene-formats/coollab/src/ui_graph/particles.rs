@@ -300,7 +300,8 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// Inlines the particle scene `scene`, which the UiNode at `index` of `parts`, inlined by the
     /// pack UiNodes `path` into `hosts`, places: its pack's index, or an error naming the UiNode -
     /// its scene's errors included - refusing a scene of another dimension, or among `hosts` or
-    /// `parts`: a scene placing itself, directly or through other packs.
+    /// `parts`: a scene placing itself, directly or through other packs. What a pack reaches:
+    /// `295-Particle Packs.md`.
     fn inline_pack(
         &mut self,
         parts: ParticleSceneParts<'a>,

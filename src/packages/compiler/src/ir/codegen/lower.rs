@@ -937,7 +937,8 @@ impl Lower for DtnStoredReadDyn {
         // Two IrNodes reading one value in one unit read it once: a scene
         // inlined twice into one unit reads each of its values from both
         // placements. Its label is only shown, so the two may label it apart;
-        // two reads of one key of another type or default are our bug.
+        // two reads of one key of another type or default are our bug
+        // (`295-Particle Packs.md`).
         let reads = &codegen.out.code.stored_reads;
         if let Some(index) = reads.iter().position(|read| read.key == self.read.key) {
             let declared = (reads.get(index)).map(|read| &read.declaration);
