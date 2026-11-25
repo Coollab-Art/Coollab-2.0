@@ -25,7 +25,7 @@ use compiler::ir::{DtnConstant, argument_pin};
 use compiler::particles::{
     AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ParticleFilter,
     ParticlePopulation, ParticleRuleInstance, ParticleSources, ParticleTableSpawner, ReflectedRule,
-    StageKind, compile_time_toggle, drive_toggle, drive_toggle_id, highest_min_rate, toggle_is_off,
+    compile_time_toggle, drive_toggle, drive_toggle_id, highest_min_rate, toggle_is_off,
 };
 use compiler::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, OutputPin, OutputPins,
@@ -89,9 +89,9 @@ impl<'a> ParticleSceneParts<'a> {
     }
 }
 
-/// What a UiNode is to the system of the particle scene it is placed in ([`particle_role`]). A
-/// pack holds the scene it places, `Scene`, while its system is collected; the editor keeps none.
-#[derive(Clone, Debug, PartialEq, Eq)]
+//// What a UiNode is to the system of the particle scene it is placed in ([`particle_role`]). A
+/// pack holds the scene it places, `Scene`, or nothing once [`Self::without_scene`] drops it.
+#[derive(Clone, Debug)]
 pub enum ParticleRole<Scene = ()> {
     /// It places the rule `entry`, a spawner when it spawns particles - not one that does not
     /// load.
@@ -105,6 +105,9 @@ pub enum ParticleRole<Scene = ()> {
     /// It places a scene drawing the Table of its input `particles`, which the particle scene
     /// fills with its particles while no wire feeds it ([`renderer_table_input`]).
     Renderer { particles: SlotId },
+    /// It places a scene that does not load, or is missing, for the reason it holds: a pack, a
+    /// renderer or any other, no one can tell.
+    Unloaded(Error),
     /// Any other UiNode: one its system reads, or one reading what it gives.
     Ordinary,
 }
@@ -118,20 +121,23 @@ impl<Scene> ParticleRole<Scene> {
             ParticleRole::TableSpawner => ParticleRole::TableSpawner,
             ParticleRole::Pack(_) => ParticleRole::Pack(()),
             ParticleRole::Renderer { particles } => ParticleRole::Renderer { particles },
+            ParticleRole::Unloaded(error) => ParticleRole::Unloaded(error),
             ParticleRole::Ordinary => ParticleRole::Ordinary,
         }
     }
 
-    /// Whether it makes or steps the particles: a rule, a Table of particles or a pack, which
-    /// the user may disable, which a change placing it makes win the conflicts it brings, and
-    /// without which a particle scene makes nothing.
+    /// Whether it makes or steps the particles: a rule, a Table of particles or a pack. Only
+    /// such a UiNode may be disabled, wins the conflicts a change placing it brings, and makes
+    /// its particle scene make something.
     pub fn is_system_part(&self) -> bool {
         match self {
             ParticleRole::Rule { .. }
             | ParticleRole::Population
             | ParticleRole::TableSpawner
             | ParticleRole::Pack(_) => true,
-            ParticleRole::Renderer { .. } | ParticleRole::Ordinary => false,
+            ParticleRole::Renderer { .. } | ParticleRole::Unloaded(_) | ParticleRole::Ordinary => {
+                false
+            }
         }
     }
 
@@ -142,7 +148,38 @@ impl<Scene> ParticleRole<Scene> {
         match self {
             ParticleRole::Rule { spawns, .. } => !spawns,
             ParticleRole::Pack(_) | ParticleRole::Renderer { .. } => true,
-            ParticleRole::Population | ParticleRole::TableSpawner | ParticleRole::Ordinary => false,
+            ParticleRole::Population
+            | ParticleRole::TableSpawner
+            | ParticleRole::Unloaded(_)
+            | ParticleRole::Ordinary => false,
+        }
+    }
+
+    /// Whether a filter on it is left alone: one it takes ([`Self::takes_a_filter`]), or one on
+    /// a scene that does not load, which may be a pack or a renderer. Any other is cleared by
+    /// the editor, and refused by the lowering.
+    pub fn may_hold_a_filter(&self) -> bool {
+        match self {
+            ParticleRole::Unloaded(_) => true,
+            ParticleRole::Rule { .. }
+            | ParticleRole::Population
+            | ParticleRole::TableSpawner
+            | ParticleRole::Pack(_)
+            | ParticleRole::Renderer { .. }
+            | ParticleRole::Ordinary => self.takes_a_filter(),
+        }
+    }
+
+    /// Whether it spawns particles itself - a spawner rule, a population or a Table spawner -
+    /// rather than through the members of a pack.
+    pub fn spawns_particles(&self) -> bool {
+        match self {
+            ParticleRole::Rule { spawns, .. } => *spawns,
+            ParticleRole::Population | ParticleRole::TableSpawner => true,
+            ParticleRole::Pack(_)
+            | ParticleRole::Renderer { .. }
+            | ParticleRole::Unloaded(_)
+            | ParticleRole::Ordinary => false,
         }
     }
 
@@ -153,6 +190,7 @@ impl<Scene> ParticleRole<Scene> {
             ParticleRole::Population
             | ParticleRole::TableSpawner
             | ParticleRole::Renderer { .. }
+            | ParticleRole::Unloaded(_)
             | ParticleRole::Ordinary => false,
         }
     }
@@ -163,10 +201,13 @@ impl ParticleRole<&ParticleScene> {
     /// particles, a spawner rule, or a pack holding any, one source.
     fn is_source(&self) -> bool {
         match self {
-            ParticleRole::Rule { spawns, .. } => *spawns,
-            ParticleRole::Population | ParticleRole::TableSpawner => true,
             ParticleRole::Pack(scene) => scene.holds_sources(),
-            ParticleRole::Renderer { .. } | ParticleRole::Ordinary => false,
+            ParticleRole::Rule { .. }
+            | ParticleRole::Population
+            | ParticleRole::TableSpawner
+            | ParticleRole::Renderer { .. }
+            | ParticleRole::Unloaded(_)
+            | ParticleRole::Ordinary => self.spawns_particles(),
         }
     }
 }
@@ -183,7 +224,9 @@ pub fn particle_role<'a>(
     match kind {
         UiNodeKind::Rule(call) => ParticleRole::Rule {
             entry: call.entry,
-            spawns: spawns(rules, call.entry),
+            spawns: (rules.get(&call.entry))
+                .and_then(|rule| rule.as_ref().ok())
+                .is_some_and(|rule| rule.is_spawner()),
         },
         UiNodeKind::TableOfParticles(declaration) => match declaration.table_use {
             TableUse::Population => ParticleRole::Population,
@@ -191,14 +234,14 @@ pub fn particle_role<'a>(
         },
         UiNodeKind::Scene(call) => match packs.get(&call.scene) {
             Some(scene) => ParticleRole::Pack(scene),
-            None => match scenes
-                .interface(call.scene)
-                .and_then(|interface| renderer_table_input(interface))
-            {
-                Some(input) => ParticleRole::Renderer {
-                    particles: input.contract.id.clone(),
+            None => match scenes.get(call.scene).and_then(|scene| scene.interface()) {
+                Err(error) => ParticleRole::Unloaded(error),
+                Ok(interface) => match renderer_table_input(interface) {
+                    Some(input) => ParticleRole::Renderer {
+                        particles: input.contract.id.clone(),
+                    },
+                    None => ParticleRole::Ordinary,
                 },
-                None => ParticleRole::Ordinary,
             },
         },
         UiNodeKind::Input(_)
@@ -208,7 +251,7 @@ pub fn particle_role<'a>(
     }
 }
 
-/// The one answer to which UiNodes form a particle scene's system, the enabled ones - its own
+// The one answer to which UiNodes form a particle scene's system, the enabled ones - its own
 /// and, flattened, those of each pack inlining a particle scene placed in it - and what keeps a
 /// UiNode out of it, naming that UiNode. Its lowering refuses on the first error; its conflicts'
 /// resolution and its hints read what is left.
@@ -231,6 +274,8 @@ pub(crate) struct Member<'a> {
     /// The scene it is a UiNode of.
     pub parts: ParticleSceneParts<'a>,
     pub index: UiNodeIndex,
+    /// What its UiNode is to the system: a rule, a Table of particles or a renderer.
+    pub role: ParticleRole,
     pub kind: MemberKind,
 }
 
@@ -303,33 +348,33 @@ impl Member<'_> {
         }
     }
 
-    /// Its filter, for a member taking one (`ParticleRole::takes_a_filter`): a rule spawning
-    /// nothing - a spawner has no particle to test yet - or a renderer.
+    /// Its filter, for a member taking one (`ParticleRole::takes_a_filter`).
     fn filter(&self) -> Option<&ParticleFilter> {
+        if !self.role.takes_a_filter() {
+            return None;
+        }
         match &self.kind {
-            MemberKind::Rule(instance) if !spawns_particles(instance) => Some(&instance.filter),
+            MemberKind::Rule(instance) => Some(&instance.filter),
             MemberKind::Renderer(renderer) => Some(&renderer.filter),
-            MemberKind::Rule(_) | MemberKind::Population(_) | MemberKind::TableSpawner(_) => None,
+            MemberKind::Population(_) | MemberKind::TableSpawner(_) => None,
         }
     }
 
     /// [`Self::filter`], to change.
     fn filter_mut(&mut self) -> Option<&mut ParticleFilter> {
+        if !self.role.takes_a_filter() {
+            return None;
+        }
         match &mut self.kind {
-            MemberKind::Rule(instance) if !spawns_particles(instance) => Some(&mut instance.filter),
+            MemberKind::Rule(instance) => Some(&mut instance.filter),
             MemberKind::Renderer(renderer) => Some(&mut renderer.filter),
-            MemberKind::Rule(_) | MemberKind::Population(_) | MemberKind::TableSpawner(_) => None,
+            MemberKind::Population(_) | MemberKind::TableSpawner(_) => None,
         }
     }
 
-    /// Whether it spawns particles - a population, a Table spawner or a spawner rule: what a
-    /// filter may name as a source.
+    /// Whether a filter may name it as a source: it spawns particles.
     fn is_source(&self) -> bool {
-        match &self.kind {
-            MemberKind::Population(_) | MemberKind::TableSpawner(_) => true,
-            MemberKind::Rule(instance) => spawns_particles(instance),
-            MemberKind::Renderer(_) => false,
-        }
+        self.role.spawns_particles()
     }
 
     /// Its filter, `filter` on top of it, for a member taking one ([`Self::filter`]). `false`
@@ -346,11 +391,6 @@ impl Member<'_> {
             None => false,
         }
     }
-}
-
-/// Whether `instance`'s rule is a spawner.
-fn spawns_particles(instance: &ParticleRuleInstance) -> bool {
-    instance.rule.stage(StageKind::EmitCount).is_some()
 }
 
 impl Pack<'_> {
@@ -391,15 +431,12 @@ impl<'a> ParticleSystemUiNodes<'a> {
             let id = UiNodePath::inside(path, node.id);
             let role = parts.role_of(&node.kind);
             // The editor clears a filter its UiNode does not take, a rule become a spawner's.
-            if role.is_system_part()
-                && !role.takes_a_filter()
-                && !node.filter.lets_every_particle_pass()
-            {
-                let error =
-                    internal_error!("it holds a filter, though it spawns particles: none to test");
+            if !role.may_hold_a_filter() && !node.filter.lets_every_particle_pass() {
+                let error = internal_error!("it holds a filter, which it does not take");
                 self.errors.push(at_node(node)(error));
                 continue;
             }
+            let member_role = role.clone().without_scene();
             let kind = match role {
                 ParticleRole::Rule { entry, .. } => match rule_instance(parts, node, entry, id) {
                     Ok(instance) => MemberKind::Rule(instance),
@@ -439,20 +476,22 @@ impl<'a> ParticleSystemUiNodes<'a> {
                         drawn_table: None,
                     })
                 }
-                ParticleRole::Ordinary => {
-                    // A scene that does not load may be a pack or a renderer: no one can tell.
-                    let loads = (node.kind.scene())
-                        .map(|scene| parts.scenes.get(scene).and_then(|scene| scene.interface()));
-                    if let Some(Err(error)) = loads {
-                        self.errors.push(at_node(node)(error));
-                    }
+                // A pack or a renderer, maybe: no one can tell.
+                ParticleRole::Unloaded(error) => {
+                    self.errors.push(at_node(node)(error));
                     continue;
                 }
+                ParticleRole::Ordinary => continue,
             };
             if !node.filter.lets_every_particle_pass() {
                 authored.push((self.members.len(), node.filter.clone()));
             }
-            self.members.push(Member { parts, index, kind });
+            self.members.push(Member {
+                parts,
+                index,
+                role: member_role,
+                kind,
+            });
         }
         self.read_authored_filters(path, authored, packs);
     }
@@ -942,14 +981,6 @@ pub fn particle_sources(parts: ParticleSceneParts) -> Vec<NodeId> {
         .filter(|node| parts.role_of(&node.kind).is_source())
         .map(|node| node.id)
         .collect()
-}
-
-/// Whether the rule `entry` of `rules` is a spawner; not for one that does
-/// not load.
-fn spawns(rules: &ParticleRules, entry: RuleId) -> bool {
-    (rules.get(&entry))
-        .and_then(|rule| rule.as_ref().ok())
-        .is_some_and(|rule| rule.stage(StageKind::EmitCount).is_some())
 }
 
 /// Whether a particle scene of UiNodes of `roles` makes no particles yet: no

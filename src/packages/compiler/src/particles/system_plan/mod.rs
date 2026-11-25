@@ -315,7 +315,7 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
     }
     if let Some(population) = source.populations.first() {
         for rule in sorted(&source.rules) {
-            if defines(rule, StageKind::EmitCount) || defines(rule, StageKind::Kill) {
+            if rule.rule.is_spawner() || defines(rule, StageKind::Kill) {
                 conflicts.push(Conflict::WithPopulation {
                     population: population.id.clone(),
                     ui_node: rule.id.clone(),
@@ -368,7 +368,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
     };
     if mode == Mode::Pool
         && source.table_spawners.is_empty()
-        && !(source.rules.iter()).any(|rule| defines(rule, StageKind::EmitCount))
+        && !(source.rules.iter()).any(|rule| rule.rule.is_spawner())
     {
         return Err(
             user_error!("the particle system has neither a population nor a spawner")
@@ -628,7 +628,7 @@ fn births(source: &SystemSource) -> Vec<PendingBirth> {
         )
     });
     let spawners = (sorted(&source.rules).into_iter())
-        .filter(|rule| defines(rule, StageKind::EmitCount))
+        .filter(|rule| rule.rule.is_spawner())
         .map(|rule| {
             let mut compositions = BTreeMap::new();
             add_stage_writers(rule, StageKind::Spawn, &mut compositions);

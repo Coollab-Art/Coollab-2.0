@@ -189,6 +189,11 @@ impl ReflectedRule {
         self.stages.iter().find(|stage| stage.kind == kind)
     }
 
+    /// Whether it spawns particles: it declares how many to emit (`emit_count`).
+    pub fn is_spawner(&self) -> bool {
+        self.stage(StageKind::EmitCount).is_some()
+    }
+
     /// Whether one of its stages calls a random built-in: a kernel calling it then reads the step
     /// index.
     pub fn draws_random(&self) -> bool {

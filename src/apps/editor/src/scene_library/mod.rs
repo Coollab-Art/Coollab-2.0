@@ -555,7 +555,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     filter: Default::default(),
                 }],
                 // A pool of its own when it spawns, a population otherwise.
-                populations: (rule.stage(StageKind::EmitCount).is_none())
+                populations: (!rule.is_spawner())
                     .then(|| Population {
                         id: UiNodePath::of_ui_node(NodeId::new(0, 0)),
                         roles: vec![ElementRole::Position],
@@ -626,7 +626,7 @@ void main() { gl_FragColor = vec4(1.0); }
     /// Table out: a pool when one of them spawns, a population of two particles otherwise.
     fn system_alone(rules: Vec<Arc<ReflectedRule>>) -> utils::Result<DataGraph> {
         let mut graph = DataGraph::new();
-        let spawns = (rules.iter()).any(|rule| rule.stage(StageKind::EmitCount).is_some());
+        let spawns = (rules.iter()).any(|rule| rule.is_spawner());
         let instances: Vec<ParticleRuleInstance> = (rules.into_iter().zip(1..))
             .map(|(rule, counter)| ParticleRuleInstance {
                 id: UiNodePath::of_ui_node(NodeId::new(0, counter)),
