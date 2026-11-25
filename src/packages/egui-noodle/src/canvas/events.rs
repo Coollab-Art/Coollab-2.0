@@ -66,6 +66,10 @@ pub enum CanvasEvent<I> {
     /// A secondary click on a pin. What to show, at the pointer, is the
     /// application's business.
     PinContextMenuRequested { pin: AnyPin<I> },
+    /// A secondary click on a node, anywhere a widget inside it does not
+    /// take the click. What to show, at the pointer, is the application's
+    /// business.
+    NodeContextMenuRequested { node: I },
     /// The selection is not what it was at the start of the frame. Selection
     /// is view state, so nothing needs applying; this is for an application
     /// that mirrors it - a properties panel, a script, a peer.
@@ -144,6 +148,7 @@ impl<N, I: NodeIdentifier> Graph<N, I> {
             | CanvasEvent::WireInsertRequested { .. }
             | CanvasEvent::ContextMenuRequested { .. }
             | CanvasEvent::PinContextMenuRequested { .. }
+            | CanvasEvent::NodeContextMenuRequested { .. }
             | CanvasEvent::SelectionChanged { .. } => {}
         }
     }

@@ -148,6 +148,9 @@ impl<I: NodeIdentifier> Canvas<I> {
                 }
                 self.raise(*id);
             }
+            if response.secondary_clicked() {
+                events.push(CanvasEvent::NodeContextMenuRequested { node: *id });
+            }
             if response.drag_started_by(PointerButton::Primary) {
                 if !self.selection.contains_node(*id) {
                     self.select_only(*id);

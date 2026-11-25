@@ -18,7 +18,9 @@ pub use content::{GraphContent, PerformanceBadges, node_toggles};
 use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use crate::document::{Document, NodeId, Pin, PinKind, SceneId, UiNode, WirePlug};
+use crate::document::{
+    Document, EntryInProject, NodeId, Pin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
+};
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::placeable::{DanglingWire, WireToFit};
 use crate::project::{Origins, PlaceAt};
@@ -55,6 +57,8 @@ pub struct NodeGraphState {
     renaming: Option<(SceneId, String)>,
     /// The pin a right-click opened a menu for, while it is open.
     pin_menu: Option<PinMenu>,
+    /// The UiNode a right-click opened a menu for, while it is open.
+    node_menu: Option<NodeMenu>,
     /// The UiNodes offered to bridge a wire dropped on an input it does not
     /// plug into, while the menu is open.
     quick_fix_menu: Option<QuickFixMenu>,
@@ -96,6 +100,13 @@ struct PinMenu {
     opening: bool,
 }
 
+/// The menu of a UiNode ([`node_menu_items`]).
+struct NodeMenu {
+    node: NodeId,
+    /// Opened this frame: the popup is told to open, at the pointer.
+    opening: bool,
+}
+
 /// How the canvas looks in `theme`.
 pub fn canvas_style(theme: Theme) -> CanvasStyle {
     let palette = theme.palette();
@@ -121,6 +132,7 @@ impl NodeGraphState {
             stashed: BTreeMap::new(),
             renaming: None,
             pin_menu: None,
+            node_menu: None,
             quick_fix_menu: None,
         }
     }
@@ -373,11 +385,18 @@ impl NodeGraphState {
                         self.pin_menu = Some(PinMenu { pin, opening: true });
                     }
                 }
+                CanvasEvent::NodeContextMenuRequested { node } => {
+                    self.node_menu = Some(NodeMenu {
+                        node,
+                        opening: true,
+                    });
+                }
                 // Selection is view state, read below.
                 CanvasEvent::SelectionChanged { .. } => {}
             }
         }
         self.show_pin_menu(ui, document, commands);
+        self.show_node_menu(ui, document, graph, commands);
         self.show_quick_fix_menu(ui, commands);
 
         if let Some(&selected) = single(&self.canvas.selection().nodes) {
@@ -425,6 +444,40 @@ impl NodeGraphState {
         });
         if shown.is_none() {
             self.pin_menu = None;
+        }
+    }
+
+    /// The menu a right-click on a UiNode opened, at the pointer, until a
+    /// click closes it or the UiNode is gone.
+    fn show_node_menu(
+        &mut self,
+        ui: &Ui,
+        document: &Document,
+        graph: &Graph<UiNode, NodeId>,
+        commands: &mut CommandQueue,
+    ) {
+        let Some(menu) = &mut self.node_menu else {
+            return;
+        };
+        let opening = std::mem::take(&mut menu.opening);
+        let id = menu.node;
+        let Some(node) = graph.node(id) else {
+            self.node_menu = None;
+            return;
+        };
+        let shown = egui::Popup::new(
+            ui.id().with("node_menu"),
+            ui.ctx().clone(),
+            egui::PopupAnchor::PointerFixed,
+            ui.layer_id(),
+        )
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .open_memory(opening.then_some(egui::SetOpenCommand::Bool(true)))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+        .show(|ui| node_menu_items(ui, document, commands, id, &node.payload));
+        if shown.is_none() {
+            self.node_menu = None;
         }
     }
 
@@ -612,6 +665,62 @@ impl NodeGraphState {
                 large_files: None,
                 place_at: at.map(|at| PlaceAt { scene, at }),
             });
+        }
+    }
+}
+
+/// The menu of the UiNode `id`: previewing it, enabling or disabling a rule,
+/// a Table of particles or a pack, converting a Value into an Input or back,
+/// and following what each scene it runs came from.
+fn node_menu_items(
+    ui: &mut Ui,
+    document: &Document,
+    commands: &mut CommandQueue,
+    id: NodeId,
+    node: &UiNode,
+) {
+    if !node.output_pins().is_empty() && ui.button("Preview this node").clicked() {
+        commands.push(commands::preview::ShowNode { node: Some(id) });
+    }
+    let mut enabled = node.enabled();
+    if node.may_be_disabled() && ui.checkbox(&mut enabled, "Enabled").changed() {
+        commands.push(commands::graph::SetEnabled { node: id, enabled });
+    }
+    match node.kind() {
+        UiNodeKind::Value(_) => {
+            if ui.button("Convert to input").clicked() {
+                commands.push(commands::graph::ConvertToInput { node: Some(id) });
+            }
+        }
+        UiNodeKind::Input(input) if input.takes_a_value() => {
+            if ui.button("Convert to local value").clicked() {
+                commands.push(commands::graph::ConvertToLocalValue { node: Some(id) });
+            }
+        }
+        UiNodeKind::Input(_)
+        | UiNodeKind::Scene(_)
+        | UiNodeKind::InheritedInput(_)
+        | UiNodeKind::Output(_)
+        | UiNodeKind::Rule(_)
+        | UiNodeKind::TableOfParticles(_) => {}
+    }
+    // One per scene it runs: the one it places, then those picked for its
+    // function slots, each named once there are several.
+    let scenes = node.entries();
+    let named = scenes.len() > 1;
+    for scene in scenes {
+        let in_project = document.scene(scene);
+        let mut follows = in_project.is_some_and(EntryInProject::follows_origin);
+        let label = match (named, in_project) {
+            (true, Some(in_project)) => format!("Follow what {} came from", in_project.name()),
+            (true, None) | (false, _) => "Follow what it came from".to_owned(),
+        };
+        if ui
+            .checkbox(&mut follows, label)
+            .on_hover_text("Take each newer version of its file or library entry at once")
+            .changed()
+        {
+            commands.push(commands::scene::SetFollowsOrigin { scene, follows });
         }
     }
 }

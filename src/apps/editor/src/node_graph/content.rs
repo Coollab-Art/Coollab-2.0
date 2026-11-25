@@ -11,7 +11,7 @@
 use crate::attribute_icons::{DISABLED_ICON, ENABLED_ICON, attribute_icon};
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    Document, EntryInProject, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
+    Document, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
     input_id, output_id,
 };
 use crate::preview_profile::PreviewProfile;
@@ -77,66 +77,6 @@ impl<'a> GraphContent<'a> {
             theme,
         }
     }
-
-    /// The menu of the UiNode `id`, a right-click on its title away:
-    /// previewing it, enabling or disabling a rule, a Table of particles or a pack,
-    /// converting a Value into an Input or back, and following what each
-    /// scene it runs came from (`scenes`).
-    fn node_menu(&mut self, ui: &mut Ui, id: NodeId, node: &UiNode, scenes: &[SceneId]) {
-        if !node.output_pins().is_empty() && ui.button("Preview this node").clicked() {
-            self.commands
-                .push(commands::preview::ShowNode { node: Some(id) });
-            ui.close();
-        }
-        let mut enabled = node.enabled();
-        if node.may_be_disabled() && ui.checkbox(&mut enabled, "Enabled").changed() {
-            self.commands
-                .push(commands::graph::SetEnabled { node: id, enabled });
-            ui.close();
-        }
-        match node.kind() {
-            UiNodeKind::Value(_) => {
-                if ui.button("Convert to input").clicked() {
-                    self.commands
-                        .push(commands::graph::ConvertToInput { node: Some(id) });
-                    ui.close();
-                }
-            }
-            UiNodeKind::Input(input) if input.takes_a_value() => {
-                if ui.button("Convert to local value").clicked() {
-                    self.commands
-                        .push(commands::graph::ConvertToLocalValue { node: Some(id) });
-                    ui.close();
-                }
-            }
-            UiNodeKind::Input(_)
-            | UiNodeKind::Scene(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Output(_)
-            | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_) => {}
-        }
-        // One per scene it runs: the one it places, then those picked for
-        // its function slots, each named once there are several.
-        let named = scenes.len() > 1;
-        for &scene in scenes {
-            let in_project = self.document.scene(scene);
-            let mut follows = in_project.is_some_and(EntryInProject::follows_origin);
-            let label = match (named, in_project) {
-                (true, Some(in_project)) => format!("Follow what {} came from", in_project.name()),
-                (true, None) | (false, _) => "Follow what it came from".to_owned(),
-            };
-            if ui
-                .checkbox(&mut follows, label)
-                .on_hover_text("Take each newer version of its file or library entry at once")
-                .changed()
-            {
-                self.commands
-                    .push(commands::scene::SetFollowsOrigin { scene, follows });
-                ui.close();
-            }
-        }
-    }
 }
 
 impl NodeContent for GraphContent<'_> {
@@ -198,12 +138,9 @@ impl NodeContent for GraphContent<'_> {
         // egui-noodle sets the header's text to what reads on its fill.
         let title_ink = (ui.visuals().override_text_color).unwrap_or(ui.visuals().text_color());
         ui.horizontal(|ui| {
-            let title = ui.add(
-                egui::Label::new(title)
-                    .selectable(false)
-                    .sense(egui::Sense::click()),
-            );
-            title.context_menu(|ui| self.node_menu(ui, id, node, &scenes));
+            // Senses nothing, so a click on it reaches the UiNode's frame:
+            // selecting it, or opening its menu (`NodeGraphState::node_menu`).
+            ui.add(egui::Label::new(title).selectable(false));
             node_toggles(ui, id, node, title_ink, self.commands);
             if self.document.is_unused_input(id) {
                 ui.add(

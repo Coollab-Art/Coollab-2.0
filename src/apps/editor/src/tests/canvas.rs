@@ -6,10 +6,12 @@ use super::{
     on_screen, place, previewed_ui_node, undo, wire_on_screen, wires,
 };
 use crate::command::commands::canvas::Select;
+use crate::document::NodeId;
 use crate::document::test_support::wire;
 use crate::test_harness::TestEditor;
+use egui::accesskit::Role;
 use egui::{Key, Modifiers, PointerButton, Pos2, Vec2};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 
 /// One undo puts a dragged UiNode back where the drag began, and the next
 /// drag is an entry of its own.
@@ -182,6 +184,47 @@ fn the_preview_does_not_follow_the_node_clicked() {
             .contains(&generator)
     );
     assert_eq!(previewed_ui_node(&editor), Some(post));
+}
+
+/// Where `node`'s title is on screen. AccessKit reports a widget on the
+/// canvas's transformed layer in that layer's own space, which is graph space.
+fn title_on_screen(editor: &TestEditor, node: NodeId) -> Pos2 {
+    let header = editor.node_graph().canvas.layout().nodes[&node].header;
+    let title = editor
+        .ui()
+        .query_all_by_role(Role::Label)
+        .map(|label| label.rect().center())
+        .find(|center| header.contains(*center))
+        .expect("the header has its title");
+    on_screen(editor, title)
+}
+
+/// The title takes no click of its own: a click on it selects its UiNode.
+#[test]
+fn a_click_on_a_node_s_title_selects_it() {
+    let mut editor = TestEditor::new();
+    let (generator, _) = generator_into_post(&mut editor);
+    let title = title_on_screen(&editor, generator);
+    click_at(&mut editor, title, PointerButton::Primary);
+    assert!(
+        editor
+            .node_graph()
+            .canvas
+            .selection()
+            .nodes
+            .contains(&generator)
+    );
+}
+
+/// A secondary click on a UiNode, its title included, opens its menu.
+#[test]
+fn a_right_click_on_a_node_s_title_opens_its_menu() {
+    let mut editor = TestEditor::new();
+    let (generator, _) = generator_into_post(&mut editor);
+    let title = title_on_screen(&editor, generator);
+    click_at(&mut editor, title, PointerButton::Secondary);
+    click_label(&mut editor, "Preview this node");
+    assert_eq!(previewed_ui_node(&editor), Some(generator));
 }
 
 /// A secondary click on empty canvas opens the nodes menu, and the UiNode

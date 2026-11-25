@@ -32,6 +32,7 @@ The primary button is left free for selecting and dragging nodes.
 | While dragging: hold Shift | Do not snap |
 | Delete, Backspace | Delete the selected nodes and wires; a chain closes over a deleted node (`A -> B -> C` less `B` becomes `A -> C`) |
 | Right-click empty canvas | Ask the application for its menu at that point |
+| Right-click a node | Ask the application for its menu for that node |
 
 Dragged nodes snap so that one of their edges lines up with the same edge of a nearby node - left with left, top with top - and so that a wire between a dragged node and a still one runs straight. Only nodes in view and close to the dragged ones are candidates. A faint guide between the two aligned nodes shows what snapped. Snapping to the grid is available when the application turns it on.
 

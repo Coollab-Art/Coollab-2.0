@@ -669,6 +669,21 @@ fn a_right_click_on_a_pin_asks_for_its_menu() {
 }
 
 #[test]
+fn a_right_click_on_a_node_asks_for_its_menu() {
+    let mut harness = harness();
+    let header = header(&harness, LEFT);
+    click_at(&mut harness, header, PointerButton::Secondary, Modifiers::NONE);
+    assert!(emitted(&harness, |event| matches!(
+        event,
+        CanvasEvent::NodeContextMenuRequested { node: LEFT }
+    )));
+    assert!(!emitted(&harness, |event| matches!(
+        event,
+        CanvasEvent::ContextMenuRequested { .. }
+    )));
+}
+
+#[test]
 fn double_clicking_a_wire_asks_for_a_node_to_insert() {
     let mut harness = harness_with_wire();
     let on_the_wire = on_wire(&harness, wire(LEFT, RIGHT));
