@@ -1111,11 +1111,12 @@ mod tests {
         let cells = random_words(length, length as u64, 3);
         let element_ids = random_words(length, 1 << 32, 4);
         let values: Vec<u32> = (0..length as u32).collect();
-        let mut words = key_words(&[cells.clone()], KeyBits::BelowCapacity);
-        words.extend(key_words(std::slice::from_ref(&element_ids), KeyBits::All));
+        let keys = vec![cells, element_ids];
+        let mut words = key_words(&keys, KeyBits::All);
+        words[0].bits = KeyBits::BelowCapacity;
         assert_eq!(
             sorted_on_gpu(&runtime, words, &values),
-            sorted_on_cpu(&[cells, element_ids], &values)
+            sorted_on_cpu(&keys, &values)
         );
     }
 
