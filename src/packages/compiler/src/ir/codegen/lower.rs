@@ -934,26 +934,15 @@ impl Lower for DtnStoredReadDyn {
         LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        // Two IrNodes reading one value in one unit read it once: a scene
-        // inlined twice into one unit reads each of its values from both
-        // placements. Its label is only shown, so the two may label it apart;
-        // two reads of one key of another type or default are our bug
-        // (`295-Particle Packs.md`).
-        let reads = &codegen.out.code.stored_reads;
-        if let Some(index) = reads.iter().position(|read| read.key == self.read.key) {
-            let declared = (reads.get(index)).map(|read| &read.declaration);
-            let reading = &self.read.declaration;
-            if declared.is_none_or(|declared| {
-                declared.data_type != reading.data_type || declared.default != reading.default
-            }) {
-                return Err(internal_error!(
-                    "the value {} is read twice in one compilation unit, with different declarations",
-                    self.read.key
-                ));
-            }
-            return Ok(GeneratedNode::Operand(Operand::Stored(StoredReadIndex(
-                index,
-            ))));
+        // Two IrNodes reading one value in one unit is our bug: a producer
+        // fans out to many consumers, and a graph hands out one read per key
+        // (`DataGraph::stored_read`). Across units it is legitimate - each has
+        // its own function - so this only checks within one.
+        if (codegen.out.code.stored_reads.iter()).any(|read| read.key == self.read.key) {
+            return Err(internal_error!(
+                "the value {} is read twice in one compilation unit - connect the existing read to both consumers instead",
+                self.read.key
+            ));
         }
         Ok(GeneratedNode::Operand(
             codegen.out.code.add_stored_read((*self.read).clone()),

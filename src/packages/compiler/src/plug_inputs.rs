@@ -16,14 +16,14 @@
 //! rule today; a `compiler-helpers` crate would.
 
 use crate::data_graph::DataGraph;
-use crate::ir::{DtnConstantDyn, DtnStoredReadDyn};
+use crate::ir::DtnConstantDyn;
 use crate::pin::{InputPinGroup, IntoOutputPin};
 use runtime::{EntryDeclaration, ValueKey};
 use utils::Result;
 
 /// Plug every still-unwired value input of `node` with a read of the entry
-/// `key_of` gives for the pin's name, a DataNode added to `graph` - it
-/// carries the entry's declaration (the pin's type, label and default), so
+/// `key_of` gives for the pin's name, `graph`'s ([`DataGraph::stored_read`]) -
+/// it carries the entry's declaration (the pin's type, label and default), so
 /// it reaches the function of whatever unit it lands in. Call before
 /// appending `node` to the graph. Pins without a default are left alone:
 /// non-value pins (Image, Buffer, ...) never carry one, and value pins carry
@@ -46,7 +46,7 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
             label: pin.label().to_owned(),
             default: default.clone(),
         };
-        let producer = graph.add_node(DtnStoredReadDyn::new(key_of(pin.name())?, declaration));
+        let producer = graph.stored_read(key_of(pin.name())?, declaration)?;
         pin.connect(producer)?;
     }
     Ok(())

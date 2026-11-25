@@ -1,11 +1,12 @@
 use crate::data_graph::{AddressedOutputs, DataNode, ErasedDataNode, ErasedOutputs, TypedDataNode};
-use crate::ir::{DtnParameterDyn, IrGraph};
+use crate::ir::{DtnParameterDyn, DtnStoredReadDyn, IrGraph};
 use crate::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
     OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction,
 };
 use crate::roles::{RoleProducers, connect_role_inputs, role_input};
 use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};
+use runtime::{EntryDeclaration, ValueKey};
 use slots::EditingSpec;
 use slots::prelude::Value;
 use slots::{BoundTypes, InheritedRole, InputSlot, Role};
@@ -36,6 +37,9 @@ pub struct DataGraph {
     /// Which of `nodes` read which parameter: a graph nested in another reads
     /// what its parent plugged into the parameter instead.
     parameter_nodes: HashMap<NodeIndex, ParameterRef>,
+    /// The read of each entry of the value store `stored_read` added, and its
+    /// declaration.
+    stored_reads: HashMap<ValueKey, (OutputPin<TypedAtConstruction>, EntryDeclaration)>,
     /// Why a DataNode's role pin could not be forwarded when it was added
     /// (`add_node` returns no `Result`): the expansion reports it.
     forwarding_error: Option<Error>,
@@ -101,6 +105,30 @@ impl DataGraph {
         let outputs = OutputPins::of_node(index, &node);
         self.nodes.push(node);
         outputs
+    }
+
+    /// The read of the value store's entry `key`, declared as `declaration` says: one per key,
+    /// every reader sharing it, since a compilation unit reads a key once - two placements of
+    /// one scene inlined into it read the same values. An internal error when an earlier read
+    /// declared it of another type or default; its label is only shown.
+    pub fn stored_read(
+        &mut self,
+        key: ValueKey,
+        declaration: EntryDeclaration,
+    ) -> Result<OutputPin<TypedAtConstruction>> {
+        if let Some((read, declared)) = self.stored_reads.get(&key) {
+            if declared.data_type != declaration.data_type
+                || declared.default != declaration.default
+            {
+                return Err(internal_error!(
+                    "the value {key} is read twice in one graph, with different declarations"
+                ));
+            }
+            return Ok(read.clone());
+        }
+        let read = self.add_node(DtnStoredReadDyn::new(key.clone(), declaration.clone()));
+        self.stored_reads.insert(key, (read.clone(), declaration));
+        Ok(read)
     }
 
     /// Add a named, typed input pin, plus the `DtnParameterDyn` source node that

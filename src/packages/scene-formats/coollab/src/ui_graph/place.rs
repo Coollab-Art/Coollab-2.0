@@ -10,7 +10,7 @@ use crate::{
     own_ui_node_value_key,
 };
 use compiler::data_graph::DataGraph;
-use compiler::ir::{DtnConstant, DtnForEachRow, DtnStoredReadDyn};
+use compiler::ir::{DtnConstant, DtnForEachRow};
 use compiler::pin::{
     IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction, produced_slot_type,
 };
@@ -123,11 +123,10 @@ fn read_own_value_slot(
             .clone()
             .internal_context("the input holding a value has a default")?,
     };
-    let read = DtnStoredReadDyn::new(
+    graph.stored_read(
         own_ui_node_value_key(ui_graph.scene, ui_node.id),
         declaration,
-    );
-    Ok(graph.add_node(read).into_output_pin())
+    )
 }
 
 /// A user error when a wire goes into an input of the UiNode at `index`, of

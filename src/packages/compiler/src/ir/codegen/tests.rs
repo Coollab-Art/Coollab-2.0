@@ -519,26 +519,36 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     assert_eq!(shown(scenes[1]), (DataType::COLOR_IMAGE, false, false));
 }
 
-/// Two DataNodes reading one value in one unit - one scene inlined twice - read it once; two
-/// reading it with different declarations are our bug, but for its label, which is only shown.
+/// Two DataNodes reading one value in one unit are our bug: a producer fans out.
 #[test]
-fn a_value_read_twice_in_one_unit_is_read_once() {
+fn a_value_read_by_two_data_nodes_in_one_unit_is_refused() {
     let mut graph = DataGraph::new();
     let first = graph.add_node(test_read("x", DataType::NUMBER));
-    let mut relabelled = test_read("x", DataType::NUMBER);
-    relabelled.read.declaration.label = "another label".to_owned();
-    let second = graph.add_node(relabelled);
+    let second = graph.add_node(test_read("x", DataType::NUMBER));
+    graph.add_output("first", first);
+    graph.add_output("second", second);
+    assert!(compile_blocking(Box::new(graph)).is_err());
+}
+
+/// A graph asked twice for one value - one scene inlined twice - reads it once, whatever its
+/// label, which is only shown; asked for it of another type, it is our bug.
+#[test]
+fn a_graph_reads_a_value_once() {
+    let read = *test_read("x", DataType::NUMBER).read;
+    let mut relabelled = read.declaration.clone();
+    relabelled.label = "another label".to_owned();
+    let mut graph = DataGraph::new();
+    let first = (graph.stored_read(read.key.clone(), read.declaration.clone())).unwrap();
+    let second = graph.stored_read(read.key.clone(), relabelled).unwrap();
     graph.add_output("first", first);
     graph.add_output("second", second);
     let module = compile_blocking(Box::new(graph)).unwrap();
     assert_eq!(module.entry_function().code.stored_reads.len(), 1);
 
     let mut graph = DataGraph::new();
-    let number = graph.add_node(test_read("x", DataType::NUMBER));
-    let integer = graph.add_node(test_read("x", DataType::INTEGER));
-    graph.add_output("number", number);
-    graph.add_output("integer", integer);
-    assert!(compile_blocking(Box::new(graph)).is_err());
+    (graph.stored_read(read.key.clone(), read.declaration)).unwrap();
+    let integer = *test_read("x", DataType::INTEGER).read;
+    assert!(graph.stored_read(read.key, integer.declaration).is_err());
 }
 
 /// The regression the declaration-on-the-DataNode design exists to prevent: a
