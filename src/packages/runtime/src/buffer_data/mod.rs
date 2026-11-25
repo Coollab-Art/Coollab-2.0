@@ -866,10 +866,10 @@ mod tests {
     }
 
     /// An empty column, on the CPU or made on the GPU, is bound over the room
-    /// for its widest element, and stays empty - but not to a shader reading
-    /// its length, which would count that room as an element.
+    /// for its widest element, and stays empty - its length misread by a
+    /// shader reading it, which would count that room as an element.
     #[test]
-    fn an_empty_column_is_bound_unless_its_length_is_read() {
+    fn an_empty_column_is_bound_its_length_misread_if_read() {
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
         let empty = BufferData::from_cpu(Key::of(&0u8), Vec::<[f32; 4]>::new());
@@ -878,13 +878,18 @@ mod tests {
                 .into_writable(Key::of(&1u8), VECTOR4, ctx)
                 .unwrap();
             for column in [&empty, &on_the_gpu] {
-                let BoundResource::StorageBuffer { size_in_bytes, .. } =
-                    BoundResource::storage_buffer(column, VECTOR4, false, ctx).unwrap()
-                else {
-                    panic!("a column is bound as a storage buffer");
-                };
-                assert_eq!(size_in_bytes, ELEMENT_ROOM_IN_BYTES);
-                assert!(BoundResource::storage_buffer(column, VECTOR4, true, ctx).is_err());
+                for length_read in [false, true] {
+                    let BoundResource::StorageBuffer {
+                        size_in_bytes,
+                        misread_length,
+                        ..
+                    } = BoundResource::storage_buffer(column, VECTOR4, length_read, ctx).unwrap()
+                    else {
+                        panic!("a column is bound as a storage buffer");
+                    };
+                    assert_eq!(size_in_bytes, ELEMENT_ROOM_IN_BYTES);
+                    assert_eq!(misread_length, length_read);
+                }
             }
             assert_eq!(on_the_gpu.to_cpu(ctx).unwrap().known_len().unwrap(), 0);
         });

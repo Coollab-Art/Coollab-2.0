@@ -1,6 +1,6 @@
 use crate::index_buffer_data::IndexBufferData;
 use crate::operations::gpu::indirect::Draw;
-use crate::operations::gpu::{create_bind_groups, writable_texture};
+use crate::operations::gpu::{create_bind_groups, verify_lengths_read, writable_texture};
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
 
@@ -69,12 +69,6 @@ impl OpRenderPass {
             .iter()
             .map(|binding| Ok((binding.location, binding.resolve_read(ctx)?)))
             .collect::<Result<Vec<_>>>()?;
-        let bind_groups = create_bind_groups(
-            ctx.shared.gpu,
-            label,
-            &pipeline_data.bind_group_layouts,
-            &bound_resources,
-        )?;
 
         let draw = self.draw(
             &pipeline_data,
@@ -82,6 +76,35 @@ impl OpRenderPass {
             index_buffer_data.as_ref(),
             ctx,
         )?;
+        // A known empty range, or an empty buffer, draws nothing, so skip the
+        // bind groups and the binds too - which is also what keeps a per-frame
+        // producer that wrote no geometry (text with no visible glyph) from
+        // tripping `wgpu::Buffer::slice`'s panic on an empty buffer, and a
+        // length its shader would read wrong from being refused: drawing
+        // nothing, it reads none. The pass itself still runs, so its
+        // attachments are cleared either way. An indirect draw's range is
+        // otherwise the GPU's.
+        let binds_an_empty_buffer = vertex_buffers_data
+            .iter()
+            .map(|vertex_buffer| vertex_buffer.buffer.size())
+            .chain(
+                index_buffer_data
+                    .iter()
+                    .map(|indices| indices.buffer.size()),
+            )
+            .any(|size| size == 0);
+        let draw = draw.filter(|_| !binds_an_empty_buffer);
+        let bind_groups = if draw.is_some() {
+            verify_lengths_read(&bound_resources)?;
+            create_bind_groups(
+                ctx.shared.gpu,
+                label,
+                &pipeline_data.bind_group_layouts,
+                &bound_resources,
+            )?
+        } else {
+            Vec::new()
+        };
 
         // Record the pass
         {
@@ -108,28 +131,11 @@ impl OpRenderPass {
                 ),
             );
 
-            render_pass.set_pipeline(&pipeline_data.pipeline);
-            for (group_index, bind_group) in &bind_groups {
-                render_pass.set_bind_group(*group_index, bind_group, &[]);
-            }
-            // A known empty range, or an empty buffer, draws nothing, so skip the
-            // binds too - which is also what keeps a per-frame producer that wrote
-            // no geometry (text with no visible glyph) from tripping
-            // `wgpu::Buffer::slice`'s panic on an empty buffer. The pass itself
-            // still ran, so its attachments are cleared either way. An indirect
-            // draw's range is otherwise the GPU's.
-            let binds_an_empty_buffer = vertex_buffers_data
-                .iter()
-                .map(|vertex_buffer| vertex_buffer.buffer.size())
-                .chain(
-                    index_buffer_data
-                        .iter()
-                        .map(|indices| indices.buffer.size()),
-                )
-                .any(|size| size == 0);
-            if let Some(draw) = draw
-                && !binds_an_empty_buffer
-            {
+            if let Some(draw) = draw {
+                render_pass.set_pipeline(&pipeline_data.pipeline);
+                for (group_index, bind_group) in &bind_groups {
+                    render_pass.set_bind_group(*group_index, bind_group, &[]);
+                }
                 for (index, vertex_buffer) in vertex_buffers_data.iter().enumerate() {
                     render_pass.set_vertex_buffer(index as u32, vertex_buffer.buffer.slice(..));
                 }

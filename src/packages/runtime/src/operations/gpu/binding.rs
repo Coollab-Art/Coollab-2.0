@@ -185,6 +185,7 @@ impl Binding {
                 BoundResource::StorageBuffer {
                     buffer,
                     size_in_bytes: size_of::<u32>() as u64,
+                    misread_length: false,
                 }
             }
             BindingResource::StorageTexture {
@@ -215,6 +216,11 @@ pub(crate) enum BoundResource {
     StorageBuffer {
         buffer: PooledBuffer,
         size_in_bytes: u64,
+        /// Whether the shader reads an `arrayLength` this binding gets
+        /// wrong: an empty buffer's, bound over the room for one element. A
+        /// pass running nothing never reads it; one that runs is refused
+        /// (`verify_lengths_read`).
+        misread_length: bool,
     },
     Texture {
         /// Never read, only held: the view does not keep it out of reuse.
@@ -228,8 +234,8 @@ impl BoundResource {
     /// `buffer` bound as an array of `element`, over its elements. WGSL has no
     /// empty array, so an empty buffer is bound over the room for one
     /// (`ELEMENT_ROOM_IN_BYTES`), which a shader indexing it by a count of 0
-    /// never reads, but whose `arrayLength` is 1: refused when the shader
-    /// reads it (`length_read`).
+    /// never reads, but whose `arrayLength` is 1: its `misread_length` when
+    /// the shader reads it (`length_read`).
     pub(crate) fn storage_buffer(
         buffer: &BufferData,
         element: Encoding,
@@ -241,15 +247,8 @@ impl BoundResource {
             return Ok(BoundResource::StorageBuffer {
                 buffer: bound,
                 size_in_bytes,
+                misread_length: false,
             });
-        }
-        if length_read {
-            // TODO(Slots) the length of an empty buffer for a shader reading
-            // it: given apart (a count binding), since `arrayLength` is never 0.
-            return Err(unsupported_error!(
-                "binding an empty buffer to a shader reading its length"
-            )
-            .fix("give the Table at least one row"));
         }
         let size_in_bytes = buffer_element_size_in_bytes(&element)?;
         if bound.size() < size_in_bytes {
@@ -260,6 +259,7 @@ impl BoundResource {
         Ok(BoundResource::StorageBuffer {
             buffer: bound,
             size_in_bytes,
+            misread_length: length_read,
         })
     }
 
@@ -280,6 +280,33 @@ impl BoundResource {
             view,
         }
     }
+}
+
+/// Errs when a pass about to dispatch or draw binds a buffer whose
+/// `arrayLength` its shader reads wrong (`BoundResource::storage_buffer`).
+pub(crate) fn verify_lengths_read(resources: &[(BindingLocation, BoundResource)]) -> Result<()> {
+    let misread = resources.iter().find(|(_, resource)| {
+        matches!(
+            resource,
+            BoundResource::StorageBuffer {
+                misread_length: true,
+                ..
+            }
+        )
+    });
+    let Some((location, _)) = misread else {
+        return Ok(());
+    };
+    // TODO(Slots) the length of an empty buffer for a shader reading it:
+    // given apart (a count binding), since `arrayLength` is never 0.
+    Err(
+        unsupported_error!("binding an empty buffer to a shader reading its length")
+            .fix("give the Table at least one row")
+            .context(format!(
+                "binding the storage buffer at group {}, binding {}",
+                location.group_index, location.binding_index
+            )),
+    )
 }
 
 /// `image` made writable for a pass writing it as `usage` in `format`
@@ -386,6 +413,7 @@ pub(crate) fn create_bind_groups(
                             BoundResource::StorageBuffer {
                                 buffer,
                                 size_in_bytes,
+                                misread_length: _,
                             } => wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                                 buffer,
                                 offset: 0,

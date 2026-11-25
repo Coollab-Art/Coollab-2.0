@@ -1,6 +1,8 @@
 use crate::count_data::GpuCount;
 use crate::operations::gpu::indirect::Dispatch;
-use crate::operations::gpu::{BoundResource, create_bind_groups, writable_texture};
+use crate::operations::gpu::{
+    BoundResource, create_bind_groups, verify_lengths_read, writable_texture,
+};
 use crate::prelude::*;
 
 /// Dispatches one compute shader. Every resource it binds arrives on a pin,
@@ -33,7 +35,8 @@ pub struct OpComputePass {
 }
 
 impl Execute for OpComputePass {
-    /// Dispatches and returns the written resources, one per written binding.
+    /// Dispatches, unless a known count of 0 leaves nothing to run, and
+    /// returns the written resources, one per written binding.
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let label = Some(ctx.op_label()?);
         let pipeline_data = ctx.resolve(&self.pipeline)?;
@@ -56,12 +59,6 @@ impl Execute for OpComputePass {
             }
         }
         let outputs = outputs_of(written, &read)?;
-        let bind_groups = create_bind_groups(
-            ctx.shared.gpu,
-            label,
-            &pipeline_data.bind_group_layouts,
-            &bound_resources,
-        )?;
 
         let one = CountData::Known(1);
         let invocation_count_x = ctx.resolve(&self.invocation_count_x)?;
@@ -84,6 +81,18 @@ impl Execute for OpComputePass {
             ],
             self.workgroup_size,
             &mut ctx.frame_context(),
+        )?;
+        // A known count of 0 runs nothing: its written bindings pass on as
+        // they were taken, and a length it would read wrong is never read.
+        let Some(dispatch) = dispatch else {
+            return Ok(ExecuteOutcome::Ready(outputs));
+        };
+        verify_lengths_read(&bound_resources)?;
+        let bind_groups = create_bind_groups(
+            ctx.shared.gpu,
+            label,
+            &pipeline_data.bind_group_layouts,
+            &bound_resources,
         )?;
 
         {
@@ -175,6 +184,7 @@ impl OpComputePass {
                     let bound = BoundResource::StorageBuffer {
                         buffer: count.buffer().clone(),
                         size_in_bytes: size_of::<u32>() as u64,
+                        misread_length: false,
                     };
                     written.push(Written::Count {
                         location: binding.location,

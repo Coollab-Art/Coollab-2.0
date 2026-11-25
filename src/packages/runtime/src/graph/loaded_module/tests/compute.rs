@@ -837,6 +837,88 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 ";
 
+/// A pass whose shader reads the length of the empty buffer it writes, which
+/// the buffer's binding gets wrong: dispatched by a known count of 0, it runs
+/// nothing and outputs the buffer, still empty; by a count past 0, it is
+/// refused.
+#[test]
+fn an_empty_buffer_whose_length_is_read_is_refused_only_to_a_pass_that_runs() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(length_reading_module(0)).unwrap();
+    step(&mut runtime, &mut simulation);
+    let outputs = runtime
+        .render::<Await>(&simulation, &roles_at(size()), None)
+        .unwrap()
+        .into_done()
+        .unwrap();
+    let [Data::Option(Some(values))] = &outputs[..] else {
+        panic!("nothing read back: {outputs:?}");
+    };
+    let Data::Buffer(values) = &**values else {
+        panic!("not a buffer read back: {values:?}");
+    };
+    assert!(values.elements::<f32>().unwrap().is_empty());
+
+    // Refused by the warm-up already, or else by the first step.
+    let refused = runtime
+        .instantiate(length_reading_module(1))
+        .and_then(|mut simulation| {
+            runtime
+                .step::<Await>(&mut simulation, &roles_at(size()), None)
+                .map(|_| ())
+        });
+    assert!(refused.is_err());
+}
+
+/// An empty buffer written by `LENGTH_READING_WGSL`, dispatched by
+/// `invocations`, read back.
+fn length_reading_module(invocations: i64) -> Arc<Module> {
+    let mut pool = Pool::default();
+    let zero = constant(&mut pool, Value::Integer(IntegerValue(0)));
+    let invocations = constant(&mut pool, Value::Integer(IntegerValue(invocations)));
+    let operations = vec![
+        compute_shader(LENGTH_READING_WGSL), // 0
+        layout(vec![storage_buffer(false)]), // 1
+        pipeline(0, 1),                      // 2
+        count_of(zero),                      // 3
+        count_of(invocations),               // 4
+        Operation::ZeroedBuffer(OpZeroedBuffer {
+            element: Encoding::Number(FloatWidth::F32),
+            length: InputPin::new(output_of(3)),
+        }), // 5
+        Operation::ComputePass(Box::new(OpComputePass {
+            pipeline: InputPin::new(output_of(2)),
+            bindings: vec![values_binding(0, output_of(5), WRITTEN, None, true)],
+            invocation_count_x: InputPin::new(output_of(4)),
+            invocation_count_y: None,
+            invocation_count_z: None,
+            workgroup_size: [1, 1, 1],
+        })), // 6
+        Operation::ReadBack(OpReadBack {
+            data: vec![UntypedInputPin { from: output_of(6) }],
+        }), // 7
+    ];
+    module_of(FunctionCode {
+        operations,
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
+        outputs: vec![FunctionOutput::untyped(output_of(7))],
+        states: BTreeMap::new(),
+    })
+}
+
+const LENGTH_READING_WGSL: &str = r"
+@group(0) @binding(0) var<storage, read_write> values: array<f32>;
+
+@compute @workgroup_size(1)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    if id.x < arrayLength(&values) {
+        values[id.x] = 1.0;
+    }
+}
+";
+
 /// A buffer state's lent entry grown - passed through, already big enough -
 /// then written by one pass, then the next, each in place, the store keeping
 /// none of them: no copy. A step failing after the first pass took the entry
