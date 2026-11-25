@@ -2,8 +2,8 @@
 //! CPU, otherwise indirectly, its arguments completed on the GPU by a
 //! one-invocation kernel reading each count there, clamped to its capacity.
 
-use crate::buffer_data::storage_pass::StoragePass;
 use crate::count_data::{COUNT_SIZE_IN_BYTES, GpuCount};
+use crate::gpu::storage_pass::{BufferAccess, StoragePass};
 use crate::prelude::*;
 
 /// How a compute pass dispatches its workgroups.
@@ -84,6 +84,14 @@ impl Dispatch {
             &arguments,
         )?;
         Ok(Some(Dispatch::Indirect(arguments)))
+    }
+
+    /// Records it into `pass`, on the pipeline and bind groups set there.
+    pub(crate) fn record(&self, pass: &mut wgpu::ComputePass<'_>) {
+        match self {
+            Dispatch::Direct([x, y, z]) => pass.dispatch_workgroups(*x, *y, *z),
+            Dispatch::Indirect(arguments) => pass.dispatch_workgroups_indirect(arguments, 0),
+        }
     }
 }
 
@@ -217,7 +225,7 @@ fn complete_arguments(
             ctx.gpu,
             "indirect arguments",
             wgsl.to_owned(),
-            &[true, false],
+            &[BufferAccess::ReadOnly, BufferAccess::ReadWrite],
         )
     })?;
     kernel.dispatch(

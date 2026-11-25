@@ -2,7 +2,6 @@ mod conversion;
 mod elements;
 mod gather;
 mod sort_by_keys;
-pub(crate) mod storage_pass;
 mod text_column;
 mod values;
 

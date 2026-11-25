@@ -1,5 +1,5 @@
 use crate::count_data::GpuCount;
-use crate::operations::gpu::indirect::Dispatch;
+use crate::gpu::indirect::Dispatch;
 use crate::operations::gpu::{
     BoundResource, create_bind_groups, verify_lengths_read, writable_texture,
 };
@@ -101,12 +101,7 @@ impl Execute for OpComputePass {
             for (group_index, bind_group) in &bind_groups {
                 compute_pass.set_bind_group(*group_index, bind_group, &[]);
             }
-            match &dispatch {
-                Dispatch::Direct([x, y, z]) => compute_pass.dispatch_workgroups(*x, *y, *z),
-                Dispatch::Indirect(arguments) => {
-                    compute_pass.dispatch_workgroups_indirect(arguments, 0);
-                }
-            }
+            dispatch.record(&mut compute_pass);
         }
 
         Ok(ExecuteOutcome::Ready(outputs))

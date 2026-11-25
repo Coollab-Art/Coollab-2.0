@@ -3,8 +3,8 @@
 //! once the rows are chosen. On the CPU a copy of them, on the GPU a dispatch
 //! of its own.
 
-use super::storage_pass::StoragePass;
 use super::{BufferContent, BufferData, TextColumn, elements_at, storage_buffer_spec};
+use crate::gpu::storage_pass::{BufferAccess, StoragePass};
 use crate::prelude::*;
 use slots::IntWidth;
 
@@ -110,7 +110,11 @@ fn gathered_on_gpu(
                 ctx.gpu,
                 "buffer gather",
                 gather_wgsl(words_per_element),
-                &[true, true, false],
+                &[
+                    BufferAccess::ReadOnly,
+                    BufferAccess::ReadOnly,
+                    BufferAccess::ReadWrite,
+                ],
             )
         })?;
     gather.dispatch(

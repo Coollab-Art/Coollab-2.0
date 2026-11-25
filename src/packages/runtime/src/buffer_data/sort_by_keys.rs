@@ -6,10 +6,10 @@
 //! (`scatter`), ranking keys of the same digit within a subgroup by ballots
 //! rather than through workgroup memory.
 
-use super::storage_pass::StoragePass;
 use super::{BufferContent, BufferData, storage_buffer_spec};
 use crate::count_data::COUNT_SIZE_IN_BYTES;
-use crate::operations::gpu::indirect::Dispatch;
+use crate::gpu::indirect::Dispatch;
+use crate::gpu::storage_pass::{BufferAccess, BufferPipeline};
 use crate::prelude::*;
 use slots::IntWidth;
 
@@ -185,21 +185,27 @@ fn run_pass(
         scratch.size_in_bytes,
     );
     ctx.frame.encoder().clear_buffer(&scratch.totals, 0, None);
-    kernel(
+    let histogram = kernel(
         ctx,
         "sort histogram",
         layout.histogram_wgsl(digit.shift),
-        &[true, true, false, false],
-    )?
-    .run(&[count, keys, tile_counts, totals], dispatch, ctx)?;
+        &[READ, READ, WRITE, WRITE],
+    )?;
+    run(
+        &histogram,
+        &[count, keys, tile_counts, totals],
+        dispatch,
+        ctx,
+    )?;
     // One workgroup per digit.
-    kernel(
+    let scan = kernel(
         ctx,
         "sort scan",
         layout.scan_wgsl(),
-        &[true, true, true, false],
-    )?
-    .run(
+        &[READ, READ, READ, WRITE],
+    )?;
+    run(
+        &scan,
         &[count, keys, totals, tile_counts],
         &Dispatch::Direct([BINS, 1, 1]),
         ctx,
@@ -213,30 +219,57 @@ fn run_pass(
                 .map(|buffer| (buffer, scratch.size_in_bytes)),
         )
         .collect();
-    let read_only: Vec<bool> = [true, true]
+    let access: Vec<BufferAccess> = [READ, READ]
         .into_iter()
-        .chain(sources.iter().map(|_| true))
-        .chain(destinations.iter().map(|_| false))
+        .chain(sources.iter().map(|_| READ))
+        .chain(destinations.iter().map(|_| WRITE))
         .collect();
-    kernel(
+    let scatter = kernel(
         ctx,
         "sort scatter",
         layout.scatter_wgsl(digit, sources.len()),
-        &read_only,
-    )?
-    .run(&buffers, dispatch, ctx)
+        &access,
+    )?;
+    run(&scatter, &buffers, dispatch, ctx)
 }
+
+const READ: BufferAccess = BufferAccess::ReadOnly;
+const WRITE: BufferAccess = BufferAccess::ReadWrite;
 
 /// The pipeline running `wgsl`, built once per shader.
 fn kernel(
     ctx: &FrameContext<'_>,
     label: &'static str,
     wgsl: String,
-    read_only: &[bool],
-) -> Result<Arc<StoragePass>> {
+    access: &[BufferAccess],
+) -> Result<Arc<BufferPipeline>> {
     ctx.store.memo(Key::of(&(label, &wgsl)), || {
-        StoragePass::new(ctx.gpu, label, wgsl, read_only)
+        BufferPipeline::new(ctx.gpu, label, wgsl, access)
     })
+}
+
+/// Records `dispatch` of `pipeline` in a compute pass of its own, each
+/// buffer of `buffers` bound over its first bytes, as many as it says.
+fn run(
+    pipeline: &BufferPipeline,
+    buffers: &[(&PooledBuffer, u64)],
+    dispatch: &Dispatch,
+    ctx: &mut FrameContext<'_>,
+) -> Result<()> {
+    let bindings: Vec<wgpu::BufferBinding<'_>> = buffers
+        .iter()
+        .map(|(buffer, size_in_bytes)| wgpu::BufferBinding {
+            buffer,
+            offset: 0,
+            size: wgpu::BufferSize::new(*size_in_bytes),
+        })
+        .collect();
+    let bind_group = ctx.gpu.catch_errors("bind a sort pass", || {
+        pipeline.bind_group(&ctx.gpu.device, &bindings)
+    })?;
+    let mut pass = ctx.frame.begin_compute_pass(Some("sort"));
+    pipeline.record(&mut pass, &bind_group, &[], dispatch);
+    Ok(())
 }
 
 /// How a sort's workgroups are made, from the sizes of the adapter's

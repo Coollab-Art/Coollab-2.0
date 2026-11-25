@@ -3,8 +3,8 @@
 //! numbers bound as `array<f32>`). On the CPU while uploading them, on the
 //! GPU by a dispatch of its own.
 
-use super::storage_pass::StoragePass;
 use super::{BufferElement, ElementBytes, ElementComponents, storage_buffer_spec};
+use crate::gpu::storage_pass::{BufferAccess, StoragePass};
 use crate::prelude::*;
 use slots::IntWidth;
 
@@ -145,7 +145,7 @@ pub(super) fn converted_on_gpu(
                 ctx.gpu,
                 "buffer conversion",
                 conversion_wgsl(&from, &to)?,
-                &[true, false],
+                &[BufferAccess::ReadOnly, BufferAccess::ReadWrite],
             )
         })?;
     conversion.dispatch(

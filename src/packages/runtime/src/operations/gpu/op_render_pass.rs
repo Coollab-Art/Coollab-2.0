@@ -1,5 +1,5 @@
+use crate::gpu::indirect::Draw;
 use crate::index_buffer_data::IndexBufferData;
-use crate::operations::gpu::indirect::Draw;
 use crate::operations::gpu::{create_bind_groups, verify_lengths_read, writable_texture};
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;

@@ -1,5 +1,4 @@
 mod binding;
-pub(crate) mod indirect;
 mod op_bind_group_layout;
 mod op_color_attachment;
 mod op_compute_pass;
