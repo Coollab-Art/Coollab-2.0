@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use strum::IntoEnumIterator;
 use utils::{Error, Result, first_per_key, internal_error, user_error};
 
-// The one answer to which UiNodes form a particle scene's system, the enabled ones - its own
+/// The one answer to which UiNodes form a particle scene's system, the enabled ones - its own
 /// and, flattened, those of each pack inlining a particle scene placed in it - and what keeps a
 /// UiNode out of it, naming that UiNode. Its lowering refuses on the first error; its conflicts'
 /// resolution and its hints read what is left.
