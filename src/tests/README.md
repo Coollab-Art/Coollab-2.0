@@ -351,6 +351,8 @@ it: a number as Rust prints it, a vector's components separated by spaces. See
 
 Any other output shape is an error naming the three allowed ones.
 
+A test whose GPU lacks a feature it needs - subgroup operations, which the GPU sort and so every particle system reading neighbours run on - is **skipped**, with the reason, counted apart from the passed and the failed ones: the error carries `runtime::GpuFeatureMissing`. The skip follows what the GPU has, never where the tests run, so a CI machine whose GPU has the feature runs them. The benchmark leaves such a test, and its group's totals, out.
+
 ## Reference File Naming
 
 Reference files mirror the tests' own layout:

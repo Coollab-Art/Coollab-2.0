@@ -171,6 +171,7 @@ fn format_result_line(result: &TestResult, run_mode: RunMode, verbose: bool) -> 
             format!("  {}: {name}{score}", "SUCCESS".green())
         }),
         TestOutcome::Failed(message) => Some(format!("  {}: {name}: {message}", "FAILURE".red())),
+        TestOutcome::Skipped(reason) => Some(format!("  {}: {name}: {reason}", "SKIPPED".yellow())),
         // Advising `--create-refs` inside a run that already is one would send the
         // dev in a circle. There, the reference is missing because the source that
         // owns it never wrote one - all of a test's sources share a single reference

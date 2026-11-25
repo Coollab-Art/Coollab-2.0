@@ -244,6 +244,14 @@ fn print_summary(summary: &TestsSummary, run_mode: RunMode) {
             .to_string()
         })
     };
+    // Never a failure, nor a pass: what this machine's GPU cannot run.
+    let skipped = || {
+        (summary.skipped > 0).then(|| {
+            format!("{} skipped by the GPU", summary.skipped)
+                .yellow()
+                .to_string()
+        })
+    };
     match run_mode {
         RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
             let references = format!(
@@ -261,6 +269,9 @@ fn print_summary(summary: &TestsSummary, run_mode: RunMode) {
             print!("Results: {references}, {failed}");
             if let Some(missing) = missing_references() {
                 print!(", {missing}");
+            }
+            if let Some(skipped) = skipped() {
+                print!(", {skipped}");
             }
             println!();
         }
@@ -281,6 +292,9 @@ fn print_summary(summary: &TestsSummary, run_mode: RunMode) {
             print!("Results: {passed}, {failed}");
             if let Some(missing) = missing_references() {
                 print!(", {missing}");
+            }
+            if let Some(skipped) = skipped() {
+                print!(", {skipped}");
             }
             // How much of the override set this run actually covered - the number a
             // graduating test moves when its image is deleted from that set. Not a

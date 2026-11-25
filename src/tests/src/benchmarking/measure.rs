@@ -105,8 +105,20 @@ impl Bench {
                         run.identities.insert(label.clone(), identity.clone());
                         run.tests.insert(label, measurements);
                     }
+                    // A group missing a test, failed or one this GPU cannot run, has no total.
                     Err(error) => {
-                        println!("  {}: {label}: {}", "FAILED".red(), describe_error(&error));
+                        match error.find::<runtime::GpuFeatureMissing>() {
+                            Some(missing) => println!(
+                                "  {}: {label}: the GPU has no {}",
+                                "SKIPPED".yellow(),
+                                missing.feature
+                            ),
+                            None => println!(
+                                "  {}: {label}: {}",
+                                "FAILED".red(),
+                                describe_error(&error)
+                            ),
+                        }
                         run.failed_groups.insert(identity.group_path.clone());
                     }
                 }

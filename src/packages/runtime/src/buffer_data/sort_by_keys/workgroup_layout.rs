@@ -2,6 +2,7 @@ use super::{
     DIGIT_BITS, DIGITS, KEYS_PER_INVOCATION, MAX_WORKGROUP_SIZE, SUBGROUPS_PER_WORKGROUP,
     TileOffsets, WORD_SIZE_IN_BYTES,
 };
+use crate::gpu::wgpu_context::GpuFeatureMissing;
 use crate::prelude::*;
 
 /// How a sort's workgroups are made, from the sizes of the adapter's
@@ -26,7 +27,10 @@ impl WorkgroupLayout {
                 "the GPU {} has no subgroup operations, which sorting on the GPU needs",
                 info.name
             )
-            .fix(fix);
+            .fix(fix)
+            .attach(GpuFeatureMissing {
+                feature: "subgroup operations".to_owned(),
+            });
             return Err(if info.backend == wgpu::Backend::Dx12 {
                 // FXC compiles no subgroup operation: only DXC does, which a
                 // release links.
@@ -42,7 +46,10 @@ impl WorkgroupLayout {
                 "the GPU {} has subgroups of {min} to {max} invocations, which sorting on the GPU cannot rank keys with",
                 info.name
             )
-            .fix(fix));
+            .fix(fix)
+            .attach(GpuFeatureMissing {
+                feature: format!("subgroups of a size sorting can rank keys with, not {min} to {max}"),
+            }));
         }
         let size = (SUBGROUPS_PER_WORKGROUP * min)
             .max(max)
