@@ -33,7 +33,7 @@ Agents checked editor features by driving a live editor over HTTP and MCP (`POST
 **No AccessKit support in egui-noodle for tests.** Tests get node, pin and wire positions from `canvas.layout()`, as the first two gesture tests did, and AccessKit can only click and focus, never drag. What AccessKit would add is screen-reader support, and agents seeing nodes in `window.ui_tree`. Agents already have `document.dump`.
 
 **What to backfill: where a bug would be silent.** The user asked for "a reasonable set", not a test of everything. The tests cover:
-- a gesture that emits the wrong event (box select, cut, splice and Alt, a wire dropped on empty canvas or on a pin it cannot connect to, Delete only over the canvas, right click, double click, pan, zoom, a widget beating the node drag);
+- a gesture that emits the wrong event (box select, cut, splice and Alt, a wire dropped on empty canvas or on a pin it cannot connect to, ~~Delete only over the canvas~~ Delete wherever the pointer is (`191-Command Buttons and Key Bindings.md`), right click, double click, pan, zoom, a widget beating the node drag);
 - an event the editor turns into the wrong command (`node_graph/mod.rs`);
 - an undo entry that splits or merges wrongly;
 - a key binding that fires while typing;

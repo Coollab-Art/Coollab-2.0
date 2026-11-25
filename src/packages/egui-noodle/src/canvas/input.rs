@@ -381,7 +381,8 @@ impl<I: NodeIdentifier> Canvas<I> {
     }
 
     /// Delete and Backspace, without a modifier, wherever the pointer is: only
-    /// a text field or a modal dialog having the keyboard stops them.
+    /// a text field or a modal dialog having the keyboard stops them
+    /// (`191-Command Buttons and Key Bindings.md`).
     fn delete_key<N, C: NodeContent<Node = N, Id = I>>(
         &self,
         graph: &Graph<N, I>,
