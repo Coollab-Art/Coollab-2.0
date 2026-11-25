@@ -8,8 +8,8 @@ use super::{Document, Edit, NodeId, SceneId, input_id};
 use compiler::ir::UpdateRate;
 use compiler::particles::{Dimension, ReflectedRule, drive_toggle_id};
 use coollab_formats::ui_graph::{
-    self, ColumnOverride, ParticleHint, TurnOff, UiGraph, overridden_columns, particle_hints,
-    particle_rules_min_rate, resolve_particle_conflicts,
+    self, ColumnOverride, ParticleHint, ParticleSceneParts, TurnOff, UiGraph, overridden_columns,
+    particle_hints, particle_rules_min_rate, resolve_particle_conflicts,
 };
 use coollab_formats::{ParticleRules, RuleCall, RuleId, UiNodeKind};
 use slots::prelude::{BoolValue, FrequencyValue, Value};
@@ -71,19 +71,14 @@ impl Document {
         match edit {
             Edit::AddNode {
                 id, scene, kind, ..
-            } => match kind {
-                // A scene placed may be a pack, which wins as a rule does.
-                UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) | UiNodeKind::Scene(_) => {
+            } => {
+                let in_particle_scene =
+                    (self.scene(*scene)).is_some_and(|scene| scene.dimension().is_some());
+                if in_particle_scene && self.entries().particle_role(kind).is_system_part() {
                     changes.winners.insert(*id);
-                    changes.scenes.insert(*scene);
                 }
-                UiNodeKind::Input(_)
-                | UiNodeKind::InheritedInput(_)
-                | UiNodeKind::Output(_)
-                | UiNodeKind::Value(_) => {
-                    changes.scenes.insert(*scene);
-                }
-            },
+                changes.scenes.insert(*scene);
+            }
             // A filter changed may reach other births: its UiNode wins.
             Edit::SetEnabled { id, enabled: true } | Edit::SetFilter { id, .. } => {
                 changes.winners.insert(*id);
@@ -252,12 +247,7 @@ impl Document {
         let Some(parts) = self.particle_scene_parts(scene)? else {
             return Ok(Vec::new());
         };
-        Ok(particle_hints(
-            &parts.ui_graph,
-            self.callable_scenes(),
-            &parts.rules,
-            parts.dimension,
-        ))
+        Ok(particle_hints(parts.parts(self)))
     }
 
     /// The highest minimum rate the rules of the particle scene `scene`'s
@@ -268,12 +258,7 @@ impl Document {
         let Some(parts) = self.particle_scene_parts(scene)? else {
             return Ok(None);
         };
-        Ok(particle_rules_min_rate(
-            &parts.ui_graph,
-            self.callable_scenes(),
-            &parts.rules,
-            parts.dimension,
-        ))
+        Ok(particle_rules_min_rate(parts.parts(self)))
     }
 
     /// What a filter in the particle scene `scene` may name as its sources,
@@ -283,8 +268,7 @@ impl Document {
         let Some(parts) = self.particle_scene_parts(scene)? else {
             return Ok(Vec::new());
         };
-        let sources =
-            ui_graph::particle_sources(&parts.ui_graph, self.callable_scenes(), &parts.rules);
+        let sources = ui_graph::particle_sources(parts.parts(self));
         Ok((sources.into_iter())
             .map(|source| (source, self.label_of(source)))
             .collect())
@@ -293,26 +277,22 @@ impl Document {
     /// Whether the UiNode `id` takes a filter: a rule spawning nothing, a
     /// pack, or a renderer, of a particle scene.
     pub fn takes_a_filter(&self, id: NodeId) -> bool {
-        let in_particle_scene = (self.scene_of(id))
-            .and_then(|scene| self.scene(scene))
-            .is_some_and(|scene| scene.dimension().is_some());
-        let Some(node) = self.node(id).filter(|_| in_particle_scene) else {
-            return false;
-        };
-        let rules = self.entries().particle_rules(node.payload.kind().rule());
-        ui_graph::takes_a_filter(node.payload.kind(), self.callable_scenes(), &rules)
+        (self.node(id)).is_some_and(|node| node.payload.particle_role().takes_a_filter())
     }
 
     /// The particle scene `scene` as its system is told from; `None` for a
     /// scene of another kind.
-    fn particle_scene_parts(&self, scene: SceneId) -> Result<Option<ParticleSceneParts>> {
+    pub(crate) fn particle_scene_parts(
+        &self,
+        scene: SceneId,
+    ) -> Result<Option<TranslatedParticleScene>> {
         let Some(dimension) = self.scene(scene).and_then(|scene| scene.dimension()) else {
             return Ok(None);
         };
         let ui_graph = self.to_ui_graph(scene)?;
         let rules = (self.entries())
             .particle_rules(ui_graph.nodes.iter().filter_map(|node| node.kind.rule()));
-        Ok(Some(ParticleSceneParts {
+        Ok(Some(TranslatedParticleScene {
             ui_graph,
             rules,
             dimension,
@@ -338,29 +318,31 @@ impl Document {
     }
 }
 
-struct ParticleSceneParts {
-    ui_graph: UiGraph,
-    rules: ParticleRules,
-    dimension: Dimension,
+/// A particle scene of the document, translated: what its system is told from, beside what the
+/// document derives.
+pub(crate) struct TranslatedParticleScene {
+    pub ui_graph: UiGraph,
+    pub rules: ParticleRules,
+    pub dimension: Dimension,
 }
 
-impl ParticleSceneParts {
+impl TranslatedParticleScene {
+    /// It, placing the scenes and particle scenes of `document`.
+    pub fn parts<'a>(&'a self, document: &'a Document) -> ParticleSceneParts<'a> {
+        ParticleSceneParts {
+            ui_graph: &self.ui_graph,
+            scenes: document.callable_scenes(),
+            rules: &self.rules,
+            packs: &document.entries().particle_scenes,
+            dimension: self.dimension,
+        }
+    }
+
     fn resolve(&self, document: &Document, winners: &BTreeSet<NodeId>) -> Vec<TurnOff> {
-        resolve_particle_conflicts(
-            &self.ui_graph,
-            document.callable_scenes(),
-            &self.rules,
-            self.dimension,
-            winners,
-        )
+        resolve_particle_conflicts(self.parts(document), winners)
     }
 
     fn overridden_columns(&self, document: &Document) -> Vec<ColumnOverride<NodeId>> {
-        overridden_columns(
-            &self.ui_graph,
-            document.callable_scenes(),
-            &self.rules,
-            self.dimension,
-        )
+        overridden_columns(self.parts(document))
     }
 }

@@ -8,11 +8,10 @@
 use super::UiGraph;
 use super::particles::{ParticleSceneParts, ParticleSystemUiNodes};
 use compiler::particles::{
-    AttributeKey, Birth, ColumnOverride, Composition, Conflict, Dimension, DtnParticleSystem,
-    Field, MemberId, Mode, ParticleRuleInstance, SpawnSource, StageKind, Writer, drive_toggle_id,
+    AttributeKey, Birth, ColumnOverride, Composition, Conflict, DtnParticleSystem, Field, MemberId,
+    Mode, ParticleRuleInstance, SpawnSource, StageKind, Writer, drive_toggle_id,
 };
 use runtime::NodeId;
-use scene_format::CallableScenes;
 use slots::ElementRole;
 use slots::prelude::{BoolValue, Value};
 use std::collections::BTreeSet;
@@ -38,20 +37,15 @@ pub enum TurnOff {
 /// which wins, the one of the highest id does: arbitrary, an id ordering by
 /// the session that minted it first, but the same answer every time.
 pub fn resolve_particle_conflicts(
-    ui_graph: &UiGraph,
-    scenes: &CallableScenes,
-    rules: &crate::ParticleRules,
-    dimension: Dimension,
+    parts: ParticleSceneParts,
     winners: &BTreeSet<NodeId>,
 ) -> Vec<TurnOff> {
-    let mut graph = ui_graph.clone();
+    let mut graph = parts.ui_graph.clone();
     let mut turned_off = Vec::new();
     loop {
         let parts = ParticleSceneParts {
             ui_graph: &graph,
-            scenes,
-            rules,
-            dimension,
+            ..parts
         };
         let Some(turn_off) = (conflicts_of(parts).iter()).find_map(|conflict| {
             loser(conflict, winners).filter(|turn_off| !turned_off.contains(turn_off))
@@ -87,19 +81,10 @@ pub fn turn_off_in(graph: &mut UiGraph, turn_off: &TurnOff) {
 /// None while its system does not plan, which its compile reports. A Table
 /// or a rule inside a pack is reported as the pack; an override within one
 /// pack is left to the pack's own scene.
-pub fn overridden_columns(
-    ui_graph: &UiGraph,
-    scenes: &CallableScenes,
-    rules: &crate::ParticleRules,
-    dimension: Dimension,
-) -> Vec<ColumnOverride<NodeId>> {
-    let system_nodes = ParticleSystemUiNodes::of(ParticleSceneParts {
-        ui_graph,
-        scenes,
-        rules,
-        dimension,
-    });
-    (DtnParticleSystem::overridden_columns(dimension, &system_nodes.sources()).unwrap_or_default())
+pub fn overridden_columns(parts: ParticleSceneParts) -> Vec<ColumnOverride<NodeId>> {
+    let system_nodes = ParticleSystemUiNodes::of(parts);
+    let sources = system_nodes.sources();
+    (DtnParticleSystem::overridden_columns(parts.dimension, &sources).unwrap_or_default())
         .into_iter()
         .map(|overridden| overridden.map_ids(MemberId::placing_ui_node))
         .filter(|overridden| overridden.ui_node != overridden.rule)
@@ -139,20 +124,9 @@ impl ParticleHint {
 
 /// The hints about the particle scene `ui_graph`'s system as it plans; none
 /// while it does not plan, which its compile reports.
-pub fn particle_hints(
-    ui_graph: &UiGraph,
-    scenes: &CallableScenes,
-    rules: &crate::ParticleRules,
-    dimension: Dimension,
-) -> Vec<ParticleHint> {
-    let system_nodes = ParticleSystemUiNodes::of(ParticleSceneParts {
-        ui_graph,
-        scenes,
-        rules,
-        dimension,
-    });
-    let sources = system_nodes.sources();
-    let Ok(plan) = DtnParticleSystem::plan_of(dimension, &sources) else {
+pub fn particle_hints(parts: ParticleSceneParts) -> Vec<ParticleHint> {
+    let sources = ParticleSystemUiNodes::of(parts).sources();
+    let Ok(plan) = DtnParticleSystem::plan_of(parts.dimension, &sources) else {
         return Vec::new();
     };
     let instances = sources.rules;
@@ -275,7 +249,11 @@ fn kept(candidates: &[NodeId], winners: &BTreeSet<NodeId>) -> Option<NodeId> {
 mod tests {
     use super::*;
     use crate::ui_graph::tests::{PACK, with_pack};
-    use crate::{ParticleRuleText, ParticleRules, RuleCall, RuleId, TableUse, UiNodeKind};
+    use crate::{
+        ParticleRuleText, ParticleRules, ParticleScenes, RuleCall, RuleId, TableUse, UiNodeKind,
+    };
+    use compiler::particles::Dimension;
+    use scene_format::CallableScenes;
     use scene_format::SceneId;
     use std::sync::Arc;
 
@@ -373,18 +351,41 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
     }
 
     fn resolve(ui_graph: &UiGraph, winners: &[u64]) -> Vec<TurnOff> {
-        let winners = winners.iter().map(|counter| id(*counter)).collect();
-        resolve_particle_conflicts(
+        resolve_in(
             ui_graph,
             &CallableScenes::new(),
-            &rules(),
-            Dimension::Two,
-            &winners,
+            &ParticleScenes::new(),
+            winners,
         )
     }
 
+    /// What resolves the conflicts of `ui_graph`, placing `scenes` and the particle scenes
+    /// `packs`, the UiNodes of `winners` winning.
+    fn resolve_in(
+        ui_graph: &UiGraph,
+        scenes: &CallableScenes,
+        packs: &ParticleScenes,
+        winners: &[u64],
+    ) -> Vec<TurnOff> {
+        let winners = winners.iter().map(|counter| id(*counter)).collect();
+        let parts = ParticleSceneParts {
+            ui_graph,
+            scenes,
+            rules: &rules(),
+            packs,
+            dimension: Dimension::Two,
+        };
+        resolve_particle_conflicts(parts, &winners)
+    }
+
     fn hints(ui_graph: &UiGraph) -> Vec<ParticleHint> {
-        particle_hints(ui_graph, &CallableScenes::new(), &rules(), Dimension::Two)
+        particle_hints(ParticleSceneParts {
+            ui_graph,
+            scenes: &CallableScenes::new(),
+            rules: &rules(),
+            packs: &ParticleScenes::new(),
+            dimension: Dimension::Two,
+        })
     }
 
     fn drive_off(node: u64, role: ElementRole) -> TurnOff {
@@ -466,15 +467,13 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
     /// rules never conflict with each other here: that is its scene's to resolve.
     #[test]
     fn a_pack_resolves_as_one_rule() {
-        let scenes = with_pack(
+        let (scenes, packs) = with_pack(
             CallableScenes::new(),
             &rules(),
             vec![rule(SPRAY), rule(CLICK)],
         );
-        let resolve = |ui_graph: &UiGraph, winners: &[u64]| {
-            let winners = winners.iter().map(|counter| id(*counter)).collect();
-            resolve_particle_conflicts(ui_graph, &scenes, &rules(), Dimension::Two, &winners)
-        };
+        let resolve =
+            |ui_graph: &UiGraph, winners: &[u64]| resolve_in(ui_graph, &scenes, &packs, winners);
         let packed = || UiNodeKind::Scene(crate::SceneCall::new(PACK));
         assert_eq!(resolve(&graph(vec![packed()]), &[1]), []);
         assert_eq!(

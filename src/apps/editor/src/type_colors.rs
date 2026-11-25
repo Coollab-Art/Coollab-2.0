@@ -4,7 +4,7 @@
 //! below runs. Images are blue as in Coollab 1, Math the neutral grey of
 //! what drives them, Particles and Tables kin as amber and yellow.
 
-use crate::document::{UiNode, UiNodeKind};
+use crate::document::UiNode;
 use crate::theme::Theme;
 use coollab_scenes::MainTab;
 use egui::Color32;
@@ -71,14 +71,8 @@ impl Family {
     /// else what it takes (its main input); `Unbound` while it is generic and
     /// nothing binds it.
     pub fn of_node(node: &UiNode) -> Family {
-        match node.kind() {
-            UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => return Family::Particles,
-            UiNodeKind::Scene(_) if node.is_pack() => return Family::Particles,
-            UiNodeKind::Scene(_)
-            | UiNodeKind::Input(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Output(_)
-            | UiNodeKind::Value(_) => {}
+        if node.particle_role().is_system_part() {
+            return Family::Particles;
         }
         let Some(interface) = node.interface() else {
             return Family::Unbound;
@@ -135,7 +129,7 @@ pub fn pin_dots(slot_type: &SlotType) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::{AuthoredSceneSpec, Document, imagined_node};
+    use crate::document::{AuthoredSceneSpec, Document, UiNodeKind, imagined_node};
     use coollab_formats::SceneCall;
     use egui::ecolor;
     use runtime::SceneId;

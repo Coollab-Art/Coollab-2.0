@@ -16,21 +16,27 @@ use tasks::{Config, Tasks};
 pub(super) const PACK: SceneId = SceneId::from_raw(20);
 
 /// `scenes` and the particle scene `PACK` of UiNodes of `kinds`, placing `rules`, made against
-/// them: a pack, placed in another particle scene.
+/// them: a pack, placed in another particle scene; and `PACK` alone among the particle scenes.
 pub(super) fn with_pack(
     mut scenes: CallableScenes,
     rules: &crate::ParticleRules,
     kinds: Vec<UiNodeKind>,
-) -> CallableScenes {
-    let pack = crate::ParticleScene::new(
+) -> (CallableScenes, crate::ParticleScenes) {
+    let pack = Arc::new(crate::ParticleScene::new(
         UiGraph::of_kinds(PACK, kinds),
         compiler::particles::Dimension::Two,
         scenes.clone(),
         rules.clone(),
-    );
+        crate::ParticleScenes::new(),
+    ));
     let hashes = SceneHashes::of_whole_source(20);
-    scenes.insert_keeping_compiles(CallableScene::from_source(PACK, "pack", hashes, pack));
-    scenes
+    scenes.insert_keeping_compiles(CallableScene::from_shared_source(
+        PACK,
+        "pack",
+        hashes,
+        pack.clone(),
+    ));
+    (scenes, crate::ParticleScenes::from([(PACK, pack)]))
 }
 
 const GENERATOR: &str = r#"/*

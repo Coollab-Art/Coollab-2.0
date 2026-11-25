@@ -11,8 +11,8 @@ use compiler::ir::UpdateRate;
 use compiler::particles::{Dimension, ParticleFilter};
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene, RuleCall,
-    RuleId, SceneCall, UiNodeKind,
+    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene,
+    ParticleScenes, RuleCall, RuleId, SceneCall, UiNodeKind,
 };
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
@@ -112,14 +112,21 @@ fn scenes(host: UiGraph, fountain: UiGraph) -> Result<CallableScenes> {
         rules.insert(id, Ok(Arc::new(text.reflect()?)));
     }
     let mut scenes = CallableScenes::new();
-    let fountain = ParticleScene::new(fountain, Dimension::Two, scenes.clone(), rules.clone());
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    let fountain = Arc::new(ParticleScene::new(
+        fountain,
+        Dimension::Two,
+        scenes.clone(),
+        rules.clone(),
+        ParticleScenes::new(),
+    ));
+    scenes.insert_keeping_compiles(CallableScene::from_shared_source(
         FOUNTAIN,
         "fountain",
         SceneHashes::of_whole_source(1),
-        fountain,
+        fountain.clone(),
     ));
-    let host = ParticleScene::new(host, Dimension::Two, scenes.clone(), rules);
+    let packs = ParticleScenes::from([(FOUNTAIN, fountain)]);
+    let host = ParticleScene::new(host, Dimension::Two, scenes.clone(), rules, packs);
     scenes.insert_keeping_compiles(CallableScene::from_source(
         HOST,
         "host",

@@ -8,7 +8,7 @@
 
 use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use compiler::particles::{ParticleFilter, drive_toggle_id};
-use coollab_formats::ui_graph::{as_particle_scene, renderer_table_input};
+use coollab_formats::ui_graph::ParticleRole;
 use coollab_formats::{AuthoredSceneKind, RuleCall, inherited_input_name, rule_pins};
 pub use coollab_formats::{SceneCall, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
@@ -76,16 +76,12 @@ pub struct UiNode {
     /// What errors and profiles call it: its name and its id. Display only;
     /// what keys its unwired pins' values is its id. Set with `interface`.
     pub(super) instance_label: String,
-    /// The input the scene it is placed in feeds itself while no wire does:
-    /// a renderer's particles, in a particle scene
-    /// (`coollab_formats::ui_graph::renderer_table_input`). Drawn as an inherited
-    /// input is; a wire into it makes the UiNode an ordinary one, drawing
-    /// what is wired (`draws_particles`). Set with `interface`.
-    pub(super) implicit_input: Option<SlotId>,
-    /// Whether it is a pack: a particle scene placed in another, its pins a
-    /// rule's (`coollab_formats::ParticleScene::pack_pins`). Set with
+    /// What it is to the system of the particle scene it is placed in: a
+    /// pack's pins are a rule's (`coollab_formats::ParticleScene::pack_pins`),
+    /// a renderer's particles an input its scene feeds while no wire does
+    /// ([`Self::is_implicit_input`]); `Ordinary` in a graph scene. Set with
     /// `interface`.
-    pub(super) is_pack: bool,
+    pub(super) particle_role: ParticleRole,
 }
 
 /// Which pin of a UiNode: its side and its path. In `UiNode::split_pins`,
@@ -202,8 +198,7 @@ impl UiNode {
             interface: None,
             placement: Placement::default(),
             instance_label: String::new(),
-            implicit_input: None,
-            is_pack: false,
+            particle_role: ParticleRole::Ordinary,
         }
     }
 
@@ -219,24 +214,16 @@ impl UiNode {
         placed_in: AuthoredSceneSpec,
     ) {
         self.instance_label = format!("{} #{}", self.name(entries), id);
-        let pack = match (&self.kind, placed_in.kind()) {
-            // One that does not load is no pack: the compile of the scene placing it says why.
-            (UiNodeKind::Scene(call), AuthoredSceneKind::Particles) => {
-                as_particle_scene(&entries.scenes, call.scene)
-                    .ok()
-                    .flatten()
-            }
-            _ => None,
+        let role = match placed_in.kind() {
+            AuthoredSceneKind::Particles => entries.particle_role(&self.kind),
+            AuthoredSceneKind::Graph => ParticleRole::Ordinary,
         };
-        self.is_pack = pack.is_some();
-        self.interface = match (&self.kind, self.kind.own_interface()) {
+        self.interface = match (&role, &self.kind, self.kind.own_interface()) {
             // A pack's pins are a rule's, not its scene's. None when its scene's Inputs collide
             // with them, which the compile of the scene placing it reports on this UiNode.
-            (UiNodeKind::Scene(_), _) if self.is_pack => {
-                pack.and_then(|scene| scene.pack_pins().ok()).cloned()
-            }
-            (UiNodeKind::Scene(call), _) => entries.scenes.interface(call.scene).cloned(),
-            (UiNodeKind::Rule(call), _) => match placed_in {
+            (ParticleRole::Pack(scene), _, _) => scene.pack_pins().ok().cloned(),
+            (_, UiNodeKind::Scene(call), _) => entries.scenes.interface(call.scene).cloned(),
+            (_, UiNodeKind::Rule(call), _) => match placed_in {
                 // A rule's pins depend on the dimension it is placed in.
                 AuthoredSceneSpec::Particles { dimension } => (entries.rules.get(&call.entry))
                     .and_then(|rule| rule.reflected.as_ref().ok())
@@ -244,24 +231,25 @@ impl UiNode {
                     .map(Arc::new),
                 AuthoredSceneSpec::Graph => None,
             },
-            (_, own) => own.and_then(Result::ok).map(Arc::new),
+            (_, _, own) => own.and_then(Result::ok).map(Arc::new),
         };
+        self.particle_role = role.without_scene();
         self.placement = match &self.interface {
             Some(interface) => interface.unbound_placement(),
             None => Placement::default(),
         };
-        self.implicit_input = match placed_in.kind() {
-            AuthoredSceneKind::Particles => (self.interface.as_deref())
-                .and_then(renderer_table_input)
-                .map(|input| input.contract.id.clone()),
-            AuthoredSceneKind::Graph => None,
-        };
     }
 
     /// Whether its input `slot` is fed by the scene it is placed in while no
-    /// wire feeds it ([`Self::implicit_input`]).
+    /// wire feeds it: a renderer's particles, in a particle scene. Drawn as an
+    /// inherited input is; a wire into it makes the UiNode an ordinary one,
+    /// drawing what is wired.
     pub fn is_implicit_input(&self, slot: &SlotId) -> bool {
-        self.implicit_input.as_ref() == Some(slot)
+        matches!(&self.particle_role, ParticleRole::Renderer { particles } if particles == slot)
+    }
+
+    pub fn particle_role(&self) -> &ParticleRole {
+        &self.particle_role
     }
 
     /// What the UiNode is called: its scene's or its rule's name, the label
@@ -317,16 +305,7 @@ impl UiNode {
     /// Whether it may be disabled: a rule, a Table of particles - a
     /// population or a spawner - or a pack, for now.
     pub fn may_be_disabled(&self) -> bool {
-        self.is_pack
-            || matches!(
-                self.kind,
-                UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_)
-            )
-    }
-
-    /// Whether it is a pack: a particle scene placed in another.
-    pub fn is_pack(&self) -> bool {
-        self.is_pack
+        self.particle_role.is_system_part()
     }
 
     /// The values its compile-time inputs take where one is set on them
@@ -356,7 +335,7 @@ impl UiNode {
     /// drive, the pin turning it on, and whether it is on; none for any other
     /// UiNode.
     pub fn drive_toggles(&self) -> Vec<(ElementRole, SlotId, bool)> {
-        if !self.is_pack && !matches!(self.kind, UiNodeKind::Rule(_)) {
+        if !self.particle_role.has_drive_toggles() {
             return Vec::new();
         }
         ElementRole::iter()

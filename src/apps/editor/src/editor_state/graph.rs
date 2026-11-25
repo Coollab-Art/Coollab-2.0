@@ -16,11 +16,12 @@ use crate::preview::PreviewTexture;
 use crate::preview_png::{GraphPng, PNG_ENCODING};
 use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
 use compiler::particles::Dimension;
-use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::ui_graph::{
-    build_particle_preview_graph, makes_no_particles, shows_only_with_its_particle_scene,
+    ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
+    shows_only_with_its_particle_scene,
 };
-use coollab_formats::{AuthoredSceneKind, ParticleRules};
+use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
+use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleScenes};
 use runtime::DeviceLost;
 use runtime::{
     Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation, Runtime, RuntimeHandle,
@@ -93,6 +94,7 @@ enum PreviewedPart {
     ParticleScene {
         dimension: Dimension,
         rules: ParticleRules,
+        packs: ParticleScenes,
     },
 }
 
@@ -165,12 +167,17 @@ impl Task for PreviewCompile {
                 PreviewedPart::UiNode(index) => {
                     build_preview_graph(&self.ui_graph, *index, &self.callable_scenes)?
                 }
-                PreviewedPart::ParticleScene { dimension, rules } => build_particle_preview_graph(
-                    &self.ui_graph,
-                    &self.callable_scenes,
+                PreviewedPart::ParticleScene {
+                    dimension,
                     rules,
-                    *dimension,
-                )?,
+                    packs,
+                } => build_particle_preview_graph(ParticleSceneParts {
+                    ui_graph: &self.ui_graph,
+                    scenes: &self.callable_scenes,
+                    rules,
+                    packs,
+                    dimension: *dimension,
+                })?,
             }
         };
         task.checkpoint()?;
@@ -256,10 +263,10 @@ impl EditorState {
         let Some(inspected) = inspected else {
             return Some(scene);
         };
-        let ui_graph = self.document.to_ui_graph(scene).ok()?;
-        let index = (ui_graph.nodes.iter()).position(|node| node.id == inspected)?;
-        let scenes = self.document.callable_scenes();
-        shows_only_with_its_particle_scene(&ui_graph, scenes, UiNodeIndex(index)).then_some(scene)
+        let translated = self.document.particle_scene_parts(scene).ok()??;
+        let index = (translated.ui_graph.nodes.iter()).position(|node| node.id == inspected)?;
+        let parts = translated.parts(&self.document);
+        shows_only_with_its_particle_scene(parts, UiNodeIndex(index)).then_some(scene)
     }
 
     /// Start compiling the particle scene `scene`, shown whole; nothing for
@@ -269,8 +276,10 @@ impl EditorState {
             Ok(built) => built,
             Err(error) => return self.fail_to_start_compile(error, None),
         };
-        let kinds = ui_graph.nodes.iter().map(|node| &node.kind);
-        if makes_no_particles(kinds, self.document.callable_scenes()) {
+        let roles = (ui_graph.nodes.iter())
+            .filter_map(|node| self.document.node(node.id))
+            .map(|node| node.payload.particle_role());
+        if makes_no_particles(roles) {
             return self.show_empty_preview();
         }
         let Some(dimension) = self
@@ -282,11 +291,18 @@ impl EditorState {
             return self.fail_to_start_compile(error, None);
         };
         let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id).collect();
-        let rules = (self.document.entries())
-            .particle_rules(ui_graph.nodes.iter().filter_map(|node| node.kind.rule()));
+        let entries = self.document.entries();
+        let rules =
+            entries.particle_rules(ui_graph.nodes.iter().filter_map(|node| node.kind.rule()));
+        let packs =
+            entries.particle_scenes(ui_graph.nodes.iter().flat_map(|node| node.kind.scenes()));
         let started = self.tasks.spawn(PreviewCompile {
             ui_graph,
-            previewed: PreviewedPart::ParticleScene { dimension, rules },
+            previewed: PreviewedPart::ParticleScene {
+                dimension,
+                rules,
+                packs,
+            },
             callable_scenes: self.document.callable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
         });

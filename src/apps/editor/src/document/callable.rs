@@ -12,8 +12,10 @@
 use super::store::StoredScene;
 use super::{Asset, AssetId, AuthoredSceneSpec, Document, EntrySource, NodeId, SceneId};
 use compiler::particles::ReflectedRule;
+use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
-    GraphScene, ParticleRuleText, ParticleRules, ParticleScene, RuleId, rule_pins,
+    GraphScene, ParticleRuleText, ParticleRules, ParticleScene, ParticleScenes, RuleId, UiNodeKind,
+    rule_pins,
 };
 use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
 use runtime::TableId;
@@ -98,6 +100,9 @@ fn locate_on_disk(
 #[derive(Clone, Default)]
 pub struct DerivedEntries {
     pub scenes: CallableScenes,
+    /// Each authored particle scene that loads, as `scenes` holds it too: what a particle scene
+    /// placing it inlines, a pack. One that does not load, in a cycle, is none.
+    pub particle_scenes: ParticleScenes,
     pub rules: BTreeMap<RuleId, DerivedRule>,
     /// Where the menus list each entry ([`entry_spots`]),
     /// worked out again after every projection ([`Document::refresh_spots`]),
@@ -170,6 +175,19 @@ impl DerivedEntries {
         (ids.into_iter())
             .filter_map(|id| Some((id, self.rules.get(&id)?.reflected.clone())))
             .collect()
+    }
+
+    /// The particle scenes among `ids`, as a particle scene placing them inlines them.
+    pub fn particle_scenes(&self, ids: impl IntoIterator<Item = SceneId>) -> ParticleScenes {
+        (ids.into_iter())
+            .filter_map(|id| Some((id, self.particle_scenes.get(&id)?.clone())))
+            .collect()
+    }
+
+    /// What a UiNode of `kind` placed in a particle scene is to its system.
+    pub fn particle_role(&self, kind: &UiNodeKind) -> ParticleRole<&ParticleScene> {
+        let rules = self.particle_rules(kind.rule());
+        particle_role(kind, &self.scenes, &rules, &self.particle_scenes)
     }
 }
 
@@ -261,6 +279,7 @@ fn remove_gone_entries(
         .collect();
     for id in &gone_scenes {
         derived.scenes.remove(*id);
+        derived.particle_scenes.remove(id);
     }
     let gone_rules: Vec<RuleId> = (derived.rules.keys().copied())
         .filter(|id| !is_rule(id.entry()))
@@ -335,8 +354,12 @@ impl Document {
             if !may_have_changed {
                 continue;
             }
-            if let Some(derived) = self.derive_authored_scene_again(id, cycle)? {
+            if let Some((derived, particles)) = self.derive_authored_scene_again(id, cycle)? {
                 self.entries.scenes.insert_keeping_compiles(derived);
+                match particles {
+                    Some(particles) => self.entries.particle_scenes.insert(id, particles),
+                    None => self.entries.particle_scenes.remove(&id),
+                };
                 derived_again.insert(id);
             }
         }
@@ -424,7 +447,7 @@ impl Document {
         &self,
         id: SceneId,
         cycle: Option<&Vec<SceneId>>,
-    ) -> Result<Option<CallableScene>> {
+    ) -> Result<Option<(CallableScene, Option<Arc<ParticleScene>>)>> {
         let entry = self
             .scene(id)
             .with_internal_context(|| format!("deriving scene {id}, which is not there"))?;
@@ -438,12 +461,8 @@ impl Document {
                 return Ok(None);
             }
             let error = self.cycle_error(id, cycle);
-            return Ok(Some(CallableScene::unloadable(
-                id,
-                name,
-                source_hash,
-                error,
-            )));
+            let unloadable = CallableScene::unloadable(id, name, source_hash, error);
+            return Ok(Some((unloadable, None)));
         }
         let ui_graph = self.to_ui_graph(id)?;
         let runs: BTreeSet<SceneId> = (ui_graph.nodes.iter())
@@ -483,12 +502,17 @@ impl Document {
         let scenes = self.entries.scenes.subset(runs.iter().copied());
         Ok(Some(match &entry.source {
             EntrySource::Graph(_) => {
-                CallableScene::from_source(id, name, hashes, GraphScene::new(ui_graph, scenes))
+                let source = GraphScene::new(ui_graph, scenes);
+                (CallableScene::from_source(id, name, hashes, source), None)
             }
             EntrySource::Particles { dimension, .. } => {
                 let rules = self.entries.particle_rules(places);
-                let source = ParticleScene::new(ui_graph, *dimension, scenes, rules);
-                CallableScene::from_source(id, name, hashes, source)
+                let packs = self.entries.particle_scenes(runs);
+                let source = Arc::new(ParticleScene::new(
+                    ui_graph, *dimension, scenes, rules, packs,
+                ));
+                let scene = CallableScene::from_shared_source(id, name, hashes, source.clone());
+                (scene, Some(source))
             }
             EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => {
                 return Err(internal_error!(

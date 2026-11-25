@@ -11,7 +11,7 @@ use compiler::particles::{Dimension, ParticleFilter};
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules,
-    ParticleScene, RuleCall, RuleId, SceneCall, UiNodeKind,
+    ParticleScene, ParticleScenes, RuleCall, RuleId, SceneCall, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use glam::DVec2;
@@ -115,7 +115,13 @@ fn scenes(particles: UiGraph) -> Result<CallableScenes> {
     scenes.insert_keeping_compiles(CallableScene::from_source(
         SPRITES, "Sprites", hashes, sprites,
     ));
-    let particles = ParticleScene::new(particles, Dimension::Two, scenes.clone(), rules);
+    let particles = ParticleScene::new(
+        particles,
+        Dimension::Two,
+        scenes.clone(),
+        rules,
+        ParticleScenes::new(),
+    );
     scenes.insert_keeping_compiles(CallableScene::from_source(
         PARTICLES,
         "particles",

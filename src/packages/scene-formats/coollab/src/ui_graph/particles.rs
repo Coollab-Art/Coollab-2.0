@@ -15,7 +15,7 @@ use super::wiring::{
 use super::{InputsFrom, UiGraph, UiNode, UiNodeIndex, lower, node_at, upstream_of};
 use crate::built_in::default_particle_renderer;
 use crate::graph_scene::{inherited_roles, input_slots, wired_type};
-use crate::particle_scene::{ParticleRules, ParticleScene};
+use crate::particle_scene::{ParticleRules, ParticleScene, ParticleScenes};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{RuleId, TableUse, UiNodeKind};
 use compiler::BoundSlots;
@@ -68,11 +68,139 @@ pub const INCLUDE_RENDERERS: &str = "include_renderers";
 
 /// A particle scene, as its lowering reads it.
 #[derive(Clone, Copy)]
-pub(crate) struct ParticleSceneParts<'a> {
+pub struct ParticleSceneParts<'a> {
     pub ui_graph: &'a UiGraph,
     pub scenes: &'a CallableScenes,
     pub rules: &'a ParticleRules,
+    /// The particle scenes its UiNodes place, each a pack.
+    pub packs: &'a ParticleScenes,
     pub dimension: Dimension,
+}
+
+impl<'a> ParticleSceneParts<'a> {
+    /// What a UiNode of `kind` is to its system.
+    pub fn role_of(&self, kind: &UiNodeKind) -> ParticleRole<&'a ParticleScene> {
+        particle_role(kind, self.scenes, self.rules, self.packs)
+    }
+}
+
+/// What a UiNode is to the system of the particle scene it is placed in ([`particle_role`]). A
+/// pack holds the scene it places, `Scene`, while its system is collected; the editor keeps none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ParticleRole<Scene = ()> {
+    /// It places the rule `entry`, a spawner when it spawns particles - not one that does not
+    /// load.
+    Rule { entry: RuleId, spawns: bool },
+    /// "Particles from Table".
+    Population,
+    /// "Spawn from Table".
+    TableSpawner,
+    /// It places a particle scene, inlined into its system (`Pack`).
+    Pack(Scene),
+    /// It places a scene drawing the Table of its input `particles`, which the particle scene
+    /// fills with its particles while no wire feeds it ([`renderer_table_input`]).
+    Renderer { particles: SlotId },
+    /// Any other UiNode: one its system reads, or one reading what it gives.
+    Ordinary,
+}
+
+impl<Scene> ParticleRole<Scene> {
+    /// It, the scene a pack places left out.
+    pub fn without_scene(self) -> ParticleRole {
+        match self {
+            ParticleRole::Rule { entry, spawns } => ParticleRole::Rule { entry, spawns },
+            ParticleRole::Population => ParticleRole::Population,
+            ParticleRole::TableSpawner => ParticleRole::TableSpawner,
+            ParticleRole::Pack(_) => ParticleRole::Pack(()),
+            ParticleRole::Renderer { particles } => ParticleRole::Renderer { particles },
+            ParticleRole::Ordinary => ParticleRole::Ordinary,
+        }
+    }
+
+    /// Whether it makes or steps the particles: a rule, a Table of particles or a pack, which
+    /// the user may disable, which a change placing it makes win the conflicts it brings, and
+    /// without which a particle scene makes nothing.
+    pub fn is_system_part(&self) -> bool {
+        match self {
+            ParticleRole::Rule { .. }
+            | ParticleRole::Population
+            | ParticleRole::TableSpawner
+            | ParticleRole::Pack(_) => true,
+            ParticleRole::Renderer { .. } | ParticleRole::Ordinary => false,
+        }
+    }
+
+    /// Whether it takes a filter: a rule spawning nothing - a spawner has no particle to test
+    /// yet - a pack, its filter applying to all its rules and renderers, or a renderer, which
+    /// draws only the particles passing it while it draws the scene's.
+    pub fn takes_a_filter(&self) -> bool {
+        match self {
+            ParticleRole::Rule { spawns, .. } => !spawns,
+            ParticleRole::Pack(_) | ParticleRole::Renderer { .. } => true,
+            ParticleRole::Population | ParticleRole::TableSpawner | ParticleRole::Ordinary => false,
+        }
+    }
+
+    /// Whether it has `drive_<role>` toggles turning off a role on its rules: a rule or a pack.
+    pub fn has_drive_toggles(&self) -> bool {
+        match self {
+            ParticleRole::Rule { .. } | ParticleRole::Pack(_) => true,
+            ParticleRole::Population
+            | ParticleRole::TableSpawner
+            | ParticleRole::Renderer { .. }
+            | ParticleRole::Ordinary => false,
+        }
+    }
+}
+
+impl ParticleRole<&ParticleScene> {
+    /// Whether a filter may name it as a source (`ParticleFilter::sources`): a Table of
+    /// particles, a spawner rule, or a pack holding any, one source.
+    fn is_source(&self) -> bool {
+        match self {
+            ParticleRole::Rule { spawns, .. } => *spawns,
+            ParticleRole::Population | ParticleRole::TableSpawner => true,
+            ParticleRole::Pack(scene) => scene.holds_sources(),
+            ParticleRole::Renderer { .. } | ParticleRole::Ordinary => false,
+        }
+    }
+}
+
+/// What a UiNode of `kind` is to the system of a particle scene placing the scenes of `scenes`,
+/// the rules of `rules` and the particle scenes of `packs`: the one place telling a pack, a
+/// renderer and a spawner from the other UiNodes.
+pub fn particle_role<'a>(
+    kind: &UiNodeKind,
+    scenes: &CallableScenes,
+    rules: &ParticleRules,
+    packs: &'a ParticleScenes,
+) -> ParticleRole<&'a ParticleScene> {
+    match kind {
+        UiNodeKind::Rule(call) => ParticleRole::Rule {
+            entry: call.entry,
+            spawns: spawns(rules, call.entry),
+        },
+        UiNodeKind::TableOfParticles(declaration) => match declaration.table_use {
+            TableUse::Population => ParticleRole::Population,
+            TableUse::Spawner => ParticleRole::TableSpawner,
+        },
+        UiNodeKind::Scene(call) => match packs.get(&call.scene) {
+            Some(scene) => ParticleRole::Pack(scene),
+            None => match scenes
+                .interface(call.scene)
+                .and_then(|interface| renderer_table_input(interface))
+            {
+                Some(input) => ParticleRole::Renderer {
+                    particles: input.contract.id.clone(),
+                },
+                None => ParticleRole::Ordinary,
+            },
+        },
+        UiNodeKind::Input(_)
+        | UiNodeKind::InheritedInput(_)
+        | UiNodeKind::Output(_)
+        | UiNodeKind::Value(_) => ParticleRole::Ordinary,
+    }
 }
 
 /// The one answer to which UiNodes form a particle scene's system, the enabled ones - its own
@@ -222,77 +350,61 @@ impl<'a> ParticleSystemUiNodes<'a> {
         let mut authored: Vec<(usize, ParticleFilter<NodeId>)> = Vec::new();
         let mut packs: Vec<(usize, usize, ParticleFilter<NodeId>)> = Vec::new();
         for (index, node) in parts.ui_graph.nodes.iter().enumerate() {
+            // Left out, kept with its wiring, whatever it is.
+            if !node.enabled {
+                continue;
+            }
             let index = UiNodeIndex(index);
             let id = MemberId::inside(path, node.id);
-            let kind = match &node.kind {
-                // Left out, kept with its wiring.
-                UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) if !node.enabled => continue,
-                UiNodeKind::Rule(call) => match rule_instance(parts, node, call.entry, id) {
+            let role = parts.role_of(&node.kind);
+            let kind = match role {
+                ParticleRole::Rule { entry, .. } => match rule_instance(parts, node, entry, id) {
                     Ok(instance) => MemberKind::Rule(instance),
                     Err(error) => {
                         self.errors.push(error);
                         continue;
                     }
                 },
-                UiNodeKind::TableOfParticles(declaration) => {
-                    let table_use = declaration.table_use;
-                    let wired =
-                        wired_type(parts.ui_graph, parts.scenes, index, &|_| TypeKind::Color);
-                    // Of no column without a Table: still a population or a spawner, which its
-                    // conflicts count.
-                    let table = particle_table(table_use.name(), wired)
-                        .map_err(at_node(node))
-                        .or_else(|error| {
-                            self.errors.push(error);
-                            Table::new(Vec::new(), Vec::new())
-                        });
-                    let table = match table {
-                        Ok(table) => table,
-                        Err(error) => {
-                            self.errors.push(error);
-                            continue;
-                        }
-                    };
-                    match table_use {
-                        TableUse::Population => {
-                            MemberKind::Population(ParticlePopulation { id, table })
-                        }
-                        TableUse::Spawner => {
-                            MemberKind::TableSpawner(ParticleTableSpawner { id, table })
-                        }
+                ParticleRole::Population => {
+                    match self.wired_particle_table(parts, (index, node), TableUse::Population) {
+                        Some(table) => MemberKind::Population(ParticlePopulation { id, table }),
+                        None => continue,
                     }
                 }
-                UiNodeKind::Scene(call) => match as_particle_scene(parts.scenes, call.scene) {
-                    // Left out, kept with its wiring, whatever its scene.
-                    _ if !node.enabled => continue,
-                    Err(error) => {
-                        self.errors.push(at_node(node)(error));
-                        continue;
+                ParticleRole::TableSpawner => {
+                    match self.wired_particle_table(parts, (index, node), TableUse::Spawner) {
+                        Some(table) => MemberKind::TableSpawner(ParticleTableSpawner { id, table }),
+                        None => continue,
                     }
-                    Ok(Some(scene)) => {
-                        let first_member = self.members.len();
-                        if let Some(pack) = self.inline_pack(parts, hosts, path, index, scene)
-                            && !node.filter.lets_every_particle_pass()
-                        {
-                            packs.push((pack, first_member, node.filter.clone()));
-                        }
-                        continue;
-                    }
-                    Ok(None)
-                        if draws_particles(parts.ui_graph, parts.scenes, index, call.scene) =>
+                }
+                ParticleRole::Pack(scene) => {
+                    let first_member = self.members.len();
+                    if let Some(pack) = self.inline_pack(parts, hosts, path, index, scene)
+                        && !node.filter.lets_every_particle_pass()
                     {
-                        MemberKind::Renderer(Renderer {
-                            id,
-                            filter: ParticleFilter::default(),
-                            drawn_table: None,
-                        })
+                        packs.push((pack, first_member, node.filter.clone()));
                     }
-                    Ok(None) => continue,
-                },
-                UiNodeKind::Input(_)
-                | UiNodeKind::InheritedInput(_)
-                | UiNodeKind::Output(_)
-                | UiNodeKind::Value(_) => continue,
+                    continue;
+                }
+                ParticleRole::Renderer { particles } => {
+                    if !draws_particles(parts.ui_graph, index, &particles) {
+                        continue;
+                    }
+                    MemberKind::Renderer(Renderer {
+                        id,
+                        filter: ParticleFilter::default(),
+                        drawn_table: None,
+                    })
+                }
+                ParticleRole::Ordinary => {
+                    // A scene that does not load may be a pack or a renderer: no one can tell.
+                    let loads = (node.kind.scene())
+                        .map(|scene| parts.scenes.get(scene).and_then(|scene| scene.interface()));
+                    if let Some(Err(error)) = loads {
+                        self.errors.push(at_node(node)(error));
+                    }
+                    continue;
+                }
             };
             if !node.filter.lets_every_particle_pass() {
                 authored.push((self.members.len(), node.filter.clone()));
@@ -300,6 +412,29 @@ impl<'a> ParticleSystemUiNodes<'a> {
             self.members.push(Member { parts, index, kind });
         }
         self.read_authored_filters(path, authored, packs);
+    }
+
+    /// The Table wired into the population or Table spawner `node`, at `index` of `parts`, which
+    /// the user knows as `table_use`'s name: of no column when what is wired is no Table, its
+    /// error kept - still a population or a spawner, which its conflicts count.
+    fn wired_particle_table(
+        &mut self,
+        parts: ParticleSceneParts,
+        (index, node): (UiNodeIndex, &UiNode),
+        table_use: TableUse,
+    ) -> Option<Table> {
+        let wired = wired_type(parts.ui_graph, parts.scenes, index, &|_| TypeKind::Color);
+        let read = particle_table(table_use.name(), wired).or_else(|error| {
+            self.errors.push(at_node(node)(error));
+            Table::new(Vec::new(), Vec::new())
+        });
+        match read {
+            Ok(table) => Some(table),
+            Err(error) => {
+                self.errors.push(error);
+                None
+            }
+        }
     }
 
     /// Inlines the particle scene `scene`, which the UiNode at `index` of `parts`, inlined by the
@@ -648,19 +783,6 @@ fn at_ui_node_in<'n>(
     }
 }
 
-/// The particle scene the scene `scene` of `scenes` is - one placed in a particle scene is a pack
-/// - or `None` for a scene of another format; why it does not load.
-pub fn as_particle_scene(
-    scenes: &CallableScenes,
-    scene: SceneId,
-) -> Result<Option<&ParticleScene>> {
-    let scene = scenes.get(scene)?;
-    match scene.downcast_format::<ParticleScene>() {
-        Some(particles) => Ok(Some(particles)),
-        None => scene.interface().map(|_| None),
-    }
-}
-
 /// The pins of a pack placing the particle scene `parts`: those of a rule - the scene's inputs,
 /// one `drive_<role>` toggle per role its enabled rules drive, its packs' included (off turns
 /// that role off on every one of them), and [`INCLUDE_RENDERERS`]. No output: its particles are
@@ -745,24 +867,12 @@ fn undriven_roles(
     ElementRole::iter().filter(|role| is_off(*role)).collect()
 }
 
-/// Whether the UiNode at `index` of a particle scene's `ui_graph`, running
-/// `scene`, draws the scene's particles: a renderer of a Table whose input
-/// of it no wire feeds. A wired one is an ordinary UiNode, drawing what is
-/// wired. See `281-Renderer Archetype.md`.
-fn draws_particles(
-    ui_graph: &UiGraph,
-    scenes: &CallableScenes,
-    index: UiNodeIndex,
-    scene: scene_format::SceneId,
-) -> bool {
-    let Some(table) = scenes
-        .interface(scene)
-        .and_then(|interface| renderer_table_input(interface))
-    else {
-        return false;
-    };
-    !(ui_graph.connections.iter())
-        .any(|wire| wire.to == index && wire.to_input.slot == table.contract.id)
+/// Whether the renderer UiNode at `index` of a particle scene's `ui_graph`,
+/// drawing the Table of its input `particles`, draws the scene's particles:
+/// while no wire feeds that input. A wired one is an ordinary UiNode,
+/// drawing what is wired. See `281-Renderer Archetype.md`.
+fn draws_particles(ui_graph: &UiGraph, index: UiNodeIndex, particles: &SlotId) -> bool {
+    !(ui_graph.connections.iter()).any(|wire| wire.to == index && wire.to_input.slot == *particles)
 }
 
 /// The input of a Renderer playing its `RendererInput`, when it takes a
@@ -776,78 +886,32 @@ pub fn renderer_table_input(interface: &Interface) -> Option<&InputSlot> {
         .filter(|input| matches!(input.contract.slot_type(), SlotType::Bundle { .. }))
 }
 
-/// Whether the UiNode at `index` of a particle scene's `ui_graph` shows only
+/// Whether the UiNode at `index` of the particle scene `parts` shows only
 /// with the whole scene: a rule, a Table of particles or a pack, which have no
 /// output, a renderer, drawing the system's particles, or a UiNode reading
 /// one.
-pub fn shows_only_with_its_particle_scene(
-    ui_graph: &UiGraph,
-    scenes: &CallableScenes,
-    index: UiNodeIndex,
-) -> bool {
+pub fn shows_only_with_its_particle_scene(parts: ParticleSceneParts, index: UiNodeIndex) -> bool {
+    let ui_graph = parts.ui_graph;
     let Ok(upstream) = upstream_of(ui_graph, &[index]) else {
         return false; // A cycle, which the preview of the UiNode reports.
     };
     (upstream
         .iter()
         .filter_map(|index| Some((*index, ui_graph.nodes.get(index.0)?))))
-    .any(|(index, node)| match &node.kind {
-        UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => true,
-        UiNodeKind::Scene(call) => {
-            matches!(as_particle_scene(scenes, call.scene), Ok(Some(_)))
-                || draws_particles(ui_graph, scenes, index, call.scene)
-        }
-        UiNodeKind::Input(_)
-        | UiNodeKind::InheritedInput(_)
-        | UiNodeKind::Output(_)
-        | UiNodeKind::Value(_) => false,
+    .any(|(index, node)| match parts.role_of(&node.kind) {
+        ParticleRole::Renderer { particles } => draws_particles(ui_graph, index, &particles),
+        role => role.is_system_part(),
     })
 }
 
-/// The UiNodes of the particle scene `ui_graph` a filter may name as its
-/// sources (`ParticleFilter::sources`), enabled or not: its Tables of
-/// particles, its spawner rules, and its packs holding any, each one source.
-pub fn particle_sources(
-    ui_graph: &UiGraph,
-    scenes: &CallableScenes,
-    rules: &ParticleRules,
-) -> Vec<NodeId> {
-    (ui_graph.nodes.iter())
-        .filter(|node| match &node.kind {
-            UiNodeKind::TableOfParticles(_) => true,
-            UiNodeKind::Rule(call) => spawns(rules, call.entry),
-            UiNodeKind::Scene(call) => {
-                matches!(as_particle_scene(scenes, call.scene), Ok(Some(scene)) if scene.holds_sources())
-            }
-            UiNodeKind::Input(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Output(_)
-            | UiNodeKind::Value(_) => false,
-        })
+/// The UiNodes of the particle scene `parts` a filter may name as its sources
+/// (`ParticleFilter::sources`), enabled or not: its Tables of particles, its
+/// spawner rules, and its packs holding any, each one source.
+pub fn particle_sources(parts: ParticleSceneParts) -> Vec<NodeId> {
+    (parts.ui_graph.nodes.iter())
+        .filter(|node| parts.role_of(&node.kind).is_source())
         .map(|node| node.id)
         .collect()
-}
-
-/// Whether a UiNode of `kind`, in a particle scene of `rules` placing
-/// `scenes`, takes a filter: a rule spawning nothing - a spawner has no
-/// particle to test yet - a pack, its filter applying to all its rules and
-/// renderers, or a renderer of particles, which draws only the particles
-/// passing it while it draws the scene's.
-pub fn takes_a_filter(kind: &UiNodeKind, scenes: &CallableScenes, rules: &ParticleRules) -> bool {
-    match kind {
-        UiNodeKind::Rule(call) => !spawns(rules, call.entry),
-        UiNodeKind::Scene(call) => {
-            matches!(as_particle_scene(scenes, call.scene), Ok(Some(_)))
-                || (scenes.interface(call.scene))
-                    .and_then(|interface| renderer_table_input(interface))
-                    .is_some()
-        }
-        UiNodeKind::TableOfParticles(_)
-        | UiNodeKind::Input(_)
-        | UiNodeKind::InheritedInput(_)
-        | UiNodeKind::Output(_)
-        | UiNodeKind::Value(_) => false,
-    }
 }
 
 /// Whether the rule `entry` of `rules` is a spawner; not for one that does
@@ -858,21 +922,13 @@ fn spawns(rules: &ParticleRules, entry: RuleId) -> bool {
         .is_some_and(|rule| rule.stage(StageKind::EmitCount).is_some())
 }
 
-/// Whether a particle scene of UiNodes of `kinds`, placing `scenes`, makes no
-/// particles yet: no rule, no Table of particles and no pack, a scene being
-/// built, which gives nothing to show.
-pub fn makes_no_particles<'a>(
-    kinds: impl IntoIterator<Item = &'a UiNodeKind>,
-    scenes: &CallableScenes,
+/// Whether a particle scene of UiNodes of `roles` makes no particles yet: no
+/// rule, no Table of particles and no pack, a scene being built, which gives
+/// nothing to show.
+pub fn makes_no_particles<'a, Scene: 'a>(
+    roles: impl IntoIterator<Item = &'a ParticleRole<Scene>>,
 ) -> bool {
-    !(kinds.into_iter()).any(|kind| match kind {
-        UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => true,
-        UiNodeKind::Scene(call) => matches!(as_particle_scene(scenes, call.scene), Ok(Some(_))),
-        UiNodeKind::Input(_)
-        | UiNodeKind::InheritedInput(_)
-        | UiNodeKind::Output(_)
-        | UiNodeKind::Value(_) => false,
-    })
+    !(roles.into_iter()).any(ParticleRole::is_system_part)
 }
 
 /// What adds the UiNode to an error: its label, and its id, which locates it.
@@ -1139,23 +1195,12 @@ fn min_rate_slot() -> Result<InputSlot> {
     Ok(slot)
 }
 
-/// The highest minimum rate the rules of the particle scene `ui_graph`'s
-/// system ask for, which it steps at least at, whatever its minimum rate
-/// input says, its packs' rules included; `None` when none asks. A rule left
-/// out of it asks for nothing.
-pub fn particle_rules_min_rate(
-    ui_graph: &UiGraph,
-    scenes: &CallableScenes,
-    rules: &ParticleRules,
-    dimension: Dimension,
-) -> Option<FrequencyValue> {
-    let system_nodes = ParticleSystemUiNodes::of(ParticleSceneParts {
-        ui_graph,
-        scenes,
-        rules,
-        dimension,
-    });
-    system_nodes.rules_min_rate()
+/// The highest minimum rate the rules of the particle scene `parts`' system
+/// ask for, which it steps at least at, whatever its minimum rate input says,
+/// its packs' rules included; `None` when none asks. A rule left out of it
+/// asks for nothing.
+pub fn particle_rules_min_rate(parts: ParticleSceneParts) -> Option<FrequencyValue> {
+    ParticleSystemUiNodes::of(parts).rules_min_rate()
 }
 
 /// The image output of the renderer at `index`.
@@ -1228,18 +1273,7 @@ pub(crate) fn build_particle_scene_graph(
 
 /// The `DataGraph` showing a particle scene on its own, its Input UiNodes
 /// and its minimum rate at their defaults: its renderers' images, added.
-pub fn build_particle_preview_graph(
-    ui_graph: &UiGraph,
-    scenes: &CallableScenes,
-    rules: &ParticleRules,
-    dimension: Dimension,
-) -> Result<(DataGraph, Vec<Error>)> {
-    let parts = ParticleSceneParts {
-        ui_graph,
-        scenes,
-        rules,
-        dimension,
-    };
+pub fn build_particle_preview_graph(parts: ParticleSceneParts) -> Result<(DataGraph, Vec<Error>)> {
     let interface = particle_scene_interface(&ParticleSystemUiNodes::of(parts))?;
     let min_rate = interface
         .input(MIN_RATE_INPUT)
@@ -1753,16 +1787,28 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
     }
 
     fn interface(ui_graph: &UiGraph) -> Result<Interface> {
-        scene_interface(ParticleSceneParts {
-            ui_graph,
-            scenes: &scenes(),
-            rules: &rules(),
-            dimension: Dimension::Two,
-        })
+        scene_interface(parts(ui_graph, &scenes(), &rules(), &ParticleScenes::new()))
     }
 
     fn scene_interface(parts: ParticleSceneParts) -> Result<Interface> {
         particle_scene_interface(&ParticleSystemUiNodes::of(parts))
+    }
+
+    /// A 2D particle scene of `ui_graph`, placing `scenes`, `rules` and the particle scenes
+    /// `packs`.
+    fn parts<'a>(
+        ui_graph: &'a UiGraph,
+        scenes: &'a CallableScenes,
+        rules: &'a ParticleRules,
+        packs: &'a ParticleScenes,
+    ) -> ParticleSceneParts<'a> {
+        ParticleSceneParts {
+            ui_graph,
+            scenes,
+            rules,
+            packs,
+            dimension: Dimension::Two,
+        }
     }
 
     /// A pool gives its Table, its deaths Table, the event of its finishing and its image, and
@@ -1778,7 +1824,12 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
             Some(Value::Frequency(FrequencyValue(0.0)))
         );
         assert_eq!(
-            particle_rules_min_rate(&ui_graph, &scenes(), &rules(), Dimension::Two),
+            particle_rules_min_rate(parts(
+                &ui_graph,
+                &scenes(),
+                &rules(),
+                &ParticleScenes::new()
+            )),
             Some(FrequencyValue(60.0))
         );
         let outputs: Vec<&str> = (interface.outputs.iter())
@@ -1796,8 +1847,13 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         let image =
             (interface.outputs.iter()).find(|output| output.contract.id.as_str() == "image");
         assert!(image.unwrap().contract.slot_type().is_image());
-        let (graph, warnings) =
-            build_particle_preview_graph(&ui_graph, &scenes(), &rules(), Dimension::Two).unwrap();
+        let (graph, warnings) = build_particle_preview_graph(parts(
+            &ui_graph,
+            &scenes(),
+            &rules(),
+            &ParticleScenes::new(),
+        ))
+        .unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         let (_, shown) = &graph.outputs()[0];
         assert!(shown.data_type().as_slot().is_some_and(SlotType::is_image));
@@ -1829,8 +1885,13 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         let interface = interface(&ui_graph).unwrap();
         assert!((interface.outputs.iter()).any(|output| output.contract.id.as_str() == "image"));
 
-        let (graph, warnings) =
-            build_particle_preview_graph(&ui_graph, &scenes(), &rules(), Dimension::Two).unwrap();
+        let (graph, warnings) = build_particle_preview_graph(parts(
+            &ui_graph,
+            &scenes(),
+            &rules(),
+            &ParticleScenes::new(),
+        ))
+        .unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         let module = compile(graph);
         let read_from_the_rule = (module.stored_reads().unwrap().iter()).any(|read| {
@@ -1850,14 +1911,9 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
             UiNodeKind::Rule(RuleCall { entry: SPRAY }),
             UiNodeKind::Scene(SceneCall::new(SPRITES)),
         ]);
-        let (scenes, rules) = (scenes(), rules());
+        let (scenes, rules, packs) = (scenes(), rules(), ParticleScenes::new());
         let renderers = |ui_graph: &UiGraph| {
-            let system = ParticleSystemUiNodes::of(ParticleSceneParts {
-                ui_graph,
-                scenes: &scenes,
-                rules: &rules,
-                dimension: Dimension::Two,
-            });
+            let system = ParticleSystemUiNodes::of(parts(ui_graph, &scenes, &rules, &packs));
             (system.renderers())
                 .map(|(member, _)| member.index)
                 .collect::<Vec<_>>()
@@ -1872,7 +1928,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         });
         assert!(renderers(&ui_graph).is_empty());
         let (graph, warnings) =
-            build_particle_preview_graph(&ui_graph, &scenes, &rules, Dimension::Two).unwrap();
+            build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         compile(graph);
     }
@@ -1895,8 +1951,13 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
             .filter(|output| output.contract.slot_type().is_image())
             .count();
         assert_eq!(images, 1);
-        let (graph, warnings) =
-            build_particle_preview_graph(&ui_graph, &scenes(), &rules(), Dimension::Two).unwrap();
+        let (graph, warnings) = build_particle_preview_graph(parts(
+            &ui_graph,
+            &scenes(),
+            &rules(),
+            &ParticleScenes::new(),
+        ))
+        .unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         compile(graph);
 
@@ -1983,8 +2044,13 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
                 "{output}"
             );
         }
-        let (graph, warnings) =
-            build_particle_preview_graph(&ui_graph, &scenes(), &rules(), Dimension::Two).unwrap();
+        let (graph, warnings) = build_particle_preview_graph(parts(
+            &ui_graph,
+            &scenes(),
+            &rules(),
+            &ParticleScenes::new(),
+        ))
+        .unwrap();
         let [warning] = &warnings[..] else {
             panic!("{warnings:?}");
         };
@@ -2006,8 +2072,13 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
         for index in [2, 3] {
             ui_graph.nodes[index].filter.condition = Some("weight > 1.0".to_owned());
         }
-        let (graph, _) =
-            build_particle_preview_graph(&ui_graph, &scenes(), &rules(), Dimension::Two).unwrap();
+        let (graph, _) = build_particle_preview_graph(parts(
+            &ui_graph,
+            &scenes(),
+            &rules(),
+            &ParticleScenes::new(),
+        ))
+        .unwrap();
         compile(graph);
 
         ui_graph.nodes[2].filter.condition = Some("heaviness > 1.0".to_owned());
@@ -2053,15 +2124,10 @@ fn init() -> InitOut { return InitOut(Vec()); }
             population(),
             UiNodeKind::Rule(RuleCall { entry: SPHERE }),
         ]);
-        let parts = ParticleSceneParts {
-            ui_graph: &ui_graph,
-            scenes: &scenes(),
-            rules: &rules,
-            dimension: Dimension::Two,
-        };
+        let (scenes, packs) = (scenes(), ParticleScenes::new());
+        let parts = parts(&ui_graph, &scenes, &rules, &packs);
         scene_interface(parts).unwrap();
-        let overridden =
-            crate::ui_graph::overridden_columns(&ui_graph, &scenes(), &rules, Dimension::Two);
+        let overridden = crate::ui_graph::overridden_columns(parts);
         assert_eq!(
             overridden,
             [ColumnOverride {
@@ -2104,19 +2170,6 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         rules
     }
 
-    fn system_nodes<'a>(
-        ui_graph: &'a UiGraph,
-        scenes: &'a CallableScenes,
-        rules: &'a ParticleRules,
-    ) -> ParticleSystemUiNodes<'a> {
-        ParticleSystemUiNodes::of(ParticleSceneParts {
-            ui_graph,
-            scenes,
-            rules,
-            dimension: Dimension::Two,
-        })
-    }
-
     /// The id the system knows the UiNode `NodeId::new(0, inner)` of a pack's scene by, inlined
     /// by the pack UiNode `NodeId::new(0, pack)`.
     fn packed(pack: u64, inner: u64) -> MemberId {
@@ -2132,7 +2185,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
     #[test]
     fn a_pack_s_ids_differ_between_placements_and_stay_across_a_relabel() {
         let rules = rules();
-        let scenes = with_pack(
+        let (scenes, packs) = with_pack(
             scenes(),
             &rules,
             vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })],
@@ -2142,7 +2195,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
             UiNodeKind::Scene(SceneCall::new(PACK)),
         ]);
         let ids = |ui_graph: &UiGraph| -> Vec<MemberId> {
-            (system_nodes(ui_graph, &scenes, &rules).rules())
+            (ParticleSystemUiNodes::of(parts(ui_graph, &scenes, &rules, &packs)).rules())
                 .map(|instance| instance.id.clone())
                 .collect()
         };
@@ -2153,11 +2206,11 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         }
         assert_eq!(ids(&ui_graph), placed);
         assert_eq!(
-            particle_rules_min_rate(&ui_graph, &scenes, &rules, Dimension::Two),
+            particle_rules_min_rate(parts(&ui_graph, &scenes, &rules, &packs)),
             Some(FrequencyValue(60.0))
         );
         let (graph, warnings) =
-            build_particle_preview_graph(&ui_graph, &scenes, &rules, Dimension::Two).unwrap();
+            build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         compile(graph);
     }
@@ -2169,30 +2222,40 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         let rules = rules();
         // The host's scene, as a scene placed in the pack would have it.
         let mut scenes = scenes();
-        let host = ParticleScene::new(
+        let host = Arc::new(ParticleScene::new(
             graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })]),
             Dimension::Two,
             scenes.clone(),
             rules.clone(),
-        );
+            ParticleScenes::new(),
+        ));
         let hashes = SceneHashes::of_whole_source(10);
-        scenes.insert_keeping_compiles(CallableScene::from_source(SCENE, "host", hashes, host));
-        let scenes = with_pack(
-            scenes,
-            &rules,
-            vec![UiNodeKind::Scene(SceneCall::new(SCENE))],
-        );
+        scenes.insert_keeping_compiles(CallableScene::from_shared_source(
+            SCENE,
+            "host",
+            hashes,
+            host.clone(),
+        ));
+        let pack = Arc::new(ParticleScene::new(
+            UiGraph::of_kinds(PACK, vec![UiNodeKind::Scene(SceneCall::new(SCENE))]),
+            Dimension::Two,
+            scenes.clone(),
+            rules.clone(),
+            ParticleScenes::from([(SCENE, host)]),
+        ));
+        let hashes = SceneHashes::of_whole_source(20);
+        scenes.insert_keeping_compiles(CallableScene::from_shared_source(
+            PACK,
+            "pack",
+            hashes,
+            pack.clone(),
+        ));
+        let packs = ParticleScenes::from([(PACK, pack)]);
         let ui_graph = graph(vec![
             UiNodeKind::Rule(RuleCall { entry: SPRAY }),
             UiNodeKind::Scene(SceneCall::new(PACK)),
         ]);
-        let error = scene_interface(ParticleSceneParts {
-            ui_graph: &ui_graph,
-            scenes: &scenes,
-            rules: &rules,
-            dimension: Dimension::Two,
-        })
-        .unwrap_err();
+        let error = scene_interface(parts(&ui_graph, &scenes, &rules, &packs)).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
         assert_eq!(
             error.find_all::<NodeId>().last().copied(),
@@ -2216,13 +2279,8 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
             UiNodeKind::Rule(RuleCall { entry: SPRAY }),
             UiNodeKind::Scene(SceneCall::new(PACK)),
         ]);
-        let error = scene_interface(ParticleSceneParts {
-            ui_graph: &ui_graph,
-            scenes: &scenes,
-            rules: &rules(),
-            dimension: Dimension::Two,
-        })
-        .unwrap_err();
+        let error = scene_interface(parts(&ui_graph, &scenes, &rules(), &ParticleScenes::new()))
+            .unwrap_err();
         assert_eq!(
             error.find_all::<NodeId>().last().copied(),
             Some(&NodeId::new(0, 2))
@@ -2235,7 +2293,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
     #[test]
     fn a_pack_s_toggles_reach_its_rules_and_renderers() {
         let rules = rules();
-        let scenes = with_pack(
+        let (scenes, packs) = with_pack(
             scenes(),
             &rules,
             vec![
@@ -2243,9 +2301,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
                 UiNodeKind::Scene(SceneCall::new(SPRITES)),
             ],
         );
-        let pins = (as_particle_scene(&scenes, PACK).unwrap().unwrap())
-            .pack_pins()
-            .unwrap();
+        let pins = packs[&PACK].pack_pins().unwrap();
         let ids: Vec<&str> = (pins.inputs.iter())
             .map(|input| input.contract.id.as_str())
             .collect();
@@ -2253,7 +2309,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         assert!(pins.outputs.is_empty());
 
         let mut ui_graph = graph(vec![UiNodeKind::Scene(SceneCall::new(PACK))]);
-        let system = system_nodes(&ui_graph, &scenes, &rules);
+        let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
         assert_eq!(system.renderers().count(), 1);
         assert!(system.sources().rules[0].undriven.is_empty());
 
@@ -2261,7 +2317,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         let values = &mut ui_graph.nodes[0].compile_time_values;
         values.insert(drive_toggle_id(ElementRole::Velocity), off.clone());
         values.insert(SlotId::normalized_from(INCLUDE_RENDERERS), off);
-        let system = system_nodes(&ui_graph, &scenes, &rules);
+        let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
         assert_eq!(system.renderers().count(), 0);
         assert!(
             system.sources().rules[0]
@@ -2269,7 +2325,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
                 .contains(&ElementRole::Velocity)
         );
         let (graph, warnings) =
-            build_particle_preview_graph(&ui_graph, &scenes, &rules, Dimension::Two).unwrap();
+            build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         compile(graph);
     }
@@ -2281,7 +2337,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
     fn a_pack_counts_as_one_source_and_filters_its_rules_and_renderers() {
         const PUSH: RuleId = RuleId::from_raw(15);
         let rules = rules_with(PUSH, PUSH_RULE);
-        let scenes = with_pack(
+        let (scenes, packs) = with_pack(
             scenes(),
             &rules,
             vec![
@@ -2297,7 +2353,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         ]);
         ui_graph.nodes[0].filter.condition = Some("age > 1.0".to_owned());
         ui_graph.nodes[2].filter.sources = vec![NodeId::new(0, 1)];
-        let system = system_nodes(&ui_graph, &scenes, &rules);
+        let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
         let filter_of = |id: &MemberId| {
             (system.rules())
                 .find(|instance| instance.id == *id)
@@ -2317,7 +2373,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         assert_eq!(renderer.filter.condition.as_deref(), Some("age > 1.0"));
         assert_eq!(renderer.drawn_table, Some(0));
         let (graph, warnings) =
-            build_particle_preview_graph(&ui_graph, &scenes, &rules, Dimension::Two).unwrap();
+            build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         compile(graph);
     }
@@ -2328,7 +2384,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
     fn a_conflict_names_a_pack_once() {
         const INIT_VELOCITY: RuleId = RuleId::from_raw(16);
         let rules = rules_with(INIT_VELOCITY, INIT_VELOCITY_RULE);
-        let scenes = with_pack(
+        let (scenes, packs) = with_pack(
             scenes(),
             &rules,
             vec![
@@ -2344,7 +2400,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
                 entry: INIT_VELOCITY,
             }),
         ]);
-        let system = system_nodes(&ui_graph, &scenes, &rules);
+        let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
         let conflicts = DtnParticleSystem::conflicts(Dimension::Two, &system.sources()).unwrap();
         let between: Vec<Conflict<NodeId>> = (conflicts.iter())
             .filter_map(|conflict| system.conflict_as_ui_nodes(conflict))
@@ -2363,7 +2419,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
     fn an_init_rule_in_a_pack_joins_only_its_pack_s_spawner() {
         const INIT_POSITION: RuleId = RuleId::from_raw(16);
         let rules = rules_with(INIT_POSITION, INIT_POSITION_RULE);
-        let scenes = with_pack(
+        let (scenes, packs) = with_pack(
             scenes(),
             &rules,
             vec![
@@ -2377,7 +2433,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
             UiNodeKind::Scene(SceneCall::new(PACK)),
             UiNodeKind::Rule(RuleCall { entry: SPRAY }),
         ]);
-        let system = system_nodes(&ui_graph, &scenes, &rules);
+        let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
         let plan = DtnParticleSystem::plan_of(Dimension::Two, &system.sources()).unwrap();
         let joined_by = |spawner: MemberId| {
             (plan.births.iter())
@@ -2395,7 +2451,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
     fn a_pack_with_no_source_reaches_its_host_s_sources() {
         const PUSH: RuleId = RuleId::from_raw(15);
         let rules = rules_with(PUSH, PUSH_RULE);
-        let scenes = with_pack(
+        let (scenes, packs) = with_pack(
             scenes(),
             &rules,
             vec![UiNodeKind::Rule(RuleCall { entry: PUSH })],
@@ -2404,7 +2460,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
             UiNodeKind::Rule(RuleCall { entry: SPRAY }),
             UiNodeKind::Scene(SceneCall::new(PACK)),
         ]);
-        let system = system_nodes(&ui_graph, &scenes, &rules);
+        let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
         let push = (system.rules()).find(|instance| instance.id == packed(2, 1));
         assert!(push.unwrap().filter.lets_every_particle_pass());
     }
@@ -2414,7 +2470,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
     fn a_force_rule_in_a_pack_reaches_its_pack_s_source_only() {
         const PUSH: RuleId = RuleId::from_raw(15);
         let rules = rules_with(PUSH, PUSH_RULE);
-        let scenes = with_pack(
+        let (scenes, packs) = with_pack(
             scenes(),
             &rules,
             vec![
@@ -2426,11 +2482,11 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
             UiNodeKind::Scene(SceneCall::new(PACK)),
             UiNodeKind::Rule(RuleCall { entry: SPRAY }),
         ]);
-        let system = system_nodes(&ui_graph, &scenes, &rules);
+        let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
         let push = (system.rules()).find(|instance| instance.id == packed(1, 2));
         assert_eq!(push.unwrap().filter.sources, [packed(1, 1)]);
         let (graph, warnings) =
-            build_particle_preview_graph(&ui_graph, &scenes, &rules, Dimension::Two).unwrap();
+            build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         compile(graph);
     }

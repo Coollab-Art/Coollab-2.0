@@ -10,8 +10,8 @@ use compiler::ir::UpdateRate;
 use compiler::particles::{Dimension, ParticleFilter};
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene, RuleCall,
-    RuleId, SceneCall, UiNodeKind,
+    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene,
+    ParticleScenes, RuleCall, RuleId, SceneCall, UiNodeKind,
 };
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
@@ -105,7 +105,13 @@ fn scenes(particles: UiGraph) -> Result<CallableScenes> {
         rules.insert(id, Ok(Arc::new(text.reflect()?)));
     }
     let mut scenes = CallableScenes::new();
-    let particles = ParticleScene::new(particles, Dimension::Two, scenes.clone(), rules);
+    let particles = ParticleScene::new(
+        particles,
+        Dimension::Two,
+        scenes.clone(),
+        rules,
+        ParticleScenes::new(),
+    );
     scenes.insert_keeping_compiles(CallableScene::from_source(
         PARTICLES,
         "particles",

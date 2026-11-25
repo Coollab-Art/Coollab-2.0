@@ -22,7 +22,7 @@ use crate::project::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
-use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint};
+use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
 use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, built_in_scenes};
 use coollab_scenes::{Library, LibraryEntry, LibraryEntryId};
 use egui::{Key, Pos2};
@@ -515,7 +515,13 @@ fn a_particle_scene_is_placed_in_another_as_a_pack_but_never_in_one_it_places() 
         pos: Pos2::ZERO,
     });
     editor.settle();
-    assert!(editor.document().node(pack).unwrap().payload.is_pack());
+    let role = editor
+        .document()
+        .node(pack)
+        .unwrap()
+        .payload
+        .particle_role();
+    assert!(matches!(role, ParticleRole::Pack(())));
     assert!(!offered(&editor, second, first));
     let placed = editor.run_command(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(second)),

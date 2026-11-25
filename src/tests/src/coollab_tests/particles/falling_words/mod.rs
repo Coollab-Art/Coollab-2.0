@@ -17,8 +17,8 @@ use compiler::ir::UpdateRate;
 use compiler::particles::Dimension;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene, RuleCall,
-    RuleId, SceneCall, TableUse, UiNodeKind,
+    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene,
+    ParticleScenes, RuleCall, RuleId, SceneCall, TableUse, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
@@ -77,7 +77,13 @@ fn scenes(particles: UiGraph) -> Result<CallableScenes> {
     scenes.insert_keeping_compiles(CallableScene::from_source(WORDS, "words", hashes, words));
     let gravity = ParticleRuleText::read(&beside_the_test("gravity.clbparticlerule"))?;
     let rules = ParticleRules::from([(GRAVITY, Ok(Arc::new(gravity.reflect()?)))]);
-    let particles = ParticleScene::new(particles, Dimension::Two, scenes.clone(), rules);
+    let particles = ParticleScene::new(
+        particles,
+        Dimension::Two,
+        scenes.clone(),
+        rules,
+        ParticleScenes::new(),
+    );
     scenes.insert_keeping_compiles(CallableScene::from_source(
         PARTICLES,
         "particles",
