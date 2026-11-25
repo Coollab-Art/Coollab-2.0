@@ -86,9 +86,10 @@ jobs:
         working-directory: src
         run: cargo build --workspace --all-targets ${{ env.FEATURES }}
 
+      # Every crate's tests run even when one crate's fail, so a red run lists all of them.
       - name: Unit tests
         working-directory: src
-        run: cargo test --workspace ${{ env.FEATURES }}
+        run: cargo test --workspace --no-fail-fast ${{ env.FEATURES }}
 
       # The task scheduler's `#[ignore]`d real-thread stress battery (see guidelines/tasks.md).
       - name: Task scheduler stress tests
