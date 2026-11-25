@@ -49,7 +49,6 @@
 //! conversion DataNode here. A wire `plug` refuses is an error naming the
 //! UiNodes that could bridge it.
 
-mod particle_resolution;
 mod particles;
 mod place;
 #[cfg(test)]
@@ -57,13 +56,11 @@ mod tests;
 mod wiring;
 
 pub use compiler::particles::ColumnOverride;
-pub use particle_resolution::{
-    ParticleHint, TurnOff, overridden_columns, resolve_particle_conflicts, turn_off_in,
-};
 pub use particles::{
-    INCLUDE_RENDERERS, MIN_RATE_INPUT, ParticleRole, ParticleSceneParts,
-    build_particle_preview_graph, include_renderers_id, makes_no_particles, particle_role,
-    renderer_table_input, shows_only_with_its_particle_scene,
+    INCLUDE_RENDERERS, MIN_RATE_INPUT, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff,
+    build_particle_preview_graph, include_renderers_id, makes_no_particles, overridden_columns,
+    particle_role, renderer_table_input, resolve_particle_conflicts,
+    shows_only_with_its_particle_scene, turn_off_in,
 };
 pub(crate) use particles::{
     ParticleSystemUiNodes, build_particle_scene_graph, pack_pins, particle_scene_interface,

@@ -5,8 +5,8 @@
 //! ([`overridden_columns`]), and the hints about what
 //! its rules leave to defaults ([`particle_hints`]).
 
-use super::UiGraph;
-use super::particles::{ParticleSceneParts, ParticleSystemUiNodes};
+use super::{ParticleSceneParts, ParticleSystemUiNodes};
+use crate::ui_graph::UiGraph;
 use compiler::particles::{
     AttributeKey, Birth, ColumnOverride, Composition, Conflict, Dimension, DtnParticleSystem,
     Field, Mode, ParticleRuleInstance, ParticleSources, SpawnSource, StageKind, Writer,

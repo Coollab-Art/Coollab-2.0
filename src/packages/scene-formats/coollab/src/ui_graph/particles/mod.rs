@@ -9,6 +9,7 @@
 
 mod interface;
 mod lowering;
+mod resolution;
 mod role;
 mod system_ui_nodes;
 #[cfg(test)]
@@ -17,6 +18,9 @@ mod tests;
 pub(crate) use interface::{pack_pins, particle_scene_interface};
 pub use lowering::build_particle_preview_graph;
 pub(crate) use lowering::build_particle_scene_graph;
+pub use resolution::{
+    ParticleHint, TurnOff, overridden_columns, resolve_particle_conflicts, turn_off_in,
+};
 pub(crate) use role::particle_sources;
 pub use role::{
     ParticleRole, makes_no_particles, particle_role, renderer_table_input,
