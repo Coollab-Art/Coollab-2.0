@@ -90,7 +90,7 @@ impl FrameEncoder {
     /// are read back from: after every pass of the frame.
     pub(crate) fn finish_timing(&mut self) -> Option<FrameTimer> {
         let timer = self.timer.take()?;
-        if timer.timed_any_pass() {
+        if timer.opened_any_pass() {
             timer.resolve(self.encoder());
         }
         Some(timer)

@@ -619,7 +619,7 @@ impl Runtime {
             // Not after a failed frame: its timestamps may never have been
             // resolved, and the slot holds an earlier pull's.
             let (gpu_time, timer) = match finished_timer.filter(|_| result.is_ok()) {
-                Some(timer) if timer.timed_any_pass() => (PullGpuTime::Awaiting, Some(timer)),
+                Some(timer) if timer.opened_any_pass() => (PullGpuTime::Awaiting, Some(timer)),
                 // No pass, no GPU time: known at once.
                 Some(_) => {
                     for sample in &mut op_samples.samples {

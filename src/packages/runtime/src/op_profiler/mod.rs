@@ -11,7 +11,6 @@ mod gpu_timing;
 pub(crate) use gpu_timing::FrameTimer;
 // A unit test timing a routine's passes outside any pull drives it by hand
 // (`Benchmarking.md`).
-#[cfg(test)]
 pub(crate) use gpu_timing::GpuTiming;
 pub use gpu_timing::PassTimestamps;
 
@@ -22,8 +21,6 @@ use crate::operations::FunctionId;
 use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
 use gpu_timing::GpuTimes;
-#[cfg(not(test))]
-use gpu_timing::GpuTiming;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 use utils::{DurationSummary, quantile_of_sorted};

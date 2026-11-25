@@ -65,14 +65,14 @@ pub(crate) struct GpuTiming {
 }
 
 struct Slot {
-    queries: Queries,
+    queries: TimestampQueries,
     in_flight: Option<InFlight>,
 }
 
 /// Where a pull's passes write their timestamps, and the buffers they are
 /// read back through, big enough for every query set.
 #[derive(Clone)]
-struct Queries {
+struct TimestampQueries {
     query_sets: Vec<wgpu::QuerySet>,
     resolve_buffer: PooledBuffer,
     readback_buffer: PooledBuffer,
@@ -90,9 +90,9 @@ struct InFlight {
 /// What a pull's frame encoder times its passes with.
 pub struct FrameTimer {
     slot: usize,
-    /// The slot's, grown when the pull opens more passes: the slot keeps
-    /// them once the pull's timestamps are read back.
-    queries: Queries,
+    /// The slot's query sets, grown when the pull opens more passes. The
+    /// slot keeps them once the pull's timestamps are read back.
+    queries: TimestampQueries,
     /// The op that opened each pass so far.
     pass_ops: Vec<Option<OpCallId>>,
     /// Why a query set could not be added: the passes after it went
@@ -128,7 +128,7 @@ impl GpuTiming {
         let slots = (0..SLOTS)
             .map(|_| {
                 Ok(Slot {
-                    queries: Queries::new(gpu, store)?,
+                    queries: TimestampQueries::new(gpu, store)?,
                     in_flight: None,
                 })
             })
@@ -235,9 +235,9 @@ impl Drop for Slot {
     }
 }
 
-impl Queries {
+impl TimestampQueries {
     fn new(gpu: &GpuDevice, store: &CacheStore) -> Result<Self> {
-        let (resolve_buffer, readback_buffer) = buffers_for(gpu, store, 1)?;
+        let (resolve_buffer, readback_buffer) = timestamp_buffers(gpu, store, 1)?;
         Ok(Self {
             query_sets: vec![new_query_set(gpu)?],
             resolve_buffer,
@@ -248,7 +248,7 @@ impl Queries {
     /// Adds a query set, and buffers big enough for every one.
     fn grow(&mut self, gpu: &GpuDevice, store: &CacheStore) -> Result<()> {
         let query_set = new_query_set(gpu)?;
-        let (resolve_buffer, readback_buffer) = buffers_for(gpu, store, self.query_sets.len() + 1)?;
+        let (resolve_buffer, readback_buffer) = timestamp_buffers(gpu, store, self.query_sets.len() + 1)?;
         self.query_sets.push(query_set);
         self.resolve_buffer = resolve_buffer;
         self.readback_buffer = readback_buffer;
@@ -267,7 +267,7 @@ fn new_query_set(gpu: &GpuDevice) -> Result<wgpu::QuerySet> {
 }
 
 /// The resolve and readback buffers of `query_sets` query sets.
-fn buffers_for(
+fn timestamp_buffers(
     gpu: &GpuDevice,
     store: &CacheStore,
     query_sets: usize,
@@ -314,7 +314,7 @@ fn read_times(
 impl FrameTimer {
     /// It timed a pass, or failed to time one (`take_failure`): either way,
     /// the pull opened one.
-    pub(crate) fn timed_any_pass(&self) -> bool {
+    pub(crate) fn opened_any_pass(&self) -> bool {
         !self.pass_ops.is_empty() || self.failure.is_some()
     }
 
@@ -335,19 +335,34 @@ impl FrameTimer {
         if self.failure.is_some() {
             return None;
         }
-        let pair = u32::try_from(self.pass_ops.len()).ok()?;
-        let set_index = (pair / PASSES_PER_QUERY_SET) as usize;
-        if set_index == self.queries.query_sets.len()
-            && let Err(error) = self.queries.grow(gpu, store)
-        {
-            self.failure = Some(error.context("timing one more pass of a profiled pull"));
-            return None;
+        match self.add_pass(gpu, store, op) {
+            Ok(timestamps) => Some(timestamps),
+            Err(error) => {
+                self.failure = Some(error.context("timing one more pass of a profiled pull"));
+                None
+            }
         }
-        let query_set = self.queries.query_sets.get(set_index)?.clone();
+    }
+
+    fn add_pass(
+        &mut self,
+        gpu: &GpuDevice,
+        store: &CacheStore,
+        op: Option<OpCallId>,
+    ) -> Result<PassTimestamps> {
+        let pass_index = u32::try_from(self.pass_ops.len())
+            .internal_context("a pull opening more passes than a u32 counts")?;
+        let set_index = (pass_index / PASSES_PER_QUERY_SET) as usize;
+        if set_index == self.queries.query_sets.len() {
+            self.queries.grow(gpu, store)?;
+        }
+        let query_set = (self.queries.query_sets.get(set_index))
+            .internal_context("a pass timed in a query set never added")?
+            .clone();
         self.pass_ops.push(op);
-        Some(PassTimestamps {
+        Ok(PassTimestamps {
             query_set,
-            begin: pair % PASSES_PER_QUERY_SET * 2,
+            begin: pass_index % PASSES_PER_QUERY_SET * 2,
         })
     }
 
@@ -357,7 +372,7 @@ impl FrameTimer {
         if self.failure.is_some() {
             return;
         }
-        let Queries {
+        let TimestampQueries {
             query_sets,
             resolve_buffer,
             readback_buffer,
@@ -369,9 +384,9 @@ impl FrameTimer {
             .zip(query_sets)
             .enumerate()
         {
-            let Ok(queries) = u32::try_from(passes.len() * 2) else {
-                return;
-            };
+            // A chunk holds at most `PASSES_PER_QUERY_SET` passes, whose
+            // queries fit a `u32` (the const assert above).
+            let queries = (passes.len() * 2) as u32;
             let offset = timestamp_bytes(index * passes_per_set);
             encoder.resolve_query_set(query_set, 0..queries, resolve_buffer, offset);
         }
