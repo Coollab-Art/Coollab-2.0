@@ -16,7 +16,7 @@ mod style;
 pub use content::{GraphContent, PerformanceBadges, node_toggles};
 
 use crate::command::commands::Placing;
-use crate::command::keymap::{Chord, keyboard_is_free};
+use crate::command::keymap::Chord;
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{
     Document, EntryInProject, NodeId, Pin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
@@ -30,6 +30,7 @@ use coollab_formats::sort_in_interface_order;
 use egui::{Key, Modifiers, Pos2, Stroke, Ui, Vec2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Selection,
+    keyboard_is_free,
 };
 use slots::{QuickFix, Side, SlotId, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet};

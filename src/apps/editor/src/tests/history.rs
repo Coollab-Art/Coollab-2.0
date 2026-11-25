@@ -1,13 +1,19 @@
 //! What lands in the undo history, and what one undo takes back.
 
-use super::{connect, node_pos, nodes, place, redo, reload_library_file, undo, wires};
+use super::{
+    add_intrinsic, connect, node_pos, nodes, place, redo, reload_library_file, selection, undo,
+    wires,
+};
 use crate::command::commands;
 use crate::command::{Command, CommandCompletion, CommandOutput};
+use crate::document::NodeId;
 use crate::document::test_support::{GENERATOR, entry_id, image_output, input, wire};
 use crate::test_harness::TestEditor;
 use egui::{Key, Modifiers, Pos2};
+use egui_noodle::Wire;
+use std::collections::BTreeSet;
 
-fn add(editor: &mut TestEditor, name: &str) -> crate::document::NodeId {
+fn add(editor: &mut TestEditor, name: &str) -> NodeId {
     place(editor, name, Pos2::ZERO)
 }
 
@@ -67,19 +73,18 @@ fn undoing_a_displacing_connect_restores_the_displaced_wire() {
     assert_eq!(wires(&editor), [wire(b, x, "input_image")].into());
 }
 
-/// Deleting the middle of a chain bridges its ends; undoing puts the UiNode
-/// back under its own id with every wire it had, and drops the bridge. It
-/// selects the UiNode brought back, not the ends it was rewired to.
-#[test]
-fn undoing_a_delete_restores_the_node_under_its_id_with_its_wires() {
-    let mut editor = TestEditor::new();
-    let a = add(&mut editor, "generator.fs");
-    let b = add(&mut editor, "float_then_image.fs");
-    let c = add(&mut editor, "post.fs");
-    connect(&mut editor, a, b, "input_image");
-    connect(&mut editor, b, c, "input_image");
-    let before = (nodes(&editor), wires(&editor));
+/// The UiNodes of the shown scene and the wires of every scene.
+type GraphState = (BTreeSet<NodeId>, BTreeSet<Wire<NodeId>>);
 
+/// `A -> B -> C`, then `B` deleted out of it, which bridges `A -> C`. Returns
+/// `B`, the bridge, and the graph before the delete.
+fn delete_the_middle_of_a_chain(editor: &mut TestEditor) -> (NodeId, Wire<NodeId>, GraphState) {
+    let a = add(editor, "generator.fs");
+    let b = add(editor, "float_then_image.fs");
+    let c = add(editor, "post.fs");
+    connect(editor, a, b, "input_image");
+    connect(editor, b, c, "input_image");
+    let before = (nodes(editor), wires(editor));
     let bridge = wire(a, c, "input_image");
     editor
         .run_command(commands::graph::Delete {
@@ -88,15 +93,59 @@ fn undoing_a_delete_restores_the_node_under_its_id_with_its_wires() {
             bridges: vec![bridge],
         })
         .unwrap();
+    (b, bridge, before)
+}
+
+/// Deleting the middle of a chain bridges its ends; undoing puts the UiNode
+/// back under its own id with every wire it had, and drops the bridge.
+#[test]
+fn undoing_a_delete_restores_the_node_under_its_id_with_its_wires() {
+    let mut editor = TestEditor::new();
+    let (b, bridge, before) = delete_the_middle_of_a_chain(&mut editor);
     assert!(!nodes(&editor).contains(&b));
     assert_eq!(wires(&editor), [bridge].into());
 
     undo(&mut editor);
     assert_eq!((nodes(&editor), wires(&editor)), before);
-    assert_eq!(editor.node_graph().canvas.selection().nodes, [b].into());
     // And a UiNode added afterwards is a fresh one, not the restored id.
     let d = add(&mut editor, "generator.fs");
     assert_ne!(d, b);
+}
+
+/// Not the ends it was rewired to as well.
+#[test]
+fn undoing_a_delete_in_a_chain_selects_the_node_brought_back_alone() {
+    let mut editor = TestEditor::new();
+    let (b, _, _) = delete_the_middle_of_a_chain(&mut editor);
+    undo(&mut editor);
+    assert_eq!(selection(&editor), [b].into());
+}
+
+/// Undoing an edit of a scene placed in another shows that scene, not the
+/// one placing it, whose UiNode's pins the undo changed too.
+#[test]
+fn an_undo_shows_the_scene_it_edited_not_one_placing_it() {
+    let mut editor = TestEditor::new();
+    let parent = editor.shown_scene();
+    let child = editor.add_blank_graph_scene();
+    add_intrinsic(&mut editor, child, "output.number", Pos2::ZERO);
+    editor
+        .run_command(commands::scene::Show { scene: parent })
+        .unwrap();
+    editor.node(commands::graph::AddNode {
+        placing: commands::Placing::Scene(commands::SceneToRun::Scene(child)),
+        scene: parent,
+        pos: Pos2::ZERO,
+    });
+    add_intrinsic(&mut editor, child, "input.number", Pos2::ZERO);
+    editor
+        .run_command(commands::scene::Show { scene: parent })
+        .unwrap();
+
+    // Undoes adding the Input: it only deletes, so no UiNode it edited is
+    // left to say where it was.
+    undo(&mut editor);
+    assert_eq!(editor.shown_scene(), child);
 }
 
 /// Connecting a wire that is already there must not cost an undo step: the

@@ -91,6 +91,7 @@ impl Document {
                 }
             }
             scenes_to_rewire.insert(scene);
+            changes.note_wires(scene);
         }
         // TODO(Serialization) rewire only the touched UiNodes and inputs: this
         // walks every wire of the scene at each commit - each edit of a
@@ -102,16 +103,12 @@ impl Document {
         // its freeze check (`paste_and_undo_of_a_large_graph` was budgeted at
         // 165 ms on 2026-11-16).
         for &scene in &scenes_to_rewire {
-            changes
-                .affected_nodes
-                .extend(self.graph_source_mut(scene)?.project_wires_and_bindings()?);
+            self.graph_source_mut(scene)?.project_wires_and_bindings()?;
         }
         // TODO(Editor) builds the whole `UiGraph` of each scene rewired, to
         // hash it: O(UiNodes + wires) a commit, as the rewiring above.
         scenes_to_derive.extend(scenes_to_rewire);
-        changes
-            .affected_nodes
-            .extend(self.refresh_authored_scenes(Some(&scenes_to_derive))?);
+        self.refresh_authored_scenes(Some(&scenes_to_derive))?;
         for &scene in &touched.table_rows {
             self.project_table(scene)?;
         }
@@ -141,7 +138,7 @@ impl Document {
             if self.scene_of(id) == Some(scene) {
                 self.graph_source_mut(scene)?.graph.remove_node(id);
                 self.forget_node(id, scene);
-                changes.edited_nodes.insert(id);
+                changes.note_node(scene, id);
                 return Ok(NodeChange::Pins);
             }
             return Ok(NodeChange::Nothing);
@@ -155,8 +152,9 @@ impl Document {
         {
             self.graph_source_mut(previous)?.graph.remove_node(id);
             self.forget_node(id, previous);
+            changes.note_node(previous, id);
         }
-        changes.edited_nodes.insert(id);
+        changes.note_node(scene, id);
         let node = store::parse_node(raw.clone())?;
         self.projected.insert(id, raw);
         self.scene_of.insert(id, scene);
@@ -309,9 +307,7 @@ impl Document {
                 },
             );
         }
-        changes
-            .affected_nodes
-            .extend(self.refresh_authored_scenes(None)?);
+        self.refresh_authored_scenes(None)?;
         self.refresh_spots(None);
         Ok(changes)
     }
@@ -346,12 +342,13 @@ impl Document {
             scene.graph.remove_node(node);
             self.projected.remove(&node);
             self.scene_of.remove(&node);
+            changes.note_node(id, node);
         }
         for (node_id, raw) in stored.nodes {
             if self.projected.get(&node_id) == Some(&raw) {
                 continue;
             }
-            changes.edited_nodes.insert(node_id);
+            changes.note_node(id, node_id);
             let node = store::parse_node(raw.clone())?;
             self.projected.insert(node_id, raw);
             self.scene_of.insert(node_id, id);
@@ -369,14 +366,14 @@ impl Document {
                 .any(|entry| changed_scenes.contains(entry));
             if node.payload.interface.is_none() || scene_changed {
                 node.payload.refresh_from_entries(entries, node_id, spec);
-                changes.affected_nodes.insert(node_id);
             }
+        }
+        if scene.stored_wires != stored.wires || scene.conversions != stored.conversions {
+            changes.note_wires(id);
         }
         scene.stored_wires = stored.wires;
         scene.conversions = stored.conversions;
-        changes
-            .affected_nodes
-            .extend(scene.project_wires_and_bindings()?);
+        scene.project_wires_and_bindings()?;
         Ok(scene)
     }
 
@@ -611,20 +608,17 @@ impl GraphSource {
     /// [`Self::project_wires`], then each UiNode's placement derived from
     /// what is wired into it, again until both settle: a wire from a member
     /// of a generic output only shows once its UiNode is bound. Then what
-    /// each wire takes to plug. Returns the UiNodes whose wires or pins
-    /// changed.
-    pub(super) fn project_wires_and_bindings(&mut self) -> Result<BTreeSet<NodeId>> {
-        let mut touched = self.project_wires()?;
+    /// each wire takes to plug.
+    pub(super) fn project_wires_and_bindings(&mut self) -> Result<()> {
+        self.project_wires()?;
         let order = self.dependency_order();
         // Each round settles at least one more UiNode down a chain.
         for _ in 0..=order.len() {
-            let rebound = self.project_bindings(&order);
-            if rebound.is_empty() {
+            if !self.project_bindings(&order) {
                 self.project_plugs();
-                return Ok(touched);
+                return Ok(());
             }
-            touched.extend(rebound);
-            touched.extend(self.project_wires()?);
+            self.project_wires()?;
         }
         Err(internal_error!(
             "the bindings of a graph's generic inputs do not settle"
@@ -637,10 +631,10 @@ impl GraphSource {
     /// each applied to every row, carries its types through. One that does
     /// not place - a generic input wired nothing, or what it does not take -
     /// is left unbound, showing the types it declares: the compile says why.
-    /// Returns the UiNodes whose placement changed. `order` is
+    /// Returns whether a placement changed. `order` is
     /// [`Self::dependency_order`].
-    fn project_bindings(&mut self, order: &[NodeId]) -> BTreeSet<NodeId> {
-        let mut rebound = BTreeSet::new();
+    fn project_bindings(&mut self, order: &[NodeId]) -> bool {
+        let mut rebound = false;
         for &id in order {
             let Some(node) = self.graph.node(id) else {
                 continue;
@@ -660,7 +654,7 @@ impl GraphSource {
                 && node.payload.placement != placement
             {
                 node.payload.placement = placement;
-                rebound.insert(id);
+                rebound = true;
             }
         }
         rebound
@@ -687,9 +681,8 @@ impl GraphSource {
     /// (one deleted by a teammate while another wired it) and those into or
     /// out of a pin the UiNode no longer draws: its scene lost it, or it is a
     /// member of a pin recomposed since. A UiNode whose pins are not known yet
-    /// keeps its wires: nothing is known about its pins. Returns the UiNodes at
-    /// the ends of the wires that changed.
-    fn project_wires(&mut self) -> Result<BTreeSet<NodeId>> {
+    /// keeps its wires: nothing is known about its pins.
+    fn project_wires(&mut self) -> Result<()> {
         let shown: BTreeSet<Wire<NodeId>> = self
             .stored_wires
             .iter()
@@ -708,17 +701,14 @@ impl GraphSource {
             })
             .collect();
         let current: BTreeSet<Wire<NodeId>> = self.graph.wires().iter().copied().collect();
-        let mut touched = BTreeSet::new();
         for wire in current.difference(&shown) {
             self.graph.disconnect(*wire);
-            touched.extend([wire.from.node, wire.to.node]);
         }
         for wire in shown.difference(&current) {
             self.graph
                 .connect(*wire)
                 .map_err(|_| internal_error!("a wire was projected onto a missing node"))?;
-            touched.extend([wire.from.node, wire.to.node]);
         }
-        Ok(touched)
+        Ok(())
     }
 }

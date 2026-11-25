@@ -23,6 +23,7 @@ mod wires;
 pub use content::*;
 pub use events::*;
 pub use gestures::Hovered;
+pub use input::keyboard_is_free;
 pub use layout::*;
 pub use node_ui::{MAX_PIN_DOTS, content_scale};
 pub use selection::*;
@@ -180,9 +181,8 @@ impl<I: NodeIdentifier> Canvas<I> {
                 .sense(Sense::click_and_drag()),
         );
         let background = canvas_ui.response();
-        // Whether the pointer is on the panel with nothing egui owns (a popup,
-        // a window) over it. Not the background's `contains_pointer`: nodes and
-        // pins sit on their own sublayer, which would hide the pointer from it.
+        // Not the background's `contains_pointer`: nodes and pins sit on their
+        // own sublayer, which would hide the pointer from it.
         let over_canvas = ui.ctx().rect_contains_pointer(parent_layer, panel_rect);
         let view_before = self.view;
         self.navigate(&canvas_ui, &background, panel_rect, over_canvas, style);

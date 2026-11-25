@@ -123,6 +123,10 @@ fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
     editor.shown_graph().nodes().map(|(id, _)| id).collect()
 }
 
+fn selection(editor: &TestEditor) -> BTreeSet<NodeId> {
+    editor.node_graph().canvas.selection().nodes.clone()
+}
+
 /// The wires of every scene.
 fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
     editor

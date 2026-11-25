@@ -607,7 +607,7 @@ fn a_wire_released_on_a_pin_it_cannot_connect_to_does_nothing() {
     )));
 }
 
-/// Only while the pointer is over the canvas - a node in it included.
+/// Only while the pointer is over the canvas.
 #[test]
 fn delete_removes_the_selection_with_the_pointer_over_the_canvas() {
     let mut harness = harness();
@@ -628,13 +628,17 @@ fn delete_removes_the_selection_with_the_pointer_over_the_canvas() {
     assert!(!harness.state().graph.contains(LEFT));
 }
 
-/// The pointer still on the node just clicked, as it is right after
-/// selecting it.
+/// The node's sublayer hides the pointer from the canvas's own response.
 #[test]
 fn delete_removes_the_node_just_clicked_with_the_pointer_still_on_it() {
     let mut harness = harness();
     let on_node = header(&harness, LEFT);
-    click_at(&mut harness, on_node, PointerButton::Primary, Modifiers::NONE);
+    click_at(
+        &mut harness,
+        on_node,
+        PointerButton::Primary,
+        Modifiers::NONE,
+    );
     assert_eq!(selected_nodes(&harness), [LEFT]);
 
     harness.key_press(Key::Delete);
@@ -686,7 +690,12 @@ fn a_right_click_on_a_pin_asks_for_its_menu() {
 fn a_right_click_on_a_node_asks_for_its_menu() {
     let mut harness = harness();
     let header = header(&harness, LEFT);
-    click_at(&mut harness, header, PointerButton::Secondary, Modifiers::NONE);
+    click_at(
+        &mut harness,
+        header,
+        PointerButton::Secondary,
+        Modifiers::NONE,
+    );
     assert!(emitted(&harness, |event| matches!(
         event,
         CanvasEvent::NodeContextMenuRequested { node: LEFT }

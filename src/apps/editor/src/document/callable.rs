@@ -10,7 +10,7 @@
 //! an entry it places is derived again, after the projection.
 
 use super::store::StoredScene;
-use super::{Asset, AssetId, AuthoredSceneSpec, Document, EntrySource, NodeId, SceneId};
+use super::{Asset, AssetId, AuthoredSceneSpec, Document, EntrySource, SceneId};
 use compiler::particles::ReflectedRule;
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
@@ -317,14 +317,13 @@ impl Document {
     /// derived from moved, and the UiNodes placing it read their pins anew.
     /// A graph placing itself, directly or through others, does not load,
     /// naming the cycle: two peers' edits can merge into one, which neither
-    /// edit could make (`Edit::AddNode`). Returns the UiNodes whose pins or
-    /// wires changed.
+    /// edit could make (`Edit::AddNode`).
     pub(super) fn refresh_authored_scenes(
         &mut self,
         touched: Option<&BTreeSet<SceneId>>,
-    ) -> Result<BTreeSet<NodeId>> {
+    ) -> Result<()> {
         if touched.is_some_and(BTreeSet::is_empty) {
-            return Ok(BTreeSet::new());
+            return Ok(());
         }
         let placements = self.placements();
         let (order, cycle_at) = utils::producers_first(placements.keys().copied(), |id| {
@@ -339,7 +338,6 @@ impl Document {
             None => BTreeMap::new(),
         };
         let mut derived_again = BTreeSet::new();
-        let mut changed_nodes = BTreeSet::new();
         for id in order {
             let refreshed = self.refresh_ui_nodes_of(id, &derived_again)?;
             let cycle = cycles.get(&id);
@@ -347,10 +345,9 @@ impl Document {
             // the cycle was made: whichever of its scenes the walk meets
             // first, each does not load.
             let may_have_changed = touched.is_none_or(|touched| touched.contains(&id))
-                || !refreshed.is_empty()
+                || refreshed
                 || self.entries.scenes.get(id).is_err()
                 || cycle.is_some();
-            changed_nodes.extend(refreshed);
             if !may_have_changed {
                 continue;
             }
@@ -367,21 +364,17 @@ impl Document {
         // after it reads its pins anew now. Its own scene does not load
         // whatever its pins, so it needs no deriving again.
         for &id in cycles.keys() {
-            changed_nodes.extend(self.refresh_ui_nodes_of(id, &derived_again)?);
+            self.refresh_ui_nodes_of(id, &derived_again)?;
         }
-        Ok(changed_nodes)
+        Ok(())
     }
 
     /// The UiNodes of the authored scene `graph` running one of `placing`,
-    /// their pins read anew, and then its wires and bindings: the UiNodes
-    /// whose pins or wires changed.
-    fn refresh_ui_nodes_of(
-        &mut self,
-        graph: SceneId,
-        placing: &BTreeSet<SceneId>,
-    ) -> Result<BTreeSet<NodeId>> {
+    /// their pins read anew, and then its wires and bindings. Returns whether
+    /// it had one.
+    fn refresh_ui_nodes_of(&mut self, graph: SceneId, placing: &BTreeSet<SceneId>) -> Result<bool> {
         if placing.is_empty() {
-            return Ok(BTreeSet::new());
+            return Ok(false);
         }
         let entries = &self.entries;
         let (placed_in, source) = match self.scenes.get_mut(&graph).map(|scene| &mut scene.source) {
@@ -399,7 +392,7 @@ impl Document {
                 return Err(internal_error!("scene {graph} is not a graph"));
             }
         };
-        let mut refreshed = BTreeSet::new();
+        let mut refreshed = false;
         for (node_id, node) in source.graph.nodes_mut() {
             if node
                 .payload
@@ -409,11 +402,11 @@ impl Document {
             {
                 node.payload
                     .refresh_from_entries(entries, node_id, placed_in);
-                refreshed.insert(node_id);
+                refreshed = true;
             }
         }
-        if !refreshed.is_empty() {
-            refreshed.extend(source.project_wires_and_bindings()?);
+        if refreshed {
+            source.project_wires_and_bindings()?;
         }
         Ok(refreshed)
     }

@@ -8,7 +8,9 @@ use super::{
     segment_intersects_rect, snap,
 };
 use crate::{AnyPin, Graph, MovePhase, NodeContent, NodeIdentifier, Wire};
-use egui::{Key, Modifiers, PointerButton, Pos2, Rect, Response, Sense, Ui, emath::TSTransform};
+use egui::{
+    Context, Key, Modifiers, PointerButton, Pos2, Rect, Response, Sense, Ui, emath::TSTransform,
+};
 
 impl<I: NodeIdentifier> Canvas<I> {
     /// Registers this frame's hit areas from where everything was drawn last
@@ -377,8 +379,9 @@ impl<I: NodeIdentifier> Canvas<I> {
         }
     }
 
-    /// Delete and Backspace, which only apply while the pointer is over the
-    /// canvas - a node in it included - and nothing else wants the keyboard.
+    /// Delete and Backspace, without a modifier, which only apply while the
+    /// pointer is over the canvas - a node in it included - and the keyboard
+    /// is free.
     fn delete_key<N, C: NodeContent<Node = N, Id = I>>(
         &self,
         graph: &Graph<N, I>,
@@ -387,13 +390,14 @@ impl<I: NodeIdentifier> Canvas<I> {
         events: &mut Vec<CanvasEvent<I>>,
     ) {
         let ctx = &interaction.background.ctx;
-        let delete_pressed =
-            ctx.input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace));
-        if delete_pressed
-            && interaction.over_canvas
-            && !ctx.egui_wants_keyboard_input()
-            && !self.selection.is_empty()
-        {
+        if !interaction.over_canvas || self.selection.is_empty() || !keyboard_is_free(ctx) {
+            return;
+        }
+        let delete_pressed = ctx.input_mut(|input| {
+            input.consume_key(Modifiers::NONE, Key::Delete)
+                || input.consume_key(Modifiers::NONE, Key::Backspace)
+        });
+        if delete_pressed {
             let nodes = removable(graph, content, self.selection.nodes.iter().copied());
             events.push(self.delete_request(
                 graph,
@@ -430,6 +434,12 @@ impl<I: NodeIdentifier> Canvas<I> {
             }
         }
     }
+}
+
+/// Neither a text field nor a modal dialog has the keyboard: what every key
+/// acting on the canvas behind them checks first.
+pub fn keyboard_is_free(ctx: &Context) -> bool {
+    !ctx.egui_wants_keyboard_input() && ctx.memory(|memory| memory.top_modal_layer()).is_none()
 }
 
 /// Whether the drag that started on `key`'s interactor has ended - including

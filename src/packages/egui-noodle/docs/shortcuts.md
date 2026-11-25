@@ -30,7 +30,7 @@ The primary button is left free for selecting and dragging nodes.
 | --- | --- |
 | Drag a node | Move it, and every other selected node with it |
 | While dragging: hold Shift | Do not snap |
-| Delete, Backspace | Delete the selected nodes and wires; a chain closes over a deleted node (`A -> B -> C` less `B` becomes `A -> C`) |
+| Delete, Backspace | With the pointer over the canvas, a node included: delete the selected nodes and wires; a chain closes over a deleted node (`A -> B -> C` less `B` becomes `A -> C`) |
 | Right-click empty canvas | Ask the application for its menu at that point |
 | Right-click a node | Ask the application for its menu for that node |
 

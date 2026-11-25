@@ -127,23 +127,31 @@ pub struct Unused {
     pub assets: Vec<AssetId>,
 }
 
-/// What a projection changed: the UiNodes, and the authored scenes added,
-/// removed, renamed or reordered.
+/// What a projection changed. Only what was edited itself: not the ends of a
+/// wire edited, nor the UiNodes placing a scene edited.
 #[derive(Default)]
 pub struct Changes {
-    /// The UiNodes added, removed or edited themselves.
-    pub edited_nodes: BTreeSet<NodeId>,
-    /// The UiNodes whose wires, placement or pins changed as a consequence:
-    /// the ends of a wire added or removed, the placers of a scene changed.
-    pub affected_nodes: BTreeSet<NodeId>,
+    /// Each authored scene whose UiNodes or wires were edited, with the
+    /// UiNodes added, removed or edited in it - none when only wires were.
+    pub edited: BTreeMap<SceneId, BTreeSet<NodeId>>,
+    /// The authored scenes added, removed, renamed or reordered.
     pub scenes: BTreeSet<SceneId>,
 }
 
 impl Changes {
     pub(crate) fn extend(&mut self, other: Changes) {
-        self.edited_nodes.extend(other.edited_nodes);
-        self.affected_nodes.extend(other.affected_nodes);
+        for (scene, nodes) in other.edited {
+            self.edited.entry(scene).or_default().extend(nodes);
+        }
         self.scenes.extend(other.scenes);
+    }
+
+    pub(crate) fn note_node(&mut self, scene: SceneId, node: NodeId) {
+        self.edited.entry(scene).or_default().insert(node);
+    }
+
+    pub(crate) fn note_wires(&mut self, scene: SceneId) {
+        self.edited.entry(scene).or_default();
     }
 }
 

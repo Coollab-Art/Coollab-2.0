@@ -1,7 +1,7 @@
 //! Copy, cut, paste and duplicate: the UiNodes land under new ids with the
 //! wires between them, here or in another project, in one undo step.
 
-use super::{connect, nodes, place, undo, wires};
+use super::{connect, nodes, place, selection, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::{graph, project};
 use crate::document::NodeId;
@@ -23,10 +23,6 @@ fn paste(editor: &mut TestEditor, text: &str, at: Pos2) -> CommandCompletion {
             text: text.to_owned(),
         })
         .unwrap()
-}
-
-fn selection(editor: &TestEditor) -> BTreeSet<NodeId> {
-    editor.node_graph().canvas.selection().nodes.clone()
 }
 
 /// A generator feeding a post-process.

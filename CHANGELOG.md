@@ -47,6 +47,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🐛 A node dropped onto a wire goes in by the pins that take the wire, and not at all when none does
 - 🤏 A number's slider in the Inspector covers its range, and dragging it stops at the ends; a value typed outside the range is still taken
 - 🐛 Clicking a node's title selects the node, and right-clicking anywhere on a node opens its menu
+- 🐛 Delete and Backspace remove the selected nodes with the mouse over a node too, not only over empty canvas
+- 🐛 Undoing the deletion of a node selects that node alone, not the nodes it was wired to
 - 🤏 Nodes and pins are coloured by what they carry - images, text, numbers, events, tables, particles - in colours told apart with every kind of colour blindness, and a number's pin shows its dimension with one, two or three dots
 - 🤏 A scene's inputs, outputs and values are compact pills, pointed the way they cross the scene's edge, and the nodes menu shows them as they look
 - 🤏 A particle rule shows an icon per attribute it drives, a click turning it on or off, and an eye to leave it out of the system, on the canvas and in the Inspector

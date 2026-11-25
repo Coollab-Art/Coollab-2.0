@@ -9,11 +9,10 @@ pub use redo::Redo;
 pub use undo::Undo;
 
 use crate::command::CommandContext;
-use crate::document::{Changes, NodeId};
+use crate::document::{Changes, SceneId};
 use egui_noodle::Selection;
-use std::collections::BTreeSet;
 
-/// Shows the scene an undo or a redo changed and selects the UiNodes it edited
+/// Shows the scene an undo or a redo edited and selects the UiNodes it edited
 /// there, so the user sees what it did: with teammates, it can be a change
 /// they did not just make. Not the UiNodes it only rewired: undoing the
 /// delete of `B` out of `A -> B -> C` selects `B` alone. Leaves the selection
@@ -22,25 +21,24 @@ use std::collections::BTreeSet;
 // (`209-Undo Scope and Drag Preview.md`). Not `canvas.focus` as it is: it
 // frames the layout of the frame before, where a UiNode the undo moved or
 // brought back is not yet, and it moves the view even when they are visible.
-fn show_changes(ctx: &mut CommandContext, changes: Changes) {
-    let scene = (changes.edited_nodes.iter())
-        .chain(&changes.affected_nodes)
-        .find_map(|node| ctx.document.scene_of(*node))
-        .or_else(|| {
-            changes
-                .scenes
-                .iter()
-                .copied()
-                .find(|scene| ctx.document.scene_graph(*scene).is_some())
-        });
+fn show_changes(ctx: &mut CommandContext, mut changes: Changes) {
+    // Present: not the UiNodes it removed.
+    for nodes in changes.edited.values_mut() {
+        nodes.retain(|node| ctx.document.scene_of(*node).is_some());
+    }
+    let is_graph = |scene: &SceneId| ctx.document.scene_graph(*scene).is_some();
+    let scene = (changes.edited.iter())
+        .find(|(_, nodes)| !nodes.is_empty())
+        .map(|(scene, _)| *scene)
+        .or_else(|| changes.edited.keys().copied().find(is_graph))
+        .or_else(|| changes.scenes.iter().copied().find(is_graph));
     let Some(scene) = scene else {
         return;
     };
     ctx.node_graph.show_scene(scene);
-    let changed: BTreeSet<NodeId> = (changes.edited_nodes.into_iter())
-        .filter(|node| ctx.document.scene_of(*node) == Some(scene))
-        .collect();
-    if !changed.is_empty() {
-        ctx.node_graph.set_selection(Selection::of_nodes(changed));
+    if let Some(edited) = changes.edited.remove(&scene)
+        && !edited.is_empty()
+    {
+        ctx.node_graph.set_selection(Selection::of_nodes(edited));
     }
 }

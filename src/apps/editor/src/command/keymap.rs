@@ -13,6 +13,7 @@
 
 use super::{Command, CommandId, CommandQueue, commands};
 use egui::{Key, Modifiers};
+use egui_noodle::keyboard_is_free;
 
 /// One key combination.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,12 +160,6 @@ pub fn issue_shortcut_commands(ui: &egui::Ui, commands: &mut CommandQueue) {
             commands.push_boxed((binding.build)());
         }
     }
-}
-
-/// Neither a text field nor a modal dialog has the keyboard: what every
-/// key acting on the editor behind them checks first.
-pub fn keyboard_is_free(ctx: &egui::Context) -> bool {
-    !ctx.egui_wants_keyboard_input() && ctx.memory(|memory| memory.top_modal_layer()).is_none()
 }
 
 /// Every chord bound to the command, as a button shows them - "Ctrl+Y /
