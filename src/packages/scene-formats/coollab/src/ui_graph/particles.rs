@@ -66,6 +66,11 @@ const PARTICLES_OUTPUT: &str = "particles";
 /// The spelling of the id of a pack's compile-time toggle bringing its renderers into its host.
 pub const INCLUDE_RENDERERS: &str = "include_renderers";
 
+/// The id of a pack's compile-time toggle bringing its renderers into its host.
+pub fn include_renderers_id() -> SlotId {
+    SlotId::normalized_from(INCLUDE_RENDERERS)
+}
+
 /// A particle scene, as its lowering reads it.
 #[derive(Clone, Copy)]
 pub struct ParticleSceneParts<'a> {
@@ -264,6 +269,8 @@ pub(crate) struct Pack<'a> {
     /// The pack UiNodes leading to its scene, its own last: what its members' ids start with.
     pub path: Vec<NodeId>,
     pub scene: &'a ParticleScene,
+    /// Its pins (`ParticleScene::pack_pins`).
+    pub pins: &'a Interface,
     /// What spawns particles in it, its own packs' included: what a filter naming it names.
     pub sources: Vec<MemberId>,
 }
@@ -287,28 +294,49 @@ impl Member<'_> {
         }
     }
 
+    fn rule_mut(&mut self) -> Option<&mut ParticleRuleInstance> {
+        match &mut self.kind {
+            MemberKind::Rule(instance) => Some(instance),
+            MemberKind::Population(_) | MemberKind::TableSpawner(_) | MemberKind::Renderer(_) => {
+                None
+            }
+        }
+    }
+
+    /// Its filter, for a member taking one (`ParticleRole::takes_a_filter`): a rule spawning
+    /// nothing - a spawner has no particle to test yet - or a renderer.
+    fn filter(&self) -> Option<&ParticleFilter> {
+        match &self.kind {
+            MemberKind::Rule(instance) if !spawns_particles(instance) => Some(&instance.filter),
+            MemberKind::Renderer(renderer) => Some(&renderer.filter),
+            MemberKind::Rule(_) | MemberKind::Population(_) | MemberKind::TableSpawner(_) => None,
+        }
+    }
+
+    /// [`Self::filter`], to change.
+    fn filter_mut(&mut self) -> Option<&mut ParticleFilter> {
+        match &mut self.kind {
+            MemberKind::Rule(instance) if !spawns_particles(instance) => Some(&mut instance.filter),
+            MemberKind::Renderer(renderer) => Some(&mut renderer.filter),
+            MemberKind::Rule(_) | MemberKind::Population(_) | MemberKind::TableSpawner(_) => None,
+        }
+    }
+
     /// Whether it spawns particles - a population, a Table spawner or a spawner rule: what a
     /// filter may name as a source.
     fn is_source(&self) -> bool {
         match &self.kind {
             MemberKind::Population(_) | MemberKind::TableSpawner(_) => true,
-            MemberKind::Rule(instance) => instance.rule.stage(StageKind::EmitCount).is_some(),
+            MemberKind::Rule(instance) => spawns_particles(instance),
             MemberKind::Renderer(_) => false,
         }
     }
 
-    /// Its filter, `filter` on top of it - but a spawner rule's, which has no particle to test
-    /// yet (`takes_a_filter`), and a population's or a Table spawner's, which have none. `false`
+    /// Its filter, `filter` on top of it, for a member taking one ([`Self::filter`]). `false`
     /// when the two pass no particle in common: it is to be left out.
     fn narrow_filter(&mut self, filter: &ParticleFilter) -> bool {
-        let own = match &mut self.kind {
-            MemberKind::Rule(instance) if instance.rule.stage(StageKind::EmitCount).is_none() => {
-                &mut instance.filter
-            }
-            MemberKind::Renderer(renderer) => &mut renderer.filter,
-            MemberKind::Rule(_) | MemberKind::Population(_) | MemberKind::TableSpawner(_) => {
-                return true;
-            }
+        let Some(own) = self.filter_mut() else {
+            return true;
         };
         match filter.and(own) {
             Some(both) => {
@@ -318,6 +346,11 @@ impl Member<'_> {
             None => false,
         }
     }
+}
+
+/// Whether `instance`'s rule is a spawner.
+fn spawns_particles(instance: &ParticleRuleInstance) -> bool {
+    instance.rule.stage(StageKind::EmitCount).is_some()
 }
 
 impl Pack<'_> {
@@ -379,7 +412,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
                 }
                 ParticleRole::Pack(scene) => {
                     let first_member = self.members.len();
-                    if let Some(pack) = self.inline_pack(parts, hosts, path, index, scene)
+                    if let Some(pack) = self.inline_pack(parts, hosts, path, (index, node), scene)
                         && !node.filter.lets_every_particle_pass()
                     {
                         packs.push((pack, first_member, node.filter.clone()));
@@ -437,7 +470,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
         }
     }
 
-    /// Inlines the particle scene `scene`, which the UiNode at `index` of `parts`, inlined by the
+    /// Inlines the particle scene `scene`, which `node`, at `index` of `parts`, inlined by the
     /// pack UiNodes `path` into `hosts`, places: its pack's index, or an error naming the UiNode -
     /// its scene's errors included - refusing a scene of another dimension, or among `hosts` or
     /// `parts`: a scene placing itself, directly or through other packs. What a pack reaches:
@@ -447,15 +480,9 @@ impl<'a> ParticleSystemUiNodes<'a> {
         parts: ParticleSceneParts<'a>,
         hosts: &[SceneId],
         path: &[NodeId],
-        index: UiNodeIndex,
+        (index, node): (UiNodeIndex, &UiNode),
         scene: &'a ParticleScene,
     ) -> Option<usize> {
-        let Some(node) = parts.ui_graph.nodes.get(index.0) else {
-            self.errors.push(internal_error!(
-                "inlining the pack of a UiNode not in its scene"
-            ));
-            return None;
-        };
         let inner = scene.parts();
         if inner.dimension != parts.dimension {
             let error = user_error!(
@@ -494,6 +521,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
             ui_node: index,
             path: pack_path.clone(),
             scene,
+            pins,
             sources: Vec::new(),
         });
         self.collect(inner, &enclosing, &pack_path);
@@ -506,25 +534,10 @@ impl<'a> ParticleSystemUiNodes<'a> {
             }
             return None;
         }
-        let is_off = |id: &SlotId| {
-            (pins.inputs.iter())
-                .find(|input| input.contract.id == *id)
-                .is_some_and(|toggle| toggle_is_off(toggle, node.compile_time_values.get(id)))
-        };
-        let undriven: HashSet<ElementRole> = ElementRole::iter()
-            .filter(|role| is_off(&drive_toggle_id(*role)))
-            .collect();
-        let include_renderers = !is_off(&SlotId::normalized_from(INCLUDE_RENDERERS));
+        let undriven = undriven_roles(&pins.inputs, node);
+        let include_renderers = !is_toggle_off(&pins.inputs, node, &include_renderers_id());
         let inlined = &mut self.members[first_member..];
-        for instance in inlined
-            .iter_mut()
-            .filter_map(|member| match &mut member.kind {
-                MemberKind::Rule(instance) => Some(instance),
-                MemberKind::Population(_)
-                | MemberKind::TableSpawner(_)
-                | MemberKind::Renderer(_) => None,
-            })
-        {
+        for instance in inlined.iter_mut().filter_map(Member::rule_mut) {
             instance.undriven.extend(undriven.iter().copied());
         }
         let sources: Vec<MemberId> = (inlined.iter())
@@ -589,10 +602,8 @@ impl<'a> ParticleSystemUiNodes<'a> {
         };
         for (member, filter) in authored {
             let filter = read(&self.packs, &filter);
-            match self.members.get_mut(member).map(|member| &mut member.kind) {
-                Some(MemberKind::Rule(instance)) => instance.filter = filter,
-                Some(MemberKind::Renderer(renderer)) => renderer.filter = filter,
-                Some(MemberKind::Population(_) | MemberKind::TableSpawner(_)) | None => {}
+            if let Some(own) = self.members.get_mut(member).and_then(Member::filter_mut) {
+                *own = filter;
             }
         }
         // The last first: leaving out a pack's members moves those of the packs after it.
@@ -617,10 +628,8 @@ impl<'a> ParticleSystemUiNodes<'a> {
         };
         let mut errors = Vec::new();
         self.members.retain(|member| {
-            let filter = match &member.kind {
-                MemberKind::Rule(instance) => &instance.filter,
-                MemberKind::Renderer(renderer) => &renderer.filter,
-                MemberKind::Population(_) | MemberKind::TableSpawner(_) => return true,
+            let Some(filter) = member.filter() else {
+                return true;
             };
             match filter.verify(&columns, parts.dimension) {
                 Ok(()) => true,
@@ -803,10 +812,8 @@ pub(crate) fn pack_pins(system: &ParticleSystemUiNodes) -> Result<Interface> {
             .filter(|role| drives(*role))
             .map(drive_toggle),
     );
-    let mut include_renderers = compile_time_toggle(
-        SlotId::normalized_from(INCLUDE_RENDERERS),
-        "Include renderers".to_owned(),
-    );
+    let mut include_renderers =
+        compile_time_toggle(include_renderers_id(), "Include renderers".to_owned());
     include_renderers.description = Some(
         "Whether the renderers of the particle scene it places draw here too. Its own default renderer never does: with no renderer placed here nor brought by a pack, this scene draws with its own."
             .to_owned(),
@@ -842,29 +849,27 @@ fn rule_instance(
         })?
         .clone()
         .map_err(at_node(node))?;
-    rule_inputs(&rule, node, parts.dimension)?;
+    let undriven = undriven_roles(rule_inputs(&rule, node, parts.dimension)?, node);
     Ok(ParticleRuleInstance {
         id,
-        undriven: undriven_roles(&rule, node, parts.dimension),
+        undriven,
         filter: ParticleFilter::default(),
         rule,
     })
 }
 
-/// The roles whose `drive_<role>` toggle `node`, placing `rule`, has off.
-fn undriven_roles(
-    rule: &ReflectedRule,
-    node: &UiNode,
-    dimension: Dimension,
-) -> HashSet<ElementRole> {
-    let inputs = rule.inputs(dimension).unwrap_or_default();
-    let is_off = |role: ElementRole| {
-        let id = drive_toggle_id(role);
-        (inputs.iter())
-            .find(|input| input.contract.id == id)
-            .is_some_and(|toggle| toggle_is_off(toggle, node.compile_time_values.get(&id)))
-    };
-    ElementRole::iter().filter(|role| is_off(*role)).collect()
+/// The roles whose `drive_<role>` toggle, among `inputs`, `node` has off: a rule's or a pack's.
+fn undriven_roles(inputs: &[InputSlot], node: &UiNode) -> HashSet<ElementRole> {
+    ElementRole::iter()
+        .filter(|role| is_toggle_off(inputs, node, &drive_toggle_id(*role)))
+        .collect()
+}
+
+/// Whether `node` has off its compile-time toggle `id`, among its `inputs`; not one it lacks.
+fn is_toggle_off(inputs: &[InputSlot], node: &UiNode, id: &SlotId) -> bool {
+    (inputs.iter())
+        .find(|input| input.contract.id == *id)
+        .is_some_and(|toggle| toggle_is_off(toggle, node.compile_time_values.get(id)))
 }
 
 /// Whether the renderer UiNode at `index` of a particle scene's `ui_graph`,
@@ -1506,9 +1511,8 @@ fn pack_parameters(
     graph: &mut DataGraph,
     producers: &HashMap<UiNodeIndex, OutputPins>,
 ) -> Result<(PackParameters, Vec<Error>)> {
-    let host = pack.host;
+    let (host, pins) = (pack.host, pack.pins);
     let node = node_at(host.ui_graph, pack.ui_node)?;
-    let pins = pack.scene.pack_pins()?;
     let wired = wires_into(host.ui_graph, host.scenes, graph, producers, pack.ui_node)?;
     let placement = pins.placement(|input| wired_slot_type(&wired, input))?;
     if let Some(input) = placement.rows_read.keys().next() {
@@ -2064,25 +2068,24 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
     /// error, on the UiNode filtered by it.
     #[test]
     fn a_filter_reads_a_table_spawner_s_columns() {
+        // A rule spawning nothing: a spawner takes no filter.
+        const PUSH: RuleId = RuleId::from_raw(15);
+        let rules = rules_with(PUSH, PUSH_RULE);
         let mut ui_graph = graph_of_words(vec![
             table_spawner(),
-            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+            UiNodeKind::Rule(RuleCall { entry: PUSH }),
             UiNodeKind::Scene(SceneCall::new(SPRITES)),
         ]);
         for index in [2, 3] {
             ui_graph.nodes[index].filter.condition = Some("weight > 1.0".to_owned());
         }
-        let (graph, _) = build_particle_preview_graph(parts(
-            &ui_graph,
-            &scenes(),
-            &rules(),
-            &ParticleScenes::new(),
-        ))
-        .unwrap();
+        let (scenes, packs) = (scenes(), ParticleScenes::new());
+        let (graph, _) =
+            build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
         compile(graph);
 
         ui_graph.nodes[2].filter.condition = Some("heaviness > 1.0".to_owned());
-        let error = interface(&ui_graph).unwrap_err();
+        let error = scene_interface(parts(&ui_graph, &scenes, &rules, &packs)).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
         assert_eq!(
             error.find_all::<NodeId>().last().copied(),
@@ -2316,7 +2319,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         let off = Value::Bool(BoolValue(false));
         let values = &mut ui_graph.nodes[0].compile_time_values;
         values.insert(drive_toggle_id(ElementRole::Velocity), off.clone());
-        values.insert(SlotId::normalized_from(INCLUDE_RENDERERS), off);
+        values.insert(include_renderers_id(), off);
         let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
         assert_eq!(system.renderers().count(), 0);
         assert!(
@@ -2443,6 +2446,19 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         };
         assert_eq!(joined_by(packed(1, 1)), [packed(1, 2)]);
         assert!(joined_by(MemberId::of_ui_node(NodeId::new(0, 2))).is_empty());
+    }
+
+    /// A spawner takes no filter, having no particle to test yet: one its UiNode holds - authored
+    /// while its rule spawned nothing - is ignored, even one that does not compile.
+    #[test]
+    fn a_spawner_s_filter_is_ignored() {
+        let mut ui_graph = graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })]);
+        ui_graph.nodes[0].filter.condition = Some("position.x >".to_owned());
+        let (scenes, rules, packs) = (scenes(), rules(), ParticleScenes::new());
+        let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
+        assert!(system.errors.is_empty(), "{:?}", system.errors);
+        let spawner = system.rules().next().unwrap();
+        assert!(spawner.filter.lets_every_particle_pass());
     }
 
     /// A pack of rules only, holding no source, reaches every particle of its host, as its rules

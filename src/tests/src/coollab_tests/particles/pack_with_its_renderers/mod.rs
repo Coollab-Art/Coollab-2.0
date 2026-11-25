@@ -11,7 +11,7 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use compiler::particles::{Dimension, ParticleFilter};
-use coollab_formats::ui_graph::{INCLUDE_RENDERERS, UiConnection, UiGraph, UiNode, UiNodeIndex};
+use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, include_renderers_id};
 use coollab_formats::{
     BuiltInSource, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, ParticleRuleText,
     ParticleRules, ParticleScene, ParticleScenes, RuleCall, RuleId, SceneCall, UiNodeKind,
@@ -45,7 +45,7 @@ pub fn project(bring_renderers: bool) -> Result<Project> {
     let fountain = |counter, label| -> Result<UiNode> {
         Ok(UiNode {
             compile_time_values: [(
-                SlotId::new(INCLUDE_RENDERERS)?,
+                include_renderers_id(),
                 Value::Bool(BoolValue(bring_renderers)),
             )]
             .into(),
