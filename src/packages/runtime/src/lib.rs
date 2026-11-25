@@ -72,7 +72,7 @@ pub use jobs::{
     Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane,
     JobSuccession, JobWork, Live, LiveEvaluation, PendingJobs, Placeholder, ReadbackJob, Spawn,
 };
-pub use node_id::{NodeId, attached_to_ui_node};
+pub use node_id::{CallSite, NodeId, attached_to_ui_node};
 pub use op_profiler::{
     NodeCost, OpCallId, OpOutcome, OpProfiler, OpSample, OpStatistics, PullGpuTime, PullOutcome,
     PullProfile,

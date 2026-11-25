@@ -5,7 +5,7 @@
 //! and inter-operation edges are referenced via `Operand`. See
 //! `85-IrGraph and OpList.md`.
 
-use crate::NodeId;
+use crate::CallSite;
 use crate::graph::{
     CallPlan, Execute, ExecuteJob, ExternalLeaf, Key, KeyKind, Keying, OpTraits, PlanContext,
     PlanStateChange, Planned,
@@ -275,12 +275,12 @@ impl Operation {
         for_each_operation!(self, op => (op.traits().unsupported)()).map_or(Ok(()), Err)
     }
 
-    /// The UiNode that placed it, if one did: a call's, or a UiNode's
-    /// applied to every row (`OpCall::call_site`).
-    pub fn call_site(&self) -> Option<NodeId> {
+    /// What placed it, if a UiNode did: a call's, or a UiNode's applied to
+    /// every row (`OpCall::call_site`).
+    pub fn call_site(&self) -> Option<&CallSite> {
         match self {
-            Operation::Call(op) => op.call_site,
-            Operation::ForEachRow(op) => op.call_site,
+            Operation::Call(op) => op.call_site.as_ref(),
+            Operation::ForEachRow(op) => op.call_site.as_ref(),
             _ => None,
         }
     }

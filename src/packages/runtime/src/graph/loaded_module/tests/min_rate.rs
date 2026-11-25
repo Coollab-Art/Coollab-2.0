@@ -3,6 +3,7 @@
 //! takes, each a step of its callee.
 
 use super::*;
+use crate::CallSite;
 use crate::Clock;
 use crate::NodeId;
 use crate::operations::{CallRate, MinRate};
@@ -48,7 +49,7 @@ fn calling_a_state_at_a_floored_min_rate(
             .chain([Operation::Call(OpCall {
                 function: scene,
                 arguments: vec![],
-                call_site: Some(NodeId::new(0, 1)),
+                call_site: Some(CallSite::of_ui_node(NodeId::new(0, 1))),
                 rate: CallRate::Min(MinRate {
                     rate: InputPin::new(min_rate),
                     floor,
@@ -339,7 +340,7 @@ fn calling_at_a_min_rate(
                     from: Operand::Parameter(index),
                 })
                 .collect(),
-            call_site: Some(call_site),
+            call_site: Some(CallSite::of_ui_node(call_site)),
             rate: CallRate::Min(MinRate {
                 rate: InputPin::new(min_rate),
                 floor: None,
@@ -450,7 +451,7 @@ fn a_substepped_call_inside_a_call_reads_what_it_passes() {
             Operation::Call(OpCall {
                 function: scene,
                 arguments: vec![UntypedInputPin { from: output_of(0) }],
-                call_site: Some(NodeId::new(0, 1)),
+                call_site: Some(CallSite::of_ui_node(NodeId::new(0, 1))),
                 rate: CallRate::Min(MinRate {
                     rate: InputPin::new(min_rate),
                     floor: None,
@@ -476,7 +477,7 @@ fn a_substepped_call_inside_a_call_reads_what_it_passes() {
                     from: Operand::Parameter(index),
                 })
                 .collect(),
-            call_site: Some(NodeId::new(0, 2)),
+            call_site: Some(CallSite::of_ui_node(NodeId::new(0, 2))),
             rate: CallRate::EveryFrame,
         })],
         parameters: parameters(),

@@ -13,7 +13,7 @@ use compiler::ir::{DtnConstant, DtnForEachRow};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{BoundFunction, BoundSlots, convert_implicitly};
 use runtime::operations::prelude::DataType;
-use runtime::{EntryDeclaration, NodeId};
+use runtime::{CallSite, EntryDeclaration};
 use scene_format::{CallableScenes, SceneId};
 use slots::{Accepts, BoundTypes, Interface, Placement, Shape, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -38,7 +38,7 @@ pub(super) fn place_ui_node(
             producers,
             index,
             None,
-            Some(ui_node.id),
+            Some(CallSite::of_ui_node(ui_node.id)),
         )?,
         UiNodeKind::Input(input) => {
             let producer = match inputs {
@@ -216,7 +216,7 @@ pub(super) fn place_scene(
     producers: &HashMap<UiNodeIndex, OutputPins>,
     index: UiNodeIndex,
     implicit: Option<ImplicitInput>,
-    call_site: Option<NodeId>,
+    call_site: Option<CallSite>,
 ) -> Result<(OutputPins, Vec<Error>)> {
     let ui_node = node_at(ui_graph, index)?;
     let scene_call = (ui_node.kind.as_scene_call()).internal_context("placing no scene")?;

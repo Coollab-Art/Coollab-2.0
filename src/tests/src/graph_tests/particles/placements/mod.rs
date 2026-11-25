@@ -15,8 +15,8 @@ use compiler::particles::{
 };
 use compiler::pin::InputPinGroup;
 use coollab_formats::read_particle_rule;
-use runtime::NodeId;
 use runtime::operations::prelude::DataType;
+use runtime::{CallSite, NodeId};
 use slots::{
     BoundTypes, ElementRole, InputSlot, Interface, Member, SlotId, SlotType, Table, TypeKind,
 };
@@ -45,7 +45,7 @@ fn placements() -> Result<Box<dyn ErasedDataNode>> {
             callee.clone(),
             UpdateRate::EveryFrame,
         )?;
-        call.call_site = Some(NodeId::new(0, counter));
+        call.call_site = Some(CallSite::of_ui_node(NodeId::new(0, counter)));
         placed.push(graph.add_node(call).output_pin()?);
     }
     let lifetime = particle_table

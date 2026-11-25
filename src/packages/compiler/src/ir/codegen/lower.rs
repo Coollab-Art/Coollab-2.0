@@ -644,7 +644,7 @@ impl Lower for DtnCall {
         let operation = OpCall {
             function: codegen.builder.link(&compiled.module),
             arguments,
-            call_site: self.call_site,
+            call_site: self.call_site.clone(),
             rate: self.rate_pins().lower(codegen)?,
         };
         Ok(codegen.add_operation(
@@ -675,14 +675,14 @@ impl DtnCall {
         Ok(compiled)
     }
 
-    /// Notes the UiNode that placed it, if one did: one placing two calls in
+    /// Notes what placed it, if a UiNode did: one site placing two calls in
     /// one function would give them one state, a bug.
     fn note_placement(&self, codegen: &mut Codegen<'_>) -> Result<()> {
-        if let Some(node) = self.call_site
-            && !codegen.placed_calls.insert(node)
+        if let Some(site) = &self.call_site
+            && !codegen.placed_calls.insert(site.clone())
         {
             return Err(internal_error!(
-                "the UiNode {node} placed two calls in one function: their states would be one"
+                "the call site {site} placed two calls in one function: their states would be one"
             ));
         }
         Ok(())
@@ -693,7 +693,7 @@ impl DtnCall {
     fn at_node(&self, error: Error) -> Error {
         attached_to_ui_node(
             error.context(format!("the node '{}'", self.label)),
-            self.call_site,
+            self.call_site.as_ref().map(|site| site.ui_node),
         )
     }
 
@@ -840,7 +840,7 @@ impl Lower for DtnForEachRow {
                 .iter()
                 .map(|column| column.encoding)
                 .collect(),
-            call_site: call.call_site,
+            call_site: call.call_site.clone(),
         };
         Ok(codegen.add_operation(
             Operation::ForEachRow(operation),

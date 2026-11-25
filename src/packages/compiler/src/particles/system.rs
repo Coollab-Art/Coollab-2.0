@@ -1586,6 +1586,7 @@ mod tests {
     use super::*;
     use crate::particles::{ParticleRuleSource, PerDimension, reflect_rule};
     use crate::test_utils::compile_blocking;
+    use runtime::{CallSite, NodeId};
     use slots::prelude::NumberValue;
     use slots::{DeclaredInput, declared_input_slots};
 
@@ -1767,7 +1768,7 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
                 UpdateRate::EveryFrame,
             )
             .unwrap();
-            call.call_site = Some(runtime::NodeId::new(0, counter));
+            call.call_site = Some(CallSite::of_ui_node(NodeId::new(0, counter)));
             placed.push(graph.add_node(call).output_pin().unwrap());
         }
         graph.set_output(placed[0].clone());

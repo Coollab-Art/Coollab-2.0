@@ -34,7 +34,7 @@ use compiler::pin::{
 use compiler::plug_unwired_value_inputs_with_stored_reads;
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_constants};
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
-use runtime::{NodeId, ValueKey};
+use runtime::{CallSite, NodeId, ValueKey};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::{FrequencyValue, Value};
 use slots::{
@@ -1361,17 +1361,12 @@ fn lower_particles(
         };
         let producers = producers_of(&producers, &member.id().packs)?;
         let located = at_member(compiled, member);
-        // TODO(Particles) a call site for a pack's renderer, once a call site can name a UiNode
-        // inside a pack: its UiNode is one of the scene the pack places, which two placements of
-        // the pack share, so their two calls would have one state. Without one, its state is
-        // kept by its op, and what it raises while running points at no UiNode.
-        let placed_by_its_ui_node = member.id().packs.is_empty();
         let (image, warned) = place_renderer(
             member.parts,
             &mut graph,
             producers,
             member.index,
-            placed_by_its_ui_node,
+            member.id().call_site(),
             drawn_particles,
         )
         .map_err(&located)?;
@@ -1625,14 +1620,14 @@ fn connect_rule_inputs(
     Ok(warnings)
 }
 
-/// The renderer UiNode at `index` into the graph, drawing `particles`, its call placed by that
-/// UiNode when `placed_by_its_ui_node`: its image, and its scene's warnings.
+/// The renderer UiNode at `index` into the graph, drawing `particles`, its call placed at
+/// `call_site`: its image, and its scene's warnings.
 fn place_renderer(
     parts: ParticleSceneParts,
     graph: &mut DataGraph,
     producers: &HashMap<UiNodeIndex, OutputPins>,
     index: UiNodeIndex,
-    placed_by_its_ui_node: bool,
+    call_site: CallSite,
     particles: OutputPin<TypedAtConstruction>,
 ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
     let ui_node = node_at(parts.ui_graph, index)?;
@@ -1646,7 +1641,6 @@ fn place_renderer(
         id: particles_id,
         producer: particles,
     };
-    let call_site = placed_by_its_ui_node.then_some(ui_node.id);
     let (outputs, warnings) = place_scene(
         parts.ui_graph,
         parts.scenes,
@@ -1654,7 +1648,7 @@ fn place_renderer(
         producers,
         index,
         Some(implicit),
-        call_site,
+        Some(call_site),
     )?;
     let image_id = &(interface.outputs.iter())
         .find(|output| output.contract.slot_type().is_image())
@@ -2484,6 +2478,39 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
             Some(NodeId::new(0, 1))
         );
         assert_eq!(located_at(packed(2, 1)), Some(NodeId::new(0, 2)));
+    }
+
+    /// Two placements of one pack bring its renderer twice: two calls of call sites of their own,
+    /// each kept apart across recompiles and located on its pack UiNode, which compile into one
+    /// system.
+    #[test]
+    fn two_placements_of_a_pack_bring_two_renderer_calls() {
+        let rules = rules();
+        let (scenes, packs) = with_pack(
+            scenes(),
+            &rules,
+            vec![
+                UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+                UiNodeKind::Scene(SceneCall::new(SPRITES)),
+            ],
+        );
+        let ui_graph = graph(vec![
+            UiNodeKind::Scene(SceneCall::new(PACK)),
+            UiNodeKind::Scene(SceneCall::new(PACK)),
+        ]);
+        let (graph, warnings) =
+            build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let sites: Vec<CallSite> = (graph.nodes().iter())
+            .filter_map(|node| node.as_any().downcast_ref::<compiler::ir::DtnCall>())
+            .filter_map(|call| call.call_site.clone())
+            .collect();
+        let pack_site = |pack| CallSite {
+            ui_node: NodeId::new(0, pack),
+            inner: vec![NodeId::new(0, 2)],
+        };
+        assert_eq!(sites, [pack_site(1), pack_site(2)]);
+        compile(graph);
     }
 
     /// A spawner takes no filter, having no particle to test yet: one its UiNode holds - authored

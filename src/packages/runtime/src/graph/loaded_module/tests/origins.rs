@@ -2,6 +2,7 @@
 //! it never locates a UiNode: the call path does.
 
 use super::*;
+use crate::CallSite;
 
 /// A function reading the file at the path it is called with, its op
 /// labelled `label`.
@@ -24,7 +25,7 @@ fn placed(function: FunctionId, path: Operand, node: u64) -> Operation {
     Operation::Call(OpCall {
         function,
         arguments: vec![UntypedInputPin { from: path }],
-        call_site: Some(NodeId::new(0, node)),
+        call_site: Some(CallSite::of_ui_node(NodeId::new(0, node))),
         rate: CallRate::EveryFrame,
     })
 }

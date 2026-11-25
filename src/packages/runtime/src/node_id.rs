@@ -22,6 +22,41 @@ impl NodeId {
     }
 }
 
+/// What placed a call: its identity across recompiles, which tells apart the calls of two
+/// placements of one scene, and the UiNode its errors and costs point at. A call a UiNode of the
+/// scene compiled places has that UiNode alone; one a particle scene's pack brings, the pack
+/// UiNode, then the UiNodes inside it leading to the one placing it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CallSite {
+    /// The UiNode of the scene compiled: the one placing the call, or the outermost pack
+    /// bringing it.
+    pub ui_node: NodeId,
+    /// The UiNodes inside `ui_node`, the outermost first, down to the one placing the call;
+    /// empty for a call `ui_node` places itself.
+    pub inner: Vec<NodeId>,
+}
+
+impl CallSite {
+    pub fn of_ui_node(ui_node: NodeId) -> Self {
+        Self {
+            ui_node,
+            inner: Vec::new(),
+        }
+    }
+}
+
+/// Its UiNodes' ids, the outermost first, separated by `/`: a call of a UiNode of the scene
+/// compiled is its own id.
+impl std::fmt::Display for CallSite {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}", self.ui_node)?;
+        for node in &self.inner {
+            write!(formatter, "/{node}")?;
+        }
+        Ok(())
+    }
+}
+
 /// `error`, attached to `node`, the UiNode it concerns, if there is one: what
 /// a UI points at.
 pub fn attached_to_ui_node(error: Error, node: Option<NodeId>) -> Error {

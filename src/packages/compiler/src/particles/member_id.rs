@@ -1,4 +1,4 @@
-use runtime::NodeId;
+use runtime::{CallSite, NodeId};
 use std::fmt::{Display, Formatter};
 
 /// What a particle system knows a rule, a population or a Table spawner by: the UiNode placing it
@@ -31,6 +31,18 @@ impl MemberId {
     /// The UiNode of the scene compiled placing it: its own, or the outermost pack inlining it.
     pub fn placing_ui_node(&self) -> NodeId {
         self.packs.first().copied().unwrap_or(self.ui_node)
+    }
+
+    /// The site of a call it places - a renderer's: what tells apart the calls of two
+    /// placements of one pack, located on [`Self::placing_ui_node`].
+    pub fn call_site(&self) -> CallSite {
+        match self.packs.split_first() {
+            Some((outermost, inner)) => CallSite {
+                ui_node: *outermost,
+                inner: inner.iter().copied().chain([self.ui_node]).collect(),
+            },
+            None => CallSite::of_ui_node(self.ui_node),
+        }
     }
 
     /// A hash of it stable across runs and versions (`utils::stable_hash`): what a value telling

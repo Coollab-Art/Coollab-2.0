@@ -1264,7 +1264,7 @@ impl<'a> CallPull<'a> {
                 id: self.op_call_id(OpIndex(index)),
                 kind: OperationKind::from(operation),
                 outcome: decision.outcome(),
-                call_site: outermost.or(operation.call_site()),
+                call_site: outermost.or(operation.call_site().map(|site| site.ui_node)),
                 self_cpu_time: decision.self_cpu_time,
                 // Back a frame or two later (`Runtime::poll_profiles`).
                 gpu_time: None,
@@ -1512,7 +1512,7 @@ pub(super) fn op_warnings(operation: &Operation, warnings: Vec<Error>) -> Vec<Er
 /// whether it crosses the call deciding it or running it - so the caller
 /// finds every UiNode it went through, the outermost last.
 pub(super) fn located(operation: &Operation, error: Error) -> Error {
-    match operation.call_site() {
+    match operation.call_site().map(|site| site.ui_node) {
         Some(node) if error.find_all::<NodeId>().last() != Some(&&node) => error.attach(node),
         Some(_) | None => error,
     }

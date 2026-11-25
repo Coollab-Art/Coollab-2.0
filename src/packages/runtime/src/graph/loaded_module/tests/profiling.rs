@@ -1,4 +1,5 @@
 use super::*;
+use crate::CallSite;
 use crate::NodeId;
 use crate::{
     Counter, OpCallId, OpOutcome, OpProfiler, OpSample, OperationKind, PullGpuTime, PullOutcome,
@@ -187,7 +188,7 @@ fn a_reused_call_is_named_by_the_profile() {
                 arguments: vec![UntypedInputPin {
                     from: Operand::Parameter(0),
                 }],
-                call_site: Some(NodeId::new(0, 7)),
+                call_site: Some(CallSite::of_ui_node(NodeId::new(0, 7))),
                 rate: CallRate::EveryFrame,
             }),
             Operation::ImageSize(OpImageSize {

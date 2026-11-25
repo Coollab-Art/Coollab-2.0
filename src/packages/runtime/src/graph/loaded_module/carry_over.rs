@@ -1,7 +1,7 @@
 //! What a simulation keeps of the one it replaces when its graph recompiles:
 //! its states, found again by the call they belong to.
 
-use super::state::{CallLink, CallPath, CallSite, SimulationState};
+use super::state::{CallAt, CallLink, CallPath, SimulationState};
 use crate::graph::StateStore;
 use crate::operations::{CallRate, FunctionId, Module};
 use crate::prelude::*;
@@ -135,8 +135,8 @@ impl<'a> CallPathResolver<'a> {
         let previous_caller = self.previous.function(caller.previous)?;
         let current_caller: &'a Function = self.current.function(caller.current)?;
         let (Some(previous_op), Some(current_op)) = (
-            operation_at(link.site, previous_caller),
-            operation_at(link.site, current_caller),
+            operation_at(&link.site, previous_caller),
+            operation_at(&link.site, current_caller),
         ) else {
             return Ok(None);
         };
@@ -163,6 +163,6 @@ impl<'a> CallPathResolver<'a> {
     }
 }
 
-fn operation_at(site: CallSite, function: &Function) -> Option<&Operation> {
+fn operation_at<'f>(site: &CallAt, function: &'f Function) -> Option<&'f Operation> {
     function.code.operations.get(site.op_in(function)?.0)
 }

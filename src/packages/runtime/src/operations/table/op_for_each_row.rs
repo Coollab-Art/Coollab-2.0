@@ -1,5 +1,5 @@
 use super::row_pairing::{RowTable, paired_rows};
-use crate::NodeId;
+use crate::CallSite;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::Value;
@@ -32,7 +32,7 @@ pub struct OpForEachRow {
     /// recompiles and what its errors and costs are attributed to, as a
     /// call's; not keyed, as a call's (`OpCall::call_site`).
     #[not_keyed]
-    pub call_site: Option<NodeId>,
+    pub call_site: Option<CallSite>,
 }
 
 /// What one parameter of a body called per row gets.

@@ -236,7 +236,7 @@ impl IrNode {
     /// none for any other IrNode.
     pub(crate) fn placed_by(&self) -> Option<NodeId> {
         match self {
-            IrNode::Call(call) => call.call_site,
+            IrNode::Call(call) => call.call_site.as_ref().map(|site| site.ui_node),
             _ => None,
         }
     }

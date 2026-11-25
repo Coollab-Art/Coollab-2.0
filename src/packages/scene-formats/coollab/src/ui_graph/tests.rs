@@ -4,8 +4,8 @@ use compiler::data_graph::DataNode;
 use compiler::ir::{DtnBundle, DtnBundleMember};
 use glsl_utils::NAGA_STACK_SIZE;
 use isf::IsfSource;
-use runtime::ValueKey;
 use runtime::operations::Module;
+use runtime::{CallSite, ValueKey};
 use scene_format::{CallableScene, SceneHashes};
 use slots::{Bundle, SlotType};
 use std::path::Path;
@@ -1031,7 +1031,10 @@ mod scenes_of_numbers {
             panic!("one UiNode is applied to every row");
         };
         assert!(matches!(per_row.arguments[..], [RowArgument::Row { .. }]));
-        assert_eq!(per_row.call_site, Some(previewed.graph.nodes[1].id));
+        assert_eq!(
+            per_row.call_site,
+            Some(CallSite::of_ui_node(previewed.graph.nodes[1].id))
+        );
     }
 
     /// The input wired one value gives it to every row.
