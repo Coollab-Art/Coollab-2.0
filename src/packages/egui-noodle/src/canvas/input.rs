@@ -95,7 +95,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         self.press_on_widget(graph, content, interaction, events);
         self.advance_gesture(graph, content, interaction, style, events);
         self.press_on_background(graph, interaction, events);
-        self.delete_key(graph, content, interaction.background, events);
+        self.delete_key(graph, content, interaction, events);
         if self.selection != selection_before {
             events.push(CanvasEvent::SelectionChanged {
                 selection: self.selection.clone(),
@@ -377,20 +377,20 @@ impl<I: NodeIdentifier> Canvas<I> {
     }
 
     /// Delete and Backspace, which only apply while the pointer is over the
-    /// canvas and nothing else wants the keyboard.
+    /// canvas - a node in it included - and nothing else wants the keyboard.
     fn delete_key<N, C: NodeContent<Node = N, Id = I>>(
         &self,
         graph: &Graph<N, I>,
         content: &mut C,
-        background: &Response,
+        interaction: Interaction<'_, I>,
         events: &mut Vec<CanvasEvent<I>>,
     ) {
-        let delete_pressed = background
-            .ctx
-            .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace));
+        let ctx = &interaction.background.ctx;
+        let delete_pressed =
+            ctx.input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace));
         if delete_pressed
-            && background.contains_pointer()
-            && !background.ctx.egui_wants_keyboard_input()
+            && interaction.over_canvas
+            && !ctx.egui_wants_keyboard_input()
             && !self.selection.is_empty()
         {
             let nodes = removable(graph, content, self.selection.nodes.iter().copied());

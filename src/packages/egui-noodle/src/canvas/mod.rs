@@ -276,6 +276,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                 badges: &badges,
                 insert_button: insert_button.as_ref(),
                 background: &background,
+                over_canvas,
                 pointer,
                 press_origin,
                 modifiers,

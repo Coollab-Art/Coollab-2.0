@@ -607,7 +607,7 @@ fn a_wire_released_on_a_pin_it_cannot_connect_to_does_nothing() {
     )));
 }
 
-/// Only while the pointer is over the canvas.
+/// Only while the pointer is over the canvas - a node in it included.
 #[test]
 fn delete_removes_the_selection_with_the_pointer_over_the_canvas() {
     let mut harness = harness();
@@ -623,6 +623,20 @@ fn delete_removes_the_selection_with_the_pointer_over_the_canvas() {
 
     let over = empty_spot(&harness);
     harness.hover_at(over);
+    harness.key_press(Key::Delete);
+    harness.run();
+    assert!(!harness.state().graph.contains(LEFT));
+}
+
+/// The pointer still on the node just clicked, as it is right after
+/// selecting it.
+#[test]
+fn delete_removes_the_node_just_clicked_with_the_pointer_still_on_it() {
+    let mut harness = harness();
+    let on_node = header(&harness, LEFT);
+    click_at(&mut harness, on_node, PointerButton::Primary, Modifiers::NONE);
+    assert_eq!(selected_nodes(&harness), [LEFT]);
+
     harness.key_press(Key::Delete);
     harness.run();
     assert!(!harness.state().graph.contains(LEFT));
