@@ -133,7 +133,7 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'_> {
             | wgpu::Features::POLYGON_MODE_LINE // TODO(3D) remove (used for 3D tests using wireframe renderer)
             // Pass timestamps, for the op profiler, an indirect draw from
             // another instance than the first, and subgroup operations, which
-            // the GPU sort ranks its keys with (`BufferData::sorted_by_keys`),
+            // the GPU sort ranks its keys with (`sorted_by_keys`),
             // where the adapter has them.
             | (adapter.features()
                 & (wgpu::Features::TIMESTAMP_QUERY

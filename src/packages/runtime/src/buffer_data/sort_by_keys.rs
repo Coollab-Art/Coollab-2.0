@@ -2,11 +2,11 @@
 //! radix sort of `u32` keys of one or several words, each word sorted in
 //! passes of 8 bits, least significant first, as many as the bits it uses.
 //! A pass counts each digit in each tile of keys (`tile histogram`), turns
-//! the counts into where each tile's keys of each digit go (`scan`), then
-//! moves every key and its value there (`scatter`), ranking keys of the
-//! same digit within a subgroup by ballots rather than through workgroup
-//! memory. Every pass of a sort is one dispatch of each, recorded into one
-//! compute pass.
+//! the counts into where each tile's keys of each digit go (`scan`, which a
+//! sort of few tiles leaves to the scatter), then moves every key and its
+//! value there (`scatter`), ranking keys of the same digit within a subgroup
+//! by ballots rather than through workgroup memory. Every pass of a sort is
+//! recorded into one compute pass.
 
 use super::BufferData;
 use crate::counters::Counter;
@@ -105,6 +105,9 @@ pub fn sorted_by_keys(
     };
     let passes = Passes::of(&keys);
     let (mut sorted, output_cache_keys) = Sorted::of(keys, values, &passes, ctx)?;
+    // One workgroup per tile of the keys counted, dispatched indirectly when
+    // the GPU alone knows the count - measured faster than a direct dispatch
+    // over the capacity whose workgroups past the count return at once.
     if capacity > 0
         && passes.total() > 0
         && let Some(dispatch) = Dispatch::new(
@@ -116,13 +119,15 @@ pub fn sorted_by_keys(
         let scratch = Scratch::new(&layout, capacity, &count, &passes, ctx)?;
         run_passes(&layout, &passes, &sorted, &scratch, &dispatch, ctx)?;
     }
-    let size_in_bytes = capacity as u64 * WORD_SIZE_IN_BYTES;
+    let output_size_in_bytes = capacity as u64 * WORD_SIZE_IN_BYTES;
     let output = |buffer: &PooledBuffer, cache_key: Key| match &count {
-        CountData::Known(_) => BufferData::from_gpu(cache_key, buffer.clone(), size_in_bytes, U32),
+        CountData::Known(_) => {
+            BufferData::from_gpu(cache_key, buffer.clone(), output_size_in_bytes, U32)
+        }
         CountData::OnGpu(count) => BufferData::from_gpu_counted(
             cache_key,
             buffer.clone(),
-            size_in_bytes,
+            output_size_in_bytes,
             U32,
             count.clone(),
         ),
@@ -282,8 +287,9 @@ struct Scratch {
     parameters: PooledBuffer,
     parameters_stride: u32,
     /// How many keys of each digit each tile holds, digit by digit, tile by
-    /// tile, which the scan turns into where they go.
+    /// tile, which the scan, when it runs, turns into where they go.
     tile_counts: PooledBuffer,
+    /// The tiles of the capacity, which the count never passes.
     max_tiles: u64,
     /// How many keys of each digit there are, pass by pass.
     totals: PooledBuffer,
@@ -297,6 +303,7 @@ struct Parameters {
     capacity: u32,
     shift: u32,
     totals_start: u32,
+    /// The WGSL struct's size rounded to 16 bytes, as a uniform's is.
     padding: u32,
 }
 
@@ -597,9 +604,10 @@ impl WorkgroupLayout {
             size,
             subgroup_slots: size / min,
         };
-        // The scatter's counts, two per word, and the start of each digit.
-        let shared_bytes =
-            (layout.subgroup_slots * BINS / 2 + BINS + 1) * WORD_SIZE_IN_BYTES as u32;
+        // The scatter's counts, two per word, the start of each digit, the
+        // sum of each subgroup, and the sorted length.
+        let shared_bytes = (layout.subgroup_slots * BINS / 2 + BINS + layout.subgroup_slots + 1)
+            * WORD_SIZE_IN_BYTES as u32;
         let limit = gpu.device.limits().max_compute_workgroup_storage_size;
         if shared_bytes > limit {
             return Err(user_error!(
@@ -617,7 +625,7 @@ impl WorkgroupLayout {
     }
 
     /// What every kernel starts with: its constants, the count of keys
-    /// sorted, its parameters, and `sorted_length`.
+    /// sorted, its parameters, `sorted_length` and `workgroup_sums`.
     fn prelude(&self) -> String {
         format!(
             r"
@@ -745,7 +753,6 @@ fn main(
 @group(0) @binding(2) var<storage, read> totals: array<u32>;
 @group(0) @binding(3) var<storage, read_write> tile_counts: array<u32>;
 
-
 @compute @workgroup_size(WORKGROUP_SIZE)
 fn main(
     @builtin(local_invocation_index) local: u32,
@@ -781,10 +788,9 @@ fn main(
 
     /// Moves `moved` buffers - key words and the values - from as many
     /// sources into as many destinations, each element where its key's
-    /// digit sorts it: its digit's start in its tile's (from
-    /// `tile_offsets`), then the keys of its digit before it in its tile -
-    /// in the subgroups before its own, then in its subgroup, which ranks
-    /// them by ballots.
+    /// digit sorts it: where its tile's keys of its digit start (`offsets`),
+    /// then the keys of its digit before it in its tile - in the subgroups
+    /// before its own, then in its subgroup, which ranks them by ballots.
     fn scatter_wgsl(&self, moved: usize, offsets: TileOffsets) -> String {
         let (first_source, totals, bin_starts) = match offsets {
             TileOffsets::Scanned => (
@@ -792,7 +798,7 @@ fn main(
                 "",
                 r"
     for (var bin = local; bin < BINS; bin += WORKGROUP_SIZE) {
-        bin_starts[bin] = tile_offsets[bin * tiles + tile];
+        bin_starts[bin] = tile_counts[bin * tiles + tile];
     }",
             ),
             TileOffsets::Summed => (
@@ -810,7 +816,7 @@ fn main(
         if bin < BINS {
             var start = smaller + sums.before;
             for (var other = 0u; other < tile; other++) {
-                start += tile_offsets[bin * tiles + other];
+                start += tile_counts[bin * tiles + other];
             }
             bin_starts[bin] = start;
         }
@@ -837,8 +843,8 @@ fn main(
             r"{prelude}
 @group(0) @binding(2) var<storage, read> keys: array<u32>;
 /// The tile histogram's counts, which the scan turned into where each
-/// tile's keys of each digit start.
-@group(0) @binding(3) var<storage, read> tile_offsets: array<u32>;
+/// tile's keys of each digit start when it ran (`TileOffsets::Scanned`).
+@group(0) @binding(3) var<storage, read> tile_counts: array<u32>;
 {totals}
 {bindings}
 /// The keys of each digit in each subgroup slot, two digits per word: a
@@ -1224,8 +1230,11 @@ mod tests {
 
     /// Not a check: prints how long the GPU takes to sort random keys with
     /// their values, the time of its passes summed - the copy of its input
-    /// and the clears of its counts left out. Run it alone:
+    /// and the clear of its totals left out. Run it alone:
     /// `cargo test -p runtime --lib sort_timings -- --ignored --nocapture`.
+    /// A bench scenario would time it as the app runs it, once the tests app
+    /// skips a snapshot on an adapter without subgroups; until then this
+    /// drives the op profiler's `GpuTiming` by hand (`Benchmarking.md`).
     #[test]
     #[ignore = "a measurement, not a check"]
     fn sort_timings() {

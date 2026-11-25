@@ -1,6 +1,4 @@
-//! Compute pipelines over buffers alone, bound in order in group 0: the
-//! passes a buffer runs on itself, and the kernels completing an indirect
-//! dispatch's or draw's arguments.
+//! Compute pipelines over buffers alone, bound in order in group 0.
 
 use crate::gpu::indirect::Dispatch;
 use crate::prelude::*;
