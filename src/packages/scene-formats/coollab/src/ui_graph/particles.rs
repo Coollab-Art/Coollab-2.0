@@ -703,6 +703,16 @@ impl<'a> ParticleSystemUiNodes<'a> {
         self.members.iter().find(|member| member.id() == id)
     }
 
+    /// `error`, which its system located on one of its members (a `MemberId` attached), located
+    /// on that member's UiNode too, and a pack's on the outermost pack, where the editor shows it.
+    fn located(&self, error: Error) -> Error {
+        let member = (error.find::<MemberId>().cloned()).and_then(|id| self.member(&id));
+        match member {
+            Some(member) => at_member(self.parts.ui_graph, member)(error),
+            None => error,
+        }
+    }
+
     /// The renderers drawing its particles. None draws with the sprite renderer at its defaults
     /// ([`place_implicit_renderer`]).
     // TODO(Particles) alpha blending composed in any order, once step 11's forward pass brings
@@ -953,14 +963,16 @@ fn particle_system(
     system_nodes: &ParticleSystemUiNodes,
 ) -> Result<DtnParticleSystem> {
     let sources = system_nodes.sources();
-    let conflicts = DtnParticleSystem::conflicts(parts.dimension, &sources)?;
+    let located = |error| system_nodes.located(error);
+    let conflicts = DtnParticleSystem::conflicts(parts.dimension, &sources).map_err(located)?;
     if let Some(conflict) = conflicts.first() {
         return Err(match system_nodes.conflict_as_ui_nodes(conflict) {
             Some(between) => conflict_error(parts.ui_graph, &between),
             None => conflict_within_a_pack(parts.ui_graph, conflict),
         });
     }
-    let mut system = DtnParticleSystem::new(parts.dimension, sources, MinRateFrom::Input)?;
+    let mut system =
+        DtnParticleSystem::new(parts.dimension, sources, MinRateFrom::Input).map_err(located)?;
     system.label = Some(PARTICLES_OUTPUT.to_owned());
     Ok(system)
 }
@@ -2446,6 +2458,32 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         };
         assert_eq!(joined_by(packed(1, 1)), [packed(1, 2)]);
         assert!(joined_by(MemberId::of_ui_node(NodeId::new(0, 2))).is_empty());
+    }
+
+    /// An error its system locates on a member - a rule of the scene, a pack's - is located on
+    /// the UiNode placing it in the scene compiled, where the editor shows it.
+    #[test]
+    fn an_error_on_a_member_is_located_on_the_ui_node_placing_it() {
+        let rules = rules();
+        let (scenes, packs) = with_pack(
+            scenes(),
+            &rules,
+            vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })],
+        );
+        let ui_graph = graph(vec![
+            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+            UiNodeKind::Scene(SceneCall::new(PACK)),
+        ]);
+        let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
+        let located_at = |id: MemberId| {
+            let error = system.located(user_error!("a rule's error").attach(id));
+            error.find_all::<NodeId>().last().copied().copied()
+        };
+        assert_eq!(
+            located_at(MemberId::of_ui_node(NodeId::new(0, 1))),
+            Some(NodeId::new(0, 1))
+        );
+        assert_eq!(located_at(packed(2, 1)), Some(NodeId::new(0, 2)));
     }
 
     /// A spawner takes no filter, having no particle to test yet: one its UiNode holds - authored
