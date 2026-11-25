@@ -8,7 +8,8 @@ pub(crate) use open_frame::OpenFrame;
 #[cfg(test)]
 pub(crate) use pool::texture_bytes;
 pub use pool::{
-    BufferSpec, Holding, PooledBuffer, PooledHandle, PooledTexture, TextureSpec, padded_buffer_size,
+    BufferSpec, Handover, Holding, PooledBuffer, PooledHandle, PooledTexture, Taken, TextureSpec,
+    padded_buffer_size,
 };
 
 use crate::counters::RuntimeCounters;

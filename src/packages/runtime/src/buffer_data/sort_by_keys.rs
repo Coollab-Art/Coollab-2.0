@@ -211,10 +211,10 @@ struct DigitPlace {
 /// first `moves` passes.
 struct Sorted {
     input: PooledBuffer,
-    /// Where its moves write, the first into the first; the second the
-    /// input when the sort holds it alone, or when it moves only once.
-    /// `None` when it never moves.
-    ping_pong: Option<[PooledBuffer; 2]>,
+    /// Where its moves write, the first into the first; the second into the
+    /// second, or into the input when it is `None`: an input the sort holds
+    /// alone, or one moved only once. `None` when it never moves.
+    ping_pong: Option<(PooledBuffer, Option<PooledBuffer>)>,
     moves: usize,
 }
 
@@ -245,36 +245,49 @@ impl Sorted {
     }
 
     fn new(buffer: BufferData, moves: usize, ctx: &mut FrameContext<'_>) -> Result<Self> {
-        let (input, size_in_bytes, holding) = buffer.into_gpu_buffer(U32, ctx)?;
+        let (taken, size_in_bytes) = buffer.into_gpu_buffer(U32, ctx)?;
         let acquire = |ctx: &mut FrameContext<'_>| {
             ctx.store
                 .acquire_buffer(ctx.gpu, &super::storage_buffer_spec(size_in_bytes))
         };
-        let ping_pong = if moves == 0 {
-            None
-        } else {
-            let first = acquire(ctx)?;
-            // Moved into once, never into the second: it stands for the input.
-            let second = if moves == 1 {
-                input.clone()
+        // Moved into once at most, never into the second.
+        if moves <= 1 {
+            let ping_pong = if moves == 0 {
+                None
             } else {
-                ctx.reuse_or((input.clone(), holding), |_, ctx| acquire(ctx))?
+                Some((acquire(ctx)?, None))
             };
-            Some([first, second])
+            return Ok(Self {
+                input: taken.into_handle(),
+                ping_pong,
+                moves,
+            });
+        }
+        let first = acquire(ctx)?;
+        let mut shared_input = None;
+        let reused = ctx.reuse_or(taken, |shared, ctx| {
+            shared_input = Some(shared);
+            acquire(ctx)
+        })?;
+        let (input, second) = match shared_input {
+            Some(input) => (input, Some(reused)),
+            None => (reused, None),
         };
         Ok(Self {
             input,
-            ping_pong,
+            ping_pong: Some((first, second)),
             moves,
         })
     }
 
     /// Where its elements are once `passes` passes ran.
     fn after(&self, passes: usize) -> &PooledBuffer {
-        match (passes.min(self.moves), &self.ping_pong) {
-            (0, _) | (_, None) => &self.input,
-            (moved, Some([first, _])) if moved % 2 == 1 => first,
-            (_, Some([_, second])) => second,
+        let moved = passes.min(self.moves);
+        match (&self.ping_pong, moved) {
+            (_, 0) | (None, _) => &self.input,
+            (Some((first, _)), moved) if moved % 2 == 1 => first,
+            (Some((_, Some(second))), _) => second,
+            (Some((_, None)), _) => &self.input,
         }
     }
 }

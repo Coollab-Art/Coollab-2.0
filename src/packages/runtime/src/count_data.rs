@@ -119,8 +119,7 @@ impl CountData {
             CountData::OnGpu(count) => count,
             CountData::Known(count) => return GpuCount::new(upload_count(count, ctx)?),
         };
-        let holding = buffer.holding();
-        let written = ctx.reuse_or((buffer, holding), |shared, ctx| {
+        let written = ctx.reuse_or(Taken::handed_over(buffer), |shared, ctx| {
             let copy = ctx
                 .store
                 .acquire_buffer(ctx.gpu, &storage_buffer_spec(COUNT_SIZE_IN_BYTES))?;

@@ -206,27 +206,86 @@ impl<Allocation: PooledAllocation> Pooled<Allocation> {
     }
 }
 
-/// Whether the holder of a handle on a pooled allocation is its only one,
-/// and whether it was its own before.
+/// Whether a handle on a pooled allocation is its only one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Holding {
-    /// Its own input, handed over and held by nothing else: it may write it
-    /// in place, or reuse its memory, sparing a copy.
     Alone,
-    /// Made for it - a copy into the format it asked for: it may write it,
-    /// but writing it spares no copy.
-    Fresh,
-    /// Another handle holds it too: it only reads it.
     Shared,
 }
 
 /// A handle on an allocation the [`CacheStore`] lends: what a resource taken
-/// to be written or reused holds (`FrameContext::reuse_or`).
+/// to be written or reused holds ([`Taken`]).
 pub trait PooledHandle {
     /// `Alone` when no other handle of its kind holds its allocation. An
     /// allocation cloned through `Deref`, or a texture's view, is not
     /// counted.
     fn holding(&self) -> Holding;
+}
+
+/// How the op that took a resource holds the allocation handed over to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handover {
+    /// Its own input, held by nothing else: writing it, or reusing its
+    /// memory, spares a copy.
+    Alone,
+    /// Made for it, in the format it asked for: it may write it, but
+    /// writing it spares no copy.
+    Fresh,
+    /// Another handle holds it too: it only reads it.
+    Shared,
+}
+
+/// An allocation handed over to the op that took the resource holding it,
+/// with how it holds it, which `FrameContext::reuse_or` decides on. Only a
+/// resource given up makes one (`BufferData::into_gpu_buffer`,
+/// `ImageData::into_gpu_texture`).
+#[derive(Debug)]
+pub struct Taken<Handle> {
+    handle: Handle,
+    handover: Handover,
+}
+
+impl<Handle: PooledHandle> Taken<Handle> {
+    /// `handle`, the taker's own input: `Alone` when no other handle holds
+    /// it. Made after the resource it came from is consumed, so that
+    /// resource's own handle does not count as a second holder.
+    pub(crate) fn handed_over(handle: Handle) -> Self {
+        let handover = match handle.holding() {
+            Holding::Alone => Handover::Alone,
+            Holding::Shared => Handover::Shared,
+        };
+        Self { handle, handover }
+    }
+
+    /// `handle`, made for the taker.
+    pub(crate) fn fresh(handle: Handle) -> Self {
+        Self {
+            handle,
+            handover: Handover::Fresh,
+        }
+    }
+
+    /// Shared unless the allocation `fits` the taker's write: one it holds
+    /// alone but cannot write as it asks (a texture with a mip chain, whose
+    /// levels the write would leave stale), it only reads.
+    pub(crate) fn requiring(self, fits: bool) -> Self {
+        if fits {
+            return self;
+        }
+        Self {
+            handover: Handover::Shared,
+            ..self
+        }
+    }
+
+    pub fn handover(&self) -> Handover {
+        self.handover
+    }
+
+    /// The allocation, for a taker that only reads it.
+    pub fn into_handle(self) -> Handle {
+        self.handle
+    }
 }
 
 /// `PooledHandle::holding` for every kind of allocation.

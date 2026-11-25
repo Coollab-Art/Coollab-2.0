@@ -26,23 +26,27 @@ pub struct FrameContext<'a> {
 }
 
 impl FrameContext<'_> {
-    /// `taken` itself when its taker holds it alone, counted as an in-place
-    /// write, or when it was made for its taker, not counted; otherwise what
-    /// `otherwise` makes of it - a copy, a fresh allocation. The one place a
-    /// write or a reuse of a pooled resource decides between them
-    /// (`225-Ownership and In-Place Writes.md`).
+    /// What `taken` hands over, when its taker holds it alone, counted as
+    /// an in-place write, or when it was made for its taker, not counted;
+    /// otherwise what `otherwise` makes of it - a copy, a fresh allocation.
+    /// The one place a write or a reuse of a pooled resource decides between
+    /// them: only the taker knows whether it writes what it took (the GPU
+    /// sort reads some of its inputs alone and never writes them). See
+    /// `225-Ownership and In-Place Writes.md`.
     pub fn reuse_or<Handle: PooledHandle>(
         &mut self,
-        (taken, holding): (Handle, Holding),
+        taken: Taken<Handle>,
         otherwise: impl FnOnce(Handle, &mut Self) -> Result<Handle>,
     ) -> Result<Handle> {
-        match holding {
-            Holding::Alone => {
+        let handover = taken.handover();
+        let handle = taken.into_handle();
+        match handover {
+            Handover::Alone => {
                 self.frame.count(Counter::InPlaceWrites);
-                Ok(taken)
+                Ok(handle)
             }
-            Holding::Fresh => Ok(taken),
-            Holding::Shared => otherwise(taken, self),
+            Handover::Fresh => Ok(handle),
+            Handover::Shared => otherwise(handle, self),
         }
     }
 

@@ -1,8 +1,8 @@
 pub use crate::buffer_data::*;
 pub use crate::count_data::CountData;
 pub use crate::gpu::cache_store::{
-    BufferSpec, CacheStore, Holding, PooledBuffer, PooledHandle, PooledTexture, Retention,
-    TextureSpec, padded_buffer_size,
+    BufferSpec, CacheStore, Handover, Holding, PooledBuffer, PooledHandle, PooledTexture,
+    Retention, Taken, TextureSpec, padded_buffer_size,
 };
 pub use crate::gpu::frame_encoder::FrameEncoder;
 pub use crate::gpu::mipmap_pipeline::max_mip_levels;

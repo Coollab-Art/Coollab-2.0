@@ -597,8 +597,9 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
         ColorValue, IntegerValue, NormalizedValue, NumberValue, RadianceValue, Value,
     };
     use slots::{
-        Bound, ResolvedConversion, ResolvedDomainFit, ResolvedReading, ColorToNumber, Domain, DomainFit, KindStep,
-        NormalizedToNumber, RadianceToColor, Rounding, TypeKind, ValueRange, WireReading,
+        Bound, ColorToNumber, Domain, DomainFit, KindStep, NormalizedToNumber, RadianceToColor,
+        ResolvedConversion, ResolvedDomainFit, ResolvedReading, Rounding, TypeKind, ValueRange,
+        WireReading,
     };
     let fit = |fit, domain: Domain, kind| Some(ResolvedDomainFit::new(fit, &domain, kind).unwrap());
     let half_open = Domain::new(Bound::inclusive(0.2), Bound::exclusive(0.6)).unwrap();
@@ -1060,21 +1061,56 @@ fn a_storage_texture_held_alone_is_written_in_place() {
 /// a clone is held elsewhere, and fresh when copied into the format asked
 /// for, whoever else holds the original.
 #[test]
-fn a_texture_is_handed_over_alone_only_when_nothing_else_holds_it() {
+fn a_taken_texture_is_alone_shared_or_fresh() {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
     in_frame(&runtime, &store, 1, |ctx| {
-        let (_, holding) = storage_image(ctx)
-            .into_gpu_texture(storage_target(), ctx)
-            .unwrap();
-        assert_eq!(holding, Holding::Alone);
+        let handover = |image: ImageData, required, ctx: &mut FrameContext<'_>| {
+            image
+                .into_gpu_texture(WriteMode::Update, required, ctx)
+                .unwrap()
+                .handover()
+        };
+        assert_eq!(
+            handover(storage_image(ctx), storage_target(), ctx),
+            Handover::Alone
+        );
         let shared = storage_image(ctx);
         let kept = shared.clone();
-        let (_, holding) = shared.into_gpu_texture(storage_target(), ctx).unwrap();
-        assert_eq!(holding, Holding::Shared);
-        let (_, holding) = kept.into_gpu_texture(rgba16_float_storage(), ctx).unwrap();
-        assert_eq!(holding, Holding::Fresh);
+        assert_eq!(handover(shared, storage_target(), ctx), Handover::Shared);
+        assert_eq!(handover(kept, rgba16_float_storage(), ctx), Handover::Fresh);
     });
+}
+
+/// A write keeping no content of a texture in another format gets a
+/// texture of the format it asked for, made for it, with nothing copied.
+#[test]
+fn a_texture_of_another_format_overwritten_is_not_copied() {
+    let runtime = Runtime::new_headless().unwrap();
+    let store = CacheStore::default();
+    in_frame(&runtime, &store, 1, |ctx| {
+        let taken = storage_image(ctx)
+            .into_gpu_texture(WriteMode::Overwrite, rgba16_float_storage(), ctx)
+            .unwrap();
+        assert_eq!(taken.handover(), Handover::Fresh);
+    });
+    assert_eq!(store.counters().snapshot().get(Counter::TextureCopies), 0);
+}
+
+/// A CPU image nothing else holds is uploaded straight into the texture
+/// written, counted as an in-place write as a texture held alone is.
+#[test]
+fn a_cpu_image_held_alone_is_written_in_place() {
+    let runtime = Runtime::new_headless().unwrap();
+    let store = CacheStore::default();
+    in_frame(&runtime, &store, 1, |ctx| {
+        red(1)
+            .into_writable(Key::of(&2u8), WriteMode::Update, render_target(), ctx)
+            .unwrap();
+    });
+    let counted = store.counters().snapshot();
+    assert_eq!(counted.get(Counter::InPlaceWrites), 1);
+    assert_eq!(counted.get(Counter::TextureCopies), 0);
 }
 
 /// A copy into the format asked for is written without a second copy, but
@@ -1085,7 +1121,7 @@ fn a_texture_copied_into_another_format_is_not_written_in_place() {
     let store = CacheStore::default();
     in_frame(&runtime, &store, 1, |ctx| {
         let taken = storage_image(ctx)
-            .into_gpu_texture(rgba16_float_storage(), ctx)
+            .into_gpu_texture(WriteMode::Update, rgba16_float_storage(), ctx)
             .unwrap();
         ctx.reuse_or(taken, |_, _| panic!("a fresh copy is written as it is"))
             .unwrap();

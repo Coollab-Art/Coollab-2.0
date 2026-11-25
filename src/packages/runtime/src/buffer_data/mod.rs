@@ -359,8 +359,8 @@ impl BufferData {
     ) -> Result<BufferData> {
         // What it writes holds as many elements as it held.
         let count = self.count()?;
-        let (buffer, size_in_bytes, holding) = self.into_gpu_buffer(element, ctx)?;
-        let written = ctx.reuse_or((buffer, holding), |shared, ctx| {
+        let (taken, size_in_bytes) = self.into_gpu_buffer(element, ctx)?;
+        let written = ctx.reuse_or(taken, |shared, ctx| {
             if !shared.usage().contains(wgpu::BufferUsages::COPY_SRC) {
                 return Err(internal_error!(
                     "a buffer is shared but cannot be copied: it lacks COPY_SRC"
@@ -384,17 +384,15 @@ impl BufferData {
     }
 
     /// Its buffer on the GPU holding its elements as `element` - what
-    /// `to_gpu_buffer` binds - and their size, this handle given up; and
-    /// whether the caller now holds that buffer alone, and so may write it
-    /// or reuse its memory, or shares it and may only read it. An upload or
-    /// a conversion is always shared: the store keeps it under its key.
-    /// Only the caller knows whether it writes it, so it decides through
-    /// `FrameContext::reuse_or`. See `225-Ownership and In-Place Writes.md`.
+    /// `to_gpu_buffer` binds - handed over to the caller, this handle given
+    /// up, and their size. `Shared` while another handle holds it, and for
+    /// an upload or a conversion, which the store keeps under its key; never
+    /// `Fresh`. See `225-Ownership and In-Place Writes.md`.
     pub fn into_gpu_buffer(
         self,
         element: Encoding,
         ctx: &mut FrameContext<'_>,
-    ) -> Result<(PooledBuffer, u64, Holding)> {
+    ) -> Result<(Taken<PooledBuffer>, u64)> {
         let (buffer, size_in_bytes) = match self.content {
             BufferContent::Gpu {
                 buffer,
@@ -405,9 +403,7 @@ impl BufferData {
                 self.to_gpu_buffer(element, ctx)?
             }
         };
-        // Asked once the handle it came from is gone.
-        let holding = buffer.holding();
-        Ok((buffer, size_in_bytes, holding))
+        Ok((Taken::handed_over(buffer), size_in_bytes))
     }
 
     /// Itself, its length the count `count` - which a pass appending its
@@ -850,12 +846,12 @@ mod tests {
                     .into_writable(Key::of(&2u8), VECTOR2, ctx)
                     .unwrap()
             };
-            let (_, _, holding) = on_the_gpu(ctx).into_gpu_buffer(VECTOR2, ctx).unwrap();
-            assert_eq!(holding, Holding::Alone);
+            let (taken, _) = on_the_gpu(ctx).into_gpu_buffer(VECTOR2, ctx).unwrap();
+            assert_eq!(taken.handover(), Handover::Alone);
             let shared = on_the_gpu(ctx);
             let _kept = shared.clone();
-            let (_, _, holding) = shared.into_gpu_buffer(VECTOR2, ctx).unwrap();
-            assert_eq!(holding, Holding::Shared);
+            let (taken, _) = shared.into_gpu_buffer(VECTOR2, ctx).unwrap();
+            assert_eq!(taken.handover(), Handover::Shared);
         });
     }
 
