@@ -516,6 +516,7 @@ impl Lower for DtnUninitializedBuffer {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpUninitializedBuffer {
             element: self.element,
+            length: self.length,
             like: InputPin::new(codegen.lower_untyped_pin(&self.like)?.from),
         };
         Ok(codegen.add_operation(

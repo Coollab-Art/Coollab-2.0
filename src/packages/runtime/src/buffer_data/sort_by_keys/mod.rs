@@ -193,11 +193,17 @@ impl Passes {
 fn passes_of(bits: KeyBits, capacity: usize) -> u32 {
     let bits = match bits {
         KeyBits::All => u32::BITS,
-        // TODO(Particles) a grid's cell table is sized by this same power of two: one
-        // definition, shared with the table, once the grid sorts by its cells.
-        KeyBits::BelowCapacity => capacity.next_power_of_two().trailing_zeros(),
+        KeyBits::BelowCapacity => key_table_length(capacity).trailing_zeros(),
     };
     bits.min(u32::BITS).div_ceil(DIGIT_BITS)
+}
+
+/// The length of a table a key word of `KeyBits::BelowCapacity` indexes, in
+/// a buffer of `capacity` elements: the power of two its keys stay below. A
+/// grid's cell table is this long (`BufferLength::KeyTable`), and its cells
+/// sort in as few passes as that many bits need.
+pub fn key_table_length(capacity: usize) -> usize {
+    capacity.next_power_of_two()
 }
 
 /// Which bits of which key word a pass sorts by.

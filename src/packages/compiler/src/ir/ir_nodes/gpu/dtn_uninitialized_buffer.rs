@@ -16,6 +16,8 @@ use utils::{Result, internal_error};
 pub struct DtnUninitializedBuffer {
     pub label: Option<String>,
     pub element: Encoding,
+    /// How many elements, from `like`'s capacity: as many by default.
+    pub length: BufferLength,
     /// A buffer of any kind.
     pub like: InputPin<TypedAtConstruction>,
 }
@@ -36,6 +38,7 @@ impl DtnUninitializedBuffer {
         Ok(Self {
             label: None,
             element,
+            length: BufferLength::Like,
             like: InputPin::new_typed("like", like_type),
         })
     }
