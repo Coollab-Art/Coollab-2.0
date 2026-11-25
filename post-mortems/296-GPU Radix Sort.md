@@ -18,7 +18,7 @@ Step 8 of the particle plan builds a neighbour grid every substep, sorting the p
 
 **Per-tile histograms in workgroup atomics, vs aggregated per subgroup through ballots, vs one upfront histogram per word.** A cell word's high digits are mostly zero, which seemed to serialise the shared atomics; on NVIDIA they beat the ballots even on low-entropy keys (2.01 ms against 1.73 at 1M). Counting every pass's totals in one upfront kernel per word saved the per-pass clears but was slower overall (1.76 ms against 1.67 at 1M).
 
-**One compute pass per sort with its bind groups built once, vs a pass and a bind group per dispatch.** A two-word sort opened 24 compute passes, each timed by the profiler, whose budget of timed passes per pull a few systems stepping several substeps would have run out of silently; and its fixed cost fell from about 0.22 to 0.14 ms at 1k keys.
+**One compute pass per sort with its bind groups built once, vs a pass and a bind group per dispatch.** A two-word sort opened 24 compute passes and built 24 bind groups, each in its own error scopes, every substep, where 7 distinct ones serve them all: its fixed cost fell from about 0.22 to 0.14 ms at 1k keys (0.34 to 0.28 ms at 100k), and the CPU work with it.
 
 **Below 33 tiles, the scatter summing its tile offsets itself, vs a scan dispatch.** It skips a dispatch per pass: 87 µs against 140 at 1k keys, 170 against 186 at 32k, but worse from 64k (248 against 235), so the threshold is 32 tiles.
 
