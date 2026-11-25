@@ -1,5 +1,6 @@
 use crate::UiNodePath;
 use crate::clock::Clock;
+use crate::debug_options::FAULT_CALL;
 use crate::jobs::ModeKind;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
@@ -316,9 +317,6 @@ fn live_cap(max_steps_per_frame: Option<NonZeroU32>, mode: ModeKind) -> Option<N
     }
 }
 
-/// One over a rate a call reads from a pin, in whole nanoseconds as `round`
-/// rounds them: a user error unless the rate is between 1 nHz and 1 GHz, so
-/// the period is never zero nor longer than a time holds.
 /// A user error on a minimum rate below 0 Hz, infinite or not a number:
 /// checked before the higher of a rate and its floor is taken, which would
 /// hide it.
@@ -332,6 +330,13 @@ fn verify_min_rate(&FrequencyValue(rate_in_hertz): &FrequencyValue) -> Result<()
     )
 }
 
+/// The highest rate a call steps at: one step a nanosecond.
+pub const MAX_RATE_IN_HERTZ: f64 = 1e9;
+
+/// One over a rate a call reads from a pin, in whole nanoseconds as `round`
+/// rounds them: a user error unless the rate is between 1 nHz and
+/// `MAX_RATE_IN_HERTZ`, so the period is never zero nor longer than a time
+/// holds.
 fn period_in_nanoseconds(
     &FrequencyValue(rate_in_hertz): &FrequencyValue,
     round: fn(f64) -> f64,
@@ -365,6 +370,11 @@ impl OpCall {
     /// far the frame falls between two ticks; at a minimum rate, the frame's
     /// substeps.
     fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
+        if FAULT_CALL.is_on() {
+            return Err(user_error!(
+                "a pretend error in a call, from the Debug menu"
+            ));
+        }
         let pins: Vec<PlannedArgument> = (0..self.arguments.len())
             .map(PlannedArgument::Pin)
             .collect();

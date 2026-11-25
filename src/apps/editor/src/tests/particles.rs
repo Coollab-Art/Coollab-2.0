@@ -10,7 +10,7 @@ use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::runtime::ReadCounters;
 use crate::command::commands::scene::NewScene;
-use crate::command::commands::{Placing, SceneToRun, preview};
+use crate::command::commands::{Placing, SceneToRun, debug_options, preview};
 use crate::command::commands::{canvas, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
@@ -614,15 +614,15 @@ fn an_exported_particle_scene_is_imported_as_one() {
 }
 
 /// A render error is located on the UiNode whose call failed, as a compile
-/// error is: a particle scene placed with a negative minimum rate, which
-/// only its running refuses.
+/// error is: a particle scene placed, its call failing by `fault.call_error`.
 #[test]
 fn a_render_error_is_located_on_its_node() {
     let mut editor = TestEditor::new();
     let graph = editor.shown_scene();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
-    let placed = place_particles_previewed(&mut editor, graph, particles, -1.0);
+    let placed = place_particles_previewed(&mut editor, graph, particles);
+    fail_every_call(&mut editor);
     for _ in 0..4 {
         editor.step();
     }
@@ -643,7 +643,8 @@ fn a_render_warning_is_located_on_its_node() {
     let graph = editor.shown_scene();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
-    let placed = place_particles_previewed(&mut editor, graph, particles, 1_000_000.0);
+    let placed = place_particles_previewed(&mut editor, graph, particles);
+    set_min_rate(&mut editor, placed, 1_000_000.0);
     for _ in 0..4 {
         editor.step();
     }
@@ -664,7 +665,8 @@ fn the_applied_minimum_rate_costs_no_projection_on_an_idle_frame() {
     let graph = editor.shown_scene();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
-    let placed = place_particles_previewed(&mut editor, graph, particles, 30.0);
+    let placed = place_particles_previewed(&mut editor, graph, particles);
+    set_min_rate(&mut editor, placed, 30.0);
     editor
         .run_command(canvas::Select {
             nodes: BTreeSet::from([placed]),
@@ -680,13 +682,12 @@ fn the_applied_minimum_rate_costs_no_projection_on_an_idle_frame() {
     assert_eq!(editor.document().ui_graphs_built(), built);
 }
 
-/// A graph of the particle scene `particles` placed in `graph`, previewed,
-/// its minimum rate `min_rate`: answers the placing UiNode.
+/// The particle scene `particles` placed in `graph`, previewed: answers the
+/// placing UiNode.
 fn place_particles_previewed(
     editor: &mut TestEditor,
     graph: SceneId,
     particles: SceneId,
-    min_rate: f64,
 ) -> NodeId {
     editor.run_command(scene::Show { scene: graph }).unwrap();
     let placed = editor.node(AddNode {
@@ -697,14 +698,27 @@ fn place_particles_previewed(
     editor
         .run_command(preview::ShowNode { node: Some(placed) })
         .unwrap();
+    placed
+}
+
+fn set_min_rate(editor: &mut TestEditor, placed: NodeId, rate_in_hertz: f64) {
     editor
         .run_command(graph::SetPinValue {
             node: placed,
             pin: SlotId::new(MIN_RATE_INPUT).unwrap(),
-            value: Some(Value::Frequency(FrequencyValue(min_rate))),
+            value: Some(Value::Frequency(FrequencyValue(rate_in_hertz))),
         })
         .unwrap();
-    placed
+}
+
+/// Turns `fault.call_error` on: every call of a placed scene fails.
+fn fail_every_call(editor: &mut TestEditor) {
+    editor
+        .run_command(debug_options::Set {
+            id: "fault.call_error".to_owned(),
+            value: true,
+        })
+        .unwrap();
 }
 
 /// A render error crossing two calls - a particle scene placed in a graph
@@ -725,7 +739,7 @@ fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
         pos: Pos2::ZERO,
     });
     let inner = editor.add_blank_graph_scene();
-    let placed = place_particles_previewed(&mut editor, inner, particles, -1.0);
+    let placed = place_particles_previewed(&mut editor, inner, particles);
     let output = editor.node(AddNode {
         placing: Placing::Intrinsic("output.image".to_owned()),
         scene: inner,
@@ -753,6 +767,7 @@ fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
     editor
         .run_command(preview::ShowNode { node: Some(outer) })
         .unwrap();
+    fail_every_call(&mut editor);
     for _ in 0..4 {
         editor.step();
     }

@@ -15,11 +15,12 @@ use compiler::particles::{
 };
 use compiler::pin::InputPinGroup;
 use runtime::NodeId;
+use runtime::operations::MAX_RATE_IN_HERTZ;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{
-    Accepts, Domain, EditingSpec, ElementRole, Encoding, FloatWidth, InheritedRole, InputSlot,
-    InputSlotContract, Interface, OutputContent, OutputSlot, Produces, Shape, SimpleType, SlotId,
-    SlotType, Table, TypeKind,
+    Accepts, Bound, Domain, EditingSpec, ElementRole, Encoding, FloatWidth, InheritedRole,
+    InputSlot, InputSlotContract, Interface, OutputContent, OutputSlot, Produces, Shape,
+    SimpleType, SlotId, SlotType, Table, TypeKind,
 };
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -305,7 +306,10 @@ fn min_rate_slot() -> Result<InputSlot> {
         Accepts::List(vec![Encoding::Frequency(FloatWidth::F64)]),
     );
     if let Some(simple) = contract.simple_mut() {
-        simple.domain = Some(Domain::NON_NEGATIVE);
+        simple.domain = Some(Domain::new(
+            Bound::inclusive(0.0),
+            Bound::inclusive(MAX_RATE_IN_HERTZ),
+        )?);
     }
     let editing_spec = EditingSpec::of_soft_range(0.0, 240.0);
     let mut slot =

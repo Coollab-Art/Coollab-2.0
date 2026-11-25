@@ -21,6 +21,7 @@ mod buffer_data;
 mod clock;
 mod count_data;
 mod counters;
+pub mod debug_options;
 mod executor;
 mod files;
 pub mod gpu;

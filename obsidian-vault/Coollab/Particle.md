@@ -16,4 +16,3 @@
 - More particle renderers: ribbons, Gaussian splats, and renderers plugging into the 3D renderer overhaul's forward pass (its instanced models drawn from a Table, shared depth buffer and weighted blended OIT are that plan's).
 - Thumbnails for particle rules, in the Nodes Menu.
 - Rotated boxes: a Box-shaped particle draws and collides axis-aligned until something writes `rotation` (separating axis test for the collision).
-- The editor tests `tests::particles::a_render_error_is_located_on_its_node` and `a_render_error_crossing_a_nested_call_is_located_on_the_outer_node` provoked their render error with a negative minimum rate, which the pin's `[0, inf)` domain now clamps (`graph.set_pin_value` and the read of a stored value both fit it, `298-Editing Specs and Periodic Domains.md`): they fail until they find another failure only the running catches, to locate on a UiNode. Which one? Or a test-only fault on a particle system's call?

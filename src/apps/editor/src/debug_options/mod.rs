@@ -84,9 +84,9 @@ utils::debug_options! {
 }
 
 /// Every option the editor shows - its own, then those of the packages it
-/// uses, once they declare some.
+/// uses.
 pub fn all_options() -> impl Iterator<Item = &'static DebugOption> {
-    ALL.iter().copied()
+    ALL.iter().chain(runtime::debug_options::ALL).copied()
 }
 
 /// The option named `id`. An unknown id lists what it could have been.
