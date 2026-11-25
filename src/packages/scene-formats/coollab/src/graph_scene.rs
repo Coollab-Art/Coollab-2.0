@@ -67,24 +67,8 @@ impl SceneFormat for GraphScene {
 // TODO(Slots) in the order and groups the user authors, in an inputs list of
 // the scene's properties (the plan's section K).
 pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<Interface> {
-    let mut inputs: Vec<InputSlot> = Vec::new();
+    let mut inputs = input_slots(ui_graph)?;
     let mut outputs: Vec<OutputSlot> = Vec::new();
-    for node in &ui_graph.nodes {
-        let at_node = || format!("the node '{}'", node.instance_label);
-        match &node.kind {
-            UiNodeKind::Scene(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Value(_)
-            | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_) => {}
-            UiNodeKind::Input(input) => inputs.push(
-                input
-                    .interface_slot(node.input_default.as_ref())
-                    .with_context(at_node)?,
-            ),
-            UiNodeKind::Output(_) => {}
-        }
-    }
     for (index, output) in ui_graph.output_nodes() {
         let shown = shown_kind(ui_graph, scenes, index, output, &inputs);
         let slot = output.interface_slot(shown).with_context(|| {
@@ -96,7 +80,6 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<In
         })?;
         outputs.push(slot);
     }
-    sort_in_interface_order(&mut inputs, |input| (input.label(), &input.contract.id));
     sort_in_interface_order(&mut outputs, |output| (output.label(), &output.contract.id));
     inputs.extend(
         inherited_roles(ui_graph, scenes, &outputs_of(ui_graph))?
@@ -112,6 +95,23 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<In
         .verify()
         .fix("delete one of them, and add it again")?;
     Ok(interface)
+}
+
+/// The inputs of the scene `ui_graph`, one per Input UiNode, in
+/// [`sort_in_interface_order`]: a user error, on its UiNode, on an Input that
+/// cannot be one.
+pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
+    let mut inputs: Vec<InputSlot> = Vec::new();
+    for node in &ui_graph.nodes {
+        if let UiNodeKind::Input(input) = &node.kind {
+            let slot = (input.interface_slot(node.input_default.as_ref()))
+                .with_context(|| format!("the node '{}'", node.instance_label))
+                .map_err(|error| error.attach(node.id))?;
+            inputs.push(slot);
+        }
+    }
+    sort_in_interface_order(&mut inputs, |input| (input.label(), &input.contract.id));
+    Ok(inputs)
 }
 
 /// The colour kind of what the image Output UiNode at `index`, declaring

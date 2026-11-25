@@ -14,10 +14,10 @@ use super::wiring::{
 };
 use super::{InputsFrom, UiGraph, UiNode, UiNodeIndex, lower, node_at, upstream_of};
 use crate::built_in::default_particle_renderer;
-use crate::graph_scene::{inherited_roles, wired_type};
+use crate::graph_scene::{inherited_roles, input_slots, wired_type};
 use crate::particle_scene::{ParticleRules, ParticleScene};
 use crate::ui_node_kind::graph_ui_node_pin_id;
-use crate::{RuleId, TableUse, UiNodeKind, sort_in_interface_order};
+use crate::{RuleId, TableUse, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use compiler::image::{ADDED_LIGHT_ENCODING, DtnAddedImages};
@@ -697,23 +697,6 @@ pub(crate) fn holds_sources(parts: ParticleSceneParts) -> bool {
     system.members.iter().any(Member::is_source)
 }
 
-/// The inputs of the particle scene `ui_graph`, one per Input UiNode, in
-/// [`sort_in_interface_order`].
-fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
-    let mut inputs: Vec<InputSlot> = Vec::new();
-    for node in &ui_graph.nodes {
-        if let UiNodeKind::Input(input) = &node.kind {
-            inputs.push(
-                input
-                    .interface_slot(node.input_default.as_ref())
-                    .map_err(at_node(node))?,
-            );
-        }
-    }
-    sort_in_interface_order(&mut inputs, |input| (input.label(), &input.contract.id));
-    Ok(inputs)
-}
-
 /// The instance of the rule `entry` that `node` places, its system knowing it by `id`, with its
 /// toggles: a user error naming the UiNode when the rule does not load, or does not compile in
 /// the scene's dimension. Its filter is read apart, once its scene's packs are known
@@ -996,7 +979,7 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
 }
 
 /// What a particle scene takes and gives: an input per Input UiNode, in
-/// [`sort_in_interface_order`], then its minimum rate ([`MIN_RATE_INPUT`]),
+/// order (`input_slots`), then its minimum rate ([`MIN_RATE_INPUT`]),
 /// then the inherited roles its system and the UiNodes its rules, its
 /// population, its Table spawners, its packs and its renderer read; its
 /// particle Table out (and for a pool, its deaths Table and the event of its
