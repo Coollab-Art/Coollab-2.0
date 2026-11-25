@@ -121,8 +121,10 @@ pub(super) struct Renderer {
 /// than called, behaving like one rule. Its rules, populations, Table spawners and - while its
 /// "include renderers" toggle is on - its renderers join its host's system, their ids starting
 /// with its `path`, its own implicit renderer never; each of its toggles turned off turns off
-/// that role on every rule of it, and its filter applies to all of them and to its renderers, on
-/// top of their own. The host's mode, capacity, dimension and minimum rate apply.
+/// that role on every rule of it. Its rules and renderers reach the particles of its own sources
+/// only - an Init rule joining their births alone - or with no source of its own, every particle
+/// of its host; its filter applies to all of them on top of that, and of their own. The host's
+/// mode, capacity, dimension and minimum rate apply.
 pub(super) struct Pack<'a> {
     /// The scene placing it, and its UiNode there.
     pub host: ParticleSceneParts<'a>,
@@ -384,10 +386,21 @@ impl<'a> ParticleSystemUiNodes<'a> {
         {
             instance.undriven.extend(undriven.iter().copied());
         }
-        let sources = (inlined.iter())
+        let sources: Vec<MemberId> = (inlined.iter())
             .filter(|member| member.is_source())
             .map(|member| member.id().clone())
             .collect();
+        // Its rules and renderers reach its own sources' particles only; a pack of no source,
+        // rules composed together, every particle of its host, as if placed there.
+        if !sources.is_empty() {
+            let reach = ParticleFilter {
+                sources: sources.clone(),
+                condition: None,
+            };
+            self.members.retain_mut(|member| {
+                !member.id().packs.starts_with(&pack_path) || member.narrow_filter(&reach)
+            });
+        }
         if !include_renderers {
             self.members.retain(|member| {
                 !(member.id().packs.starts_with(&pack_path)
@@ -2409,5 +2422,83 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         let named: Vec<NodeId> = writers.iter().map(|writer| *writer.id()).collect();
         assert_eq!(named.len(), 2, "{named:?}");
         assert!(named.contains(&NodeId::new(0, 1)) && named.contains(&NodeId::new(0, 2)));
+    }
+
+    /// An Init rule in a pack holding a spawner joins the births of that spawner only, never
+    /// those of the host's spawner.
+    #[test]
+    fn an_init_rule_in_a_pack_joins_only_its_pack_s_spawner() {
+        const INIT_POSITION: RuleId = RuleId::from_raw(16);
+        let rules = rules_with(INIT_POSITION, INIT_POSITION_RULE);
+        let scenes = with_pack(
+            scenes(),
+            &rules,
+            vec![
+                UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+                UiNodeKind::Rule(RuleCall {
+                    entry: INIT_POSITION,
+                }),
+            ],
+        );
+        let ui_graph = graph(vec![
+            UiNodeKind::Scene(SceneCall::new(PACK)),
+            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+        ]);
+        let system = system_nodes(&ui_graph, &scenes, &rules);
+        let plan = DtnParticleSystem::plan_of(Dimension::Two, &system.sources()).unwrap();
+        let joined_by = |spawner: MemberId| {
+            (plan.births.iter())
+                .find(|birth| *birth.source.id() == spawner)
+                .map(|birth| birth.init_order.clone())
+                .unwrap()
+        };
+        assert_eq!(joined_by(packed(1, 1)), [packed(1, 2)]);
+        assert!(joined_by(MemberId::of_ui_node(NodeId::new(0, 2))).is_empty());
+    }
+
+    /// A pack of rules only, holding no source, reaches every particle of its host, as its rules
+    /// placed in the host would.
+    #[test]
+    fn a_pack_with_no_source_reaches_its_host_s_sources() {
+        const PUSH: RuleId = RuleId::from_raw(15);
+        let rules = rules_with(PUSH, PUSH_RULE);
+        let scenes = with_pack(
+            scenes(),
+            &rules,
+            vec![UiNodeKind::Rule(RuleCall { entry: PUSH })],
+        );
+        let ui_graph = graph(vec![
+            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+            UiNodeKind::Scene(SceneCall::new(PACK)),
+        ]);
+        let system = system_nodes(&ui_graph, &scenes, &rules);
+        let push = (system.rules()).find(|instance| instance.id == packed(2, 1));
+        assert!(push.unwrap().filter.lets_every_particle_pass());
+    }
+
+    /// A Force rule in a pack holding a spawner pushes the particles of that spawner only.
+    #[test]
+    fn a_force_rule_in_a_pack_reaches_its_pack_s_source_only() {
+        const PUSH: RuleId = RuleId::from_raw(15);
+        let rules = rules_with(PUSH, PUSH_RULE);
+        let scenes = with_pack(
+            scenes(),
+            &rules,
+            vec![
+                UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+                UiNodeKind::Rule(RuleCall { entry: PUSH }),
+            ],
+        );
+        let ui_graph = graph(vec![
+            UiNodeKind::Scene(SceneCall::new(PACK)),
+            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+        ]);
+        let system = system_nodes(&ui_graph, &scenes, &rules);
+        let push = (system.rules()).find(|instance| instance.id == packed(1, 2));
+        assert_eq!(push.unwrap().filter.sources, [packed(1, 1)]);
+        let (graph, warnings) =
+            build_particle_preview_graph(&ui_graph, &scenes, &rules, Dimension::Two).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        compile(graph);
     }
 }

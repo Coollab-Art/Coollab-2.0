@@ -1,9 +1,9 @@
 //! A fountain particle scene - a Spray thrown from its Origin input, its particles made big by
 //! Init Radius, under Gravity, drawn by soft Sprites (hardness 0) - placed twice as a pack in
 //! another particle scene: from the left and from the right, each placement its own particles,
-//! drawn apart, each filtered to its own source so that its Init Radius joins only its own births
-//! (unfiltered, the two would set the radius of the same particles, a conflict). Each brings its
-//! renderer, which its filter narrows to its own particles. Frame 60 is a second in.
+//! drawn apart. A pack's rules and renderers reach its own particles only: each Init Radius joins
+//! its own births alone, so the two set no particle's radius twice, and each brings its renderer,
+//! drawing its own particles. Frame 60 is a second in.
 //! `pack_without_its_renderers` is the same with neither bringing its renderer.
 
 use crate::Result;
@@ -49,11 +49,6 @@ pub fn project(bring_renderers: bool) -> Result<Project> {
                 Value::Bool(BoolValue(bring_renderers)),
             )]
             .into(),
-            // Its rules and renderers on its own particles: a pack is one source, all its own.
-            filter: ParticleFilter {
-                sources: vec![NodeId::new(0, counter)],
-                condition: None,
-            },
             ..ui_node(counter, label, UiNodeKind::Scene(SceneCall::new(FOUNTAIN)))
         })
     };

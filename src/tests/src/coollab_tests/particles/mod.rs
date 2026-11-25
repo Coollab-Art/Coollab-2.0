@@ -7,6 +7,7 @@ coollab_tests!(
     coloured_by_source,
     falling_words,
     gravity_on_one_source,
+    pack_colours_its_own,
     pack_with_its_renderers,
     pack_without_its_renderers,
     recoloured_when_old,
