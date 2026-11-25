@@ -1503,7 +1503,7 @@ mod scenes_of_numbers {
             OutputDeclaration, ValueDeclaration, graph_interface,
         };
         use slots::prelude::{FrequencyValue, NumberValue, Value};
-        use slots::{BoundTypes, ClockRole, EditingSpec, InheritedRole, ValueRange};
+        use slots::{BoundTypes, ClockRole, EditingSpec, InheritedRole};
 
         const CHILD_ID: SceneId = SceneId::from_raw(30);
         const PREDICATE_ID: SceneId = SceneId::from_raw(31);
@@ -1586,7 +1586,7 @@ mod scenes_of_numbers {
                     node.input_default = Some(Value::Number(NumberValue(2.0)));
                 }),
                 edited(&|_, input| {
-                    input.editing_spec.soft_range = Some(ValueRange::new(-1.0, 1.0));
+                    input.editing_spec = EditingSpec::of_soft_range(-1.0, 1.0);
                 }),
             ];
             for edited in interface_only_edits {

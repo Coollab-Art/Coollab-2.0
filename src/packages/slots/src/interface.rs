@@ -1,6 +1,6 @@
 use crate::prelude::Value;
 use crate::{
-    Accepts, Archetype, ArchetypePart, EditingSpec, FunctionSlot, InheritedRole, InputContent,
+    Accepts, Archetype, ArchetypePart, Domain, EditingSpec, FunctionSlot, InheritedRole, InputContent,
     InputSlotContract, OptionId, OutputContent, OutputSlotContract, Produces, Role, Signature,
     SimpleType, SlotId, SlotPath,
 };
@@ -18,6 +18,11 @@ pub struct InputSlot {
     /// Not in its contract: a value a UI sets, read from the value store, so
     /// changing it recompiles nothing.
     pub default: Option<Value>,
+    /// The value at which it leaves what it acts on unchanged (a blur's
+    /// radius 0, a gain's 1), its type's when set. Outside the contract for
+    /// the reason `default` is: nothing compiled reads it. A number's
+    /// control fills from it; a bypass or a fade between scenes will read it.
+    pub identity: Option<Value>,
     pub editing_spec: EditingSpec,
 }
 
@@ -47,8 +52,18 @@ impl InputSlot {
             label: None,
             description: None,
             default: None,
+            identity: None,
             editing_spec: EditingSpec::default(),
         }
+    }
+
+    /// The values it can receive: its declared domain, or its kind's; `None`
+    /// for an input with none (a colour, an image).
+    pub fn domain(&self) -> Option<Domain> {
+        let simple = self.contract.simple()?;
+        simple
+            .domain
+            .or_else(|| Domain::of_kind(simple.slot_type.kind()))
     }
 
     /// Fed where nothing is wired by `default`, edited as `editing_spec`

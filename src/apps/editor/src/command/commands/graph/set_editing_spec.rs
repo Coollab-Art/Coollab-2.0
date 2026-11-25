@@ -11,7 +11,8 @@ use utils::{Result, internal_error};
 
 /// Set how the value of a Value UiNode, or the default of an Input UiNode -
 /// and the values the UiNodes placing its scene set on that input - is
-/// edited: its soft range, its step. Not the value itself
+/// edited: its soft range, its scale and drag speed, its step, its
+/// precision. Not the value itself
 /// (`graph.set_pin_value` on its input `own_value`). Consecutive specs on the
 /// same UiNode merge into one undo entry, which `EndEntry` with the same key
 /// closes.
@@ -19,8 +20,10 @@ use utils::{Result, internal_error};
 #[serde(deny_unknown_fields)]
 pub struct SetEditingSpec {
     pub node: NodeId,
-    /// `{"soft_range": {"min": 0, "max": 1}, "step": 0.1}`, any part left
-    /// out: as `document.dump` shows a UiNode's.
+    /// `{"soft_range": {"min": 0, "max": null}, "drag_speed": 0.5, "step": 0.1}`
+    /// (`null` an infinite end), or on a log scale `{"scale": "log",
+    /// "drag_log_speed": 0.2}` (decades per cm); any part left out: as
+    /// `document.dump` shows a UiNode's.
     pub editing_spec: EditingSpec,
 }
 

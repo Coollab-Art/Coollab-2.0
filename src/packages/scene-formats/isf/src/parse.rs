@@ -28,7 +28,6 @@ pub fn parse_isf(isf_text: &str) -> Result<ParsedIsf<'_>> {
     let warnings = version_warning
         .into_iter()
         .chain(absolute_import_warnings(&header))
-        .chain(one_sided_range_warnings(&header))
         .collect();
     Ok(ParsedIsf {
         header,
@@ -56,34 +55,6 @@ fn absolute_import_warnings(header: &Header) -> Vec<Error> {
                 image.PATH
             )
             .fix("give its path relative to the ISF file, and keep the image next to it")
-        })
-        .collect()
-}
-
-/// A slider spans a MIN and a MAX: an input declaring one alone gets no
-/// range, the bound it declares ignored.
-fn one_sided_range_warnings(header: &Header) -> Vec<Error> {
-    header
-        .INPUTS
-        .iter()
-        .filter_map(|input| {
-            let (has_min, has_max) = match &input.input_type {
-                InputType::Float { MIN, MAX, .. } => (MIN.is_some(), MAX.is_some()),
-                InputType::Point2D { MIN, MAX, .. } => (MIN.is_some(), MAX.is_some()),
-                _ => return None,
-            };
-            let (given, missing) = match (has_min, has_max) {
-                (true, false) => ("MIN", "MAX"),
-                (false, true) => ("MAX", "MIN"),
-                (true, true) | (false, false) => return None,
-            };
-            Some(
-                user_error!(
-                    "the input '{}' gives a {given} but no {missing}, so its slider spans no range",
-                    input.NAME
-                )
-                .fix(format!("give it a {missing} too")),
-            )
         })
         .collect()
 }
@@ -685,24 +656,6 @@ void main() {{}}"#
         }
         let text = isf_with("textures/noise.png");
         assert!(parse_isf(&text).unwrap().warnings.is_empty());
-    }
-
-    /// A slider needs both ends: the one bound given alone is ignored.
-    #[test]
-    fn an_input_with_one_bound_of_its_range_warns() {
-        let isf_with = |input: &str| {
-            format!(
-                r#"/*{{"ISFVSN": "2", "INPUTS": [{{"NAME": "x", "TYPE": "float"{input}}}]}}*/ void main() {{}}"#
-            )
-        };
-        for one_sided in [r#", "MIN": 1.0"#, r#", "MAX": 1.0"#] {
-            let text = isf_with(one_sided);
-            assert_eq!(parse_isf(&text).unwrap().warnings.len(), 1, "{one_sided}");
-        }
-        for warned_of_nothing in ["", r#", "MIN": 0.0, "MAX": 1.0"#] {
-            let text = isf_with(warned_of_nothing);
-            assert!(parse_isf(&text).unwrap().warnings.is_empty());
-        }
     }
 
     #[test]

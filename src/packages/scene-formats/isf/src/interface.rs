@@ -160,13 +160,16 @@ fn input_slot(
         )),
         input_type => {
             let encoding = value_encoding(input_type)?;
-            let (default, editing_spec) = value_input_of_type(input_type)?;
+            let (default, identity, editing_spec) = value_input_of_type(input_type)?;
             let contract = InputSlotContract::new(
                 id,
                 SimpleType::storing(&encoding, Shape::Single),
                 Accepts::only(encoding),
             );
-            InputSlot::new(contract).with_default(default, editing_spec)
+            InputSlot {
+                identity,
+                ..InputSlot::new(contract).with_default(default, editing_spec)
+            }
         }
     };
     slot.contract.role = role;
@@ -384,13 +387,13 @@ mod tests {
         assert_eq!(options, ["soft_light", "soft_light_2"]);
     }
 
-    /// An input's DEFAULT is its semantics, its MIN and MAX
-    /// only where a slider spans, a long's LABELS its dropdown; an image has
-    /// no default, only a wire feeds it.
+    /// An input's DEFAULT and IDENTITY are its semantics, its MIN and MAX
+    /// only where a control spans, either alone an end of it, a long's LABELS
+    /// its dropdown; an image has no default, only a wire feeds it.
     #[test]
     fn an_input_s_default_stands_apart_from_how_it_is_edited() {
-        use slots::ValueRange;
         use slots::prelude::{EnumValue, NumberValue, Value};
+        use slots::{SoftRange, ValueRange};
         let (interface, _) = interface(
             r#"{ "NAME": "amount", "TYPE": "float", "DEFAULT": 0.25, "IDENTITY": 0.0, "MIN": -1.0, "MAX": 2.0 },
                { "NAME": "lonely", "TYPE": "float", "MIN": 3.0 },
@@ -401,12 +404,16 @@ mod tests {
             panic!("four inputs and the render size");
         };
         assert_eq!(amount.default, Some(Value::Number(NumberValue(0.25))));
+        assert_eq!(amount.identity, Some(Value::Number(NumberValue(0.0))));
         assert_eq!(
-            amount.editing_spec.soft_range,
+            amount.editing_spec.soft_range.finite(),
             Some(ValueRange::new(-1.0, 2.0))
         );
         assert_eq!(amount.contract.simple().unwrap().domain, None);
-        assert_eq!(lonely.editing_spec.soft_range, None);
+        assert_eq!(
+            lonely.editing_spec.soft_range,
+            SoftRange::verified(Some(3.0), None).unwrap()
+        );
         let Some(Value::Enum(selected)) = &mode.default else {
             panic!("a long defaults to one of its options");
         };

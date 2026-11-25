@@ -24,6 +24,10 @@ pub struct DeclaredInput {
     /// first option.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<serde_json::Value>,
+    /// The value at which it leaves what it acts on unchanged, written as `default` is
+    /// (`InputSlot::identity`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub domain: Option<Domain>,
     /// An Enum's options, as the slot's contract lists them.
@@ -103,7 +107,29 @@ impl DeclaredInput {
         let mut slot = InputSlot::new(contract).with_default(default, editing_spec);
         slot.label = self.label.clone();
         slot.description = self.description.clone();
+        slot.identity = self.identity_value(&slot)?;
         Ok(slot)
+    }
+
+    /// Its identity, read as its default is, and inside its domain.
+    fn identity_value(&self, slot: &InputSlot) -> Result<Option<Value>> {
+        let Some(payload) = &self.identity else {
+            return Ok(None);
+        };
+        let kind = *self.slot_type.kind();
+        if kind == TypeKind::Enum {
+            return Err(unsupported_error!("an Enum's identity"));
+        }
+        let identity = Value::from_payload(kind, payload).context("reading its identity")?;
+        if let (Some(domain), Some(components)) = (slot.domain(), identity.float_components()) {
+            for component in components {
+                if domain.fitted(*component, kind)? != *component {
+                    return Err(user_error!("its identity {component} is outside its domain")
+                        .fix("pick an identity inside its domain, or widen the domain"));
+                }
+            }
+        }
+        Ok(Some(identity))
     }
 
     /// An image: no default, domain, options nor editing, which only a value has.
@@ -115,12 +141,13 @@ impl DeclaredInput {
             ));
         }
         if self.default.is_some()
+            || self.identity.is_some()
             || self.domain.is_some()
             || !self.options.is_empty()
             || !is_default_editing(&self.editing)
         {
             return Err(user_error!(
-                "an image declares a default, a domain, options or how it is edited"
+                "an image declares a default, an identity, a domain, options or how it is edited"
             )
             .fix("remove them: an image is wired in, never typed"));
         }

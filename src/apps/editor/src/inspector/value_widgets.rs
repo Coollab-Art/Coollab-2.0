@@ -1,6 +1,7 @@
 use egui::{Response, RichText, Ui};
 use slots::prelude::*;
-use slots::{ColorSpace, EditingSpec, ValueRange};
+use slots::{ColorSpace, EditingSpec, SoftRange, ValueRange};
+use utils::FloatBits;
 
 /// A widget editing `value` as `spec` says, what it holds once edited, and
 /// whether the gesture ended (a drag released, a click, the picker closed);
@@ -15,7 +16,7 @@ pub(super) fn value_widget(
     value: &Value,
     spec: &EditingSpec,
 ) -> Option<(Value, bool)> {
-    let soft_range = spec.soft_range_or_fallback(value.kind());
+    let soft_range = spec.soft_range.finite().unwrap_or(ValueRange::new(0.0, 1.0));
     let drag_ended = |response: &Response| response.drag_stopped() || response.lost_focus();
     let mut edited = value.clone();
     let released = if let Some(components) = edited.float_components_mut() {
@@ -207,5 +208,33 @@ pub(super) fn range_drags(ui: &mut Ui, range: &mut ValueRange, released: &mut bo
     for end in [&mut range.min.0, &mut range.max.0] {
         let response = ui.add(egui::DragValue::new(end).speed(speed));
         *released |= response.drag_stopped() || response.lost_focus();
+    }
+}
+
+/// A drag per end of `range`, each with a toggle making it infinite; an end
+/// made finite starts at `value_now`. Dragging one end past the other moves
+/// that one along, so the range is never empty.
+pub(super) fn soft_range_ends(
+    ui: &mut Ui,
+    range: &mut SoftRange,
+    value_now: f64,
+    released: &mut bool,
+) {
+    let speed = drag_speed(range.finite().unwrap_or(ValueRange::new(0.0, 1.0)));
+    for (end, label) in [(&mut range.min, "no min"), (&mut range.max, "no max")] {
+        let mut infinite = end.is_none();
+        if ui.checkbox(&mut infinite, label).changed() {
+            *end = (!infinite).then_some(FloatBits(value_now));
+            *released = true;
+        }
+        if let Some(FloatBits(end)) = end {
+            let response = ui.add(egui::DragValue::new(end).speed(speed));
+            *released |= response.drag_stopped() || response.lost_focus();
+        }
+    }
+    if let (Some(min), Some(max)) = (&mut range.min, &mut range.max)
+        && min.0 > max.0
+    {
+        *max = *min;
     }
 }

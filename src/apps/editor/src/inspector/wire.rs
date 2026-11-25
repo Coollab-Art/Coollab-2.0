@@ -9,9 +9,9 @@ use crate::wire_conversion::ChoiceLabel;
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
-    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DomainFit, EditingSpec,
-    FrequencyUnit, NormalizedToNumber, RadianceToColor, Rounding, Tempo, TimeUnit, TruthThreshold,
-    TypeKind, ValueRange, WireReading,
+    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DomainFit, FrequencyUnit,
+    NormalizedToNumber, RadianceToColor, Rounding, Tempo, TimeUnit, TruthThreshold, ValueRange,
+    WireReading,
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
@@ -57,12 +57,14 @@ pub(super) fn show_wire(
     else {
         return hint(ui, "The input it feeds is gone.");
     };
-    let target_spec = &target.editing_spec;
+    let target_range = (target.editing_spec)
+        .display_range(target.domain().as_ref())
+        .finite();
     let mut edited = current;
     let mut released = false;
     ui.push_id(("inspector_wire", wire), |ui| {
         if let Some(reading) = &mut edited.kind {
-            reading_editor(ui, reading, target_spec, &mut released);
+            reading_editor(ui, reading, target_range, &mut released);
         }
         if let Some(input_removal) = offer.alpha_removal() {
             alpha_editor(ui, &mut edited.alpha, input_removal, &mut released);
@@ -85,12 +87,12 @@ pub(super) fn show_wire(
     command_button::<ResetWireConversion>(ui, commands, egui::Button::new("Reset to its default"));
 }
 
-/// `reading`, the reading of a wire into an input edited as `target_spec`
-/// says.
+/// `reading`, the reading of a wire into an input showing `target_range`
+/// (`EditingSpec::display_range`, when it has both ends).
 fn reading_editor(
     ui: &mut Ui,
     reading: &mut WireReading,
-    target_spec: &EditingSpec,
+    target_range: Option<ValueRange>,
     released: &mut bool,
 ) {
     match reading {
@@ -103,11 +105,9 @@ fn reading_editor(
             );
         }
         WireReading::NormalizedToNumber(reading) => {
-            let soft_range = target_spec.soft_range;
-            let default_range = target_spec.soft_range_or_fallback(TypeKind::Number);
             let current_range = match reading {
                 NormalizedToNumber::Remap(range) => *range,
-                NormalizedToNumber::AsIs => default_range,
+                NormalizedToNumber::AsIs => target_range.unwrap_or(ValueRange::new(0.0, 1.0)),
             };
             variant_dropdown(
                 ui,
@@ -120,16 +120,16 @@ fn reading_editor(
             );
             if let NormalizedToNumber::Remap(range) = reading {
                 range_editor(ui, "Onto", range, released);
-                if let Some(soft_range) = soft_range {
+                if let Some(target_range) = target_range {
                     if ui.button("Reset to the input's range").clicked() {
-                        *range = soft_range;
+                        *range = target_range;
                     }
-                    if *range != soft_range {
+                    if *range != target_range {
                         hint(
                             ui,
                             &format!(
                                 "The input usually takes {} to {}.",
-                                soft_range.min.0, soft_range.max.0
+                                target_range.min.0, target_range.max.0
                             ),
                         );
                     }
