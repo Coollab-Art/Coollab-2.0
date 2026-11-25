@@ -26,6 +26,24 @@ pub struct FrameContext<'a> {
 }
 
 impl FrameContext<'_> {
+    /// `taken` itself when its taker holds it alone, counted as an in-place
+    /// write; otherwise what `otherwise` makes of it - a copy, a fresh
+    /// allocation. The one place a write or a reuse of a pooled resource
+    /// decides between the two (`225-Ownership and In-Place Writes.md`).
+    pub fn reuse_or<Handle: PooledHandle>(
+        &mut self,
+        (taken, holding): (Handle, Holding),
+        otherwise: impl FnOnce(Handle, &mut Self) -> Result<Handle>,
+    ) -> Result<Handle> {
+        match holding {
+            Holding::Alone => {
+                self.frame.count(Counter::InPlaceWrites);
+                Ok(taken)
+            }
+            Holding::Shared => otherwise(taken, self),
+        }
+    }
+
     /// Textures come from here, never `device.create_texture()`.
     pub fn acquire_texture(&self, spec: &TextureSpec) -> Result<PooledTexture> {
         self.store.acquire_texture(self.gpu, spec)

@@ -115,24 +115,24 @@ impl CountData {
     /// it is on the GPU and held alone, otherwise a copy of it, a known one
     /// uploaded (`225-Ownership and In-Place Writes.md`).
     pub(crate) fn into_writable(self, ctx: &mut FrameContext<'_>) -> Result<GpuCount> {
-        let source = match self {
-            CountData::OnGpu(count) if count.buffer.is_uniquely_held() => {
-                ctx.frame.count(Counter::InPlaceWrites);
-                return Ok(count);
-            }
+        let GpuCount { buffer, capacity } = match self {
             CountData::OnGpu(count) => count,
             CountData::Known(count) => return GpuCount::new(upload_count(count, ctx)?),
         };
-        let copy = ctx
-            .store
-            .acquire_buffer(ctx.gpu, &storage_buffer_spec(COUNT_SIZE_IN_BYTES))?;
-        ctx.frame.count(Counter::BufferCopies);
-        ctx.frame
-            .encoder()
-            .copy_buffer_to_buffer(&source.buffer, 0, &copy, 0, COUNT_SIZE_IN_BYTES);
+        let holding = buffer.holding();
+        let written = ctx.reuse_or((buffer, holding), |shared, ctx| {
+            let copy = ctx
+                .store
+                .acquire_buffer(ctx.gpu, &storage_buffer_spec(COUNT_SIZE_IN_BYTES))?;
+            ctx.frame.count(Counter::BufferCopies);
+            ctx.frame
+                .encoder()
+                .copy_buffer_to_buffer(&shared, 0, &copy, 0, COUNT_SIZE_IN_BYTES);
+            Ok(copy)
+        })?;
         Ok(GpuCount {
-            buffer: copy,
-            ..source
+            buffer: written,
+            capacity,
         })
     }
 

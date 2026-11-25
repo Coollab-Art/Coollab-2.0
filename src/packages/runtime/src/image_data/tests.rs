@@ -1056,6 +1056,24 @@ fn a_storage_texture_held_alone_is_written_in_place() {
     });
 }
 
+/// A texture is handed over alone when nothing else holds it, and shared
+/// while a clone is held elsewhere.
+#[test]
+fn a_texture_is_handed_over_alone_only_when_nothing_else_holds_it() {
+    let runtime = Runtime::new_headless().unwrap();
+    let store = CacheStore::default();
+    in_frame(&runtime, &store, 1, |ctx| {
+        let (_, holding) = storage_image(ctx)
+            .into_gpu_texture(storage_target(), ctx)
+            .unwrap();
+        assert_eq!(holding, Holding::Alone);
+        let shared = storage_image(ctx);
+        let _kept = shared.clone();
+        let (_, holding) = shared.into_gpu_texture(storage_target(), ctx).unwrap();
+        assert_eq!(holding, Holding::Shared);
+    });
+}
+
 /// A storage texture something else also holds is copied, and the copy
 /// holds its content.
 #[test]

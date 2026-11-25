@@ -10,7 +10,6 @@
 //! alternatives rejected: `296-GPU Radix Sort.md`.
 
 use super::BufferData;
-use crate::counters::Counter;
 use crate::gpu::indirect::Dispatch;
 use crate::gpu::storage_pass::{BufferAccess, BufferPipeline};
 use crate::prelude::*;
@@ -244,24 +243,20 @@ impl Sorted {
     }
 
     fn new(buffer: BufferData, moves: usize, ctx: &mut FrameContext<'_>) -> Result<Self> {
-        let is_held_alone = buffer.gpu_buffer_held_alone(U32).is_some();
-        let (input, size_in_bytes) = buffer.to_gpu_buffer(U32, ctx)?;
-        drop(buffer);
+        let (input, size_in_bytes, holding) = buffer.into_gpu_buffer(U32, ctx)?;
+        let acquire = |ctx: &mut FrameContext<'_>| {
+            ctx.store
+                .acquire_buffer(ctx.gpu, &super::storage_buffer_spec(size_in_bytes))
+        };
         let ping_pong = if moves == 0 {
             None
         } else {
-            let acquire = || {
-                ctx.store
-                    .acquire_buffer(ctx.gpu, &super::storage_buffer_spec(size_in_bytes))
-            };
-            let first = acquire()?;
+            let first = acquire(ctx)?;
+            // Moved into once, never into the second: it stands for the input.
             let second = if moves == 1 {
                 input.clone()
-            } else if is_held_alone {
-                ctx.frame.count(Counter::InPlaceWrites);
-                input.clone()
             } else {
-                acquire()?
+                ctx.reuse_or((input.clone(), holding), |_, ctx| acquire(ctx))?
             };
             Some([first, second])
         };

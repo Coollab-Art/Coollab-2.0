@@ -346,11 +346,10 @@ impl BufferData {
     }
 
     /// The buffer an op writes as `element`, under `key`, the op's output
-    /// key: itself when it is on the GPU in that encoding and the op holds
-    /// it alone (`GpuContext::take`), otherwise a copy of what
-    /// `to_gpu_buffer` binds - a constant column is uploaded once, and
-    /// copied on the GPU by every write. WGSL has no write-only storage
-    /// buffer, so a write always keeps the content. See
+    /// key: itself when the op holds it alone (`into_gpu_buffer`),
+    /// otherwise a copy of what `to_gpu_buffer` binds - a constant column
+    /// is uploaded once, and copied on the GPU by every write. WGSL has no
+    /// write-only storage buffer, so a write always keeps the content. See
     /// `225-Ownership and In-Place Writes.md`.
     pub fn into_writable(
         self,
@@ -358,43 +357,57 @@ impl BufferData {
         element: Encoding,
         ctx: &mut FrameContext<'_>,
     ) -> Result<BufferData> {
-        if self.gpu_buffer_held_alone(element).is_some() {
-            ctx.frame.count(Counter::InPlaceWrites);
-            return Ok(BufferData { key, ..self });
-        }
-        let (source, size_in_bytes) = self.to_gpu_buffer(element, ctx)?;
-        if !source.usage().contains(wgpu::BufferUsages::COPY_SRC) {
-            return Err(internal_error!(
-                "a buffer is shared but cannot be copied: it lacks COPY_SRC"
-            ));
-        }
-        let copy = ctx
-            .store
-            .acquire_buffer(ctx.gpu, &storage_buffer_spec(size_in_bytes))?;
-        ctx.frame.count(Counter::BufferCopies);
-        ctx.frame
-            .encoder()
-            .copy_buffer_to_buffer(&source, 0, &copy, 0, size_in_bytes);
-        // A copy holds as many elements as what it copies.
-        match self.count()? {
-            CountData::Known(_) => BufferData::from_gpu(key, copy, size_in_bytes, element),
+        // What it writes holds as many elements as it held.
+        let count = self.count()?;
+        let (buffer, size_in_bytes, holding) = self.into_gpu_buffer(element, ctx)?;
+        let written = ctx.reuse_or((buffer, holding), |shared, ctx| {
+            if !shared.usage().contains(wgpu::BufferUsages::COPY_SRC) {
+                return Err(internal_error!(
+                    "a buffer is shared but cannot be copied: it lacks COPY_SRC"
+                ));
+            }
+            let copy = ctx
+                .store
+                .acquire_buffer(ctx.gpu, &storage_buffer_spec(size_in_bytes))?;
+            ctx.frame.count(Counter::BufferCopies);
+            ctx.frame
+                .encoder()
+                .copy_buffer_to_buffer(&shared, 0, &copy, 0, size_in_bytes);
+            Ok(copy)
+        })?;
+        match count {
+            CountData::Known(_) => BufferData::from_gpu(key, written, size_in_bytes, element),
             CountData::OnGpu(count) => {
-                BufferData::from_gpu_counted(key, copy, size_in_bytes, element, count)
+                BufferData::from_gpu_counted(key, written, size_in_bytes, element, count)
             }
         }
     }
 
-    /// Its buffer on the GPU, when it holds its elements there as `element`
-    /// and nothing else holds it: what a pass may write in place.
-    fn gpu_buffer_held_alone(&self, element: Encoding) -> Option<&PooledBuffer> {
-        match &self.content {
-            BufferContent::Gpu { buffer, .. }
-                if self.encoding == element && buffer.is_uniquely_held() =>
-            {
-                Some(buffer)
+    /// Its buffer on the GPU holding its elements as `element` - what
+    /// `to_gpu_buffer` binds - and their size, this handle given up; and
+    /// whether the caller now holds that buffer alone, and so may write it
+    /// or reuse its memory, or shares it and may only read it. An upload or
+    /// a conversion is always shared: the store keeps it under its key.
+    /// Only the caller knows whether it writes it, so it decides through
+    /// `FrameContext::reuse_or`. See `225-Ownership and In-Place Writes.md`.
+    pub fn into_gpu_buffer(
+        self,
+        element: Encoding,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<(PooledBuffer, u64, Holding)> {
+        let (buffer, size_in_bytes) = match self.content {
+            BufferContent::Gpu {
+                buffer,
+                size_in_bytes,
+                ..
+            } if self.encoding == element => (buffer, size_in_bytes),
+            BufferContent::Cpu(_) | BufferContent::Text(_) | BufferContent::Gpu { .. } => {
+                self.to_gpu_buffer(element, ctx)?
             }
-            BufferContent::Cpu(_) | BufferContent::Text(_) | BufferContent::Gpu { .. } => None,
-        }
+        };
+        // Asked once the handle it came from is gone.
+        let holding = buffer.holding();
+        Ok((buffer, size_in_bytes, holding))
     }
 
     /// Itself, its length the count `count` - which a pass appending its
@@ -821,6 +834,27 @@ mod tests {
                 *copy.to_gpu_buffer(VECTOR2, ctx).unwrap().0,
                 *kept.to_gpu_buffer(VECTOR2, ctx).unwrap().0
             );
+        });
+    }
+
+    /// A GPU buffer is handed over alone when nothing else holds it, and
+    /// shared while a clone is held elsewhere.
+    #[test]
+    fn a_gpu_buffer_is_handed_over_alone_only_when_nothing_else_holds_it() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let on_the_gpu = |ctx: &mut FrameContext<'_>| {
+                column(1)
+                    .into_writable(Key::of(&2u8), VECTOR2, ctx)
+                    .unwrap()
+            };
+            let (_, _, holding) = on_the_gpu(ctx).into_gpu_buffer(VECTOR2, ctx).unwrap();
+            assert_eq!(holding, Holding::Alone);
+            let shared = on_the_gpu(ctx);
+            let _kept = shared.clone();
+            let (_, _, holding) = shared.into_gpu_buffer(VECTOR2, ctx).unwrap();
+            assert_eq!(holding, Holding::Shared);
         });
     }
 

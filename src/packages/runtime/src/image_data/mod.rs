@@ -69,6 +69,17 @@ impl TextureSpec {
     }
 }
 
+/// `Alone` when the holder of `texture` may write it in place as
+/// `required`: it holds it alone, its usage and format fit, and it has no
+/// mip chain, whose levels a write would leave stale.
+fn writable_holding(texture: &PooledTexture, required: TextureRequirement) -> Holding {
+    if texture.spec().allows(required) && !texture.has_mip_chain() {
+        texture.holding()
+    } else {
+        Holding::Shared
+    }
+}
+
 #[derive(Clone)]
 pub struct CpuImage(pub Arc<image::DynamicImage>);
 
@@ -331,23 +342,25 @@ impl ImageData {
         required: TextureRequirement,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
-        match (&self.content, mode) {
-            (ImageContent::Gpu(texture), _)
-                if texture.is_uniquely_held()
-                    && texture.spec().allows(required)
-                    && !texture.has_mip_chain() =>
-            {
-                ctx.frame.count(Counter::InPlaceWrites);
-                Ok(ImageData { key, ..self })
+        let cpu = match self.content {
+            ImageContent::Gpu(texture) => {
+                let holding = writable_holding(&texture, required);
+                let written = ctx.reuse_or((texture, holding), |shared, ctx| match mode {
+                    WriteMode::Update => copied(&shared, required, ctx),
+                    WriteMode::Overwrite => ctx.acquire_texture(&writable_spec(
+                        shared.spec(),
+                        required,
+                        ctx.gpu.device.features(),
+                    )),
+                })?;
+                return Ok(ImageData::from_gpu(key, written, self.encoding));
             }
-            (ImageContent::Gpu(texture), WriteMode::Update) => Ok(ImageData::from_gpu(
-                key,
-                copied(texture, required, ctx)?,
-                self.encoding,
-            )),
+            ImageContent::Cpu(ref cpu) => cpu,
+        };
+        match mode {
             // A CPU image the op holds alone is uploaded straight into the
             // texture written, keeping no upload.
-            (ImageContent::Cpu(cpu), WriteMode::Update)
+            WriteMode::Update
                 if cpu.is_uniquely_held()
                     && required.format == texture_format_of(&self.encoding)?
                     && self.existing_upload(ctx).is_none() =>
@@ -355,7 +368,7 @@ impl ImageData {
                 ctx.frame.count(Counter::InPlaceWrites);
                 self.uploaded_into_writable(cpu, key, required, ctx)
             }
-            (ImageContent::Cpu(_), WriteMode::Update) => {
+            WriteMode::Update => {
                 let upload = self.to_gpu_texture(ctx)?;
                 Ok(ImageData::from_gpu(
                     key,
@@ -363,19 +376,39 @@ impl ImageData {
                     self.encoding,
                 ))
             }
-            (ImageContent::Gpu(texture), WriteMode::Overwrite) => {
-                let fresh = ctx.acquire_texture(&writable_spec(
-                    texture.spec(),
-                    required,
-                    ctx.gpu.device.features(),
-                ))?;
-                Ok(ImageData::from_gpu(key, fresh, self.encoding))
-            }
-            (ImageContent::Cpu(_), WriteMode::Overwrite) => {
+            WriteMode::Overwrite => {
                 let fresh = ctx.acquire_texture(&self.cpu_writable_spec(required, ctx)?)?;
                 Ok(ImageData::from_gpu(key, fresh, self.encoding))
             }
         }
+    }
+
+    /// The image as a texture fitting `required`, as `bindable_texture` gives
+    /// it, this handle given up; and whether the caller now holds that
+    /// texture alone, and so may write it or reuse its memory, or shares it
+    /// and may only read it. A mipmapped texture is always shared, since a
+    /// write would leave its levels stale; an upload too, since the store
+    /// keeps it under its key; a copy into `required.format` is the
+    /// caller's alone. Only the caller knows whether it writes it, so it
+    /// decides through `FrameContext::reuse_or`. See
+    /// `225-Ownership and In-Place Writes.md`.
+    pub fn into_gpu_texture(
+        self,
+        required: TextureRequirement,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<(PooledTexture, Holding)> {
+        let texture = match self.content {
+            ImageContent::Gpu(texture) => texture,
+            ImageContent::Cpu(_) => self.to_gpu_texture(ctx)?,
+        };
+        let texture = if texture.spec().allows(required) {
+            texture
+        } else {
+            copied(&texture, required, ctx)?
+        };
+        // Asked once the handle it came from is gone.
+        let holding = writable_holding(&texture, required);
+        Ok((texture, holding))
     }
 
     /// The image as a texture a pass binds as `required` without writing it:

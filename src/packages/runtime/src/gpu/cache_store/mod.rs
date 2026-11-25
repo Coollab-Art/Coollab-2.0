@@ -7,7 +7,9 @@ mod trim;
 pub(crate) use open_frame::OpenFrame;
 #[cfg(test)]
 pub(crate) use pool::texture_bytes;
-pub use pool::{BufferSpec, PooledBuffer, PooledTexture, TextureSpec, padded_buffer_size};
+pub use pool::{
+    BufferSpec, Holding, PooledBuffer, PooledHandle, PooledTexture, TextureSpec, padded_buffer_size,
+};
 
 use crate::counters::RuntimeCounters;
 use pool::{FreeLists, TextureAllocation};

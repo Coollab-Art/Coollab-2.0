@@ -206,20 +206,41 @@ impl<Allocation: PooledAllocation> Pooled<Allocation> {
     }
 }
 
-/// No other holder of `pooled` but this one. An allocation cloned through
-/// `Deref`, or a texture's view, is not counted.
-fn is_uniquely_held<Allocation: PooledAllocation>(pooled: &Arc<Pooled<Allocation>>) -> bool {
+/// Whether the holder of a handle on a pooled allocation is its only one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holding {
+    /// It may write the allocation in place, or reuse its memory.
+    Alone,
+    /// Another handle holds it too: it only reads it.
+    Shared,
+}
+
+/// A handle on an allocation the [`CacheStore`] lends: what a resource taken
+/// to be written or reused holds (`FrameContext::reuse_or`).
+pub trait PooledHandle {
+    /// `Alone` when no other handle of its kind holds its allocation. An
+    /// allocation cloned through `Deref`, or a texture's view, is not
+    /// counted.
+    fn holding(&self) -> Holding;
+}
+
+/// `PooledHandle::holding` for every kind of allocation.
+fn holding_of<Allocation: PooledAllocation>(pooled: &Arc<Pooled<Allocation>>) -> Holding {
     // Sound although pulls run on several threads, each with its own frame
     // encoder, and the pool's open frames only protect an allocation's last
     // drop: one shared across simulations is also held by this simulation's
     // working set or by the store, which keeps its count above 1.
-    Arc::strong_count(pooled) == 1
+    if Arc::strong_count(pooled) == 1 {
+        Holding::Alone
+    } else {
+        Holding::Shared
+    }
 }
 
 /// What dropping this holder of `pooled` returns to the free list: the
 /// allocation's bytes when it is the only holder, nothing otherwise.
 fn bytes_held_alone<Allocation: PooledAllocation>(pooled: &Arc<Pooled<Allocation>>) -> u64 {
-    if is_uniquely_held(pooled) {
+    if holding_of(pooled) == Holding::Alone {
         Allocation::bytes(&pooled.lent().spec)
     } else {
         0
@@ -395,13 +416,13 @@ impl<Allocation: PooledAllocation> Drop for Pooled<Allocation> {
 #[derive(Clone, Debug)]
 pub struct PooledTexture(Arc<Pooled<TextureAllocation>>);
 
-impl PooledTexture {
-    /// No other `PooledTexture` holds it. A `wgpu::Texture` cloned through
-    /// `Deref`, or a view, is not counted.
-    pub fn is_uniquely_held(&self) -> bool {
-        is_uniquely_held(&self.0)
+impl PooledHandle for PooledTexture {
+    fn holding(&self) -> Holding {
+        holding_of(&self.0)
     }
+}
 
+impl PooledTexture {
     pub fn spec(&self) -> TextureSpec {
         self.0.lent().spec
     }
@@ -469,12 +490,13 @@ impl std::ops::Deref for PooledTexture {
 #[derive(Clone, Debug)]
 pub struct PooledBuffer(Arc<Pooled<wgpu::Buffer>>);
 
-impl PooledBuffer {
-    /// No other `PooledBuffer` holds it, as `PooledTexture::is_uniquely_held`.
-    pub fn is_uniquely_held(&self) -> bool {
-        is_uniquely_held(&self.0)
+impl PooledHandle for PooledBuffer {
+    fn holding(&self) -> Holding {
+        holding_of(&self.0)
     }
+}
 
+impl PooledBuffer {
     /// As `PooledTexture::bytes_held_alone`.
     pub(crate) fn bytes_held_alone(&self) -> u64 {
         bytes_held_alone(&self.0)
