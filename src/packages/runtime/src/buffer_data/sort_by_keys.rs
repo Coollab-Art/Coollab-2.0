@@ -562,9 +562,11 @@ fn main(
         bin_starts[bin] = tile_offsets[bin * tiles + tile];
     }}
 
-    // Each subgroup ranks a run of keys of its own, in their order: a
-    // subgroup's keys of a digit counted in its slot, by the first of them
-    // in each round.
+    // Each subgroup ranks a run of keys of its own, in their order, a round
+    // of one key per lane at a time. In each round, the first lane of each
+    // set of peers (lanes holding the same digit) adds their number to its
+    // subgroup's count of that digit; each peer's rank is that count before
+    // the add, shuffled from that lane, plus its peers below.
     let below = lanes_below(lane);
     let first = tile * TILE + subgroup * KEYS_PER_INVOCATION * subgroup_size;
     var digits: array<u32, KEYS_PER_INVOCATION>;
@@ -576,7 +578,6 @@ fn main(
         if is_key {{
             digit = (source_{word}[index] >> SHIFT) & (BINS - 1u);
         }}
-        // The lanes holding a key of the same digit.
         var peers = subgroupBallot(is_key);
         for (var bit = 0u; bit < DIGIT_BITS; bit++) {{
             let is_set = ((digit >> bit) & 1u) == 1u;
@@ -592,8 +593,10 @@ fn main(
         }}
         digits[round] = digit;
         ranks[round] = subgroupShuffle(before, first_lane(peers)) + peers_below;
+        // The next round's adds see this one's: subgroup operations order
+        // no memory access, and an atomic orders only itself.
+        workgroupBarrier();
     }}
-    workgroupBarrier();
 
     // Each slot's counts replaced by the keys of the slots before, both
     // digits of a word at once: neither half carries into the other.
