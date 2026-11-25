@@ -27,6 +27,8 @@ pub(crate) use codegen::{Codegen, GeneratedNode, Lower, LowersTo};
 // With the runtime prelude glob-imported below, a name defined on both sides is
 // ambiguous and silently unreachable as `crate::ir::X`: a support type mirrored
 // on both sides needs a different name on each.
+/// With the DataNodes `compiler::ir::*` brings, what reaches their pins (`input_pin`).
+pub use crate::pin::InputPinGroup;
 pub use ir_nodes::*;
 pub(crate) use mip_chains::place_mip_chains;
 pub use ubo_layout::*;
@@ -34,8 +36,7 @@ pub use ubo_layout::*;
 use crate::Callee;
 use crate::data_graph::{AddressedOutputs, DataNode, TypedDataNode};
 use crate::pin::{
-    InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec,
-    OutputPins,
+    InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec, OutputPins,
 };
 use runtime::operations::prelude::*;
 use runtime::{NodeId, UiNodePath};

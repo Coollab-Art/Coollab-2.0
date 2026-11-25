@@ -10,7 +10,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use compiler::ir::*;
 use compiler::particles::DtnParticleSprites;
-use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
+use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use compiler::table::DtnRowCount;
 use slots::prelude::*;

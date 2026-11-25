@@ -15,7 +15,7 @@ use compiler::ir::*;
 use compiler::particles::{
     Dimension, DtnParticleSystem, MinRateFrom, ParticleSources, ParticleTableSpawner,
 };
-use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
+use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::table::DtnSortRows;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};

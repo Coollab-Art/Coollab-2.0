@@ -8,7 +8,7 @@
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
-use compiler::pin::{InputPinGroup, OutputPin};
+use compiler::pin::OutputPin;
 use runtime::operations::prelude::*;
 use slots::prelude::*;
 

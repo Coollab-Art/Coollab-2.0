@@ -10,7 +10,6 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, DtnConstantSampler, NO_ANISOTROPY};
 use compiler::ir::*;
-use compiler::pin::InputPinGroup;
 use runtime::operations::prelude::{MipmapMode, SamplerAddressModes, SamplerFilter};
 use slots::prelude::*;
 use slots::{Accepts, Encoding};

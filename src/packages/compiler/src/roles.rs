@@ -3,8 +3,9 @@
 //! `249-Role Parameters.md` and `250-Clock Roles.md`.
 
 use crate::Callee;
-use crate::data_graph::DataNode;
-use crate::pin::{InputPin, IntoOutputPin, OutputPin, StaticPinKind, TypedAtConstruction};
+use crate::pin::{
+    InputPin, InputPinGroup, IntoOutputPin, OutputPin, StaticPinKind, TypedAtConstruction,
+};
 use runtime::operations::prelude::{DataType, WithDataType};
 use slots::{InheritedRole, Role};
 use utils::{OptionExt, Result};
@@ -34,7 +35,7 @@ pub(crate) fn forwarded_role_inputs<'a>(
 /// role's type. A pin left unplugged - of another type, or given nothing -
 /// is for codegen to report.
 pub fn connect_role_inputs(
-    node: &mut dyn DataNode,
+    node: &mut dyn InputPinGroup,
     mut producer_of: impl FnMut(&InheritedRole) -> Option<OutputPin<TypedAtConstruction>>,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {

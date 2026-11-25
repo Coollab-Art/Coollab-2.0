@@ -560,11 +560,10 @@ pub fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
     (pin, result)
 }
 
-/// A value holding input pins: every DataNode, which `#[derive(DataNode)]`
-/// implements it for, a value whose pins depend on it - an enum, each variant
-/// its own pins, which its derive lists - in a DataNode field marked
-/// `#[data_node(pin_group)]`, or pins wired as a DataNode's are with no
-/// DataNode to hold them.
+/// Input pins, whatever holds them:
+/// - a DataNode, derived with `#[derive(DataNode)]`;
+/// - a `#[data_node(pin_group)]` field of one, an enum whose variants hold their own pins;
+/// - a bare `Vec<InputPin>`, pins wired as a DataNode's with no DataNode to hold them.
 pub trait InputPinGroup {
     fn input_pins(&self) -> Vec<&dyn InputPinView>;
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
@@ -583,8 +582,9 @@ pub trait InputPinGroup {
             .find(|pin| pin.name() == name);
         match pin {
             Some(pin) => Ok(PinConnector { pin }),
-            None => Err(user_error!(
-                "no input pin named '{name}'. This node has: {}",
+            // Our code picks the pin names.
+            None => Err(internal_error!(
+                "no input pin named '{name}'. These pins are: {}",
                 list_by_similarity(name, names.iter().map(String::as_str))
             )),
         }
@@ -927,7 +927,7 @@ impl OutputPins {
             .map(|(_, producer)| producer.clone())
             .ok_or_else(|| {
                 internal_error!(
-                    "no output named '{name}'. This node has: {}",
+                    "no output named '{name}'. These outputs are: {}",
                     list_by_similarity(
                         name,
                         self.0.iter().map(|(output_name, _)| output_name.as_str())

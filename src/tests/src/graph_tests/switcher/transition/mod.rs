@@ -20,13 +20,13 @@ use compiler::gpu_helpers::{
     DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment, NO_ANISOTROPY,
 };
 use compiler::ir::*;
-use compiler::pin::{InputPinGroup, OutputPin};
+use compiler::pin::OutputPin;
 use runtime::operations::prelude::{
     DataType, DtyColorImage, DtyInteger, DtyNumber, MipmapMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
 use slots::prelude::*;
-use slots::{Accepts, ResolvedConversion, Encoding, Rounding, WireReading};
+use slots::{Accepts, Encoding, ResolvedConversion, Rounding, WireReading};
 use slots::{ClockRole, InheritedRole};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -74,7 +74,8 @@ fn scene_index_over_time(graph: &mut DataGraph) -> Result<OutputPin<DtyInteger>>
         graph.add_node(expression)
     };
     let mut to_int = DtnConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
-    to_int.conversion = ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Floor));
+    to_int.conversion =
+        ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Floor));
     to_int.input.connect(index)?;
     Ok(graph.add_node(to_int))
 }

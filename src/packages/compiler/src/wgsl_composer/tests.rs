@@ -1,7 +1,6 @@
 use super::*;
 use crate::gpu_helpers::DtnAllInOneComputePass;
 use crate::ir::*;
-use crate::pin::InputPinGroup;
 use crate::shader_interface::TextureReads;
 use crate::test_utils::codegen_blocking;
 use slots::prelude::IntegerValue;

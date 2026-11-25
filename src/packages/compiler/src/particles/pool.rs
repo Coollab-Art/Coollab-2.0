@@ -30,7 +30,7 @@ use super::{
 use crate::data_graph::DataGraph;
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
 use crate::ir::*;
-use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
+use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::table::DtnRowCount;
 use crate::{Callee, RoleProducers, connect_role_inputs};
 use runtime::UiNodePath;

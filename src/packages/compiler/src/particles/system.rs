@@ -26,18 +26,17 @@ use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
 use crate::gpu_helpers::{DtnAllInOneComputePass, UniformFields};
 use crate::ir::*;
 use crate::pin::{
-    InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins,
-    TypedAtConstruction,
+    InputPin, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction,
 };
 use crate::table::DtnRowCount;
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::prelude::FrequencyValue;
 use slots::{
-    Accepts, ResolvedConversion, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
-    FloatWidth, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member,
-    OutputSlot, OutputSlotContract, Produces, Role, SimpleType, SlotId, SlotType, Table, TimeUnit,
-    TypeKind, WireReading,
+    Accepts, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, FloatWidth,
+    InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
+    OutputSlotContract, Produces, ResolvedConversion, Role, SimpleType, SlotId, SlotType, Table,
+    TimeUnit, TypeKind, WireReading,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};

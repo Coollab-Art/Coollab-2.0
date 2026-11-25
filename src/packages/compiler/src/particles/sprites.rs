@@ -6,7 +6,7 @@ use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass, TextureReads, UniformFields};
 use crate::image::ADDED_LIGHT_ENCODING;
 use crate::ir::*;
-use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::table::DtnRowCount;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;

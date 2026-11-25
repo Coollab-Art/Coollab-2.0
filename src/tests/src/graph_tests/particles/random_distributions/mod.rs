@@ -13,7 +13,7 @@ use compiler::particles::{
     Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
-use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
+use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};

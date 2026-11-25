@@ -12,7 +12,6 @@ use compiler::data_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::UpdateRate;
 use compiler::ir::*;
-use compiler::pin::InputPinGroup;
 use isf::IsfSource;
 use runtime::operations::prelude::{DtyColorImage, StateId};
 use scene_format::{CallableScene, SceneHashes, SceneId};

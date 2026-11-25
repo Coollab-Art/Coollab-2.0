@@ -11,7 +11,7 @@ use super::{
 use crate::data_graph::DataGraph;
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use crate::ir::*;
-use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
+use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::table::DtnRowCount;
 use crate::wgsl_composer::{ComposedShader, WgslComposer};
 use slots::prelude::IntegerValue;

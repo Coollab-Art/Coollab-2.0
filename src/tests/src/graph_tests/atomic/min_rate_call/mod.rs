@@ -11,12 +11,13 @@ use crate::Result;
 use compiler::Callee;
 use compiler::data_graph::*;
 use compiler::ir::*;
-use compiler::pin::{InputPinGroup, OutputPin};
+use compiler::pin::OutputPin;
 use runtime::operations::prelude::{DataType, DtyFrequency, DtyNumber, FloatTextFormat, StateId};
 use slots::prelude::*;
 use slots::{
-    ResolvedConversion, BoundTypes, ClockRole, EditingSpec, InheritedRole, InputSlot, Interface,
-    OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, TimeUnit, TypeKind, WireReading,
+    BoundTypes, ClockRole, EditingSpec, InheritedRole, InputSlot, Interface, OutputSlot,
+    OutputSlotContract, Produces, ResolvedConversion, SimpleType, SlotId, TimeUnit, TypeKind,
+    WireReading,
 };
 use std::num::NonZeroUsize;
 

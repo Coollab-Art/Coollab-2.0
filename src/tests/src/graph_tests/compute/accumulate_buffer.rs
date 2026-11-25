@@ -11,7 +11,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::gpu_helpers::TextureReads;
 use compiler::ir::*;
-use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
+use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use slots::prelude::*;
 use slots::{Encoding, FloatWidth};
 

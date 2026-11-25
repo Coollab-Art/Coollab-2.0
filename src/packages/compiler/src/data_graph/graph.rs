@@ -313,7 +313,7 @@ impl DataGraph {
     /// Connects each of `node`'s unplugged pins playing an inherited role to
     /// the graph's parameter of that role, declared if need be. A pin whose
     /// type is not its role's stays unplugged, which codegen reports.
-    fn forward_roles(&mut self, node: &mut dyn DataNode) {
+    fn forward_roles(&mut self, node: &mut dyn InputPinGroup) {
         // TODO(Slots) a callee's `for_outputs` names its own outputs, so a
         // render size for some of them should not be the parent's: the parent
         // should declare its own render size, for the outputs it plugs them

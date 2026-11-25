@@ -13,7 +13,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::gpu_helpers::TextureReads;
 use compiler::ir::*;
-use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
+use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DtyBuffer, DtyVector2, StateId};
 use slots::prelude::*;
 use slots::{Encoding, FloatWidth};
