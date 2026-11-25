@@ -6,7 +6,8 @@
 //! sort of few tiles leaves to the scatter), then moves every key and its
 //! value there (`scatter`), ranking keys of the same digit within a subgroup
 //! by ballots rather than through workgroup memory. Every pass of a sort is
-//! recorded into one compute pass.
+//! recorded into one compute pass. The choices measured, and the
+//! alternatives rejected: `296-GPU Radix Sort.md`.
 
 use super::BufferData;
 use crate::counters::Counter;
