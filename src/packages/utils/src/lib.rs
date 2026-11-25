@@ -23,6 +23,7 @@ mod process;
 mod rect;
 #[cfg(not(target_arch = "wasm32"))]
 mod running_lock;
+mod seeded_random;
 mod serde_hash;
 mod session_hash;
 mod similarity;
@@ -47,6 +48,7 @@ pub use process::*;
 pub use rect::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use running_lock::*;
+pub use seeded_random::*;
 pub use serde_hash::*;
 pub use session_hash::*;
 pub use similarity::*;

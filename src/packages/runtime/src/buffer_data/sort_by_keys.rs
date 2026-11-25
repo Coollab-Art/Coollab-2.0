@@ -980,18 +980,13 @@ mod tests {
     use crate::Runtime;
     use crate::graph::{PullKind, in_frame};
     use crate::op_profiler::GpuTiming;
+    use utils::SeededRandom;
 
-    /// Deterministic pseudo-random words, below `bound` (splitmix64).
+    /// Deterministic pseudo-random words, below `bound`.
     fn random_words(length: usize, bound: u64, seed: u64) -> Vec<u32> {
-        let mut state = seed;
+        let mut random = SeededRandom::new(seed);
         (0..length)
-            .map(|_| {
-                state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-                let mut mixed = state;
-                mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-                mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-                ((mixed ^ (mixed >> 31)) % bound) as u32
-            })
+            .map(|_| (random.next_u64() % bound) as u32)
             .collect()
     }
 

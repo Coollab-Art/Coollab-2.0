@@ -2,7 +2,7 @@
 //! worker and another thread, which hand polling cannot reach.
 
 use super::*;
-use utils::lock;
+use utils::{SeededRandom, lock};
 
 /// Fails loudly instead of hanging: a stuck task is what these races produce.
 /// Spins rather than sleeps, so what the caller does next lands as close to
@@ -20,27 +20,24 @@ fn wait_until_finished<T: Clone>(handle: &TaskHandle<T>) {
 
 /// A short busy wait of varying length, to sweep an action across the
 /// worker's timeline instead of always landing at the same point of it.
-fn jitter(seed: &mut u64) {
-    *seed ^= *seed << 13;
-    *seed ^= *seed >> 7;
-    *seed ^= *seed << 17;
-    for _ in 0..(*seed % 2000) {
+fn jitter(random: &mut SeededRandom) {
+    for _ in 0..random.below(2000).unwrap() {
         std::hint::spin_loop();
     }
 }
 
 /// Runs `iteration` on several threads for two seconds, each with its own
 /// jitter seed.
-fn stress(tasks: &Tasks, iteration: impl Fn(&Tasks, &mut u64) + Sync) {
+fn stress(tasks: &Tasks, iteration: impl Fn(&Tasks, &mut SeededRandom) + Sync) {
     std::thread::scope(|scope| {
         for thread in 0..4u64 {
             let tasks = tasks.clone();
             let iteration = &iteration;
             scope.spawn(move || {
-                let mut seed = 0x9E37_79B9_7F4A_7C15 ^ (thread + 1);
+                let mut random = SeededRandom::new(0x9E37_79B9_7F4A_7C15 ^ (thread + 1));
                 let started = Instant::now();
                 while started.elapsed() < Duration::from_secs(2) {
-                    iteration(&tasks, &mut seed);
+                    iteration(&tasks, &mut random);
                 }
             });
         }
@@ -177,7 +174,7 @@ fn stress_a_cancel_always_reaches_a_task_being_polled() {
     })
     .unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
-    stress(&tasks, |tasks, seed| {
+    stress(&tasks, |tasks, random| {
         // Awaits forever, so only the cancel can finish it; the cancel is
         // sent while the worker is giving it its first poll.
         let mut task = probe("forever", Family::Visible, &log);
@@ -186,7 +183,7 @@ fn stress_a_cancel_always_reaches_a_task_being_polled() {
             Ok(0)
         });
         let handle = tasks.spawn(task).unwrap();
-        jitter(seed);
+        jitter(random);
         handle.cancel();
         wait_until_finished(&handle);
     });
@@ -234,7 +231,7 @@ fn stress_supersede_storm_leaves_exactly_one_winner_per_round() {
         std::thread::scope(|scope| {
             for thread in 0..4u64 {
                 scope.spawn(move || {
-                    let mut seed = 0xD1B5_4A32_D192_ED03 ^ (thread + 1);
+                    let mut random = SeededRandom::new(0xD1B5_4A32_D192_ED03 ^ (thread + 1));
                     let started = Instant::now();
                     while started.elapsed() < Duration::from_secs(2) {
                         let mut task = probe("compile", Family::Awaited, log);
@@ -245,7 +242,7 @@ fn stress_supersede_storm_leaves_exactly_one_winner_per_round() {
                         });
                         let handle = tasks.spawn(task).unwrap();
                         lock(records).push(Arc::downgrade(handle.record()));
-                        jitter(&mut seed);
+                        jitter(&mut random);
                         wait_until_finished(&handle);
                         // Superseded, or done: never anything else.
                         match handle.try_output().unwrap() {
@@ -277,10 +274,10 @@ fn stress_dedup_storm_shares_one_task_per_key_at_a_time() {
         std::thread::scope(|scope| {
             for thread in 0..4u64 {
                 scope.spawn(move || {
-                    let mut seed = 0x8F1B_BCDC_BFA5_3E0B ^ (thread + 1);
+                    let mut random = SeededRandom::new(0x8F1B_BCDC_BFA5_3E0B ^ (thread + 1));
                     let started = Instant::now();
                     while started.elapsed() < Duration::from_secs(2) {
-                        let key = TaskKey(format!("thumbnail/{}", seed % 3));
+                        let key = TaskKey(format!("thumbnail/{}", random.below(3).unwrap()));
                         let mut task = probe("thumbnail", Family::Visible, log);
                         task.when_unwanted = WhenUnwanted::Cancel;
                         task.key = Some((key, KeyPolicy::Dedup));
@@ -291,10 +288,10 @@ fn stress_dedup_storm_shares_one_task_per_key_at_a_time() {
                         });
                         let handle = tasks.spawn(task).unwrap();
                         lock(records).push(Arc::downgrade(handle.record()));
-                        jitter(&mut seed);
+                        jitter(&mut random);
                         // Every joiner gets the one output; a handle dropped
                         // early must not cancel the task under the others.
-                        if seed % 4 == 0 {
+                        if random.chance(25) {
                             drop(handle);
                         } else {
                             wait_until_finished(&handle);
@@ -319,7 +316,7 @@ fn stress_handle_drop_storm_leaves_nothing_waiting() {
         std::thread::scope(|scope| {
             for thread in 0..4u64 {
                 scope.spawn(move || {
-                    let mut seed = 0x2545_F491_4F6C_DD1D ^ (thread + 1);
+                    let mut random = SeededRandom::new(0x2545_F491_4F6C_DD1D ^ (thread + 1));
                     let started = Instant::now();
                     while started.elapsed() < Duration::from_secs(2) {
                         let mut task = probe("answer", Family::Awaited, log);
@@ -332,7 +329,7 @@ fn stress_handle_drop_storm_leaves_nothing_waiting() {
                         let handle = tasks.spawn(task).unwrap();
                         let record = handle.record().clone();
                         lock(records).push(Arc::downgrade(&record));
-                        jitter(&mut seed);
+                        jitter(&mut random);
                         drop(handle);
                         let dropped_at = Instant::now();
                         while !record.is_finished() {
@@ -393,7 +390,7 @@ fn stress_shutdown_while_saturated_joins_and_answers_or_cancels_everything() {
         let tasks = stress_tasks(3);
         let log = Arc::new(Mutex::new(Vec::new()));
         let mut records = Vec::new();
-        let mut seed = 0x1234_5678_9ABC_DEF1 ^ (round + 1);
+        let mut random = SeededRandom::new(0x1234_5678_9ABC_DEF1 ^ (round + 1));
         let handles: Vec<_> = (0..300)
             .map(|index| {
                 let mut task = probe("work", Family::ALL[index % 4], &log);
@@ -418,7 +415,7 @@ fn stress_shutdown_while_saturated_joins_and_answers_or_cancels_everything() {
         for handle in &handles {
             records.push(Arc::downgrade(handle.record()));
         }
-        jitter(&mut seed);
+        jitter(&mut random);
         let started = Instant::now();
         tasks.shutdown();
         assert!(
@@ -451,16 +448,16 @@ fn stress_perform_toggled_during_a_storm_never_runs_a_held_task_in_perform() {
         let (tasks, log, records, violations, stop) = (&tasks, &log, &records, &violations, &stop);
         std::thread::scope(|scope| {
             scope.spawn(move || {
-                let mut seed = 0x0BAD_5EED_0BAD_5EED;
+                let mut random = SeededRandom::new(0x0BAD_5EED_0BAD_5EED);
                 while !stop.is_set() {
-                    jitter(&mut seed);
+                    jitter(&mut random);
                     tasks.set_perform(!tasks.is_perform());
                 }
                 tasks.set_perform(false);
             });
             for thread in 0..3u64 {
                 scope.spawn(move || {
-                    let mut seed = 0x7F4A_7C15_9E37_79B9 ^ (thread + 1);
+                    let mut random = SeededRandom::new(0x7F4A_7C15_9E37_79B9 ^ (thread + 1));
                     let started = Instant::now();
                     while started.elapsed() < Duration::from_secs(2) {
                         let mut task = probe("held", Family::Visible, log);
@@ -476,8 +473,8 @@ fn stress_perform_toggled_during_a_storm_never_runs_a_held_task_in_perform() {
                         });
                         let handle = tasks.spawn(task).unwrap();
                         lock(records).push(Arc::downgrade(handle.record()));
-                        jitter(&mut seed);
-                        if seed % 2 == 0 {
+                        jitter(&mut random);
+                        if random.chance(50) {
                             tasks.set_perform(false);
                         }
                         // Released from Perform eventually, or cancelled by it.
@@ -578,11 +575,11 @@ fn stress_a_trigger_armed_from_many_threads_runs_and_settles() {
     std::thread::scope(|scope| {
         for thread in 0..4u64 {
             scope.spawn(move || {
-                let mut seed = 0x5851_F42D_4C95_7F2D ^ (thread + 1);
+                let mut random = SeededRandom::new(0x5851_F42D_4C95_7F2D ^ (thread + 1));
                 let started = Instant::now();
                 while started.elapsed() < Duration::from_secs(2) {
                     trigger.arm().unwrap();
-                    jitter(&mut seed);
+                    jitter(&mut random);
                 }
             });
         }

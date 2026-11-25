@@ -7,7 +7,7 @@
 use super::*;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
-use utils::user_error;
+use utils::{SeededRandom, user_error};
 
 const SEEDS: u64 = 300;
 const STEPS: usize = 150;
@@ -21,29 +21,6 @@ fn random_scripts_keep_every_invariant() {
             model.check();
         }
         model.finish();
-    }
-}
-
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn below(&mut self, bound: usize) -> usize {
-        (self.next() % bound as u64) as usize
-    }
-
-    fn pick<T: Copy>(&mut self, choices: &[T]) -> T {
-        choices[self.below(choices.len())]
-    }
-
-    fn chance(&mut self, percent: u64) -> bool {
-        self.next() % 100 < percent
     }
 }
 
@@ -63,7 +40,7 @@ struct Known {
 
 struct Model {
     seed: u64,
-    rng: Rng,
+    rng: SeededRandom,
     tasks: Tasks,
     clock: Arc<TestClock>,
     log: Log,
@@ -81,12 +58,12 @@ impl Model {
         let (tasks, clock, log) = tasks();
         let clock = Arc::new(clock);
         let factory_log = log.clone();
-        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut rng = SeededRandom::new(seed);
         let trigger = Trigger::new(
             &tasks,
             Coalesce {
-                settle: Duration::from_millis(rng.pick(&[0, 50, 100])),
-                min_interval: Duration::from_millis(rng.pick(&[0, 200])),
+                settle: Duration::from_millis(rng.pick(&[0, 50, 100]).unwrap()),
+                min_interval: Duration::from_millis(rng.pick(&[0, 200]).unwrap()),
                 max_delay: Duration::from_millis(500),
             },
             move || {
@@ -115,43 +92,48 @@ impl Model {
     }
 
     fn step(&mut self) {
-        match self.rng.below(100) {
+        match self.rng.below(100).unwrap() {
             0..=29 => self.spawn(),
             30..=54 => self.poll(),
             55..=61 => self.cancel(),
             62..=66 => self.pause_or_resume(),
             67..=71 => self.override_family(),
             72..=79 => self.drop_or_detach_handle(),
-            80..=87 => self
-                .clock
-                .advance(Duration::from_millis(self.rng.pick(&[1, 20, 100, 600]))),
+            80..=87 => self.clock.advance(Duration::from_millis(
+                self.rng.pick(&[1, 20, 100, 600]).unwrap(),
+            )),
             88..=91 => self.toggle_perform(),
             _ => self.arm_trigger(),
         }
     }
 
     fn spawn(&mut self) {
-        let lane = self.rng.pick(&Lane::ALL);
-        let family = self.rng.pick(&Family::ALL);
+        let lane = self.rng.pick(&Lane::ALL).unwrap();
+        let family = self.rng.pick(&Family::ALL).unwrap();
         let in_perform = self
             .rng
-            .pick(&[InPerform::Continue, InPerform::Hold, InPerform::Refuse]);
+            .pick(&[InPerform::Continue, InPerform::Hold, InPerform::Refuse])
+            .unwrap();
         let when_unwanted = self
             .rng
-            .pick(&[WhenUnwanted::Cancel, WhenUnwanted::Continue]);
-        let deadline = self.rng.pick(&[
-            None,
-            None,
-            Some(Duration::ZERO),
-            Some(Duration::from_millis(50)),
-        ]);
-        let key = match self.rng.below(4) {
+            .pick(&[WhenUnwanted::Cancel, WhenUnwanted::Continue])
+            .unwrap();
+        let deadline = self
+            .rng
+            .pick(&[
+                None,
+                None,
+                Some(Duration::ZERO),
+                Some(Duration::from_millis(50)),
+            ])
+            .unwrap();
+        let key = match self.rng.below(4).unwrap() {
             0 => Some((
-                TaskKey(format!("key{}", self.rng.below(3))),
+                TaskKey(format!("key{}", self.rng.below(3).unwrap())),
                 KeyPolicy::Supersede,
             )),
             1 => Some((
-                TaskKey(format!("key{}", self.rng.below(3))),
+                TaskKey(format!("key{}", self.rng.below(3).unwrap())),
                 KeyPolicy::Dedup,
             )),
             _ => None,
@@ -223,13 +205,16 @@ impl Model {
     }
 
     fn poll(&mut self) {
-        let lane = self.rng.pick(&Lane::ALL);
-        let budget = self.rng.pick(&[
-            Budget::Count(1),
-            Budget::Count(3),
-            Budget::All,
-            Budget::Time(Duration::ZERO),
-        ]);
+        let lane = self.rng.pick(&Lane::ALL).unwrap();
+        let budget = self
+            .rng
+            .pick(&[
+                Budget::Count(1),
+                Budget::Count(3),
+                Budget::All,
+                Budget::Time(Duration::ZERO),
+            ])
+            .unwrap();
         let before = self.tasks.snapshot();
         let polls_before: HashMap<TaskId, u64> = before
             .iter()
@@ -406,7 +391,7 @@ ops:
         if self.handles.is_empty() {
             return;
         }
-        let index = self.rng.below(self.handles.len());
+        let index = self.rng.below(self.handles.len()).unwrap();
         let id = self.handles[index].id();
         self.ops.push(format!("cancel {id}"));
         if self.rng.chance(50) {
@@ -436,7 +421,7 @@ ops:
         let family = if self.rng.chance(30) {
             None
         } else {
-            Some(self.rng.pick(&Family::ALL))
+            Some(self.rng.pick(&Family::ALL).unwrap())
         };
         self.tasks.set_family_override(id, family);
         if let Some(family) = family {
@@ -454,14 +439,16 @@ ops:
             .filter(|info| !info.state.is_terminal())
             .map(|info| info.id)
             .collect();
-        (!live.is_empty()).then(|| live[self.rng.below(live.len())])
+        (!live.is_empty()).then(|| live[self.rng.below(live.len()).unwrap()])
     }
 
     fn drop_or_detach_handle(&mut self) {
         if self.handles.is_empty() {
             return;
         }
-        let handle = self.handles.swap_remove(self.rng.below(self.handles.len()));
+        let handle = self
+            .handles
+            .swap_remove(self.rng.below(self.handles.len()).unwrap());
         let id = handle.id();
         let detach = self.rng.chance(30);
         self.ops.push(format!("drop {id} detach={detach}"));
@@ -639,14 +626,14 @@ fn queued_entries(
 }
 
 /// A random body; `depth` bounds the nesting of child tasks.
-fn random_body(rng: &mut Rng, log: &Log, depth: usize) -> Option<Body> {
-    let choice = rng.below(if depth == 0 { 11 } else { 8 });
+fn random_body(rng: &mut SeededRandom, log: &Log, depth: usize) -> Option<Body> {
+    let choice = rng.below(if depth == 0 { 11 } else { 8 }).unwrap();
     match choice {
         0 => None,
         1 => body(|_| async { Err(user_error!("failed")) }),
         2 => body(|_| std::future::pending()),
         3 => {
-            let yields = rng.below(3) + 1;
+            let yields = rng.below(3).unwrap() + 1;
             body(move |task| async move {
                 for _ in 0..yields {
                     task.yield_now().await;
@@ -655,7 +642,7 @@ fn random_body(rng: &mut Rng, log: &Log, depth: usize) -> Option<Body> {
             })
         }
         4 => {
-            let count = rng.below(3) + 1;
+            let count = rng.below(3).unwrap() + 1;
             body(move |task| async move {
                 let slices: Vec<_> = (0..count)
                     .map(|index| task.cpu(move || index as u32))
@@ -682,7 +669,9 @@ fn random_body(rng: &mut Rng, log: &Log, depth: usize) -> Option<Body> {
         _ => {
             let child_body = random_body(rng, log, depth + 1);
             let drop_handle = rng.chance(50);
-            let child_policy = rng.pick(&[WhenUnwanted::Cancel, WhenUnwanted::Continue]);
+            let child_policy = rng
+                .pick(&[WhenUnwanted::Cancel, WhenUnwanted::Continue])
+                .unwrap();
             let log = log.clone();
             body(move |task| async move {
                 let mut child = probe("child", Family::Visible, &log);

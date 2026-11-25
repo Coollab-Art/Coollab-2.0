@@ -5,6 +5,7 @@
 //! shape for either.
 
 use serde::{Deserialize, Serialize};
+use utils::SeededRandom;
 
 /// The middle of `samples`; the mean of the two middle ones for an even
 /// count, unlike `utils::quantile_rank`'s rank, made for histogram buckets
@@ -65,12 +66,12 @@ pub fn median_interval(samples: &[f64]) -> Option<Interval> {
     if samples.is_empty() {
         return None;
     }
-    let mut random = XorShift(0x9E37_79B9_7F4A_7C15);
+    let mut random = SeededRandom::new(0x9E37_79B9_7F4A_7C15);
     let mut resample = samples.to_vec();
     let mut medians = Vec::with_capacity(RESAMPLES);
     for _ in 0..RESAMPLES {
         for slot in &mut resample {
-            *slot = samples.get(random.below(samples.len())).copied()?;
+            *slot = samples.get(random.below(samples.len())?).copied()?;
         }
         resample.sort_by(f64::total_cmp);
         medians.extend(median_of_sorted(&resample));
@@ -161,18 +162,6 @@ fn standard_normal_cdf(z: f64) -> f64 {
         0.5 * (1.0 + erf)
     } else {
         0.5 * (1.0 - erf)
-    }
-}
-
-/// A small deterministic generator, for resampling: no dependency for it.
-struct XorShift(u64);
-
-impl XorShift {
-    fn below(&mut self, bound: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 % bound as u64) as usize
     }
 }
 
