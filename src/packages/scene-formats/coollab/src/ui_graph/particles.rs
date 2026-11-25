@@ -88,7 +88,7 @@ impl<'a> ParticleSceneParts<'a> {
     }
 }
 
-//// What a UiNode is to the system of the particle scene it is placed in ([`particle_role`]). A
+/// What a UiNode is to the system of the particle scene it is placed in ([`particle_role`]). A
 /// pack holds the scene it places, `Scene`, or nothing once [`Self::without_scene`] drops it.
 #[derive(Clone, Debug)]
 pub enum ParticleRole<Scene = ()> {
@@ -833,7 +833,7 @@ fn at_member<'n>(compiled: &'n UiGraph, member: &'n Member) -> impl Fn(Error) ->
         compiled,
         member.parts,
         member.index,
-        &member.id().enclosing(),
+        member.id().enclosing(),
     )
 }
 
@@ -1537,7 +1537,7 @@ fn connect_members(
     let compiled = system_nodes.parts.ui_graph;
     let mut warnings = Vec::new();
     for member in &system_nodes.members {
-        let producers = producers_of(producers, &member.id().enclosing())?;
+        let producers = producers_of(producers, member.id().enclosing())?;
         let located = at_member(compiled, member);
         let (parts, index) = (member.parts, member.index);
         let table_wired_into = |graph: &mut DataGraph| -> Result<OutputPin<TypedAtConstruction>> {

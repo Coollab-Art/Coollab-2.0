@@ -194,7 +194,7 @@ fn place_output(
     ))
 }
 
-//// What a scene placing this one feeds into its input `id` while no wire does: a renderer's
+/// What a scene placing this one feeds into its input `id` while no wire does: a renderer's
 /// particles, in a particle scene.
 pub(super) struct ImplicitInput<'a> {
     pub id: &'a SlotId,
