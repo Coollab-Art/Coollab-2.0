@@ -3,6 +3,7 @@
 //! `95-Uniform Buffer Pins and Backend Layout.md`.
 
 use super::bind_group_layout::{BindGroupLayout, BindGroupLayoutEntry};
+use super::length_reads::globals_whose_length_is_read;
 use super::mip_reads::{LevelReads, textures_read_above_level_zero};
 use crate::ir::{StorageContent, TextureSampling, UboField, UboLayout};
 use slots::{Encoding, FloatWidth, IntWidth};
@@ -32,6 +33,7 @@ pub fn reflect_bind_group_layouts(
     let mut bindings = BTreeMap::<(u32, u32), BindGroupLayoutEntry>::new();
     for &(module, stage) in stages {
         let read_above_level_zero = textures_read_above_level_zero(module);
+        let length_read = globals_whose_length_is_read(module);
         for (handle, global) in module.global_variables.iter() {
             let Some(resource_binding) = &global.binding else {
                 continue; // Not a bound resource (entry-point IO, private global, ...).
@@ -42,6 +44,7 @@ pub fn reflect_bind_group_layouts(
             {
                 entry.sampling = sampling_of(module, reads);
             }
+            entry.length_read = length_read.contains(&handle);
             let key = (resource_binding.group, resource_binding.binding);
             match bindings.get_mut(&key) {
                 None => {
@@ -54,6 +57,7 @@ pub fn reflect_bind_group_layouts(
                 {
                     existing.entry.visibility |= entry.entry.visibility;
                     existing.sampling.merge(entry.sampling);
+                    existing.length_read |= entry.length_read;
                 }
                 Some(existing) => {
                     return Err(user_error!(
@@ -662,6 +666,8 @@ fn reflect_global(
         },
         sampling,
         storage,
+        // Read off the whole module, by `reflect_bind_group_layouts`.
+        length_read: false,
     })
 }
 

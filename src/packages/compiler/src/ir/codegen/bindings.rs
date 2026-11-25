@@ -230,6 +230,7 @@ fn binding_resource(
                     element,
                     access,
                     counted_by: slot.counted_by,
+                    length_read: slot.length_read,
                 },
                 StorageContent::Count => BindingResource::Count {
                     count: InputPin::new(from),

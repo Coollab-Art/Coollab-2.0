@@ -100,6 +100,10 @@ fn main(
         invocations: u64,
         ctx: &mut FrameContext<'_>,
     ) -> Result<()> {
+        // An empty buffer has nothing to run on, and no range to bind.
+        if invocations == 0 {
+            return Ok(());
+        }
         let entries: Vec<wgpu::BindGroupEntry<'_>> = buffers
             .iter()
             .zip(0..)

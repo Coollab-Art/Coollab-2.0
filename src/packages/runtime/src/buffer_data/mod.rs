@@ -41,7 +41,8 @@ enum BufferContent {
     Gpu {
         /// Padded: only its first `size_in_bytes` are the elements its
         /// capacity holds, the range a pass binds, so `arrayLength` counts
-        /// them.
+        /// them - but for an empty buffer, bound over the room for one
+        /// (`ELEMENT_ROOM_IN_BYTES`).
         buffer: PooledBuffer,
         size_in_bytes: u64,
         /// How many elements its first `size_in_bytes` hold: what a shader
@@ -279,9 +280,10 @@ impl BufferData {
     /// shader's array declares - and their size: its own when it is there
     /// in that encoding, otherwise its elements uploaded, or converted on
     /// the GPU, into `element` - once for every buffer of its key, kept in
-    /// the store when its key is asked for again in a later step. Errs on an
-    /// empty buffer, which no shader can bind, on a column of texts, and on
-    /// an integer `element` cannot hold.
+    /// the store when its key is asked for again in a later step. Errs on a
+    /// column of texts, and on an integer `element` cannot hold. An empty
+    /// buffer's size is 0, its buffer the room for an element
+    /// (`ELEMENT_ROOM_IN_BYTES`).
     pub fn to_gpu_buffer(
         &self,
         element: Encoding,
@@ -624,24 +626,28 @@ fn capacity_of(buffer: &PooledBuffer, size_in_bytes: u64, encoding: &Encoding) -
 }
 
 /// A buffer holding `bytes` once the frame's upload ran, which a pass can
-/// bind for storage and copy.
+/// bind for storage and copy: zeros when there are none, the room for an
+/// element an empty buffer is bound over (`ELEMENT_ROOM_IN_BYTES`).
 fn upload_elements(bytes: &[u8], ctx: &mut FrameContext<'_>) -> Result<PooledBuffer> {
-    if bytes.is_empty() {
-        // TODO(Slots) bind a one-element buffer for an empty one, which
-        // `arrayLength` then counts wrong: the shader needs its length too.
-        return Err(unsupported_error!("binding an empty buffer to a shader"));
-    }
+    let room = [0; ELEMENT_ROOM_IN_BYTES as usize];
     ctx.upload_buffer(
         wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        bytes,
+        if bytes.is_empty() { &room } else { bytes },
     )
 }
 
+/// The room every storage buffer has at the least, the widest element a
+/// shader's array holds, a `vec4` of 32-bit components: WGSL has no empty
+/// array, so an empty buffer is bound over one element
+/// (`BoundResource::storage_buffer`), its length still 0.
+pub(crate) const ELEMENT_ROOM_IN_BYTES: u64 = size_of::<[f32; 4]>() as u64;
+
 /// The buffer a storage buffer of `size_in_bytes` lives in: bound for storage,
-/// cleared, and copied from and into.
+/// cleared, and copied from and into, with room for an element when it holds
+/// none.
 pub(crate) fn storage_buffer_spec(size_in_bytes: u64) -> BufferSpec {
     BufferSpec {
-        size: padded_buffer_size(size_in_bytes as usize),
+        size: padded_buffer_size(size_in_bytes.max(ELEMENT_ROOM_IN_BYTES) as usize),
         usage: wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC
             | wgpu::BufferUsages::COPY_DST,
@@ -656,6 +662,7 @@ mod tests {
     use super::*;
     use crate::Runtime;
     use crate::graph::in_frame;
+    use crate::operations::BoundResource;
     use slots::IntWidth;
 
     /// The first elements are the first, of every kind of content, and a
@@ -718,6 +725,7 @@ mod tests {
     }
 
     const VECTOR2: Encoding = Encoding::Vector2(FloatWidth::F32);
+    const VECTOR4: Encoding = Encoding::Vector4(FloatWidth::F32);
 
     /// The upload is the key's, not the buffer's: within a frame, and once
     /// its key is asked for in a second step, in later ones from the store.
@@ -855,6 +863,31 @@ mod tests {
             bound_and_read_back::<i32>(&integers, Encoding::Integer(IntWidth::I32)),
             [3, -4]
         );
+    }
+
+    /// An empty column, on the CPU or made on the GPU, is bound over the room
+    /// for its widest element, and stays empty - but not to a shader reading
+    /// its length, which would count that room as an element.
+    #[test]
+    fn an_empty_column_is_bound_unless_its_length_is_read() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let empty = BufferData::from_cpu(Key::of(&0u8), Vec::<[f32; 4]>::new());
+        in_frame(&runtime, &store, 1, |ctx| {
+            let on_the_gpu = (empty.clone())
+                .into_writable(Key::of(&1u8), VECTOR4, ctx)
+                .unwrap();
+            for column in [&empty, &on_the_gpu] {
+                let BoundResource::StorageBuffer { size_in_bytes, .. } =
+                    BoundResource::storage_buffer(column, VECTOR4, false, ctx).unwrap()
+                else {
+                    panic!("a column is bound as a storage buffer");
+                };
+                assert_eq!(size_in_bytes, ELEMENT_ROOM_IN_BYTES);
+                assert!(BoundResource::storage_buffer(column, VECTOR4, true, ctx).is_err());
+            }
+            assert_eq!(on_the_gpu.to_cpu(ctx).unwrap().known_len().unwrap(), 0);
+        });
     }
 
     /// An integer the shader's array cannot hold is what the user wrote: it

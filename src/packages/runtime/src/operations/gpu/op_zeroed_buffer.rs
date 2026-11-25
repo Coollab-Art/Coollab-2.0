@@ -24,10 +24,6 @@ impl Execute for OpZeroedBuffer {
             }
             CountData::OnGpu(count) => count.capacity(),
         };
-        if capacity == 0 {
-            return Err(user_error!("an empty buffer cannot be bound to a shader")
-                .fix("give it at least one element"));
-        }
         let size_in_bytes = u64::from(capacity) * buffer_element_size_in_bytes(&self.element)?;
         let buffer = ctx
             .shared

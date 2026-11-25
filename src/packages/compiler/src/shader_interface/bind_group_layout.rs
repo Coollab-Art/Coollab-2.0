@@ -14,4 +14,6 @@ pub struct BindGroupLayoutEntry {
     pub sampling: TextureSampling,
     /// What a storage binding holds; `None` for any other binding.
     pub storage: Option<StorageContent>,
+    /// Whether a stage reads its `arrayLength`, for a storage array.
+    pub length_read: bool,
 }

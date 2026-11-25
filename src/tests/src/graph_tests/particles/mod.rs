@@ -28,6 +28,10 @@ graph_tests!(
         test_second_run
     },
     deaths_in_substeps,
+    empty_table {
+        test_spawned_from_it,
+        test_its_population
+    },
     falling_words,
     finishing,
     finishing_in_a_substep,

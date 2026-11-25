@@ -25,6 +25,8 @@ pub struct BindingSlot {
     /// For a written count, the storage buffer binding of the same pass whose
     /// capacity bounds it (`DtnAllInOneComputePass::count_bounded_by`).
     pub bounded_by: Option<BindingLocation>,
+    /// Whether the shader reads its `arrayLength`, for a storage array.
+    pub length_read: bool,
 }
 
 /// What a storage binding holds, as its shader declares it.
@@ -100,5 +102,6 @@ pub(crate) fn binding_slot(
         storage,
         counted_by: None,
         bounded_by: None,
+        length_read: false,
     }
 }

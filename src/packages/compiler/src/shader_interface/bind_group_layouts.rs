@@ -140,6 +140,7 @@ impl BindGroupLayouts {
                 layout_entry.storage,
                 producer,
             );
+            slot.length_read = layout_entry.length_read;
             if is_sampled_texture(&layout_entry.entry.ty) {
                 let accepts = texture_reads.of(&slot.name)?;
                 slot.resource.accepts = vec![(MemberPath::root(), accepts.clone())];
@@ -194,6 +195,7 @@ mod tests {
                 },
                 sampling: TextureSampling::Ignored,
                 storage: None,
+                length_read: false,
             }],
         }
     }

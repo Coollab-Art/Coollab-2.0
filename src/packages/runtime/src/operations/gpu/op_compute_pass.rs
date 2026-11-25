@@ -141,6 +141,7 @@ impl OpComputePass {
                     buffer,
                     element,
                     counted_by,
+                    length_read,
                     ..
                 } => {
                     let key = ctx.output_key(written.len());
@@ -154,13 +155,15 @@ impl OpComputePass {
                     if counted_by.is_some() {
                         buffer = buffer.uncounted();
                     }
-                    let (bound_buffer, size_in_bytes) =
-                        buffer.to_gpu_buffer(*element, &mut ctx.frame_context())?;
+                    let bound = BoundResource::storage_buffer(
+                        &buffer,
+                        *element,
+                        *length_read,
+                        &mut ctx.frame_context(),
+                    )
+                    .with_context(|| binding.binding_doing())?;
                     written.push(Written::Buffer(binding.location, buffer, *counted_by));
-                    BoundResource::StorageBuffer {
-                        buffer: bound_buffer,
-                        size_in_bytes,
-                    }
+                    bound
                 }
                 BindingResource::Count {
                     count, bounded_by, ..

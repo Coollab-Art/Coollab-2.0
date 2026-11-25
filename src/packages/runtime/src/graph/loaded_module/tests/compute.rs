@@ -125,6 +125,7 @@ fn draw(
                         element: Encoding::Number(FloatWidth::F32),
                         access: BindingAccess::Read,
                         counted_by: None,
+                        length_read: false,
                     },
                 },
                 Binding {
@@ -353,6 +354,7 @@ fn add_one_with(pipeline: Operand, values: Operand, count: Operand) -> Operation
                 element: Encoding::Number(FloatWidth::F32),
                 access: BindingAccess::Write(WriteMode::Update),
                 counted_by: None,
+                length_read: false,
             },
         }],
         invocation_count_x: InputPin::new(count),
@@ -630,6 +632,7 @@ fn counted_dispatch_module(appended: i64) -> Arc<Module> {
                         element: Encoding::Number(FloatWidth::F32),
                         access: WRITTEN,
                         counted_by: Some(location(0)),
+                        length_read: false,
                     },
                 },
             ],
@@ -737,7 +740,7 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
                         bounded_by: Some(location(1)),
                     },
                 },
-                values_binding(1, output_of(6), BindingAccess::Read, None),
+                values_binding(1, output_of(6), BindingAccess::Read, None, true),
             ],
             invocation_count_x: InputPin::new(output_of(4)),
             invocation_count_y: None,
@@ -751,7 +754,7 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
             pipeline: InputPin::new(output_of(10)),
             bindings: vec![
                 count_binding(0, output_of(7), BindingAccess::Read),
-                values_binding(1, output_of(6), WRITTEN, Some(location(0))),
+                values_binding(1, output_of(6), WRITTEN, Some(location(0)), false),
             ],
             invocation_count_x: InputPin::new(output_of(7)),
             invocation_count_y: None,
@@ -789,12 +792,14 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
     assert_eq!(values.elements::<f32>().unwrap(), [1.0; 5]);
 }
 
-/// The buffer of numbers `buffer` bound at `binding_index`.
+/// The buffer of numbers `buffer` bound at `binding_index`, by a shader
+/// reading its length or not.
 fn values_binding(
     binding_index: u32,
     buffer: Operand,
     access: BindingAccess,
     counted_by: Option<BindingLocation>,
+    length_read: bool,
 ) -> Binding {
     Binding {
         location: location(binding_index),
@@ -803,6 +808,7 @@ fn values_binding(
             element: Encoding::Number(FloatWidth::F32),
             access,
             counted_by,
+            length_read,
         },
     }
 }

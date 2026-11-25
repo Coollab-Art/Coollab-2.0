@@ -46,6 +46,9 @@ pub enum BindingResource {
         /// through, or one it reads, when it writes as many elements as that
         /// count says. `None` keeps the buffer's length.
         counted_by: Option<BindingLocation>,
+        /// Whether the shader reads its `arrayLength`, which an empty buffer
+        /// gets wrong (`BoundResource::storage_buffer`).
+        length_read: bool,
     },
     /// A count, bound as a `u32` (`var<storage, read> count: u32`), or
     /// written as an atomic a shader appends through
@@ -163,17 +166,15 @@ impl Binding {
                 buffer,
                 element,
                 access: BindingAccess::Read,
+                length_read,
                 ..
-            } => {
-                let (buffer, size_in_bytes) = ctx
-                    .resolve(buffer)?
-                    .to_gpu_buffer(*element, &mut ctx.frame_context())
-                    .with_context(|| self.binding_doing())?;
-                BoundResource::StorageBuffer {
-                    buffer,
-                    size_in_bytes,
-                }
-            }
+            } => BoundResource::storage_buffer(
+                &ctx.resolve(buffer)?,
+                *element,
+                *length_read,
+                &mut ctx.frame_context(),
+            )
+            .with_context(|| self.binding_doing())?,
             BindingResource::Count {
                 count,
                 access: BindingAccess::Read,
@@ -224,6 +225,44 @@ pub(crate) enum BoundResource {
 }
 
 impl BoundResource {
+    /// `buffer` bound as an array of `element`, over its elements. WGSL has no
+    /// empty array, so an empty buffer is bound over the room for one
+    /// (`ELEMENT_ROOM_IN_BYTES`), which a shader indexing it by a count of 0
+    /// never reads, but whose `arrayLength` is 1: refused when the shader
+    /// reads it (`length_read`).
+    pub(crate) fn storage_buffer(
+        buffer: &BufferData,
+        element: Encoding,
+        length_read: bool,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<Self> {
+        let (bound, size_in_bytes) = buffer.to_gpu_buffer(element, ctx)?;
+        if size_in_bytes > 0 {
+            return Ok(BoundResource::StorageBuffer {
+                buffer: bound,
+                size_in_bytes,
+            });
+        }
+        if length_read {
+            // TODO(Slots) the length of an empty buffer for a shader reading
+            // it: given apart (a count binding), since `arrayLength` is never 0.
+            return Err(unsupported_error!(
+                "binding an empty buffer to a shader reading its length"
+            )
+            .fix("give the Table at least one row"));
+        }
+        let size_in_bytes = buffer_element_size_in_bytes(&element)?;
+        if bound.size() < size_in_bytes {
+            return Err(internal_error!(
+                "an empty buffer of {element:?} has no room for an element to be bound over"
+            ));
+        }
+        Ok(BoundResource::StorageBuffer {
+            buffer: bound,
+            size_in_bytes,
+        })
+    }
+
     /// Through a view of its whole mip chain.
     pub(crate) fn sampled(texture: PooledTexture) -> Self {
         let view = texture.whole_view().clone();

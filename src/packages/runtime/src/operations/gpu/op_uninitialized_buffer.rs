@@ -17,11 +17,6 @@ pub struct OpUninitializedBuffer {
 impl Execute for OpUninitializedBuffer {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let capacity = ctx.resolve(&self.like)?.capacity();
-        if capacity == 0 {
-            return Err(internal_error!(
-                "an uninitialized buffer sized like an empty one: no shader binds it"
-            ));
-        }
         let size_in_bytes = capacity as u64 * buffer_element_size_in_bytes(&self.element)?;
         let buffer = ctx
             .shared

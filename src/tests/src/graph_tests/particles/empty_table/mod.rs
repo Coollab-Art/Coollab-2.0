@@ -1,0 +1,123 @@
+//! A Table with no row is data like any other - a filter keeping nothing, an empty CSV, a quiet
+//! frame's deaths: a particle system reading one runs, and has no particle. Spawned from it, a
+//! pool gives birth to none at each frame; as a fixed population, it has none. Both draw nothing:
+//! a transparent image, where a single sprite at the centre would mean the room an empty buffer
+//! is bound with was read as a row.
+
+use crate::Result;
+use compiler::data_graph::*;
+use compiler::ir::*;
+use compiler::particles::{
+    Dimension, DtnParticleSprites, DtnParticleSystem, MemberId, MinRateFrom, ParticlePopulation,
+    ParticleRuleInstance, ParticleSources, ParticleTableSpawner, reflect_rule,
+};
+use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::plug_unwired_value_inputs_with_constants;
+use coollab_formats::read_particle_rule;
+use runtime::NodeId;
+use slots::{ElementRole, Member, Role, SlotId, SlotType, Table, TypeKind};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+/// The text of the shipped rule file at `path`, in `res/Library`, without its
+/// extension.
+macro_rules! shipped {
+    ($path:literal) => {
+        include_str!(concat!(
+            "../../../../../apps/editor/res/Library/Particle Rules/",
+            $path,
+            ".clbparticlerule"
+        ))
+    };
+}
+
+/// A pool spawning a particle per row of the empty Table at each frame.
+pub fn test_spawned_from_it() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
+    let (rows, table) = empty_table(&mut graph)?;
+    let id = MemberId::of_ui_node(NodeId::new(0, 2));
+    let mut system = DtnParticleSystem::new(
+        Dimension::Two,
+        ParticleSources {
+            rules: vec![lifetime()?],
+            table_spawners: vec![ParticleTableSpawner {
+                id: id.clone(),
+                table,
+            }],
+            ..ParticleSources::default()
+        },
+        MinRateFrom::Rules,
+    )?;
+    system.table_spawner(&id)?.connect(rows)?;
+    draw(graph, system)
+}
+
+/// A fixed population of a particle per row of the empty Table.
+pub fn test_its_population() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
+    let (rows, table) = empty_table(&mut graph)?;
+    let mut system = DtnParticleSystem::new(
+        Dimension::Two,
+        ParticleSources {
+            populations: vec![ParticlePopulation {
+                id: MemberId::of_ui_node(NodeId::new(0, 2)),
+                table,
+            }],
+            ..ParticleSources::default()
+        },
+        MinRateFrom::Rules,
+    )?;
+    system.population()?.connect(rows)?;
+    draw(graph, system)
+}
+
+/// `system`'s particles drawn as sprites, the output of `graph`.
+fn draw(mut graph: DataGraph, mut system: DtnParticleSystem) -> Result<Box<dyn ErasedDataNode>> {
+    plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
+    let particle_table = system.output_table().clone();
+    let particles = graph.add_node(system).output_pin_named("particles")?;
+    let mut sprites = DtnParticleSprites::new(particle_table)?;
+    sprites.particles.connect(particles)?;
+    plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
+    let sprites = graph.add_node(sprites);
+    graph.set_output(sprites);
+    Ok(Box::new(graph))
+}
+
+/// The shipped Init Lifetime, which a pool's particles need to die.
+fn lifetime() -> Result<ParticleRuleInstance> {
+    Ok(ParticleRuleInstance {
+        id: MemberId::of_ui_node(NodeId::new(0, 1)),
+        rule: Arc::new(reflect_rule(
+            &read_particle_rule(shipped!("Init Lifetime"))?.source,
+        )?),
+        undriven: HashSet::new(),
+        filter: Default::default(),
+    })
+}
+
+/// A Table of positions and colours with no row, parsed from a CSV of its header alone, and its
+/// type.
+fn empty_table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+    let column = |id: &str, kind, role| -> Result<Member> {
+        Ok(Member {
+            id: SlotId::new(id)?,
+            slot_type: SlotType::column_of(kind),
+            role: Some(Role::Element(role)),
+        })
+    };
+    let table = Table::new(
+        vec![
+            column("at", TypeKind::Vector2, ElementRole::Position)?,
+            column("tint", TypeKind::Vector4, ElementRole::Color)?,
+        ],
+        vec![],
+    )?;
+    let mut parse = DtnParseCsv::new(table.clone())?;
+    parse
+        .bytes
+        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+    Ok((graph.add_node(parse), table))
+}
+
+const CSV: &str = "at_x,at_y,tint_x,tint_y,tint_z,tint_w\n";

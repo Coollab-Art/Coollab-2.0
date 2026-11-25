@@ -1,0 +1,6 @@
+[
+  {
+    // The first frame, then a later one, after steps over the empty Table.
+    clock: { frames: [0, 10] },
+  },
+]
