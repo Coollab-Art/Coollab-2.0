@@ -1,7 +1,6 @@
 use super::*;
 use crate::Runtime;
-use crate::graph::{PullKind, in_frame};
-use crate::op_profiler::GpuTiming;
+use crate::graph::in_frame;
 use utils::SeededRandom;
 
 /// Deterministic pseudo-random words, below `bound`.
@@ -251,65 +250,4 @@ fn a_count_on_the_gpu_sorts_only_the_counted_elements() {
         sorted_on_cpu(&[keys[..counted].to_vec()], &values[..counted]);
     assert_eq!(sorted_keys, expected_keys[0]);
     assert_eq!(sorted_values, expected_values);
-}
-
-/// Not a check: prints how long the GPU takes to sort random keys with
-/// their values, the time of its passes summed - the copy of its input
-/// and the clear of its totals left out. Run it alone:
-/// `cargo test -p runtime --lib sort_timings -- --ignored --nocapture`.
-/// A bench scenario would time it as the app runs it, once the tests app
-/// skips a snapshot on an adapter without subgroups; until then this
-/// drives the op profiler's `GpuTiming` by hand (`Benchmarking.md`).
-#[test]
-#[ignore = "a measurement, not a check"]
-fn sort_timings() {
-    const SORTS: u32 = 20;
-    let runtime = Runtime::new_headless().unwrap();
-    let info = runtime.gpu().adapter.get_info();
-    let layout = WorkgroupLayout::of(runtime.gpu()).unwrap();
-    println!(
-        "{} ({:?}), subgroups of {} to {}: workgroups of {}, tiles of {}",
-        info.name,
-        info.backend,
-        info.subgroup_min_size,
-        info.subgroup_max_size,
-        layout.size,
-        layout.tile()
-    );
-    for (length, bound) in [1000, 100_000, 1_000_000]
-        .into_iter()
-        .flat_map(|length| [(length, 1 << 32), (length, 1 << 12)])
-    {
-        let store = CacheStore::default();
-        let took = in_frame(&runtime, &store, 1, |ctx| {
-            let on_gpu = |seed: u64, ctx: &mut FrameContext<'_>| {
-                BufferData::from_cpu(Key::of(&seed), random_words(length, bound, seed))
-                    .into_writable(Key::of(&(seed, "on the GPU")), U32, ctx)
-                    .unwrap()
-            };
-            let (keys, values) = (on_gpu(1, ctx), on_gpu(2, ctx));
-            let sort = |ctx: &mut FrameContext<'_>| {
-                let words = vec![KeyWord {
-                    buffer: keys.clone(),
-                    bits: KeyBits::All,
-                    output_cache_key: Some(Key::of(&"sorted keys")),
-                }];
-                sorted_by_keys(words, (values.clone(), Key::of(&"sorted")), ctx).unwrap();
-            };
-            // Builds the pipelines.
-            sort(ctx);
-            let mut timing = GpuTiming::new(ctx.gpu, ctx.store).unwrap().unwrap();
-            ctx.frame.start_timing(timing.start());
-            for _ in 0..SORTS {
-                sort(ctx);
-            }
-            let timer = ctx.frame.finish_timing().unwrap();
-            ctx.frame.flush().unwrap();
-            timing.read_back(timer, 0, PullKind::Step);
-            ctx.gpu.wait_until_idle().unwrap();
-            let (times, _) = timing.take_finished();
-            times[0].total / SORTS
-        });
-        println!("{length} keys below {bound} sorted in {took:?} on the GPU");
-    }
 }

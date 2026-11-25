@@ -8,6 +8,7 @@
 //! build must all render the same image - see `graph_tests!`'s braced form and
 //! `test_definition::Source`.
 
+mod _extras_at_scale;
 mod _extras_soak;
 mod atomic;
 mod compute;
@@ -39,6 +40,7 @@ use utils::user_error;
 /// verifies every `.rs` file on disk is actually registered.
 pub fn tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
+    all.extend(_extras_at_scale::tests());
     all.extend(_extras_soak::tests());
     all.extend(atomic::tests());
     all.extend(compute::tests());
