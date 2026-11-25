@@ -13,7 +13,7 @@
 //! See `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`,
 //! `105-Graph as Node and Ir Wrapper.md` (the graph-as-DataNode model; its `Ir`
 //! wrapper is gone - a unit's stored values are declared by the
-//! `DtnStoredRead` nodes that read them, and land on its `Function`),
+//! stored reads that read them (`DataGraph::stored_read`), and land on its `Function`),
 //! `108-Pin-Model Overhaul.md`, and `125-Multi-Output Operations.md`.
 
 mod codegen;
@@ -574,8 +574,8 @@ impl IrGraph {
     /// composite - returning that DataNode's own `Outputs`: an `OutputPin<T>` for a
     /// single statically-typed output, `()` for a sink, `OutputPins` when the
     /// output set is build-time-variable, `Result<..>` for a composite. Sources
-    /// whose data type is value-dependent are built with `DtnStoredRead::<T>::new`,
-    /// `DtnParameterDyn::new` or `DtnConstant::new` - never by hand-rolling the
+    /// whose data type is value-dependent are built with `DtnParameterDyn::new` or
+    /// `DtnConstant::new`, a stored value's read by `DataGraph::stored_read` - never by hand-rolling the
     /// erased `IrNode::*Source` payload. See `94-Typed Node Creation.md` and
     /// `108-Pin-Model Overhaul.md`.
     pub fn add_node<N: TypedDataNode>(&mut self, node: N) -> N::Outputs {

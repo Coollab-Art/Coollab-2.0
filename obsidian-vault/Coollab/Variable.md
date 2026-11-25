@@ -61,8 +61,8 @@
 
 ## Followups from [138-Variable Declarations on Nodes](../../post-mortems/138-Variable%20Declarations%20on%20Nodes.md)
 
-- A declaration now rides on the `DtnStoredRead` node that reads it, and `codegen` collects it onto that compilation unit's `Function`. So a gated unit ([[Image Switcher (Launchpad Node)]] scene, [[Feedback]] fallback, `DtnMatchOption` case) declares its stored reads like any other - each scene's on its own `Function`.
-- Consequence worth knowing: a value is declared *because something reads it*. Sources materialize on reference during codegen, so a `DtnStoredRead` node nobody consumes contributes nothing.
+- A declaration now rides on the `DtnStoredReadDyn` node that reads it, and `codegen` collects it onto that compilation unit's `Function`. So a gated unit ([[Image Switcher (Launchpad Node)]] scene, [[Feedback]] fallback, `DtnMatchOption` case) declares its stored reads like any other - each scene's on its own `Function`.
+- Consequence worth knowing: a value is declared *because something reads it*. Sources materialize on reference during codegen, so a `DtnStoredReadDyn` node nobody consumes contributes nothing.
 - Id collisions are the remaining hole, now shared by variables and state ids alike - moved to [[Node Identity]], which is where the fix belongs. Flagged there as a release blocker.
 
 ## Followups from [162-Value Widths and Shader Types](../../post-mortems/162-Value%20Widths%20and%20Shader%20Types.md)

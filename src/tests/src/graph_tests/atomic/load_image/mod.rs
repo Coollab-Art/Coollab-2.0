@@ -15,7 +15,7 @@ use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
-use runtime::{NodeId, SceneId, ValueKey};
+use runtime::{EntryDeclaration, NodeId, SceneId, ValueKey};
 use slots::prelude::*;
 use slots::{SlotId, SlotPath};
 use std::sync::Arc;
@@ -63,11 +63,14 @@ pub fn test_from_stored_value() -> Result<Box<dyn ErasedDataNode>> {
         node: NodeId::new(0, 0),
         slot: SlotPath::of_slot(SlotId::new("path")?),
     };
-    let path = graph.add_node(DtnStoredRead::<DtyPath>::new(
-        key,
-        "image path".to_owned(),
-        Value::Path(PathValue::new(horizontal_pattern())),
-    ));
+    let declaration = EntryDeclaration {
+        data_type: DtyPath::data_type(),
+        label: "image path".to_owned(),
+        default: Value::Path(PathValue::new(horizontal_pattern())),
+    };
+    let path = graph
+        .stored_read(key, declaration)?
+        .try_typed::<DtyPath>()?;
 
     let load_image = {
         let mut load_image = DtnLoadImage::new();

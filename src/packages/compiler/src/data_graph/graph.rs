@@ -109,8 +109,8 @@ impl DataGraph {
 
     /// The read of the value store's entry `key`, declared as `declaration` says: one per key,
     /// every reader sharing it, since a compilation unit reads a key once - two placements of
-    /// one scene inlined into it read the same values. An internal error when an earlier read
-    /// declared it of another type or default; its label is only shown.
+    /// one scene inlined into it read the same values. A differing label is accepted (it is only
+    /// shown); a differing type or default is an internal error.
     pub fn stored_read(
         &mut self,
         key: ValueKey,

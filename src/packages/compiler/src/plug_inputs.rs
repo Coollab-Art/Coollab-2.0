@@ -138,7 +138,7 @@ mod tests {
         graph
     }
 
-    /// The values a graph reads, off the `DtnStoredRead` DataNodes the plugger
+    /// The values a graph reads, off the `DtnStoredReadDyn` DataNodes the plugger
     /// added (which is where a declaration lives).
     fn declared_reads(graph: DataGraph) -> Vec<StoredRead> {
         let mut target = IrGraph::new();
