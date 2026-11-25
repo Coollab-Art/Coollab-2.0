@@ -531,35 +531,38 @@ fn a_dispatch_counted_on_the_gpu_runs_its_counted_invocations() {
 fn a_dispatch_by_a_count_bounding_no_buffer_is_refused() {
     let mut pool = Pool::default();
     let zero = constant(&mut pool, Value::Integer(IntegerValue(0)));
+    let one = constant(&mut pool, Value::Integer(IntegerValue(1)));
     let operations = vec![
         compute_shader(APPEND_ALONE_WGSL),   // 0
         layout(vec![storage_buffer(false)]), // 1
         pipeline(0, 1),                      // 2
         count_of(zero),                      // 3
+        count_of(one),                       // 4
+        // Dispatched, so its count is only known on the GPU.
         Operation::ComputePass(Box::new(OpComputePass {
             pipeline: InputPin::new(output_of(2)),
             bindings: vec![count_binding(0, output_of(3), WRITTEN)],
-            invocation_count_x: InputPin::new(output_of(3)),
+            invocation_count_x: InputPin::new(output_of(4)),
             invocation_count_y: None,
             invocation_count_z: None,
             workgroup_size: [1, 1, 1],
-        })), // 4
-        compute_shader(BOUNDED_WGSL),        // 5
+        })), // 5
+        compute_shader(BOUNDED_WGSL),        // 6
         layout(vec![
             storage_buffer(true),
             storage_buffer(false),
             storage_buffer(false),
-        ]), // 6
-        pipeline(5, 6),                      // 7
-        bounded_pass(7, output_of(4), output_of(3)), // 8
-        read_back(output_of(8)),             // 9
+        ]), // 7
+        pipeline(6, 7),                      // 8
+        bounded_pass(8, output_of(5), output_of(3)), // 9
+        read_back(output_of(9)),             // 10
     ];
     let module = module_of(FunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(9))],
+        outputs: vec![FunctionOutput::untyped(output_of(10))],
         states: BTreeMap::new(),
     });
     let mut runtime = Runtime::new_headless().unwrap();
@@ -918,6 +921,74 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
 }
 ";
+
+/// A pass dispatched by a count of 0 runs nothing, so it passes the buffer
+/// it would write on as it arrived: a buffer the readback also holds is not
+/// copied for a write that never happens.
+#[test]
+fn a_pass_dispatched_by_a_count_of_0_passes_its_written_input_on_uncopied() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    // A constant graph: it may run as soon as it is instantiated.
+    let (counted, outputs) = counted(&mut runtime, |runtime| {
+        let mut simulation = runtime.instantiate(dispatched_by_zero_module()).unwrap();
+        step(runtime, &mut simulation);
+        runtime
+            .render::<Await>(&simulation, &roles_at(size()), None)
+            .unwrap()
+            .into_done()
+            .unwrap()
+    });
+    assert_eq!(counted.get(Counter::BufferCopies), 0);
+    let [Data::Option(Some(shared)), Data::Option(Some(passed_on))] = &outputs[..] else {
+        panic!("not two buffers read back: {outputs:?}");
+    };
+    let (Data::Buffer(shared), Data::Buffer(passed_on)) = (&**shared, &**passed_on) else {
+        panic!("not buffers read back: {outputs:?}");
+    };
+    assert_eq!(shared.elements::<f32>().unwrap(), [0.0; 4]);
+    assert_eq!(passed_on.elements::<f32>().unwrap(), [0.0; 4]);
+}
+
+/// `VALUE_COUNT` zeros (op 4), written by `ADD_ONE_WGSL` dispatched by a
+/// count of 0 (op 6), then both read back (ops 7 and 8): the zeros are still
+/// read when the pass takes them.
+fn dispatched_by_zero_module() -> Arc<Module> {
+    let mut pool = Pool::default();
+    let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
+    let zero = constant(&mut pool, Value::Integer(IntegerValue(0)));
+    let read_back = |from: usize| {
+        Operation::ReadBack(OpReadBack {
+            data: vec![UntypedInputPin {
+                from: output_of(from),
+            }],
+        })
+    };
+    let operations = vec![
+        compute_shader(ADD_ONE_WGSL),        // 0
+        layout(vec![storage_buffer(false)]), // 1
+        pipeline(0, 1),                      // 2
+        count_of(value_count),               // 3
+        Operation::ZeroedBuffer(OpZeroedBuffer {
+            element: Encoding::Number(FloatWidth::F32),
+            length: InputPin::new(output_of(3)),
+        }), // 4
+        count_of(zero),                      // 5
+        add_one(output_of(4), output_of(5)), // 6
+        read_back(4),                        // 7
+        read_back(6),                        // 8
+    ];
+    module_of(FunctionCode {
+        operations,
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
+        outputs: vec![
+            FunctionOutput::untyped(output_of(7)),
+            FunctionOutput::untyped(output_of(8)),
+        ],
+        states: BTreeMap::new(),
+    })
+}
 
 /// A buffer state's lent entry grown - passed through, already big enough -
 /// then written by one pass, then the next, each in place, the store keeping

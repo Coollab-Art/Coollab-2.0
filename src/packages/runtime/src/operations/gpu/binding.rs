@@ -218,8 +218,8 @@ pub(crate) enum BoundResource {
         size_in_bytes: u64,
         /// Whether the shader reads an `arrayLength` this binding gets
         /// wrong: an empty buffer's, bound over the room for one element. A
-        /// pass running nothing never reads it; one that runs is refused
-        /// (`verify_lengths_read`).
+        /// pass running nothing never reads it, and builds no bind group; one
+        /// that runs is refused when it builds them (`create_bind_groups`).
         misread_length: bool,
     },
     Texture {
@@ -280,33 +280,6 @@ impl BoundResource {
             view,
         }
     }
-}
-
-/// Errs when a pass about to dispatch or draw binds a buffer whose
-/// `arrayLength` its shader reads wrong (`BoundResource::storage_buffer`).
-pub(crate) fn verify_lengths_read(resources: &[(BindingLocation, BoundResource)]) -> Result<()> {
-    let misread = resources.iter().find(|(_, resource)| {
-        matches!(
-            resource,
-            BoundResource::StorageBuffer {
-                misread_length: true,
-                ..
-            }
-        )
-    });
-    let Some((location, _)) = misread else {
-        return Ok(());
-    };
-    // TODO(Slots) the length of an empty buffer for a shader reading it:
-    // given apart (a count binding), since `arrayLength` is never 0.
-    Err(
-        unsupported_error!("binding an empty buffer to a shader reading its length")
-            .fix("give the Table at least one row")
-            .context(format!(
-                "binding the storage buffer at group {}, binding {}",
-                location.group_index, location.binding_index
-            )),
-    )
 }
 
 /// `image` made writable for a pass writing it as `usage` in `format`
@@ -378,8 +351,9 @@ pub(crate) fn create_pipeline_layout(
 
 /// One bind group per layout the pipeline was created with, each built over
 /// the resources bound at its group index. An empty group is a `None` layout
-/// and gets no bind group. Errs on a resource at a group with no layout. See
-/// `121-Render Pass Bind Group Indices.md`.
+/// and gets no bind group. Errs on a resource at a group with no layout, and
+/// on a buffer whose length the shader would read wrong: a pass builds them
+/// only when it runs. See `121-Render Pass Bind Group Indices.md`.
 pub(crate) fn create_bind_groups(
     gpu: &GpuDevice,
     label: Option<&str>,
@@ -396,6 +370,7 @@ pub(crate) fn create_bind_groups(
             location.binding_index
         ));
     }
+    verify_no_misread_length(resources)?;
     let _scope = tracing::info_span!("create bind groups").entered();
     gpu.catch_errors("create a bind group", || {
         layouts
@@ -437,4 +412,31 @@ pub(crate) fn create_bind_groups(
             })
             .collect()
     })
+}
+
+/// Errs when a pass binds a buffer whose `arrayLength` its shader reads wrong
+/// (`BoundResource::storage_buffer`).
+fn verify_no_misread_length(resources: &[(BindingLocation, BoundResource)]) -> Result<()> {
+    let misread = resources.iter().find(|(_, resource)| {
+        matches!(
+            resource,
+            BoundResource::StorageBuffer {
+                misread_length: true,
+                ..
+            }
+        )
+    });
+    let Some((location, _)) = misread else {
+        return Ok(());
+    };
+    // TODO(Slots) the length of an empty buffer for a shader reading it:
+    // given apart (a count binding), since `arrayLength` is never 0.
+    Err(
+        unsupported_error!("binding an empty buffer to a shader reading its length")
+            .fix("give the Table at least one row")
+            .context(format!(
+                "binding the storage buffer at group {}, binding {}",
+                location.group_index, location.binding_index
+            )),
+    )
 }

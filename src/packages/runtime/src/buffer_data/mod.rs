@@ -912,10 +912,10 @@ mod tests {
     }
 
     /// An empty column, on the CPU or made on the GPU, is bound over the room
-    /// for its widest element, and stays empty - its length misread by a
-    /// shader reading it, which would count that room as an element.
+    /// for its widest element, and stays empty - its binding flagged when the
+    /// shader reads its length, which would count that room as an element.
     #[test]
-    fn an_empty_column_is_bound_its_length_misread_if_read() {
+    fn an_empty_column_is_bound_over_one_element_and_flags_a_read_length() {
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
         let empty = BufferData::from_cpu(Key::of(&0u8), Vec::<[f32; 4]>::new());

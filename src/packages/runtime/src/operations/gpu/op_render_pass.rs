@@ -1,6 +1,6 @@
 use crate::gpu::indirect::Draw;
 use crate::index_buffer_data::IndexBufferData;
-use crate::operations::gpu::{create_bind_groups, verify_lengths_read, writable_texture};
+use crate::operations::gpu::{create_bind_groups, writable_texture};
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
 
@@ -76,14 +76,10 @@ impl OpRenderPass {
             index_buffer_data.as_ref(),
             ctx,
         )?;
-        // A known empty range, or an empty buffer, draws nothing, so skip the
-        // bind groups and the binds too - which is also what keeps a per-frame
-        // producer that wrote no geometry (text with no visible glyph) from
-        // tripping `wgpu::Buffer::slice`'s panic on an empty buffer, and a
-        // length its shader would read wrong from being refused: drawing
-        // nothing, it reads none. The pass itself still runs, so its
-        // attachments are cleared either way. An indirect draw's range is
-        // otherwise the GPU's.
+        // Drawing nothing (a known empty range, or an empty vertex or index
+        // buffer) skips the bind groups and binds: `wgpu::Buffer::slice`
+        // panics on an empty buffer, and a misread length is never read. The
+        // pass still runs, clearing its attachments.
         let binds_an_empty_buffer = vertex_buffers_data
             .iter()
             .map(|vertex_buffer| vertex_buffer.buffer.size())
@@ -95,7 +91,6 @@ impl OpRenderPass {
             .any(|size| size == 0);
         let draw = draw.filter(|_| !binds_an_empty_buffer);
         let bind_groups = if draw.is_some() {
-            verify_lengths_read(&bound_resources)?;
             create_bind_groups(
                 ctx.shared.gpu,
                 label,

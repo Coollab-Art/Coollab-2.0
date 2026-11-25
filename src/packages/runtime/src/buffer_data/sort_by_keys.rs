@@ -109,8 +109,7 @@ pub fn sorted_by_keys(
     // One workgroup per tile of the keys counted, dispatched indirectly when
     // the GPU alone knows the count - measured faster than a direct dispatch
     // over the capacity whose workgroups past the count return at once.
-    if capacity > 0
-        && passes.total() > 0
+    if passes.total() > 0
         && let Some(dispatch) = Dispatch::new(
             [&count, &CountData::Known(1), &CountData::Known(1)],
             [layout.tile(), 1, 1],

@@ -26,9 +26,10 @@ pub(crate) enum Draw {
 
 impl Dispatch {
     /// The dispatch running `invocations` - one count per dimension - in
-    /// workgroups of `workgroup_size`: `None` when a known count of 0 leaves
-    /// nothing to run; direct when every count is known, otherwise indirect,
-    /// its workgroup counts written on the GPU. Only the first dimension may
+    /// workgroups of `workgroup_size`: `None` when a known count of 0, or a
+    /// count on the GPU of a capacity of 0, leaves nothing to run; direct
+    /// when every count is known, otherwise indirect, its workgroup counts
+    /// written on the GPU. Only the first dimension may
     /// be counted on the GPU, and its capacity is what the GPU's limit on
     /// workgroups per dimension is checked against: past it, an indirect
     /// dispatch would silently run nothing.
@@ -66,7 +67,9 @@ impl Dispatch {
                 let direct = [workgroups(*count, workgroup_size[0], "x")?, y, z];
                 return Ok((!direct.contains(&0)).then_some(Dispatch::Direct(direct)));
             }
-            CountData::OnGpu(_) if y == 0 || z == 0 => return Ok(None),
+            CountData::OnGpu(count) if y == 0 || z == 0 || count.capacity() == 0 => {
+                return Ok(None);
+            }
             CountData::OnGpu(count) => count,
         };
         if count.capacity() == u32::MAX {

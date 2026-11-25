@@ -1,8 +1,6 @@
 use crate::count_data::GpuCount;
 use crate::gpu::indirect::Dispatch;
-use crate::operations::gpu::{
-    BoundResource, create_bind_groups, verify_lengths_read, writable_texture,
-};
+use crate::operations::gpu::{BoundResource, create_bind_groups, writable_texture};
 use crate::prelude::*;
 
 /// Dispatches one compute shader. Every resource it binds arrives on a pin,
@@ -35,20 +33,27 @@ pub struct OpComputePass {
 }
 
 impl Execute for OpComputePass {
-    /// Dispatches, unless a known count of 0 leaves nothing to run, and
-    /// returns the written resources, one per written binding.
+    /// Dispatches, unless a count of 0 leaves nothing to run, and returns
+    /// the written resources, one per written binding.
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        if !self.bindings.iter().any(|binding| binding.access().is_write()) {
+            return Err(internal_error!(
+                "ComputePass writes nothing - it needs at least one written storage binding"
+            ));
+        }
+        // The dispatch before the written bindings are made writable, so a
+        // pass running nothing copies nothing: its written bindings pass on
+        // as they arrived. Its counts are no views, and are dropped once it
+        // is built, so a count the pass also writes is not held twice.
+        let Some(dispatch) = self.dispatch(ctx)? else {
+            return Ok(ExecuteOutcome::Ready(self.take_written_unchanged(ctx)?));
+        };
         let label = Some(ctx.op_label()?);
         let pipeline_data = ctx.resolve(&self.pipeline)?;
 
         // The written bindings first: an op takes what it writes before it
         // resolves what it reads (`guidelines/runtime.md`).
         let (written, mut bound_resources) = self.take_written_bindings(ctx)?;
-        if written.is_empty() {
-            return Err(internal_error!(
-                "ComputePass writes nothing - it needs at least one written storage binding"
-            ));
-        }
         let mut read = Vec::new();
         for binding in &self.bindings {
             if !binding.access().is_write() {
@@ -60,41 +65,12 @@ impl Execute for OpComputePass {
         }
         let outputs = outputs_of(written, &read)?;
 
-        let one = CountData::Known(1);
-        let invocation_count_x = ctx.resolve(&self.invocation_count_x)?;
-        if let CountData::OnGpu(count) = &invocation_count_x {
-            self.verify_bounded_by(count, ctx)?;
-        }
-        let invocation_count_y = match &self.invocation_count_y {
-            Some(pin) => ctx.resolve(pin)?,
-            None => one.clone(),
-        };
-        let invocation_count_z = match &self.invocation_count_z {
-            Some(pin) => ctx.resolve(pin)?,
-            None => one,
-        };
-        let dispatch = Dispatch::new(
-            [
-                &invocation_count_x,
-                &invocation_count_y,
-                &invocation_count_z,
-            ],
-            self.workgroup_size,
-            &mut ctx.frame_context(),
-        )?;
-        // A known count of 0 runs nothing: its written bindings pass on as
-        // they were taken, and a length it would read wrong is never read.
-        let Some(dispatch) = dispatch else {
-            return Ok(ExecuteOutcome::Ready(outputs));
-        };
-        verify_lengths_read(&bound_resources)?;
         let bind_groups = create_bind_groups(
             ctx.shared.gpu,
             label,
             &pipeline_data.bind_group_layouts,
             &bound_resources,
         )?;
-
         {
             let mut compute_pass = ctx.shared.frame.begin_compute_pass(label);
             compute_pass.set_pipeline(&pipeline_data.pipeline);
@@ -109,6 +85,59 @@ impl Execute for OpComputePass {
 }
 
 impl OpComputePass {
+    /// The dispatch of the pass's invocation counts: `None` when one of 0
+    /// leaves nothing to run.
+    fn dispatch(&self, ctx: &mut GpuContext) -> Result<Option<Dispatch>> {
+        let one = CountData::Known(1);
+        let invocation_count_x = ctx.resolve(&self.invocation_count_x)?;
+        if let CountData::OnGpu(count) = &invocation_count_x {
+            self.verify_bounded_by(count, ctx)?;
+        }
+        let invocation_count_y = match &self.invocation_count_y {
+            Some(pin) => ctx.resolve(pin)?,
+            None => one.clone(),
+        };
+        let invocation_count_z = match &self.invocation_count_z {
+            Some(pin) => ctx.resolve(pin)?,
+            None => one,
+        };
+        Dispatch::new(
+            [
+                &invocation_count_x,
+                &invocation_count_y,
+                &invocation_count_z,
+            ],
+            self.workgroup_size,
+            &mut ctx.frame_context(),
+        )
+    }
+
+    /// The written bindings, each taken and output as it arrived, in
+    /// binding order: what a pass running nothing outputs.
+    fn take_written_unchanged(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+        let mut outputs = Vec::new();
+        for binding in &self.bindings {
+            if !binding.access().is_write() {
+                continue;
+            }
+            outputs.push(match &binding.resource {
+                BindingResource::StorageTexture { image, .. } => Data::Image(ctx.take(image)?),
+                BindingResource::StorageBuffer { buffer, .. } => Data::Buffer(ctx.take(buffer)?),
+                BindingResource::Count { count, .. } => Data::Count(ctx.take(count)?),
+                BindingResource::UniformBuffer(_)
+                | BindingResource::Texture(_)
+                | BindingResource::DepthTexture(_)
+                | BindingResource::Sampler(_) => {
+                    return Err(internal_error!(
+                        "only a storage binding can be written, not {:?}",
+                        binding.resource
+                    ));
+                }
+            });
+        }
+        Ok(outputs)
+    }
+
     /// The written bindings, each taken and made writable: what each outputs
     /// before the counts give the buffers they count their length
     /// (`outputs_of`), in binding order, and what each binds.
