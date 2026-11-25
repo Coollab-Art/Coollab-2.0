@@ -143,7 +143,9 @@ impl FrameEncoder {
     /// timed.
     fn pass_timestamps(&mut self) -> Option<PassTimestamps> {
         let op = self.running_op.as_ref().and_then(|op| op.id.clone());
-        self.timer.as_mut()?.next_pass_timestamps(op)
+        self.timer
+            .as_mut()?
+            .next_pass_timestamps(&self.gpu, &self.store, op)
     }
 
     /// Publishes `outputs` in the store once the commands that wrote them

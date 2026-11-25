@@ -356,8 +356,25 @@ impl OpProfiler {
     }
 
     /// Starts reading back the timestamps of the pull [`Self::record`]
-    /// numbered `index`: call once its frame is submitted.
-    pub(crate) fn read_back_timestamps(&mut self, timer: FrameTimer, index: u64, kind: PullKind) {
+    /// numbered `index`: call once its frame is submitted. A pull that could
+    /// not time one of its passes is `Untimed`, never under-reported.
+    pub(crate) fn read_back_timestamps(
+        &mut self,
+        mut timer: FrameTimer,
+        index: u64,
+        kind: PullKind,
+    ) {
+        if let Some(error) = timer.take_failure() {
+            self.gpu_failure = Some(error);
+            if let Some(profile) = self
+                .profiles_mut(kind)
+                .iter_mut()
+                .find(|profile| profile.index == index)
+            {
+                profile.gpu_time = PullGpuTime::Untimed;
+            }
+            return;
+        }
         if let GpuTimingState::Ready(timing) = &mut self.gpu {
             timing.read_back(timer, index, kind);
         }

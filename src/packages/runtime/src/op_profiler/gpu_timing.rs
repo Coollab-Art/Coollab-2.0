@@ -1,6 +1,8 @@
 //! The GPU half of op profiling: each pass of a profiled pull writes a
-//! timestamp when it begins and ends, into a query set of a ring of a few,
-//! read back a frame or two later without waiting (`OpProfiler`).
+//! timestamp when it begins and ends, into the query sets of one slot of a
+//! ring of a few, read back a frame or two later without waiting
+//! (`OpProfiler`). A slot gets another query set whenever a pull opens more
+//! passes than it has room for, so no pass goes untimed.
 
 use super::OpCallId;
 use crate::gpu::wgpu_context::DeviceGeneration;
@@ -10,16 +12,26 @@ use derivative::Derivative;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
-/// The passes a pull can time; the passes past it go untimed.
-const MAX_TIMED_PASSES_PER_PULL: u32 = 1024;
+/// The passes one query set times: a pull opening more gets another.
+const PASSES_PER_QUERY_SET: u32 = 1024;
 /// Pulls whose timestamps can be on their way back at once: a frame is two
 /// pulls, a step and its render, whose times come back two or three frames
-/// later. A pull finding no free slot goes untimed.
+/// later. A pull finding no free slot is `PullGpuTime::Untimed`.
 const SLOTS: usize = 8;
 const BYTES_PER_TIMESTAMP: u64 = 8;
 
+// Each query set resolves at an offset the resolve buffer accepts, and holds
+// no more queries than wgpu allows.
+const _: () = {
+    assert!(
+        timestamp_bytes(PASSES_PER_QUERY_SET as usize)
+            .is_multiple_of(wgpu::QUERY_RESOLVE_BUFFER_ALIGNMENT)
+    );
+    assert!(PASSES_PER_QUERY_SET * 2 <= wgpu::QUERY_SET_MAX_QUERIES);
+};
+
 /// The bytes the begin and end timestamps of `passes` passes take.
-fn timestamp_bytes(passes: usize) -> u64 {
+const fn timestamp_bytes(passes: usize) -> u64 {
     passes as u64 * 2 * BYTES_PER_TIMESTAMP
 }
 
@@ -53,10 +65,17 @@ pub(crate) struct GpuTiming {
 }
 
 struct Slot {
-    query_set: wgpu::QuerySet,
+    queries: Queries,
+    in_flight: Option<InFlight>,
+}
+
+/// Where a pull's passes write their timestamps, and the buffers they are
+/// read back through, big enough for every query set.
+#[derive(Clone)]
+struct Queries {
+    query_sets: Vec<wgpu::QuerySet>,
     resolve_buffer: PooledBuffer,
     readback_buffer: PooledBuffer,
-    in_flight: Option<InFlight>,
 }
 
 /// A pull whose timestamps are on their way back.
@@ -71,11 +90,14 @@ struct InFlight {
 /// What a pull's frame encoder times its passes with.
 pub struct FrameTimer {
     slot: usize,
-    query_set: wgpu::QuerySet,
-    resolve_buffer: wgpu::Buffer,
-    readback_buffer: wgpu::Buffer,
+    /// The slot's, grown when the pull opens more passes: the slot keeps
+    /// them once the pull's timestamps are read back.
+    queries: Queries,
     /// The op that opened each pass so far.
     pass_ops: Vec<Option<OpCallId>>,
+    /// Why a query set could not be added: the passes after it went
+    /// untimed, so the pull is.
+    failure: Option<Error>,
 }
 
 /// The timestamps a pass writes: its begin and end, at a pair of indices.
@@ -103,24 +125,10 @@ impl GpuTiming {
         {
             return Ok(None);
         }
-        let bytes = timestamp_bytes(MAX_TIMED_PASSES_PER_PULL as usize);
-        let buffer = |usage| store.acquire_buffer(gpu, &BufferSpec { size: bytes, usage });
         let slots = (0..SLOTS)
             .map(|_| {
                 Ok(Slot {
-                    query_set: gpu.catch_errors("create the pass timestamp query set", || {
-                        gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
-                            label: Some("pass timestamps"),
-                            ty: wgpu::QueryType::Timestamp,
-                            count: MAX_TIMED_PASSES_PER_PULL * 2,
-                        })
-                    })?,
-                    resolve_buffer: buffer(
-                        wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                    )?,
-                    readback_buffer: buffer(
-                        wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                    )?,
+                    queries: Queries::new(gpu, store)?,
                     in_flight: None,
                 })
             })
@@ -146,22 +154,24 @@ impl GpuTiming {
             .find(|(_, slot)| slot.in_flight.is_none())?;
         Some(FrameTimer {
             slot,
-            query_set: free.query_set.clone(),
-            resolve_buffer: (*free.resolve_buffer).clone(),
-            readback_buffer: (*free.readback_buffer).clone(),
+            queries: free.queries.clone(),
             pass_ops: Vec::new(),
+            failure: None,
         })
     }
 
     /// Starts reading back `timer`'s timestamps, of a pull that timed a
-    /// pass: call once the frame that resolved them was submitted.
+    /// pass, and keeps the query sets it added: call once the frame that
+    /// resolved them was submitted.
     pub(crate) fn read_back(&mut self, timer: FrameTimer, pull_index: u64, kind: PullKind) {
         let Some(slot) = self.slots.get_mut(timer.slot) else {
             return;
         };
+        slot.queries = timer.queries;
         let map_state = Arc::new(AtomicU8::new(MapState::Waiting as u8));
         let size = timestamp_bytes(timer.pass_ops.len());
-        slot.readback_buffer
+        slot.queries
+            .readback_buffer
             .slice(..size)
             .map_async(wgpu::MapMode::Read, {
                 let map_state = map_state.clone();
@@ -195,8 +205,8 @@ impl GpuTiming {
             let read = match MapState::load(&in_flight.map_state) {
                 MapState::Waiting => continue,
                 MapState::Mapped => {
-                    let times = read_times(&slot.readback_buffer, in_flight, period);
-                    slot.readback_buffer.unmap();
+                    let times = read_times(&slot.queries.readback_buffer, in_flight, period);
+                    slot.queries.readback_buffer.unmap();
                     times
                 }
                 MapState::Failed => Err(internal_error!(
@@ -220,9 +230,54 @@ impl Drop for Slot {
     /// or the next one to get it fails its own mapping.
     fn drop(&mut self) {
         if self.in_flight.is_some() {
-            self.readback_buffer.unmap();
+            self.queries.readback_buffer.unmap();
         }
     }
+}
+
+impl Queries {
+    fn new(gpu: &GpuDevice, store: &CacheStore) -> Result<Self> {
+        let (resolve_buffer, readback_buffer) = buffers_for(gpu, store, 1)?;
+        Ok(Self {
+            query_sets: vec![new_query_set(gpu)?],
+            resolve_buffer,
+            readback_buffer,
+        })
+    }
+
+    /// Adds a query set, and buffers big enough for every one.
+    fn grow(&mut self, gpu: &GpuDevice, store: &CacheStore) -> Result<()> {
+        let query_set = new_query_set(gpu)?;
+        let (resolve_buffer, readback_buffer) = buffers_for(gpu, store, self.query_sets.len() + 1)?;
+        self.query_sets.push(query_set);
+        self.resolve_buffer = resolve_buffer;
+        self.readback_buffer = readback_buffer;
+        Ok(())
+    }
+}
+
+fn new_query_set(gpu: &GpuDevice) -> Result<wgpu::QuerySet> {
+    gpu.catch_errors("create the pass timestamp query set", || {
+        gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
+            label: Some("pass timestamps"),
+            ty: wgpu::QueryType::Timestamp,
+            count: PASSES_PER_QUERY_SET * 2,
+        })
+    })
+}
+
+/// The resolve and readback buffers of `query_sets` query sets.
+fn buffers_for(
+    gpu: &GpuDevice,
+    store: &CacheStore,
+    query_sets: usize,
+) -> Result<(PooledBuffer, PooledBuffer)> {
+    let size = timestamp_bytes(query_sets * PASSES_PER_QUERY_SET as usize);
+    let buffer = |usage| store.acquire_buffer(gpu, &BufferSpec { size, usage });
+    Ok((
+        buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC)?,
+        buffer(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST)?,
+    ))
 }
 
 fn read_times(
@@ -257,34 +312,73 @@ fn read_times(
 }
 
 impl FrameTimer {
+    /// It timed a pass, or failed to time one (`take_failure`): either way,
+    /// the pull opened one.
     pub(crate) fn timed_any_pass(&self) -> bool {
-        !self.pass_ops.is_empty()
+        !self.pass_ops.is_empty() || self.failure.is_some()
     }
 
-    /// The timestamps of the next pass, which `op` opens.
-    pub(crate) fn next_pass_timestamps(&mut self, op: Option<OpCallId>) -> Option<PassTimestamps> {
-        let pair = u32::try_from(self.pass_ops.len()).ok()?;
-        if pair >= MAX_TIMED_PASSES_PER_PULL {
+    /// Why a pass could not be timed: the pull's GPU time is then unknown.
+    pub(crate) fn take_failure(&mut self) -> Option<Error> {
+        self.failure.take()
+    }
+
+    /// The timestamps of the next pass, which `op` opens, in a query set
+    /// added when the pull filled the others. `None` once one could not be
+    /// added (`take_failure`).
+    pub(crate) fn next_pass_timestamps(
+        &mut self,
+        gpu: &GpuDevice,
+        store: &CacheStore,
+        op: Option<OpCallId>,
+    ) -> Option<PassTimestamps> {
+        if self.failure.is_some() {
             return None;
         }
+        let pair = u32::try_from(self.pass_ops.len()).ok()?;
+        let set_index = (pair / PASSES_PER_QUERY_SET) as usize;
+        if set_index == self.queries.query_sets.len()
+            && let Err(error) = self.queries.grow(gpu, store)
+        {
+            self.failure = Some(error.context("timing one more pass of a profiled pull"));
+            return None;
+        }
+        let query_set = self.queries.query_sets.get(set_index)?.clone();
         self.pass_ops.push(op);
         Some(PassTimestamps {
-            query_set: self.query_set.clone(),
-            begin: pair * 2,
+            query_set,
+            begin: pair % PASSES_PER_QUERY_SET * 2,
         })
     }
 
     /// Records, at the end of the pull's commands, the copy of its
     /// timestamps to where they are read back from.
     pub(crate) fn resolve(&self, encoder: &mut wgpu::CommandEncoder) {
-        let Ok(queries) = u32::try_from(self.pass_ops.len() * 2) else {
+        if self.failure.is_some() {
             return;
-        };
-        encoder.resolve_query_set(&self.query_set, 0..queries, &self.resolve_buffer, 0);
+        }
+        let Queries {
+            query_sets,
+            resolve_buffer,
+            readback_buffer,
+        } = &self.queries;
+        let passes_per_set = PASSES_PER_QUERY_SET as usize;
+        for (index, (passes, query_set)) in self
+            .pass_ops
+            .chunks(passes_per_set)
+            .zip(query_sets)
+            .enumerate()
+        {
+            let Ok(queries) = u32::try_from(passes.len() * 2) else {
+                return;
+            };
+            let offset = timestamp_bytes(index * passes_per_set);
+            encoder.resolve_query_set(query_set, 0..queries, resolve_buffer, offset);
+        }
         encoder.copy_buffer_to_buffer(
-            &self.resolve_buffer,
+            resolve_buffer,
             0,
-            &self.readback_buffer,
+            readback_buffer,
             0,
             timestamp_bytes(self.pass_ops.len()),
         );
@@ -306,5 +400,49 @@ impl PassTimestamps {
             beginning_of_pass_write_index: Some(self.begin),
             end_of_pass_write_index: Some(self.begin + 1),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Runtime;
+    use crate::gpu::frame_encoder::RunningOp;
+    use crate::graph::{CallPath, in_frame};
+    use crate::operations::prelude::{FunctionCode, ModuleBuilder, OperationKind};
+
+    /// A pull opening more passes than a query set holds times every one:
+    /// the last pass, past the first query set, has its GPU time.
+    #[test]
+    fn a_pull_opening_more_passes_than_a_query_set_holds_times_them_all() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let last = OpCallId {
+            function: ModuleBuilder::new().add(FunctionCode::default()).unwrap(),
+            op: OpIndex(0),
+            call_path: CallPath::entry(),
+        };
+        in_frame(&runtime, &store, 1, |ctx| {
+            let Some(mut timing) = GpuTiming::new(ctx.gpu, ctx.store).unwrap() else {
+                return; // Profiles have CPU times only on such a device.
+            };
+            ctx.frame.start_timing(timing.start());
+            for _ in 0..PASSES_PER_QUERY_SET {
+                ctx.frame.begin_compute_pass(None);
+            }
+            ctx.frame.enter_op(RunningOp {
+                kind: OperationKind::ComputePass,
+                id: Some(last.clone()),
+            });
+            ctx.frame.begin_compute_pass(None);
+            let mut timer = ctx.frame.finish_timing().unwrap();
+            assert!(timer.take_failure().is_none());
+            ctx.frame.flush().unwrap();
+            timing.read_back(timer, 0, PullKind::Step);
+            ctx.gpu.wait_until_idle().unwrap();
+            let (times, failure) = timing.take_finished();
+            assert!(failure.is_none(), "{failure:?}");
+            assert!(times[0].by_op.contains_key(&last), "{:?}", times[0].by_op);
+        });
     }
 }
