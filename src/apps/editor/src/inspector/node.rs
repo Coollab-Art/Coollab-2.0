@@ -1,5 +1,5 @@
 use super::hint;
-use super::value_widgets::{is_edited_by_drags, range_drags, value_widget};
+use super::value_widgets::{is_edited_by_sliders, range_drags, value_widget};
 use crate::command::commands::graph::{PLAYS_A_PART, scenes_fitting};
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
@@ -356,9 +356,9 @@ fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueu
 }
 
 /// How the value of a Value UiNode, or an Input's default, is edited: the
-/// soft range of what a drag edits, each bound dragged, a button adding one
+/// soft range its sliders span, each bound dragged, a button adding one
 /// and another removing it, with `graph.set_editing_spec`, coalesced while
-/// dragged. Nothing for a type no drag edits.
+/// dragged. Nothing for a type no slider edits.
 fn editing_spec_editor(
     ui: &mut Ui,
     id: NodeId,
@@ -369,7 +369,7 @@ fn editing_spec_editor(
     let Some((value, _)) = node.own_value() else {
         return;
     };
-    if !is_edited_by_drags(&value) {
+    if !is_edited_by_sliders(&value) {
         return;
     }
     let mut released = false;

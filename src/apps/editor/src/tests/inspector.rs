@@ -11,7 +11,7 @@ use coollab_formats::VALUE_INPUT;
 use egui::Pos2;
 use egui::accesskit::{Action, ActionData, ActionRequest, Role};
 use egui_kittest::kittest::{NodeT, Queryable};
-use slots::prelude::{ColorValue, EnumValue, Value, Vector3Value};
+use slots::prelude::{ColorValue, EnumValue, NumberValue, Value, Vector3Value};
 
 /// A Value UiNode of the type `id` names in the nodes menu (`value.color`),
 /// placed and selected.
@@ -64,7 +64,7 @@ fn set_spin_button(editor: &mut TestEditor, index: usize, value: f64) {
     editor.settle();
 }
 
-/// A vector is a drag per component, each setting the whole vector.
+/// A vector is a slider per component, each setting the whole vector.
 #[test]
 fn a_vector_is_edited_component_by_component() {
     let mut editor = TestEditor::new();
@@ -77,6 +77,31 @@ fn a_vector_is_edited_component_by_component() {
         Some(Value::Vector3(Vector3Value(
             slots::prelude::glam::DVec3::new(0.0, 2.5, 0.0)
         )))
+    );
+}
+
+/// A number's slider spans its soft range - sliding past its end stops there -
+/// while a value typed outside it is kept.
+#[test]
+fn a_slider_stays_in_its_soft_range_but_a_typed_value_does_not() {
+    let mut editor = TestEditor::new();
+    let value = place_value(&mut editor, "value.number");
+    let slider = editor.ui().get_by_role(Role::Slider).rect().center();
+    super::drag(
+        &mut editor,
+        slider,
+        slider + egui::Vec2::new(1000.0, 0.0),
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(
+        set_on(&editor, value, VALUE_INPUT),
+        Some(Value::Number(NumberValue(1.0)))
+    );
+
+    set_spin_button(&mut editor, 0, 5.0);
+    assert_eq!(
+        set_on(&editor, value, VALUE_INPUT),
+        Some(Value::Number(NumberValue(5.0)))
     );
 }
 

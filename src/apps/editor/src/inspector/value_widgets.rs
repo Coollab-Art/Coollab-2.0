@@ -15,17 +15,15 @@ pub(super) fn value_widget(
     value: &Value,
     spec: &EditingSpec,
 ) -> Option<(Value, bool)> {
-    // No `range` on the drags: a value set outside it is not theirs to
-    // correct (`guidelines/editor.md`).
-    let speed = drag_speed(spec.soft_range_or_fallback(value.kind()));
+    let soft_range = spec.soft_range_or_fallback(value.kind());
     let drag_ended = |response: &Response| response.drag_stopped() || response.lost_focus();
     let mut edited = value.clone();
     let released = if let Some(components) = edited.float_components_mut() {
-        drag_ended(&component_drags(ui, components, speed, |component| {
+        drag_ended(&component_sliders(ui, components, soft_range, |component| {
             spec.snapped(component)
         }))
     } else if let Some(components) = edited.integer_components_mut() {
-        drag_ended(&component_drags(ui, components, 0.1, |component| component))
+        drag_ended(&component_sliders(ui, components, soft_range, |component| component))
     } else {
         match &mut edited {
             Value::Bool(BoolValue(checked)) => ui.checkbox(checked, "").changed(),
@@ -44,33 +42,39 @@ pub(super) fn value_widget(
     Some((edited, released))
 }
 
-/// Whether [`value_widget`] edits `value` with drags, which a soft range
+/// Whether [`value_widget`] edits `value` with sliders, which a soft range
 /// spans.
-pub(super) fn is_edited_by_drags(value: &Value) -> bool {
+pub(super) fn is_edited_by_sliders(value: &Value) -> bool {
     value.float_components().is_some() || value.integer_components().is_some()
 }
 
-/// A drag per component, in a row, each snapped to the spec's step: their
-/// responses as one.
-fn component_drags<T: egui::emath::Numeric>(
+/// A slider per component, one under the other, spanning `soft_range`, each
+/// snapped to the spec's step: their responses as one. Sliding stays inside
+/// the range; a value typed into the slider's field, or already set, outside
+/// it is kept - it is no slider's to correct (`guidelines/editor.md`).
+fn component_sliders<T: egui::emath::Numeric>(
     ui: &mut Ui,
     components: &mut [T],
-    speed: f64,
+    soft_range: ValueRange,
     snapped: impl Fn(T) -> T,
 ) -> Response {
-    ui.horizontal(|ui| {
-        let mut row: Option<Response> = None;
+    let range = T::from_f64(soft_range.min.0)..=T::from_f64(soft_range.max.0);
+    ui.vertical(|ui| {
+        let mut all: Option<Response> = None;
         for component in components {
-            let response = ui.add(egui::DragValue::new(component).speed(speed));
+            let response = ui.add(
+                egui::Slider::new(component, range.clone())
+                    .clamping(egui::SliderClamping::Never),
+            );
             if response.changed() {
                 *component = snapped(*component);
             }
-            row = Some(match row {
-                Some(row) => row.union(response),
+            all = Some(match all {
+                Some(all) => all.union(response),
                 None => response,
             });
         }
-        row
+        all
     })
     .inner
     .unwrap_or_else(|| ui.label(""))

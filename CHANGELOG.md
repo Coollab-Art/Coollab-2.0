@@ -45,6 +45,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ A new nodes menu: search nodes by name, keyword or category, or browse tabs by what they work on (Images, Text, Math, Events, Tables, Particles, Inputs & Outputs), images sorted into generators, modifiers, renderers, transitions and blends, then by category, particle rules by what they drive. Your project's own scenes sit beside the library's. Dropping a wire shows only the nodes it can connect to, and a search still lists the others, greyed out, with why on hover
 - 🤏 A scene's name, categories, keywords and description are edited in the Inspector when no node is selected; its categories decide where the nodes menu lists it
 - 🐛 A node dropped onto a wire goes in by the pins that take the wire, and not at all when none does
+- 🤏 A number's slider in the Inspector covers its range, and dragging it stops at the ends; a value typed outside the range is still taken
+- 🐛 Clicking a node's title selects the node, and right-clicking anywhere on a node opens its menu
 - 🤏 Nodes and pins are coloured by what they carry - images, text, numbers, events, tables, particles - in colours told apart with every kind of colour blindness, and a number's pin shows its dimension with one, two or three dots
 - 🤏 A scene's inputs, outputs and values are compact pills, pointed the way they cross the scene's edge, and the nodes menu shows them as they look
 - 🤏 A particle rule shows an icon per attribute it drives, a click turning it on or off, and an eye to leave it out of the system, on the canvas and in the Inspector
@@ -114,7 +116,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Bring your own images and ISF shaders into a project: File > Import files... or Import a folder... (its folders are kept), or drop them on the canvas, where they are placed. A file bigger than 50 MB asks whether to move it into the project, copy it, or leave it where it is - and the 50 is yours to change there. The same image imported twice is stored once
 - ✨ A Project tab lists what you imported, filed under its folders, and the scenes you made: drag one onto the canvas to place it. The node menu has a Project tab too, next to the Library
 - ✨ Images in your library folder are nodes too, like ISF shaders
-- ✨ An image or an ISF whose file changed shows an Update button, as library nodes do; right-click a node's title, or tick "Follow" in the Project tab, to take every new version at once - paint in your image editor and see it live, without each save becoming an undo step
+- ✨ An image or an ISF whose file changed shows an Update button, as library nodes do; right-click a node, or tick "Follow" in the Project tab, to take every new version at once - paint in your image editor and see it live, without each save becoming an undo step
 - ✨ A file gone missing is shown once, on all the nodes using it, and in the Project tab: Locate... it, and the others missing from the same folder come back with it
 - ✨ File > Clean up the project... removes what nothing uses - files you imported, scenes you made, library nodes - and moves their files to the recycle bin
 - 🤏 An ISF's images and vertex shader are copied into the project with it, so it keeps working when the library's files move
