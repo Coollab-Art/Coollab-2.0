@@ -20,8 +20,8 @@ mod spots;
 
 pub use source::{CopySource, Format, SceneCopySource};
 pub use spots::{
-    EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SecondaryTab, SpotPlace, TypeColumn,
-    entry_spots, intrinsic_ui_node_spot, rule_spots, scene_spots,
+    EntrySpot, GroupBox, IntrinsicRow, ListedEntry, MainTab, ParticleBox, SecondaryTab, SpotPlace,
+    TypeColumn, entry_spots, intrinsic_ui_node_spot, rule_spots, scene_spots,
 };
 
 use compiler::particles::ReflectedRule;
@@ -143,7 +143,7 @@ impl LibraryEntry {
             }
         };
         let declared = source.declared_metadata()?;
-        let spots = entry_spots(rule.as_deref(), &interface, &declared);
+        let spots = entry_spots(listed_entry(rule.as_deref()), &interface, &declared);
         let entry = Self {
             id: id.clone(),
             interface: Arc::new(interface),
@@ -191,7 +191,20 @@ impl LibraryEntry {
     fn set_sidecar(&mut self, sidecar: Option<EntryMetadata>) {
         self.sidecar = sidecar;
         self.metadata = self.declared.merged_with(self.sidecar.as_ref());
-        self.spots = entry_spots(self.rule.as_deref(), &self.interface, &self.metadata);
+        self.spots = entry_spots(
+            listed_entry(self.rule.as_deref()),
+            &self.interface,
+            &self.metadata,
+        );
+    }
+}
+
+/// What a library entry is to the menu: a particle rule, or a scene - no
+/// library format holds a particle scene.
+fn listed_entry(rule: Option<&ReflectedRule>) -> ListedEntry<'_> {
+    match rule {
+        Some(rule) => ListedEntry::ParticleRule(rule),
+        None => ListedEntry::Scene,
     }
 }
 

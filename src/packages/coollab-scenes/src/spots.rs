@@ -241,16 +241,33 @@ impl SpotPlace {
     }
 }
 
-/// Every place the menu lists an entry at: a particle rule (`rule`) by what
-/// it does, a scene by its pins and its metadata.
+/// What an entry is, as far as where the menu lists it goes.
+#[derive(Clone, Copy, Debug)]
+pub enum ListedEntry<'a> {
+    ParticleRule(&'a ReflectedRule),
+    /// A partial system wherever it is placed: in a particle scene, inlined
+    /// into its host's system; in a node graph, its particles and images.
+    ParticleScene,
+    /// Any other scene, listed by its pins and its metadata.
+    Scene,
+}
+
+/// Every place the menu lists an entry at: a particle rule by what it does,
+/// a particle scene with the partial systems, any other scene by its pins
+/// and its metadata.
 pub fn entry_spots(
-    rule: Option<&ReflectedRule>,
+    entry: ListedEntry,
     interface: &Interface,
     metadata: &EntryMetadata,
 ) -> Vec<EntrySpot> {
-    match rule {
-        Some(rule) => rule_spots(rule),
-        None => scene_spots(interface, metadata),
+    match entry {
+        ListedEntry::ParticleRule(rule) => rule_spots(rule),
+        ListedEntry::ParticleScene => vec![EntrySpot {
+            main_tab: MainTab::Particles,
+            secondary_tab: None,
+            place: SpotPlace::GroupBox(GroupBox::Particles(ParticleBox::PartialSystems)),
+        }],
+        ListedEntry::Scene => scene_spots(interface, metadata),
     }
 }
 

@@ -2,12 +2,15 @@
 //! library entry at its current version, never a project's copy of it.
 
 use super::{place, reload_library_file};
+use crate::command::commands::scene::{self, NewScene};
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::Edit;
 use crate::document::test_support::{POST_PROCESS, entry_id};
 use crate::placeable;
 use crate::test_harness::TestEditor;
-use coollab_scenes::{GroupBox, SpotPlace};
+use compiler::particles::Dimension;
+use coollab_formats::ui_graph::ParticleHint;
+use coollab_scenes::{EntrySpot, GroupBox, MainTab, ParticleBox, SpotPlace};
 use egui::Pos2;
 use scene_format::EntryMetadata;
 use std::collections::BTreeSet;
@@ -93,4 +96,30 @@ fn a_project_scene_s_categories_move_its_spots() {
         }])
         .unwrap();
     assert!(in_category(&editor, "Mine"));
+}
+
+/// A particle scene is a partial system, never a Table: it gives its
+/// particles' Table, but a user looks for it with the particles.
+#[test]
+fn a_particle_scene_is_listed_with_the_partial_systems() {
+    let mut editor = TestEditor::new();
+    editor.expect_errors_carrying::<ParticleHint>();
+    editor
+        .run_command(scene::Add {
+            scene: NewScene::Particles {
+                dimension: Dimension::Two,
+            },
+        })
+        .unwrap();
+    let particles = editor.shown_scene();
+    // A spawner, without which it makes nothing and has no interface.
+    place(&mut editor, "spray.clbparticlerule", Pos2::ZERO);
+    assert_eq!(
+        editor.document().entries().spots.get(&particles).unwrap(),
+        &[EntrySpot {
+            main_tab: MainTab::Particles,
+            secondary_tab: None,
+            place: SpotPlace::GroupBox(GroupBox::Particles(ParticleBox::PartialSystems)),
+        }]
+    );
 }
