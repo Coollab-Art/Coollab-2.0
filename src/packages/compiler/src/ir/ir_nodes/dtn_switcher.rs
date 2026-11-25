@@ -248,6 +248,7 @@ mod tests {
     use super::*;
     use crate::data_graph::DataGraph;
     use crate::image::flat_color_initial;
+    use crate::pin::InputPinGroup;
     use crate::pin::{NodeIndex, OutputPinAddress};
 
     fn pin_names(switcher: &DtnSwitcher) -> Vec<&str> {

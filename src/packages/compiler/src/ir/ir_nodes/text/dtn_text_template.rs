@@ -38,6 +38,7 @@ impl_ir_node!(DtnTextTemplate => DtyText, TextTemplate);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pin::InputPinGroup;
 
     #[test]
     fn a_pin_is_declared_per_name_before_anything_is_wired() {

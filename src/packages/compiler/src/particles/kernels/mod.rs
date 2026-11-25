@@ -14,10 +14,9 @@ use super::{
     SpawnSource, Stage, StageKind, StageStruct, Storage, SystemSource, WriteMode, Writer,
     attribute_wgsl_type, force_encoding, role_default_wgsl, role_encoding,
 };
-use crate::data_graph::DataNode;
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
 use crate::particles::MemberId;
-use crate::pin::{OutputPin, TypedAtConstruction};
+use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::{PartNames, WgslComposer, WrittenNames};
 use runtime::operations::prelude::DtyCount;
 use slots::{Accepts, ElementRole, Encoding, InputSlot, SlotId};

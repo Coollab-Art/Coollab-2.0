@@ -1,7 +1,7 @@
 use super::member_of;
 use crate::data_graph::{DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{DtnBundle, IrGraph};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::{Bundle, Member, SlotType};
 use utils::{OptionExt, Result, ResultExt, internal_error};

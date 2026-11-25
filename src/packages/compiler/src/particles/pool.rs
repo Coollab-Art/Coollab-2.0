@@ -27,11 +27,11 @@ use super::system_plan::sorted;
 use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, SpawnSource, Storage, SystemSource,
 };
-use crate::data_graph::{DataGraph, DataNode};
+use crate::data_graph::DataGraph;
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
 use crate::ir::*;
 use crate::particles::MemberId;
-use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
+use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::table::DtnRowCount;
 use crate::{Callee, RoleProducers, connect_role_inputs};
 use runtime::buffer_element_size_in_bytes;

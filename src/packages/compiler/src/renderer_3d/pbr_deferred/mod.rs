@@ -9,7 +9,8 @@ use crate::ir::{
     DtnFlatColorImage, DtnFlatImage, DtnUninitializedImage, IrGraph, default_depth_stencil_state,
 };
 use crate::pin::{
-    InputPin, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction,
+    InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins,
+    TypedAtConstruction,
 };
 use crate::renderer_3d::model_parsing::{
     LightData, MeshData, ModelData, TextureInfo, TextureSource,

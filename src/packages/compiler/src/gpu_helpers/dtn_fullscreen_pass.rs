@@ -50,7 +50,7 @@ static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> = LazyLock::new(
 /// `pub` typed fields to connect directly; `new` reflects the fragment's entire
 /// bind-group interface into one flat, name-addressed pin per shader entry - a
 /// texture, a sampler, or an individual uniform-buffer field - reached through
-/// the inherited `DataNode::input_pin(name)`, exactly like an atomic
+/// the inherited `InputPinGroup::input_pin(name)`, exactly like an atomic
 /// DataNode's pins:
 ///
 /// ```ignore

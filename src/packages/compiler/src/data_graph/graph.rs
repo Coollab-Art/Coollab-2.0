@@ -1,8 +1,8 @@
 use crate::data_graph::{AddressedOutputs, DataNode, ErasedDataNode, ErasedOutputs, TypedDataNode};
 use crate::ir::{DtnParameterDyn, IrGraph};
 use crate::pin::{
-    InputPin, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec,
-    OutputPins, StaticPinKind, TypedAtConstruction,
+    InputPin, InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
+    OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction,
 };
 use crate::roles::{RoleProducers, connect_role_inputs, role_input};
 use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};

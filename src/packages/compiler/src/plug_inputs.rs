@@ -11,13 +11,13 @@
 //! "the user wants to drive this themselves" is a policy about what authoring
 //! means, not a fact about the graph: to `expand`, `codegen` and `compile`, an
 //! unconnected pin stays an error, full stop. These helpers live here only
-//! because they are entirely generic over `dyn DataNode` - any frontend, not
+//! because they are entirely generic over `dyn InputPinGroup` - any frontend, not
 //! just Coollab's, would want them. The crate boundary does not enforce the
 //! rule today; a `compiler-helpers` crate would.
 
-use crate::data_graph::{DataGraph, DataNode};
+use crate::data_graph::DataGraph;
 use crate::ir::{DtnConstantDyn, DtnStoredReadDyn};
-use crate::pin::IntoOutputPin;
+use crate::pin::{InputPinGroup, IntoOutputPin};
 use runtime::{EntryDeclaration, ValueKey};
 use utils::Result;
 
@@ -30,7 +30,7 @@ use utils::Result;
 /// their kind's from construction unless explicitly cleared.
 pub fn plug_unwired_value_inputs_with_stored_reads(
     graph: &mut DataGraph,
-    node: &mut dyn DataNode,
+    node: &mut dyn InputPinGroup,
     key_of: impl Fn(&str) -> Result<ValueKey>,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {
@@ -58,7 +58,10 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
 /// with. Call before appending `node` to the graph. Pins without a default
 /// are left alone, as [`plug_unwired_value_inputs_with_stored_reads`] leaves
 /// them.
-pub fn forward_unwired_value_inputs(graph: &mut DataGraph, node: &mut dyn DataNode) -> Result<()> {
+pub fn forward_unwired_value_inputs(
+    graph: &mut DataGraph,
+    node: &mut dyn InputPinGroup,
+) -> Result<()> {
     for pin in node.input_pins_mut() {
         if pin.from().is_none() && !pin.is_inherited() && pin.default_value().is_some() {
             graph.forward_input(pin)?;
@@ -74,7 +77,7 @@ pub fn forward_unwired_value_inputs(graph: &mut DataGraph, node: &mut dyn DataNo
 /// alone, as [`plug_unwired_value_inputs_with_stored_reads`] leaves them.
 pub fn plug_unwired_value_inputs_with_constants(
     graph: &mut DataGraph,
-    node: &mut dyn DataNode,
+    node: &mut dyn InputPinGroup,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {
         if pin.from().is_some() || pin.is_inherited() {
@@ -96,7 +99,7 @@ pub fn plug_unwired_value_inputs_with_constants(
 /// See `161-ISF Transition Tests.md` and `148-Load Image Split.md`.
 pub fn plug_unwired_image_inputs_with<Producer: IntoOutputPin>(
     graph: &mut DataGraph,
-    node: &mut dyn DataNode,
+    node: &mut dyn InputPinGroup,
     mut make_producer: impl FnMut(&mut DataGraph, &str) -> Producer,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {

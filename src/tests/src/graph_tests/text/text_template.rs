@@ -7,6 +7,7 @@
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
+use compiler::pin::InputPinGroup;
 use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {

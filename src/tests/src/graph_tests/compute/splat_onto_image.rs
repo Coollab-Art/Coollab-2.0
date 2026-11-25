@@ -10,6 +10,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::gpu_helpers::TextureReads;
 use compiler::ir::*;
+use compiler::pin::InputPinGroup;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

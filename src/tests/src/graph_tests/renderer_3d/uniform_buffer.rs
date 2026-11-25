@@ -8,6 +8,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
+use compiler::pin::InputPinGroup;
 use runtime::operations::wgpu;
 use slots::Encoding;
 use slots::prelude::*;

@@ -1,8 +1,7 @@
 use super::conversions::leaf_conversion;
 use super::produced::{ProducedEncodings, produced_encoding_read_as};
-use crate::data_graph::DataNode;
 use crate::ir::{DtnBundle, DtnBundleMember, IrGraph, output_spec};
-use crate::pin::{InputPinView, OutputPin, OutputPinAddress, TypedAtConstruction};
+use crate::pin::{InputPinGroup, InputPinView, OutputPin, OutputPinAddress, TypedAtConstruction};
 use slots::{Accepts, MatchedLeafPath, MemberPath, SlotType};
 use utils::{OptionExt, Result, internal_error};
 

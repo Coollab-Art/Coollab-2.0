@@ -1,7 +1,7 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass, TextureReads};
 use crate::ir::{DtnColorAttachment, DtnConstant, IrGraph};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
+use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins};
 use crate::renderer_3d::model_parsing::MeshData;
 use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyColorImage, DtyImageSize, DtyMatrix4, DtyVector3,

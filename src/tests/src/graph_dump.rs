@@ -1,5 +1,6 @@
 use compiler::data_graph::{DataNode, ErasedDataNode};
 use compiler::ir::{IrGraph, IrGraphDebugger, IrNode};
+use compiler::pin::InputPinGroup;
 use std::collections::HashSet;
 
 fn get_variant_name_ir(node: &IrNode) -> String {

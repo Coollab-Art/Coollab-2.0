@@ -18,7 +18,7 @@ use crate::particle_scene::{ParticleRules, ParticleScene};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{RuleId, TableUse, UiNodeKind, sort_in_interface_order};
 use compiler::BoundSlots;
-use compiler::data_graph::{DataGraph, DataNode};
+use compiler::data_graph::DataGraph;
 use compiler::image::{ADDED_LIGHT_ENCODING, DtnAddedImages};
 use compiler::ir::{DtnConstant, argument_pin};
 use compiler::particles::{
@@ -27,7 +27,7 @@ use compiler::particles::{
     StageKind, compile_time_toggle, drive_toggle, drive_toggle_id, highest_min_rate, toggle_is_off,
 };
 use compiler::pin::{
-    InputPin, InputPinView, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins,
+    InputPin, InputPinGroup, InputPinView, IntoOutputPin, OutputPin, OutputPins,
     TypedAtConstruction, produced_slot_type,
 };
 use compiler::plug_unwired_value_inputs_with_stored_reads;
@@ -419,10 +419,11 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// `path`, leaving out those it passes no particle of (`Member::narrow_filter`).
     fn narrow_members_from(&mut self, first: usize, path: &[NodeId], filter: &ParticleFilter) {
         let tail = self.members.split_off(first);
-        self.members.extend(tail.into_iter().filter_map(|mut member| {
-            (!member.id().packs.starts_with(path) || member.narrow_filter(filter))
-                .then_some(member)
-        }));
+        self.members
+            .extend(tail.into_iter().filter_map(|mut member| {
+                (!member.id().packs.starts_with(path) || member.narrow_filter(filter))
+                    .then_some(member)
+            }));
     }
 
     /// Reads the filters the UiNodes of the scene inlined by the pack UiNodes `path` author - its
@@ -634,7 +635,6 @@ fn at_ui_node_in<'n>(
             .fold(error, |error, node| at_node(node)(error))
     }
 }
-
 
 /// The particle scene the scene `scene` of `scenes` is - one placed in a particle scene is a pack
 /// - or `None` for a scene of another format; why it does not load.
@@ -1470,38 +1470,6 @@ fn connect_members(
     Ok(warnings)
 }
 
-/// The arguments of the particle scene a pack places: the pins of its run-time inputs, connected
-/// as a scene placed in a graph has its inputs connected (`connect_and_plug`), then read by its
-/// Input UiNodes. Never added to a graph.
-#[derive(Debug)]
-struct PackArguments {
-    pins: Vec<InputPin<TypedAtConstruction>>,
-}
-
-impl DataNode for PackArguments {
-    fn label(&self) -> Option<&str> {
-        None
-    }
-
-    fn set_label(&mut self, _: String) {}
-
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        (self.pins.iter())
-            .map(|pin| pin as &dyn InputPinView)
-            .collect()
-    }
-
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        (self.pins.iter_mut())
-            .map(|pin| pin as &mut dyn InputPinView)
-            .collect()
-    }
-
-    fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
-        Vec::new()
-    }
-}
-
 /// What each Input UiNode of a pack's scene gives, by its id.
 type PackParameters = BTreeMap<SlotId, OutputPin<TypedAtConstruction>>;
 
@@ -1527,12 +1495,12 @@ fn pack_parameters(
         )
         .fix("wire one value into it"));
     }
-    let mut arguments = PackArguments {
-        pins: (pins.inputs.iter())
-            .filter(|input| !input.contract.compile_time)
-            .map(|input| argument_pin(input, &placement.bound_types))
-            .collect::<Result<_>>()?,
-    };
+    // The pins of its scene's run-time inputs, connected as a scene placed in a graph has its
+    // inputs connected, then read by its Input UiNodes.
+    let mut arguments: Vec<InputPin<TypedAtConstruction>> = (pins.inputs.iter())
+        .filter(|input| !input.contract.compile_time)
+        .map(|input| argument_pin(input, &placement.bound_types))
+        .collect::<Result<_>>()?;
     let composed: BTreeSet<SlotPath> = (node.split_inputs.iter().cloned())
         .chain(wired.keys().flat_map(ancestors))
         .collect();
@@ -1544,7 +1512,7 @@ fn pack_parameters(
         composed: &composed,
     };
     let warnings = connect_and_plug(graph, &mut arguments, &wiring)?;
-    let parameters = (arguments.pins.iter())
+    let parameters = (arguments.iter())
         .map(|pin| {
             let producer = pin.producer().ok_or_else(|| {
                 user_error!("nothing is wired into '{}'", InputPinView::label(pin))

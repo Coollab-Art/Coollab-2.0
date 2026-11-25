@@ -5,7 +5,7 @@
 use crate::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::ir::{DtnConvertImage, IrGraph, codegen};
-use crate::pin::{OutputPin, TypedAtConstruction, connects};
+use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction, connects};
 use runtime::operations::prelude::{
     DataType, DtyImageEncoding, InterpolationFilter, Module, ResizeBehaviour, ResizePlacement,
 };

@@ -9,6 +9,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 use compiler::ir::*;
+use compiler::pin::InputPinGroup;
 use runtime::operations::{
     prelude::{DtySamplerAddressMode, MipmapMode, SamplerAddressMode, SamplerFilter},
     wgpu,

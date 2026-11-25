@@ -201,6 +201,7 @@ mod tests {
     use crate::data_graph::{DataGraph, ErasedDataNode};
     use crate::image::flat_color_image;
     use crate::ir::{DtnConstant, DtnImageSize, DtnParameterDyn, DtnSplitImageSize, UpdateRate};
+    use crate::pin::InputPinGroup;
     use crate::test_utils::compile_blocking;
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{

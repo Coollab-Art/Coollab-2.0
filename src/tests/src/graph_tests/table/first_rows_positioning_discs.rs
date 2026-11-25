@@ -8,7 +8,7 @@ use crate::graph_tests::one_invocation_per_pixel;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use compiler::ir::*;
-use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use compiler::table::DtnKeepFirstRows;
 use slots::prelude::IntegerValue;
 use slots::{Bundle, Member, SlotId, SlotType, Table, TypeKind};

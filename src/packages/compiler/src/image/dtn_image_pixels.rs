@@ -2,7 +2,7 @@ use super::position_of_texel_wgsl;
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use crate::ir::*;
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};

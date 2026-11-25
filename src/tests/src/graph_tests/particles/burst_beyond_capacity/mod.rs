@@ -15,6 +15,7 @@ use compiler::particles::{
     Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticleRuleInstance, ParticleSources,
     reflect_rule,
 };
+use compiler::pin::InputPinGroup;
 use compiler::table::DtnSortRows;
 use coollab_formats::read_particle_rule;
 use glam::DVec2;

@@ -34,7 +34,8 @@ pub use ubo_layout::*;
 use crate::Callee;
 use crate::data_graph::{AddressedOutputs, DataNode, TypedDataNode};
 use crate::pin::{
-    InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec, OutputPins,
+    InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec,
+    OutputPins,
 };
 use runtime::NodeId;
 use runtime::operations::prelude::*;
@@ -330,18 +331,21 @@ impl IrNode {
     }
 }
 
+impl InputPinGroup for IrNode {
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        with_node!(self, node => node.input_pins())
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        with_node!(self, node => node.input_pins_mut())
+    }
+}
+
 impl DataNode for IrNode {
     fn label(&self) -> Option<&str> {
         with_node!(self, node => node.label())
     }
     fn set_label(&mut self, label: String) {
         with_node!(self, node => node.set_label(label))
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        with_node!(self, node => node.input_pins())
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        with_node!(self, node => node.input_pins_mut())
     }
     fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
         with_node!(self, node => node.output_pin_specs())

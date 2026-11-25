@@ -35,11 +35,10 @@ pub(crate) use conversions::{
 pub(crate) use produced::{ProducedEncodings, produced_encoding};
 
 use crate::convert::convert_implicitly;
-use crate::data_graph::DataNode;
 use crate::ir::{DtnCountFromInteger, IrGraph, IrNode, output_spec, place_mip_chains};
 use crate::pin::{
-    IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction, is_integer_into_count,
-    is_subtype_conversion,
+    InputPinGroup, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction,
+    is_integer_into_count, is_subtype_conversion,
 };
 use crate::uniform_field::authoring_data_type_of;
 use conversions::{

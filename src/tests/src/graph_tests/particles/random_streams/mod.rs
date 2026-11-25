@@ -15,7 +15,7 @@ use compiler::particles::{
     Dimension, DtnParticleSystem, MemberId, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
-use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use coollab_formats::read_particle_rule;
 use runtime::NodeId;
 use runtime::operations::prelude::DataType;

@@ -18,7 +18,7 @@ use utils::{Result, internal_error};
 /// graph (`expand_into`). `new` reflects the shader's entire bind-group
 /// interface - one flat, name-addressed pin per entry (a texture, a sampler, a
 /// storage texture or buffer, an individual uniform-buffer field), reached
-/// through the inherited `DataNode::input_pin(name)` - plus one **output** per
+/// through the inherited `InputPinGroup::input_pin(name)` - plus one **output** per
 /// binding the shader writes, named after it: the next version of what its pin
 /// consumed.
 ///

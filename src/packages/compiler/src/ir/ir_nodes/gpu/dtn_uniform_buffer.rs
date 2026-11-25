@@ -1,6 +1,6 @@
 use crate::data_graph::DataNode;
 use crate::ir::{UboLayout, impl_ir_node};
-use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
+use crate::pin::{InputPin, InputPinGroup, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use utils::{OptionExt, Result};
 

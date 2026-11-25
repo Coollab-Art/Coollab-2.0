@@ -3,7 +3,7 @@ use crate::gpu_helpers::{
     DtnConstantSampler, DtnInitialColorAttachment, DtnMeshPass, NO_ANISOTROPY, TextureReads,
 };
 use crate::ir::{DtnConstant, DtnTextMesher, IrGraph};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec};
+use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{
     DataType, DtyColorImage, DtyGlyphInfoMap, DtyImageSize, DtyTextLayout, MipmapMode,
     SamplerAddressModes, SamplerFilter,

@@ -1,6 +1,5 @@
-use crate::data_graph::DataNode;
 use crate::ir::{IrGraph, IrNode, output_spec};
-use crate::pin::{NodeIndex, OutputPinAddress};
+use crate::pin::{InputPinGroup, NodeIndex, OutputPinAddress};
 use runtime::operations::prelude::DataType;
 use slots::prelude::{ImageEncodingValue, Value};
 use slots::{Encoding, MemberPath, ProducerInputs, SlotId, resolve_produced};

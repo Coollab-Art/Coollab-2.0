@@ -4,11 +4,11 @@
 use crate::data_graph::DataGraph;
 use crate::ir::IrGraph;
 use crate::pin::{
-    InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
-    PinConnector, StaticPinKind, TypedAtConstruction,
+    InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
+    OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
-use utils::{Result, list_by_similarity, user_error};
+use utils::Result;
 
 /// Derives everything a DataNode needs beyond its own `expand_into`: this trait's
 /// whole impl, plus the pin constructors. Re-exported here so `use data_graph::DataNode`
@@ -18,42 +18,20 @@ pub use ir_derive::DataNode;
 
 /// A DataNode: its pins carry `Data`. The trait shared by every DataNode, atomic
 /// (`IrNode` delegates to the inner DataNode) and composite alike.
-/// Anything generic over DataNodes (the editor, the value pluggers) takes this
-/// and treats both families alike: enumerate/wire pins without knowing the
-/// concrete type. Named for the data-flow node family - the planned v1-style
+/// Anything generic over DataNodes takes this and treats both families alike;
+/// what only enumerates or wires input pins (the value pluggers) takes its
+/// supertrait `InputPinGroup`, which pins no DataNode holds have too. Named
+/// for the data-flow node family - the planned v1-style
 /// nodes (semantic-typed pins, edges as expression composition) carry no `Data`
 /// and will not implement it.
 /// `Send`: a graph is handed to a compile task on another thread. `Sync`: a
 /// shared DataNode (a state's seed, held in an `Arc`) is sent with it.
-pub trait DataNode: std::fmt::Debug + Send + Sync {
+pub trait DataNode: InputPinGroup + std::fmt::Debug + Send + Sync {
     fn label(&self) -> Option<&str>;
     /// Names this particular instance, for display: what an error or a
     /// profile shows it as. No-op for a DataNode with no `label` field.
     fn set_label(&mut self, label: String);
-    fn input_pins(&self) -> Vec<&dyn InputPinView>;
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
     fn output_pin_specs(&self) -> Vec<OutputPinSpec>;
-
-    fn input_pin(&mut self, name: &str) -> Result<PinConnector<'_>> {
-        // Collected up front so the error can list them: `input_pins_mut`
-        // borrows `self` mutably, so the names can't be gathered afterwards.
-        let names: Vec<String> = self
-            .input_pins()
-            .iter()
-            .map(|pin| pin.name().to_owned())
-            .collect();
-        let pin = self
-            .input_pins_mut()
-            .into_iter()
-            .find(|pin| pin.name() == name);
-        match pin {
-            Some(pin) => Ok(PinConnector { pin }),
-            None => Err(user_error!(
-                "no input pin named '{name}'. This node has: {}",
-                list_by_similarity(name, names.iter().map(String::as_str))
-            )),
-        }
-    }
 }
 
 /// **The one insertion method every DataNode writes.** Expanding a DataNode means
@@ -111,18 +89,21 @@ impl Clone for Box<dyn ErasedDataNode> {
     }
 }
 
+impl InputPinGroup for Box<dyn ErasedDataNode> {
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        (**self).input_pins()
+    }
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        (**self).input_pins_mut()
+    }
+}
+
 impl DataNode for Box<dyn ErasedDataNode> {
     fn label(&self) -> Option<&str> {
         (**self).label()
     }
     fn set_label(&mut self, label: String) {
         (**self).set_label(label);
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        (**self).input_pins()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        (**self).input_pins_mut()
     }
     fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
         (**self).output_pin_specs()

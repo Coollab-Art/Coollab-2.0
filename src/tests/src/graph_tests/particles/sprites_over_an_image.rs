@@ -11,7 +11,7 @@ use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment, Textur
 use compiler::image::ADDED_LIGHT_ENCODING;
 use compiler::ir::*;
 use compiler::particles::DtnParticleSprites;
-use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
 use slots::prelude::*;

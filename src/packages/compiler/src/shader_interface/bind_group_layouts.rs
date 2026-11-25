@@ -175,6 +175,7 @@ mod tests {
     use crate::data_graph::DataGraph;
     use crate::ir::DtnConstant;
     use crate::ir::TextureSampling;
+    use crate::pin::InputPinGroup;
     use crate::pin::IntoOutputPin;
     use runtime::operations::wgpu;
     use slots::prelude::NumberValue;
@@ -278,7 +279,7 @@ mod tests {
             // their group), none at the hole.
             let mut pipeline = DtnRenderPipeline::new();
             layouts.connect_to_render_pipeline(&mut pipeline);
-            use crate::data_graph::DataNode;
+
             let pin_names: Vec<&str> = pipeline.input_pins().iter().map(|pin| pin.name()).collect();
             assert!(pin_names.contains(&"bind_group_layout_0"));
             assert!(!pin_names.contains(&"bind_group_layout_1"));

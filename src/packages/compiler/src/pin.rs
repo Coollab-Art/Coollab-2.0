@@ -560,13 +560,47 @@ pub fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
     (pin, result)
 }
 
-/// A value holding input pins of its own, which depend on it - an enum, each
-/// variant its own pins - in a DataNode field marked
-/// `#[data_node(pin_group)]`, so `#[derive(DataNode)]` enumerates them. Its
-/// derive lists each variant's `InputPin` fields.
+/// A value holding input pins: every DataNode, which `#[derive(DataNode)]`
+/// implements it for, a value whose pins depend on it - an enum, each variant
+/// its own pins, which its derive lists - in a DataNode field marked
+/// `#[data_node(pin_group)]`, or pins wired as a DataNode's are with no
+/// DataNode to hold them.
 pub trait InputPinGroup {
     fn input_pins(&self) -> Vec<&dyn InputPinView>;
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
+
+    fn input_pin(&mut self, name: &str) -> Result<PinConnector<'_>> {
+        // Collected up front so the error can list them: `input_pins_mut`
+        // borrows `self` mutably, so the names can't be gathered afterwards.
+        let names: Vec<String> = self
+            .input_pins()
+            .iter()
+            .map(|pin| pin.name().to_owned())
+            .collect();
+        let pin = self
+            .input_pins_mut()
+            .into_iter()
+            .find(|pin| pin.name() == name);
+        match pin {
+            Some(pin) => Ok(PinConnector { pin }),
+            None => Err(user_error!(
+                "no input pin named '{name}'. This node has: {}",
+                list_by_similarity(name, names.iter().map(String::as_str))
+            )),
+        }
+    }
+}
+
+impl<K: PinKind> InputPinGroup for Vec<InputPin<K>> {
+    fn input_pins(&self) -> Vec<&dyn InputPinView> {
+        (self.iter()).map(|pin| pin as &dyn InputPinView).collect()
+    }
+
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
+        (self.iter_mut())
+            .map(|pin| pin as &mut dyn InputPinView)
+            .collect()
+    }
 }
 
 pub use ir_derive::InputPinGroup;
@@ -931,7 +965,7 @@ impl OutputPins {
     }
 }
 
-/// A located input pin, handed out by `DataNode::input_pin` for fluent
+/// A located input pin, handed out by `InputPinGroup::input_pin` for fluent
 /// by-name wiring: `node.input_pin("x")?.connect(producer)`. The dynamic
 /// mirror of a fixed-arity DataNode's typed pin field - always a valid pin
 /// (existence is checked at lookup), so only the connect-time type check can

@@ -16,7 +16,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use compiler::ir::UpdateRate;
 use compiler::ir::*;
-use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{

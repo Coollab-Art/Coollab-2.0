@@ -11,9 +11,9 @@ use quote::{format_ident, quote};
 use syn::punctuated::Punctuated;
 use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse_macro_input};
 
-/// Generates everything a DataNode needs beyond its own `expand_into`: the whole
-/// `DataNode` impl, plus the pin constructors that keep a pin's name equal to its
-/// field identifier.
+/// Generates everything a DataNode needs beyond its own `expand_into`: its whole
+/// `DataNode` and `InputPinGroup` impls, plus the pin constructors that keep a
+/// pin's name equal to its field identifier.
 ///
 /// The `DataNode` impl comes from scanning the struct's own fields. Pin fields -
 /// `InputPin<T>`, `Option<InputPin<T>>` and `Vec<InputPin<T>>` - become the pin
@@ -134,13 +134,13 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
             /// a DataNode building data-driven pins must not collide with.
             pub const DECLARED_PIN_NAMES: &'static [&'static str] = &[#( #declared_pin_names ),*];
 
-            /// Every input pin, in field-declaration order (feeds `DataNode::input_pins`).
+            /// Every input pin, in field-declaration order (feeds `InputPinGroup::input_pins`).
             pub(crate) fn input_pins_impl(&self) -> ::std::vec::Vec<&dyn ::compiler::pin::InputPinView> {
                 let mut pins: ::std::vec::Vec<&dyn ::compiler::pin::InputPinView> = ::std::vec::Vec::new();
                 #( #pins )*
                 pins
             }
-            /// Mutable counterpart of `input_pins_impl` (feeds `DataNode::input_pins_mut`).
+            /// Mutable counterpart of `input_pins_impl` (feeds `InputPinGroup::input_pins_mut`).
             pub(crate) fn input_pins_mut_impl(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler::pin::InputPinView> {
                 let mut pins: ::std::vec::Vec<&mut dyn ::compiler::pin::InputPinView> = ::std::vec::Vec::new();
                 #( #pins_mut )*
@@ -151,18 +151,20 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
         #generated_default
         #with_pins_macro
         #lowering
+        impl #impl_generics ::compiler::pin::InputPinGroup for #name #ty_generics #where_clause {
+            fn input_pins(&self) -> ::std::vec::Vec<&dyn ::compiler::pin::InputPinView> {
+                self.input_pins_impl()
+            }
+            fn input_pins_mut(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler::pin::InputPinView> {
+                self.input_pins_mut_impl()
+            }
+        }
         impl #impl_generics ::compiler::data_graph::DataNode for #name #ty_generics #where_clause {
             fn label(&self) -> ::core::option::Option<&str> {
                 #label
             }
             fn set_label(&mut self, label: ::std::string::String) {
                 #set_label
-            }
-            fn input_pins(&self) -> ::std::vec::Vec<&dyn ::compiler::pin::InputPinView> {
-                self.input_pins_impl()
-            }
-            fn input_pins_mut(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler::pin::InputPinView> {
-                self.input_pins_mut_impl()
             }
             fn output_pin_specs(&self) -> ::std::vec::Vec<::compiler::pin::OutputPinSpec> {
                 self.output_pin_specs_impl()

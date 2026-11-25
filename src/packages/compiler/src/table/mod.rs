@@ -28,9 +28,8 @@ pub use dtn_load_csv::*;
 pub use dtn_row_count::*;
 pub use dtn_sort_rows::*;
 
-use crate::data_graph::DataNode;
 use crate::ir::{DtnBundle, DtnBundleMember, DtnGatherElements, IrGraph};
-use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBuffer, DtyInteger};
 use slots::{Bundle, Member, SlotId, Table, same_as_produces};
 use utils::Result;

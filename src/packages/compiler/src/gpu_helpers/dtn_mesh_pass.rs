@@ -15,7 +15,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 /// `DtnFullscreenPass`. `new` reflects both shader stages: the bind-group
 /// interface becomes one flat, name-addressed pin per shader entry (a texture, a
 /// sampler, or an individual uniform-buffer field, reached through the inherited
-/// `DataNode::input_pin(name)`), the vertex stage's `@location` inputs become the
+/// `InputPinGroup::input_pin(name)`), the vertex stage's `@location` inputs become the
 /// attribute set `add_vertex_buffer` feeds by name, and the fragment stage's
 /// `@location` outputs become the color targets `add_color_target` feeds by name.
 /// Outputs one image per color target, plus `depth` when the pass depth-tests.

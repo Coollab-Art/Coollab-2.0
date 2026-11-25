@@ -562,6 +562,7 @@ mod scenes_of_numbers {
     use crate::BuiltInSource;
     use compiler::data_graph::DataGraph;
     use compiler::ir::{DtnConstant, DtnParameterDyn};
+    use compiler::pin::InputPinGroup;
     use compiler::table::DtnLoadCsv;
     use runtime::operations::prelude::DataType;
     use runtime::operations::prelude::{Function, OpIndex, Operand, Operation};

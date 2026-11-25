@@ -1,9 +1,9 @@
 use super::{UiGraph, UiNodeIndex, interface_of, node_at};
 use crate::ui_node_kind::image_working_encoding;
-use compiler::data_graph::{DataGraph, DataNode};
+use compiler::data_graph::DataGraph;
 use compiler::image::flat_color_image;
 use compiler::ir::{DtnBundle, DtnBundleMember};
-use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
+use compiler::pin::{InputPinGroup, OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{
     convert_image_with, convert_with, plug_unwired_image_inputs_with,
     plug_unwired_value_inputs_with_stored_reads,
@@ -26,7 +26,7 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 /// offered).
 pub(super) fn connect_and_plug(
     graph: &mut DataGraph,
-    node: &mut dyn DataNode,
+    node: &mut dyn InputPinGroup,
     wiring: &NodeWires,
 ) -> Result<Vec<Error>> {
     let warnings = connect_inputs(graph, node, wiring)?;
@@ -90,7 +90,7 @@ pub(super) fn wires_into(
 /// declares, or one `slots::plug` refuses; also the warnings of its wires.
 fn connect_inputs(
     graph: &mut DataGraph,
-    node: &mut dyn DataNode,
+    node: &mut dyn InputPinGroup,
     wiring: &NodeWires,
 ) -> Result<Vec<Error>> {
     let mut warnings = Vec::new();

@@ -11,7 +11,7 @@ use crate::Result;
 use compiler::Callee;
 use compiler::data_graph::*;
 use compiler::ir::*;
-use compiler::pin::OutputPin;
+use compiler::pin::{InputPinGroup, OutputPin};
 use runtime::operations::prelude::{DataType, DtyFrequency, DtyNumber, FloatTextFormat, StateId};
 use slots::prelude::*;
 use slots::{

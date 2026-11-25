@@ -20,7 +20,7 @@ use compiler::gpu_helpers::{
     DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment, NO_ANISOTROPY,
 };
 use compiler::ir::*;
-use compiler::pin::OutputPin;
+use compiler::pin::{InputPinGroup, OutputPin};
 use runtime::operations::prelude::{
     DataType, DtyColorImage, DtyInteger, DtyNumber, MipmapMode, SamplerAddressModes, SamplerFilter,
 };

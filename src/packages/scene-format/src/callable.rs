@@ -318,9 +318,9 @@ impl CallableScenes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler::data_graph::{DataGraph, DataNode};
+    use compiler::data_graph::DataGraph;
     use compiler::ir::DtnConstant;
-    use compiler::pin::{OutputPin, TypedAtConstruction};
+    use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
     use compiler::table::{DtnKeepFirstRows, DtnLoadCsv};
     use runtime::operations::prelude::DtyInteger;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};

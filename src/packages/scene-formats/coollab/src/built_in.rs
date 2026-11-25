@@ -641,6 +641,7 @@ mod tests {
     use super::*;
     use compiler::ir::UpdateRate;
     use compiler::ir::{DtnConstant, DtnConstantDyn};
+    use compiler::pin::InputPinGroup;
     use compiler::table::DtnLoadCsv;
     use scene_format::{CallableScene, SceneHashes, SceneId};
     use slots::prelude::{BoolValue, IntegerValue, PathValue, TextValue, Value};

@@ -1,7 +1,7 @@
 use crate::BoundFunction;
-use crate::data_graph::{DataGraph, DataNode, ErasedDataNode};
+use crate::data_graph::{DataGraph, ErasedDataNode};
 use crate::ir::DtnParameterDyn;
-use crate::pin::{OutputPin, TypedAtConstruction};
+use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, OperationKind};
 use slots::{
     Accepts, Encoding, InputSlot, InputSlotContract, Interface, Member, OutputSlot,

@@ -8,10 +8,10 @@ use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_wgsl_type,
     role_default_wgsl, role_encoding,
 };
-use crate::data_graph::{DataGraph, DataNode};
+use crate::data_graph::DataGraph;
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use crate::ir::*;
-use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
+use crate::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::table::DtnRowCount;
 use crate::wgsl_composer::{ComposedShader, WgslComposer};
 use slots::prelude::IntegerValue;
