@@ -9,14 +9,15 @@
 //! recorded into one compute pass. The choices measured, and the
 //! alternatives rejected: `296-GPU Radix Sort.md`.
 
-use super::BufferData;
+use super::{BufferData, storage_buffer_spec};
 use crate::gpu::buffer_pipeline::{BufferAccess, BufferPipeline};
 use crate::gpu::dispatch::Dispatch;
 use crate::prelude::*;
 use slots::IntWidth;
 
 const DIGIT_BITS: u32 = 8;
-const BINS: u32 = 1 << DIGIT_BITS;
+/// The values a digit takes.
+const DIGITS: u32 = 1 << DIGIT_BITS;
 /// The keys each invocation ranks per pass: a tile is a workgroup's
 /// invocations times as many.
 const KEYS_PER_INVOCATION: u32 = 4;
@@ -44,10 +45,10 @@ pub enum KeyBits {
     BelowCapacity,
 }
 
-/// Whether a sort outputs a key word, sorted.
+/// Whether a sort returns a key word, sorted.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum KeyWordOutput {
-    Sorted,
+    Returned,
     /// Only sorted by: the sort stops moving it once no later pass reads it.
     Omitted,
 }
@@ -61,14 +62,12 @@ pub struct KeyWord {
     pub output_cache_key: Option<Key>,
 }
 
-/// `values` sorted by `keys`, stably, and the key words that have an
-/// output cache key sorted too, in order: each key a word of each buffer of
-/// `keys`, the most significant first - (cell, element id) sorts by cell,
-/// then by element id. As many elements are sorted as `values` counts, on
-/// the CPU or on the GPU, which counts every output. Every buffer holds
-/// `u32`s, refused otherwise; the result lands wherever the passes leave
-/// it, in the caller's buffer when it holds it alone. A user error on a GPU
-/// without subgroup operations.
+/// `values` sorted stably by `keys`, the most significant word first, and
+/// the key words returned (those with an output cache key), sorted too. As
+/// many elements are sorted as `values` counts, which counts every output.
+/// Every buffer holds `u32`s. The results are where the passes leave them,
+/// in an input the sort holds alone. A user error on a GPU without subgroup
+/// operations.
 #[tracing::instrument(skip_all)]
 pub fn sorted_by_keys(
     keys: Vec<KeyWord>,
@@ -105,7 +104,7 @@ pub fn sorted_by_keys(
         CountData::OnGpu(count) => CountData::OnGpu(count.counting(capacity)),
     };
     let passes = Passes::of(&keys);
-    let (mut sorted, output_cache_keys) = Sorted::of(keys, values, &passes, ctx)?;
+    let (mut moved, output_cache_keys) = moved_buffers(keys, values, &passes, ctx)?;
     // One workgroup per tile of the keys counted, dispatched indirectly when
     // the GPU alone knows the count - measured faster than a direct dispatch
     // over the capacity whose workgroups past the count return at once.
@@ -117,7 +116,8 @@ pub fn sorted_by_keys(
         )?
     {
         let scratch = Scratch::new(&layout, capacity, &count, &passes, ctx)?;
-        run_passes(&layout, &passes, &sorted, &scratch, &dispatch, ctx)?;
+        let (steps, bind_groups) = plan_steps(&passes, &moved, &scratch)?;
+        record_steps(&layout, &steps, bind_groups, &scratch, &dispatch, ctx)?;
     }
     let output_size_in_bytes = capacity as u64 * WORD_SIZE_IN_BYTES;
     let output = |buffer: &PooledBuffer, cache_key: Key| match &count {
@@ -132,8 +132,8 @@ pub fn sorted_by_keys(
             count.clone(),
         ),
     };
-    let values = sorted.pop().internal_context("a sort with no values")?;
-    let keys = sorted
+    let values = moved.pop().internal_context("a sort with no values")?;
+    let keys = moved
         .iter()
         .zip(output_cache_keys)
         .filter_map(|(word, cache_key)| Some(output(word.after(passes.total()), cache_key?)))
@@ -144,8 +144,7 @@ pub fn sorted_by_keys(
     ))
 }
 
-/// How many passes sort by each key word, the least significant word's
-/// first.
+/// How many passes sort by each key word.
 struct Passes {
     /// Each word's, the most significant first.
     per_word: Vec<u32>,
@@ -209,7 +208,7 @@ struct DigitPlace {
 /// A buffer a sort moves - a key word or the values: its elements in
 /// `input`, then in each of `ping_pong` in turn, one move per pass of the
 /// first `moves` passes.
-struct Sorted {
+struct MovedBuffer {
     input: PooledBuffer,
     /// Where its moves write, the first into the first; the second into the
     /// second, or into the input when it is `None`: an input the sort holds
@@ -218,37 +217,37 @@ struct Sorted {
     moves: usize,
 }
 
-impl Sorted {
-    /// The key words, then the values, each moved as long as a pass reads it
-    /// or its sorted copy is wanted; and the output cache key of each word.
-    fn of(
-        keys: Vec<KeyWord>,
-        values: BufferData,
-        passes: &Passes,
-        ctx: &mut FrameContext<'_>,
-    ) -> Result<(Vec<Sorted>, Vec<Option<Key>>)> {
-        let total = passes.total();
-        let mut sorted = Vec::with_capacity(keys.len() + 1);
-        let mut output_cache_keys = Vec::with_capacity(keys.len());
-        for (index, (word, &own)) in keys.into_iter().zip(&passes.per_word).enumerate() {
-            let moves = match (word.output_cache_key, own) {
-                (Some(_), _) => total,
-                (None, 0) => 0,
-                // Until its last pass, which reads it a last time.
-                (None, own) => passes.before_word(index) + own as usize - 1,
-            };
-            sorted.push(Sorted::new(word.buffer, moves, ctx)?);
-            output_cache_keys.push(word.output_cache_key);
-        }
-        sorted.push(Sorted::new(values, total, ctx)?);
-        Ok((sorted, output_cache_keys))
+/// The key words, then the values, each moved as long as a pass reads it or
+/// it is returned; and the output cache key of each word.
+fn moved_buffers(
+    keys: Vec<KeyWord>,
+    values: BufferData,
+    passes: &Passes,
+    ctx: &mut FrameContext<'_>,
+) -> Result<(Vec<MovedBuffer>, Vec<Option<Key>>)> {
+    let total = passes.total();
+    let mut moved = Vec::with_capacity(keys.len() + 1);
+    let mut output_cache_keys = Vec::with_capacity(keys.len());
+    for (index, (word, &own_passes)) in keys.into_iter().zip(&passes.per_word).enumerate() {
+        let moves = match (word.output_cache_key, own_passes) {
+            (Some(_), _) => total,
+            (None, 0) => 0,
+            // Until its last pass, which reads it a last time.
+            (None, own_passes) => passes.before_word(index) + own_passes as usize - 1,
+        };
+        moved.push(MovedBuffer::new(word.buffer, moves, ctx)?);
+        output_cache_keys.push(word.output_cache_key);
     }
+    moved.push(MovedBuffer::new(values, total, ctx)?);
+    Ok((moved, output_cache_keys))
+}
 
+impl MovedBuffer {
     fn new(buffer: BufferData, moves: usize, ctx: &mut FrameContext<'_>) -> Result<Self> {
         let (taken, size_in_bytes) = buffer.into_gpu_buffer(U32, ctx)?;
         let acquire = |ctx: &mut FrameContext<'_>| {
             ctx.store
-                .acquire_buffer(ctx.gpu, &super::storage_buffer_spec(size_in_bytes))
+                .acquire_buffer(ctx.gpu, &storage_buffer_spec(size_in_bytes))
         };
         // Moved into once at most, never into the second.
         if moves <= 1 {
@@ -333,7 +332,7 @@ impl Scratch {
             let entry = Parameters {
                 capacity: capacity as u32,
                 shift: place.shift,
-                totals_start: index as u32 * BINS,
+                totals_start: index as u32 * DIGITS,
                 padding: 0,
             };
             parameters.extend_from_slice(bytemuck::bytes_of(&entry));
@@ -346,13 +345,11 @@ impl Scratch {
         }
         let max_tiles = (capacity as u64).div_ceil(u64::from(layout.tile()));
         let storage = |words: u64| {
-            ctx.store.acquire_buffer(
-                ctx.gpu,
-                &super::storage_buffer_spec(words * WORD_SIZE_IN_BYTES),
-            )
+            ctx.store
+                .acquire_buffer(ctx.gpu, &storage_buffer_spec(words * WORD_SIZE_IN_BYTES))
         };
-        let tile_counts = storage(u64::from(BINS) * max_tiles)?;
-        let totals = storage(u64::from(BINS) * passes.total() as u64)?;
+        let tile_counts = storage(u64::from(DIGITS) * max_tiles)?;
+        let totals = storage(u64::from(DIGITS) * passes.total() as u64)?;
         Ok(Self {
             count: count.to_gpu_buffer(ctx)?,
             parameters: ctx.upload_buffer(wgpu::BufferUsages::UNIFORM, &parameters)?,
@@ -413,8 +410,11 @@ impl Kernel {
         let key = Key::of(&(self.label(), layout.size, layout.subgroup_slots, self));
         ctx.store.memo(key, || {
             let (wgsl, access) = match self {
-                Kernel::TileHistogram => (layout.tile_histogram_wgsl(), vec![READ, WRITE, WRITE]),
-                Kernel::Scan => (layout.scan_wgsl(), vec![READ, WRITE]),
+                Kernel::TileHistogram => (
+                    layout.tile_histogram_wgsl(),
+                    vec![READ, READ_WRITE, READ_WRITE],
+                ),
+                Kernel::Scan => (layout.scan_wgsl(), vec![READ, READ_WRITE]),
                 Kernel::Scatter { moved, offsets } => (
                     layout.scatter_wgsl(moved, offsets),
                     [READ, READ]
@@ -424,7 +424,7 @@ impl Kernel {
                             TileOffsets::Summed => Some(READ),
                         })
                         .chain((0..moved).map(|_| READ))
-                        .chain((0..moved).map(|_| WRITE))
+                        .chain((0..moved).map(|_| READ_WRITE))
                         .collect(),
                 ),
             };
@@ -438,15 +438,23 @@ impl Kernel {
 }
 
 const READ: BufferAccess = BufferAccess::ReadOnly;
-const WRITE: BufferAccess = BufferAccess::ReadWrite;
+const READ_WRITE: BufferAccess = BufferAccess::ReadWrite;
 
 /// One dispatch of a sort: the bind group of its buffers, which says its
-/// kernel, its parameters' offset and whether it runs a workgroup per tile
-/// or per digit.
+/// kernel, its parameters' offset and how many workgroups it runs.
 struct Step {
-    bind_group: usize,
+    bind_group_index: usize,
     parameters_offset: u32,
-    is_per_tile: bool,
+    workgroups: Workgroups,
+}
+
+/// How many workgroups a dispatch of a sort runs.
+#[derive(Clone, Copy)]
+enum Workgroups {
+    /// One per tile of the keys counted.
+    PerTile,
+    /// One per value of a digit.
+    PerDigit,
 }
 
 /// The distinct bind groups of a sort's dispatches, each its kernel and its
@@ -457,11 +465,12 @@ struct BindGroups<'a>(Vec<(Kernel, Vec<&'a PooledBuffer>)>);
 impl<'a> BindGroups<'a> {
     /// The index of the bind group of `kernel` over `buffers`, added unless
     /// one already binds them.
-    fn index_of(&mut self, kernel: Kernel, buffers: Vec<&'a PooledBuffer>) -> usize {
+    fn index_or_insert(&mut self, kernel: Kernel, buffers: Vec<&'a PooledBuffer>) -> usize {
         let found = self.0.iter().position(|(other_kernel, other_buffers)| {
             *other_kernel == kernel
                 && other_buffers.len() == buffers.len()
-                && (other_buffers.iter().zip(&buffers)).all(|(other, buffer)| ***other == ***buffer)
+                && (other_buffers.iter().zip(&buffers))
+                    .all(|(other, buffer)| same_buffer(other, buffer))
         });
         found.unwrap_or_else(|| {
             self.0.push((kernel, buffers));
@@ -470,18 +479,20 @@ impl<'a> BindGroups<'a> {
     }
 }
 
-/// Records every pass into one compute pass: its tile histogram, scan and
-/// scatter, each bind group built once.
-fn run_passes(
-    layout: &WorkgroupLayout,
+/// Whether `first` and `second` are one buffer.
+fn same_buffer(first: &PooledBuffer, second: &PooledBuffer) -> bool {
+    **first == **second
+}
+
+/// Every pass's dispatches - its tile histogram, its scan and its scatter -
+/// and the distinct bind groups they bind.
+fn plan_steps<'a>(
     passes: &Passes,
-    sorted: &[Sorted],
-    scratch: &Scratch,
-    dispatch: &Dispatch,
-    ctx: &mut FrameContext<'_>,
-) -> Result<()> {
+    moved: &'a [MovedBuffer],
+    scratch: &'a Scratch,
+) -> Result<(Vec<Step>, BindGroups<'a>)> {
     let mut bind_groups = BindGroups::default();
-    let mut bind_group = |kernel, buffers| bind_groups.index_of(kernel, buffers);
+    let mut bind_group_index = |kernel, buffers| bind_groups.index_or_insert(kernel, buffers);
     let mut steps = Vec::new();
     let offsets = if scratch.max_tiles <= MAX_TILES_SUMMED_IN_SCATTER {
         TileOffsets::Summed
@@ -490,35 +501,36 @@ fn run_passes(
     };
     for (index, place) in passes.iter().enumerate() {
         let parameters_offset = index as u32 * scratch.parameters_stride;
-        let keys = sorted
+        let keys = moved
             .get(place.word)
             .internal_context("a pass sorts by a key word the sort does not have")?
             .after(index);
         steps.push(Step {
-            bind_group: bind_group(
+            bind_group_index: bind_group_index(
                 Kernel::TileHistogram,
                 vec![keys, &scratch.tile_counts, &scratch.totals],
             ),
             parameters_offset,
-            is_per_tile: true,
+            workgroups: Workgroups::PerTile,
         });
         if offsets == TileOffsets::Scanned {
             steps.push(Step {
-                bind_group: bind_group(Kernel::Scan, vec![&scratch.totals, &scratch.tile_counts]),
+                bind_group_index: bind_group_index(
+                    Kernel::Scan,
+                    vec![&scratch.totals, &scratch.tile_counts],
+                ),
                 parameters_offset,
-                is_per_tile: false,
+                workgroups: Workgroups::PerDigit,
             });
         }
-        let moved: Vec<&Sorted> = sorted
-            .iter()
-            .filter(|buffer| buffer.moves > index)
-            .collect();
+        let moved_by_pass: Vec<&MovedBuffer> =
+            moved.iter().filter(|buffer| buffer.moves > index).collect();
         let scatter = Kernel::Scatter {
-            moved: moved.len(),
+            moved: moved_by_pass.len(),
             offsets,
         };
         steps.push(Step {
-            bind_group: bind_group(
+            bind_group_index: bind_group_index(
                 scatter,
                 [keys, &scratch.tile_counts]
                     .into_iter()
@@ -526,14 +538,27 @@ fn run_passes(
                         TileOffsets::Scanned => None,
                         TileOffsets::Summed => Some(&scratch.totals),
                     })
-                    .chain(moved.iter().map(|buffer| buffer.after(index)))
-                    .chain(moved.iter().map(|buffer| buffer.after(index + 1)))
+                    .chain(moved_by_pass.iter().map(|buffer| buffer.after(index)))
+                    .chain(moved_by_pass.iter().map(|buffer| buffer.after(index + 1)))
                     .collect(),
             ),
             parameters_offset,
-            is_per_tile: true,
+            workgroups: Workgroups::PerTile,
         });
     }
+    Ok((steps, bind_groups))
+}
+
+/// Builds each bind group once, then records every step into one compute
+/// pass, its tiles dispatched by `dispatch`.
+fn record_steps(
+    layout: &WorkgroupLayout,
+    steps: &[Step],
+    bind_groups: BindGroups<'_>,
+    scratch: &Scratch,
+    dispatch: &Dispatch,
+    ctx: &mut FrameContext<'_>,
+) -> Result<()> {
     let bind_groups = bind_groups.0;
     let pipelines = bind_groups
         .iter()
@@ -561,18 +586,17 @@ fn run_passes(
             .collect::<Vec<_>>()
     })?;
     ctx.frame.encoder().clear_buffer(&scratch.totals, 0, None);
+    let per_digit = Dispatch::Direct([DIGITS, 1, 1]);
     let mut pass = ctx.frame.begin_compute_pass(Some("sort"));
-    for step in &steps {
-        let per_bin = Dispatch::Direct([BINS, 1, 1]);
+    for step in steps {
         let (pipeline, bind_group) = bound
-            .get(step.bind_group)
+            .get(step.bind_group_index)
             .internal_context("a sort's dispatch binds a bind group it never made")?;
-        pipeline.record(
-            &mut pass,
-            bind_group,
-            &[step.parameters_offset],
-            if step.is_per_tile { dispatch } else { &per_bin },
-        );
+        let workgroups = match step.workgroups {
+            Workgroups::PerTile => dispatch,
+            Workgroups::PerDigit => &per_digit,
+        };
+        pipeline.record(&mut pass, bind_group, &[step.parameters_offset], workgroups);
     }
     Ok(())
 }
@@ -601,8 +625,9 @@ impl WorkgroupLayout {
             )
             .fix(fix);
             return Err(if info.backend == wgpu::Backend::Dx12 {
-                // FXC compiles no subgroup operation: only DXC does.
-                error.fix("use a build linking DXC (`runtime`'s `static-dxc` feature)")
+                // FXC compiles no subgroup operation: only DXC does, which a
+                // release links.
+                error.fix("a build without DXC: enable `runtime`'s `static-dxc` feature")
             } else {
                 error
             });
@@ -625,8 +650,9 @@ impl WorkgroupLayout {
         };
         // The scatter's counts, two per word, the start of each digit, the
         // sum of each subgroup, and the sorted length.
-        let shared_bytes = (layout.subgroup_slots * BINS / 2 + BINS + layout.subgroup_slots + 1)
-            * WORD_SIZE_IN_BYTES as u32;
+        let shared_bytes =
+            (layout.subgroup_slots * DIGITS / 2 + DIGITS + layout.subgroup_slots + 1)
+                * WORD_SIZE_IN_BYTES as u32;
         let limit = gpu.device.limits().max_compute_workgroup_storage_size;
         if shared_bytes > limit {
             return Err(user_error!(
@@ -652,7 +678,7 @@ const WORKGROUP_SIZE: u32 = {size}u;
 const KEYS_PER_INVOCATION: u32 = {KEYS_PER_INVOCATION}u;
 const TILE: u32 = {tile}u;
 const DIGIT_BITS: u32 = {DIGIT_BITS}u;
-const BINS: u32 = {BINS}u;
+const DIGITS: u32 = {DIGITS}u;
 const SUBGROUP_SLOTS: u32 = {subgroup_slots}u;
 
 /// What a dispatch reads besides its buffers, one per pass.
@@ -714,7 +740,7 @@ fn tiles_of(length: u32) -> u32 {{
 }}
 
 fn digit_of(key: u32) -> u32 {{
-    return (key >> parameters.shift) & (BINS - 1u);
+    return (key >> parameters.shift) & (DIGITS - 1u);
 }}
 ",
             size = self.size,
@@ -732,15 +758,15 @@ fn digit_of(key: u32) -> u32 {{
 @group(0) @binding(3) var<storage, read_write> tile_counts: array<u32>;
 @group(0) @binding(4) var<storage, read_write> totals: array<atomic<u32>>;
 
-var<workgroup> histogram: array<atomic<u32>, BINS>;
+var<workgroup> histogram: array<atomic<u32>, DIGITS>;
 
 @compute @workgroup_size(WORKGROUP_SIZE)
 fn main(
     @builtin(local_invocation_index) local: u32,
     @builtin(workgroup_id) workgroup: vec3u,
 ) {{
-    for (var bin = local; bin < BINS; bin += WORKGROUP_SIZE) {{
-        atomicStore(&histogram[bin], 0u);
+    for (var digit = local; digit < DIGITS; digit += WORKGROUP_SIZE) {{
+        atomicStore(&histogram[digit], 0u);
     }}
     let length = sorted_length(local);
     let tiles = tiles_of(length);
@@ -750,11 +776,11 @@ fn main(
         atomicAdd(&histogram[digit_of(keys[key])], 1u);
     }}
     workgroupBarrier();
-    for (var bin = local; bin < BINS; bin += WORKGROUP_SIZE) {{
-        let keys_in_bin = atomicLoad(&histogram[bin]);
-        tile_counts[bin * tiles + tile] = keys_in_bin;
-        if keys_in_bin != 0u {{
-            atomicAdd(&totals[parameters.totals_start + bin], keys_in_bin);
+    for (var digit = local; digit < DIGITS; digit += WORKGROUP_SIZE) {{
+        let keys_of_digit = atomicLoad(&histogram[digit]);
+        tile_counts[digit * tiles + tile] = keys_of_digit;
+        if keys_of_digit != 0u {{
+            atomicAdd(&totals[parameters.totals_start + digit], keys_of_digit);
         }}
     }}
 }}
@@ -781,9 +807,9 @@ fn main(
     @builtin(subgroup_invocation_id) lane: u32,
 ) {{
     let tiles = tiles_of(sorted_length(local));
-    let bin = workgroup.x;
+    let digit = workgroup.x;
     var smaller = 0u;
-    for (var other = local; other < bin; other += WORKGROUP_SIZE) {{
+    for (var other = local; other < digit; other += WORKGROUP_SIZE) {{
         smaller += totals[parameters.totals_start + other];
     }}
     var start = workgroup_sums(smaller, subgroup, lane, subgroups).total;
@@ -791,11 +817,11 @@ fn main(
         let tile = first + local;
         var keys_in_tile = 0u;
         if tile < tiles {{
-            keys_in_tile = tile_counts[bin * tiles + tile];
+            keys_in_tile = tile_counts[digit * tiles + tile];
         }}
         let sums = workgroup_sums(keys_in_tile, subgroup, lane, subgroups);
         if tile < tiles {{
-            tile_counts[bin * tiles + tile] = start + sums.before;
+            tile_counts[digit * tiles + tile] = start + sums.before;
         }}
         start += sums.total;
     }}
@@ -811,13 +837,13 @@ fn main(
     /// then the keys of its digit before it in its tile - in the subgroups
     /// before its own, then in its subgroup, which ranks them by ballots.
     fn scatter_wgsl(&self, moved: usize, offsets: TileOffsets) -> String {
-        let (first_source, totals, bin_starts) = match offsets {
+        let (first_source_binding, totals_binding_wgsl, digit_starts_wgsl) = match offsets {
             TileOffsets::Scanned => (
                 4,
                 "",
                 r"
-    for (var bin = local; bin < BINS; bin += WORKGROUP_SIZE) {
-        bin_starts[bin] = tile_counts[bin * tiles + tile];
+    for (var digit = local; digit < DIGITS; digit += WORKGROUP_SIZE) {
+        digit_starts[digit] = tile_counts[digit * tiles + tile];
     }",
             ),
             TileOffsets::Summed => (
@@ -825,19 +851,19 @@ fn main(
                 "@group(0) @binding(4) var<storage, read> totals: array<u32>;",
                 r"
     var smaller = 0u;
-    for (var first_bin = 0u; first_bin < BINS; first_bin += WORKGROUP_SIZE) {
-        let bin = first_bin + local;
-        var keys_in_bin = 0u;
-        if bin < BINS {
-            keys_in_bin = totals[parameters.totals_start + bin];
+    for (var first_digit = 0u; first_digit < DIGITS; first_digit += WORKGROUP_SIZE) {
+        let digit = first_digit + local;
+        var keys_of_digit = 0u;
+        if digit < DIGITS {
+            keys_of_digit = totals[parameters.totals_start + digit];
         }
-        let sums = workgroup_sums(keys_in_bin, subgroup, lane, num_subgroups);
-        if bin < BINS {
+        let sums = workgroup_sums(keys_of_digit, subgroup, lane, num_subgroups);
+        if digit < DIGITS {
             var start = smaller + sums.before;
             for (var other = 0u; other < tile; other++) {
-                start += tile_counts[bin * tiles + other];
+                start += tile_counts[digit * tiles + other];
             }
-            bin_starts[bin] = start;
+            digit_starts[digit] = start;
         }
         smaller += sums.total;
     }",
@@ -848,11 +874,11 @@ fn main(
         for buffer in 0..moved {
             bindings += &format!(
                 "@group(0) @binding({}) var<storage, read> source_{buffer}: array<u32>;\n",
-                first_source + buffer
+                first_source_binding + buffer
             );
             bindings += &format!(
                 "@group(0) @binding({}) var<storage, read_write> destination_{buffer}: array<u32>;\n",
-                first_source + moved + buffer
+                first_source_binding + moved + buffer
             );
             moves += &format!(
                 "            destination_{buffer}[destination] = source_{buffer}[index];\n"
@@ -864,14 +890,14 @@ fn main(
 /// The tile histogram's counts, which the scan turned into where each
 /// tile's keys of each digit start when it ran (`TileOffsets::Scanned`).
 @group(0) @binding(3) var<storage, read> tile_counts: array<u32>;
-{totals}
+{totals_binding_wgsl}
 {bindings}
 /// The keys of each digit in each subgroup slot, two digits per word: a
 /// tile holds fewer than 2^16 keys. Then, once every subgroup counted its
 /// own, the keys of each digit in the slots before.
-var<workgroup> subgroup_bins: array<atomic<u32>, SUBGROUP_SLOTS * BINS / 2u>;
+var<workgroup> subgroup_digit_counts: array<atomic<u32>, SUBGROUP_SLOTS * DIGITS / 2u>;
 /// Where the tile's keys of each digit start.
-var<workgroup> bin_starts: array<u32, BINS>;
+var<workgroup> digit_starts: array<u32, DIGITS>;
 
 /// The lanes of a ballot before `lane`.
 fn lanes_below(lane: u32) -> vec4u {{
@@ -905,8 +931,8 @@ fn first_lane(mask: vec4u) -> u32 {{
 /// The keys of `digit` in the subgroups of the tile before `subgroup`,
 /// once they are counted.
 fn keys_before_subgroup(subgroup: u32, digit: u32) -> u32 {{
-    let slot = subgroup * BINS + digit;
-    return (atomicLoad(&subgroup_bins[slot / 2u]) >> ((slot % 2u) * 16u)) & 0xffffu;
+    let slot = subgroup * DIGITS + digit;
+    return (atomicLoad(&subgroup_digit_counts[slot / 2u]) >> ((slot % 2u) * 16u)) & 0xffffu;
 }}
 
 @compute @workgroup_size(WORKGROUP_SIZE)
@@ -918,12 +944,12 @@ fn main(
     @builtin(num_subgroups) num_subgroups: u32,
     @builtin(subgroup_invocation_id) lane: u32,
 ) {{
-    for (var pair = local; pair < SUBGROUP_SLOTS * BINS / 2u; pair += WORKGROUP_SIZE) {{
-        atomicStore(&subgroup_bins[pair], 0u);
+    for (var pair = local; pair < SUBGROUP_SLOTS * DIGITS / 2u; pair += WORKGROUP_SIZE) {{
+        atomicStore(&subgroup_digit_counts[pair], 0u);
     }}
     let length = sorted_length(local);
     let tiles = tiles_of(length);
-    let tile = workgroup.x;{bin_starts}
+    let tile = workgroup.x;{digit_starts_wgsl}
 
     // Each subgroup ranks a run of keys of its own, in their order, a round
     // of one key per lane at a time. In each round, the first lane of each
@@ -950,9 +976,9 @@ fn main(
         let peers_below = lanes_in(peers & below);
         var before = 0u;
         if is_key && peers_below == 0u {{
-            let slot = subgroup * BINS + digit;
+            let slot = subgroup * DIGITS + digit;
             let half = (slot % 2u) * 16u;
-            before = (atomicAdd(&subgroup_bins[slot / 2u], lanes_in(peers) << half) >> half) & 0xffffu;
+            before = (atomicAdd(&subgroup_digit_counts[slot / 2u], lanes_in(peers) << half) >> half) & 0xffffu;
         }}
         digits[round] = digit;
         ranks[round] = subgroupShuffle(before, first_lane(peers)) + peers_below;
@@ -963,11 +989,11 @@ fn main(
 
     // Each slot's counts replaced by the keys of the slots before, both
     // digits of a word at once: neither half carries into the other.
-    for (var pair = local; pair < BINS / 2u; pair += WORKGROUP_SIZE) {{
+    for (var pair = local; pair < DIGITS / 2u; pair += WORKGROUP_SIZE) {{
         var before = 0u;
         for (var slot = 0u; slot < SUBGROUP_SLOTS; slot++) {{
-            let counts = atomicLoad(&subgroup_bins[slot * BINS / 2u + pair]);
-            atomicStore(&subgroup_bins[slot * BINS / 2u + pair], before);
+            let counts = atomicLoad(&subgroup_digit_counts[slot * DIGITS / 2u + pair]);
+            atomicStore(&subgroup_digit_counts[slot * DIGITS / 2u + pair], before);
             before += counts;
         }}
     }}
@@ -977,7 +1003,7 @@ fn main(
         let index = first + round * subgroup_size + lane;
         if index < length {{
             let digit = digits[round];
-            let destination = bin_starts[digit] + keys_before_subgroup(subgroup, digit) + ranks[round];
+            let destination = digit_starts[digit] + keys_before_subgroup(subgroup, digit) + ranks[round];
 {moves}        }}
     }}
 }}
@@ -1015,7 +1041,7 @@ mod tests {
         )
     }
 
-    /// Each word of `keys`, of `bits`, its sorted copy wanted.
+    /// Each word of `keys`, of `bits`, returned.
     fn key_words(keys: &[Vec<u32>], bits: KeyBits) -> Vec<KeyWord> {
         keys.iter()
             .enumerate()
@@ -1147,10 +1173,10 @@ mod tests {
         assert_eq!(passes_of(KeyBits::All, 1), 4);
     }
 
-    /// A word only sorted by is not output: the values and the wanted
+    /// A word only sorted by is not returned: the values and the returned
     /// words come out sorted by both.
     #[test]
-    fn a_key_word_not_wanted_is_not_output() {
+    fn a_key_word_not_returned_is_not_output() {
         let runtime = Runtime::new_headless().unwrap();
         let length = 2 * tile(&runtime) + 7;
         let keys = vec![

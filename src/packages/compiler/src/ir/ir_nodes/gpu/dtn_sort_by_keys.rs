@@ -67,7 +67,7 @@ impl DtnSortByKeys {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.keys
             .iter()
-            .filter(|word| word.output == KeyWordOutput::Sorted)
+            .filter(|word| word.output == KeyWordOutput::Returned)
             .map(|word| word.key.name.as_str())
             .chain(["values"])
             .map(|name| {
@@ -112,7 +112,8 @@ mod tests {
                 .try_typed::<DtyBuffer<DtyInteger>>()
                 .unwrap()
         };
-        let mut sort = DtnSortByKeys::new(buffer(0), KeyBits::BelowCapacity, KeyWordOutput::Sorted);
+        let mut sort =
+            DtnSortByKeys::new(buffer(0), KeyBits::BelowCapacity, KeyWordOutput::Returned);
         sort.add_key_word(buffer(1), KeyBits::All, KeyWordOutput::Omitted);
         sort.values.connect(buffer(2));
         sort

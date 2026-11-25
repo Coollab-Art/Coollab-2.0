@@ -26,7 +26,7 @@ impl Execute for OpSortByKeys {
         let mut keys = Vec::with_capacity(self.keys.len());
         for word in &self.keys {
             let output_cache_key = match word.output {
-                KeyWordOutput::Sorted => {
+                KeyWordOutput::Returned => {
                     outputs += 1;
                     Some(ctx.output_key(outputs - 1))
                 }
