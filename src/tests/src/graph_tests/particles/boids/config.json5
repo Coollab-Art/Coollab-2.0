@@ -1,0 +1,13 @@
+[
+  {
+    // Where the Table puts them, a step later, then a second later, in flocks.
+    clock: { frames: [0, 1, 60] },
+    // Each step builds the grid from the attributes the step before wrote, and
+    // writes the position and the velocity, which neighbours read, to fresh
+    // buffers - every other attribute in place - none of them copied.
+    counters: {
+      "1": { BufferCopies: 0 },
+      "60": { BufferCopies: 0 },
+    },
+  },
+]

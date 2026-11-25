@@ -33,7 +33,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - **Several scenes per project**, and scenes to share as files.
 - **Your own scenes**: give a scene Inputs and Outputs, then place it in another scene like any effect.
 - **Tables**: make one or import a CSV, edit it together, and work on it with nodes - sort, filter, keep the first rows, join two, or run any node once per row.
-- **Particles**: build particle effects from ready-made rules from the library - sprays, gravity, drag, attractors, vortices, bouncing or wrapping in a box, colours and sizes changing over a particle's life - or write your own.
+- **Particles**: build particle effects from ready-made rules from the library - sprays, gravity, drag, attractors, vortices, flocks, bouncing or wrapping in a box, colours and sizes changing over a particle's life - or write your own.
 - **Your work is always saved**: every change is written as you make it, and your project reopens where you left it.
 - **Export images** of your creations.
 - **A first step towards accessibility**: menus and panels work with screen readers (the node canvas doesn't yet).
@@ -69,6 +69,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 A renderer in a particle scene can draw a Table wired into it instead of the scene's particles, which the scene then draws with its default sprites
 - 🤏 A particle scene is transparent where there are no particles, so placed over another layer it shows that layer between them
 - 🐛 A particle scene spawning from a Table with no row - an empty CSV, a filter keeping nothing - or whose particles such a Table gives, has no particle instead of failing
+- ✨ Particles can read their neighbours: a rule asks for those within a radius and sums what it takes of each, and Boids, a new rule, flocks the particles like birds or fish
 - 🤏 An image input you leave unwired reads transparent rather than black, so an effect placed with nothing wired in shows only what it draws itself
 - ⚡ Editing a graph no longer freezes Coollab while its shaders compile: they are built in the background, and the preview keeps showing the last frame until the new graph is ready
 - ⚡ Placing an effect that reacts to sound no longer freezes Coollab for up to half a second while the microphone opens, nor every second while an unplugged one is looked for: both happen in the background, and the effect hears silence until the microphone is ready
