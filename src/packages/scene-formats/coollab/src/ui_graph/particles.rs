@@ -79,7 +79,7 @@ pub(crate) struct ParticleSceneParts<'a> {
 /// and, flattened, those of each pack inlining a particle scene placed in it - and what keeps a
 /// UiNode out of it, naming that UiNode. Its lowering refuses on the first error; its conflicts'
 /// resolution and its hints read what is left.
-pub(super) struct ParticleSystemUiNodes<'a> {
+pub(crate) struct ParticleSystemUiNodes<'a> {
     /// The scene compiled.
     pub parts: ParticleSceneParts<'a>,
     /// Its rules, each instanced, its populations, its Table spawners, each with its Table, and
@@ -94,14 +94,14 @@ pub(super) struct ParticleSystemUiNodes<'a> {
 }
 
 /// A UiNode of a particle system: of the scene compiled, or of one a pack inlines.
-pub(super) struct Member<'a> {
+pub(crate) struct Member<'a> {
     /// The scene it is a UiNode of.
     pub parts: ParticleSceneParts<'a>,
     pub index: UiNodeIndex,
     pub kind: MemberKind,
 }
 
-pub(super) enum MemberKind {
+pub(crate) enum MemberKind {
     Rule(ParticleRuleInstance),
     /// At most one plans: two are a conflict (`Conflict::TwoPopulations`). A Table of no column
     /// when what is wired into one is not a Table (its error is in `errors`).
@@ -113,7 +113,7 @@ pub(super) enum MemberKind {
 }
 
 /// A renderer drawing its system's particles.
-pub(super) struct Renderer {
+pub(crate) struct Renderer {
     pub id: MemberId,
     pub filter: ParticleFilter,
     /// Which of its system's drawn Tables it draws (`DtnParticleSystem::drawn_output`), when its
@@ -129,7 +129,7 @@ pub(super) struct Renderer {
 /// only - an Init rule joining their births alone - or with no source of its own, every particle
 /// of its host; its filter applies to all of them on top of that, and of their own. The host's
 /// mode, capacity, dimension and minimum rate apply.
-pub(super) struct Pack<'a> {
+pub(crate) struct Pack<'a> {
     /// The scene placing it, and its UiNode there.
     pub host: ParticleSceneParts<'a>,
     pub ui_node: UiNodeIndex,
@@ -512,13 +512,24 @@ impl<'a> ParticleSystemUiNodes<'a> {
         }
     }
 
-    /// Itself, unless something kept a UiNode out: the first such error.
-    fn verified(mut self) -> Result<Self> {
-        if self.errors.is_empty() {
-            Ok(self)
-        } else {
-            Err(self.errors.remove(0))
+    /// The first error keeping a UiNode out, if any.
+    fn verify(&self) -> Result<()> {
+        match self.errors.first() {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
         }
+    }
+
+    /// Whether it has a source - a population, a Table spawner or a spawner rule, its packs'
+    /// included: what makes a pack placing its scene a source of its host.
+    pub fn holds_sources(&self) -> bool {
+        self.members.iter().any(Member::is_source)
+    }
+
+    /// The highest minimum rate its rules ask for, which it steps at least at, whatever its
+    /// minimum rate input says; `None` when none asks. A rule left out of it asks for nothing.
+    pub fn rules_min_rate(&self) -> Option<FrequencyValue> {
+        highest_min_rate(self.rules().map(|instance| instance.rule.as_ref()))
     }
 
     /// What makes its system's particles, and steps them.
@@ -654,9 +665,9 @@ pub fn as_particle_scene(
 /// one `drive_<role>` toggle per role its enabled rules drive, its packs' included (off turns
 /// that role off on every one of them), and [`INCLUDE_RENDERERS`]. No output: its particles are
 /// its host's. Its minimum rate is not one: the host's applies.
-pub(crate) fn pack_pins(parts: ParticleSceneParts) -> Result<Interface> {
+pub(crate) fn pack_pins(system: &ParticleSystemUiNodes) -> Result<Interface> {
+    let parts = system.parts;
     let mut inputs = input_slots(parts.ui_graph)?;
-    let system = ParticleSystemUiNodes::of(parts);
     let drives = |role: ElementRole| {
         let toggle = drive_toggle_id(role);
         system.rules().any(|instance| {
@@ -688,13 +699,6 @@ pub(crate) fn pack_pins(parts: ParticleSceneParts) -> Result<Interface> {
         .verify()
         .fix("rename the scene's Input named like one of its toggles")?;
     Ok(interface)
-}
-
-/// Whether the system of the particle scene `parts` has a source - a population, a Table spawner
-/// or a spawner rule, its packs' included: what makes a pack placing it a source of its host.
-pub(crate) fn holds_sources(parts: ParticleSceneParts) -> bool {
-    let system = ParticleSystemUiNodes::of(parts);
-    system.members.iter().any(Member::is_source)
 }
 
 /// The instance of the rule `entry` that `node` places, its system knowing it by `id`, with its
@@ -986,10 +990,11 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
 /// finishing), then its renderers' images, added. A user
 /// error on a scene whose system does not plan (rules in conflict, a pool
 /// with no spawner).
-pub(crate) fn particle_scene_interface(parts: ParticleSceneParts) -> Result<Interface> {
+pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> Result<Interface> {
+    let parts = system_nodes.parts;
     let mut inputs = input_slots(parts.ui_graph)?;
-    let system_nodes = ParticleSystemUiNodes::of(parts).verified()?;
-    let system = particle_system(parts, &system_nodes)?;
+    system_nodes.verify()?;
+    let system = particle_system(parts, system_nodes)?;
     inputs.push(min_rate_slot()?);
     let mut outputs = system.readable_outputs();
     // A pack's roles are those of the scene it places, among `roles`.
@@ -1035,7 +1040,7 @@ pub(crate) fn particle_scene_interface(parts: ParticleSceneParts) -> Result<Inte
         .collect();
     for role in system_roles
         .into_iter()
-        .chain(rules_roles(&system_nodes)?)
+        .chain(rules_roles(system_nodes)?)
         .chain(renderer_roles)
     {
         if !roles.contains(&role) {
@@ -1150,7 +1155,7 @@ pub fn particle_rules_min_rate(
         rules,
         dimension,
     });
-    highest_min_rate(system_nodes.rules().map(|instance| instance.rule.as_ref()))
+    system_nodes.rules_min_rate()
 }
 
 /// The image output of the renderer at `index`.
@@ -1235,7 +1240,7 @@ pub fn build_particle_preview_graph(
         rules,
         dimension,
     };
-    let interface = particle_scene_interface(parts)?;
+    let interface = particle_scene_interface(&ParticleSystemUiNodes::of(parts))?;
     let min_rate = interface
         .input(MIN_RATE_INPUT)
         .and_then(|input| input.default.clone())
@@ -1265,7 +1270,8 @@ fn lower_particles(
     min_rate: OutputPin<DtyFrequency>,
 ) -> Result<LoweredParticles> {
     let compiled = parts.ui_graph;
-    let system_nodes = ParticleSystemUiNodes::of(parts).verified()?;
+    let system_nodes = ParticleSystemUiNodes::of(parts);
+    system_nodes.verify()?;
     let mut system = particle_system(parts, &system_nodes)?;
     system.min_rate_input()?.connect(min_rate);
     let (mut graph, producers, mut warnings) = lower_scenes(&system_nodes, graph, inputs)?;
@@ -1747,12 +1753,16 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
     }
 
     fn interface(ui_graph: &UiGraph) -> Result<Interface> {
-        particle_scene_interface(ParticleSceneParts {
+        scene_interface(ParticleSceneParts {
             ui_graph,
             scenes: &scenes(),
             rules: &rules(),
             dimension: Dimension::Two,
         })
+    }
+
+    fn scene_interface(parts: ParticleSceneParts) -> Result<Interface> {
+        particle_scene_interface(&ParticleSystemUiNodes::of(parts))
     }
 
     /// A pool gives its Table, its deaths Table, the event of its finishing and its image, and
@@ -2049,7 +2059,7 @@ fn init() -> InitOut { return InitOut(Vec()); }
             rules: &rules,
             dimension: Dimension::Two,
         };
-        particle_scene_interface(parts).unwrap();
+        scene_interface(parts).unwrap();
         let overridden =
             crate::ui_graph::overridden_columns(&ui_graph, &scenes(), &rules, Dimension::Two);
         assert_eq!(
@@ -2176,7 +2186,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
             UiNodeKind::Rule(RuleCall { entry: SPRAY }),
             UiNodeKind::Scene(SceneCall::new(PACK)),
         ]);
-        let error = particle_scene_interface(ParticleSceneParts {
+        let error = scene_interface(ParticleSceneParts {
             ui_graph: &ui_graph,
             scenes: &scenes,
             rules: &rules,
@@ -2206,7 +2216,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
             UiNodeKind::Rule(RuleCall { entry: SPRAY }),
             UiNodeKind::Scene(SceneCall::new(PACK)),
         ]);
-        let error = particle_scene_interface(ParticleSceneParts {
+        let error = scene_interface(ParticleSceneParts {
             ui_graph: &ui_graph,
             scenes: &scenes,
             rules: &rules(),

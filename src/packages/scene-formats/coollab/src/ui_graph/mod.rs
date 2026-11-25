@@ -67,7 +67,7 @@ pub use particles::{
     shows_only_with_its_particle_scene, takes_a_filter,
 };
 pub(crate) use particles::{
-    ParticleSceneParts, build_particle_scene_graph, holds_sources, pack_pins,
+    ParticleSceneParts, ParticleSystemUiNodes, build_particle_scene_graph, pack_pins,
     particle_scene_interface,
 };
 

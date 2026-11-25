@@ -15,8 +15,8 @@
 
 use crate::RuleId;
 use crate::ui_graph::{
-    ParticleSceneParts, UiGraph, build_particle_scene_graph, holds_sources, pack_pins,
-    particle_rules_min_rate, particle_scene_interface,
+    ParticleSceneParts, ParticleSystemUiNodes, UiGraph, build_particle_scene_graph, pack_pins,
+    particle_scene_interface,
 };
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
@@ -49,6 +49,8 @@ pub struct ParticleScene {
     pack_pins: Result<Arc<Interface>>,
     /// Read once: whether a pack placing it is a source of its host.
     holds_sources: bool,
+    /// Read once: the highest minimum rate its rules ask for.
+    rules_min_rate: Option<FrequencyValue>,
 }
 
 impl ParticleScene {
@@ -64,9 +66,11 @@ impl ParticleScene {
             rules: &rules,
             dimension,
         };
-        let interface = particle_scene_interface(parts);
-        let pack_pins = pack_pins(parts).map(Arc::new);
-        let holds_sources = holds_sources(parts);
+        let system = ParticleSystemUiNodes::of(parts);
+        let interface = particle_scene_interface(&system);
+        let pack_pins = pack_pins(&system).map(Arc::new);
+        let holds_sources = system.holds_sources();
+        let rules_min_rate = system.rules_min_rate();
         Self {
             graph,
             dimension,
@@ -75,6 +79,7 @@ impl ParticleScene {
             interface,
             pack_pins,
             holds_sources,
+            rules_min_rate,
         }
     }
 
@@ -82,7 +87,7 @@ impl ParticleScene {
     /// at least at whatever its minimum rate input says; `None` when none
     /// asks.
     pub fn rules_min_rate(&self) -> Option<FrequencyValue> {
-        particle_rules_min_rate(&self.graph, &self.scenes, &self.rules, self.dimension)
+        self.rules_min_rate.clone()
     }
 
     /// The pins of a pack placing it in another particle scene: a rule's
