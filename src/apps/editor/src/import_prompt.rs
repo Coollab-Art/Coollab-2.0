@@ -4,7 +4,9 @@
 
 use crate::command::CommandQueue;
 use crate::command::commands::{project, user_settings};
+use crate::number_widget::NumberWidget;
 use crate::project::ImportMode;
+use slots::{Domain, DragSpeed};
 use std::path::PathBuf;
 
 /// An import waiting for the user's answer.
@@ -59,8 +61,14 @@ pub fn show_large_import_prompt(
         ui.horizontal(|ui| {
             ui.label("Ask above");
             let mut limit = limit_in_megabytes;
+            let field = NumberWidget::new(&mut limit)
+                .speed(DragSpeed::Logarithmic {
+                    decades_per_cm: 0.2,
+                })
+                .domain(Some(Domain::NON_NEGATIVE))
+                .suffix(" MB");
             if ui
-                .add(egui::DragValue::new(&mut limit).suffix(" MB"))
+                .add_sized([96.0, ui.spacing().interact_size.y], field)
                 .changed()
             {
                 commands.push(user_settings::Set {

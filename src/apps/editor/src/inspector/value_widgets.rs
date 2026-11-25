@@ -1,37 +1,38 @@
+use crate::number_widget::NumberWidget;
 use egui::{Response, RichText, Ui};
 use slots::prelude::*;
-use slots::{ColorSpace, EditingSpec, SoftRange, ValueRange};
+use slots::{ColorSpace, DragSpeed, EditingSpec, InputSlot, SoftRange, TypeKind, ValueRange};
 use utils::FloatBits;
 
-/// A widget editing `value` as `spec` says, what it holds once edited, and
-/// whether the gesture ended (a drag released, a click, the picker closed);
-/// `None` for a type no widget edits yet. An Event is no value to edit: its
-/// trigger button is the Inspector's (`value_grid`). `id` keys the state a widget
-/// keeps between frames (a dropdown's).
+/// A widget editing `value`, of `slot`, as its editing spec says, what it
+/// holds once edited, and whether the gesture ended (a drag released, a
+/// click, the picker closed); `None` for a type no widget edits yet. An
+/// Event is no value to edit: its trigger button is the Inspector's
+/// (`value_grid`). `id` keys the state a widget keeps between frames (a
+/// dropdown's).
 // TODO(Slots) widgets for the types left (a matrix, a date, a path, a rich
 // text, an image size, an encoding, a time).
 pub(super) fn value_widget(
     ui: &mut Ui,
     id: egui::Id,
     value: &Value,
-    spec: &EditingSpec,
+    slot: &InputSlot,
 ) -> Option<(Value, bool)> {
-    let soft_range = spec.soft_range.finite().unwrap_or(ValueRange::new(0.0, 1.0));
     let drag_ended = |response: &Response| response.drag_stopped() || response.lost_focus();
     let mut edited = value.clone();
     let released = if let Some(components) = edited.float_components_mut() {
-        drag_ended(&component_sliders(ui, components, soft_range, |component| {
-            spec.snapped(component)
-        }))
+        drag_ended(&component_widgets(ui, components, value.kind(), slot))
     } else if let Some(components) = edited.integer_components_mut() {
-        drag_ended(&component_sliders(ui, components, soft_range, |component| component))
+        drag_ended(&component_widgets(ui, components, value.kind(), slot))
     } else {
         match &mut edited {
             Value::Bool(BoolValue(checked)) => ui.checkbox(checked, "").changed(),
             Value::Text(TextValue(text)) => drag_ended(&ui.text_edit_singleline(text)),
             Value::Color(color) => color_picker(ui, color),
             Value::Radiance(radiance) => radiance_editor(ui, radiance),
-            Value::Enum(selected) => enum_dropdown(ui, id, selected, spec.options()),
+            Value::Enum(selected) => {
+                enum_dropdown(ui, id, selected, slot.editing_spec.options())
+            }
             // A number or a vector of them, edited above, or a type no
             // widget edits yet.
             _ => {
@@ -43,33 +44,40 @@ pub(super) fn value_widget(
     Some((edited, released))
 }
 
-/// Whether [`value_widget`] edits `value` with sliders, which a soft range
-/// spans.
-pub(super) fn is_edited_by_sliders(value: &Value) -> bool {
+/// Whether [`value_widget`] edits `value` with number widgets, which a soft
+/// range spans.
+pub(super) fn is_edited_by_number_widgets(value: &Value) -> bool {
     value.float_components().is_some() || value.integer_components().is_some()
 }
 
-/// A slider per component, one under the other, spanning `soft_range`, each
-/// snapped to the spec's step: their responses as one. Sliding stays inside
-/// the range; a value typed into the slider's field, or already set, outside
-/// it is kept - it is no slider's to correct (`guidelines/editor.md`).
-fn component_sliders<T: egui::emath::Numeric>(
+/// A number widget per component, in a row, each edited as `slot`'s spec
+/// says, its domain and identity applying to each: their responses as one.
+fn component_widgets<T: egui::emath::Numeric>(
     ui: &mut Ui,
     components: &mut [T],
-    soft_range: ValueRange,
-    snapped: impl Fn(T) -> T,
+    kind: TypeKind,
+    slot: &InputSlot,
 ) -> Response {
-    let range = T::from_f64(soft_range.min.0)..=T::from_f64(soft_range.max.0);
-    ui.vertical(|ui| {
+    let spec = &slot.editing_spec;
+    let domain = slot.domain();
+    let speed = spec.drag_speed(domain.as_ref(), kind);
+    let range = spec.display_range(domain.as_ref());
+    let identity = slot.identity.as_ref().map(components_of).unwrap_or_default();
+    let count = components.len().max(1) as f32;
+    ui.horizontal(|ui| {
+        let gaps = ui.spacing().item_spacing.x * (count - 1.0);
+        let width = ((ui.available_width() - gaps) / count).clamp(48.0, 160.0);
+        let height = ui.spacing().interact_size.y;
         let mut all: Option<Response> = None;
-        for component in components {
-            let response = ui.add(
-                egui::Slider::new(component, range.clone())
-                    .clamping(egui::SliderClamping::Never),
-            );
-            if response.changed() {
-                *component = snapped(*component);
-            }
+        for (index, component) in components.iter_mut().enumerate() {
+            let widget = NumberWidget::new(component)
+                .speed(speed)
+                .range(range)
+                .domain(domain)
+                .identity(identity.get(index).copied())
+                .step(spec.step)
+                .precision(spec.precision);
+            let response = ui.add_sized([width, height], widget);
             all = Some(match all {
                 Some(all) => all.union(response),
                 None => response,
@@ -81,9 +89,19 @@ fn component_sliders<T: egui::emath::Numeric>(
     .unwrap_or_else(|| ui.label(""))
 }
 
-/// How fast a drag over `range` moves: across it in 200 points.
-fn drag_speed(range: ValueRange) -> f64 {
-    ((range.max.0 - range.min.0).abs() / 200.0).max(0.001)
+/// The numbers `value` holds, integers widened.
+fn components_of(value: &Value) -> Vec<f64> {
+    match (value.float_components(), value.integer_components()) {
+        (Some(components), _) => components.to_vec(),
+        (None, Some(components)) => components.iter().map(|&component| component as f64).collect(),
+        (None, None) => Vec::new(),
+    }
+}
+
+/// How fast a drag over `range`, a range with no input around it, goes: as
+/// an input showing it would ([`EditingSpec::drag_speed`]).
+fn speed_across(range: ValueRange) -> DragSpeed {
+    EditingSpec::of_soft_range(range.min.0, range.max.0).drag_speed(None, TypeKind::Number)
 }
 
 /// The picker's colour is linear, a colour value sRGB with straight alpha
@@ -132,9 +150,10 @@ fn radiance_editor(ui: &mut Ui, radiance: &mut RadianceValue) -> bool {
     ui.horizontal(|ui| {
         let (picked, picker_ended) =
             color_button_gesture(ui, |ui| ui.color_edit_button_rgba_unmultiplied(&mut tint));
-        let dragged = ui.add(
-            egui::DragValue::new(&mut stops)
-                .speed(0.05)
+        let dragged = ui.add_sized(
+            [96.0, ui.spacing().interact_size.y],
+            NumberWidget::new(&mut stops)
+                .speed(DragSpeed::Linear { per_cm: 1.0 })
                 .suffix(" stops"),
         );
         if picked.changed() || dragged.changed() {
@@ -202,25 +221,29 @@ fn enum_dropdown(
     picked
 }
 
-/// A drag per end of `range`.
+/// A number widget per end of `range`.
 pub(super) fn range_drags(ui: &mut Ui, range: &mut ValueRange, released: &mut bool) {
-    let speed = drag_speed(*range);
+    let speed = speed_across(*range);
     for end in [&mut range.min.0, &mut range.max.0] {
-        let response = ui.add(egui::DragValue::new(end).speed(speed));
+        let response = ui.add_sized(
+            [72.0, ui.spacing().interact_size.y],
+            NumberWidget::new(end).speed(speed),
+        );
         *released |= response.drag_stopped() || response.lost_focus();
     }
 }
 
-/// A drag per end of `range`, each with a toggle making it infinite; an end
-/// made finite starts at `value_now`. Dragging one end past the other moves
-/// that one along, so the range is never empty.
+/// A number widget per end of `range`, dragged at `speed`, each with a
+/// toggle making it infinite; an end made finite starts at `value_now`.
+/// Dragging one end past the other moves that one along, so the range is
+/// never empty.
 pub(super) fn soft_range_ends(
     ui: &mut Ui,
     range: &mut SoftRange,
+    speed: DragSpeed,
     value_now: f64,
     released: &mut bool,
 ) {
-    let speed = drag_speed(range.finite().unwrap_or(ValueRange::new(0.0, 1.0)));
     for (end, label) in [(&mut range.min, "no min"), (&mut range.max, "no max")] {
         let mut infinite = end.is_none();
         if ui.checkbox(&mut infinite, label).changed() {
@@ -228,7 +251,10 @@ pub(super) fn soft_range_ends(
             *released = true;
         }
         if let Some(FloatBits(end)) = end {
-            let response = ui.add(egui::DragValue::new(end).speed(speed));
+            let response = ui.add_sized(
+                [72.0, ui.spacing().interact_size.y],
+                NumberWidget::new(end).speed(speed),
+            );
             *released |= response.drag_stopped() || response.lost_focus();
         }
     }

@@ -7,6 +7,7 @@ use utils::{ImageSize, Result, ResultExt, internal_error};
 use winit::window::Window;
 
 use crate::command::commands;
+use crate::cursor;
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use crate::errors::StatusKey;
 use crate::frame_times::WindowPresence;
@@ -38,6 +39,8 @@ pub struct EditorWindow {
     surface_unseen: bool,
     egui_ctx: egui::Context,
     pub egui_winit_state: egui_winit::State,
+    /// What egui-winit keeps of the window while applying its commands.
+    viewport_info: egui::ViewportInfo,
     /// A screen reader or another assistive technology is reading the UI, so
     /// egui describes it every frame.
     assistive_technology_attached: bool,
@@ -97,6 +100,7 @@ impl EditorWindow {
             None,
             None,
         );
+        cursor::record_platform_capabilities(&window, &egui_ctx);
         let runtime = Runtime::new_from_existing(adapter, device.clone(), queue);
         let editor = EditorState::new(&egui_ctx, runtime, surface_config.format, environment)?;
 
@@ -112,6 +116,7 @@ impl EditorWindow {
             surface_unseen: false,
             egui_ctx,
             egui_winit_state,
+            viewport_info: egui::ViewportInfo::default(),
             assistive_technology_attached: false,
         })
     }
@@ -175,6 +180,9 @@ impl EditorWindow {
             &self.window,
             std::mem::take(&mut full_output.platform_output),
         );
+        if let Some(viewport) = full_output.viewport_output.remove(&egui::ViewportId::ROOT) {
+            self.apply_viewport_commands(viewport.commands);
+        }
         let surface_texture = if self.may_draw() {
             self.surface_texture()
         } else {
@@ -190,6 +198,41 @@ impl EditorWindow {
                 size_in_pixels: [self.surface_config.width, self.surface_config.height],
             },
         );
+    }
+
+    /// Applies what the frame asked of the window: the cursor's commands
+    /// ourselves, so a refusal reaches `PointerCapabilities`; the others as
+    /// egui-winit does, a cut, copy or paste the Edit menu asked for arriving
+    /// as the keys' would, in the next frame's input.
+    fn apply_viewport_commands(&mut self, commands: Vec<egui::ViewportCommand>) {
+        let others: Vec<_> = (commands.into_iter())
+            .filter(|command| !cursor::apply_cursor_command(&self.window, &self.egui_ctx, command))
+            .collect();
+        let mut actions = Vec::new();
+        egui_winit::process_viewport_commands(
+            &self.egui_ctx,
+            &mut self.viewport_info,
+            others,
+            &self.window,
+            &mut actions,
+        );
+        for action in actions {
+            let event = match action {
+                egui_winit::ActionRequested::Cut => Some(egui::Event::Cut),
+                egui_winit::ActionRequested::Copy => Some(egui::Event::Copy),
+                egui_winit::ActionRequested::Paste => (self.egui_winit_state.clipboard_text())
+                    .map(|text| text.replace("\r\n", "\n"))
+                    .filter(|text| !text.is_empty())
+                    .map(egui::Event::Paste),
+                // The editor takes its screenshots from the frame it paints
+                // (`window.screenshot`), never through egui.
+                egui_winit::ActionRequested::Screenshot(_) => None,
+            };
+            if let Some(event) = event {
+                self.egui_winit_state.egui_input_mut().events.push(event);
+                self.request_frame();
+            }
+        }
     }
 
     /// The surface's next texture, when it gives one. A surface outdated (a

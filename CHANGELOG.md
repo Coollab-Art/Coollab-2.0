@@ -45,7 +45,10 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ A new nodes menu: search nodes by name, keyword or category, or browse tabs by what they work on (Images, Text, Math, Events, Tables, Particles, Inputs & Outputs), images sorted into generators, modifiers, renderers, transitions and blends, then by category, particle rules by what they drive. Your project's own scenes sit beside the library's. Dropping a wire shows only the nodes it can connect to, and a search still lists the others, greyed out, with why on hover
 - 🤏 A scene's name, categories, keywords and description are edited in the Inspector when no node is selected; its categories decide where the nodes menu lists it
 - 🐛 A node dropped onto a wire goes in by the pins that take the wire, and not at all when none does
-- 🤏 A number's slider in the Inspector covers its range, and dragging it stops at the ends; a value typed outside the range is still taken
+- ✨ Numbers are dragged like in Blender: drag sideways to change the value from where it was - the cursor hides, never stops at the screen's edge, and comes back where you pressed - and move up or down while dragging to go faster or slower, a ruler showing the speed; click to type a value, or a math expression like `46/3` or `pi*2`. A bar shows where the value sits in its range, starting from the value where the node does nothing
+- ✨ A Value or an Input can say how its number is dragged: its range (either end may be left open), a logarithmic scale for values spanning several magnitudes (a zoom, a frequency), its drag speed, a step ("odd numbers" is a step of 2 from 1) and how many decimals to show
+- 🤏 A value outside what an input accepts is brought back into it, whether typed, set by a script, or left behind by an update of the node
+- 🐛 Cut, Copy and Paste in the Edit menu work, as their shortcuts do
 - 🐛 Clicking a node's title selects the node, and right-clicking anywhere on a node opens its menu
 - 🐛 Delete and Backspace remove the selected nodes wherever the mouse is - before, only over empty canvas - unless you are typing in a text field
 - 🐛 Undoing the deletion of a node selects that node alone, not the nodes it was wired to
@@ -211,7 +214,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 Editing an Input's default never recompiles, and scenes already placed keep the values they were placed with
 - 🤏 Resetting an input of a node placing a graph scene goes back to the default set on that scene's Input, not to zero
 - 🤏 The colour picked in the Inspector is one undo step each time the picker is opened
-- 🤏 An ISF input giving a MIN without a MAX, or the other way round, warns that its slider spans no range
+- 🤏 An ISF input giving a MIN without a MAX, or the other way round, keeps it as one end of its range
 - 🤏 A number wired into a colour gives an even grey ramp
 - ✨ A "Values: Changes" debug window lists the values recently set, on which node, and by whom (the document, MIDI...)
 - 🤏 Half-transparent pixels show in the preview over a checkerboard, so you see what is transparent

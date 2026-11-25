@@ -75,6 +75,8 @@ skrifa = {workspace = true}
 harfrust = {workspace = true}
 egui_dock = {workspace = true}
 egui_commonmark = {workspace = true, features = ["pulldown_cmark"]}
+# The Math expression node's evaluator, for a number typed as an expression.
+meval = {workspace = true}
 getrandom = {workspace = true}
 loro = {workspace = true}
 base64 = {workspace = true}

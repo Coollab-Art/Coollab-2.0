@@ -31,6 +31,8 @@ disallowed-methods = [
     { path = "std::thread::spawn", reason = "name the thread, for the profiler's statistics and traces: `std::thread::Builder::new().name(..).spawn(..)`" },
     { path = "egui::InputState::consume_key", reason = "it matches modifiers loosely, ignoring Shift and Alt, so Ctrl+Shift+Z is taken as Ctrl+Z: in the editor, `Chord::consume`, which matches them exactly" },
     { path = "std::process::Command::new", reason = "on Windows, it opens a console window over the GUI editor: use `utils::command`" },
+    { path = "egui::DragValue::new", reason = "the editor drags every number with `NumberWidget`: one drag speed, ruler and cursor everywhere" },
+    { path = "egui::Slider::new", reason = "the editor drags every number with `NumberWidget`: one drag speed, ruler and cursor everywhere" },
 ]
 
 # Test code may panic: a failing test is the point (`guidelines/GENERAL.md`). Repeated from

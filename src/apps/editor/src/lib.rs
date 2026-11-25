@@ -28,6 +28,7 @@ mod color_emoji;
 mod command;
 mod command_button;
 mod conflicts_window;
+mod cursor;
 mod debug_options;
 mod directories;
 mod document;
@@ -53,6 +54,7 @@ mod inspector;
 mod logging;
 mod node_graph;
 mod nodes_menu;
+mod number_widget;
 mod performance_report;
 mod placeable;
 mod preview;
@@ -99,7 +101,7 @@ use std::time::Duration;
 use utils::{Result, ResultExt};
 use web_time::Instant;
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::{Icon, WindowAttributes, WindowId};
 
@@ -284,6 +286,17 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: accesskit_winit::Event) {
         if let Some(state) = &mut self.state {
             state.on_accesskit_event(event.window_event);
+        }
+    }
+
+    /// The mouse's own movement, which a locked cursor still reports
+    /// (`PointerState::motion`): what drags a number where the cursor cannot
+    /// be moved back (Wayland).
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        if let (Some(state), DeviceEvent::MouseMotion { delta }) = (&mut self.state, event)
+            && state.egui_winit_state.on_mouse_motion(delta)
+        {
+            state.request_frame();
         }
     }
 

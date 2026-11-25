@@ -1,18 +1,20 @@
 use super::hint;
-use super::value_widgets::{is_edited_by_sliders, soft_range_ends, value_widget};
+use super::value_widgets::{is_edited_by_number_widgets, soft_range_ends, value_widget};
 use crate::command::commands::graph::{PLAYS_A_PART, scenes_fitting};
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
-use crate::document::{Document, NodeId, Origin, UiNode, UiNodeKind, input_id};
+use crate::document::{Document, NodeId, Origin, UiNode, UiNodeKind, input_id, pin_takes};
 use crate::node_graph::node_toggles;
+use crate::number_widget::NumberWidget;
 use crate::widgets::{self, Enabled};
 use coollab_formats::TableUse;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
 use slots::prelude::{FrequencyValue, Value};
-use slots::{ArchetypePart, EditingSpec, SlotId};
+use slots::{ArchetypePart, Bound, Domain, DragSpeed, EditingSpec, InputSlot, Scale, SlotId, Step};
+use utils::FloatBits;
 
 pub(super) fn show_node(
     ui: &mut Ui,
@@ -144,9 +146,14 @@ fn value_grid(
                 {
                     continue;
                 }
-                let Some((value, _)) = node.pin_value_or_default(slot) else {
+                let Some((read, _)) = node.pin_value_or_default(slot) else {
                     continue;
                 };
+                // A value set outside the pin's domain is shown as set, the
+                // widget outlining it, though it is read brought into it.
+                let value = (node.pin_value(input_id(slot.contract.id.as_str())))
+                    .filter(|set| pin_takes(slot, set))
+                    .unwrap_or(&read);
                 shown += 1;
                 ui.label(slot.label());
                 let pin = &slot.contract.id;
@@ -161,7 +168,7 @@ fn value_grid(
                     "Unused: what it changes is not driven. Turn on the toggle driving it to use it.",
                 );
                 let widget = widgets::enabled_scope(ui, enabled, |ui| {
-                    value_widget(ui, widget_id, &value, &slot.editing_spec)
+                    value_widget(ui, widget_id, value, slot)
                 });
                 if let Some((edited, released)) = widget {
                     if edited != *value {
@@ -327,10 +334,11 @@ fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueu
     }
 }
 
-/// How the value of a Value UiNode, or an Input's default, is edited: the
-/// soft range its control spans, each end dragged or infinite, with
-/// `graph.set_editing_spec`, coalesced while dragged. Nothing for a type no
-/// slider edits.
+/// How the value of a Value UiNode, or an Input's default, is edited, with
+/// `graph.set_editing_spec`, coalesced while dragged: the soft range its
+/// control spans, each end dragged or infinite; its scale and drag speed,
+/// the speed decided for it shown while it declares none; its step and
+/// precision. Nothing for a type no number widget edits.
 fn editing_spec_editor(
     ui: &mut Ui,
     id: NodeId,
@@ -341,9 +349,10 @@ fn editing_spec_editor(
     let Some((value, _)) = node.own_value() else {
         return;
     };
-    if !is_edited_by_sliders(&value) {
+    if !is_edited_by_number_widgets(&value) {
         return;
     }
+    let domain = (node.scene_input(input_id(coollab_formats::VALUE_INPUT))).and_then(InputSlot::domain);
     let mut released = false;
     let mut edited = spec.clone();
     // An end made finite starts at the value.
@@ -353,10 +362,117 @@ fn editing_spec_editor(
         (None, None) => None,
     }
     .unwrap_or(0.0);
-    ui.horizontal(|ui| {
-        ui.label("Range");
-        soft_range_ends(ui, &mut edited.soft_range, value_now, &mut released);
-    });
+    let height = ui.spacing().interact_size.y;
+    egui::Grid::new(("inspector_editing_spec", id))
+        .num_columns(2)
+        .show(ui, |ui| {
+            ui.label("Range");
+            ui.horizontal(|ui| {
+                let speed = spec.drag_speed(domain.as_ref(), value.kind());
+                soft_range_ends(ui, &mut edited.soft_range, speed, value_now, &mut released);
+            });
+            ui.end_row();
+
+            ui.label("Scale");
+            ui.horizontal(|ui| {
+                let logarithmic = matches!(edited.scale, Scale::Logarithmic { .. });
+                if ui.selectable_label(!logarithmic, "Linear").clicked() && logarithmic {
+                    edited.scale = Scale::Linear { drag_speed: None };
+                    released = true;
+                }
+                if ui.selectable_label(logarithmic, "Logarithmic").clicked() && !logarithmic {
+                    edited.scale = Scale::Logarithmic { drag_log_speed: None };
+                    released = true;
+                }
+            });
+            ui.end_row();
+
+            ui.label("Drag speed");
+            ui.horizontal(|ui| {
+                let decided = match edited.drag_speed(domain.as_ref(), value.kind()) {
+                    DragSpeed::Linear { per_cm } => per_cm,
+                    DragSpeed::Logarithmic { decades_per_cm } => decades_per_cm,
+                };
+                let (declared, unit) = match &mut edited.scale {
+                    Scale::Linear { drag_speed } => (drag_speed, " per cm"),
+                    Scale::Logarithmic { drag_log_speed } => (drag_log_speed, " decades per cm"),
+                };
+                match declared {
+                    Some(FloatBits(speed)) => {
+                        let response = ui.add_sized(
+                            [120.0, height],
+                            NumberWidget::new(speed)
+                                .speed(DragSpeed::Logarithmic {
+                                    decades_per_cm: 0.2,
+                                })
+                                .domain(Domain::new(Bound::exclusive(0.0), Bound::Unbounded).ok())
+                                .suffix(unit),
+                        );
+                        released |= response.drag_stopped() || response.lost_focus();
+                        if ui.small_button("Reset").clicked() {
+                            *declared = None;
+                            released = true;
+                        }
+                    }
+                    None => {
+                        ui.label(RichText::new(format!("{decided:.3}{unit}")).weak())
+                            .on_hover_text("Decided from its range or its type: set it to change it");
+                        if ui.small_button("Set").clicked() {
+                            *declared = Some(FloatBits(decided));
+                            released = true;
+                        }
+                    }
+                }
+            });
+            ui.end_row();
+
+            ui.label("Step");
+            ui.horizontal(|ui| {
+                let mut stepped = edited.step.is_some();
+                if ui.checkbox(&mut stepped, "").changed() {
+                    edited.step = stepped.then_some(Step {
+                        size: FloatBits(1.0),
+                        origin: FloatBits(0.0),
+                    });
+                    released = true;
+                }
+                if let Some(step) = &mut edited.step {
+                    let positive = Domain::new(Bound::exclusive(0.0), Bound::Unbounded).ok();
+                    let size = ui.add_sized(
+                        [72.0, height],
+                        NumberWidget::new(&mut step.size.0)
+                            .speed(DragSpeed::Logarithmic {
+                                decades_per_cm: 0.2,
+                            })
+                            .domain(positive),
+                    );
+                    ui.label("from");
+                    let origin = ui.add_sized([72.0, height], NumberWidget::new(&mut step.origin.0));
+                    released |= [size, origin]
+                        .iter()
+                        .any(|response| response.drag_stopped() || response.lost_focus());
+                }
+            });
+            ui.end_row();
+
+            ui.label("Decimals");
+            ui.horizontal(|ui| {
+                let mut fixed = edited.precision.is_some();
+                if ui.checkbox(&mut fixed, "").changed() {
+                    edited.precision = fixed.then_some(2);
+                    released = true;
+                }
+                if let Some(decimals) = &mut edited.precision {
+                    let response = ui.add_sized(
+                        [48.0, height],
+                        NumberWidget::new(decimals)
+                            .domain(Domain::inclusive(0.0, 12.0).ok()),
+                    );
+                    released |= response.drag_stopped() || response.lost_focus();
+                }
+            });
+            ui.end_row();
+        });
     if edited != *spec {
         commands.push(graph::SetEditingSpec {
             node: id,

@@ -64,7 +64,7 @@ fn set_spin_button(editor: &mut TestEditor, index: usize, value: f64) {
     editor.settle();
 }
 
-/// A vector is a slider per component, each setting the whole vector.
+/// A vector is a number widget per component, each setting the whole vector.
 #[test]
 fn a_vector_is_edited_component_by_component() {
     let mut editor = TestEditor::new();
@@ -80,29 +80,190 @@ fn a_vector_is_edited_component_by_component() {
     );
 }
 
-/// A number's slider spans its soft range - sliding past its end stops there -
-/// while a value typed outside it is kept.
+/// A CSS cm, in points.
+const CM: f32 = 96.0 / 2.54;
+
+/// Where the first number widget is, on screen.
+fn first_number(editor: &TestEditor) -> Pos2 {
+    editor.ui().get_by_role(Role::SpinButton).rect().center()
+}
+
+/// Presses at `points[0]`, moves through the others a frame each, releases
+/// at the last: the viewport commands each frame sent, in order.
+fn drag_through(editor: &mut TestEditor, points: &[Pos2]) -> Vec<egui::ViewportCommand> {
+    let last = points[points.len() - 1];
+    let mut events = vec![
+        egui::Event::PointerMoved(points[0]),
+        primary_button(points[0], true),
+    ];
+    events.extend(points[1..].iter().map(|point| egui::Event::PointerMoved(*point)));
+    events.push(primary_button(last, false));
+    let commands = frames(editor, events);
+    editor.settle();
+    commands
+}
+
+/// A frame per event: the viewport commands each frame sent, in order. No
+/// settling: a drag still held never settles.
+fn frames(editor: &mut TestEditor, events: Vec<egui::Event>) -> Vec<egui::ViewportCommand> {
+    let mut commands = Vec::new();
+    for event in events {
+        editor.ui().event(event);
+        editor.step();
+        if let Some(viewport) = editor.ui().output().viewport_output.get(&egui::ViewportId::ROOT) {
+            commands.extend(viewport.commands.iter().cloned());
+        }
+    }
+    commands
+}
+
+fn primary_button(pos: Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+fn number_on(editor: &TestEditor, node: NodeId) -> f64 {
+    match set_on(editor, node, VALUE_INPUT) {
+        Some(Value::Number(NumberValue(number))) => number,
+        None => 0.0,
+        other => panic!("a number, not {other:?}"),
+    }
+}
+
+/// A drag moves the value from where it was by its speed per cm - a Number
+/// declaring none, 0.1 - and a value typed past its soft range is kept.
 #[test]
-fn a_slider_stays_in_its_soft_range_but_a_typed_value_does_not() {
+fn a_drag_moves_a_number_by_its_speed_and_a_typed_value_past_its_range_is_kept() {
     let mut editor = TestEditor::new();
     let value = place_value(&mut editor, "value.number");
-    let slider = editor.ui().get_by_role(Role::Slider).rect().center();
-    super::drag(
+    let start = first_number(&editor);
+    let path: Vec<Pos2> = (1..=10)
+        .map(|cm| start + egui::vec2(cm as f32 * CM, 0.0))
+        .collect();
+    drag_through(&mut editor, &[&[start][..], &path].concat());
+    let dragged = number_on(&editor, value);
+    assert!((0.8..=1.05).contains(&dragged), "10 cm at 0.1 per cm moved it to {dragged}");
+
+    editor
+        .run_command(crate::command::commands::graph::SetEditingSpec {
+            node: value,
+            editing_spec: slots::EditingSpec::of_soft_range(0.0, 1.0),
+        })
+        .unwrap();
+    editor.settle();
+    set_spin_button(&mut editor, 0, 5.0);
+    assert_eq!(number_on(&editor, value), 5.0);
+}
+
+/// Moving up while dragging speeds the drag up, down slows it down.
+#[test]
+fn moving_up_while_dragging_speeds_it_up() {
+    let mut editor = TestEditor::new();
+    let value = place_value(&mut editor, "value.number");
+    let mut moved_by = |up: f32| {
+        let before = number_on(&editor, value);
+        let start = first_number(&editor);
+        let raised = start + egui::vec2(0.0, -up);
+        let path = [
+            start + egui::vec2(0.0, -up.signum() * 10.0),
+            raised,
+            raised + egui::vec2(CM, 0.0),
+            raised + egui::vec2(2.0 * CM, 0.0),
+        ];
+        drag_through(&mut editor, &[&[start][..], &path].concat());
+        number_on(&editor, value) - before
+    };
+    let faster = moved_by(100.0);
+    let slower = moved_by(-100.0);
+    assert!(faster > 4.0 * slower, "up {faster}, down {slower}");
+    assert!(slower > 0.0);
+}
+
+/// The cursor hides while dragging, is moved back to the press each frame,
+/// and shows again there on release.
+#[test]
+fn a_drag_hides_the_cursor_and_puts_it_back_where_it_was_pressed() {
+    let mut editor = TestEditor::new();
+    place_value(&mut editor, "value.number");
+    let start = first_number(&editor);
+    let commands = drag_through(
         &mut editor,
-        slider,
-        slider + egui::Vec2::new(1000.0, 0.0),
-        egui::Modifiers::NONE,
+        &[start, start + egui::vec2(20.0, 0.0), start + egui::vec2(60.0, 0.0)],
     );
+    let hidden = commands
+        .iter()
+        .position(|command| *command == egui::ViewportCommand::CursorVisible(false))
+        .expect("the cursor is hidden");
+    let shown = commands
+        .iter()
+        .rposition(|command| *command == egui::ViewportCommand::CursorVisible(true))
+        .expect("the cursor shows again");
+    assert!(hidden < shown);
+    assert!(
+        commands[hidden..shown]
+            .iter()
+            .any(|command| *command == egui::ViewportCommand::CursorPosition(start))
+    );
+}
+
+/// A drag whose number stops being drawn still gives the cursor back.
+#[test]
+fn the_cursor_comes_back_when_the_dragged_number_goes_away() {
+    let mut editor = TestEditor::new();
+    place_value(&mut editor, "value.number");
+    let start = first_number(&editor);
+    let pressed = frames(
+        &mut editor,
+        vec![
+            egui::Event::PointerMoved(start),
+            primary_button(start, true),
+            egui::Event::PointerMoved(start + egui::vec2(30.0, 0.0)),
+        ],
+    );
+    assert!(pressed.contains(&egui::ViewportCommand::CursorVisible(false)));
+    editor
+        .run_command(crate::command::commands::canvas::Select {
+            nodes: Default::default(),
+            wires: Default::default(),
+        })
+        .unwrap();
+    editor.step();
+    assert_eq!(spin_buttons(&editor), 0, "the number is no longer drawn");
+    let end = start + egui::vec2(40.0, 0.0);
+    let released = frames(
+        &mut editor,
+        vec![egui::Event::PointerMoved(end), primary_button(end, false)],
+    );
+    assert!(released.contains(&egui::ViewportCommand::CursorVisible(true)));
+}
+
+/// A value outside the input's domain is brought into it, from the widget
+/// or from `graph.set_pin_value`, whose answer says so.
+#[test]
+fn a_value_past_the_domain_is_brought_into_it() {
+    use slots::prelude::NormalizedValue;
+    let mut editor = TestEditor::new();
+    let value = place_value(&mut editor, "value.normalized");
+    set_spin_button(&mut editor, 0, 3.0);
     assert_eq!(
         set_on(&editor, value, VALUE_INPUT),
-        Some(Value::Number(NumberValue(1.0)))
+        Some(Value::Normalized(NormalizedValue(1.0)))
     );
 
-    set_spin_button(&mut editor, 0, 5.0);
+    let answer = editor.run_command_json(crate::command::commands::graph::SetPinValue {
+        node: value,
+        pin: slots::SlotId::new(VALUE_INPUT).unwrap(),
+        value: Some(Value::Normalized(NormalizedValue(-2.0))),
+    });
     assert_eq!(
         set_on(&editor, value, VALUE_INPUT),
-        Some(Value::Number(NumberValue(5.0)))
+        Some(Value::Normalized(NormalizedValue(0.0)))
     );
+    assert!(answer.to_string().contains("domain"), "{answer}");
 }
 
 /// A colour is a picker: shown, it sets nothing - the round trip through

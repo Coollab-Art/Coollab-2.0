@@ -140,7 +140,10 @@ impl EditingSpec {
                     match range.filter(|range| range.max.0 > range.min.0) {
                         Some(range) => (range.max.0 - range.min.0) / CM_TO_CROSS_A_RANGE,
                         None => match kind {
-                            TypeKind::Integer => 1.0,
+                            TypeKind::Integer
+                            | TypeKind::IntVector2
+                            | TypeKind::IntVector3
+                            | TypeKind::IntVector4 => 1.0,
                             _ => 0.1,
                         },
                     }
