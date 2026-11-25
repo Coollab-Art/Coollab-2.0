@@ -10,8 +10,8 @@
 //! alternatives rejected: `296-GPU Radix Sort.md`.
 
 use super::BufferData;
-use crate::gpu::indirect::Dispatch;
-use crate::gpu::storage_pass::{BufferAccess, BufferPipeline};
+use crate::gpu::buffer_pipeline::{BufferAccess, BufferPipeline};
+use crate::gpu::dispatch::Dispatch;
 use crate::prelude::*;
 use slots::IntWidth;
 

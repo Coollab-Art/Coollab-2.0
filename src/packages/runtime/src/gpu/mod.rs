@@ -4,15 +4,15 @@
 //! `131-IrNode and Operation Folders.md`.
 
 pub mod bilinear_filter;
+pub(crate) mod buffer_pipeline;
 pub mod cache_store;
 pub mod capture;
+pub(crate) mod dispatch;
 pub mod frame_encoder;
-pub(crate) mod indirect;
 pub(crate) mod memory_budget;
 pub mod mipmap_pipeline;
 pub(crate) mod readback;
 pub mod resource_report;
-pub(crate) mod storage_pass;
 pub mod texel_conversion;
 pub mod texture_blitter;
 pub mod wgpu_context;

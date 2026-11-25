@@ -1,4 +1,4 @@
-use crate::gpu::indirect::Draw;
+use crate::gpu::dispatch::Draw;
 use crate::index_buffer_data::IndexBufferData;
 use crate::operations::gpu::{create_bind_groups, writable_texture};
 use crate::prelude::*;

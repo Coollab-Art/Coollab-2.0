@@ -1,6 +1,6 @@
 //! Compute pipelines over buffers alone, bound in order in group 0.
 
-use crate::gpu::indirect::Dispatch;
+use crate::gpu::dispatch::Dispatch;
 use crate::prelude::*;
 
 /// How a pipeline of buffers binds one of them.
@@ -12,6 +12,24 @@ pub(crate) enum BufferAccess {
     ReadWrite,
     /// `var<uniform>`, at an offset each dispatch's `set_bind_group` gives.
     UniformAtDynamicOffset,
+}
+
+/// How a [`PerElementPipeline`] binds a storage buffer.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum StorageAccess {
+    /// `var<storage, read>`.
+    ReadOnly,
+    /// `var<storage, read_write>`.
+    ReadWrite,
+}
+
+impl From<StorageAccess> for BufferAccess {
+    fn from(access: StorageAccess) -> Self {
+        match access {
+            StorageAccess::ReadOnly => BufferAccess::ReadOnly,
+            StorageAccess::ReadWrite => BufferAccess::ReadWrite,
+        }
+    }
 }
 
 /// A compute pipeline running a shader's `main` over buffers bound in group
@@ -124,13 +142,14 @@ impl BufferPipeline {
 }
 
 /// A [`BufferPipeline`] running one invocation per element, in a compute
-/// pass of its own: a shader of [`StoragePass::wgsl`], over storage buffers.
-pub(crate) struct StoragePass(BufferPipeline);
+/// pass of its own: a shader of [`PerElementPipeline::wgsl`], over storage
+/// buffers.
+pub(crate) struct PerElementPipeline(BufferPipeline);
 
-impl StoragePass {
+impl PerElementPipeline {
     const WORKGROUP_SIZE: u64 = 64;
 
-    /// A shader for [`StoragePass::new`]: `bindings`, then a `main` running
+    /// A shader for [`PerElementPipeline::new`]: `bindings`, then a `main` running
     /// `body` once per element of the array `destination`, at its `index`.
     /// A dispatch spreads past one dimension's limit into a second, which
     /// is how `index` is computed.
@@ -155,14 +174,15 @@ fn main(
         )
     }
 
-    /// `wgsl`'s `main`, binding one storage buffer per entry of `bindings`.
+    /// `wgsl`'s `main`, binding one buffer per entry of `bindings`, in order.
     pub(crate) fn new(
         gpu: &GpuDevice,
         label: &'static str,
         wgsl: String,
-        bindings: &[BufferAccess],
+        bindings: &[StorageAccess],
     ) -> Result<Self> {
-        BufferPipeline::new(gpu, label, wgsl, bindings).map(Self)
+        let bindings: Vec<BufferAccess> = bindings.iter().map(|&access| access.into()).collect();
+        BufferPipeline::new(gpu, label, wgsl, &bindings).map(Self)
     }
 
     /// Records in the frame a dispatch of `invocations`, each buffer of

@@ -4,7 +4,7 @@
 //! of its own.
 
 use super::{BufferContent, BufferData, TextColumn, elements_at, storage_buffer_spec};
-use crate::gpu::storage_pass::{BufferAccess, StoragePass};
+use crate::gpu::buffer_pipeline::{PerElementPipeline, StorageAccess};
 use crate::prelude::*;
 use slots::IntWidth;
 
@@ -106,14 +106,14 @@ fn gathered_on_gpu(
     let gather = ctx
         .store
         .memo(Key::of(&("buffer gather", words_per_element)), || {
-            StoragePass::new(
+            PerElementPipeline::new(
                 ctx.gpu,
                 "buffer gather",
                 gather_wgsl(words_per_element),
                 &[
-                    BufferAccess::ReadOnly,
-                    BufferAccess::ReadOnly,
-                    BufferAccess::ReadWrite,
+                    StorageAccess::ReadOnly,
+                    StorageAccess::ReadOnly,
+                    StorageAccess::ReadWrite,
                 ],
             )
         })?;
@@ -132,7 +132,7 @@ fn gathered_on_gpu(
 /// The shader gathering elements of `words` 32-bit words each, one word per
 /// invocation.
 fn gather_wgsl(words: u64) -> String {
-    StoragePass::wgsl(
+    PerElementPipeline::wgsl(
         r"
 @group(0) @binding(0) var<storage, read> source: array<u32>;
 @group(0) @binding(1) var<storage, read> indices: array<u32>;

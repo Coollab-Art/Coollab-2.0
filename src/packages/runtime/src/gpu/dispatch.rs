@@ -3,7 +3,7 @@
 //! one-invocation kernel reading each count there, clamped to its capacity.
 
 use crate::count_data::{COUNT_SIZE_IN_BYTES, GpuCount};
-use crate::gpu::storage_pass::{BufferAccess, StoragePass};
+use crate::gpu::buffer_pipeline::{PerElementPipeline, StorageAccess};
 use crate::prelude::*;
 
 /// How a compute pass dispatches its workgroups.
@@ -224,11 +224,11 @@ fn complete_arguments(
     arguments: &PooledBuffer,
 ) -> Result<()> {
     let kernel = ctx.store.memo(Key::of(&("indirect arguments", wgsl)), || {
-        StoragePass::new(
+        PerElementPipeline::new(
             ctx.gpu,
             "indirect arguments",
             wgsl.to_owned(),
-            &[BufferAccess::ReadOnly, BufferAccess::ReadWrite],
+            &[StorageAccess::ReadOnly, StorageAccess::ReadWrite],
         )
     })?;
     kernel.dispatch(

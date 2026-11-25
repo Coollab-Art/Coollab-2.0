@@ -1,5 +1,5 @@
 use crate::count_data::GpuCount;
-use crate::gpu::indirect::Dispatch;
+use crate::gpu::dispatch::Dispatch;
 use crate::operations::gpu::{BoundResource, create_bind_groups, writable_texture};
 use crate::prelude::*;
 

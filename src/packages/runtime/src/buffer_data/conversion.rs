@@ -4,7 +4,7 @@
 //! GPU by a dispatch of its own.
 
 use super::{BufferElement, ElementBytes, ElementComponents, storage_buffer_spec};
-use crate::gpu::storage_pass::{BufferAccess, StoragePass};
+use crate::gpu::buffer_pipeline::{PerElementPipeline, StorageAccess};
 use crate::prelude::*;
 use slots::IntWidth;
 
@@ -141,11 +141,11 @@ pub(super) fn converted_on_gpu(
     let conversion = ctx
         .store
         .memo(Key::of(&("buffer conversion", from, to)), || {
-            StoragePass::new(
+            PerElementPipeline::new(
                 ctx.gpu,
                 "buffer conversion",
                 conversion_wgsl(&from, &to)?,
-                &[BufferAccess::ReadOnly, BufferAccess::ReadWrite],
+                &[StorageAccess::ReadOnly, StorageAccess::ReadWrite],
             )
         })?;
     conversion.dispatch(
@@ -171,7 +171,7 @@ fn conversion_wgsl(from: &Encoding, to: &Encoding) -> Result<String> {
         }
         _ => return Err(unsupported()),
     };
-    Ok(StoragePass::wgsl(
+    Ok(PerElementPipeline::wgsl(
         &format!(
             r"
 @group(0) @binding(0) var<storage, read> source: array<{from_type}>;
