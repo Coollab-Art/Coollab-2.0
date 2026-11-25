@@ -31,7 +31,6 @@ use crate::val_matrix4::*;
 use crate::val_normalized::*;
 use crate::val_number::*;
 use crate::val_path::*;
-use crate::val_phase::*;
 use crate::val_position2d::*;
 use crate::val_position3d::*;
 use crate::val_radiance::*;
@@ -85,7 +84,6 @@ macro_rules! for_each_value_variant {
             Frequency => FrequencyValue;
             Length => LengthValue;
             Normalized => NormalizedValue;
-            Phase => PhaseValue;
             Position2D => Position2DValue;
             Position3D => Position3DValue;
             Radiance => RadianceValue;
@@ -190,7 +188,6 @@ impl Value {
             | Value::Normalized(NormalizedValue(scalar))
             | Value::SignedNormalized(SignedNormalizedValue(scalar))
             | Value::Angle(AngleValue(scalar))
-            | Value::Phase(PhaseValue(scalar))
             | Value::Length(LengthValue(scalar))
             | Value::Rotation2D(Rotation2DValue(scalar))
             | Value::Frequency(FrequencyValue(scalar))
@@ -234,7 +231,6 @@ impl Value {
             | Value::Normalized(NormalizedValue(scalar))
             | Value::SignedNormalized(SignedNormalizedValue(scalar))
             | Value::Angle(AngleValue(scalar))
-            | Value::Phase(PhaseValue(scalar))
             | Value::Length(LengthValue(scalar))
             | Value::Rotation2D(Rotation2DValue(scalar))
             | Value::Frequency(FrequencyValue(scalar))
@@ -348,7 +344,6 @@ impl Value {
             TypeKind::Frequency => Value::Frequency(FrequencyValue(0.0)),
             TypeKind::Length => Value::Length(LengthValue(0.0)),
             TypeKind::Normalized => Value::Normalized(NormalizedValue(0.0)),
-            TypeKind::Phase => Value::Phase(PhaseValue(0.0)),
             TypeKind::Position2D => Value::Position2D(Position2DValue(glam::DVec2::ZERO)),
             TypeKind::Position3D => Value::Position3D(Position3DValue(glam::DVec3::ZERO)),
             TypeKind::RelativeDepth => Value::RelativeDepth(RelativeDepthValue(0.0)),
@@ -414,7 +409,6 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         ValueRef::Normalized(NormalizedValue(scalar))
         | ValueRef::SignedNormalized(SignedNormalizedValue(scalar))
         | ValueRef::Angle(AngleValue(scalar))
-        | ValueRef::Phase(PhaseValue(scalar))
         | ValueRef::Length(LengthValue(scalar))
         | ValueRef::Rotation2D(Rotation2DValue(scalar))
         | ValueRef::Frequency(FrequencyValue(scalar))
@@ -457,7 +451,6 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         ValueRef::Normalized(NormalizedValue(scalar))
         | ValueRef::SignedNormalized(SignedNormalizedValue(scalar))
         | ValueRef::Angle(AngleValue(scalar))
-        | ValueRef::Phase(PhaseValue(scalar))
         | ValueRef::Length(LengthValue(scalar))
         | ValueRef::Rotation2D(Rotation2DValue(scalar))
         | ValueRef::Frequency(FrequencyValue(scalar))

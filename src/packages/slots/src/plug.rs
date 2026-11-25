@@ -667,6 +667,14 @@ mod tests {
             allowed(plug(from(&number, None), to(&number, Some(&up_to_ten)))).default_choice(),
             clamp
         );
+        let cycle = Domain::periodic(0.0, 1.0).unwrap();
+        assert_eq!(
+            allowed(plug(from(&number, None), to(&number, Some(&cycle))))
+                .default_choice()
+                .domain,
+            Some(DomainFit::Wrap),
+            "a wire into a cycle wraps unless its author chooses otherwise"
+        );
     }
 
     #[test]

@@ -42,7 +42,6 @@ pub enum Encoding {
         width: FloatWidth,
         unit: AngleUnit,
     },
-    Phase(FloatWidth),
     Length {
         width: FloatWidth,
         unit: LengthUnit,
@@ -216,7 +215,6 @@ impl Encoding {
             | Encoding::Path
             | Encoding::Enum
             | Encoding::Event(_)
-            | Encoding::Phase(_)
             | Encoding::Direction2D(_)
             | Encoding::Frequency(_)
             | Encoding::ImageSize(_)
@@ -290,7 +288,6 @@ impl Encoding {
             | Encoding::Color { .. }
             | Encoding::Radiance { .. }
             | Encoding::Angle { .. }
-            | Encoding::Phase(_)
             | Encoding::Length { .. }
             | Encoding::Position2D { .. }
             | Encoding::Position3D { .. }
@@ -341,7 +338,6 @@ impl Encoding {
             Encoding::Color { .. } => TypeKind::Color,
             Encoding::Radiance { .. } => TypeKind::Radiance,
             Encoding::Angle { .. } => TypeKind::Angle,
-            Encoding::Phase(_) => TypeKind::Phase,
             Encoding::Length { .. } => TypeKind::Length,
             Encoding::Position2D { .. } => TypeKind::Position2D,
             Encoding::Position3D { .. } => TypeKind::Position3D,

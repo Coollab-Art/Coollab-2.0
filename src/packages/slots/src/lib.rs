@@ -60,7 +60,6 @@ mod val_matrix4;
 mod val_normalized;
 mod val_number;
 mod val_path;
-mod val_phase;
 mod val_position2d;
 mod val_position3d;
 mod val_radiance;

@@ -927,7 +927,6 @@ fn copied_encoding(kind: TypeKind) -> std::result::Result<Encoding, NotCopied> {
         | TypeKind::Color
         | TypeKind::Radiance
         | TypeKind::Angle
-        | TypeKind::Phase
         | TypeKind::Length
         | TypeKind::Position2D
         | TypeKind::Displacement2D

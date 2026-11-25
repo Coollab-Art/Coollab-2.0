@@ -1,5 +1,4 @@
-use crate::TypeKind;
-use crate::ValueRange;
+use crate::{DomainFit, ResolvedDomainFit, TypeKind, ValueRange};
 use serde::{Deserialize, Serialize};
 use utils::{FloatBits, Result, user_error};
 
@@ -10,6 +9,11 @@ use utils::{FloatBits, Result, user_error};
 pub struct Domain {
     min: Bound,
     max: Bound,
+    /// Its values go round a cycle, `max` the same as `min` (a phase, an
+    /// angle in turns): what goes past one end comes back at the other. A
+    /// drag wraps, a wire into it starts at [`DomainFit::Wrap`], and an
+    /// interpolation between two of its values must go the short way round.
+    periodic: bool,
 }
 
 // TODO(Slots) bounds as values of the slot's own type (integers for an `Integer`, an `Angle` with its unit) once a `Value` stores its encoding.
@@ -26,18 +30,21 @@ impl Domain {
     pub const UNBOUNDED: Domain = Domain {
         min: Bound::Unbounded,
         max: Bound::Unbounded,
+        periodic: false,
     };
 
     /// [0, 1].
     pub const UNIT: Domain = Domain {
         min: Bound::inclusive(0.0),
         max: Bound::inclusive(1.0),
+        periodic: false,
     };
 
     /// [0, infinity).
     pub const NON_NEGATIVE: Domain = Domain {
         min: Bound::inclusive(0.0),
         max: Bound::Unbounded,
+        periodic: false,
     };
 
     /// Errors on a `NaN` bound, or a `min` above `max`.
@@ -53,11 +60,31 @@ impl Domain {
                 user_error!("a domain from {low} to {high} is empty").fix("swap its bounds")
             );
         }
-        Ok(Self { min, max })
+        Ok(Self {
+            min,
+            max,
+            periodic: false,
+        })
     }
 
     pub fn inclusive(min: f64, max: f64) -> Result<Self> {
         Self::new(Bound::inclusive(min), Bound::inclusive(max))
+    }
+
+    /// The cycle `[min, max)`: see [`Self::is_periodic`]. Errors on a `NaN`
+    /// or infinite end, or an empty cycle.
+    pub fn periodic(min: f64, max: f64) -> Result<Self> {
+        if !(min.is_finite() && max.is_finite()) {
+            return Err(user_error!("a cycle from {min} to {max} needs two finite ends"));
+        }
+        if min >= max {
+            return Err(user_error!("a cycle from {min} to {max} is empty").fix("swap its ends"));
+        }
+        Ok(Self {
+            min: Bound::inclusive(min),
+            max: Bound::exclusive(max),
+            periodic: true,
+        })
     }
 
     pub fn min(&self) -> Bound {
@@ -68,15 +95,29 @@ impl Domain {
         self.max
     }
 
+    /// Whether its values go round a cycle (see the field's doc).
+    pub fn is_periodic(&self) -> bool {
+        self.periodic
+    }
+
+    /// `value`, of a slot of `kind`, brought into it as a value no wire
+    /// brings is: wrapped round a cycle, clamped otherwise
+    /// ([`DomainFit::default_for`]).
+    pub fn fitted(&self, value: f64, kind: TypeKind) -> Result<f64> {
+        Ok(ResolvedDomainFit::new(DomainFit::default_for(self), self, kind)?.fitted(value))
+    }
+
     /// The values a slot of `kind` can hold when it declares no domain, or
     /// `None` for a kind with no domain at all: only the numeric kinds have
     /// one. Some carry a restriction in themselves (`Normalized` in [0, 1]).
     pub fn of_kind(kind: &TypeKind) -> Option<Self> {
-        let from = |min: Bound, max: Bound| Some(Self { min, max });
         match kind {
             TypeKind::Normalized => Some(Self::UNIT),
-            TypeKind::SignedNormalized => from(Bound::inclusive(-1.0), Bound::inclusive(1.0)),
-            TypeKind::Phase => from(Bound::inclusive(0.0), Bound::exclusive(1.0)),
+            TypeKind::SignedNormalized => Some(Self {
+                min: Bound::inclusive(-1.0),
+                max: Bound::inclusive(1.0),
+                periodic: false,
+            }),
             TypeKind::Number
             | TypeKind::Integer
             | TypeKind::Angle
@@ -173,17 +214,29 @@ impl Bound {
     }
 }
 
-/// The serialized form, checked by [`Domain::new`] when read.
+/// The serialized form, checked by [`Domain::new`] or [`Domain::periodic`]
+/// when read.
 #[derive(Serialize, Deserialize)]
 struct DomainBounds {
     min: Bound,
     max: Bound,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    periodic: bool,
 }
 
 impl TryFrom<DomainBounds> for Domain {
     type Error = utils::Error;
     fn try_from(bounds: DomainBounds) -> Result<Self> {
-        Domain::new(bounds.min, bounds.max)
+        if !bounds.periodic {
+            return Domain::new(bounds.min, bounds.max);
+        }
+        let (Bound::Inclusive(FloatBits(min)), Bound::Exclusive(FloatBits(max))) =
+            (bounds.min, bounds.max)
+        else {
+            return Err(user_error!("a periodic domain is [min, max)")
+                .fix("make its min inclusive and its max exclusive"));
+        };
+        Domain::periodic(min, max)
     }
 }
 
@@ -192,6 +245,7 @@ impl From<Domain> for DomainBounds {
         Self {
             min: domain.min,
             max: domain.max,
+            periodic: domain.periodic,
         }
     }
 }
@@ -235,6 +289,39 @@ mod tests {
         let zero = Domain::new(Bound::inclusive(0.0), Bound::Unbounded).unwrap();
         let negative_zero = Domain::new(Bound::inclusive(-0.0), Bound::Unbounded).unwrap();
         assert_ne!(zero, negative_zero);
+    }
+
+    #[test]
+    fn a_value_with_no_wire_wraps_round_a_cycle_and_is_clamped_otherwise() {
+        let cycle = Domain::periodic(0.0, 1.0).unwrap();
+        assert!((cycle.fitted(1.25, TypeKind::Number).unwrap() - 0.25).abs() < 1e-12);
+        assert!((cycle.fitted(-0.25, TypeKind::Number).unwrap() - 0.75).abs() < 1e-12);
+        let unit = inclusive(0.0, 1.0);
+        assert_eq!(unit.fitted(1.25, TypeKind::Number).unwrap(), 1.0);
+        assert_eq!(unit.fitted(-3.0, TypeKind::Number).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn an_exclusive_end_fits_inside_it() {
+        let below_one = Domain::new(Bound::inclusive(0.0), Bound::exclusive(1.0)).unwrap();
+        assert!(below_one.fitted(5.0, TypeKind::Number).unwrap() < 1.0);
+    }
+
+    #[test]
+    fn a_cycle_needs_two_finite_ends_in_order() {
+        assert!(Domain::periodic(0.0, f64::INFINITY).is_err());
+        assert!(Domain::periodic(1.0, 1.0).is_err());
+        assert!(Domain::periodic(f64::NAN, 1.0).is_err());
+    }
+
+    #[test]
+    fn a_cycle_reads_back_as_written_and_only_as_min_inclusive_max_exclusive() {
+        let cycle = Domain::periodic(0.0, 360.0).unwrap();
+        let json = serde_json::to_string(&cycle).unwrap();
+        assert_eq!(serde_json::from_str::<Domain>(&json).unwrap(), cycle);
+        let both_inclusive =
+            r#"{"min": {"Inclusive": 0.0}, "max": {"Inclusive": 1.0}, "periodic": true}"#;
+        assert!(serde_json::from_str::<Domain>(both_inclusive).is_err());
     }
 
     #[test]

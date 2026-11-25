@@ -123,7 +123,6 @@ impl MainTab {
             | TypeKind::Normalized
             | TypeKind::SignedNormalized
             | TypeKind::Angle
-            | TypeKind::Phase
             | TypeKind::Length
             | TypeKind::Position2D
             | TypeKind::Position3D

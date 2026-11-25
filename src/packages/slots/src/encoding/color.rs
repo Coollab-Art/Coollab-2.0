@@ -441,7 +441,6 @@ impl Encoding {
             | Encoding::Enum
             | Encoding::Event(_)
             | Encoding::Angle { .. }
-            | Encoding::Phase(_)
             | Encoding::Length { .. }
             | Encoding::Position2D { .. }
             | Encoding::Position3D { .. }

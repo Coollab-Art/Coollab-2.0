@@ -194,11 +194,8 @@ pub enum FrequencyUnit {
 }
 
 /// How a value is brought into the target's domain.
-#[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
-)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum DomainFit {
-    #[default]
     Clamp,
     /// Around the domain, as a phase wraps: only into a bounded one.
     Wrap,
@@ -319,7 +316,7 @@ impl Offer {
                 | None => None,
             },
             alpha: None,
-            domain: self.fit_into.map(|_| DomainFit::default()),
+            domain: self.fit_into.as_ref().map(DomainFit::default_for),
         }
     }
 
@@ -527,6 +524,16 @@ impl KindStep {
 }
 
 impl DomainFit {
+    /// What brings a value into `domain` unless someone chose otherwise (a
+    /// wire's author): a wrap round a cycle, a clamp into anything else.
+    pub fn default_for(domain: &Domain) -> Self {
+        if domain.is_periodic() {
+            DomainFit::Wrap
+        } else {
+            DomainFit::Clamp
+        }
+    }
+
     /// Whether it can fit into `domain`: a wrap and a remap need both ends.
     pub fn suits(&self, domain: &Domain) -> bool {
         match self {

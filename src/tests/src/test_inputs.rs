@@ -254,7 +254,6 @@ fn apply_json_to_value(
         | Value::Normalized(_)
         | Value::SignedNormalized(_)
         | Value::Angle(_)
-        | Value::Phase(_)
         | Value::Length(_)
         | Value::Rotation2D(_)
         | Value::Frequency(_)

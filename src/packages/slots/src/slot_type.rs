@@ -61,8 +61,6 @@ pub enum TypeKind {
     /// an HDR file's): 1 is the reference white.
     Radiance,
     Angle,
-    /// A position in a cycle, in [0, 1).
-    Phase,
     Length,
     Position2D,
     Position3D,
@@ -998,7 +996,6 @@ impl TypeKind {
             TypeKind::Color => "Color",
             TypeKind::Radiance => "Radiance",
             TypeKind::Angle => "Angle",
-            TypeKind::Phase => "Phase",
             TypeKind::Length => "Length",
             TypeKind::Position2D => "Position 2D",
             TypeKind::Position3D => "Position 3D",
@@ -1043,7 +1040,6 @@ impl TypeKind {
             TypeKind::Color => "color",
             TypeKind::Radiance => "radiance",
             TypeKind::Angle => "angle",
-            TypeKind::Phase => "phase",
             TypeKind::Length => "length",
             TypeKind::Position2D => "position_2d",
             TypeKind::Position3D => "position_3d",
@@ -1100,7 +1096,6 @@ impl TypeKind {
             | TypeKind::SignedNormalized
             | TypeKind::Bool
             | TypeKind::Angle
-            | TypeKind::Phase
             | TypeKind::Length
             | TypeKind::Rotation2D
             | TypeKind::Frequency
@@ -1170,7 +1165,6 @@ fn superkinds(kind: TypeKind) -> &'static [TypeKind] {
         | TypeKind::Event
         | TypeKind::Radiance
         | TypeKind::Angle
-        | TypeKind::Phase
         | TypeKind::Length
         | TypeKind::Rotation2D
         | TypeKind::Frequency
