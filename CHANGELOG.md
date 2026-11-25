@@ -48,6 +48,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Numbers are dragged like in Blender: drag sideways to change the value from where it was - the cursor hides, never stops at the screen's edge, and comes back where you pressed - and move up or down while dragging to go faster or slower, a ruler showing the speed; click to type a value, or a math expression like `46/3` or `pi*2`. A bar shows where the value sits in its range, starting from the value where the node does nothing
 - ✨ A Value or an Input can say how its number is dragged: its range (either end may be left open), a logarithmic scale for values spanning several magnitudes (a zoom, a frequency), its drag speed, a step ("odd numbers" is a step of 2 from 1) and how many decimals to show
 - 🤏 A value outside what an input accepts is brought back into it, whether typed, set by a script, or left behind by an update of the node
+- 🤏 A particle rule whose input's default lies outside the values it accepts doesn't load, and says which input to fix
 - 🐛 Cut, Copy and Paste in the Edit menu work, as their shortcuts do
 - 🐛 Clicking a node's title selects the node, and right-clicking anywhere on a node opens its menu
 - 🐛 Delete and Backspace remove the selected nodes wherever the mouse is - before, only over empty canvas - unless you are typing in a text field
