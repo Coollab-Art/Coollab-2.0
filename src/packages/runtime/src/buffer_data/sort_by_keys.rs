@@ -27,6 +27,9 @@ const MAX_WORKGROUP_SIZE: u32 = 256;
 // A tile's count of a digit fits in half a `u32`, which the scatter packs
 // two of in a word.
 const _: () = assert!(MAX_WORKGROUP_SIZE * KEYS_PER_INVOCATION < 1 << 16);
+/// The most tiles a sort sums the offsets of in its scatter, rather than
+/// scanning them in a dispatch of their own.
+const MAX_TILES_SUMMED_IN_SCATTER: u64 = 32;
 const U32: Encoding = Encoding::Integer(IntWidth::U32);
 const WORD_SIZE_IN_BYTES: u64 = size_of::<u32>() as u64;
 
@@ -281,6 +284,7 @@ struct Scratch {
     /// How many keys of each digit each tile holds, digit by digit, tile by
     /// tile, which the scan turns into where they go.
     tile_counts: PooledBuffer,
+    max_tiles: u64,
     /// How many keys of each digit there are, pass by pass.
     totals: PooledBuffer,
 }
@@ -335,6 +339,7 @@ impl Scratch {
             parameters: ctx.upload_buffer(wgpu::BufferUsages::UNIFORM, &parameters)?,
             parameters_stride,
             tile_counts,
+            max_tiles,
             totals,
         })
     }
@@ -356,7 +361,19 @@ enum Kernel {
     /// Moving `moved` buffers.
     Scatter {
         moved: usize,
+        offsets: TileOffsets,
     },
+}
+
+/// Where a scatter finds where its tile's keys of each digit go.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum TileOffsets {
+    /// In the tile counts, which the scan turned into them.
+    Scanned,
+    /// It sums the totals of the smaller digits and the tile counts of the
+    /// tiles before: for a sort of a few tiles, where a scan's dispatch
+    /// costs more than the sums.
+    Summed,
 }
 
 impl Kernel {
@@ -379,10 +396,14 @@ impl Kernel {
             let (wgsl, access) = match self {
                 Kernel::TileHistogram => (layout.tile_histogram_wgsl(), vec![READ, WRITE, WRITE]),
                 Kernel::Scan => (layout.scan_wgsl(), vec![READ, WRITE]),
-                Kernel::Scatter { moved } => (
-                    layout.scatter_wgsl(moved),
+                Kernel::Scatter { moved, offsets } => (
+                    layout.scatter_wgsl(moved, offsets),
                     [READ, READ]
                         .into_iter()
+                        .chain(match offsets {
+                            TileOffsets::Scanned => None,
+                            TileOffsets::Summed => Some(READ),
+                        })
                         .chain((0..moved).map(|_| READ))
                         .chain((0..moved).map(|_| WRITE))
                         .collect(),
@@ -443,6 +464,11 @@ fn run_passes(
     let mut bind_groups = BindGroups::default();
     let mut bind_group = |kernel, buffers| bind_groups.index_of(kernel, buffers);
     let mut steps = Vec::new();
+    let offsets = if scratch.max_tiles <= MAX_TILES_SUMMED_IN_SCATTER {
+        TileOffsets::Summed
+    } else {
+        TileOffsets::Scanned
+    };
     for (index, place) in passes.iter().enumerate() {
         let parameters_offset = index as u32 * scratch.parameters_stride;
         let keys = sorted[place.word].after(index);
@@ -454,21 +480,30 @@ fn run_passes(
             parameters_offset,
             is_per_tile: true,
         });
-        steps.push(Step {
-            bind_group: bind_group(Kernel::Scan, vec![&scratch.totals, &scratch.tile_counts]),
-            parameters_offset,
-            is_per_tile: false,
-        });
+        if offsets == TileOffsets::Scanned {
+            steps.push(Step {
+                bind_group: bind_group(Kernel::Scan, vec![&scratch.totals, &scratch.tile_counts]),
+                parameters_offset,
+                is_per_tile: false,
+            });
+        }
         let moved: Vec<&Sorted> = sorted
             .iter()
             .filter(|buffer| buffer.moves > index)
             .collect();
-        let scatter = Kernel::Scatter { moved: moved.len() };
+        let scatter = Kernel::Scatter {
+            moved: moved.len(),
+            offsets,
+        };
         steps.push(Step {
             bind_group: bind_group(
                 scatter,
                 [keys, &scratch.tile_counts]
                     .into_iter()
+                    .chain(match offsets {
+                        TileOffsets::Scanned => None,
+                        TileOffsets::Summed => Some(&scratch.totals),
+                    })
                     .chain(moved.iter().map(|buffer| buffer.after(index)))
                     .chain(moved.iter().map(|buffer| buffer.after(index + 1)))
                     .collect(),
@@ -618,6 +653,35 @@ fn sorted_length(local: u32) -> u32 {{
     return workgroupUniformLoad(&shared_length);
 }}
 
+var<workgroup> subgroup_sums: array<u32, SUBGROUP_SLOTS>;
+
+struct WorkgroupSums {{
+    /// Over the invocations before this one.
+    before: u32,
+    /// Over all of them.
+    total: u32,
+}}
+
+/// The sums of `value` over the workgroup's invocations.
+fn workgroup_sums(value: u32, subgroup: u32, lane: u32, subgroups: u32) -> WorkgroupSums {{
+    var before = subgroupExclusiveAdd(value);
+    let subgroup_sum = subgroupAdd(value);
+    if lane == 0u {{
+        subgroup_sums[subgroup] = subgroup_sum;
+    }}
+    workgroupBarrier();
+    var total = 0u;
+    for (var other = 0u; other < subgroups; other++) {{
+        let sum = subgroup_sums[other];
+        if other < subgroup {{
+            before += sum;
+        }}
+        total += sum;
+    }}
+    workgroupBarrier();
+    return WorkgroupSums(before, total);
+}}
+
 fn tiles_of(length: u32) -> u32 {{
     return (length + TILE - 1u) / TILE;
 }}
@@ -681,34 +745,6 @@ fn main(
 @group(0) @binding(2) var<storage, read> totals: array<u32>;
 @group(0) @binding(3) var<storage, read_write> tile_counts: array<u32>;
 
-var<workgroup> subgroup_sums: array<u32, SUBGROUP_SLOTS>;
-
-struct WorkgroupSums {{
-    /// Over the invocations before this one.
-    before: u32,
-    /// Over all of them.
-    total: u32,
-}}
-
-/// The sums of `value` over the workgroup's invocations.
-fn workgroup_sums(value: u32, subgroup: u32, lane: u32, subgroups: u32) -> WorkgroupSums {{
-    var before = subgroupExclusiveAdd(value);
-    let subgroup_sum = subgroupAdd(value);
-    if lane == 0u {{
-        subgroup_sums[subgroup] = subgroup_sum;
-    }}
-    workgroupBarrier();
-    var total = 0u;
-    for (var other = 0u; other < subgroups; other++) {{
-        let sum = subgroup_sums[other];
-        if other < subgroup {{
-            before += sum;
-        }}
-        total += sum;
-    }}
-    workgroupBarrier();
-    return WorkgroupSums(before, total);
-}}
 
 @compute @workgroup_size(WORKGROUP_SIZE)
 fn main(
@@ -749,17 +785,49 @@ fn main(
     /// `tile_offsets`), then the keys of its digit before it in its tile -
     /// in the subgroups before its own, then in its subgroup, which ranks
     /// them by ballots.
-    fn scatter_wgsl(&self, moved: usize) -> String {
+    fn scatter_wgsl(&self, moved: usize, offsets: TileOffsets) -> String {
+        let (first_source, totals, bin_starts) = match offsets {
+            TileOffsets::Scanned => (
+                4,
+                "",
+                r"
+    for (var bin = local; bin < BINS; bin += WORKGROUP_SIZE) {
+        bin_starts[bin] = tile_offsets[bin * tiles + tile];
+    }",
+            ),
+            TileOffsets::Summed => (
+                5,
+                "@group(0) @binding(4) var<storage, read> totals: array<u32>;",
+                r"
+    var smaller = 0u;
+    for (var first_bin = 0u; first_bin < BINS; first_bin += WORKGROUP_SIZE) {
+        let bin = first_bin + local;
+        var keys_in_bin = 0u;
+        if bin < BINS {
+            keys_in_bin = totals[parameters.totals_start + bin];
+        }
+        let sums = workgroup_sums(keys_in_bin, subgroup, lane, num_subgroups);
+        if bin < BINS {
+            var start = smaller + sums.before;
+            for (var other = 0u; other < tile; other++) {
+                start += tile_offsets[bin * tiles + other];
+            }
+            bin_starts[bin] = start;
+        }
+        smaller += sums.total;
+    }",
+            ),
+        };
         let mut bindings = String::new();
         let mut moves = String::new();
         for buffer in 0..moved {
             bindings += &format!(
                 "@group(0) @binding({}) var<storage, read> source_{buffer}: array<u32>;\n",
-                4 + buffer
+                first_source + buffer
             );
             bindings += &format!(
                 "@group(0) @binding({}) var<storage, read_write> destination_{buffer}: array<u32>;\n",
-                4 + moved + buffer
+                first_source + moved + buffer
             );
             moves += &format!(
                 "            destination_{buffer}[destination] = source_{buffer}[index];\n"
@@ -771,6 +839,7 @@ fn main(
 /// The tile histogram's counts, which the scan turned into where each
 /// tile's keys of each digit start.
 @group(0) @binding(3) var<storage, read> tile_offsets: array<u32>;
+{totals}
 {bindings}
 /// The keys of each digit in each subgroup slot, two digits per word: a
 /// tile holds fewer than 2^16 keys. Then, once every subgroup counted its
@@ -821,6 +890,7 @@ fn main(
     @builtin(workgroup_id) workgroup: vec3u,
     @builtin(subgroup_id) subgroup: u32,
     @builtin(subgroup_size) subgroup_size: u32,
+    @builtin(num_subgroups) num_subgroups: u32,
     @builtin(subgroup_invocation_id) lane: u32,
 ) {{
     for (var pair = local; pair < SUBGROUP_SLOTS * BINS / 2u; pair += WORKGROUP_SIZE) {{
@@ -828,10 +898,7 @@ fn main(
     }}
     let length = sorted_length(local);
     let tiles = tiles_of(length);
-    let tile = workgroup.x;
-    for (var bin = local; bin < BINS; bin += WORKGROUP_SIZE) {{
-        bin_starts[bin] = tile_offsets[bin * tiles + tile];
-    }}
+    let tile = workgroup.x;{bin_starts}
 
     // Each subgroup ranks a run of keys of its own, in their order, a round
     // of one key per lane at a time. In each round, the first lane of each
@@ -978,12 +1045,14 @@ mod tests {
 
     /// Random keys of every bit, and keys of a few values, many of them
     /// equal, whose values keep their order: across lengths filling no
-    /// tile, one past a tile, and several tiles.
+    /// tile, one past a tile, several tiles, and too many tiles for the
+    /// scatter to sum their offsets.
     #[test]
     fn keys_are_sorted_as_a_stable_sort_does() {
         let runtime = Runtime::new_headless().unwrap();
         let tile = tile(&runtime);
-        for length in [0, 1, 1000, tile + 1, 5 * tile + 17] {
+        let scanned = (MAX_TILES_SUMMED_IN_SCATTER as usize + 2) * tile + 3;
+        for length in [0, 1, 1000, tile + 1, 5 * tile + 17, scanned] {
             for bound in [1 << 32, 5] {
                 let keys = vec![random_words(length, bound, length as u64)];
                 let values: Vec<u32> = (0..length as u32).collect();
