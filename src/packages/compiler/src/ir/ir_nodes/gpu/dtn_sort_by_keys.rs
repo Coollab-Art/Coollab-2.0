@@ -156,7 +156,7 @@ mod tests {
                 .add_node(zeroed)
                 .try_typed::<DtyBuffer<DtyInteger>>()
                 .unwrap();
-            let mut sort = DtnSortByKeys::new(keys.clone(), KeyBits::All, KeyWordOutput::Omitted);
+            let mut sort = DtnSortByKeys::new(keys, KeyBits::All, KeyWordOutput::Omitted);
             sort.values.connect(keys);
             let sorted = graph.add_node(sort);
             graph.set_output(sorted.output_pin_named("values").unwrap());
