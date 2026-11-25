@@ -1,9 +1,11 @@
-use super::{UiGraph, UiNodeIndex, interface_of, node_at};
+use super::{UiGraph, UiNode, UiNodeIndex, interface_of, node_at};
 use crate::ui_node_kind::image_working_encoding;
 use compiler::data_graph::DataGraph;
 use compiler::image::flat_color_image;
 use compiler::ir::{DtnBundle, DtnBundleMember};
-use compiler::pin::{InputPinGroup, OutputPin, OutputPins, TypedAtConstruction};
+use compiler::pin::{
+    InputPinGroup, OutputPin, OutputPins, TypedAtConstruction, produced_slot_type,
+};
 use compiler::{
     convert_image_with, convert_with, plug_unwired_image_inputs_with,
     plug_unwired_value_inputs_with_stored_reads,
@@ -94,7 +96,7 @@ fn connect_inputs(
     wiring: &NodeWires,
 ) -> Result<Vec<Error>> {
     let mut warnings = Vec::new();
-    let (wired, composed) = (wiring.wired, wiring.composed);
+    let (wired, composed) = (wiring.wired, &wiring.composed);
     let slots_to_connect: BTreeSet<SlotPath> = wired
         .keys()
         .chain(composed)
@@ -164,16 +166,36 @@ fn connect_inputs(
 pub(super) struct NodeWires<'a> {
     /// The authored scene and the UiNode: what keys the values of its inputs
     /// and members left unwired.
-    pub(super) scene: SceneId,
-    pub(super) node: NodeId,
+    scene: SceneId,
+    node: NodeId,
     /// Its scene's: what each input and member declares of the values it
     /// takes.
-    pub(super) interface: &'a Interface,
-    pub(super) wired: &'a BTreeMap<SlotPath, Wire>,
-    pub(super) composed: &'a BTreeSet<SlotPath>,
+    interface: &'a Interface,
+    wired: &'a BTreeMap<SlotPath, Wire>,
+    composed: BTreeSet<SlotPath>,
 }
 
-impl NodeWires<'_> {
+impl<'a> NodeWires<'a> {
+    /// What `wired` wires into `ui_node` of the authored scene `scene`, placing a scene of
+    /// `interface`: a wire into a member composes every Bundle above it, split or not.
+    pub(super) fn new(
+        scene: SceneId,
+        ui_node: &UiNode,
+        interface: &'a Interface,
+        wired: &'a BTreeMap<SlotPath, Wire>,
+    ) -> Self {
+        let composed = (ui_node.split_inputs.iter().cloned())
+            .chain(wired.keys().flat_map(ancestors))
+            .collect();
+        Self {
+            scene,
+            node: ui_node.id,
+            interface,
+            wired,
+            composed,
+        }
+    }
+
     /// The entry of the value store the input or member `slot` reads while
     /// nothing is wired into it.
     fn unwired_input_key(&self, slot: SlotPath) -> ValueKey {
@@ -443,7 +465,16 @@ fn read_member(
     Ok(graph.add_node(read))
 }
 
+/// The type of what is wired whole into the input `input`: what it is placed with
+/// (`Interface::placement`).
+pub(super) fn wired_slot_type(
+    wired: &BTreeMap<SlotPath, Wire>,
+    input: &SlotId,
+) -> Option<SlotType> {
+    produced_slot_type(&wired.get(&SlotPath::of_slot(input.clone()))?.producer)
+}
+
 /// The Bundles `path` is a member of, at every depth.
-pub(super) fn ancestors(path: &SlotPath) -> Vec<SlotPath> {
+fn ancestors(path: &SlotPath) -> Vec<SlotPath> {
     std::iter::successors(path.parent(), SlotPath::parent).collect()
 }

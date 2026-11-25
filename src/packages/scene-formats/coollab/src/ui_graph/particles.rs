@@ -7,9 +7,10 @@
 //! unwired and filled implicitly, their images added; or with no renderer
 //! placed, the sprite renderer at its defaults, which no UiNode places.
 
-use super::place::bound_slots_of;
+use super::place::{ImplicitInput, place_scene};
 use super::wiring::{
-    NodeWires, Target, ancestors, connect_and_plug, converted_producer, unwired_image, wires_into,
+    NodeWires, Target, connect_and_plug, converted_producer, unwired_image, wired_slot_type,
+    wires_into,
 };
 use super::{InputsFrom, UiGraph, UiNode, UiNodeIndex, lower, node_at, upstream_of};
 use crate::built_in::default_particle_renderer;
@@ -28,7 +29,7 @@ use compiler::particles::{
 };
 use compiler::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, OutputPin, OutputPins,
-    TypedAtConstruction, produced_slot_type,
+    TypedAtConstruction,
 };
 use compiler::plug_unwired_value_inputs_with_stored_reads;
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_constants};
@@ -1486,9 +1487,7 @@ fn pack_parameters(
     let node = node_at(host.ui_graph, pack.ui_node)?;
     let pins = pack.scene.pack_pins()?;
     let wired = wires_into(host.ui_graph, host.scenes, graph, producers, pack.ui_node)?;
-    let placement = pins.placement(|input| {
-        produced_slot_type(&wired.get(&SlotPath::of_slot(input.clone()))?.producer)
-    })?;
+    let placement = pins.placement(|input| wired_slot_type(&wired, input))?;
     if let Some(input) = placement.rows_read.keys().next() {
         return Err(unsupported_error!(
             "a pack reading the rows of what is wired into '{input}' one at a time"
@@ -1501,16 +1500,7 @@ fn pack_parameters(
         .filter(|input| !input.contract.compile_time)
         .map(|input| argument_pin(input, &placement.bound_types))
         .collect::<Result<_>>()?;
-    let composed: BTreeSet<SlotPath> = (node.split_inputs.iter().cloned())
-        .chain(wired.keys().flat_map(ancestors))
-        .collect();
-    let wiring = NodeWires {
-        scene: host.ui_graph.scene,
-        node: node.id,
-        interface: pins,
-        wired: &wired,
-        composed: &composed,
-    };
+    let wiring = NodeWires::new(host.ui_graph.scene, node, pins, &wired);
     let warnings = connect_and_plug(graph, &mut arguments, &wiring)?;
     let parameters = (arguments.iter())
         .map(|pin| {
@@ -1608,56 +1598,31 @@ fn place_renderer(
 ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
     let ui_node = node_at(parts.ui_graph, index)?;
     let call = (ui_node.kind.as_scene_call()).internal_context("a renderer places no scene")?;
-    let scene = parts.scenes.get(call.scene)?;
-    let interface = scene.interface()?;
-    let particles_id = renderer_table_input(interface)
+    let interface = parts.scenes.get(call.scene)?.interface()?;
+    let particles_id = &renderer_table_input(interface)
         .internal_context("a renderer draws no particles")?
         .contract
-        .id
-        .clone();
-    let particles_type = particles
-        .data_type()
-        .as_slot()
-        .cloned()
-        .internal_context("a particle Table of no slot type")?;
-    let wired = wires_into(parts.ui_graph, parts.scenes, graph, producers, index)?;
-    debug_assert!(
-        !wired.keys().any(|path| path.slot == particles_id),
-        "a renderer is drawn the particles only while unwired (`draws_particles`)"
-    );
-    let placement = interface.placement(|input| {
-        if *input == particles_id {
-            Some(particles_type.clone())
-        } else {
-            produced_slot_type(&wired.get(&SlotPath::of_slot(input.clone()))?.producer)
-        }
-    })?;
-    let bound = bound_slots_of(parts.scenes, call, interface, &placement)?;
-    let update_rate =
-        (ui_node.update_rate).map(|rate| graph.add_node(DtnConstant::new(rate.clone())));
-    let (mut node, warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
-    node.call_site = placed_by_its_ui_node.then_some(ui_node.id);
-    node.input_pin(particles_id.as_str())?.connect(particles)?;
-    let composed: BTreeSet<SlotPath> = (ui_node.split_inputs.iter().cloned())
-        .chain(wired.keys().flat_map(ancestors))
-        .collect();
-    let wiring = NodeWires {
-        scene: parts.ui_graph.scene,
-        node: ui_node.id,
-        interface,
-        wired: &wired,
-        composed: &composed,
+        .id;
+    let implicit = ImplicitInput {
+        id: particles_id,
+        producer: particles,
     };
-    let mut warnings = warnings;
-    warnings.extend(connect_and_plug(graph, &mut node, &wiring)?);
-    let image_id = (interface.outputs.iter())
+    let call_site = placed_by_its_ui_node.then_some(ui_node.id);
+    let (outputs, warnings) = place_scene(
+        parts.ui_graph,
+        parts.scenes,
+        graph,
+        producers,
+        index,
+        Some(implicit),
+        call_site,
+    )?;
+    let image_id = &(interface.outputs.iter())
         .find(|output| output.contract.slot_type().is_image())
         .internal_context("a renderer outputs no image")?
         .contract
-        .id
-        .clone();
-    let image = graph.add_node(node).output_pin_named(image_id.as_str())?;
-    Ok((image, warnings))
+        .id;
+    Ok((outputs.output_pin_named(image_id.as_str())?, warnings))
 }
 
 /// The light of `images`, renderers' images, added into one.

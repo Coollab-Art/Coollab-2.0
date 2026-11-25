@@ -1,9 +1,8 @@
 use super::wiring::{
-    NodeWires, Target, ancestors, connect_and_plug, converted_producer, unwired_image, wires_into,
+    NodeWires, Target, connect_and_plug, converted_producer, unwired_image, wired_slot_type,
+    wires_into,
 };
-use super::{
-    InputsFrom, UiGraph, UiNode, UiNodeIndex, interface_of, node_at, renderer_table_input,
-};
+use super::{InputsFrom, UiGraph, UiNodeIndex, interface_of, node_at, renderer_table_input};
 use crate::ui_node_kind::{graph_ui_node_pin_id, image_working_encoding};
 use crate::{
     GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, SceneCall, UiNodeKind, VALUE_INPUT,
@@ -11,12 +10,10 @@ use crate::{
 };
 use compiler::data_graph::DataGraph;
 use compiler::ir::{DtnConstant, DtnForEachRow};
-use compiler::pin::{
-    IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction, produced_slot_type,
-};
+use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{BoundFunction, BoundSlots, convert_implicitly};
-use runtime::EntryDeclaration;
 use runtime::operations::prelude::DataType;
+use runtime::{EntryDeclaration, NodeId};
 use scene_format::{CallableScenes, SceneId};
 use slots::{Accepts, BoundTypes, Interface, Placement, Shape, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -34,8 +31,14 @@ pub(super) fn place_ui_node(
 ) -> Result<Vec<Error>> {
     let ui_node = node_at(ui_graph, index)?;
     let (outputs, warnings) = match &ui_node.kind {
-        UiNodeKind::Scene(scene_call) => place_scene(
-            ui_graph, scenes, graph, producers, index, ui_node, scene_call,
+        UiNodeKind::Scene(_) => place_scene(
+            ui_graph,
+            scenes,
+            graph,
+            producers,
+            index,
+            None,
+            Some(ui_node.id),
         )?,
         UiNodeKind::Input(input) => {
             let producer = match inputs {
@@ -196,34 +199,53 @@ fn place_output(
     ))
 }
 
-/// The UiNode at `index`, placing `scene_call`, into the graph, its inputs
-/// wired or filled in: its outputs, and its scene's interface warnings.
-fn place_scene(
+/// What feeds an input of a scene placed in a graph while no wire feeds it, beside what is set
+/// on it: a renderer's particles, in a particle scene.
+pub(super) struct ImplicitInput<'a> {
+    pub id: &'a SlotId,
+    pub producer: OutputPin<TypedAtConstruction>,
+}
+
+/// The scene UiNode at `index` into the graph, its inputs wired, fed by
+/// `implicit` or filled in, its call placed by `call_site`: its outputs, and
+/// its scene's interface warnings.
+pub(super) fn place_scene(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
     graph: &mut DataGraph,
     producers: &HashMap<UiNodeIndex, OutputPins>,
     index: UiNodeIndex,
-    ui_node: &UiNode,
-    scene_call: &SceneCall,
+    implicit: Option<ImplicitInput>,
+    call_site: Option<NodeId>,
 ) -> Result<(OutputPins, Vec<Error>)> {
+    let ui_node = node_at(ui_graph, index)?;
+    let scene_call = (ui_node.kind.as_scene_call()).internal_context("placing no scene")?;
     let scene = scenes.get(scene_call.scene)?;
     // No UiNode name in these errors: `lower` adds it.
     let wired = wires_into(ui_graph, scenes, graph, producers, index)?;
     // Each generic input is bound to the type of what is wired into it
     // whole, an output of a UiNode placed before it, and so already bound.
     let interface = scene.interface()?;
+    let implicit_type = match &implicit {
+        Some(implicit) => Some((
+            implicit.id,
+            (implicit.producer.data_type().as_slot().cloned())
+                .internal_context("an implicit input fed no slot type")?,
+        )),
+        None => None,
+    };
     let placement = interface
-        .placement(|input| {
-            let wire = wired.get(&SlotPath::of_slot(input.clone()))?;
-            produced_slot_type(&wire.producer)
+        .placement(|input| match &implicit_type {
+            Some((id, slot_type)) if *id == input => Some(slot_type.clone()),
+            _ => wired_slot_type(&wired, input),
         })
         .map_err(|error| {
             // A renderer draws its particle scene's particles while nothing
             // is wired into it - here, outside one, it draws nothing.
-            let draws_nothing = renderer_table_input(interface).is_some_and(|table| {
-                !wired.keys().any(|path| path.slot == table.contract.id)
-            });
+            let draws_nothing = implicit.is_none()
+                && renderer_table_input(interface).is_some_and(|table| {
+                    !wired.keys().any(|path| path.slot == table.contract.id)
+                });
             if draws_nothing {
                 error.fix(
                     "to make particles, add a particle scene (the scene bar's + > Particles) and place this node there: it draws that scene's particles",
@@ -237,22 +259,12 @@ fn place_scene(
         .update_rate
         .map(|rate| graph.add_node(DtnConstant::new(rate.clone())));
     let (mut node, mut warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
-    node.call_site = Some(ui_node.id);
-
-    // A wire into a member composes every Bundle above it, split or not.
-    let composed: BTreeSet<SlotPath> = ui_node
-        .split_inputs
-        .iter()
-        .cloned()
-        .chain(wired.keys().flat_map(ancestors))
-        .collect();
-    let wiring = NodeWires {
-        scene: ui_graph.scene,
-        node: ui_node.id,
-        interface,
-        wired: &wired,
-        composed: &composed,
-    };
+    node.call_site = call_site;
+    if let Some(implicit) = implicit {
+        node.input_pin(implicit.id.as_str())?
+            .connect(implicit.producer)?;
+    }
+    let wiring = NodeWires::new(ui_graph.scene, ui_node, interface, &wired);
     let outputs = if placement.is_per_row() {
         let mut node = DtnForEachRow::new(node, &placement.rows_read)?;
         warnings.extend(connect_and_plug(graph, &mut node, &wiring)?);
@@ -267,7 +279,7 @@ fn place_scene(
 /// What `scene_call`, placing a scene of `interface` as `placement` says,
 /// binds it to: its types, and the scene picked for each of its function
 /// slots.
-pub(super) fn bound_slots_of(
+fn bound_slots_of(
     scenes: &CallableScenes,
     scene_call: &SceneCall,
     interface: &Interface,
