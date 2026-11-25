@@ -388,9 +388,9 @@ impl ImageData {
     /// texture alone, and so may write it or reuse its memory, or shares it
     /// and may only read it. A mipmapped texture is always shared, since a
     /// write would leave its levels stale; an upload too, since the store
-    /// keeps it under its key; a copy into `required.format` is the
-    /// caller's alone. Only the caller knows whether it writes it, so it
-    /// decides through `FrameContext::reuse_or`. See
+    /// keeps it under its key; a copy into `required.format` is `Fresh`,
+    /// made for the caller. Only the caller knows whether it writes it, so
+    /// it decides through `FrameContext::reuse_or`. See
     /// `225-Ownership and In-Place Writes.md`.
     pub fn into_gpu_texture(
         self,
@@ -401,11 +401,9 @@ impl ImageData {
             ImageContent::Gpu(texture) => texture,
             ImageContent::Cpu(_) => self.to_gpu_texture(ctx)?,
         };
-        let texture = if texture.spec().allows(required) {
-            texture
-        } else {
-            copied(&texture, required, ctx)?
-        };
+        if !texture.spec().allows(required) {
+            return Ok((copied(&texture, required, ctx)?, Holding::Fresh));
+        }
         // Asked once the handle it came from is gone.
         let holding = writable_holding(&texture, required);
         Ok((texture, holding))

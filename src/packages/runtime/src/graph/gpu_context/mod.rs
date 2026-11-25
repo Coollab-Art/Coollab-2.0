@@ -27,9 +27,10 @@ pub struct FrameContext<'a> {
 
 impl FrameContext<'_> {
     /// `taken` itself when its taker holds it alone, counted as an in-place
-    /// write; otherwise what `otherwise` makes of it - a copy, a fresh
-    /// allocation. The one place a write or a reuse of a pooled resource
-    /// decides between the two (`225-Ownership and In-Place Writes.md`).
+    /// write, or when it was made for its taker, not counted; otherwise what
+    /// `otherwise` makes of it - a copy, a fresh allocation. The one place a
+    /// write or a reuse of a pooled resource decides between them
+    /// (`225-Ownership and In-Place Writes.md`).
     pub fn reuse_or<Handle: PooledHandle>(
         &mut self,
         (taken, holding): (Handle, Holding),
@@ -40,6 +41,7 @@ impl FrameContext<'_> {
                 self.frame.count(Counter::InPlaceWrites);
                 Ok(taken)
             }
+            Holding::Fresh => Ok(taken),
             Holding::Shared => otherwise(taken, self),
         }
     }

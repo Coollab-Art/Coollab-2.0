@@ -206,11 +206,16 @@ impl<Allocation: PooledAllocation> Pooled<Allocation> {
     }
 }
 
-/// Whether the holder of a handle on a pooled allocation is its only one.
+/// Whether the holder of a handle on a pooled allocation is its only one,
+/// and whether it was its own before.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Holding {
-    /// It may write the allocation in place, or reuse its memory.
+    /// Its own input, handed over and held by nothing else: it may write it
+    /// in place, or reuse its memory, sparing a copy.
     Alone,
+    /// Made for it - a copy into the format it asked for: it may write it,
+    /// but writing it spares no copy.
+    Fresh,
     /// Another handle holds it too: it only reads it.
     Shared,
 }

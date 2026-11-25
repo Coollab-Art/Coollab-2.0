@@ -1056,8 +1056,9 @@ fn a_storage_texture_held_alone_is_written_in_place() {
     });
 }
 
-/// A texture is handed over alone when nothing else holds it, and shared
-/// while a clone is held elsewhere.
+/// A texture is handed over alone when nothing else holds it, shared while
+/// a clone is held elsewhere, and fresh when copied into the format asked
+/// for, whoever else holds the original.
 #[test]
 fn a_texture_is_handed_over_alone_only_when_nothing_else_holds_it() {
     let runtime = Runtime::new_headless().unwrap();
@@ -1068,10 +1069,37 @@ fn a_texture_is_handed_over_alone_only_when_nothing_else_holds_it() {
             .unwrap();
         assert_eq!(holding, Holding::Alone);
         let shared = storage_image(ctx);
-        let _kept = shared.clone();
+        let kept = shared.clone();
         let (_, holding) = shared.into_gpu_texture(storage_target(), ctx).unwrap();
         assert_eq!(holding, Holding::Shared);
+        let (_, holding) = kept.into_gpu_texture(rgba16_float_storage(), ctx).unwrap();
+        assert_eq!(holding, Holding::Fresh);
     });
+}
+
+/// A copy into the format asked for is written without a second copy, but
+/// spared none, so it is no in-place write.
+#[test]
+fn a_texture_copied_into_another_format_is_not_written_in_place() {
+    let runtime = Runtime::new_headless().unwrap();
+    let store = CacheStore::default();
+    in_frame(&runtime, &store, 1, |ctx| {
+        let taken = storage_image(ctx)
+            .into_gpu_texture(rgba16_float_storage(), ctx)
+            .unwrap();
+        ctx.reuse_or(taken, |_, _| panic!("a fresh copy is written as it is"))
+            .unwrap();
+    });
+    let counted = store.counters().snapshot();
+    assert_eq!(counted.get(Counter::TextureCopies), 1);
+    assert_eq!(counted.get(Counter::InPlaceWrites), 0);
+}
+
+fn rgba16_float_storage() -> TextureRequirement {
+    TextureRequirement {
+        usage: wgpu::TextureUsages::STORAGE_BINDING,
+        format: wgpu::TextureFormat::Rgba16Float,
+    }
 }
 
 /// A storage texture something else also holds is copied, and the copy
