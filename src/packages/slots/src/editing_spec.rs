@@ -81,7 +81,7 @@ pub enum EditingHint {
 
 /// How many CSS cm a drag takes to cross a range it covers, when the input
 /// declares no speed.
-const CM_TO_CROSS_A_RANGE: f64 = 5.0;
+const CM_TO_CROSS_A_RANGE: f64 = 20.0;
 
 impl EditingSpec {
     /// The most decimals a widget shows.
@@ -150,8 +150,8 @@ impl EditingSpec {
                 per_cm: drag_speed.map(|speed| speed.0).unwrap_or_else(|| {
                     match range.filter(|range| range.max.0 > range.min.0) {
                         Some(range) => (range.max.0 - range.min.0) / CM_TO_CROSS_A_RANGE,
-                        None if kind.is_integer() => 1.0,
-                        None => 0.1,
+                        None if kind.is_integer() => 0.25,
+                        None => 0.025,
                     }
                 }),
             },
@@ -174,7 +174,7 @@ impl EditingSpec {
 impl DragSpeed {
     /// What a logarithmic drag goes at with nothing to decide it from.
     pub const DEFAULT_LOGARITHMIC: DragSpeed = DragSpeed::Logarithmic {
-        decades_per_cm: 0.2,
+        decades_per_cm: 0.05,
     };
 
     /// The speed of a drag over `range`, a range belonging to no input: as an
@@ -476,19 +476,19 @@ mod tests {
         let ranged = EditingSpec::of_soft_range(0.0, 10.0);
         assert_eq!(
             ranged.drag_speed(None, TypeKind::Number),
-            DragSpeed::Linear { per_cm: 2.0 }
+            DragSpeed::Linear { per_cm: 0.5 }
         );
         let open = EditingSpec::default();
         assert_eq!(
             open.drag_speed(Some(&Domain::UNBOUNDED), TypeKind::Integer),
-            DragSpeed::Linear { per_cm: 1.0 }
+            DragSpeed::Linear { per_cm: 0.25 }
         );
         let log = spec(r#"{"scale": "log", "soft_range": {"min": 0.01, "max": 100}}"#).unwrap();
         let DragSpeed::Logarithmic { decades_per_cm } = log.drag_speed(None, TypeKind::Number)
         else {
             panic!("a logarithmic scale drags in decades");
         };
-        assert!((decades_per_cm - 4.0 / 5.0).abs() < 1e-12);
+        assert!((decades_per_cm - 4.0 / 20.0).abs() < 1e-12);
     }
 
     #[test]

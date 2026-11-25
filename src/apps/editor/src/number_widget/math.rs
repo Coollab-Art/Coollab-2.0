@@ -1,7 +1,7 @@
 //! The number widget's arithmetic, apart from egui: what a drag does to the
-//! value, where the fill runs, where the ruler's ticks fall.
+//! value, how fast it goes, where the fill runs.
 
-use slots::{DragSpeed, EditingSpec, SoftRange, ValueRange};
+use slots::{DragSpeed, SoftRange, ValueRange};
 
 /// A CSS cm, in points: what a drag speed per cm is measured against.
 pub const POINTS_PER_CM: f64 = 96.0 / 2.54;
@@ -10,19 +10,26 @@ pub const POINTS_PER_CM: f64 = 96.0 / 2.54;
 /// speed at x1, so a slightly diagonal drag does not change it.
 const SPEED_DEAD_ZONE_IN_POINTS: f64 = 15.0;
 
-/// Vertical travel, in points past the dead zone, that doubles the speed
-/// (up) or halves it (down).
-const POINTS_PER_SPEED_DOUBLING: f64 = 40.0;
+/// Vertical travel, in points past the dead zone, that multiplies the speed
+/// by 10 (up) or divides it by 10 (down).
+const POINTS_PER_SPEED_DECADE: f64 = 300.0;
+
+/// How far the speed multiplier goes either way, in decades: x0.01 to x100,
+/// what the ladder shows.
+pub const SPEED_DECADES: i32 = 2;
 
 /// Horizontal travel, in points, a logarithmic drag rests on 0 before it
 /// crosses to the other sign.
 const ZERO_REST_IN_POINTS: f64 = 10.0;
 
 /// What multiplies the drag speed, `up_in_points` above the press height
-/// (negative below): continuous, x1 within the dead zone.
+/// (negative below): continuous, x1 within the dead zone, held between
+/// x0.01 and x100.
 pub fn speed_multiplier(up_in_points: f64) -> f64 {
     let beyond = up_in_points.signum() * (up_in_points.abs() - SPEED_DEAD_ZONE_IN_POINTS).max(0.0);
-    (beyond / POINTS_PER_SPEED_DOUBLING).exp2().clamp(1e-4, 1e4)
+    let decades = (beyond / POINTS_PER_SPEED_DECADE)
+        .clamp(-f64::from(SPEED_DECADES), f64::from(SPEED_DECADES));
+    10f64.powf(decades)
 }
 
 /// How a logarithmic drag maps its position, moving by decades, onto values:
@@ -139,39 +146,20 @@ pub fn fill_anchor(
     }
 }
 
-/// The spacing of a ruler's ticks: the round value (1, 2 or 5 times a power
-/// of ten) at least `min_points` apart when a point is `value_per_point`.
-pub fn tick_spacing(value_per_point: f64, min_points: f64) -> f64 {
-    let at_least = (value_per_point * min_points).abs().max(f64::MIN_POSITIVE);
-    let decade = 10f64.powf(at_least.log10().floor());
-    [1.0, 2.0, 5.0, 10.0]
-        .into_iter()
-        .map(|mantissa| mantissa * decade)
-        .find(|spacing| *spacing >= at_least)
-        .unwrap_or(10.0 * decade)
-}
-
-/// The decimals that show a value to `spacing`, a tick spacing or a step.
-pub fn decimals_for(spacing: f64) -> usize {
-    (-spacing.abs().log10())
-        .ceil()
-        .clamp(0.0, f64::from(EditingSpec::MAX_PRECISION)) as usize
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_speed_is_x1_within_the_dead_zone_and_doubles_per_band_beyond_it() {
+    fn the_speed_is_x1_within_the_dead_zone_and_tenfold_per_band_beyond_it() {
         assert_eq!(speed_multiplier(0.0), 1.0);
         assert_eq!(speed_multiplier(SPEED_DEAD_ZONE_IN_POINTS), 1.0);
         assert_eq!(speed_multiplier(-SPEED_DEAD_ZONE_IN_POINTS), 1.0);
-        let doubled = speed_multiplier(SPEED_DEAD_ZONE_IN_POINTS + POINTS_PER_SPEED_DOUBLING);
-        assert!((doubled - 2.0).abs() < 1e-12);
-        let halved = speed_multiplier(-SPEED_DEAD_ZONE_IN_POINTS - POINTS_PER_SPEED_DOUBLING);
-        assert!((halved - 0.5).abs() < 1e-12);
-        assert_eq!(speed_multiplier(1e6), 1e4);
+        let faster = speed_multiplier(SPEED_DEAD_ZONE_IN_POINTS + POINTS_PER_SPEED_DECADE);
+        assert!((faster - 10.0).abs() < 1e-9);
+        let slower = speed_multiplier(-SPEED_DEAD_ZONE_IN_POINTS - POINTS_PER_SPEED_DECADE);
+        assert!((slower - 0.1).abs() < 1e-12);
+        assert!((speed_multiplier(1e6) - 100.0).abs() < 1e-9, "held at x100");
     }
 
     #[test]
@@ -252,16 +240,6 @@ mod tests {
         assert!((zoom.to - 2.0 / 3.0).abs() < 1e-12);
         assert_eq!(fill(1.0, 0.0, ValueRange::new(-1.0, 1.0), true), None);
         assert_eq!(fill(1.0, 0.0, ValueRange::new(1.0, 1.0), false), None);
-    }
-
-    #[test]
-    fn ticks_fall_on_round_values_far_enough_apart() {
-        assert_eq!(tick_spacing(0.01, 60.0), 1.0);
-        assert_eq!(tick_spacing(0.03, 60.0), 2.0);
-        assert_eq!(tick_spacing(0.07, 60.0), 5.0);
-        assert_eq!(tick_spacing(0.2, 60.0), 20.0);
-        assert_eq!(decimals_for(0.05), 2);
-        assert_eq!(decimals_for(20.0), 0);
     }
 
     #[test]

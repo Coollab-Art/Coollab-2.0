@@ -1,25 +1,26 @@
 //! The one widget every number the editor drags is edited with, Blender's
 //! number field: drag sideways to move the value from where it was, up or
-//! down meanwhile to go faster or slower, a ruler showing the speed; click
+//! down meanwhile to go faster or slower, a ladder showing the speed; click
 //! to type it, as a math expression. A fill shows where the value sits in
 //! the range it shows, from the value where the input does nothing. The
 //! cursor is hidden while dragging and comes back where it was pressed
 //! (`pointer`). See `299-Number Widget.md`.
 
+mod ladder;
 mod math;
 mod pointer;
-mod ruler;
 
 pub use math::POINTS_PER_CM;
 pub use pointer::install_cursor_guard;
 
 use egui::emath::Numeric;
+use egui::text::{CCursor, CCursorRange};
+use egui::text_edit::TextEditState;
 use egui::{
     CursorIcon, Event, Id, Key, Pos2, Rect, Response, Sense, Stroke, TextEdit, Ui, Widget,
     WidgetInfo, vec2,
 };
 use math::{LogMapping, fill, fill_anchor, near_zero, speed_multiplier, travel_in_position};
-use ruler::RulerScale;
 use slots::{Bound, Domain, DragSpeed, EditingSpec, ResolvedDomainFit, SoftRange, Step, TypeKind};
 use utils::{Error, Result, ResultExt, user_error};
 
@@ -53,6 +54,8 @@ struct Drag {
     press: Pos2,
     up_in_points: f64,
     position: DragPosition,
+    /// The lowest and highest position it reaches, in the position's unit.
+    bounds: (f64, f64),
 }
 
 /// Where a drag holds the value, apart from snapping: what travel moves.
@@ -160,14 +163,20 @@ impl<T: Numeric> Widget for NumberWidget<'_, T> {
 }
 
 impl<T: Numeric> NumberWidget<'_, T> {
+    /// `value` as the field shows it, suffixed.
     fn formatted(&self, value: f64) -> String {
-        let mut text = match self.precision {
+        let mut text = self.formatted_number(value);
+        text.push_str(self.suffix);
+        text
+    }
+
+    /// `value` with the input's precision, as shown and as typing starts.
+    fn formatted_number(&self, value: f64) -> String {
+        match self.precision {
             Some(decimals) => format!("{value:.0$}", usize::from(decimals)),
             None if T::INTEGRAL => format!("{value}"),
             None => egui::emath::format_with_decimals_in_range(value, 0..=6),
-        };
-        text.push_str(self.suffix);
-        text
+        }
     }
 }
 
@@ -252,7 +261,7 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
         if response.dragged()
             && let Some(drag) = ui.data(|data| data.get_temp::<Drag>(drag_id))
         {
-            value = self.continue_drag(ui, id, drag);
+            value = self.continue_drag(ui, id, response.rect, drag);
         }
         if response.drag_stopped() {
             ui.data_mut(|data| data.remove::<Drag>(drag_id));
@@ -260,7 +269,7 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
         }
         if (response.clicked() || response.double_clicked()) && !response.dragged() {
             let typing = Typing {
-                text: format!("{value}"),
+                text: self.widget.formatted_number(value),
                 ..Typing::default()
             };
             ui.data_mut(|data| data.insert_temp(id.with("typing"), typing));
@@ -304,57 +313,65 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             },
             None => DragPosition::Linear(value),
         };
+        let (low, high) = self.drag_bounds();
+        let in_position = |value: f64| match self.log_mapping {
+            Some(mapping) if value.is_finite() => mapping.position_of(value),
+            Some(_) | None => value,
+        };
         let drag = Drag {
             press,
             up_in_points: 0.0,
             position,
+            bounds: (in_position(low), in_position(high)),
         };
         ui.data_mut(|data| data.insert_temp(id.with("drag"), drag));
         pointer::hide(ui.ctx(), id, press);
     }
 
-    /// The value this frame's travel moves `drag` to; draws the ruler.
-    fn continue_drag(&self, ui: &Ui, id: Id, mut drag: Drag) -> f64 {
+    /// The value this frame's travel moves `drag` to; draws the speed's
+    /// ladder beside `field`.
+    fn continue_drag(&self, ui: &Ui, id: Id, field: Rect, mut drag: Drag) -> f64 {
         let travel = pointer::travel(ui);
         drag.up_in_points -= f64::from(travel.y);
         let multiplier = speed_multiplier(drag.up_in_points);
-        let per_point = travel_in_position(1.0, self.widget.speed, multiplier);
-        let moved = f64::from(travel.x) * per_point;
-        let (value, scale) = match &mut drag.position {
-            // Fitted itself, so a drag far past a bound turns back at once.
+        let moved = travel_in_position(f64::from(travel.x), self.widget.speed, multiplier);
+        let (low, high) = drag.bounds;
+        // The position itself is held at the bounds, so a drag far past one
+        // turns back at once.
+        let value = match &mut drag.position {
             DragPosition::Linear(value) => {
-                *value = self.fitted(*value + moved);
-                let scale = RulerScale::Linear {
-                    value: *value,
-                    value_per_point: per_point,
-                };
-                (*value, scale)
+                *value = self.fitted((*value + moved).clamp(low, high));
+                *value
             }
             DragPosition::Logarithmic { position, mapping } => {
-                *position = self.bounded_in_position(*position + moved, mapping);
-                let scale = RulerScale::Logarithmic {
-                    position: *position,
-                    decades_per_point: per_point,
-                    mapping: *mapping,
-                };
-                (mapping.value_at(*position), scale)
+                *position = (*position + moved).clamp(low, high);
+                mapping.value_at(*position)
             }
         };
         ui.data_mut(|data| data.insert_temp(id.with("drag"), drag));
-        ruler::show(ui.ctx(), id, drag.press, &scale, multiplier);
+        ladder::show(ui.ctx(), id, field, drag.press, multiplier);
         self.written(value)
     }
 
-    /// `position` held inside the domain's ends, in position space; a cycle
-    /// wraps once written instead.
-    fn bounded_in_position(&self, position: f64, mapping: &LogMapping) -> f64 {
-        let Some(domain) = self.widget.domain.filter(|domain| !domain.is_periodic()) else {
-            return position;
-        };
-        let at = |bound: Bound| bound.value().map(|end| mapping.position_of(end));
-        position
-            .max(at(domain.min()).unwrap_or(f64::NEG_INFINITY))
-            .min(at(domain.max()).unwrap_or(f64::INFINITY))
+    /// The lowest and highest values a drag reaches: the range it shows,
+    /// each end falling back to its domain's. A drag starting past them - a
+    /// value typed there - brings it back to the nearer one at once. A cycle
+    /// has no bounds: it wraps once written. A typed value goes past them.
+    fn drag_bounds(&self) -> (f64, f64) {
+        let domain = self.widget.domain;
+        if domain.is_some_and(|domain| domain.is_periodic()) {
+            return (f64::NEG_INFINITY, f64::INFINITY);
+        }
+        let domain_end =
+            |bound: fn(&Domain) -> Bound| domain.as_ref().map(bound).and_then(Bound::value);
+        (
+            (self.widget.range.min())
+                .or(domain_end(Domain::min))
+                .unwrap_or(f64::NEG_INFINITY),
+            (self.widget.range.max())
+                .or(domain_end(Domain::max))
+                .unwrap_or(f64::INFINITY),
+        )
     }
 
     fn paint(&self, ui: &Ui, response: &Response, value: f64) {
@@ -370,10 +387,13 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
                 let (from, to) = (fill.from.min(fill.to), fill.from.max(fill.to));
                 let x = |fraction: f64| rect.left() + rect.width() * fraction as f32;
                 let fill_rect = Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range());
+                // Opaque, so the field's background - darker while hovered
+                // or dragged - does not change its colour.
                 let color = if fill.past_the_range {
-                    ui.visuals().warn_fg_color.gamma_multiply(0.35)
+                    let resting = ui.visuals().widgets.inactive.bg_fill;
+                    resting.lerp_to_gamma(ui.visuals().warn_fg_color, 0.35)
                 } else {
-                    ui.visuals().selection.bg_fill.gamma_multiply(0.6)
+                    ui.visuals().selection.bg_fill
                 };
                 painter.rect_filled(fill_rect, visuals.corner_radius, color);
             }
@@ -447,6 +467,7 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
         }
         if !typing.focus_requested {
             response.request_focus();
+            select_all(ui.ctx(), id.with("edit"), &typing.text);
             typing.focus_requested = true;
         }
         let (escaped, entered) = ui.input(|input| {
@@ -488,6 +509,14 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             Err(_) => (None, response),
         }
     }
+}
+
+/// Selects all of `text` in the text edit `edit_id`, so typing replaces it.
+fn select_all(ctx: &egui::Context, edit_id: Id, text: &str) {
+    let mut state = TextEditState::load(ctx, edit_id).unwrap_or_default();
+    let all = CCursorRange::two(CCursor::new(0), CCursor::new(text.chars().count()));
+    state.cursor.set_char_range(Some(all));
+    state.store(ctx, edit_id);
 }
 
 /// `text` as a math expression (`1e3`, `46/3`, `pi*2`, `sqrt(2)`): the

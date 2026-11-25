@@ -85,9 +85,11 @@ fn a_vector_is_edited_component_by_component() {
 /// A CSS cm, in points.
 const CM: f32 = POINTS_PER_CM as f32;
 
-/// Where the first number widget is, on screen.
+/// Where the first number widget is, on screen: the value's own, before its
+/// editing spec's.
 fn first_number(editor: &TestEditor) -> Pos2 {
-    editor.ui().get_by_role(Role::SpinButton).rect().center()
+    let mut numbers = editor.ui().query_all_by_role(Role::SpinButton);
+    numbers.next().unwrap().rect().center()
 }
 
 /// Presses at `press`, moves the mouse by each of `moves` a frame each, and
@@ -139,7 +141,7 @@ fn number_on(editor: &TestEditor, node: NodeId) -> f64 {
 }
 
 /// A drag moves the value from where it was by its speed per cm - a Number
-/// declaring none, 0.1 - and a value typed past its soft range is kept.
+/// declaring none, 0.025 - and a value typed past its soft range is kept.
 #[test]
 fn a_drag_moves_a_number_by_its_speed_and_a_typed_value_past_its_range_is_kept() {
     let mut editor = TestEditor::new();
@@ -148,8 +150,8 @@ fn a_drag_moves_a_number_by_its_speed_and_a_typed_value_past_its_range_is_kept()
     drag_by(&mut editor, start, &[vec2(CM, 0.0); 10]);
     let dragged = number_on(&editor, value);
     assert!(
-        (dragged - 1.0).abs() < 1e-6,
-        "10 cm at 0.1 per cm moved it to {dragged}"
+        (dragged - 0.25).abs() < 1e-6,
+        "10 cm at 0.025 per cm moved it to {dragged}"
     );
 
     editor
@@ -175,9 +177,37 @@ fn a_drag_counts_each_move_from_the_press_whether_or_not_the_move_back_is_report
     drag_by(&mut editor, start, &[vec2(CM, 0.0); 10]);
     let dragged = number_on(&editor, value);
     assert!(
-        (dragged - 1.0).abs() < 1e-6,
-        "10 cm at 0.1 per cm moved it to {dragged}"
+        (dragged - 0.25).abs() < 1e-6,
+        "10 cm at 0.025 per cm moved it to {dragged}"
     );
+}
+
+/// A drag stops at the soft range's ends; one starting past them - a value
+/// typed there - brings it back to the nearer end at once.
+#[test]
+fn a_drag_stays_inside_the_soft_range() {
+    let mut editor = TestEditor::new();
+    let value = place_value(&mut editor, "value.number");
+    editor
+        .run_command(SetEditingSpec {
+            node: value,
+            editing_spec: EditingSpec::of_soft_range(0.0, 1.0),
+        })
+        .unwrap();
+    editor.settle();
+    let start = first_number(&editor);
+    // Crossing the range in 20 cm: 0.05 per cm.
+    drag_by(&mut editor, start, &[vec2(3.0 * CM, 0.0); 10]);
+    assert_eq!(number_on(&editor, value), 1.0, "stopped at the range's end");
+
+    set_spin_button(&mut editor, 0, 5.0);
+    assert_eq!(
+        number_on(&editor, value),
+        5.0,
+        "a typed value goes past the range"
+    );
+    drag_by(&mut editor, start, &[vec2(CM, 0.0); 5]);
+    assert_eq!(number_on(&editor, value), 1.0, "brought back to the range");
 }
 
 /// Moving up while dragging speeds the drag up, down slows it down.
@@ -198,8 +228,8 @@ fn moving_up_while_dragging_speeds_it_up() {
         drag_by(&mut editor, start, &moves);
         number_on(&editor, value) - before
     };
-    let faster = moved_by(100.0);
-    let slower = moved_by(-100.0);
+    let faster = moved_by(315.0);
+    let slower = moved_by(-315.0);
     assert!(faster > 4.0 * slower, "up {faster}, down {slower}");
     assert!(slower > 0.0);
 }
