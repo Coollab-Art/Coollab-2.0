@@ -1,4 +1,5 @@
-use super::{UiGraph, UiNode, UiNodeIndex, interface_of, node_at};
+use super::place::SceneLowering;
+use super::{UiNode, UiNodeIndex, interface_of};
 use crate::ui_node_kind::image_working_encoding;
 use compiler::data_graph::DataGraph;
 use compiler::image::flat_color_image;
@@ -12,14 +13,14 @@ use compiler::{
 };
 use runtime::operations::prelude::{DataType, DtyColorImage};
 use runtime::{NodeId, ValueKey};
-use scene_format::{CallableScenes, SceneId};
+use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
     Accepts, Bundle, Conversion, InputSlotContract, Interface, Member, OutputSlotContract, Plug,
     PlugEnd, PlugTo, ResolvedConversion, Shape, SimpleType, SlotId, SlotPath, SlotType, plug,
     refusal_error,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Connects the inputs of `node` as `wiring` wires them, then plugs those
@@ -55,35 +56,34 @@ pub(super) struct Wire {
     conversion: Option<Conversion>,
 }
 
-/// What each wire into the UiNode at `index` carries, by the input or member
-/// it plugs into.
-pub(super) fn wires_into(
-    ui_graph: &UiGraph,
-    scenes: &CallableScenes,
-    graph: &mut DataGraph,
-    producers: &HashMap<UiNodeIndex, OutputPins>,
-    index: UiNodeIndex,
-) -> Result<BTreeMap<SlotPath, Wire>> {
-    let mut wired = BTreeMap::new();
-    for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
-        let outputs = producers
-            .get(&connection.from)
-            .internal_context("it is fed by a node that has not been built yet")?;
-        let producer = output_at(graph, outputs, &connection.from_output)
-            .with_context(|| format!("reading the wire into '{}'", connection.to_input))?;
-        let from_interface = interface_of(&node_at(ui_graph, connection.from)?.kind, scenes)?;
-        wired.insert(
-            connection.to_input.clone(),
-            Wire {
-                producer,
-                from_contract: from_interface
-                    .output_contract_at(&connection.from_output)
-                    .cloned(),
-                conversion: connection.conversion,
-            },
-        );
+impl SceneLowering<'_> {
+    /// What each wire into the UiNode at `index` carries, by the input or member it plugs into.
+    pub(super) fn wires_into(
+        &self,
+        graph: &mut DataGraph,
+        index: UiNodeIndex,
+    ) -> Result<BTreeMap<SlotPath, Wire>> {
+        let mut wired = BTreeMap::new();
+        for connection in (self.ui_graph.connections.iter()).filter(|wire| wire.to == index) {
+            let outputs = self
+                .built(connection.from)
+                .internal_context("it is fed by a node that has not been built yet")?;
+            let producer = output_at(graph, outputs, &connection.from_output)
+                .with_context(|| format!("reading the wire into '{}'", connection.to_input))?;
+            let from_interface = interface_of(&self.ui_node(connection.from)?.kind, self.scenes)?;
+            wired.insert(
+                connection.to_input.clone(),
+                Wire {
+                    producer,
+                    from_contract: from_interface
+                        .output_contract_at(&connection.from_output)
+                        .cloned(),
+                    conversion: connection.conversion,
+                },
+            );
+        }
+        Ok(wired)
     }
-    Ok(wired)
 }
 
 /// Connects each input of `node` that `wiring` wires or composes: from its
@@ -176,10 +176,10 @@ pub(super) struct NodeWires<'a> {
 }
 
 impl<'a> NodeWires<'a> {
-    /// What `wired` wires into `ui_node` of the authored scene `scene`, placing a scene of
+    /// What `wired` wires into `ui_node`, of the scene `lowering` lowers, placing a scene of
     /// `interface`: a wire into a member composes every Bundle above it, split or not.
     pub(super) fn new(
-        scene: SceneId,
+        lowering: &SceneLowering,
         ui_node: &UiNode,
         interface: &'a Interface,
         wired: &'a BTreeMap<SlotPath, Wire>,
@@ -188,7 +188,7 @@ impl<'a> NodeWires<'a> {
             .chain(wired.keys().flat_map(ancestors))
             .collect();
         Self {
-            scene,
+            scene: lowering.ui_graph.scene,
             node: ui_node.id,
             interface,
             wired,

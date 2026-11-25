@@ -10,7 +10,7 @@
 //! which no UiNode places. Every particle scene takes its minimum rate, on
 //! top of the highest its rules ask for (`rules_min_rate`). Placed in another
 //! particle scene, it is a pack, inlined into its host's system (`Pack`). See
-//! `particles.rs` in `ui_graph` for its lowering, and
+//! `ui_graph/particles/` for its lowering, and
 //! `279-Particle Scene.md`.
 
 use crate::RuleId;

@@ -73,8 +73,8 @@ use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use compiler::ir::UpdateRate;
 use compiler::particles::ParticleFilter;
-use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
-use place::{PlacedIn, place_ui_node};
+use compiler::pin::{OutputPin, TypedAtConstruction};
+use place::SceneLowering;
 use runtime::NodeId;
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
@@ -83,7 +83,7 @@ use slots::{
     SlotPath,
 };
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use utils::{Error, OptionExt, Result, internal_error, user_error};
 
@@ -257,14 +257,6 @@ enum InputsFrom {
     Defaults,
 }
 
-/// What lowering some UiNodes built: the graph, the outputs of each UiNode
-/// built, and the warnings of the UiNodes' scenes and wires.
-struct Lowered {
-    graph: DataGraph,
-    producers: HashMap<UiNodeIndex, OutputPins>,
-    warnings: Vec<Error>,
-}
-
 /// The `DataGraph` of `ui_graph` as a scene of `interface` (its
 /// `graph_interface`), compiled for `bound`: a parameter per input of
 /// `interface`, in order, read by its Input UiNode; an output per output, what is wired into its Output
@@ -304,31 +296,27 @@ pub fn build_scene_graph(
             .fix("add an Output node, and wire what the scene makes into it"));
     }
     let wanted: Vec<UiNodeIndex> = outputs.values().map(|(index, _)| *index).collect();
-    let mut lowered = lower(
+    let mut lowering = SceneLowering::new(
         ui_graph,
         scenes,
-        PlacedIn::compiled(AuthoredSceneKind::Graph),
-        &wanted,
-        graph,
-        &InputsFrom::Parameters(parameters),
-    )?;
+        AuthoredSceneKind::Graph,
+        &[],
+        InputsFrom::Parameters(parameters),
+    );
+    let warnings = lowering.lower(&mut graph, &wanted)?;
     for output in &interface.outputs {
         let (index, declaration) =
             outputs.get(&output.contract.id).with_internal_context(|| {
                 format!("no Output node declares '{}'", output.contract.id)
             })?;
-        let producer = lowered
-            .producers
-            .get(index)
+        let producer = (lowering.built(*index))
             .internal_context("an Output node was not built")?
             .output_pin()?;
         verify_shows_its_declared_kind(declaration, output, &bound.types, &producer)?;
-        lowered
-            .graph
-            .add_output(output.contract.id.as_str(), producer);
+        graph.add_output(output.contract.id.as_str(), producer);
     }
-    verify_reads_only_declared_roles(&lowered.graph, interface)?;
-    Ok((lowered.graph, lowered.warnings))
+    verify_reads_only_declared_roles(&graph, interface)?;
+    Ok((graph, warnings))
 }
 
 /// Errs, as our bug, when the image Output UiNode declaring `declaration`
@@ -387,66 +375,25 @@ pub fn build_preview_graph(
     previewed: UiNodeIndex,
     scenes: &CallableScenes,
 ) -> Result<(DataGraph, Vec<Error>)> {
-    let mut lowered = lower(
+    let mut graph = DataGraph::new();
+    let mut lowering = SceneLowering::new(
         ui_graph,
         scenes,
-        PlacedIn::compiled(AuthoredSceneKind::Graph),
-        &[previewed],
-        DataGraph::new(),
-        &InputsFrom::Defaults,
-    )?;
+        AuthoredSceneKind::Graph,
+        &[],
+        InputsFrom::Defaults,
+    );
+    let warnings = lowering.lower(&mut graph, &[previewed])?;
     // TODO(Editor) the output shown picked among the previewed UiNode's, as
     // the Preview tab picks among a scene's Output UiNodes.
     let outputs =
-        (lowered.producers.get(&previewed)).internal_context("the previewed node was not built")?;
+        (lowering.built(previewed)).internal_context("the previewed node was not built")?;
     let (_, output) = (outputs.iter())
         .find(|(_, output)| output.data_type().is_image())
         .or_else(|| outputs.iter().next())
         .internal_context("the previewed node has no output")?;
-    let output = output.clone();
-    lowered.graph.set_output(output);
-    Ok((lowered.graph, lowered.warnings))
-}
-
-/// The UiNodes `wanted` depend on, `placed_in` a scene, built into `graph`, producers first.
-fn lower(
-    ui_graph: &UiGraph,
-    scenes: &CallableScenes,
-    placed_in: PlacedIn,
-    wanted: &[UiNodeIndex],
-    mut graph: DataGraph,
-    inputs: &InputsFrom,
-) -> Result<Lowered> {
-    // Dependency-first, so a UiNode's producers already have an address by the
-    // time it is added: a `DataGraph` child may only reference earlier children.
-    let order = upstream_of(ui_graph, wanted)?;
-
-    let mut producers: HashMap<UiNodeIndex, OutputPins> = HashMap::new();
-    let mut warnings = Vec::new();
-    for index in order {
-        let at_node = |error: Error| match node_at(ui_graph, index) {
-            Ok(node) => error
-                .context(format!("the node '{}'", node.instance_label))
-                .attach(node.id),
-            Err(_) => error.context("the node '?'"),
-        };
-        let node_warnings = place_ui_node(
-            ui_graph,
-            scenes,
-            placed_in,
-            &mut graph,
-            &mut producers,
-            index,
-            inputs,
-        )
-        .map_err(|error| at_node(error.context("building it")))?;
-        warnings.extend(node_warnings.into_iter().map(at_node));
-    }
-    Ok(Lowered {
-        graph,
-        producers,
-        warnings,
-    })
+    graph.set_output(output.clone());
+    Ok((graph, warnings))
 }
 
 /// The pins of a UiNode of `kind`: those of the scene it places, or its own.
