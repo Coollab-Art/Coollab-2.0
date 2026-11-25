@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
-use slots::Encoding;
+use slots::{Encoding, MemberPath, Produces};
 use utils::Result;
 
 /// A column of `length` zeros on the GPU, each stored as `element`, the base
@@ -30,7 +30,10 @@ impl DtnZeroedBuffer {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type())]
+        vec![
+            OutputPinSpec::new("output", self.data_type())
+                .with_produces(vec![(MemberPath::root(), Produces::Fixed(self.element))]),
+        ]
     }
 }
 

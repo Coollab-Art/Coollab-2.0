@@ -2,7 +2,11 @@ use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
 use runtime::operations::prelude::*;
-use slots::{Encoding, IntWidth, MemberPath, Produces};
+use slots::{Accepts, Encoding, IntWidth, MemberPath, Produces};
+
+/// What every buffer a sort reads and outputs holds: `OpSortByKeys` sorts
+/// `u32`s alone, and the compiler refuses a buffer it knows holds others.
+const U32: Encoding = Encoding::Integer(IntWidth::U32);
 
 /// `values` sorted by its key words on the GPU (`OpSortByKeys`, whose doc
 /// says how). An output per key word output sorted, `key_N` (N its position
@@ -36,6 +40,7 @@ impl DtnSortByKeys {
             label: None,
             keys: Vec::new(),
         });
+        sort.values = sort.values.with_accepts(Accepts::List(vec![U32]));
         sort.add_key_word(key, bits, output);
         sort
     }
@@ -48,7 +53,8 @@ impl DtnSortByKeys {
         bits: KeyBits,
         output: KeyWordOutput,
     ) {
-        let mut pin = InputPin::new(format!("key_{}", self.keys.len()));
+        let mut pin = InputPin::new(format!("key_{}", self.keys.len()))
+            .with_accepts(Accepts::List(vec![U32]));
         pin.connect(key);
         self.keys.push(KeyWordSlot {
             key: pin,
@@ -65,12 +71,8 @@ impl DtnSortByKeys {
             .map(|word| word.key.name.as_str())
             .chain(["values"])
             .map(|name| {
-                OutputPinSpec::new(name, DtyBuffer::<DtyInteger>::data_type()).with_produces(vec![
-                    (
-                        MemberPath::root(),
-                        Produces::Fixed(Encoding::Integer(IntWidth::U32)),
-                    ),
-                ])
+                OutputPinSpec::new(name, DtyBuffer::<DtyInteger>::data_type())
+                    .with_produces(vec![(MemberPath::root(), Produces::Fixed(U32))])
             })
             .collect()
     }
@@ -93,8 +95,9 @@ impl TypedDataNode for DtnSortByKeys {
 mod tests {
     use super::*;
     use crate::data_graph::DataGraph;
-    use crate::ir::DtnParameterDyn;
+    use crate::ir::{DtnConstant, DtnParameterDyn, DtnZeroedBuffer};
     use crate::test_utils::compile_blocking;
+    use slots::prelude::IntegerValue;
 
     /// The sort of a grid: by (cell, element id), the cells below the
     /// capacity and wanted sorted, the element ids - a running birth count,
@@ -135,6 +138,33 @@ mod tests {
             })
             .unwrap();
         assert_eq!(sort.keys.len(), 2);
+    }
+
+    /// A sort keyed by a buffer of `i32`s is refused when compiling: a signed
+    /// key would sort its negatives after its positives, and no IrNode
+    /// converts a buffer. One of `u32`s compiles.
+    #[test]
+    fn a_key_word_known_not_of_u32s_is_refused() {
+        for (element, compiles) in [(IntWidth::I32, false), (IntWidth::U32, true)] {
+            let mut graph = DataGraph::new();
+            let mut zeroed = DtnZeroedBuffer::new(Encoding::Integer(element)).unwrap();
+            zeroed
+                .length
+                .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
+            let keys = graph
+                .add_node(zeroed)
+                .try_typed::<DtyBuffer<DtyInteger>>()
+                .unwrap();
+            let mut sort = DtnSortByKeys::new(keys.clone(), KeyBits::All, KeyWordOutput::Omitted);
+            sort.values.connect(keys);
+            let sorted = graph.add_node(sort);
+            graph.set_output(sorted.output_pin_named("values").unwrap());
+            assert_eq!(
+                compile_blocking(Box::new(graph)).is_ok(),
+                compiles,
+                "keys of {element:?}"
+            );
+        }
     }
 
     /// Only the key words wanted sorted are outputs, the values always.

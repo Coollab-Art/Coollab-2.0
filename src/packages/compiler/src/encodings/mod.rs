@@ -9,7 +9,9 @@
 //! accepted one; one a pass reads above level 0 gets a mip chain built in
 //! that encoding instead, which converts it too (`place_mip_chains`); a
 //! value arriving at a uniform field of another kind than the field stores (a
-//! date in a `vec4`, an enum in an `int`) to that kind. It runs once per
+//! date in a `vec4`, an enum in an `int`) to that kind. A buffer in an
+//! encoding the input does not accept is refused: no IrNode converts one.
+//! It runs once per
 //! unit, after expansion and before codegen, in `compile_unit`, the only way
 //! to codegen. A `Color` past 1 read by an input holding only [0, 1] is
 //! clamped by its conversion; `clamp_warning` warns when the clamp loses
