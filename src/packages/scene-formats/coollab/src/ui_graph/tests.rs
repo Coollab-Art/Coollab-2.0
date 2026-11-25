@@ -18,12 +18,22 @@ pub(super) const PACK: SceneId = SceneId::from_raw(20);
 /// `scenes` and the particle scene `PACK` of UiNodes of `kinds`, placing `rules`, made against
 /// them: a pack, placed in another particle scene; and `PACK` alone among the particle scenes.
 pub(super) fn with_pack(
-    mut scenes: CallableScenes,
+    scenes: CallableScenes,
     rules: &crate::ParticleRules,
     kinds: Vec<UiNodeKind>,
 ) -> (CallableScenes, crate::ParticleScenes) {
+    with_pack_of(scenes, rules, UiGraph::of_kinds(PACK, kinds))
+}
+
+/// As [`with_pack`], the particle scene `PACK` being `ui_graph`, its wires included.
+pub(super) fn with_pack_of(
+    mut scenes: CallableScenes,
+    rules: &crate::ParticleRules,
+    mut ui_graph: UiGraph,
+) -> (CallableScenes, crate::ParticleScenes) {
+    ui_graph.scene = PACK;
     let pack = Arc::new(crate::ParticleScene::new(
-        UiGraph::of_kinds(PACK, kinds),
+        ui_graph,
         compiler::particles::Dimension::Two,
         scenes.clone(),
         rules.clone(),

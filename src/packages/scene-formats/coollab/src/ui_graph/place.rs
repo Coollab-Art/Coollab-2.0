@@ -10,20 +10,22 @@ use crate::{
 };
 use compiler::data_graph::DataGraph;
 use compiler::ir::{DtnConstant, DtnForEachRow};
+use compiler::particles::MemberId;
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{BoundFunction, BoundSlots, convert_implicitly};
 use runtime::operations::prelude::DataType;
-use runtime::{CallSite, EntryDeclaration};
+use runtime::{CallSite, EntryDeclaration, NodeId};
 use scene_format::{CallableScenes, SceneId};
 use slots::{Accepts, BoundTypes, Interface, Placement, Shape, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
-/// One UiNode into the graph, its outputs recorded in `producers`, and its
-/// warnings.
+/// One UiNode into the graph, of a scene the pack UiNodes `packs` inline (none for the scene
+/// compiled), its outputs recorded in `producers`, and its warnings.
 pub(super) fn place_ui_node(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
+    packs: &[NodeId],
     graph: &mut DataGraph,
     producers: &mut HashMap<UiNodeIndex, OutputPins>,
     index: UiNodeIndex,
@@ -38,7 +40,7 @@ pub(super) fn place_ui_node(
             producers,
             index,
             None,
-            Some(CallSite::of_ui_node(ui_node.id)),
+            Some(MemberId::inside(packs, ui_node.id).call_site()),
         )?,
         UiNodeKind::Input(input) => {
             let producer = match inputs {

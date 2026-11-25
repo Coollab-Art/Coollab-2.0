@@ -311,6 +311,7 @@ pub fn build_scene_graph(
     let mut lowered = lower(
         ui_graph,
         scenes,
+        &[],
         &wanted,
         graph,
         &InputsFrom::Parameters(parameters),
@@ -393,6 +394,7 @@ pub fn build_preview_graph(
     let mut lowered = lower(
         ui_graph,
         scenes,
+        &[],
         &[previewed],
         DataGraph::new(),
         &InputsFrom::Defaults,
@@ -410,10 +412,12 @@ pub fn build_preview_graph(
     Ok((lowered.graph, lowered.warnings))
 }
 
-/// The UiNodes `wanted` depend on, built into `graph`, producers first.
+/// The UiNodes `wanted` depend on, built into `graph`, producers first: those of a scene the
+/// pack UiNodes `packs` inline (the outermost first), or of the scene compiled when it is empty.
 fn lower(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
+    packs: &[NodeId],
     wanted: &[UiNodeIndex],
     mut graph: DataGraph,
     inputs: &InputsFrom,
@@ -431,9 +435,16 @@ fn lower(
                 .attach(node.id),
             Err(_) => error.context("the node '?'"),
         };
-        let node_warnings =
-            place_ui_node(ui_graph, scenes, &mut graph, &mut producers, index, inputs)
-                .map_err(|error| at_node(error.context("building it")))?;
+        let node_warnings = place_ui_node(
+            ui_graph,
+            scenes,
+            packs,
+            &mut graph,
+            &mut producers,
+            index,
+            inputs,
+        )
+        .map_err(|error| at_node(error.context("building it")))?;
         warnings.extend(node_warnings.into_iter().map(at_node));
     }
     Ok(Lowered {

@@ -1468,7 +1468,7 @@ fn lower_scene(
         graph,
         producers,
         warnings,
-    } = lower(parts.ui_graph, parts.scenes, &wanted, graph, inputs)?;
+    } = lower(parts.ui_graph, parts.scenes, path, &wanted, graph, inputs)?;
     Ok((graph, producers, warnings))
 }
 
@@ -1717,7 +1717,7 @@ mod tests {
     use super::*;
     use crate::built_in_scenes;
     use crate::ui_graph::UiConnection;
-    use crate::ui_graph::tests::{PACK, with_pack};
+    use crate::ui_graph::tests::{PACK, with_pack, with_pack_of};
     use crate::{BuiltInScene, ParticleRuleText, RuleCall, RuleId, SceneCall};
     use compiler::particles::ColumnOverride;
     use glsl_utils::NAGA_STACK_SIZE;
@@ -2518,6 +2518,31 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
         let pack_site = |pack| CallSite {
             ui_node: NodeId::new(0, pack),
             inner: vec![NodeId::new(0, 2)],
+        };
+        assert_eq!(sites, [pack_site(1), pack_site(2)]);
+        compile(graph);
+    }
+
+    /// Two placements of a pack whose Table spawner a Table scene feeds place that scene twice:
+    /// two calls of call sites of their own, each located on its pack UiNode, which compile into
+    /// one system.
+    #[test]
+    fn two_placements_of_a_pack_place_the_scene_it_reads_twice() {
+        let rules = rules();
+        let (scenes, packs) = with_pack_of(scenes(), &rules, graph_of_words(vec![table_spawner()]));
+        let ui_graph = graph(vec![
+            UiNodeKind::Scene(SceneCall::new(PACK)),
+            UiNodeKind::Scene(SceneCall::new(PACK)),
+        ]);
+        let (graph, _) =
+            build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
+        let sites: Vec<CallSite> = (graph.nodes().iter())
+            .filter_map(|node| node.as_any().downcast_ref::<compiler::ir::DtnCall>())
+            .filter_map(|call| call.call_site.clone())
+            .collect();
+        let pack_site = |pack| CallSite {
+            ui_node: NodeId::new(0, pack),
+            inner: vec![NodeId::new(0, 1)],
         };
         assert_eq!(sites, [pack_site(1), pack_site(2)]);
         compile(graph);
