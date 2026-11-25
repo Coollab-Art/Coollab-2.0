@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_by_pin};
 use runtime::operations::prelude::*;
 use slots::{
-    BoundConversion, BoundReading, ColorLosses, Encoding, KindStep, MemberPath, Produces,
+    ResolvedConversion, ResolvedReading, ColorLosses, Encoding, KindStep, MemberPath, Produces,
     SimpleType, SlotType, WireReading,
 };
 
@@ -29,7 +29,7 @@ pub struct DtnConvertImage {
     /// luminance): only where the user graph asks one, read with the image's
     /// own encoding at runtime. Never `Radiance` shown as a `Color`, which
     /// is one of its `losses`.
-    pub reading: BoundReading,
+    pub reading: ResolvedReading,
     /// What its image is: what it received, or, through a wire's
     /// conversion, what the input it feeds reads. Only the encoding is
     /// converted at runtime; the type is the IR's.
@@ -70,10 +70,10 @@ impl DtnConvertImage {
 
     /// Converts as a wire does: `conversion` applied per pixel, which makes
     /// it an image of `output_type` (`convert_image_with`).
-    pub(crate) fn with_conversion(conversion: BoundConversion, output_type: SimpleType) -> Self {
+    pub(crate) fn with_conversion(conversion: ResolvedConversion, output_type: SimpleType) -> Self {
         let radiance = conversion.radiance_to_color();
         let reading = match conversion.reading.kind {
-            Some(KindStep::Reading(WireReading::RadianceToColor(_))) => BoundReading {
+            Some(KindStep::Reading(WireReading::RadianceToColor(_))) => ResolvedReading {
                 kind: None,
                 ..conversion.reading
             },
@@ -97,7 +97,7 @@ impl Default for DtnConvertImage {
             label: None,
             also_accepted: Vec::new(),
             losses: ColorLosses::default(),
-            reading: BoundReading::default(),
+            reading: ResolvedReading::default(),
             output_type: SimpleType::RADIANCE_IMAGE,
             runtime_clamp_warning: None,
             fitted: None,

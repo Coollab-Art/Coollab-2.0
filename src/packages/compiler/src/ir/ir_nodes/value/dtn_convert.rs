@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::BoundConversion;
+use slots::ResolvedConversion;
 use std::marker::PhantomData;
 
 /// The erased `Convert` payload stored in the graph: converts its input value to
@@ -13,7 +13,7 @@ use std::marker::PhantomData;
 pub struct ConvertNode {
     pub input: InputPin<TypedAtConstruction>,
     pub to: DataType,
-    pub conversion: BoundConversion,
+    pub conversion: ResolvedConversion,
 }
 
 impl ConvertNode {
@@ -31,7 +31,7 @@ impl ConvertNode {
 /// `conversion` for any other, then wire the `input` pin:
 /// ```ignore
 /// let mut rounded = DtnConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
-/// rounded.conversion = BoundConversion::of_reading(WireReading::NumberToInteger(Rounding::Ceil));
+/// rounded.conversion = ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Ceil));
 /// rounded.input.connect(producer)?;
 /// let rounded = graph.add_node(rounded);
 /// ```
@@ -43,7 +43,7 @@ impl ConvertNode {
 #[data_node(no_default)]
 pub struct DtnConvertTo<To: WithDataType> {
     pub input: InputPin<TypedAtConstruction>,
-    pub conversion: BoundConversion,
+    pub conversion: ResolvedConversion,
     to: PhantomData<To>,
 }
 
@@ -52,7 +52,7 @@ impl<To: WithDataType> DtnConvertTo<To> {
         let step = implicit_kind_step(&from, &To::data_type());
         Self {
             input: InputPin::new_typed("input", from),
-            conversion: BoundConversion::of_kind_step(step),
+            conversion: ResolvedConversion::of_kind_step(step),
             to: PhantomData,
         }
     }

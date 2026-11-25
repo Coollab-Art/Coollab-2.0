@@ -15,7 +15,7 @@ use crate::{
     Simulation, StoredRead, ValueKey, WriteOrigin, roles_only,
 };
 use slots::prelude::*;
-use slots::{BoundConversion, KindStep, Rounding, WireReading};
+use slots::{ResolvedConversion, KindStep, Rounding, WireReading};
 use slots::{InheritedRole, Role};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -297,7 +297,7 @@ fn int_from_an_op(pool: &mut Pool, id: &str) -> Operation {
             from: stored(pool, id, DataType::NUMBER),
         },
         to: DataType::INTEGER,
-        conversion: BoundConversion::of_kind_step(KindStep::Reading(WireReading::NumberToInteger(
+        conversion: ResolvedConversion::of_kind_step(KindStep::Reading(WireReading::NumberToInteger(
             Rounding::Round,
         ))),
     })
@@ -585,7 +585,7 @@ fn two_outputs_of_one_op_key_their_readers_apart() {
                 },
             },
             to: DataType::NUMBER,
-            conversion: BoundConversion::of_kind_step(KindStep::Subtype),
+            conversion: ResolvedConversion::of_kind_step(KindStep::Subtype),
         })
     };
     let function = FunctionCode {

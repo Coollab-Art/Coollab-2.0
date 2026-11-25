@@ -1,5 +1,5 @@
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, Backdrop, BoundFit, BoundReading, ColorLosses, ColorRange,
+    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ResolvedDomainFit, ResolvedReading, ColorLosses, ColorRange,
     ColorSpace, ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, KindStep,
     NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
     RadianceUnit, Rounding, TypeKind, WireReading,
@@ -132,11 +132,11 @@ impl TexelConversion {
 }
 
 /// How a filtered texel is read, in linear straight light, before it is
-/// encoded: a wire's bound reading (`slots::BoundReading`), per pixel.
+/// encoded: a wire's resolved reading (`slots::ResolvedReading`), per pixel.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelReading {
     pub kind: Option<PixelKindStep>,
-    pub fit: Option<BoundFit>,
+    pub fit: Option<ResolvedDomainFit>,
 }
 
 /// What a kind step does to a pixel.
@@ -168,7 +168,7 @@ const READING_FLAGS: [&str; 10] = [
 impl TexelReading {
     /// What an image encoded as `from` is read as, per pixel. Errs on a
     /// kind step no image is converted by.
-    pub fn new(reading: &BoundReading, from: &Encoding) -> Result<Self> {
+    pub fn new(reading: &ResolvedReading, from: &Encoding) -> Result<Self> {
         Ok(Self {
             kind: match &reading.kind {
                 Some(step) => pixel_kind_step(step, from)?,
@@ -189,9 +189,9 @@ impl TexelReading {
             PixelKindStep::Round(Rounding::Ceil) => "READ_CEIL",
         });
         let fit = self.fit.map(|fit| match fit {
-            BoundFit::Clamp { .. } => "FIT_CLAMP",
-            BoundFit::Wrap { .. } => "FIT_WRAP",
-            BoundFit::Remap(_) => "FIT_AFFINE",
+            ResolvedDomainFit::Clamp { .. } => "FIT_CLAMP",
+            ResolvedDomainFit::Wrap { .. } => "FIT_WRAP",
+            ResolvedDomainFit::Remap(_) => "FIT_AFFINE",
         });
         [kind, fit]
             .into_iter()
@@ -218,9 +218,9 @@ impl TexelReading {
     /// `FIT_AFFINE`'s scale and offset.
     fn fit_params(self) -> [f32; 4] {
         match self.fit {
-            Some(BoundFit::Clamp { min, max }) => [min.0 as f32, max.0 as f32, 0., 0.],
-            Some(BoundFit::Wrap { start, period }) => [start.0 as f32, period.0 as f32, 0., 0.],
-            Some(BoundFit::Remap(affine)) => affine_params(affine),
+            Some(ResolvedDomainFit::Clamp { min, max }) => [min.0 as f32, max.0 as f32, 0., 0.],
+            Some(ResolvedDomainFit::Wrap { start, period }) => [start.0 as f32, period.0 as f32, 0., 0.],
+            Some(ResolvedDomainFit::Remap(affine)) => affine_params(affine),
             None => [0.; 4],
         }
     }
@@ -740,7 +740,7 @@ mod tests {
     /// losses do.
     #[test]
     fn radiance_shown_as_a_color_is_no_reading() {
-        let reading = BoundReading {
+        let reading = ResolvedReading {
             kind: Some(KindStep::Reading(WireReading::RadianceToColor(
                 RadianceToColor::Tonemap,
             ))),

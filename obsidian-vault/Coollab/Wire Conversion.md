@@ -3,7 +3,7 @@
 What a wire between two UiNodes converts is `slots::plug`'s answer (a `slots::Offer`, a wire storing a `slots::Conversion`); the decisions are in `254-Encodings as Contracts.md` and `264-Wire Conversions.md`. Friction met while building it:
 
 - **No value without alpha.** Every colour `Value`'s `DataType` has alpha (`value_kind_data_type!`), so a wire's alpha step into a colour value without alpha has no type to produce: `convert_with` refuses it. Only images can lose their alpha on a wire today.
-- **Domain bounds are `f64` for every kind**, so an integer's fit computes its own whole bounds and inclusive period (`BoundFit::new`'s `kind`). Bounds as values of the slot's own type would remove the flag (the `TODO(Slots)` on `Bound`).
+- **Domain bounds are `f64` for every kind**, so an integer's fit computes its own whole bounds and inclusive period (`ResolvedDomainFit::new`'s `kind`). Bounds as values of the slot's own type would remove the flag (the `TODO(Slots)` on `Bound`).
 - **A wire into a Bundle or a column converts nothing yet**: `plug` lets one through only as it is (`TODO(Slots)` on `plug_as_is`), so an integer member into a number one is refused.
 - **An ISF size expression still converts a bool or an enum itself** (`pass_nodes.rs`), since VVISF reads any numeric INPUT there: a subtype goes through `connect`, the rest through `convert_implicitly`. A `ShaderStorage` step the pass inserts for any input reading a number would remove the special case?
 - **Remap bounds are compile-time constants**, so dragging a wire's range recompiles at each change: runtime bounds wait for the value store ([[Variable]]).

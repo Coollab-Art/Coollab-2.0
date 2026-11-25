@@ -522,11 +522,11 @@ fn read_as_rgba8(
     pull: u64,
     image: &ImageData,
     target: &Encoding,
-    conversion: &slots::BoundConversion,
+    conversion: &slots::ResolvedConversion,
 ) -> Vec<[u8; 4]> {
     let radiance = conversion.radiance_to_color();
     let reading = match radiance {
-        Some(_) => slots::BoundReading::default(),
+        Some(_) => slots::ResolvedReading::default(),
         None => conversion.reading,
     };
     in_frame(runtime, store, pull, |ctx| {
@@ -562,7 +562,7 @@ fn read_hdr(levels: [f32; 2], reading: slots::WireReading) -> Vec<[u8; 4]> {
         1,
         &hdr,
         &Encoding::SRGB_U8_STRAIGHT,
-        &slots::BoundConversion::of_reading(reading),
+        &slots::ResolvedConversion::of_reading(reading),
     )
 }
 
@@ -587,7 +587,7 @@ fn an_hdr_image_is_tonemapped_per_pixel() {
 }
 
 /// A reading gives on a pixel what it gives on a value: the CPU and the GPU
-/// apply the same numbers (`slots::BoundFit`, `slots::Affine`), each read in
+/// apply the same numbers (`slots::ResolvedDomainFit`, `slots::Affine`), each read in
 /// linear light.
 #[test]
 fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
@@ -597,10 +597,10 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
         ColorValue, IntegerValue, NormalizedValue, NumberValue, RadianceValue, Value,
     };
     use slots::{
-        Bound, BoundConversion, BoundFit, BoundReading, ColorToNumber, Domain, DomainFit, KindStep,
+        Bound, ResolvedConversion, ResolvedDomainFit, ResolvedReading, ColorToNumber, Domain, DomainFit, KindStep,
         NormalizedToNumber, RadianceToColor, Rounding, TypeKind, ValueRange, WireReading,
     };
-    let fit = |fit, domain: Domain, kind| Some(BoundFit::new(fit, &domain, kind).unwrap());
+    let fit = |fit, domain: Domain, kind| Some(ResolvedDomainFit::new(fit, &domain, kind).unwrap());
     let half_open = Domain::new(Bound::inclusive(0.2), Bound::exclusive(0.6)).unwrap();
     let middle = Domain::inclusive(0.25, 0.75).unwrap();
     let reading = |reading| Some(KindStep::Reading(reading));
@@ -610,12 +610,12 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
         ColorValue::new(red, green, blue, 1.)
     };
     // Each pixel, the value it stands for, the value's target and the reading.
-    let cases: Vec<([f32; 3], Value, DataType, BoundReading)> = vec![
+    let cases: Vec<([f32; 3], Value, DataType, ResolvedReading)> = vec![
         (
             [0.9; 3],
             Value::Number(NumberValue(0.9)),
             DataType::NUMBER,
-            BoundReading {
+            ResolvedReading {
                 kind: None,
                 fit: fit(DomainFit::Clamp, middle, TypeKind::Number),
             },
@@ -624,7 +624,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [0.9; 3],
             Value::Number(NumberValue(0.9)),
             DataType::NUMBER,
-            BoundReading {
+            ResolvedReading {
                 kind: None,
                 fit: fit(DomainFit::Clamp, half_open, TypeKind::Number),
             },
@@ -633,7 +633,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [0.7; 3],
             Value::Number(NumberValue(0.7)),
             DataType::NUMBER,
-            BoundReading {
+            ResolvedReading {
                 kind: None,
                 fit: fit(DomainFit::Wrap, half_open, TypeKind::Number),
             },
@@ -642,7 +642,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [-0.3; 3],
             Value::Number(NumberValue(-0.3)),
             DataType::NUMBER,
-            BoundReading {
+            ResolvedReading {
                 kind: None,
                 fit: fit(DomainFit::Wrap, half_open, TypeKind::Number),
             },
@@ -651,7 +651,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [1.5; 3],
             Value::Number(NumberValue(1.5)),
             DataType::NUMBER,
-            BoundReading {
+            ResolvedReading {
                 kind: None,
                 fit: fit(
                     DomainFit::Remap(ValueRange::new(0., 2.)),
@@ -664,7 +664,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [1.; 3],
             Value::Integer(IntegerValue(1)),
             DataType::INTEGER,
-            BoundReading {
+            ResolvedReading {
                 kind: None,
                 fit: fit(
                     DomainFit::Wrap,
@@ -677,7 +677,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [0.7; 3],
             Value::Number(NumberValue(0.7)),
             DataType::INTEGER,
-            BoundReading {
+            ResolvedReading {
                 kind: reading(WireReading::NumberToInteger(Rounding::Floor)),
                 fit: None,
             },
@@ -686,7 +686,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [0.3; 3],
             Value::Number(NumberValue(0.3)),
             DataType::INTEGER,
-            BoundReading {
+            ResolvedReading {
                 kind: reading(WireReading::NumberToInteger(Rounding::Ceil)),
                 fit: None,
             },
@@ -695,7 +695,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [0.25; 3],
             Value::Normalized(NormalizedValue(0.25)),
             DataType::NUMBER,
-            BoundReading {
+            ResolvedReading {
                 kind: reading(WireReading::NormalizedToNumber(NormalizedToNumber::Remap(
                     ValueRange::new(0.2, 0.8),
                 ))),
@@ -706,7 +706,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [0.2, 0.5, 0.9],
             Value::Color(srgb([0.2, 0.5, 0.9])),
             DataType::NUMBER,
-            BoundReading {
+            ResolvedReading {
                 kind: reading(WireReading::ColorToNumber(ColorToNumber::Luminance)),
                 fit: None,
             },
@@ -715,7 +715,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [0.2, 0.5, 0.9],
             Value::Color(srgb([0.2, 0.5, 0.9])),
             DataType::NUMBER,
-            BoundReading {
+            ResolvedReading {
                 kind: reading(WireReading::ColorToNumber(ColorToNumber::Average)),
                 fit: None,
             },
@@ -724,7 +724,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [2., 0.5, 0.1],
             Value::Radiance(RadianceValue::new(2., 0.5, 0.1, 1.)),
             DataType::COLOR,
-            BoundReading {
+            ResolvedReading {
                 kind: reading(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
                 fit: None,
             },
@@ -733,7 +733,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [1.5, 0.5, -0.2],
             Value::Radiance(RadianceValue::new(1.5, 0.5, -0.2, 1.)),
             DataType::COLOR,
-            BoundReading {
+            ResolvedReading {
                 kind: reading(WireReading::RadianceToColor(RadianceToColor::Clamp)),
                 fit: None,
             },
@@ -742,7 +742,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             [0.6, 0.2, 0.05],
             Value::Radiance(RadianceValue::new(0.6, 0.2, 0.05, 1.)),
             DataType::NUMBER,
-            BoundReading {
+            ResolvedReading {
                 kind: reading(WireReading::ColorToNumber(ColorToNumber::Luminance)),
                 fit: None,
             },
@@ -775,7 +775,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
                 ))),
                 encoding,
             );
-            let subtype = BoundReading {
+            let subtype = ResolvedReading {
                 kind: Some(KindStep::Subtype),
                 fit: None,
             };
@@ -787,7 +787,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
         .map(|linear| {
             let encoded = srgb(linear);
             let image = float_pixel([encoded.r, encoded.g, encoded.b, 1.], ColorValue::ENCODING);
-            let subtype = BoundReading {
+            let subtype = ResolvedReading {
                 kind: Some(KindStep::Subtype),
                 fit: None,
             };
@@ -801,7 +801,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
                 from: crate::operations::prelude::Operand::Parameter(0),
             },
             to,
-            conversion: BoundConversion {
+            conversion: ResolvedConversion {
                 alpha: None,
                 reading: bound,
             },

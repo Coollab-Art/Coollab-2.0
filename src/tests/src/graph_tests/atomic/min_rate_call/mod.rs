@@ -15,7 +15,7 @@ use compiler::pin::{InputPinGroup, OutputPin};
 use runtime::operations::prelude::{DataType, DtyFrequency, DtyNumber, FloatTextFormat, StateId};
 use slots::prelude::*;
 use slots::{
-    BoundConversion, BoundTypes, ClockRole, EditingSpec, InheritedRole, InputSlot, Interface,
+    ResolvedConversion, BoundTypes, ClockRole, EditingSpec, InheritedRole, InputSlot, Interface,
     OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, TimeUnit, TypeKind, WireReading,
 };
 use std::num::NonZeroUsize;
@@ -66,7 +66,7 @@ fn spring() -> DataGraph {
         let frame_delta = spring.role_parameter(&InheritedRole::Clock(ClockRole::FrameDelta));
         let mut in_seconds = DtnConvertTo::<DtyNumber>::new_from(DataType::DURATION);
         in_seconds.conversion =
-            BoundConversion::of_reading(WireReading::DurationToNumber(TimeUnit::Seconds));
+            ResolvedConversion::of_reading(WireReading::DurationToNumber(TimeUnit::Seconds));
         in_seconds
             .input
             .connect(frame_delta)

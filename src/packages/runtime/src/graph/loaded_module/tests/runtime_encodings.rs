@@ -11,7 +11,7 @@ use crate::operations::{
     OpUninitializedImage, TargetFormat,
 };
 use slots::{
-    AlphaEncoding, BoundReading, ColorLosses, ColorRange, ColorSpace, ColorStorage, Encoding,
+    AlphaEncoding, ResolvedReading, ColorLosses, ColorRange, ColorSpace, ColorStorage, Encoding,
     FloatWidth, SlotType, TypeKind,
 };
 
@@ -207,7 +207,7 @@ fn a_clamp_known_only_at_runtime_warns_at_runtime() {
             target: InputPin::new(target),
             also_accepted: Vec::new(),
             losses: ColorLosses::default(),
-            reading: BoundReading::default(),
+            reading: ResolvedReading::default(),
             fitted: None,
             runtime_clamp_warning: Some(clamped_reading()),
         })

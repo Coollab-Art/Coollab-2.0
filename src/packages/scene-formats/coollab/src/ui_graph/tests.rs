@@ -586,7 +586,7 @@ mod scenes_of_numbers {
     use scene_format::SceneFormat;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
-        Accepts, BoundFit, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot,
+        Accepts, ResolvedDomainFit, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot,
         InputSlotContract, IntWidth, Interface, KindStep, NormalizedToNumber, NormalizedWidth,
         OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, TypeKind, WireReading,
     };
@@ -1251,7 +1251,7 @@ mod scenes_of_numbers {
         assert_eq!(clamped.conversion.reading.kind, Some(KindStep::Narrowed));
         assert!(matches!(
             clamped.conversion.reading.fit,
-            Some(BoundFit::Clamp { .. })
+            Some(ResolvedDomainFit::Clamp { .. })
         ));
         let wrap = Conversion {
             domain: Some(DomainFit::Wrap),
@@ -1260,7 +1260,7 @@ mod scenes_of_numbers {
         let wrapped = conversion_into(&number_into_level(Some(wrap)), "takes level");
         assert!(matches!(
             wrapped.conversion.reading.fit,
-            Some(BoundFit::Wrap { .. })
+            Some(ResolvedDomainFit::Wrap { .. })
         ));
     }
 
@@ -1279,7 +1279,7 @@ mod scenes_of_numbers {
         let clamped = conversion_into(&previewed, "takes level");
         assert!(matches!(
             clamped.conversion.reading.fit,
-            Some(BoundFit::Clamp { .. })
+            Some(ResolvedDomainFit::Clamp { .. })
         ));
     }
 

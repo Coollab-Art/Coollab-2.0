@@ -2,7 +2,7 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    BoundConversion, BoundFit, ColorToNumber, FrequencyUnit, KindStep, NormalizedToNumber,
+    ResolvedConversion, ResolvedDomainFit, ColorToNumber, FrequencyUnit, KindStep, NormalizedToNumber,
     REC_709_LUMINANCE_WEIGHTS, RadianceToColor, Rounding, SlotType, TimeUnit, TypeKind,
     WireReading, bool_as_number, number_as_bool,
 };
@@ -10,7 +10,7 @@ use utils::ImageSize;
 
 /// A value converted into a `to`: its alpha removed, its kind converted,
 /// then fitted into a domain, each part present only where the conversion
-/// needs it (`slots::BoundConversion`). Each part is matched exhaustively, so
+/// needs it (`slots::ResolvedConversion`). Each part is matched exhaustively, so
 /// a new conversion is a compile error until it is performed here. A subtype
 /// or the kind a shader stores a value as (`KindStep::Subtype`,
 /// `ShaderStorage`) converts the one way there is, `ImageSize` -> `Vector2`
@@ -20,7 +20,7 @@ use utils::ImageSize;
 pub struct OpConvert {
     pub input: UntypedInputPin,
     pub to: DataType,
-    pub conversion: BoundConversion,
+    pub conversion: ResolvedConversion,
 }
 
 impl Execute for OpConvert {
@@ -424,7 +424,7 @@ fn number_of(value: &Value) -> Option<f64> {
 }
 
 /// `value` fitted into its domain, as a value of the same kind.
-fn fitted_value(value: &Value, fit: BoundFit) -> Result<Value> {
+fn fitted_value(value: &Value, fit: ResolvedDomainFit) -> Result<Value> {
     let kind = value.kind();
     number_of(value)
         .and_then(|number| value_of_kind(kind, fit.fitted(number)))
@@ -503,7 +503,7 @@ fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{Backdrop, BoundReading, Domain, DomainFit, Tempo, TruthThreshold, ValueRange};
+    use slots::{Backdrop, ResolvedReading, Domain, DomainFit, Tempo, TruthThreshold, ValueRange};
     use strum::IntoEnumIterator;
 
     fn op(to: DataType, kind: Option<KindStep>) -> OpConvert {
@@ -512,9 +512,9 @@ mod tests {
                 from: Operand::Parameter(0),
             },
             to,
-            conversion: BoundConversion {
+            conversion: ResolvedConversion {
                 alpha: None,
-                reading: BoundReading { kind, fit: None },
+                reading: ResolvedReading { kind, fit: None },
             },
         }
     }
@@ -670,7 +670,7 @@ mod tests {
     fn a_number_narrowed_into_a_normalized_is_one() {
         let mut narrowed = op(DataType::NORMALIZED, Some(KindStep::Narrowed));
         narrowed.conversion.reading.fit =
-            Some(BoundFit::new(DomainFit::Clamp, &Domain::UNIT, TypeKind::Normalized).unwrap());
+            Some(ResolvedDomainFit::new(DomainFit::Clamp, &Domain::UNIT, TypeKind::Normalized).unwrap());
         assert_eq!(
             narrowed.converted(&Value::Number(NumberValue(3.))).unwrap(),
             Value::Normalized(NormalizedValue(1.))
@@ -871,7 +871,7 @@ mod tests {
             WireReading::ColorToNumber(ColorToNumber::Luminance),
         );
         luminance.conversion.alpha = Some(AlphaRemoval::CompositeOver(Backdrop::BLACK));
-        luminance.conversion.reading.fit = Some(BoundFit::Clamp {
+        luminance.conversion.reading.fit = Some(ResolvedDomainFit::Clamp {
             min: 0.0.into(),
             max: 1.0.into(),
         });

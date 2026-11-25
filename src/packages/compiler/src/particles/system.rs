@@ -34,7 +34,7 @@ use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::prelude::FrequencyValue;
 use slots::{
-    Accepts, BoundConversion, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
+    Accepts, ResolvedConversion, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
     FloatWidth, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member,
     OutputSlot, OutputSlotContract, Produces, Role, SimpleType, SlotId, SlotType, Table, TimeUnit,
     TypeKind, WireReading,
@@ -1442,7 +1442,7 @@ pub(super) fn seconds(
 ) -> Result<OutputPin<DtyNumber>> {
     let mut in_seconds = DtnConvertTo::<DtyNumber>::new_from(DataType::DURATION);
     in_seconds.conversion =
-        BoundConversion::of_reading(WireReading::DurationToNumber(TimeUnit::Seconds));
+        ResolvedConversion::of_reading(WireReading::DurationToNumber(TimeUnit::Seconds));
     in_seconds.input.connect(duration)?;
     Ok(graph.add_node(in_seconds))
 }

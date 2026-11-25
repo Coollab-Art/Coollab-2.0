@@ -7,7 +7,7 @@ use runtime::gpu::texel_conversion::luminance_wgsl;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
-    Accepts, AlphaEncoding, BoundConversion, Bundle, BundleContract, ElementRole, Encoding,
+    Accepts, AlphaEncoding, ResolvedConversion, Bundle, BundleContract, ElementRole, Encoding,
     EnumValueBridge, FloatWidth, IntWidth, KindStep, Member, OutputSlotContract, Produces, Role,
     Rounding, Shape, SimpleType, SlotId, SlotType, Table, WireReading, linear_float_image_encoding,
 };
@@ -163,7 +163,7 @@ impl TypedDataNode for DtnImagePixels {
             };
             let mut whole = DtnConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
             whole.conversion =
-                BoundConversion::of_reading(WireReading::NumberToInteger(Rounding::Ceil));
+                ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Ceil));
             whole.input.connect(number)?;
             Ok(graph.add_node(whole))
         };
@@ -183,7 +183,7 @@ impl TypedDataNode for DtnImagePixels {
         let keep_by = {
             let mut position = DtnConvertTo::<DtyInteger>::new_from(DataType::ENUM);
             position.conversion =
-                BoundConversion::of_kind_step(KindStep::enum_position::<KeepPixelsBy>());
+                ResolvedConversion::of_kind_step(KindStep::enum_position::<KeepPixelsBy>());
             position.input.connect(self.keep_by.require_producer()?)?;
             graph.add_node(position)
         };

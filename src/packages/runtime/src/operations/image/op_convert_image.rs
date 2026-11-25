@@ -1,7 +1,7 @@
 use crate::operations::gpu::encoding_from_pin;
 use crate::prelude::*;
 use crate::{Converted, NodeId, attached_to_ui_node};
-use slots::{BoundReading, ColorLosses};
+use slots::{ResolvedReading, ColorLosses};
 use utils::{Error, user_error};
 
 /// `image` in the `target` encoding and, `fitted`, at its size, placed and
@@ -18,7 +18,7 @@ pub struct OpConvertImage {
     /// accepts. Only when not `fitted`, and reading nothing at runtime.
     pub also_accepted: Vec<Encoding>,
     pub losses: ColorLosses,
-    pub reading: BoundReading,
+    pub reading: ResolvedReading,
     #[input_pins]
     pub fitted: Option<FitTo>,
     /// Who to warn when it clamps a `Color` past 1 into `target`: only for an

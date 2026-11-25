@@ -295,7 +295,7 @@ mod tests {
         Produces, RadianceToColor, SimpleType, SlotId,
     };
     use slots::{
-        Accepts, BoundConversion, BoundReading, Encoding, RadianceUnit, SlotType, TypeKind,
+        Accepts, ResolvedConversion, ResolvedReading, Encoding, RadianceUnit, SlotType, TypeKind,
         WireReading,
     };
 
@@ -643,7 +643,7 @@ mod tests {
                 convert_image_with(
                     graph,
                     image,
-                    BoundConversion::of_reading(WireReading::RadianceToColor(
+                    ResolvedConversion::of_reading(WireReading::RadianceToColor(
                         RadianceToColor::Clamp,
                     )),
                     SimpleType::COLOR_IMAGE,
@@ -665,7 +665,7 @@ mod tests {
             panic!("only the wire converts: {conversions:?}");
         };
         assert_eq!(wire.losses.radiance, Some(RadianceToColor::Clamp));
-        assert_eq!(wire.reading, BoundReading::default());
+        assert_eq!(wire.reading, ResolvedReading::default());
     }
 
     /// A callee's output declared the same as an input is what that input

@@ -10,7 +10,7 @@ use crate::ir::{DtnConstant, DtnConvertImage, DtnConvertTo};
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::ImageEncodingValue;
-use slots::{BoundConversion, Encoding, RadianceToColor, SimpleType};
+use slots::{ResolvedConversion, Encoding, RadianceToColor, SimpleType};
 use utils::{Result, internal_error};
 
 /// Inserts a `DtnConvertTo` converting `producer` to `to` the one way the
@@ -23,7 +23,7 @@ pub fn convert_implicitly(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let producer = producer.into_output_pin();
     let step = implicit_kind_step(&producer.data_type(), &to);
-    convert_with(graph, producer, to, BoundConversion::of_kind_step(step))
+    convert_with(graph, producer, to, ResolvedConversion::of_kind_step(step))
 }
 
 macro_rules! define_convert_with {
@@ -37,7 +37,7 @@ macro_rules! define_convert_with {
             graph: &mut impl GraphBuilder,
             producer: impl IntoOutputPin,
             to: DataType,
-            conversion: BoundConversion,
+            conversion: ResolvedConversion,
         ) -> Result<OutputPin<TypedAtConstruction>> {
             let producer = producer.into_output_pin();
             let from = producer.data_type();
@@ -62,7 +62,7 @@ slots::for_each_value_variant!(define_convert_with);
 pub fn convert_image_with(
     graph: &mut impl GraphBuilder,
     producer: impl IntoOutputPin,
-    conversion: BoundConversion,
+    conversion: ResolvedConversion,
     to: SimpleType,
     target: Encoding,
 ) -> Result<OutputPin<TypedAtConstruction>> {

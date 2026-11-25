@@ -15,7 +15,7 @@ use runtime::{NodeId, ValueKey};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::ColorValue;
 use slots::{
-    Accepts, BoundConversion, Bundle, Conversion, InputSlotContract, Interface, Member,
+    Accepts, ResolvedConversion, Bundle, Conversion, InputSlotContract, Interface, Member,
     OutputSlotContract, Plug, PlugEnd, PlugTo, Shape, SimpleType, SlotId, SlotPath, SlotType, plug,
     refusal_error,
 };
@@ -283,7 +283,7 @@ pub(super) fn converted_producer(
 fn converted_image(
     graph: &mut DataGraph,
     wire: &Wire,
-    conversion: BoundConversion,
+    conversion: ResolvedConversion,
     to_simple: &SimpleType,
     target: &Target,
 ) -> Result<OutputPin<TypedAtConstruction>> {

@@ -9,7 +9,7 @@ use compiler::ir::*;
 use compiler::pin::IntoOutputPin;
 use runtime::operations::prelude::*;
 use slots::prelude::*;
-use slots::{BoundConversion, NormalizedToNumber, ValueRange, WireReading};
+use slots::{ResolvedConversion, NormalizedToNumber, ValueRange, WireReading};
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -17,7 +17,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let level = graph.add_node(DtnConstant::new(NormalizedValue(0.25)));
     let remapped = {
         let mut remapped = DtnConvertTo::<DtyNumber>::new_from(DataType::NORMALIZED);
-        remapped.conversion = BoundConversion::of_reading(WireReading::NormalizedToNumber(
+        remapped.conversion = ResolvedConversion::of_reading(WireReading::NormalizedToNumber(
             NormalizedToNumber::Remap(ValueRange::new(0.2, 1.)),
         ));
         remapped.input.connect(level)?;

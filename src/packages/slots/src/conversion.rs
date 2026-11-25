@@ -221,26 +221,26 @@ pub struct Affine {
     pub offset: FloatBits<f64>,
 }
 
-/// A conversion as an op applies it: each part resolved, its fit bound to
+/// A conversion as an op applies it: each part resolved, its fit against
 /// the target's domain.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct BoundConversion {
+pub struct ResolvedConversion {
     pub alpha: Option<AlphaRemoval>,
-    pub reading: BoundReading,
+    pub reading: ResolvedReading,
 }
 
-/// What a bound conversion does to each value once its alpha is gone: an
+/// What a resolved conversion does to each value once its alpha is gone: an
 /// image's conversion applies it per pixel.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct BoundReading {
+pub struct ResolvedReading {
     pub kind: Option<KindStep>,
-    pub fit: Option<BoundFit>,
+    pub fit: Option<ResolvedDomainFit>,
 }
 
-/// A domain fit bound to the domain it fits into, its numbers worked out
+/// A domain fit resolved against the domain it fits into, its numbers worked out
 /// once: what a value's conversion and an image's per pixel both apply.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum BoundFit {
+pub enum ResolvedDomainFit {
     /// Into `min..=max`, an open end infinite.
     Clamp {
         min: FloatBits<f64>,
@@ -375,21 +375,21 @@ impl Offer {
 
     /// `choice`, which it admits, as an op applies it. Errs on a domain
     /// holding no value of the target's kind.
-    pub fn bound(&self, choice: &Conversion) -> Result<BoundConversion> {
+    pub fn bound(&self, choice: &Conversion) -> Result<ResolvedConversion> {
         let kind = match (self.kind, choice.kind) {
             (Some(KindStep::Reading(_)), Some(reading)) => Some(KindStep::Reading(reading)),
             (kind, _) => kind,
         };
         let fit = match (choice.domain, &self.fit_into, self.target) {
-            (Some(fit), Some(domain), Some((kind, _))) => Some(BoundFit::new(fit, domain, kind)?),
+            (Some(fit), Some(domain), Some((kind, _))) => Some(ResolvedDomainFit::new(fit, domain, kind)?),
             (Some(_), _, _) => return Err(internal_error!("a domain fit into no domain")),
             (None, _, _) => None,
         };
-        Ok(BoundConversion {
+        Ok(ResolvedConversion {
             alpha: self
                 .alpha_removal
                 .map(|removal| choice.alpha.unwrap_or(removal)),
-            reading: BoundReading { kind, fit },
+            reading: ResolvedReading { kind, fit },
         })
     }
 
@@ -427,12 +427,12 @@ impl Applied {
     }
 }
 
-impl BoundConversion {
+impl ResolvedConversion {
     /// Converting the kind alone.
     pub fn of_kind_step(step: KindStep) -> Self {
         Self {
             alpha: None,
-            reading: BoundReading {
+            reading: ResolvedReading {
                 kind: Some(step),
                 fit: None,
             },
@@ -544,7 +544,7 @@ impl DomainFit {
     }
 }
 
-impl BoundFit {
+impl ResolvedDomainFit {
     /// `fit` into `domain`, for a value of `kind`: an excluded bound clamps
     /// one `f32` step inside it, the coarsest precision reading it, and an
     /// integer to the whole values inside, among which it wraps. Errs on a
@@ -573,7 +573,7 @@ impl BoundFit {
         }
         let unbounded = || internal_error!("a {fit:?} fit into {domain:?}, open at one end");
         Ok(match fit {
-            DomainFit::Clamp => BoundFit::Clamp {
+            DomainFit::Clamp => ResolvedDomainFit::Clamp {
                 min: FloatBits(min),
                 max: FloatBits(max),
             },
@@ -585,12 +585,12 @@ impl BoundFit {
                     range.max.0 - range.min.0
                 };
                 if period > 0. {
-                    BoundFit::Wrap {
+                    ResolvedDomainFit::Wrap {
                         start: FloatBits(min),
                         period: FloatBits(period),
                     }
                 } else {
-                    BoundFit::Clamp {
+                    ResolvedDomainFit::Clamp {
                         min: FloatBits(min),
                         max: FloatBits(max),
                     }
@@ -600,7 +600,7 @@ impl BoundFit {
                 if !domain.is_bounded() {
                     return Err(unbounded());
                 }
-                BoundFit::Remap(range.onto(min, max))
+                ResolvedDomainFit::Remap(range.onto(min, max))
             }
         })
     }
@@ -608,9 +608,9 @@ impl BoundFit {
     /// `value` fitted.
     pub fn fitted(self, value: f64) -> f64 {
         match self {
-            BoundFit::Clamp { min, max } => value.max(min.0).min(max.0),
-            BoundFit::Wrap { start, period } => start.0 + (value - start.0).rem_euclid(period.0),
-            BoundFit::Remap(affine) => affine.applied(value),
+            ResolvedDomainFit::Clamp { min, max } => value.max(min.0).min(max.0),
+            ResolvedDomainFit::Wrap { start, period } => start.0 + (value - start.0).rem_euclid(period.0),
+            ResolvedDomainFit::Remap(affine) => affine.applied(value),
         }
     }
 }
@@ -701,11 +701,11 @@ pub fn number_as_bool(number: f64, threshold: TruthThreshold) -> bool {
 mod tests {
     use super::*;
 
-    fn bound(fit: DomainFit, domain: Domain, kind: TypeKind) -> BoundFit {
-        BoundFit::new(fit, &domain, kind).unwrap()
+    fn bound(fit: DomainFit, domain: Domain, kind: TypeKind) -> ResolvedDomainFit {
+        ResolvedDomainFit::new(fit, &domain, kind).unwrap()
     }
 
-    fn number_fit(fit: DomainFit, min: f64, max: f64) -> BoundFit {
+    fn number_fit(fit: DomainFit, min: f64, max: f64) -> ResolvedDomainFit {
         bound(fit, Domain::inclusive(min, max).unwrap(), TypeKind::Number)
     }
 
@@ -757,12 +757,12 @@ mod tests {
             0.
         );
         let none = Domain::inclusive(0.2, 0.8).unwrap();
-        assert!(BoundFit::new(DomainFit::Clamp, &none, TypeKind::Integer).is_err());
+        assert!(ResolvedDomainFit::new(DomainFit::Clamp, &none, TypeKind::Integer).is_err());
     }
 
     #[test]
     fn a_wrap_into_a_domain_open_at_one_end_is_refused() {
-        assert!(BoundFit::new(DomainFit::Wrap, &Domain::NON_NEGATIVE, TypeKind::Number).is_err());
+        assert!(ResolvedDomainFit::new(DomainFit::Wrap, &Domain::NON_NEGATIVE, TypeKind::Number).is_err());
     }
 
     fn rounding_offer() -> Offer {
