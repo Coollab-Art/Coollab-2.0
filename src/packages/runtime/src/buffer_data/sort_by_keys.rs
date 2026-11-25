@@ -177,8 +177,8 @@ impl Passes {
     /// Every pass, in order: the word it sorts by, and where its digit
     /// starts in the word.
     fn iter(&self) -> impl Iterator<Item = DigitPlace> + '_ {
-        (0..self.per_word.len()).rev().flat_map(move |word| {
-            (0..self.per_word[word]).map(move |pass| DigitPlace {
+        (self.per_word.iter().enumerate().rev()).flat_map(|(word, &passes)| {
+            (0..passes).map(move |pass| DigitPlace {
                 word,
                 shift: pass * DIGIT_BITS,
             })
@@ -228,8 +228,8 @@ impl Sorted {
         let total = passes.total();
         let mut sorted = Vec::with_capacity(keys.len() + 1);
         let mut output_cache_keys = Vec::with_capacity(keys.len());
-        for (index, word) in keys.into_iter().enumerate() {
-            let moves = match (word.output_cache_key, passes.per_word[index]) {
+        for (index, (word, &own)) in keys.into_iter().zip(&passes.per_word).enumerate() {
+            let moves = match (word.output_cache_key, own) {
                 (Some(_), _) => total,
                 (None, 0) => 0,
                 // Until its last pass, which reads it a last time.
@@ -275,7 +275,8 @@ impl Sorted {
     fn after(&self, passes: usize) -> &PooledBuffer {
         match (passes.min(self.moves), &self.ping_pong) {
             (0, _) | (_, None) => &self.input,
-            (moved, Some(ping_pong)) => &ping_pong[(moved - 1) % 2],
+            (moved, Some([first, _])) if moved % 2 == 1 => first,
+            (_, Some([_, second])) => second,
         }
     }
 }
@@ -478,7 +479,10 @@ fn run_passes(
     };
     for (index, place) in passes.iter().enumerate() {
         let parameters_offset = index as u32 * scratch.parameters_stride;
-        let keys = sorted[place.word].after(index);
+        let keys = sorted
+            .get(place.word)
+            .internal_context("a pass sorts by a key word the sort does not have")?
+            .after(index);
         steps.push(Step {
             bind_group: bind_group(
                 Kernel::TileHistogram,
@@ -524,10 +528,10 @@ fn run_passes(
         .iter()
         .map(|(kernel, _)| kernel.pipeline(layout, ctx))
         .collect::<Result<Vec<_>>>()?;
-    let bind_groups = ctx.gpu.catch_errors("bind a sort's buffers", || {
+    let bound = ctx.gpu.catch_errors("bind a sort's buffers", || {
         bind_groups
             .iter()
-            .zip(&pipelines)
+            .zip(pipelines)
             .map(|((_, buffers), pipeline)| {
                 let bindings: Vec<wgpu::BufferBinding<'_>> = [
                     scratch.count.as_entire_buffer_binding(),
@@ -540,7 +544,8 @@ fn run_passes(
                         .map(|buffer| buffer.as_entire_buffer_binding()),
                 )
                 .collect();
-                pipeline.bind_group(&ctx.gpu.device, &bindings)
+                let bind_group = pipeline.bind_group(&ctx.gpu.device, &bindings);
+                (pipeline, bind_group)
             })
             .collect::<Vec<_>>()
     })?;
@@ -548,9 +553,12 @@ fn run_passes(
     let mut pass = ctx.frame.begin_compute_pass(Some("sort"));
     for step in &steps {
         let per_bin = Dispatch::Direct([BINS, 1, 1]);
-        pipelines[step.bind_group].record(
+        let (pipeline, bind_group) = bound
+            .get(step.bind_group)
+            .internal_context("a sort's dispatch binds a bind group it never made")?;
+        pipeline.record(
             &mut pass,
-            &bind_groups[step.bind_group],
+            bind_group,
             &[step.parameters_offset],
             if step.is_per_tile { dispatch } else { &per_bin },
         );
@@ -1215,7 +1223,7 @@ mod tests {
                 .counted_by(count)
                 .unwrap();
             let (keys, values) = sorted_by_keys(
-                key_words(&[keys.clone()], KeyBits::All),
+                key_words(std::slice::from_ref(&keys), KeyBits::All),
                 (values, Key::of(&"sorted values")),
                 ctx,
             )
