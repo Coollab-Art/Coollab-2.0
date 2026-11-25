@@ -66,6 +66,32 @@ impl InputSlot {
             .or_else(|| Domain::of_kind(simple.slot_type.kind()))
     }
 
+    /// `value` brought into its domain, each component as
+    /// [`Domain::fitted`] brings it; `None` when it is inside already, or the
+    /// input has no domain. Errors on a domain holding no value of its kind.
+    pub fn fitted(&self, value: &Value) -> Result<Option<Value>> {
+        let Some(domain) = self.domain() else {
+            return Ok(None);
+        };
+        let kind = value.kind();
+        let mut fitted = value.clone();
+        let mut changed = false;
+        if let Some(components) = fitted.float_components_mut() {
+            for component in components {
+                let inside = domain.fitted(*component, kind)?;
+                changed |= inside != *component;
+                *component = inside;
+            }
+        } else if let Some(components) = fitted.integer_components_mut() {
+            for component in components {
+                let inside = domain.fitted(*component as f64, kind)? as i64;
+                changed |= inside != *component;
+                *component = inside;
+            }
+        }
+        Ok(changed.then_some(fitted))
+    }
+
     /// Fed where nothing is wired by `default`, edited as `editing_spec`
     /// says. A dropdown's options are also the contract's, their labels
     /// normalized into ids, so the two cannot disagree.

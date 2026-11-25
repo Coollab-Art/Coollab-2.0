@@ -357,16 +357,28 @@ impl UiNode {
     }
 
     /// The value `pin` takes: the one set on it, or its default; `None` for
-    /// an input only a wire feeds. A value that no longer fits the pin - its
-    /// shader changed the pin's type since it was set - comes back as the
-    /// error, and the pin takes its default.
+    /// an input only a wire feeds. A value that no longer fits the pin comes
+    /// back with the error saying why: of another type (its shader changed
+    /// the pin's type since it was set), the pin takes its default; outside
+    /// the pin's domain (a scene update narrowed it), it is brought into it.
     pub fn pin_value_or_default<'a>(
         &'a self,
         pin: &'a InputSlot,
     ) -> Option<(Cow<'a, Value>, Option<Error>)> {
         let default = pin.default.as_ref()?;
         Some(match self.pin_value(input_id(pin.contract.id.as_str())) {
-            Some(value) if pin_takes(pin, value) => (Cow::Borrowed(value), None),
+            Some(value) if pin_takes(pin, value) => match pin.fitted(value) {
+                Ok(None) => (Cow::Borrowed(value), None),
+                Ok(Some(fitted)) => {
+                    let outside = user_error!(
+                        "the value set on pin \"{}\" is outside its range now: it is brought into it",
+                        pin.label()
+                    )
+                    .fix("set the value again, or reset it to its default");
+                    (Cow::Owned(fitted), Some(outside))
+                }
+                Err(error) => (Cow::Borrowed(default), Some(error)),
+            },
             Some(value) => (
                 Cow::Borrowed(default),
                 Some(

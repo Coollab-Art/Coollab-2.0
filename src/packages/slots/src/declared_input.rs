@@ -241,7 +241,7 @@ fn is_default_editing(editing: &EditingSpec) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::prelude::{NumberValue, Vector2Value};
+    use crate::prelude::{IntegerValue, NumberValue, Vector2Value};
 
     #[test]
     fn a_declaration_array_round_trips() {
@@ -357,6 +357,44 @@ mod tests {
         };
         assert_eq!(alpha(&slots[0]), AlphaEncoding::Straight);
         assert_eq!(alpha(&slots[1]), AlphaEncoding::Opaque);
+    }
+
+    #[test]
+    fn a_value_outside_an_input_s_domain_is_fitted_into_it() {
+        let declared = read(
+            r#"[
+                {"id": "mix", "type": {"kind": "Number"},
+                 "domain": {"min": {"Inclusive": 0.0}, "max": {"Inclusive": 1.0}}},
+                {"id": "count", "type": {"kind": "Integer"},
+                 "domain": {"min": {"Inclusive": 1.0}, "max": "Unbounded"}}
+            ]"#,
+        );
+        let slots = declared_input_slots(&declared).unwrap();
+        assert_eq!(
+            slots[0].fitted(&Value::Number(NumberValue(3.0))).unwrap(),
+            Some(Value::Number(NumberValue(1.0)))
+        );
+        assert_eq!(slots[0].fitted(&Value::Number(NumberValue(0.5))).unwrap(), None);
+        assert_eq!(
+            slots[1].fitted(&Value::Integer(IntegerValue(-4))).unwrap(),
+            Some(Value::Integer(IntegerValue(1)))
+        );
+    }
+
+    #[test]
+    fn an_identity_is_read_as_its_default_is_and_refused_outside_its_domain() {
+        let identity = |json: &str| declared_input_slots(&read(json)).map(|slots| slots[0].identity.clone());
+        assert_eq!(
+            identity(r#"[{"id": "gain", "type": {"kind": "Number"}, "identity": 1.0}]"#).unwrap(),
+            Some(Value::Number(NumberValue(1.0)))
+        );
+        assert!(
+            identity(
+                r#"[{"id": "gain", "type": {"kind": "Number"}, "identity": -1.0,
+                     "domain": {"min": {"Inclusive": 0.0}, "max": "Unbounded"}}]"#
+            )
+            .is_err()
+        );
     }
 
     #[test]

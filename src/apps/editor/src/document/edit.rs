@@ -1144,4 +1144,38 @@ mod tests {
         .unwrap();
         assert_ne!(key(&document), before);
     }
+
+    /// A value outside its pin's domain - set by a peer, by hand, or before a
+    /// scene update narrowed the domain - is read brought into it, and says so.
+    #[test]
+    fn a_value_set_outside_its_pin_s_domain_is_read_inside_it_with_a_warning() {
+        use slots::prelude::NormalizedValue;
+        let mut minter = NodeIdMinter::new().unwrap();
+        let mut document = Document::new();
+        let id = minter.mint();
+        let normalized = (coollab_formats::intrinsic_ui_node_entries().iter())
+            .find(|entry| entry.id == "value.normalized")
+            .unwrap()
+            .kind
+            .clone();
+        Edit::AddNode {
+            id,
+            scene: scene(&mut document),
+            kind: normalized,
+            pos: Pos2::ZERO,
+        }
+        .apply(&mut document)
+        .unwrap();
+        Edit::SetPinValue {
+            id,
+            input: input_id(coollab_formats::VALUE_INPUT),
+            value: Some(Value::Normalized(NormalizedValue(3.0))),
+        }
+        .apply(&mut document)
+        .unwrap();
+
+        let (read, outside) = document.node(id).unwrap().payload.own_value().unwrap();
+        assert_eq!(*read, Value::Normalized(NormalizedValue(1.0)));
+        assert!(outside.is_some());
+    }
 }

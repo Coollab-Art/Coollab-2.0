@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
 use slots::prelude::Value;
-use utils::Result;
+use utils::{OptionExt, Result};
 
 /// Set the value of one of a UiNode's value inputs nothing is wired into -
 /// what a widget in the Inspector sends - a Value UiNode's value and an Input
@@ -38,14 +38,34 @@ impl SetPinValue {
 }
 
 impl Command for SetPinValue {
+    /// A value outside the pin's domain is brought into it (clamped, or
+    /// wrapped round a cycle) rather than refused, and the answer says so.
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let input = input_id(self.pin.as_str());
+        let pin = (ctx.document.node(self.node))
+            .and_then(|node| node.payload.scene_input(input.clone()))
+            .with_internal_context(|| {
+                format!("node {} has no pin \"{}\", which availability checked", self.node, self.pin)
+            })?;
+        let fitted = match &self.value {
+            Some(value) => pin.fitted(value)?,
+            None => None,
+        };
+        let output = match &fitted {
+            Some(fitted) => CommandOutput::Json(serde_json::json!({
+                "asked": self.value,
+                "set": fitted,
+                "why": format!("pin \"{}\" receives only the values of its domain", self.pin),
+                "domain": pin.domain(),
+            })),
+            None => CommandOutput::Nothing,
+        };
         ctx.apply(Edit::SetPinValue {
             id: self.node,
             input,
-            value: self.value,
+            value: fitted.or(self.value),
         })?;
-        Ok(CommandOutput::Nothing.into())
+        Ok(output.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
