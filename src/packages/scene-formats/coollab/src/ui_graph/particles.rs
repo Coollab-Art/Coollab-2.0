@@ -43,7 +43,10 @@ use slots::{
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use strum::IntoEnumIterator;
-use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
+use utils::{
+    Error, OptionExt, Result, ResultExt, first_per_key, internal_error, unsupported_error,
+    user_error,
+};
 
 /// The id of every particle scene's input of its minimum rate.
 // TODO(Particles) its value overridden in the particle scene's own preview, and mapped to MIDI
@@ -213,15 +216,13 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// scenes `hosts` (both the outermost first; empty for the scene compiled), their filters
     /// read as its system's.
     fn collect(&mut self, parts: ParticleSceneParts<'a>, hosts: &[SceneId], path: &[NodeId]) {
-        // Each member's filter and each pack's, as their UiNodes author them.
+        // Each member's filter, by its index, and each pack's, by its index and that of its
+        // first member, as their UiNodes author them.
         let mut authored: Vec<(usize, ParticleFilter<NodeId>)> = Vec::new();
-        let mut packs: Vec<(usize, ParticleFilter<NodeId>)> = Vec::new();
+        let mut packs: Vec<(usize, usize, ParticleFilter<NodeId>)> = Vec::new();
         for (index, node) in parts.ui_graph.nodes.iter().enumerate() {
             let index = UiNodeIndex(index);
-            let id = MemberId {
-                packs: path.to_vec(),
-                ui_node: node.id,
-            };
+            let id = MemberId::inside(path, node.id);
             let kind = match &node.kind {
                 // Left out, kept with its wiring.
                 UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) if !node.enabled => continue,
@@ -268,8 +269,11 @@ impl<'a> ParticleSystemUiNodes<'a> {
                         continue;
                     }
                     Ok(Some(scene)) => {
-                        if let Some(pack) = self.inline_pack(parts, hosts, path, index, scene) {
-                            packs.push((pack, node.filter.clone()));
+                        let first_member = self.members.len();
+                        if let Some(pack) = self.inline_pack(parts, hosts, path, index, scene)
+                            && !node.filter.lets_every_particle_pass()
+                        {
+                            packs.push((pack, first_member, node.filter.clone()));
                         }
                         continue;
                     }
@@ -398,9 +402,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
                 sources: sources.clone(),
                 condition: None,
             };
-            self.members.retain_mut(|member| {
-                !member.id().packs.starts_with(&pack_path) || member.narrow_filter(&reach)
-            });
+            self.narrow_members_from(first_member, &pack_path, &reach);
         }
         if !include_renderers {
             self.members.retain(|member| {
@@ -413,15 +415,26 @@ impl<'a> ParticleSystemUiNodes<'a> {
         Some(first_pack)
     }
 
+    /// Narrows by `filter` the filter of each member from `first` on inlined by the pack UiNodes
+    /// `path`, leaving out those it passes no particle of (`Member::narrow_filter`).
+    fn narrow_members_from(&mut self, first: usize, path: &[NodeId], filter: &ParticleFilter) {
+        let tail = self.members.split_off(first);
+        self.members.extend(tail.into_iter().filter_map(|mut member| {
+            (!member.id().packs.starts_with(path) || member.narrow_filter(filter))
+                .then_some(member)
+        }));
+    }
+
     /// Reads the filters the UiNodes of the scene inlined by the pack UiNodes `path` author - its
-    /// members', `authored`, and its packs', `packs`, each by its index - as its system's: a
-    /// source naming a pack names the sources inside it, a pack counting as one source, all its
-    /// own; a pack's filter applies on top of its members' own.
+    /// members', `authored`, each by its index, and its packs' filtering some particles out,
+    /// `packs`, each by its index and that of its first member - as its system's: a source naming
+    /// a pack names the sources inside it, a pack counting as one source, all its own; a pack's
+    /// filter applies on top of its members' own.
     fn read_authored_filters(
         &mut self,
         path: &[NodeId],
         authored: Vec<(usize, ParticleFilter<NodeId>)>,
-        packs: Vec<(usize, ParticleFilter<NodeId>)>,
+        packs: Vec<(usize, usize, ParticleFilter<NodeId>)>,
     ) {
         let read = |packs_of_scene: &[Pack], filter: &ParticleFilter<NodeId>| {
             let sources = (filter.sources.iter())
@@ -431,10 +444,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
                     match pack {
                         // A pack of no source keeps its own id, which no particle's source is.
                         Some(pack) if !pack.sources.is_empty() => pack.sources.clone(),
-                        Some(_) | None => vec![MemberId {
-                            packs: path.to_vec(),
-                            ui_node: *source,
-                        }],
+                        Some(_) | None => vec![MemberId::inside(path, *source)],
                     }
                 })
                 .collect();
@@ -448,17 +458,13 @@ impl<'a> ParticleSystemUiNodes<'a> {
                 Some(MemberKind::Population(_) | MemberKind::TableSpawner(_)) | None => {}
             }
         }
-        for (pack, filter) in packs {
-            if filter.lets_every_particle_pass() {
-                continue;
-            }
+        // The last first: leaving out a pack's members moves those of the packs after it.
+        for (pack, first_member, filter) in packs.into_iter().rev() {
             let filter = read(&self.packs, &filter);
             let Some(pack_path) = self.packs.get(pack).map(|pack| pack.path.clone()) else {
                 continue;
             };
-            self.members.retain_mut(|member| {
-                !member.id().packs.starts_with(&pack_path) || member.narrow_filter(&filter)
-            });
+            self.narrow_members_from(first_member, &pack_path, &filter);
         }
     }
 
@@ -516,21 +522,19 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// What makes its system's particles, and steps them.
     pub fn sources(&self) -> ParticleSources {
         let mut sources = ParticleSources::default();
-        let mut drawn = Vec::new();
         for member in &self.members {
             match &member.kind {
                 MemberKind::Rule(instance) => sources.rules.push(instance.clone()),
                 MemberKind::Population(population) => sources.populations.push(population.clone()),
                 MemberKind::TableSpawner(spawner) => sources.table_spawners.push(spawner.clone()),
+                // In the order of their drawn Tables (`number_drawn_tables`).
                 MemberKind::Renderer(renderer) => {
-                    if let Some(table) = renderer.drawn_table {
-                        drawn.push((table, renderer.filter.clone()));
+                    if renderer.drawn_table.is_some() {
+                        sources.renderer_filters.push(renderer.filter.clone());
                     }
                 }
             }
         }
-        drawn.sort_by_key(|(table, _)| *table);
-        sources.renderer_filters = drawn.into_iter().map(|(_, filter)| filter).collect();
         sources
     }
 
@@ -574,7 +578,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
     pub fn conflict_as_ui_nodes(&self, conflict: &Conflict) -> Option<Conflict<NodeId>> {
         match conflict.map_ids(MemberId::placing_ui_node) {
             Conflict::TwoPopulations(populations) => {
-                let owners = each_once(populations, |owner| *owner);
+                let owners = first_per_key(populations, |owner| *owner);
                 (owners.len() > 1).then_some(Conflict::TwoPopulations(owners))
             }
             Conflict::WithPopulation {
@@ -589,7 +593,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
                 at,
                 writers,
             } => {
-                let writers = each_once(writers, |writer| *writer.id());
+                let writers = first_per_key(writers, |writer| *writer.id());
                 (writers.len() > 1).then_some(Conflict::TwoSets {
                     attribute,
                     at,
@@ -631,13 +635,6 @@ fn at_ui_node_in<'n>(
     }
 }
 
-/// `items`, those of an id `id_of` gives an earlier one left out.
-fn each_once<T>(items: Vec<T>, id_of: impl Fn(&T) -> NodeId) -> Vec<T> {
-    let mut seen = BTreeSet::new();
-    (items.into_iter())
-        .filter(|item| seen.insert(id_of(item)))
-        .collect()
-}
 
 /// The particle scene the scene `scene` of `scenes` is - one placed in a particle scene is a pack
 /// - or `None` for a scene of another format; why it does not load.
@@ -1300,7 +1297,10 @@ fn lower_particles(
             .with_internal_context(|| format!("the Table spawner {spawner} is no member"))?;
         warnings.push(at_member(compiled, member)(warning));
     }
-    let drawn_ids: Vec<SlotId> = (0..system_nodes.sources().renderer_filters.len())
+    let drawn_tables = (system_nodes.renderers())
+        .filter(|(_, renderer)| renderer.drawn_table.is_some())
+        .count();
+    let drawn_ids: Vec<SlotId> = (0..drawn_tables)
         .map(|index| Ok(system.drawn_output(index)?.0))
         .collect::<Result<_>>()?;
     let system_outputs = graph.add_node(system);
@@ -1411,7 +1411,7 @@ fn lower_scene(
     graph: DataGraph,
     inputs: &InputsFrom,
 ) -> Result<(DataGraph, HashMap<UiNodeIndex, OutputPins>, Vec<Error>)> {
-    let read = system_nodes.ui_nodes_read(path);
+    let read: HashSet<UiNodeIndex> = system_nodes.ui_nodes_read(path).into_iter().collect();
     let wanted: Vec<UiNodeIndex> = (parts.ui_graph.connections.iter())
         .filter(|wire| read.contains(&wire.to))
         .map(|wire| wire.from)

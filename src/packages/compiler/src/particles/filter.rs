@@ -50,6 +50,12 @@ impl<Source: Clone + PartialEq> ParticleFilter<Source> {
         self.sources.is_empty() && self.condition.is_none()
     }
 
+    /// Whether it lets the particles of `source` pass, its condition aside: naming no source
+    /// lets every source's.
+    pub fn passes_source(&self, source: &Source) -> bool {
+        self.sources.is_empty() || self.sources.contains(source)
+    }
+
     /// It, naming `sources` instead of its own.
     pub fn with_sources<To>(&self, sources: Vec<To>) -> ParticleFilter<To> {
         ParticleFilter {
@@ -61,19 +67,17 @@ impl<Source: Clone + PartialEq> ParticleFilter<Source> {
     /// What passes both it and `other`: the sources both name, and both conditions; `None` when
     /// they name no source in common, so that no particle passes.
     pub fn and(&self, other: &ParticleFilter<Source>) -> Option<ParticleFilter<Source>> {
-        let sources = match (self.sources.is_empty(), other.sources.is_empty()) {
-            (true, _) => other.sources.clone(),
-            (false, true) => self.sources.clone(),
-            (false, false) => {
-                let common: Vec<Source> = (self.sources.iter())
-                    .filter(|source| other.sources.contains(source))
-                    .cloned()
-                    .collect();
-                if common.is_empty() {
-                    return None;
-                }
-                common
+        let sources = if self.sources.is_empty() {
+            other.sources.clone()
+        } else {
+            let common: Vec<Source> = (self.sources.iter())
+                .filter(|source| other.passes_source(source))
+                .cloned()
+                .collect();
+            if common.is_empty() {
+                return None;
             }
+            common
         };
         let condition = match (&self.condition, &other.condition) {
             (Some(mine), Some(theirs)) => Some(format!("({mine}) && ({theirs})")),

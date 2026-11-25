@@ -13,6 +13,17 @@ pub fn first_duplicate<T: Eq + Hash>(items: impl IntoIterator<Item = T>) -> Opti
     None
 }
 
+/// `items`, each whose key `key_of` gives an earlier one's left out.
+pub fn first_per_key<T, K: Eq + Hash>(
+    items: impl IntoIterator<Item = T>,
+    key_of: impl Fn(&T) -> K,
+) -> Vec<T> {
+    let mut seen = HashSet::new();
+    (items.into_iter())
+        .filter(|item| seen.insert(key_of(item)))
+        .collect()
+}
+
 /// Each of `starts` and every item it reaches through `producers_of`, each
 /// after the items it reaches: a post-order walk, each item once. A cycle is
 /// cut where the walk first meets it, the item met again returned beside the

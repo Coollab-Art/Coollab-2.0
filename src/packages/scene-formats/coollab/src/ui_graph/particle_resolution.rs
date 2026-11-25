@@ -9,7 +9,7 @@ use super::UiGraph;
 use super::particles::{ParticleSceneParts, ParticleSystemUiNodes};
 use compiler::particles::{
     AttributeKey, Birth, ColumnOverride, Composition, Conflict, Dimension, DtnParticleSystem,
-    Field, Mode, ParticleRuleInstance, SpawnSource, StageKind, Writer, drive_toggle_id,
+    Field, MemberId, Mode, ParticleRuleInstance, SpawnSource, StageKind, Writer, drive_toggle_id,
 };
 use runtime::NodeId;
 use scene_format::CallableScenes;
@@ -101,11 +101,7 @@ pub fn overridden_columns(
     });
     (DtnParticleSystem::overridden_columns(dimension, &system_nodes.sources()).unwrap_or_default())
         .into_iter()
-        .map(|overridden| ColumnOverride {
-            ui_node: overridden.ui_node.placing_ui_node(),
-            rule: overridden.rule.placing_ui_node(),
-            column: overridden.column,
-        })
+        .map(|overridden| overridden.map_ids(MemberId::placing_ui_node))
         .filter(|overridden| overridden.ui_node != overridden.rule)
         .collect()
 }

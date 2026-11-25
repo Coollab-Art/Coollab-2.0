@@ -299,8 +299,8 @@ impl DtnParticleSystem {
             mut table_spawners,
             renderer_filters,
         } = sources;
-        rules.sort_by_key(|rule| rule.id.clone());
-        table_spawners.sort_by_key(|spawner| spawner.id.clone());
+        rules.sort_by(|a, b| a.id.cmp(&b.id));
+        table_spawners.sort_by(|a, b| a.id.cmp(&b.id));
         let (read_populations, table_spawners) =
             read_sources(dimension, &populations, &table_spawners)?;
         let source = system_source(
@@ -749,6 +749,17 @@ pub struct ColumnOverride<Id = MemberId> {
     pub ui_node: Id,
     pub column: SlotId,
     pub rule: Id,
+}
+
+impl<Id> ColumnOverride<Id> {
+    /// It, each id mapped by `map`.
+    pub fn map_ids<To>(&self, map: impl Fn(&Id) -> To) -> ColumnOverride<To> {
+        ColumnOverride {
+            ui_node: map(&self.ui_node),
+            column: self.column.clone(),
+            rule: map(&self.rule),
+        }
+    }
 }
 
 /// The slot of the Table of a pool's Table spawner at `index`.
@@ -1380,7 +1391,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     // Its one source is its population.
     let population = population_birth(parts.plan)?.source.id();
     for (index, filter) in parts.renderer_filters.iter().enumerate() {
-        let sources = if filter.sources.is_empty() || filter.sources.contains(population) {
+        let sources = if filter.passes_source(population) {
             DrawnSources::AllOfThem
         } else {
             DrawnSources::NoneOfThem

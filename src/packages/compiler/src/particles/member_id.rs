@@ -20,10 +20,12 @@ impl MemberId {
         }
     }
 
-    /// It, as the system of a scene inlining its scene by the UiNode `pack` knows it.
-    pub fn inlined_by(mut self, pack: NodeId) -> Self {
-        self.packs.insert(0, pack);
-        self
+    /// The one of the UiNode `ui_node` of the scene the pack UiNodes `packs` inline.
+    pub fn inside(packs: &[NodeId], ui_node: NodeId) -> Self {
+        Self {
+            packs: packs.to_vec(),
+            ui_node,
+        }
     }
 
     /// The UiNode of the scene compiled placing it: its own, or the outermost pack inlining it.

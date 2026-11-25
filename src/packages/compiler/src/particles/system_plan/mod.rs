@@ -506,7 +506,7 @@ fn attributes(
     for key in born.iter().chain(&updated) {
         let is_public = match key {
             AttributeKey::Role(_) | AttributeKey::Column(_) => true,
-            AttributeKey::Custom(id, attribute) => custom_attribute(source, id.clone(), attribute)
+            AttributeKey::Custom(id, attribute) => custom_attribute(source, id, attribute)
                 .is_some_and(|declaration| declaration.public),
             AttributeKey::Source => false,
         };
@@ -542,7 +542,7 @@ fn attributes(
 fn encoding_of(source: &SystemSource, key: &AttributeKey) -> Option<Encoding> {
     match key {
         AttributeKey::Role(role) => Some(role_encoding(*role, source.dimension)),
-        AttributeKey::Custom(id, attribute) => custom_attribute(source, id.clone(), attribute)?
+        AttributeKey::Custom(id, attribute) => custom_attribute(source, id, attribute)?
             .encodings
             .iter()
             .find(|(dimension, _)| *dimension == source.dimension)
@@ -570,10 +570,10 @@ pub fn copied_columns_of(table_spawners: &[TableSpawner]) -> Vec<(SlotId, Encodi
 
 fn custom_attribute<'a>(
     source: &'a SystemSource,
-    id: MemberId,
+    id: &MemberId,
     attribute: &SlotId,
 ) -> Option<&'a CustomAttribute> {
-    let rule = source.rules.iter().find(|rule| rule.id == id)?;
+    let rule = source.rules.iter().find(|rule| rule.id == *id)?;
     (rule.rule.attributes.iter()).find(|candidate| candidate.id == *attribute)
 }
 
@@ -649,7 +649,7 @@ fn births(source: &SystemSource) -> Vec<PendingBirth> {
             }
         })
         .collect();
-    births.sort_by_key(|birth| birth.source.clone());
+    births.sort_by(|a, b| a.source.cmp(&b.source));
     births
 }
 
@@ -685,7 +685,7 @@ fn add_stage_writers(
 /// `rules` by instance id: what decides an order wherever nothing else does.
 pub(super) fn sorted<'a, 'b>(rules: &'b [RuleInstance<'a>]) -> Vec<&'b RuleInstance<'a>> {
     let mut sorted: Vec<_> = rules.iter().collect();
-    sorted.sort_by_key(|rule| rule.id.clone());
+    sorted.sort_by(|a, b| a.id.cmp(&b.id));
     sorted
 }
 
@@ -726,7 +726,7 @@ fn defines(rule: &RuleInstance, kind: StageKind) -> bool {
 
 fn reaches(rule: &RuleInstance, source: &SpawnSource) -> bool {
     defines(rule, StageKind::Init)
-        && (rule.filter.sources.is_empty() || rule.filter.sources.contains(source.id()))
+        && rule.filter.passes_source(source.id())
 }
 
 /// Every attribute `rule` writes in any stage.

@@ -168,7 +168,7 @@ pub fn population_columns<'a>(
     birth: &Birth,
 ) -> Result<&'a [ElementRole]> {
     (source.populations.iter())
-        .find(|population| SpawnSource::Population(population.id.clone()) == birth.source)
+        .find(|population| matches!(&birth.source, SpawnSource::Population(id) if *id == population.id))
         .map(|population| population.roles.as_slice())
         .internal_context("seeding the particles of a population the system does not have")
 }
