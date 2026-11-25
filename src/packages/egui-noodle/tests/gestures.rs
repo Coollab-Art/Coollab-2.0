@@ -607,28 +607,25 @@ fn a_wire_released_on_a_pin_it_cannot_connect_to_does_nothing() {
     )));
 }
 
-/// Only while the pointer is over the canvas.
+/// Wherever the pointer is, but not with a modifier held.
 #[test]
-fn delete_removes_the_selection_with_the_pointer_over_the_canvas() {
+fn delete_removes_the_selection_with_the_pointer_off_the_canvas() {
     let mut harness = harness();
     harness
         .state_mut()
         .canvas
         .set_selection(Selection::of_nodes([LEFT]));
-
     harness.remove_cursor();
-    harness.key_press(Key::Delete);
+
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Delete);
     harness.run();
     assert!(harness.state().graph.contains(LEFT));
 
-    let over = empty_spot(&harness);
-    harness.hover_at(over);
     harness.key_press(Key::Delete);
     harness.run();
     assert!(!harness.state().graph.contains(LEFT));
 }
 
-/// The node's sublayer hides the pointer from the canvas's own response.
 #[test]
 fn delete_removes_the_node_just_clicked_with_the_pointer_still_on_it() {
     let mut harness = harness();

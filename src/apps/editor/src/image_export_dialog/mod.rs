@@ -7,6 +7,7 @@ mod exists_check;
 #[cfg(not(target_arch = "wasm32"))]
 mod pick_path;
 
+use crate::command::keymap::Chord;
 use crate::command::{Command, CommandId, CommandOutput, CommandQueue, commands};
 use crate::command_button::command_button;
 use crate::errors::{Errors, Location};
@@ -221,7 +222,7 @@ fn show_default_button<C: Command + CommandId + Default + 'static>(
     label: &str,
 ) {
     command_button::<C>(ui, commands, Button::new(label).selected(true));
-    if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter)) {
+    if Chord::logical(Modifiers::NONE, Key::Enter).consume(ui) {
         commands.push(C::default());
     }
 }

@@ -54,6 +54,20 @@ fn ctrl_z_undoes_and_ctrl_y_redoes() {
     assert_eq!(nodes(&editor).len(), 1);
 }
 
+/// Not undo, whose Ctrl+Z it holds.
+#[test]
+fn ctrl_shift_z_redoes() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    undo(&mut editor);
+
+    let ctrl_shift = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+    editor.ui().key_press_modifiers(ctrl_shift, Key::Z);
+    editor.settle();
+    assert_eq!(nodes(&editor).len(), 1);
+}
+
 /// Connect A->X, connect B->X on an input that holds one wire, undo: A->X is
 /// back and B->X is gone. The displacement is the command's decomposition,
 /// and this is the case that would silently lose a wire if it were wrong.

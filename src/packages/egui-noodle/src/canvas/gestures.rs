@@ -142,9 +142,6 @@ pub(super) struct Interaction<'a, I> {
     pub badges: &'a [(Wire<I>, Response)],
     pub insert_button: Option<&'a (Rect, Response)>,
     pub background: &'a Response,
-    /// Whether the pointer is over the canvas, nodes included, with nothing
-    /// egui owns over it.
-    pub over_canvas: bool,
     /// Graph space.
     pub pointer: Option<Pos2>,
     /// Graph space: where the button went down. A drag starts only once the

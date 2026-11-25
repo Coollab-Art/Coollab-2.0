@@ -181,8 +181,9 @@ impl<I: NodeIdentifier> Canvas<I> {
                 .sense(Sense::click_and_drag()),
         );
         let background = canvas_ui.response();
-        // Not the background's `contains_pointer`: nodes and pins sit on their
-        // own sublayer, which would hide the pointer from it.
+        // Whether the pointer is on the panel with nothing egui owns (a popup,
+        // a window) over it. Not the background's `contains_pointer`: nodes and
+        // pins sit on their own sublayer, which would hide the pointer from it.
         let over_canvas = ui.ctx().rect_contains_pointer(parent_layer, panel_rect);
         let view_before = self.view;
         self.navigate(&canvas_ui, &background, panel_rect, over_canvas, style);
@@ -276,7 +277,6 @@ impl<I: NodeIdentifier> Canvas<I> {
                 badges: &badges,
                 insert_button: insert_button.as_ref(),
                 background: &background,
-                over_canvas,
                 pointer,
                 press_origin,
                 modifiers,

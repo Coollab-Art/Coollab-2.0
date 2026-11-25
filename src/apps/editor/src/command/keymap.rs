@@ -44,30 +44,31 @@ impl Chord {
 
     /// Whether the chord was pressed this frame, consuming the press so no
     /// other widget acts on it. Repeats count, so a held key fires every
-    /// repeat - what a nudge wants.
+    /// repeat - what a nudge wants. The modifiers must match exactly, not as
+    /// egui's `consume_key` matches them, ignoring Shift and Alt: Ctrl+Shift+Z
+    /// would undo.
     pub fn consume(self, ui: &egui::Ui) -> bool {
-        match self.key {
-            KeySpec::Logical(key) => ui.input_mut(|input| input.consume_key(self.modifiers, key)),
-            KeySpec::Physical(key) => ui.input_mut(|input| {
-                let pressed = input.events.iter().position(|event| {
-                    matches!(
-                        event,
-                        egui::Event::Key {
-                            physical_key,
-                            key: logical,
-                            pressed: true,
-                            modifiers,
-                            ..
-                        } if physical_key.unwrap_or(*logical) == key
-                            && modifiers.matches_exact(self.modifiers)
-                    )
-                });
-                if let Some(index) = pressed {
-                    input.events.remove(index);
-                }
-                pressed.is_some()
-            }),
-        }
+        ui.input_mut(|input| {
+            let pressed = input.events.iter().position(|event| {
+                matches!(
+                    event,
+                    egui::Event::Key {
+                        physical_key,
+                        key: logical,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if modifiers.matches_exact(self.modifiers) && match self.key {
+                        KeySpec::Logical(key) => *logical == key,
+                        KeySpec::Physical(key) => physical_key.unwrap_or(*logical) == key,
+                    }
+                )
+            });
+            if let Some(index) = pressed {
+                input.events.remove(index);
+            }
+            pressed.is_some()
+        })
     }
 
     /// Whether the chord's key was released this frame - the edit-done signal

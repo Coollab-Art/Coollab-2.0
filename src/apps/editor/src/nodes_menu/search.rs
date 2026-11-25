@@ -3,8 +3,10 @@
 //! for first, the others greyed out with why.
 
 use super::{MenuAction, MenuEntry, MenuMemory, MenuView};
+use crate::command::keymap::Chord;
 use crate::widgets::{Enabled, add_enabled, cached};
 use coollab_scenes::{EntrySpot, GroupBox, SecondaryTab, SpotPlace};
+use egui::{Key, Modifiers};
 use scene_format::EntryMetadata;
 use std::sync::Arc;
 use utils::{ranked_by_similarity, similarity};
@@ -35,13 +37,8 @@ pub(super) fn show_search_results(
         return None;
     }
     let fitting: Vec<&SearchResult> = results.iter().filter(|result| result.fits).collect();
-    let (down, up, enter) = ui.input_mut(|input| {
-        (
-            input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
-            input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
-            input.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
-        )
-    });
+    let [down, up, enter] = [Key::ArrowDown, Key::ArrowUp, Key::Enter]
+        .map(|key| Chord::logical(Modifiers::NONE, key).consume(ui));
     let last = fitting.len().saturating_sub(1);
     if down {
         memory.selected = (memory.selected + 1).min(last);

@@ -9,7 +9,8 @@ use super::{
 };
 use crate::{AnyPin, Graph, MovePhase, NodeContent, NodeIdentifier, Wire};
 use egui::{
-    Context, Key, Modifiers, PointerButton, Pos2, Rect, Response, Sense, Ui, emath::TSTransform,
+    Context, Event, Key, Modifiers, PointerButton, Pos2, Rect, Response, Sense, Ui,
+    emath::TSTransform,
 };
 
 impl<I: NodeIdentifier> Canvas<I> {
@@ -97,7 +98,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         self.press_on_widget(graph, content, interaction, events);
         self.advance_gesture(graph, content, interaction, style, events);
         self.press_on_background(graph, interaction, events);
-        self.delete_key(graph, content, interaction, events);
+        self.delete_key(graph, content, &interaction.background.ctx, events);
         if self.selection != selection_before {
             events.push(CanvasEvent::SelectionChanged {
                 selection: self.selection.clone(),
@@ -379,23 +380,32 @@ impl<I: NodeIdentifier> Canvas<I> {
         }
     }
 
-    /// Delete and Backspace, without a modifier, which only apply while the
-    /// pointer is over the canvas - a node in it included - and the keyboard
-    /// is free.
+    /// Delete and Backspace, without a modifier, wherever the pointer is: only
+    /// a text field or a modal dialog having the keyboard stops them.
     fn delete_key<N, C: NodeContent<Node = N, Id = I>>(
         &self,
         graph: &Graph<N, I>,
         content: &mut C,
-        interaction: Interaction<'_, I>,
+        ctx: &Context,
         events: &mut Vec<CanvasEvent<I>>,
     ) {
-        let ctx = &interaction.background.ctx;
-        if !interaction.over_canvas || self.selection.is_empty() || !keyboard_is_free(ctx) {
+        if self.selection.is_empty() || !keyboard_is_free(ctx) {
             return;
         }
+        // Not `consume_key`, which would take Shift+Delete too: it matches
+        // modifiers logically, ignoring Shift and Alt.
         let delete_pressed = ctx.input_mut(|input| {
-            input.consume_key(Modifiers::NONE, Key::Delete)
-                || input.consume_key(Modifiers::NONE, Key::Backspace)
+            let mut pressed = false;
+            input.events.retain(|event| {
+                let is_delete = matches!(
+                    event,
+                    Event::Key { key: Key::Delete | Key::Backspace, pressed: true, modifiers, .. }
+                        if modifiers.is_none()
+                );
+                pressed |= is_delete;
+                !is_delete
+            });
+            pressed
         });
         if delete_pressed {
             let nodes = removable(graph, content, self.selection.nodes.iter().copied());

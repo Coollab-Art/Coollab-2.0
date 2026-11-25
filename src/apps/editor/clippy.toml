@@ -29,6 +29,7 @@ disallowed-methods = [
     { path = "std::sync::Mutex::lock", reason = "use `utils::lock`: a poisoned lock only means another thread panicked, its data stays usable" },
     { path = "std::fs::create_dir_all", reason = "it fails on an existing folder of a read-only volume on macOS: use `utils::create_folder`" },
     { path = "std::thread::spawn", reason = "name the thread, for the profiler's statistics and traces: `std::thread::Builder::new().name(..).spawn(..)`" },
+    { path = "egui::InputState::consume_key", reason = "it matches modifiers loosely, ignoring Shift and Alt, so Ctrl+Shift+Z is taken as Ctrl+Z: in the editor, `Chord::consume`, which matches them exactly" },
     { path = "std::process::Command::new", reason = "on Windows, it opens a console window over the GUI editor: use `utils::command`" },
 ]
 
