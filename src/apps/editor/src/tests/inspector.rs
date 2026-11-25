@@ -9,8 +9,8 @@ use crate::document::{NodeId, input_id};
 use crate::number_widget::POINTS_PER_CM;
 use crate::test_harness::{TestEditor, primary_button};
 use coollab_formats::VALUE_INPUT;
-use egui::Pos2;
 use egui::accesskit::{Action, ActionData, ActionRequest, Role};
+use egui::{Pos2, Vec2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use slots::prelude::{ColorValue, EnumValue, NormalizedValue, NumberValue, Value, Vector3Value};
 use slots::{EditingSpec, SlotId};
@@ -90,20 +90,22 @@ fn first_number(editor: &TestEditor) -> Pos2 {
     editor.ui().get_by_role(Role::SpinButton).rect().center()
 }
 
-/// Presses at `points[0]`, moves through the others a frame each, releases
-/// at the last: the viewport commands each frame sent, in order.
-fn drag_through(editor: &mut TestEditor, points: &[Pos2]) -> Vec<egui::ViewportCommand> {
-    let last = points[points.len() - 1];
+/// Presses at `press`, moves the mouse by each of `moves` a frame each, and
+/// releases: the viewport commands each frame sent, in order. Each move
+/// starts from the press, where the drag moves the cursor back after every
+/// frame (`TestEditor::step` reports that move as the OS does); the first
+/// must go past egui's drag threshold, which starts the drag.
+fn drag_by(editor: &mut TestEditor, press: Pos2, moves: &[Vec2]) -> Vec<egui::ViewportCommand> {
     let mut events = vec![
-        egui::Event::PointerMoved(points[0]),
-        primary_button(points[0], true),
+        egui::Event::PointerMoved(press),
+        primary_button(press, true),
     ];
     events.extend(
-        points[1..]
+        moves
             .iter()
-            .map(|point| egui::Event::PointerMoved(*point)),
+            .map(|moved| egui::Event::PointerMoved(press + *moved)),
     );
-    events.push(primary_button(last, false));
+    events.push(primary_button(press, false));
     let commands = frames(editor, events);
     editor.settle();
     commands
@@ -143,13 +145,10 @@ fn a_drag_moves_a_number_by_its_speed_and_a_typed_value_past_its_range_is_kept()
     let mut editor = TestEditor::new();
     let value = place_value(&mut editor, "value.number");
     let start = first_number(&editor);
-    let path: Vec<Pos2> = (1..=10)
-        .map(|cm| start + egui::vec2(cm as f32 * CM, 0.0))
-        .collect();
-    drag_through(&mut editor, &[&[start][..], &path].concat());
+    drag_by(&mut editor, start, &[vec2(CM, 0.0); 10]);
     let dragged = number_on(&editor, value);
     assert!(
-        (0.8..=1.05).contains(&dragged),
+        (dragged - 1.0).abs() < 1e-6,
         "10 cm at 0.1 per cm moved it to {dragged}"
     );
 
@@ -164,6 +163,23 @@ fn a_drag_moves_a_number_by_its_speed_and_a_typed_value_past_its_range_is_kept()
     assert_eq!(number_on(&editor, value), 5.0);
 }
 
+/// Where the OS moves the cursor back without reporting it (Windows does not
+/// always), each move still counts from the press: no jump back, no
+/// back-and-forth.
+#[test]
+fn a_drag_counts_each_move_from_the_press_whether_or_not_the_move_back_is_reported() {
+    let mut editor = TestEditor::new();
+    editor.reports_cursor_moves = false;
+    let value = place_value(&mut editor, "value.number");
+    let start = first_number(&editor);
+    drag_by(&mut editor, start, &[vec2(CM, 0.0); 10]);
+    let dragged = number_on(&editor, value);
+    assert!(
+        (dragged - 1.0).abs() < 1e-6,
+        "10 cm at 0.1 per cm moved it to {dragged}"
+    );
+}
+
 /// Moving up while dragging speeds the drag up, down slows it down.
 #[test]
 fn moving_up_while_dragging_speeds_it_up() {
@@ -172,14 +188,14 @@ fn moving_up_while_dragging_speeds_it_up() {
     let mut moved_by = |up: f32| {
         let before = number_on(&editor, value);
         let start = first_number(&editor);
-        let raised = start + egui::vec2(0.0, -up);
-        let path = [
-            start + egui::vec2(0.0, -up.signum() * 10.0),
-            raised,
-            raised + egui::vec2(CM, 0.0),
-            raised + egui::vec2(2.0 * CM, 0.0),
+        let first = up.signum() * 10.0;
+        let moves = [
+            vec2(0.0, -first),
+            vec2(0.0, -(up - first)),
+            vec2(CM, 0.0),
+            vec2(CM, 0.0),
         ];
-        drag_through(&mut editor, &[&[start][..], &path].concat());
+        drag_by(&mut editor, start, &moves);
         number_on(&editor, value) - before
     };
     let faster = moved_by(100.0);
@@ -195,14 +211,8 @@ fn a_drag_hides_the_cursor_and_puts_it_back_where_it_was_pressed() {
     let mut editor = TestEditor::new();
     place_value(&mut editor, "value.number");
     let start = first_number(&editor);
-    let commands = drag_through(
-        &mut editor,
-        &[
-            start,
-            start + egui::vec2(20.0, 0.0),
-            start + egui::vec2(60.0, 0.0),
-        ],
-    );
+    let commands = drag_by(&mut editor, start, &[vec2(20.0, 0.0), vec2(40.0, 0.0)]);
+
     let hidden = commands
         .iter()
         .position(|command| *command == egui::ViewportCommand::CursorVisible(false))

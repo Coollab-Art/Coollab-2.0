@@ -382,8 +382,13 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             Stroke::new(1.5, ui.visuals().error_fg_color)
         } else if self.fitted(value) != value {
             Stroke::new(1.5, ui.visuals().warn_fg_color)
+        } else if response.hovered() || response.dragged() {
+            Stroke::new(1.0, visuals.fg_stroke.color)
         } else {
-            visuals.bg_stroke
+            // Always outlined: an interactive widget's resting stroke is
+            // transparent in egui's themes, which would leave a field with no
+            // fill looking like a label.
+            ui.visuals().widgets.noninteractive.bg_stroke
         };
         painter.rect_stroke(
             rect,

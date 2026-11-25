@@ -18,9 +18,6 @@ struct HiddenCursor {
     /// The widget whose drag hid it.
     owner: Id,
     press: Pos2,
-    /// Where the pointer was last frame, for a frame whose move back to the
-    /// press has not arrived yet.
-    last_pointer_pos: Pos2,
     locked: bool,
 }
 
@@ -43,43 +40,38 @@ pub fn hide(ctx: &Context, owner: Id, press: Pos2) {
     let hidden = HiddenCursor {
         owner,
         press,
-        last_pointer_pos: press,
         locked,
     };
     ctx.data_mut(|data| data.insert_temp(id(), hidden));
 }
 
-/// How far the pointer travelled this frame: since the press when the cursor
-/// was moved back there, the mouse's own movement when it is locked, else
-/// the pointer's move.
+/// How far the pointer travelled this frame: from the press, where the
+/// cursor was moved back after the last frame; the mouse's own movement when
+/// it is locked; else the pointer's move.
+///
+/// Only a frame where the pointer moved has travelled: one with no move
+/// still holds the position before the cursor went back, which the move back
+/// itself may or may not report (Windows does not always), and which would
+/// read as a jump back.
 pub fn travel(ui: &Ui) -> Vec2 {
     let ctx = ui.ctx();
-    let Some(mut hidden) = ctx.data(|data| data.get_temp::<HiddenCursor>(id())) else {
+    let Some(hidden) = ctx.data(|data| data.get_temp::<HiddenCursor>(id())) else {
         return ui.input(|input| input.pointer.delta());
     };
     if hidden.locked {
         return ui.input(|input| input.pointer.motion().unwrap_or_default());
     }
-    let (latest, moved_back) = ui.input(|input| {
-        let moved_back = input.events.iter().any(
-            |event| matches!(event, Event::PointerMoved(at) if at.distance(hidden.press) < 0.5),
-        );
-        (input.pointer.latest_pos(), moved_back)
+    let latest = ui.input(|input| {
+        let moved = (input.events.iter()).any(|event| matches!(event, Event::PointerMoved(_)));
+        moved.then(|| input.pointer.latest_pos()).flatten()
     });
     let Some(latest) = latest else {
         return Vec2::ZERO;
     };
-    let from = if moved_back {
-        hidden.press
-    } else {
-        hidden.last_pointer_pos
-    };
-    hidden.last_pointer_pos = latest;
-    ctx.data_mut(|data| data.insert_temp(id(), hidden));
     if latest != hidden.press {
         ctx.send_viewport_cmd(ViewportCommand::CursorPosition(hidden.press));
     }
-    latest - from
+    latest - hidden.press
 }
 
 /// Shows the cursor again, where the drag began.

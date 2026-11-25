@@ -69,6 +69,9 @@ pub struct TestEditor {
     /// How far [`Self::advance`] moved the task system's clock past the
     /// system's.
     clock_offset: Arc<Mutex<Duration>>,
+    /// Whether a cursor the editor moves reports its move as a pointer event,
+    /// as the OS usually does - Windows not always.
+    pub reports_cursor_moves: bool,
     _one_at_a_time: MutexGuard<'static, ()>,
     /// What the editor logged, printed when the test fails. Last, so it
     /// still captures the editor closing.
@@ -146,6 +149,7 @@ impl TestEditor {
             surfaced_errors: Vec::new(),
             expected: Vec::new(),
             clock_offset,
+            reports_cursor_moves: true,
             _one_at_a_time: one_at_a_time,
             log,
         };
@@ -226,6 +230,33 @@ impl TestEditor {
         self.harness.step();
         self.paint();
         self.note_surfaced_error();
+        self.move_the_cursor_as_asked();
+    }
+
+    /// Moves the pointer where the frame asked the window to move the cursor
+    /// (`ViewportCommand::CursorPosition`, a number's drag), as the OS
+    /// reports such a move: a pointer event before any input the test sends
+    /// next.
+    fn move_the_cursor_as_asked(&mut self) {
+        if !self.reports_cursor_moves {
+            return;
+        }
+        let moved_to = (self
+            .harness
+            .output()
+            .viewport_output
+            .get(&egui::ViewportId::ROOT))
+        .and_then(|viewport| {
+            (viewport.commands.iter())
+                .filter_map(|command| match command {
+                    egui::ViewportCommand::CursorPosition(at) => Some(*at),
+                    _ => None,
+                })
+                .last()
+        });
+        if let Some(at) = moved_to {
+            self.harness.event(egui::Event::PointerMoved(at));
+        }
     }
 
     /// Paints the frame as a host does, without a surface: what answers a
