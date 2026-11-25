@@ -663,7 +663,8 @@ fn upload_elements(bytes: &[u8], ctx: &mut FrameContext<'_>) -> Result<PooledBuf
 /// The room every storage buffer has at the least, the widest element a
 /// shader's array holds, a `vec4` of 32-bit components: WGSL has no empty
 /// array, so an empty buffer is bound over one element
-/// (`BoundResource::storage_buffer`), its length still 0.
+/// (`BoundResource::storage_buffer`), its length still 0. See
+/// `297-Empty Buffers.md`.
 pub(crate) const ELEMENT_ROOM_IN_BYTES: u64 = size_of::<[f32; 4]>() as u64;
 
 /// The buffer a storage buffer of `size_in_bytes` lives in: bound for storage,
