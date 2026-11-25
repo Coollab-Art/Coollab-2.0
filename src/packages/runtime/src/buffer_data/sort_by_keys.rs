@@ -39,7 +39,8 @@ const WORD_SIZE_IN_BYTES: u64 = size_of::<u32>() as u64;
 pub enum KeyBits {
     All,
     /// Below the next power of two of its buffer's capacity: an index into
-    /// the buffer, a cell of a table of its size.
+    /// the buffer, a cell of a table of its size. A key past it is
+    /// mis-sorted, silently.
     BelowCapacity,
 }
 
@@ -191,6 +192,8 @@ impl Passes {
 fn passes_of(bits: KeyBits, capacity: usize) -> u32 {
     let bits = match bits {
         KeyBits::All => u32::BITS,
+        // TODO(Particles) a grid's cell table is sized by this same power of two: one
+        // definition, shared with the table, once the grid sorts by its cells.
         KeyBits::BelowCapacity => capacity.next_power_of_two().trailing_zeros(),
     };
     bits.min(u32::BITS).div_ceil(DIGIT_BITS)
@@ -1104,20 +1107,21 @@ mod tests {
         );
     }
 
-    /// Words below their capacity sort in fewer passes to the same order:
-    /// a grid's (cell, element id), both below the particles' capacity.
+    /// A word below its capacity sorts in fewer passes to the same order: a
+    /// grid's (cell, element id), the cell below the particles' capacity, the
+    /// element id - a running birth count - of all its bits.
     #[test]
     fn words_below_their_capacity_are_sorted_as_a_stable_sort_does() {
         let runtime = Runtime::new_headless().unwrap();
         let length = 3 * tile(&runtime) + 5;
-        let keys = vec![
-            random_words(length, length as u64, 3),
-            random_words(length, length as u64, 4),
-        ];
+        let cells = random_words(length, length as u64, 3);
+        let element_ids = random_words(length, 1 << 32, 4);
         let values: Vec<u32> = (0..length as u32).collect();
+        let mut words = key_words(&[cells.clone()], KeyBits::BelowCapacity);
+        words.extend(key_words(std::slice::from_ref(&element_ids), KeyBits::All));
         assert_eq!(
-            sorted_on_gpu(&runtime, key_words(&keys, KeyBits::BelowCapacity), &values),
-            sorted_on_cpu(&keys, &values)
+            sorted_on_gpu(&runtime, words, &values),
+            sorted_on_cpu(&[cells, element_ids], &values)
         );
     }
 

@@ -96,8 +96,9 @@ mod tests {
     use crate::ir::DtnParameterDyn;
     use crate::test_utils::compile_blocking;
 
-    /// The sort of a grid: by (cell, element id), the cells wanted sorted,
-    /// the element ids only sorted by.
+    /// The sort of a grid: by (cell, element id), the cells below the
+    /// capacity and wanted sorted, the element ids - a running birth count,
+    /// of all their bits - only sorted by.
     fn grid_sort(graph: &mut DataGraph) -> DtnSortByKeys {
         let mut buffer = |position| {
             graph
@@ -109,7 +110,7 @@ mod tests {
                 .unwrap()
         };
         let mut sort = DtnSortByKeys::new(buffer(0), KeyBits::BelowCapacity, KeyWordOutput::Sorted);
-        sort.add_key_word(buffer(1), KeyBits::BelowCapacity, KeyWordOutput::Omitted);
+        sort.add_key_word(buffer(1), KeyBits::All, KeyWordOutput::Omitted);
         sort.values.connect(buffer(2));
         sort
     }
