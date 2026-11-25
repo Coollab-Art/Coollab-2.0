@@ -68,7 +68,8 @@ fn undoing_a_displacing_connect_restores_the_displaced_wire() {
 }
 
 /// Deleting the middle of a chain bridges its ends; undoing puts the UiNode
-/// back under its own id with every wire it had, and drops the bridge.
+/// back under its own id with every wire it had, and drops the bridge. It
+/// selects the UiNode brought back, not the ends it was rewired to.
 #[test]
 fn undoing_a_delete_restores_the_node_under_its_id_with_its_wires() {
     let mut editor = TestEditor::new();
@@ -92,6 +93,7 @@ fn undoing_a_delete_restores_the_node_under_its_id_with_its_wires() {
 
     undo(&mut editor);
     assert_eq!((nodes(&editor), wires(&editor)), before);
+    assert_eq!(editor.node_graph().canvas.selection().nodes, [b].into());
     // And a UiNode added afterwards is a fresh one, not the restored id.
     let d = add(&mut editor, "generator.fs");
     assert_ne!(d, b);

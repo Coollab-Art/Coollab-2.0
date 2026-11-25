@@ -127,17 +127,22 @@ pub struct Unused {
     pub assets: Vec<AssetId>,
 }
 
-/// What a projection changed: the UiNodes whose state or wires changed, and the
-/// authored scenes added, removed, renamed or reordered.
+/// What a projection changed: the UiNodes, and the authored scenes added,
+/// removed, renamed or reordered.
 #[derive(Default)]
 pub struct Changes {
-    pub nodes: BTreeSet<NodeId>,
+    /// The UiNodes added, removed or edited themselves.
+    pub edited_nodes: BTreeSet<NodeId>,
+    /// The UiNodes whose wires, placement or pins changed as a consequence:
+    /// the ends of a wire added or removed, the placers of a scene changed.
+    pub affected_nodes: BTreeSet<NodeId>,
     pub scenes: BTreeSet<SceneId>,
 }
 
 impl Changes {
     pub(crate) fn extend(&mut self, other: Changes) {
-        self.nodes.extend(other.nodes);
+        self.edited_nodes.extend(other.edited_nodes);
+        self.affected_nodes.extend(other.affected_nodes);
         self.scenes.extend(other.scenes);
     }
 }

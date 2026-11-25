@@ -103,14 +103,14 @@ impl Document {
         // 165 ms on 2026-11-16).
         for &scene in &scenes_to_rewire {
             changes
-                .nodes
+                .affected_nodes
                 .extend(self.graph_source_mut(scene)?.project_wires_and_bindings()?);
         }
         // TODO(Editor) builds the whole `UiGraph` of each scene rewired, to
         // hash it: O(UiNodes + wires) a commit, as the rewiring above.
         scenes_to_derive.extend(scenes_to_rewire);
         changes
-            .nodes
+            .affected_nodes
             .extend(self.refresh_authored_scenes(Some(&scenes_to_derive))?);
         for &scene in &touched.table_rows {
             self.project_table(scene)?;
@@ -141,7 +141,7 @@ impl Document {
             if self.scene_of(id) == Some(scene) {
                 self.graph_source_mut(scene)?.graph.remove_node(id);
                 self.forget_node(id, scene);
-                changes.nodes.insert(id);
+                changes.edited_nodes.insert(id);
                 return Ok(NodeChange::Pins);
             }
             return Ok(NodeChange::Nothing);
@@ -156,7 +156,7 @@ impl Document {
             self.graph_source_mut(previous)?.graph.remove_node(id);
             self.forget_node(id, previous);
         }
-        changes.nodes.insert(id);
+        changes.edited_nodes.insert(id);
         let node = store::parse_node(raw.clone())?;
         self.projected.insert(id, raw);
         self.scene_of.insert(id, scene);
@@ -310,7 +310,9 @@ impl Document {
                 },
             );
         }
-        changes.nodes.extend(self.refresh_authored_scenes(None)?);
+        changes
+            .affected_nodes
+            .extend(self.refresh_authored_scenes(None)?);
         self.refresh_spots(None);
         Ok(changes)
     }
@@ -350,7 +352,7 @@ impl Document {
             if self.projected.get(&node_id) == Some(&raw) {
                 continue;
             }
-            changes.nodes.insert(node_id);
+            changes.edited_nodes.insert(node_id);
             let node = store::parse_node(raw.clone())?;
             self.projected.insert(node_id, raw);
             self.scene_of.insert(node_id, id);
@@ -368,12 +370,14 @@ impl Document {
                 .any(|entry| changed_scenes.contains(entry));
             if node.payload.interface.is_none() || scene_changed {
                 node.payload.refresh_from_entries(entries, node_id, spec);
-                changes.nodes.insert(node_id);
+                changes.affected_nodes.insert(node_id);
             }
         }
         scene.stored_wires = stored.wires;
         scene.conversions = stored.conversions;
-        changes.nodes.extend(scene.project_wires_and_bindings()?);
+        changes
+            .affected_nodes
+            .extend(scene.project_wires_and_bindings()?);
         Ok(scene)
     }
 

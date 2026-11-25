@@ -13,17 +13,18 @@ use crate::document::{Changes, NodeId};
 use egui_noodle::Selection;
 use std::collections::BTreeSet;
 
-/// Shows the scene an undo or a redo changed and selects the UiNodes it changed
+/// Shows the scene an undo or a redo changed and selects the UiNodes it edited
 /// there, so the user sees what it did: with teammates, it can be a change
-/// they did not just make. Leaves the selection alone when it only deleted.
+/// they did not just make. Not the UiNodes it only rewired: undoing the
+/// delete of `B` out of `A -> B -> C` selects `B` alone. Leaves the selection
+/// alone when it only deleted or rewired.
 // TODO(Multi-User) also bring them into view when they are off-screen
 // (`209-Undo Scope and Drag Preview.md`). Not `canvas.focus` as it is: it
 // frames the layout of the frame before, where a UiNode the undo moved or
 // brought back is not yet, and it moves the view even when they are visible.
 fn show_changes(ctx: &mut CommandContext, changes: Changes) {
-    let scene = changes
-        .nodes
-        .iter()
+    let scene = (changes.edited_nodes.iter())
+        .chain(&changes.affected_nodes)
         .find_map(|node| ctx.document.scene_of(*node))
         .or_else(|| {
             changes
@@ -36,9 +37,7 @@ fn show_changes(ctx: &mut CommandContext, changes: Changes) {
         return;
     };
     ctx.node_graph.show_scene(scene);
-    let changed: BTreeSet<NodeId> = changes
-        .nodes
-        .into_iter()
+    let changed: BTreeSet<NodeId> = (changes.edited_nodes.into_iter())
         .filter(|node| ctx.document.scene_of(*node) == Some(scene))
         .collect();
     if !changed.is_empty() {
