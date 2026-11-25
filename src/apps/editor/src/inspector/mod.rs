@@ -9,6 +9,7 @@
 //! when several things are selected; with nothing selected, the shown
 //! scene's name, categories and keywords.
 
+mod editing_spec;
 mod node;
 mod scene;
 mod value_widgets;

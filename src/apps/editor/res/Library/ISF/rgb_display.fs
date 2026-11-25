@@ -6,7 +6,7 @@
     ],
     "INPUTS": [
         {
-            "NAME": "iChannel0",
+            "NAME": "inputImage",
             "TYPE": "image"
         },
         {
@@ -35,7 +35,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   int offsetx = int(mod(fragCoord.x, CELL_SIZE_FLOAT));
   int offsety = int(mod(fragCoord.y, CELL_SIZE_FLOAT));
 
-  vec4 sum = texture2D(iChannel0, p / iResolution.xy);
+  vec4 sum = texture2D(inputImage, p / iResolution.xy);
 
   fragColor = vec4(0.0, 0.0, 0.0, 1.0);
   if (offsety < CELL_SIZE - 1) {

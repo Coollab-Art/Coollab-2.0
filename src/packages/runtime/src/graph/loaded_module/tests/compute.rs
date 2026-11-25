@@ -547,15 +547,15 @@ fn a_dispatch_by_a_count_bounding_no_buffer_is_refused() {
             invocation_count_z: None,
             workgroup_size: [1, 1, 1],
         })), // 5
-        compute_shader(BOUNDED_WGSL),        // 6
+        compute_shader(BOUNDED_WGSL), // 6
         layout(vec![
             storage_buffer(true),
             storage_buffer(false),
             storage_buffer(false),
         ]), // 7
-        pipeline(6, 7),                      // 8
+        pipeline(6, 7),               // 8
         bounded_pass(8, output_of(5), output_of(3)), // 9
-        read_back(output_of(9)),             // 10
+        read_back(output_of(9)),      // 10
     ];
     let module = module_of(FunctionCode {
         operations,

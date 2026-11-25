@@ -36,6 +36,8 @@ Problem : it might be too complex of a system for people who just want to patch 
 
 ### User Documentation
 
+
+
 - very important to keep it updated when we change things. And ideally have it nicely integrated inside the software, eg having it contextually when hovering some UI elements or a given node. And also have interactive examples/tutorials directly in the software?
 
 - need its own kinds of tests? Eg asserting that everything has a documentation?
