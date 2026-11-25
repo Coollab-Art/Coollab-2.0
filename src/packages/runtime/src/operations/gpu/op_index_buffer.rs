@@ -25,9 +25,10 @@ impl IndexData {
     /// something `U32` does to itself: a caller that means "32-bit whatever the
     /// values" still says so and is left alone.
     pub fn narrowest(indices: Vec<u32>) -> Self {
-        match indices.iter().all(|index| *index <= u16::MAX as u32) {
-            true => Self::U16(indices.into_iter().map(|index| index as u16).collect()),
-            false => Self::U32(indices),
+        if indices.iter().all(|index| *index <= u16::MAX as u32) {
+            Self::U16(indices.into_iter().map(|index| index as u16).collect())
+        } else {
+            Self::U32(indices)
         }
     }
 

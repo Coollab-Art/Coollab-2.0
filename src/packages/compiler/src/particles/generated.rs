@@ -326,11 +326,12 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>>
 fn typed_literal(value: &Value) -> Result<(&'static str, String)> {
     let float = |value: f64| -> Result<String> {
         let narrowed = value as f32;
-        match narrowed.is_finite() {
-            true => Ok(format!("{narrowed:?}f")),
-            false => Err(user_error!(
+        if narrowed.is_finite() {
+            Ok(format!("{narrowed:?}f"))
+        } else {
+            Err(user_error!(
                 "its default {value} does not fit in a 32-bit float"
-            )),
+            ))
         }
     };
     let vector = |components: &[f64]| -> Result<String> {

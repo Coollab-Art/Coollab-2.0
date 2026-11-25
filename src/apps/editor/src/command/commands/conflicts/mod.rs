@@ -33,10 +33,11 @@ fn session<'a>(ctx: &'a mut CommandContext) -> Result<&'a mut Session> {
 
 /// Available only while the conflict `id` is not settled.
 fn require_unsettled(ctx: &CommandContext, id: u64) -> Availability {
-    match unsettled(ctx).is_some_and(|conflicts| conflicts.contains_key(&id)) {
-        true => Availability::Available,
-        false => Availability::Unavailable {
+    if unsettled(ctx).is_some_and(|conflicts| conflicts.contains_key(&id)) {
+        Availability::Available
+    } else {
+        Availability::Unavailable {
             reason: format!("conflict {id} is settled already"),
-        },
+        }
     }
 }

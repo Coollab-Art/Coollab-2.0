@@ -554,9 +554,10 @@ impl Document {
             .iter()
             .map(|scene| self.quoted_name(*scene))
             .collect();
-        match through.is_empty() {
-            true => String::new(),
-            false => format!(", through {}", through.join(", then ")),
+        if through.is_empty() {
+            String::new()
+        } else {
+            format!(", through {}", through.join(", then "))
         }
     }
 

@@ -151,9 +151,10 @@ pub fn tabs<T: PartialEq + Copy>(
     let mut show = |ui: &mut Ui| {
         for (tab, label) in labelled_tabs {
             let is_selected = *selected == *tab;
-            let text = match is_selected {
-                true => RichText::new(*label).strong(),
-                false => RichText::new(*label),
+            let text = if is_selected {
+                RichText::new(*label).strong()
+            } else {
+                RichText::new(*label)
             };
             let response = ui.add(egui::Button::selectable(is_selected, text).frame(false));
             if response.clicked() {
@@ -229,15 +230,17 @@ pub fn chips_field(
         add(&std::mem::take(&mut draft));
         field.request_focus();
     }
-    let suggestions = match field.has_focus() {
-        true => suggest(),
-        false => Arc::default(),
+    let suggestions = if field.has_focus() {
+        suggest()
+    } else {
+        Arc::default()
     };
     if !suggestions.is_empty() {
         let unpicked = (suggestions.iter()).filter(|suggestion| !values.contains(*suggestion));
-        let offered: Vec<&String> = match draft.trim().is_empty() {
-            true => unpicked.take(SUGGESTIONS_SHOWN).collect(),
-            false => ranked_by_similarity(
+        let offered: Vec<&String> = if draft.trim().is_empty() {
+            unpicked.take(SUGGESTIONS_SHOWN).collect()
+        } else {
+            ranked_by_similarity(
                 &draft,
                 unpicked,
                 |suggestion| [(suggestion.as_str(), 1.0)],
@@ -245,7 +248,7 @@ pub fn chips_field(
             )
             .into_iter()
             .take(SUGGESTIONS_SHOWN)
-            .collect(),
+            .collect()
         };
         ui.horizontal_wrapped(|ui| {
             for suggestion in offered {
@@ -272,10 +275,7 @@ pub fn icon_toggle(
     name: &str,
     hover: &str,
 ) -> Response {
-    let ink = match on {
-        true => ink,
-        false => with_alpha(ink, 0.35),
-    };
+    let ink = if on { ink } else { with_alpha(ink, 0.35) };
     let response = ui
         .add(egui::Button::new(RichText::new(icon).color(ink)).frame(false))
         .on_hover_text(hover);

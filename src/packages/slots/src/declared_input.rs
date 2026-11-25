@@ -124,9 +124,10 @@ impl DeclaredInput {
             )
             .fix("remove them: an image is wired in, never typed"));
         }
-        let alpha = match self.slot_type.wrappers().with_alpha {
-            true => AlphaEncoding::Straight,
-            false => AlphaEncoding::Opaque,
+        let alpha = if self.slot_type.wrappers().with_alpha {
+            AlphaEncoding::Straight
+        } else {
+            AlphaEncoding::Opaque
         };
         let mut contract = InputSlotContract::new(
             self.id.clone(),

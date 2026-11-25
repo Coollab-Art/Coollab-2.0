@@ -75,10 +75,7 @@ pub fn highest_min_rate<'a>(
 ) -> Option<FrequencyValue> {
     (rules.into_iter())
         .filter_map(|rule| rule.min_rate.clone())
-        .reduce(|highest, rate| match rate.0 > highest.0 {
-            true => rate,
-            false => highest,
-        })
+        .reduce(|highest, rate| if rate.0 > highest.0 { rate } else { highest })
 }
 
 /// The Table a fixed population's particles are the rows of, by the UiNode placing it ("Particles
@@ -999,12 +996,13 @@ pub(super) fn takes_field(pass: &DtnAllInOneComputePass, name: &str) -> bool {
 /// What the kernels of a system of `rules` seed their random streams with, when one of them draws
 /// random numbers: the step index and the placement.
 pub(super) fn random_seed_roles(rules: &[ParticleRuleInstance]) -> Vec<InheritedRole> {
-    match rules.iter().any(|rule| rule.rule.draws_random()) {
-        true => vec![
+    if rules.iter().any(|rule| rule.rule.draws_random()) {
+        vec![
             InheritedRole::Clock(ClockRole::StepIndex),
             InheritedRole::Placement,
-        ],
-        false => Vec::new(),
+        ]
+    } else {
+        Vec::new()
     }
 }
 
@@ -1382,9 +1380,10 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     // Its one source is its population.
     let population = population_birth(parts.plan)?.source.id();
     for (index, filter) in parts.renderer_filters.iter().enumerate() {
-        let sources = match filter.sources.is_empty() || filter.sources.contains(population) {
-            true => DrawnSources::AllOfThem,
-            false => DrawnSources::NoneOfThem,
+        let sources = if filter.sources.is_empty() || filter.sources.contains(population) {
+            DrawnSources::AllOfThem
+        } else {
+            DrawnSources::NoneOfThem
         };
         let drawn = drawn_particles(
             &mut graph,
@@ -1985,12 +1984,13 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             let fixed = population.is_some();
             // Its rules' rate a floor under the input.
             let stiff = Some(FrequencyValue(60.0));
-            let rules = match fixed {
-                true => vec![instance(2, GRAVITY, "strength", stiff)],
-                false => vec![
+            let rules = if fixed {
+                vec![instance(2, GRAVITY, "strength", stiff)]
+            } else {
+                vec![
                     instance(1, SPRAY, "speed", None),
                     instance(2, GRAVITY, "strength", stiff),
-                ],
+                ]
             };
             let sources = ParticleSources {
                 rules,
@@ -2004,9 +2004,10 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
                     graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
                 system.population().unwrap().connect(population).unwrap();
             }
-            let inputs: &[(u64, &str)] = match fixed {
-                true => &[(2, "strength")],
-                false => &[(1, "speed"), (2, "strength")],
+            let inputs: &[(u64, &str)] = if fixed {
+                &[(2, "strength")]
+            } else {
+                &[(1, "speed"), (2, "strength")]
             };
             for (rule, slot) in inputs {
                 system

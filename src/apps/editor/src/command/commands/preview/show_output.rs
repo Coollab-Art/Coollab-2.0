@@ -36,11 +36,12 @@ impl Command for ShowOutput {
             .shown_graph(ctx.document)
             .map(output_ui_nodes)
             .unwrap_or_default();
-        match outputs.iter().any(|shown| shown.id.as_str() == output) {
-            true => Availability::Available,
-            false => Availability::Unavailable {
+        if outputs.iter().any(|shown| shown.id.as_str() == output) {
+            Availability::Available
+        } else {
+            Availability::Unavailable {
                 reason: format!("the scene shown has no Output node declaring '{output}'"),
-            },
+            }
         }
     }
 

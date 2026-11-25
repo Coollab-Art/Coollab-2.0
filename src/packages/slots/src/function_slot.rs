@@ -78,11 +78,12 @@ impl FunctionConstraint {
                 candidate.verify_reads_rows(bound_types.type_of(table))
             }
             FunctionConstraint::Archetype(archetype) => {
-                match candidate.archetype() == Some(*archetype) {
-                    true => Ok(()),
-                    false => Err(user_error!("it is no {archetype:?}").fix(format!(
+                if candidate.archetype() == Some(*archetype) {
+                    Ok(())
+                } else {
+                    Err(user_error!("it is no {archetype:?}").fix(format!(
                         "pick a scene playing every part of a {archetype:?}"
-                    ))),
+                    )))
                 }
             }
         }
@@ -119,12 +120,13 @@ fn verify_reads_a_row(member: &Member, row: Option<&SlotType>) -> Result<()> {
         Some(table) => table.row_source_for(member)?.is_some(),
         None => member.slot_type.single_kind().is_some(),
     };
-    match reads {
-        true => Ok(()),
-        false => Err(user_error!(
+    if reads {
+        Ok(())
+    } else {
+        Err(user_error!(
             "it takes a {}, which is not one value of a row",
             member.slot_type
-        )),
+        ))
     }
 }
 

@@ -361,9 +361,10 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
 /// not work in the system's dimension, and on a pool with no spawner, in which nothing would ever
 /// live.
 pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan> {
-    let mode = match source.populations.is_empty() {
-        true => Mode::Pool,
-        false => Mode::Fixed,
+    let mode = if source.populations.is_empty() {
+        Mode::Pool
+    } else {
+        Mode::Fixed
     };
     if mode == Mode::Pool
         && source.table_spawners.is_empty()
@@ -774,17 +775,16 @@ fn stage_reads(
     let Some(stage) = rule.rule.stage(kind) else {
         return Ok(Vec::new());
     };
-    let mut reads = match kind.is_filtered() {
-        true => {
-            let sources = match kind {
-                StageKind::Init => SourcesTested::AtBirth,
-                _ => SourcesTested::PerParticle,
-            };
-            let columns = copied_columns_of(&source.table_spawners);
-            filter_reads(&rule.filter, &columns, source.dimension, sources)
-                .map_err(|error| error.attach(rule.id.clone()))?
-        }
-        false => Vec::new(),
+    let mut reads = if kind.is_filtered() {
+        let sources = match kind {
+            StageKind::Init => SourcesTested::AtBirth,
+            _ => SourcesTested::PerParticle,
+        };
+        let columns = copied_columns_of(&source.table_spawners);
+        filter_reads(&rule.filter, &columns, source.dimension, sources)
+            .map_err(|error| error.attach(rule.id.clone()))?
+    } else {
+        Vec::new()
     };
     let Some(input) = &stage.input else {
         return Ok(reads);

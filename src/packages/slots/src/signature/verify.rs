@@ -44,12 +44,11 @@ impl Signature {
             InputContent::Simple(simple) => {
                 // "Any colour" accepts what it declares when bound to a
                 // `Color`, its `Radiance` part checked on its own.
-                let accepted_kind = match input.generic {
-                    true => {
-                        verify_any_colour(simple)?;
-                        &TypeKind::Color
-                    }
-                    false => simple.slot_type.kind(),
+                let accepted_kind = if input.generic {
+                    verify_any_colour(simple)?;
+                    &TypeKind::Color
+                } else {
+                    simple.slot_type.kind()
                 };
                 self.verify_accepts(simple, accepted_kind)?;
                 self.verify_same_encoding_as(simple)?;
@@ -445,10 +444,11 @@ impl Signature {
 /// A Bundle of no member, the bound of a generic input, is a type nothing
 /// else declares.
 fn verify_not_empty<Slot>(bundle: &BundleContract<Slot>) -> Result<()> {
-    match bundle.members.is_empty() {
-        true => Err(user_error!("it is a Bundle of no member")
-            .fix("declare its members, or make it a generic input")),
-        false => Ok(()),
+    if bundle.members.is_empty() {
+        Err(user_error!("it is a Bundle of no member")
+            .fix("declare its members, or make it a generic input"))
+    } else {
+        Ok(())
     }
 }
 

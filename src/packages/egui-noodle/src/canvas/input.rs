@@ -241,16 +241,17 @@ impl<I: NodeIdentifier> Canvas<I> {
                     *guide_x = snapped.guide_x;
                     *guide_y = snapped.guide_y;
                     // Alt is "move past this wire".
-                    *insert_target = match modifiers.alt {
-                        true => None,
-                        false => self.insert_target_under(
+                    *insert_target = if modifiers.alt {
+                        None
+                    } else {
+                        self.insert_target_under(
                             graph,
                             content,
                             pointer,
                             targets,
                             style,
                             *insert_target,
-                        ),
+                        )
                     };
                 }
                 let ended = drag_ended(frames, handle);

@@ -325,9 +325,10 @@ impl EvaluationMode for Live {
         finish_output: impl FnOnce() -> Result<T>,
     ) -> Result<LiveEvaluation<T>> {
         let finished = finish_output()?;
-        Ok(match loading {
-            true => LiveEvaluation::Loading(finished),
-            false => LiveEvaluation::Done(finished),
+        Ok(if loading {
+            LiveEvaluation::Loading(finished)
+        } else {
+            LiveEvaluation::Done(finished)
         })
     }
 

@@ -135,11 +135,12 @@ fn shown_kind<'a>(
         .filter(|contract| contract.generic)
         .collect();
     let shown_with = |radiance: Option<&SlotId>| {
-        let wired = wired_type(ui_graph, scenes, index, &|input: &SlotId| match Some(input)
-            == radiance
-        {
-            true => TypeKind::Radiance,
-            false => TypeKind::Color,
+        let wired = wired_type(ui_graph, scenes, index, &|input: &SlotId| {
+            if Some(input) == radiance {
+                TypeKind::Radiance
+            } else {
+                TypeKind::Color
+            }
         })?;
         output.shown_kind(Some(wired))
     };

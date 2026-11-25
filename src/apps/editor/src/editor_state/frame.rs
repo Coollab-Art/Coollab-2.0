@@ -104,9 +104,10 @@ impl EditorState {
             // In every log when the user felt it, for whoever reads a report
             // later; the shorter ones, frequent on a loaded machine, only in
             // a verbose one.
-            match freeze.was_felt() {
-                true => tracing::info!(target: "coollab::freeze", "{message}"),
-                false => tracing::debug!(target: "coollab::freeze", "{message}"),
+            if freeze.was_felt() {
+                tracing::info!(target: "coollab::freeze", "{message}")
+            } else {
+                tracing::debug!(target: "coollab::freeze", "{message}")
             }
             self.tell_the_machine_paused_us(freeze);
             return;
@@ -848,9 +849,10 @@ impl EditorState {
     pub fn offer_performance_bundle(&mut self, bundle: Arc<PerformanceBundle>) {
         self.feedback.performance_bundle = Some(bundle);
         let dialog = &mut self.feedback.dialog;
-        let mut draft = match dialog.open {
-            true => take(&mut dialog.draft),
-            false => Draft::default(),
+        let mut draft = if dialog.open {
+            take(&mut dialog.draft)
+        } else {
+            Draft::default()
         };
         draft.kind = FeedbackKind::Bug;
         draft.attach_performance = true;

@@ -160,9 +160,10 @@ impl SimpleType {
         match self.kind() {
             // sRGB in [0, 1], what a CSV's colours usually are: the parser
             // refuses a component outside it.
-            TypeKind::Color => Ok(match self.wrappers().with_alpha {
-                true => Encoding::SRGB_F64_STRAIGHT,
-                false => Encoding::SRGB_F64_OPAQUE,
+            TypeKind::Color => Ok(if self.wrappers().with_alpha {
+                Encoding::SRGB_F64_STRAIGHT
+            } else {
+                Encoding::SRGB_F64_OPAQUE
             }),
             kind @ (TypeKind::Radiance
             | TypeKind::Normalized
@@ -205,12 +206,13 @@ impl SimpleType {
             },
             kind => return Err(unsupported_error!("a single value of {kind:?}")),
         };
-        match self.wrappers().with_alpha {
-            true => Err(unsupported_error!(
+        if self.wrappers().with_alpha {
+            Err(unsupported_error!(
                 "a single value of {:?} with alpha",
                 self.kind()
-            )),
-            false => Ok(encoding),
+            ))
+        } else {
+            Ok(encoding)
         }
     }
 }

@@ -168,10 +168,11 @@ fn inputs_accepting(
             }
         }
     }
-    match accepting.is_empty() {
-        false => Ok(accepting),
-        true => Err(first_refusal
-            .unwrap_or_else(|| user_error!("it takes no wire").fix("place it on its own"))),
+    if accepting.is_empty() {
+        Err(first_refusal
+            .unwrap_or_else(|| user_error!("it takes no wire").fix("place it on its own")))
+    } else {
+        Ok(accepting)
     }
 }
 

@@ -97,9 +97,10 @@ impl TypedDataNode for DtnAddColumns {
             self.label.as_deref(),
             &self.merged,
             |graph, member| {
-                let (table_type, from, rows) = match self.is_added(&member.id) {
-                    true => (&self.added_type, &added, added_rows),
-                    false => (&self.table_type, &table, table_rows),
+                let (table_type, from, rows) = if self.is_added(&member.id) {
+                    (&self.added_type, &added, added_rows)
+                } else {
+                    (&self.table_type, &table, table_rows)
                 };
                 let value = member_of(graph, table_type, from, member)?;
                 rows_picked(graph, self.label.as_deref(), member, value, rows)

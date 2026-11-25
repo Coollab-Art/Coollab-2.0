@@ -62,9 +62,10 @@ impl Conflict {
     pub fn kept_and_other(&self) -> ((String, &str), (String, &str)) {
         let mine = ("yours".to_owned(), self.mine_short.as_str());
         let theirs = (format!("{}'s", self.other), self.theirs_short.as_str());
-        match self.kept_mine {
-            true => (mine, theirs),
-            false => (theirs, mine),
+        if self.kept_mine {
+            (mine, theirs)
+        } else {
+            (theirs, mine)
         }
     }
 }
@@ -214,9 +215,10 @@ impl Document {
                 let path = self.path_of(container, key);
                 let field = store::field_at(&path);
                 let kept_mine = self.current_value(&path) == mine_value;
-                let not_kept = match kept_mine {
-                    true => theirs_value.clone(),
-                    false => mine_value.clone(),
+                let not_kept = if kept_mine {
+                    theirs_value.clone()
+                } else {
+                    mine_value.clone()
                 };
                 conflicts.push(Conflict {
                     use_other: edit_setting(&self.loro, &field, &path, not_kept)?,

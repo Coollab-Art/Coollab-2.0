@@ -31,9 +31,10 @@ pub enum ColorClamp {
 impl TexelConversion {
     /// Whether it clamps a colour into [0, 1], before or after filtering.
     pub fn clamp(&self) -> ColorClamp {
-        match self.per_texel.clamp_into_range || self.after_filtering.clamp_into_range {
-            true => ColorClamp::IntoRange,
-            false => ColorClamp::None,
+        if self.per_texel.clamp_into_range || self.after_filtering.clamp_into_range {
+            ColorClamp::IntoRange
+        } else {
+            ColorClamp::None
         }
     }
 

@@ -207,11 +207,12 @@ fn require_some_unlocked<'a>(
         }
         any_present |= ctx.document.contains(*node);
     }
-    match any_present {
-        true => Availability::Unavailable {
+    if any_present {
+        Availability::Unavailable {
             reason: format!("these nodes are each {PLAYS_A_PART}"),
-        },
-        false => Availability::Available,
+        }
+    } else {
+        Availability::Available
     }
 }
 

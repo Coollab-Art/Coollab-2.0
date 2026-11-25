@@ -51,9 +51,10 @@ impl DtnMipmapped {
 impl DtnMipmapped {
     /// Its target, unless what arrives may keep its own encoding.
     fn produces(&self) -> Produces {
-        match self.also_accepted.is_empty() {
-            true => named_by_pin(&self.target.name),
-            false => Produces::AtRuntime,
+        if self.also_accepted.is_empty() {
+            named_by_pin(&self.target.name)
+        } else {
+            Produces::AtRuntime
         }
     }
 }

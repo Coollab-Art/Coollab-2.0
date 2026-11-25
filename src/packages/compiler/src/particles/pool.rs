@@ -624,22 +624,21 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     );
     // Without a kill rule, nothing dies: the dead stack is as the births left it, the deaths as
     // the emit kernel left them.
-    let (dead, dead_count, deaths_count) = match kills {
-        true => {
-            for (role, buffer) in &mut deaths {
-                *buffer = update.output_pin_named(&deaths_binding(*role))?;
-            }
-            (
-                update.output_pin_named(DEAD)?,
-                update.output_pin_named(DEAD_COUNT)?,
-                update.output_pin_named(DEATHS_COUNT)?,
-            )
+    let (dead, dead_count, deaths_count) = if kills {
+        for (role, buffer) in &mut deaths {
+            *buffer = update.output_pin_named(&deaths_binding(*role))?;
         }
-        false => (
+        (
+            update.output_pin_named(DEAD)?,
+            update.output_pin_named(DEAD_COUNT)?,
+            update.output_pin_named(DEATHS_COUNT)?,
+        )
+    } else {
+        (
             dead,
             emit.output_pin_named(DEAD_COUNT)?,
             emit.output_pin_named(DEATHS_COUNT)?,
-        ),
+        )
     };
     states.dead.write(&mut graph, dead)?;
     states.dead_count.write(&mut graph, dead_count.try_typed()?);

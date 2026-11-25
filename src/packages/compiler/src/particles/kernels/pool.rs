@@ -532,9 +532,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         // One death, whatever killed the particle: the built-in death, or a kill rule, appended to
         // the frame's deaths as it died, past their room dropped (counted by the emit kernel).
         if self.plan.dies_of_age || !self.plan.kills.is_empty() {
-            let of_age = match self.plan.dies_of_age {
-                true => "age >= lifetime",
-                false => "false",
+            let of_age = if self.plan.dies_of_age {
+                "age >= lifetime"
+            } else {
+                "false"
             };
             body += &format!("    var dies = {of_age};\n");
             for id in &self.plan.kills {

@@ -213,9 +213,10 @@ fn readable_on(fill: egui::Color32) -> egui::Color32 {
     let luminance = 0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b();
     let on_black = (luminance + 0.05) / 0.05;
     let on_white = 1.05 / (luminance + 0.05);
-    match on_black >= on_white {
-        true => egui::Color32::BLACK,
-        false => egui::Color32::WHITE,
+    if on_black >= on_white {
+        egui::Color32::BLACK
+    } else {
+        egui::Color32::WHITE
     }
 }
 
@@ -399,9 +400,10 @@ fn draw_dots(painter: &egui::Painter, rect: Rect, fill: egui::Color32, dots: u8)
     // channels would always read dark.
     let opaque = egui::Rgba::from(fill).to_opaque();
     let is_light = egui::Color32::from(opaque).intensity() > 0.5;
-    let ink = match is_light {
-        true => egui::Color32::from_black_alpha(200),
-        false => egui::Color32::from_white_alpha(220),
+    let ink = if is_light {
+        egui::Color32::from_black_alpha(200)
+    } else {
+        egui::Color32::from_white_alpha(220)
     };
     let radius = rect.width() * 0.1;
     let step = rect.width() * 0.28;

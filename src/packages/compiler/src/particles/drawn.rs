@@ -277,9 +277,10 @@ fn drawn_kernel(
                 arguments.join(", ")
             ));
         }
-        let test = match tests.is_empty() {
-            true => String::new(),
-            false => format!("    if !({}) {{ return; }}\n", tests.join(" && ")),
+        let test = if tests.is_empty() {
+            String::new()
+        } else {
+            format!("    if !({}) {{ return; }}\n", tests.join(" && "))
         };
         let mut copies = String::new();
         for (key, _) in columns {

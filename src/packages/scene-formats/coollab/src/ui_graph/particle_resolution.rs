@@ -234,9 +234,10 @@ fn loser(conflict: &Conflict<NodeId>, winners: &BTreeSet<NodeId>) -> Option<Turn
             population,
             ui_node,
         } => Some(
-            match winners.contains(population) && !winners.contains(ui_node) {
-                true => TurnOff::Disable(*ui_node),
-                false => TurnOff::Disable(*population),
+            if winners.contains(population) && !winners.contains(ui_node) {
+                TurnOff::Disable(*ui_node)
+            } else {
+                TurnOff::Disable(*population)
             },
         ),
         Conflict::TwoSets {

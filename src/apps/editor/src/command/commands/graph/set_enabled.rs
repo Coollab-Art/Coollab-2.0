@@ -47,9 +47,10 @@ impl Command for SetEnabled {
     }
 
     fn display_name(&self) -> String {
-        match self.enabled {
-            true => "Enable the node".to_owned(),
-            false => "Disable the node".to_owned(),
+        if self.enabled {
+            "Enable the node".to_owned()
+        } else {
+            "Disable the node".to_owned()
         }
     }
 

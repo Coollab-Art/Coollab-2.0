@@ -150,9 +150,10 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     let mut pool = Pool::default();
-    let caller = match through_a_switcher {
-        false => call(scene, vec![], None),
-        true => switcher(&mut pool, vec![scene], ForwardedRoles::default()),
+    let caller = if through_a_switcher {
+        switcher(&mut pool, vec![scene], ForwardedRoles::default())
+    } else {
+        call(scene, vec![], None)
     };
     Arc::new(
         functions
@@ -480,9 +481,10 @@ fn seeded_by_seeds(seeds: Seeds) -> Arc<Module> {
             data_type: DataType::COLOR_IMAGE,
             history_depth: NonZeroUsize::MIN,
             seed,
-            seeded_together_with: match seeds.together {
-                true => vec![together],
-                false => Vec::new(),
+            seeded_together_with: if seeds.together {
+                vec![together]
+            } else {
+                Vec::new()
             },
         };
         entry.states.insert(id, declaration);

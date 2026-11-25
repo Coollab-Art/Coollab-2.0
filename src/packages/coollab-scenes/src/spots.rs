@@ -351,11 +351,12 @@ fn scene_spots_in_tab(
     match main_tab {
         MainTab::Images => {
             let secondary_tab = Some(SecondaryTab::of(archetype));
-            let group_boxes: Vec<GroupBox> = match metadata.categories.is_empty() {
-                true => vec![GroupBox::Other],
-                false => (metadata.categories.iter())
+            let group_boxes: Vec<GroupBox> = if metadata.categories.is_empty() {
+                vec![GroupBox::Other]
+            } else {
+                (metadata.categories.iter())
                     .map(|category| GroupBox::Category(category.clone()))
-                    .collect(),
+                    .collect()
             };
             (group_boxes.into_iter())
                 .map(|group_box| EntrySpot {

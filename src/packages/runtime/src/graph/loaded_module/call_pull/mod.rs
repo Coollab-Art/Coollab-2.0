@@ -598,11 +598,11 @@ impl<'a> CallPull<'a> {
     ) -> Result<Keyed> {
         let mut keyed = Keyed::Afresh;
         // An op making calls settles its own once its plan is made, if it is.
-        self.ops[op.0].lineage = match operation.makes_calls() {
-            true => self
-                .lineage_of_inputs(op)
-                .join(self.remembered_plan_lineage(op)),
-            false => self.lineage_of_inputs(op),
+        self.ops[op.0].lineage = if operation.makes_calls() {
+            self.lineage_of_inputs(op)
+                .join(self.remembered_plan_lineage(op))
+        } else {
+            self.lineage_of_inputs(op)
         };
         let (status, outputs) = match self.status_from_operands(op, state.read(), shared) {
             Some(status) => (status, None),

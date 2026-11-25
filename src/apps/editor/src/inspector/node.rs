@@ -268,9 +268,10 @@ fn filter_editor(
         let mut checked = filter.sources.contains(&source);
         if ui.checkbox(&mut checked, label).changed() {
             let mut sources = filter.sources.clone();
-            match checked {
-                true => sources.push(source),
-                false => sources.retain(|kept| *kept != source),
+            if checked {
+                sources.push(source)
+            } else {
+                sources.retain(|kept| *kept != source)
             }
             commands.push(set_filter(sources, filter.condition.clone()));
         }

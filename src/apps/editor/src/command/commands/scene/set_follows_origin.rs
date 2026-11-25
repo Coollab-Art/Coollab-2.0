@@ -32,9 +32,10 @@ impl Command for SetFollowsOrigin {
     }
 
     fn display_name(&self) -> String {
-        match self.follows {
-            true => "Follow what it came from".to_owned(),
-            false => "Stop following what it came from".to_owned(),
+        if self.follows {
+            "Follow what it came from".to_owned()
+        } else {
+            "Stop following what it came from".to_owned()
         }
     }
 

@@ -1656,9 +1656,12 @@ fn place_renderer(
         !wired.keys().any(|path| path.slot == particles_id),
         "a renderer is drawn the particles only while unwired (`draws_particles`)"
     );
-    let placement = interface.placement(|input| match *input == particles_id {
-        true => Some(particles_type.clone()),
-        false => produced_slot_type(&wired.get(&SlotPath::of_slot(input.clone()))?.producer),
+    let placement = interface.placement(|input| {
+        if *input == particles_id {
+            Some(particles_type.clone())
+        } else {
+            produced_slot_type(&wired.get(&SlotPath::of_slot(input.clone()))?.producer)
+        }
     })?;
     let bound = bound_slots_of(parts.scenes, call, interface, &placement)?;
     let update_rate =
@@ -1716,9 +1719,12 @@ fn place_implicit_renderer(
         .contract
         .id;
     let particles_type = particles.data_type().as_slot().cloned();
-    let placement = interface.placement(|input| match input == particles_id {
-        true => particles_type.clone(),
-        false => None,
+    let placement = interface.placement(|input| {
+        if input == particles_id {
+            particles_type.clone()
+        } else {
+            None
+        }
     })?;
     // Its render size, playing an inherited role, it asks its graph for.
     let mut node = renderer.data_node(&BoundSlots::of_types(placement.bound_types))?;

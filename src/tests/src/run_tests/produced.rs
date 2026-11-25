@@ -109,9 +109,10 @@ fn text_of(outputs: Vec<Data>) -> Result<String> {
     };
     match value {
         Value::Text(text) => Ok(text.0),
-        Value::Event(event) => Ok(match event.triggered() {
-            true => "triggered",
-            false => "untriggered",
+        Value::Event(event) => Ok(if event.triggered() {
+            "triggered"
+        } else {
+            "untriggered"
         }
         .to_owned()),
         value => Err(user_error!(

@@ -399,9 +399,10 @@ impl Offer {
     /// reading), which its encoding conversion applies.
     pub fn is_implicit(&self, choice: &Conversion) -> bool {
         let into_image = matches!(self.target, Some((_, Shape::Image)));
-        let alpha_is_implicit = match into_image {
-            true => choice.alpha.is_none(),
-            false => self.alpha_removal.is_none(),
+        let alpha_is_implicit = if into_image {
+            choice.alpha.is_none()
+        } else {
+            self.alpha_removal.is_none()
         };
         let kind_is_implicit = match self.kind {
             None | Some(KindStep::Subtype) => true,
@@ -688,10 +689,7 @@ impl TruthThreshold {
 
 /// 1 for true, 0 for false.
 pub fn bool_as_number(value: bool) -> f64 {
-    match value {
-        true => 1.,
-        false => 0.,
-    }
+    if value { 1. } else { 0. }
 }
 
 /// A number as a bool: true above `threshold`.

@@ -142,11 +142,12 @@ fn project_folder<'a>(ctx: &'a CommandContext) -> Option<&'a Path> {
 
 /// Available only while `scene` is in the document.
 fn require_scene(ctx: &CommandContext, scene: SceneId) -> Availability {
-    match ctx.document.contains_scene(scene) {
-        true => Availability::Available,
-        false => Availability::Unavailable {
+    if ctx.document.contains_scene(scene) {
+        Availability::Available
+    } else {
+        Availability::Unavailable {
             reason: format!("scene {scene} is no longer in the project"),
-        },
+        }
     }
 }
 
@@ -390,19 +391,18 @@ fn add_portable_nodes(
             .document
             .scene(id)
             .is_some_and(|here| here.table() == Some(&portable.table));
-        let kept = match same_here {
-            true => id,
-            false => {
-                let new_id = new_scene_id()?;
-                ctx.apply(Edit::AddTable {
-                    id: new_id,
-                    name: portable.name,
-                    origin: portable.origin,
-                    metadata: portable.metadata,
-                    table: portable.table,
-                })?;
-                new_id
-            }
+        let kept = if same_here {
+            id
+        } else {
+            let new_id = new_scene_id()?;
+            ctx.apply(Edit::AddTable {
+                id: new_id,
+                name: portable.name,
+                origin: portable.origin,
+                metadata: portable.metadata,
+                table: portable.table,
+            })?;
+            new_id
         };
         scenes.insert(id, kept);
     }

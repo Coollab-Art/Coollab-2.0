@@ -11,8 +11,8 @@
 use crate::attribute_icons::{DISABLED_ICON, ENABLED_ICON, attribute_icon};
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    Document, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
-    input_id, output_id,
+    Document, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, WirePlug, input_id,
+    output_id,
 };
 use crate::preview_profile::PreviewProfile;
 use crate::theme::Theme;
@@ -193,9 +193,10 @@ impl NodeContent for GraphContent<'_> {
             .document
             .node(wire.to.node)
             .is_some_and(|node| node.payload.reads_rows(wire.to.input));
-        match reads_rows {
-            true => WireLine::Double,
-            false => WireLine::Single,
+        if reads_rows {
+            WireLine::Double
+        } else {
+            WireLine::Single
         }
     }
 
@@ -313,15 +314,16 @@ pub fn node_toggles(
 ) {
     if node.may_be_disabled() {
         let enabled = node.enabled();
-        let (icon, hover) = match enabled {
-            true => (
+        let (icon, hover) = if enabled {
+            (
                 ENABLED_ICON,
                 "Takes part in its particle system: click to leave it out",
-            ),
-            false => (
+            )
+        } else {
+            (
                 DISABLED_ICON,
                 "Left out of its particle system, kept with its wiring: click to bring it back",
-            ),
+            )
         };
         if icon_toggle(ui, icon, enabled, ink, "Enabled", hover).clicked() {
             commands.push(commands::graph::SetEnabled {
@@ -334,9 +336,10 @@ pub fn node_toggles(
     // attributes, read-only, once a particle scene can hold another.
     for (role, pin, on) in node.drive_toggles() {
         let name = format!("Drive {}", role.label());
-        let hover = match on {
-            true => format!("Drives its {}: click to stop", role.label()),
-            false => format!("Leaves its {} be: click to drive it", role.label()),
+        let hover = if on {
+            format!("Drives its {}: click to stop", role.label())
+        } else {
+            format!("Leaves its {} be: click to drive it", role.label())
         };
         if icon_toggle(ui, attribute_icon(role), on, ink, &name, &hover).clicked() {
             commands.push(commands::graph::SetPinValue {

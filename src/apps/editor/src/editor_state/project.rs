@@ -77,14 +77,13 @@ impl EditorState {
         }
         document.apply_unrecorded(first)?;
         let mut session = Session::new(session_name, heartbeats, consolidation);
-        let folder_state = match on_disk {
-            true => {
-                session.start(&self.tasks, &folder)?;
-                FolderState::Created
-            }
-            false => FolderState::NotCreatedYet {
+        let folder_state = if on_disk {
+            session.start(&self.tasks, &folder)?;
+            FolderState::Created
+        } else {
+            FolderState::NotCreatedYet {
                 opened_with: document.own_change_count(),
-            },
+            }
         };
         let project = Project::new(
             folder,
@@ -155,13 +154,16 @@ impl EditorState {
     /// The first save of the project in `folder` created it: it starts
     /// being one to open again.
     pub fn project_created(&mut self, folder: &Path) {
-        let created =
-            self.projects
-                .created(&self.tasks, folder)
-                .and_then(|is_open| match is_open {
-                    true => self.settings.remember_project(folder, None),
-                    false => Ok(()),
-                });
+        let created = self
+            .projects
+            .created(&self.tasks, folder)
+            .and_then(|is_open| {
+                if is_open {
+                    self.settings.remember_project(folder, None)
+                } else {
+                    Ok(())
+                }
+            });
         if let Err(error) = created {
             self.errors.report(error, None);
         }

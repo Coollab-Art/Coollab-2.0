@@ -10,10 +10,13 @@ pub fn csv_components(encoding: &Encoding) -> Option<&'static [&'static str]> {
         Encoding::Vector2(_) => Some(&["x", "y"]),
         Encoding::Vector3(_) => Some(&["x", "y", "z"]),
         Encoding::Vector4(_) => Some(&["x", "y", "z", "w"]),
-        Encoding::Color { alpha, .. } => match alpha.has_alpha() {
-            true => Some(&["r", "g", "b", "a"]),
-            false => Some(&["r", "g", "b"]),
-        },
+        Encoding::Color { alpha, .. } => {
+            if alpha.has_alpha() {
+                Some(&["r", "g", "b", "a"])
+            } else {
+                Some(&["r", "g", "b"])
+            }
+        }
         _ => None,
     }
 }
@@ -42,10 +45,13 @@ pub fn initial_cell_text(encoding: &Encoding) -> &'static str {
         Encoding::Vector2(_) => "0 0",
         Encoding::Vector3(_) => "0 0 0",
         Encoding::Vector4(_) => "0 0 0 0",
-        Encoding::Color { alpha, .. } => match alpha.has_alpha() {
-            true => "0 0 0 1",
-            false => "0 0 0",
-        },
+        Encoding::Color { alpha, .. } => {
+            if alpha.has_alpha() {
+                "0 0 0 1"
+            } else {
+                "0 0 0"
+            }
+        }
         _ => "",
     }
 }
@@ -114,10 +120,7 @@ pub fn parse_bool_cell(cell: &str) -> Result<bool> {
 /// How a cell holding `value` is written, which [`parse_bool_cell`] reads
 /// back.
 pub fn bool_cell_text(value: bool) -> &'static str {
-    match value {
-        true => "true",
-        false => "false",
-    }
+    if value { "true" } else { "false" }
 }
 
 /// How many floats a cell stored as `encoding` holds, and the range each is

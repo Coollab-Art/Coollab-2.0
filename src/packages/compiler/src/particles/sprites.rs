@@ -187,9 +187,10 @@ fn vertex_wgsl(read: &[(ElementRole, slots::SlotId)]) -> Result<String> {
     let mut values = String::new();
     for role in READ_ROLES {
         let name = role.slot_id();
-        let value = match read.iter().any(|(read_role, _)| *read_role == role) {
-            true => format!("{name}[instance]"),
-            false => role_default_wgsl(role, Dimension::Two)?,
+        let value = if read.iter().any(|(read_role, _)| *read_role == role) {
+            format!("{name}[instance]")
+        } else {
+            role_default_wgsl(role, Dimension::Two)?
         };
         values += &format!("    let particle_{name} = {value};\n");
     }

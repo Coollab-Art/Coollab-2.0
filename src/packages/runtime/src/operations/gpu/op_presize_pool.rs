@@ -56,10 +56,11 @@ pub(super) const BIRTHS_PRESIZED_MODULUS: u64 = 1 << 32;
 /// and what they need together, each at most `MAX_SLOTS`.
 pub(super) fn presized(capacity: u64, needed: u64, births: u64) -> (u64, u64) {
     let needed = needed.saturating_add(births).min(MAX_SLOTS);
-    let capacity = match needed <= capacity {
-        true => capacity,
+    let capacity = if needed <= capacity {
+        capacity
+    } else {
         // Nothing waits: what it needs is all in use once born.
-        false => grown_capacity(capacity, needed, 0),
+        grown_capacity(capacity, needed, 0)
     };
     (capacity.min(MAX_SLOTS), needed)
 }

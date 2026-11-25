@@ -653,10 +653,12 @@ impl StageReader<'_> {
             result.is_some_and(|ty| self.module.types[ty].inner == TypeInner::Scalar(scalar))
         };
         // A spawner's question: no input, no struct out.
-        let no_argument_returning = |returned: Scalar| match argument.is_none() && returns(returned)
-        {
-            true => Ok((None, None)),
-            false => Err(wrong_signature()),
+        let no_argument_returning = |returned: Scalar| {
+            if argument.is_none() && returns(returned) {
+                Ok((None, None))
+            } else {
+                Err(wrong_signature())
+            }
         };
         let (input, output) = match kind {
             StageKind::EmitCount => no_argument_returning(Scalar::U32)?,
@@ -744,10 +746,11 @@ impl StageReader<'_> {
         let found = attribute_encoding_of(inner);
         let found_wgsl = || self.module.types.type_to_string(ty);
         let verify_type = |expected: Encoding| -> Result<()> {
-            match found == Some(expected) {
-                true => Ok(()),
-                false => Err(user_error!("it is a `{}`", found_wgsl())
-                    .fix(format!("make it a `{}`", attribute_wgsl_type(expected)?))),
+            if found == Some(expected) {
+                Ok(())
+            } else {
+                Err(user_error!("it is a `{}`", found_wgsl())
+                    .fix(format!("make it a `{}`", attribute_wgsl_type(expected)?)))
             }
         };
         if let Some(role) = ElementRole::named(name) {

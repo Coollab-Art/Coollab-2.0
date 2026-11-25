@@ -135,9 +135,10 @@ impl InputSlotContract {
     /// Its type at a placement binding it `bound_types`: its declared one,
     /// unless it is generic.
     pub fn bound_type(&self, bound_types: &BoundTypes) -> Result<SlotType> {
-        match self.generic {
-            true => bound_types.require(&self.id).cloned(),
-            false => Ok(self.slot_type()),
+        if self.generic {
+            bound_types.require(&self.id).cloned()
+        } else {
+            Ok(self.slot_type())
         }
     }
 

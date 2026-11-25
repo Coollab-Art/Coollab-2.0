@@ -613,9 +613,10 @@ impl UiNode {
             path: address.path.clone(),
             slot_type,
             label: label.clone(),
-            kind: match members.is_empty() {
-                true => PinKind::Plain,
-                false => PinKind::Split,
+            kind: if members.is_empty() {
+                PinKind::Plain
+            } else {
+                PinKind::Split
             },
         });
         for (id, member_type) in members {

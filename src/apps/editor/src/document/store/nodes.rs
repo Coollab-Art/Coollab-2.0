@@ -119,9 +119,10 @@ pub(in crate::document) fn set_split(
     let splits = child_map(&node(doc, scene, id)?, SPLIT_PINS)
         .internal_context("a node in the document has no split pins")?;
     let key = pin.key();
-    match split {
-        true => splits.insert(&key, true),
-        false => splits.delete(&key),
+    if split {
+        splits.insert(&key, true)
+    } else {
+        splits.delete(&key)
     }
     .internal_context("could not write whether a pin is split")
 }

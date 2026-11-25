@@ -55,6 +55,8 @@ allow_attributes_without_reason = "warn"
 # `#[expect]`, which warns once it no longer fires. An inner `#![allow]` (a crate root's) is not flagged.
 allow_attributes = "warn"
 undocumented_unsafe_blocks = "warn"
+# A bool is branched on with `if`/`else`; a `match` that reads better says why in an `#[expect]`.
+match_bool = "warn"
 
 [workspace.dependencies]
 ab_glyph = "0.2.32"

@@ -167,12 +167,11 @@ impl Document {
         }) else {
             return Err(internal_error!("node {id} is in {scene}, not a graph"));
         };
-        let change = match previous == Some(scene) {
-            true => graph.set_node(id, node)?,
-            false => {
-                graph.set_node(id, node)?;
-                NodeChange::Pins
-            }
+        let change = if previous == Some(scene) {
+            graph.set_node(id, node)?
+        } else {
+            graph.set_node(id, node)?;
+            NodeChange::Pins
         };
         if let Some(projected) = graph.graph.node_mut(id)
             && projected.payload.interface.is_none()

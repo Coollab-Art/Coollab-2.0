@@ -124,9 +124,10 @@ impl<'a> PlugTo<'a> {
     /// An input of `slot_type` (its type where it is placed), with what
     /// `contract` declares of its values when known.
     pub fn of_input(slot_type: &'a SlotType, contract: Option<&'a InputSlotContract>) -> Self {
-        let feeding = match contract.is_none_or(InputSlotContract::takes_a_wire) {
-            true => Feeding::WireOrValue,
-            false => Feeding::ValueOnly,
+        let feeding = if contract.is_none_or(InputSlotContract::takes_a_wire) {
+            Feeding::WireOrValue
+        } else {
+            Feeding::ValueOnly
         };
         let Some(simple) = contract.and_then(InputSlotContract::simple) else {
             return Self {

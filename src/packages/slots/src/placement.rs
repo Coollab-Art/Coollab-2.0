@@ -148,12 +148,13 @@ impl Interface {
             .iter()
             .map(|output| {
                 let bound = output.contract.bound_type(&bound_types)?;
-                Ok(match rows_read.is_empty() {
-                    true => Some(bound),
-                    false => bound
+                Ok(if rows_read.is_empty() {
+                    Some(bound)
+                } else {
+                    bound
                         .gathered_into_column(&output.contract.id)
                         .ok()
-                        .map(SlotType::Simple),
+                        .map(SlotType::Simple)
                 })
             })
             .collect::<Result<_>>()?;

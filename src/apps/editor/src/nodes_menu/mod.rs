@@ -83,14 +83,15 @@ impl MenuEntry {
         let Ok(fits) = &self.fit else {
             return Vec::new();
         };
-        match fits.inputs.len() > 1 {
-            true => (fits.inputs.iter())
+        if fits.inputs.len() > 1 {
+            (fits.inputs.iter())
                 .map(|input| {
                     let label = self.input_labels.get(input).cloned();
                     (input.clone(), label.unwrap_or_else(|| input.to_string()))
                 })
-                .collect(),
-            false => Vec::new(),
+                .collect()
+        } else {
+            Vec::new()
         }
     }
 }
@@ -191,9 +192,10 @@ pub fn show_nodes_menu_modal(
             theme,
             canvas_style: canvas_style(theme),
         };
-        action = match memory.query.trim().is_empty() {
-            true => view.browse(ui, &entries, &mut memory, scene_kind),
-            false => search::show_search_results(ui, &view, &entries, &mut memory),
+        action = if memory.query.trim().is_empty() {
+            view.browse(ui, &entries, &mut memory, scene_kind)
+        } else {
+            search::show_search_results(ui, &view, &entries, &mut memory)
         };
     });
     // The back button is where a mouse says "dismiss", and egui's Modal only
@@ -332,9 +334,10 @@ impl MenuView<'_> {
             return None;
         };
         let is_particles = scene_kind == Some(AuthoredSceneKind::Particles);
-        let default = match is_particles && main_tabs.contains(&MainTab::Particles) {
-            true => MainTab::Particles,
-            false => first,
+        let default = if is_particles && main_tabs.contains(&MainTab::Particles) {
+            MainTab::Particles
+        } else {
+            first
         };
         let mut main_tab = (memory.main_tab_by_scene_kind.get(&scene_kind))
             .copied()
@@ -575,9 +578,10 @@ impl MenuView<'_> {
                 };
                 ui.label(RichText::new(title).strong().color(color));
                 if layout.can_expand {
-                    let caret = match layout.expanded {
-                        true => icons::CARET_DOWN,
-                        false => icons::CARET_RIGHT,
+                    let caret = if layout.expanded {
+                        icons::CARET_DOWN
+                    } else {
+                        icons::CARET_RIGHT
                     };
                     if ui.small_button(caret).clicked() {
                         event = BoxEvent::Toggle;
@@ -606,9 +610,10 @@ impl MenuView<'_> {
                     egui::vec2(ui.available_width(), BOX_FOOTER_HEIGHT),
                 )),
                 |ui| {
-                    let label = match layout.expanded {
-                        true => "Show less".to_owned(),
-                        false => format!("Show all {}", entries.len()),
+                    let label = if layout.expanded {
+                        "Show less".to_owned()
+                    } else {
+                        format!("Show all {}", entries.len())
                     };
                     if ui.small_button(label).clicked() {
                         event = BoxEvent::Toggle;
@@ -707,9 +712,10 @@ struct BoxLayout {
 impl BoxLayout {
     fn new(rows: usize, expanded: bool, has_header: bool, row_height: f32) -> Self {
         let can_expand = has_header && rows > 1;
-        let rows_shown = match can_expand && !expanded {
-            true => COLLAPSED_ROWS,
-            false => rows as f32,
+        let rows_shown = if can_expand && !expanded {
+            COLLAPSED_ROWS
+        } else {
+            rows as f32
         };
         let tiles_height = rows_shown * row_height;
         let header = if has_header { BOX_HEADER_HEIGHT } else { 0.0 };

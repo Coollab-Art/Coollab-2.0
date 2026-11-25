@@ -403,9 +403,10 @@ pub fn open(folder: &Path) -> Result<Opened> {
             .as_ref()
             .is_some_and(|heartbeat| heartbeat.is_fresh(now));
         // Only the newest segment of a session still there may grow.
-        let closed = match is_live {
-            true => files.segments.len().saturating_sub(1),
-            false => files.segments.len(),
+        let closed = if is_live {
+            files.segments.len().saturating_sub(1)
+        } else {
+            files.segments.len()
         };
         covers.extend(files.segments.values().take(closed).cloned());
         if !is_live {
@@ -417,8 +418,8 @@ pub fn open(folder: &Path) -> Result<Opened> {
     }
     let folds_something =
         covers.iter().any(|file| !listing.snapshots.contains(file)) || listing.snapshots.len() > 1;
-    let consolidation = match folds_something {
-        true => match Snapshot::of(&loro).and_then(|snapshot| snapshot.write(folder)) {
+    let consolidation = if folds_something {
+        match Snapshot::of(&loro).and_then(|snapshot| snapshot.write(folder)) {
             Ok(()) => Some(Consolidation {
                 version: loro.oplog_vv(),
                 covers,
@@ -427,8 +428,9 @@ pub fn open(folder: &Path) -> Result<Opened> {
                 warnings.push(could_not_tidy_up(error));
                 None
             }
-        },
-        false => None,
+        }
+    } else {
+        None
     };
     Ok(Opened {
         id: manifest.id,

@@ -166,12 +166,13 @@ fn parse_code_blocks(text: &str) -> Result<Vec<CodeBlock<'_>>> {
             // the block's fence is too short to hold.
             (Some(block), Some(fence)) if fence.closes(block.fence) => {
                 let error = not_closed_error(line_number, block);
-                return Err(match block.language == DOC_BLOCK_LANGUAGE {
-                    true => error.fix(format!(
+                return Err(if block.language == DOC_BLOCK_LANGUAGE {
+                    error.fix(format!(
                         "if it holds this fenced example, open it with a longer fence ({})",
                         block.fence.with_length(fence.length + 1)
-                    )),
-                    false => error,
+                    ))
+                } else {
+                    error
                 });
             }
             (Some(_), _) => {}

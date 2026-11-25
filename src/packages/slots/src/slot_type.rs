@@ -784,9 +784,10 @@ impl SimpleType {
     /// The alpha an image of this type is worked on with
     /// (`Encoding::working_color`): premultiplied, or none for a type without.
     pub fn working_alpha(&self) -> AlphaEncoding {
-        match self.wrappers.with_alpha {
-            true => AlphaEncoding::Premultiplied,
-            false => AlphaEncoding::Opaque,
+        if self.wrappers.with_alpha {
+            AlphaEncoding::Premultiplied
+        } else {
+            AlphaEncoding::Opaque
         }
     }
 

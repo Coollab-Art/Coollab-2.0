@@ -103,9 +103,10 @@ impl SubstepRate {
     /// A rate of 0 Hz asks for no substep: a frame is one step, whatever its
     /// delta.
     pub fn new(rate: FrequencyValue, max_substeps_per_frame: Option<NonZeroU32>) -> Result<Self> {
-        let longest_substep_in_nanoseconds = match rate.0 == 0.0 {
-            true => u64::MAX,
-            false => period_in_nanoseconds(&rate, f64::ceil)?.unsigned_abs(),
+        let longest_substep_in_nanoseconds = if rate.0 == 0.0 {
+            u64::MAX
+        } else {
+            period_in_nanoseconds(&rate, f64::ceil)?.unsigned_abs()
         };
         Ok(Self {
             longest_substep_in_nanoseconds,

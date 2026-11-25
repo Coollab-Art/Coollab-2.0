@@ -825,10 +825,11 @@ fn no_rule_in_a_node_graph() -> Error {
 /// Whether a scene of `scene_kind` may hold a UiNode placing an entry of
 /// `entry_kind`, the reason why not otherwise.
 fn verify_kind_may_be_in(scene_kind: AuthoredSceneKind, entry_kind: EntryKind) -> Result<()> {
-    match entry_kind.may_be_placed_in(scene_kind) {
-        true => Ok(()),
+    if entry_kind.may_be_placed_in(scene_kind) {
+        Ok(())
+    } else {
         // A rule is the one entry a scene of some kind refuses.
-        false => Err(no_rule_in_a_node_graph()),
+        Err(no_rule_in_a_node_graph())
     }
 }
 

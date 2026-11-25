@@ -727,9 +727,10 @@ fn own_value_slot(
 /// (`Interface::bind`): a graph showing a PNG gives a `Color`.
 fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot> {
     let simple = simple_type(slot_type)?;
-    let contract = match is_image_of_any_colour(simple) {
-        true => InputSlotContract::new(id, simple.clone(), any_colour_accepts(simple)).generic(),
-        false => InputSlotContract::new(id, simple.clone(), accepts(simple)?),
+    let contract = if is_image_of_any_colour(simple) {
+        InputSlotContract::new(id, simple.clone(), any_colour_accepts(simple)).generic()
+    } else {
+        InputSlotContract::new(id, simple.clone(), accepts(simple)?)
     };
     let mut slot = InputSlot::new(contract);
     slot.label = Some(label.to_owned());

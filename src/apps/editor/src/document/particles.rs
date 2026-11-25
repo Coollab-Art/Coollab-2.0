@@ -99,11 +99,10 @@ impl Document {
                     value.as_ref().or(slot.default.as_ref()),
                     Some(Value::Bool(BoolValue(true)))
                 );
-                match turned_on {
-                    true => {
-                        changes.winners.insert(*id);
-                    }
-                    false => changes.scenes.extend(scene_of(*id)),
+                if turned_on {
+                    changes.winners.insert(*id);
+                } else {
+                    changes.scenes.extend(scene_of(*id))
                 }
             }
             Edit::SetEnabled { id, enabled: false }
@@ -122,9 +121,10 @@ impl Document {
                             .is_some_and(|node| matches!(node.payload.kind(), UiNodeKind::Rule(_)))
                     })
                     .collect();
-                match rules.is_empty() {
-                    true => changes.every_scene = true,
-                    false => changes.winners.extend(rules),
+                if rules.is_empty() {
+                    changes.every_scene = true
+                } else {
+                    changes.winners.extend(rules)
                 }
             }
             Edit::RemoveScene(_)

@@ -20,9 +20,10 @@ use utils::{OptionExt, Result};
 
 /// What a report is assembled from, as the editor stands now.
 fn report_parts(ctx: &CommandContext, draft: Draft) -> Result<ReportParts> {
-    let project = match draft.kind == FeedbackKind::Bug && draft.attach_project {
-        true => Some(ProjectToSend::of(ctx.document)?),
-        false => None,
+    let project = if draft.kind == FeedbackKind::Bug && draft.attach_project {
+        Some(ProjectToSend::of(ctx.document)?)
+    } else {
+        None
     };
     let log = match (draft.kind, draft.crashed_session) {
         (FeedbackKind::Feedback, _) => None,

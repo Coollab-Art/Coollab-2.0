@@ -11,7 +11,7 @@ use crate::document::test_support::wire;
 use crate::test_harness::TestEditor;
 use egui::accesskit::Role;
 use egui::{Key, Modifiers, PointerButton, Pos2, Vec2};
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::Queryable;
 
 /// One undo puts a dragged UiNode back where the drag began, and the next
 /// drag is an entry of its own.

@@ -43,11 +43,10 @@ impl OpStateRead {
         ctx.note_state_run(run_seen(ctx.state_history(self.id), sample.seed_stamp));
         // Taken out of the history when the state's write is the only one to
         // read it, so the update feeding the write holds it alone.
-        let sampled = match ctx.lends_its_entry && sample.half == FunctionHalf::Step {
-            true => lend_state(ctx.state_history_mut(self.id)?, sample).map(|entry| entry.value),
-            false => {
-                sample_state(ctx.state_history(self.id), sample).map(|entry| entry.value.clone())
-            }
+        let sampled = if ctx.lends_its_entry && sample.half == FunctionHalf::Step {
+            lend_state(ctx.state_history_mut(self.id)?, sample).map(|entry| entry.value)
+        } else {
+            sample_state(ctx.state_history(self.id), sample).map(|entry| entry.value.clone())
         };
         let miss = match sampled {
             Ok(value) => return Ok(CallPlan::outputs(value.key, vec![value.data])),

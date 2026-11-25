@@ -227,9 +227,10 @@ impl FileFormat for CopySource<FileOnDisk> {
     }
 
     fn read(path: &Path) -> Result<Self> {
-        match ParticleRuleText::recognizes(path) {
-            true => Ok(CopySource::ParticleRule(ParticleRuleText::read(path)?)),
-            false => Ok(CopySource::Scene(read_scene(path, Format::iter())?)),
+        if ParticleRuleText::recognizes(path) {
+            Ok(CopySource::ParticleRule(ParticleRuleText::read(path)?))
+        } else {
+            Ok(CopySource::Scene(read_scene(path, Format::iter())?))
         }
     }
 

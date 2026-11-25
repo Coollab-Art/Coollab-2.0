@@ -42,11 +42,12 @@ impl Command for ShowNode {
             .document
             .node(id)
             .is_some_and(|node| !node.payload.output_pins().is_empty());
-        match gives_something {
-            true => Availability::Available,
-            false => Availability::Unavailable {
+        if gives_something {
+            Availability::Available
+        } else {
+            Availability::Unavailable {
                 reason: format!("node {id} gives nothing to preview: it has no output"),
-            },
+            }
         }
     }
 

@@ -102,9 +102,10 @@ fn order_of<T>(
     let mut order: Vec<(usize, &T)> = keys.iter().enumerate().collect();
     order.sort_by(|(_, a), (_, b)| {
         let ordering = compare(a, b);
-        match descending {
-            true => ordering.reverse(),
-            false => ordering,
+        if descending {
+            ordering.reverse()
+        } else {
+            ordering
         }
     });
     order
