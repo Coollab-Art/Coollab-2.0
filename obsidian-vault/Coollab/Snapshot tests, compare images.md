@@ -11,6 +11,7 @@ Store screenshots and ensure shaders still compile and render the same as on the
 	- [[MIDI]] - queue injection
 
 - Tests in a run share one wgpu device, so one test's GPU error can be reported as another test's failure - see [[Test Isolation]]
+- **A setting baked at construction cannot be a variant, so each value is a test folder of its own, each copying the scene's builder**, since helpers are never shared between test files: `particles/pile`, `pile_in_one_pass` and `pile_of_boxes` are one scene of 150 lines three times, differing by the particles' shape and the iterations of a rule ([[Particle]]). A variant setting a compile-time input of the root - recompiling per variant, each with its own reference - would make them one test of three variants?
 
 ## Speed of the tests app itself
 
