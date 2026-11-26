@@ -1,5 +1,5 @@
 //! A particle system's shape: what its rules read as `PARTICLE_SHAPE_IS_BOX`, and what its particle
-//! Table carries for its renderers to draw.
+//! Table carries for its renderers to draw. See `299-Particle Size and Shape.md`.
 
 use runtime::operations::prelude::EnumDataType;
 use serde::{Deserialize, Serialize};
