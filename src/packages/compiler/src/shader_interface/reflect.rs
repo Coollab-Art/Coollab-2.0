@@ -413,13 +413,20 @@ fn reflect_storage_content(
     // plan's.
     let unsupported = || {
         unsupported_error!(
-            "the storage buffer '{binding_name}' holds {inner:?}: we only bind arrays of numbers and of 2- or 4-component vectors, and counts (`u32`, `atomic<u32>`)"
+            "the storage buffer '{binding_name}' holds {inner:?}: we only bind arrays of numbers - atomic ones included - and of 2- or 4-component vectors, and counts (`u32`, `atomic<u32>`)"
         )
     };
     let naga::ir::TypeInner::Array { base, stride, .. } = inner else {
         return Err(unsupported());
     };
-    let element = encoding_of_value_type(&module.types[*base].inner).ok_or_else(unsupported)?;
+    // An atomic is stored as its scalar: a grid's cell size, raised with `atomicMax`.
+    let element = match &module.types[*base].inner {
+        naga::ir::TypeInner::Atomic(scalar) => {
+            encoding_of_value_type(&naga::ir::TypeInner::Scalar(*scalar))
+        }
+        element => encoding_of_value_type(element),
+    }
+    .ok_or_else(unsupported)?;
     // A 3-component vector or a matrix is padded in an array, which no buffer
     // stores.
     match buffer_element_size_in_bytes(&element) {
@@ -1164,6 +1171,10 @@ fn main() {
         assert_eq!(
             element_of("array<vec4u>").unwrap(),
             elements(Encoding::IntVector4(IntWidth::U32))
+        );
+        assert_eq!(
+            element_of("array<atomic<u32>>").unwrap(),
+            elements(Encoding::Integer(IntWidth::U32))
         );
         assert!(element_of("array<vec3f>").is_err());
         assert!(element_of("array<mat4x4f>").is_err());
