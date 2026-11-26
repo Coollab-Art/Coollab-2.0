@@ -6,7 +6,7 @@ use super::drawn::{
     DrawnSources, drawn_columns, drawn_contract, drawn_output_id, drawn_particles, drawn_table,
 };
 use super::filter::is_named_like_a_wgsl_builtin;
-use super::grid::{Alive, BuiltGrid, GridParticles, build_grid};
+use super::grid::{Alive, BuiltGrid, GridParticles, Sizes, build_grid};
 use super::kernels::{
     BoundInput, Kernel, PLACEMENT, ROW_COUNT, STEP, UpdateKernels, UpdatePart, population_birth,
     population_columns, rule_input_name, seed_kernel, update_kernels,
@@ -19,9 +19,9 @@ use super::roles::{AtBirth, column_playing, role_at_birth};
 use super::shape::{is_shape_member, shape_member, shape_member_contract};
 use super::system_plan::{SourcesTested, copied_columns_of, filter_reads};
 use super::{
-    AttributeKey, Composition, Conflict, Dimension, Mode, ParticleFilter, ParticleSystemPlan,
-    PerGrid, Population, ReflectedRule, RuleInstance, SpawnSource, Storage, SystemSource,
-    TableSpawner, Writer, find_conflicts, plan_particle_system,
+    AttributeKey, Composition, Conflict, Derived, Dimension, Mode, ParticleFilter,
+    ParticleSystemPlan, PerGrid, Population, ReflectedRule, RuleInstance, SpawnSource, Storage,
+    SystemSource, TableSpawner, Writer, find_conflicts, plan_particle_system,
 };
 use crate::Callee;
 use crate::connect_role_inputs;
@@ -1530,6 +1530,7 @@ pub(super) fn add_update(
                             })
                             .collect::<Result<_>>()?,
                         alive: alive.clone(),
+                        sizes: sizes(plan, alive),
                     };
                     *built = Some(build_grid(
                         graph,
@@ -1552,8 +1553,24 @@ pub(super) fn add_update(
     last.internal_context("an update of no pass")
 }
 
-/// Wires `pass`, dispatching `kernel`, the update's `part`, to `grid`, and to a fresh copy of each attribute it writes
-/// for the next pass to read of its neighbours (`Kernel::next_neighbor_bindings`).
+/// How the particles' sizes change, of which `alive` gives the living ones.
+fn sizes(plan: &ParticleSystemPlan, alive: &Alive) -> Sizes {
+    let storages = (Derived::Size.parts()).map(|part| {
+        plan.attribute(&part)
+            .map_or(Storage::Folded, |part| part.storage)
+    });
+    if storages.iter().all(|storage| *storage == Storage::Folded) {
+        return Sizes::Folded;
+    }
+    match alive {
+        Alive::Rows(_) if !storages.contains(&Storage::ReadWrite) => Sizes::GivenOnce,
+        Alive::Rows(_) | Alive::List { .. } => Sizes::Changing,
+    }
+}
+
+/// Wires `pass`, dispatching `kernel`, the update's `part`, to `grid`, and to a fresh copy of each
+/// attribute it writes for the next pass to read of its neighbours
+/// (`Kernel::next_neighbor_bindings`).
 fn connect_grid(
     graph: &mut DataGraph,
     plan: &ParticleSystemPlan,
