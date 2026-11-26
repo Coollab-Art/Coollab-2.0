@@ -15,7 +15,7 @@ mod system_ui_nodes;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use interface::{pack_pins, particle_scene_interface};
+pub(crate) use interface::{driven_roles, pack_pins, particle_scene_interface};
 pub use lowering::build_particle_preview_graph;
 pub(crate) use lowering::build_particle_scene_graph;
 pub use resolution::{

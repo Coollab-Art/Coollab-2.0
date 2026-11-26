@@ -63,8 +63,8 @@ pub use particles::{
     shows_only_with_its_particle_scene, turn_off_in,
 };
 pub(crate) use particles::{
-    ParticleSystemUiNodes, build_particle_scene_graph, pack_pins, particle_scene_interface,
-    particle_sources,
+    ParticleSystemUiNodes, build_particle_scene_graph, driven_roles, pack_pins,
+    particle_scene_interface, particle_sources,
 };
 
 use crate::ui_node_kind::split_hashes;

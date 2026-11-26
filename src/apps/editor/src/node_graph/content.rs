@@ -11,14 +11,14 @@
 use crate::attribute_icons::{DISABLED_ICON, ENABLED_ICON, attribute_icon};
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    Document, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, WirePlug, input_id,
-    output_id,
+    DerivedEntries, Document, NewVersion, NodeId, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
+    input_id, output_id,
 };
 use crate::preview_profile::PreviewProfile;
 use crate::theme::Theme;
 use crate::theme::with_alpha;
 use crate::type_colors::{Family, header_color, pin_dots};
-use crate::widgets::icon_toggle;
+use crate::widgets::{icon_toggle, read_only_icon_toggle};
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
     ConnectionPolicy, InPin, InputId, InputSpec, NodeContent, NodeShape, OutPin, OutputId,
@@ -141,7 +141,14 @@ impl NodeContent for GraphContent<'_> {
             // Senses nothing, so a click on it reaches the UiNode's frame:
             // selecting it, or opening its menu (`NodeGraphState::node_menu`).
             ui.add(egui::Label::new(title).selectable(false));
-            node_toggles(ui, id, node, title_ink, self.commands);
+            node_toggles(
+                ui,
+                id,
+                node,
+                self.document.entries(),
+                title_ink,
+                self.commands,
+            );
             if self.document.is_unused_input(id) {
                 ui.add(
                     egui::Label::new(
@@ -303,12 +310,15 @@ impl NodeContent for GraphContent<'_> {
 const INHERITED_PIN_OPACITY: f32 = 0.35;
 
 /// A UiNode's icon toggles: an eye for whether it takes part, where it can
-/// be left out, and a rule's attributes, each turning on or off what it
-/// drives. In `ink`, the title's.
+/// be left out, and a rule's or a pack's attributes, each turning on or off
+/// what it drives. A particle scene running as a whole system shows the
+/// attributes its system drives, read-only: they are set inside it. In
+/// `ink`, the title's.
 pub fn node_toggles(
     ui: &mut Ui,
     id: NodeId,
     node: &UiNode,
+    entries: &DerivedEntries,
     ink: Color32,
     commands: &mut CommandQueue,
 ) {
@@ -332,8 +342,15 @@ pub fn node_toggles(
             });
         }
     }
-    // TODO(Particles) a placed partial system shows the union of its rules'
-    // attributes, read-only, once a particle scene can hold another.
+    for role in node.roles_driven_inside(entries) {
+        read_only_icon_toggle(
+            ui,
+            attribute_icon(*role),
+            ink,
+            &format!("Drive {}", role.label()),
+            &format!("Its particles' {} is driven inside the scene", role.label()),
+        );
+    }
     for (role, pin, on) in node.drive_toggles() {
         let name = format!("Drive {}", role.label());
         let hover = if on {

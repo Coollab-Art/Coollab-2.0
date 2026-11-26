@@ -282,3 +282,25 @@ pub fn icon_toggle(
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, name));
     response
 }
+
+/// An [`icon_toggle`] that is on and cannot be turned off here: dimmed, as
+/// a disabled widget, and `hover` saying where it is set.
+pub fn read_only_icon_toggle(
+    ui: &mut Ui,
+    icon: &str,
+    ink: Color32,
+    name: &str,
+    hover: &str,
+) -> Response {
+    let why = Enabled::No {
+        why: hover.to_owned(),
+    };
+    let response = add_enabled(
+        ui,
+        why,
+        egui::Button::new(RichText::new(icon).color(ink)).frame(false),
+    );
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, false, true, name));
+    response
+}

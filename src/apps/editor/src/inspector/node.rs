@@ -26,13 +26,17 @@ pub(super) fn show_node(
         return hint(ui, "That node is gone.");
     };
     let node = &node.payload;
-    ui.heading(node.name(document.entries()));
-    if node.may_be_disabled() || !node.drive_toggles().is_empty() {
+    let entries = document.entries();
+    ui.heading(node.name(entries));
+    if node.may_be_disabled()
+        || !node.drive_toggles().is_empty()
+        || !node.roles_driven_inside(entries).is_empty()
+    {
         // The same toggles as on the canvas: whether it takes part, and what
         // it drives.
         ui.horizontal(|ui| {
             let ink = ui.visuals().strong_text_color();
-            node_toggles(ui, id, node, ink, commands);
+            node_toggles(ui, id, node, entries, ink, commands);
         });
     }
     if document.takes_a_filter(id) {

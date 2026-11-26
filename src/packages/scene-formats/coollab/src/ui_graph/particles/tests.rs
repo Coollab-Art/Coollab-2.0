@@ -647,6 +647,44 @@ fn a_pack_s_toggles_reach_its_rules_and_renderers() {
     compile(graph);
 }
 
+/// What a particle scene's system drives is what its enabled rules and packs drive, less what
+/// their toggles turn off.
+#[test]
+fn a_particle_scene_drives_the_roles_of_its_enabled_rules_and_packs() {
+    const SPHERE: RuleId = RuleId::from_raw(14);
+    let rules = rules_with(SPHERE, INIT_POSITION_RULE);
+    let (scenes, packs) = with_pack(
+        scenes(),
+        &rules,
+        vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })],
+    );
+    let mut ui_graph = graph(vec![
+        UiNodeKind::Rule(RuleCall { entry: SPHERE }),
+        UiNodeKind::Scene(SceneCall::new(PACK)),
+    ]);
+    let driven = |ui_graph: &UiGraph| {
+        let scene = ParticleScene::new(
+            ui_graph.clone(),
+            disks(),
+            scenes.clone(),
+            rules.clone(),
+            packs.clone(),
+        );
+        scene.driven_roles().to_vec()
+    };
+    assert_eq!(
+        driven(&ui_graph),
+        [ElementRole::Position, ElementRole::Velocity]
+    );
+    (ui_graph.nodes[0].compile_time_values).insert(
+        drive_toggle_id(ElementRole::Position),
+        Value::Bool(BoolValue(false)),
+    );
+    assert_eq!(driven(&ui_graph), [ElementRole::Velocity]);
+    ui_graph.nodes[1].enabled = false;
+    assert!(driven(&ui_graph).is_empty());
+}
+
 /// A pack's filter applies on top of their own to its rules - but its spawner, which has no
 /// particle to test yet - and to the renderers it brings, which then draw a Table of their
 /// own; a filter of the host naming the pack names the sources inside it.

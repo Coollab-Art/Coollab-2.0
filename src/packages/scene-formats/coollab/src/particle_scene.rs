@@ -17,7 +17,8 @@
 use crate::RuleId;
 use crate::ui_graph::{
     ColumnOverride, ParticleHint, ParticleSceneParts, ParticleSystemUiNodes, UiGraph,
-    build_particle_scene_graph, pack_pins, particle_scene_interface, particle_sources,
+    build_particle_scene_graph, driven_roles, pack_pins, particle_scene_interface,
+    particle_sources,
 };
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
@@ -25,8 +26,8 @@ use compiler::particles::{Dimension, ParticleShape, ReflectedRule};
 use runtime::NodeId;
 use scene_format::{CallableScenes, SceneFormat, SceneId};
 use serde::{Deserialize, Serialize};
-use slots::Interface;
 use slots::prelude::FrequencyValue;
+use slots::{ElementRole, Interface};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -65,6 +66,8 @@ pub struct ParticleScene {
     interface: Result<Interface>,
     /// Read once: the pins of a pack placing it in another particle scene.
     pack_pins: Result<Arc<Interface>>,
+    /// Read once: [`Self::driven_roles`].
+    driven_roles: Vec<ElementRole>,
     /// Read once: whether a pack placing it is a source of its host.
     holds_sources: bool,
     /// Read once: the highest minimum rate its rules ask for.
@@ -94,7 +97,8 @@ impl ParticleScene {
         };
         let system = ParticleSystemUiNodes::of(parts);
         let interface = particle_scene_interface(&system);
-        let pack_pins = pack_pins(&system).map(Arc::new);
+        let driven_roles = driven_roles(&system);
+        let pack_pins = pack_pins(&system, &driven_roles).map(Arc::new);
         let holds_sources = system.holds_sources();
         let rules_min_rate = system.rules_min_rate();
         let hints = system.hints();
@@ -108,6 +112,7 @@ impl ParticleScene {
             packs,
             interface,
             pack_pins,
+            driven_roles,
             holds_sources,
             rules_min_rate,
             hints,
@@ -127,6 +132,12 @@ impl ParticleScene {
     /// (`ui_graph::pack_pins`); why it has none when its Inputs collide with them.
     pub fn pack_pins(&self) -> Result<&Arc<Interface>> {
         self.pack_pins.as_ref().map_err(Error::clone)
+    }
+
+    /// The roles its system drives: each its enabled rules drive, its packs' included - a pack
+    /// placing it has a `drive_<role>` toggle for each.
+    pub fn driven_roles(&self) -> &[ElementRole] {
+        &self.driven_roles
     }
 
     /// Whether its system has a source - a population, a Table spawner or a spawner rule, its

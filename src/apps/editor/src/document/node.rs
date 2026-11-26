@@ -357,9 +357,9 @@ impl UiNode {
     }
 
     /// The roles the system of the particle scene it places drives, for a
-    /// UiNode placing one where it runs as a whole system (in a graph scene):
-    /// set inside that scene, not here. None for any other UiNode, or a
-    /// particle scene that does not load.
+    /// UiNode placing one as a system of its own, not a pack: set inside that
+    /// scene, not here. None for any other UiNode, or a particle scene that
+    /// does not load.
     pub fn roles_driven_inside<'a>(&self, entries: &'a DerivedEntries) -> &'a [ElementRole] {
         let ParticleRole::Ordinary = self.particle_role else {
             return &[];
