@@ -8,8 +8,8 @@ use super::generated::{
 };
 use super::taint::{StageReach, slots_reaching_result};
 use super::{
-    AttributeKey, DeclaredAttribute, Derived, Dimension, Need, ParticleRuleSource, SizePart,
-    attribute_encoding_of, attribute_wgsl_type, force_encoding, role_encoding,
+    AttributeKey, DeclaredAttribute, Derived, Dimension, Need, ParticleRuleSource, ParticleShape,
+    SizePart, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_encoding,
 };
 use crate::wgsl_composer::parse_validated_wgsl;
 use naga::common::wgsl::TypeContext;
@@ -232,6 +232,8 @@ pub struct ReflectedRule {
     pub min_rate: Option<FrequencyValue>,
     /// What it reads of its neighbours, for a rule that needs them.
     pub neighbors: Option<Neighbors>,
+    /// Its code names `PARTICLE_SHAPE_IS_BOX`: a kernel composing it declares it.
+    pub names_shape: bool,
     /// Its stage functions and helpers as written, which a kernel composes.
     pub wgsl: String,
 }
@@ -304,6 +306,7 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
     };
     let stages = first.stages.clone();
     let neighbors = first.neighbors.clone();
+    let names_shape = first.names_shape;
     let attributes = source
         .attributes
         .iter()
@@ -365,6 +368,7 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         hard: source.hard,
         min_rate: source.min_rate.clone(),
         neighbors,
+        names_shape,
         wgsl: source.wgsl.clone(),
     })
 }
@@ -498,6 +502,7 @@ struct DimensionReflection {
     /// Per authored input, in order.
     slot_uses: Vec<SlotUse>,
     neighbors: Option<Neighbors>,
+    names_shape: bool,
 }
 
 fn reflect_in_dimension(
@@ -507,12 +512,18 @@ fn reflect_in_dimension(
 ) -> Result<DimensionReflection> {
     verify_input_names(inputs, dimension)?;
     let slot_functions_wgsl = slot_functions_wgsl(inputs)?;
-    let text = format!(
-        "{}\n{slot_functions_wgsl}{}",
-        source.wgsl,
-        rule_prelude_wgsl(dimension)
-    );
+    let text_with = |shape| {
+        format!(
+            "{}\n{slot_functions_wgsl}{}",
+            source.wgsl,
+            rule_prelude_wgsl(dimension, shape)
+        )
+    };
+    let text = text_with(Some(ParticleShape::default()));
     let (module, _) = parse_validated_wgsl(&text, "the rule")?;
+    // Its code names the shape's constant if it compiles only where the constant is declared: a
+    // name the shader compiler resolves, whatever the folding it does then.
+    let names_shape = naga::front::wgsl::parse_str(&text_with(None)).is_err();
     let mut reader = StageReader {
         module: &module,
         text: &text,
@@ -572,6 +583,7 @@ fn reflect_in_dimension(
         attribute_encodings: reader.attribute_encodings,
         slot_uses,
         neighbors,
+        names_shape,
     })
 }
 

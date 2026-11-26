@@ -86,6 +86,19 @@ impl Derived {
         }
     }
 
+    /// The part it equals while its other part folds at its default, the identity of what it
+    /// computes, and that other part: `size` is `base_size` while `scale` is 1. `None` when no
+    /// part's default is an identity.
+    pub fn equal_while_folded(self) -> Option<(AttributeKey, AttributeKey)> {
+        match self {
+            Derived::NormalizedAge => None,
+            Derived::Size => Some((
+                AttributeKey::SizePart(SizePart::BaseSize),
+                AttributeKey::SizePart(SizePart::Scale),
+            )),
+        }
+    }
+
     /// The role of the particle Table's column holding it; `None` for one never stored.
     pub fn table_role(self) -> Option<ElementRole> {
         match self {

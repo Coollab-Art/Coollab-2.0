@@ -313,14 +313,27 @@ impl ParticleSystemPlan {
     }
 
     /// The particle Table's columns playing a role, in the roles' order, each with the stored
-    /// attribute holding it (`AttributeKey::of_table_role`).
+    /// attribute holding it ([`Self::table_column`]).
     pub fn table_columns(&self) -> Vec<(ElementRole, &Attribute)> {
-        let mut columns: Vec<(ElementRole, &Attribute)> = (self.attributes.iter())
-            .filter(|attribute| attribute.storage != Storage::Folded)
-            .filter_map(|attribute| Some((attribute.key.table_role()?, attribute)))
-            .collect();
-        columns.sort_by_key(|(role, _)| *role);
-        columns
+        (ElementRole::iter())
+            .filter_map(|role| Some((role, self.table_column(role)?)))
+            .collect()
+    }
+
+    /// The stored attribute holding the particle Table's column playing `role`
+    /// (`AttributeKey::of_table_role`), or for a derived attribute folded while it equals one of
+    /// its parts, that part (`Derived::equal_while_folded`): `base_size`'s buffer is the `size`
+    /// column, never copied. `None` when the Table has no such column.
+    pub fn table_column(&self, role: ElementRole) -> Option<&Attribute> {
+        let key = AttributeKey::of_table_role(role);
+        if let Some(attribute) = self.stored(&key) {
+            return Some(attribute);
+        }
+        let AttributeKey::Derived(derived) = key else {
+            return None;
+        };
+        let (equal, _) = derived.equal_while_folded()?;
+        self.stored(&equal)
     }
 
     /// The role-less columns of the Table spawners' Tables its particles copy at birth
@@ -672,14 +685,31 @@ fn attributes(
     if read.contains(&age) {
         updated.insert(age);
     }
-    let mut keys: Vec<AttributeKey> = read.into_iter().collect();
+    // A derived attribute equal to one of its parts, its other folding at its default, is never
+    // stored: its column is that part's buffer (`ParticleSystemPlan::table_column`).
+    let is_written = |key: &AttributeKey| born.contains(key) || updated.contains(key);
+    let equals_a_part = |key: &AttributeKey| match key {
+        AttributeKey::Derived(derived) => derived
+            .equal_while_folded()
+            .is_some_and(|(_, folded)| !is_written(&folded)),
+        AttributeKey::Role(_)
+        | AttributeKey::Custom(..)
+        | AttributeKey::Column(_)
+        | AttributeKey::Source
+        | AttributeKey::SizePart(_) => false,
+    };
+    let mut keys: Vec<AttributeKey> = read.iter().cloned().collect();
     keys.sort();
     let attributes = (keys.into_iter())
         .map(|key| {
-            let storage = match (updated.contains(&key), born.contains(&key)) {
-                (true, _) => Storage::ReadWrite,
-                (false, true) => Storage::ReadOnly,
-                (false, false) => Storage::Folded,
+            let storage = match (
+                updated.contains(&key),
+                born.contains(&key),
+                equals_a_part(&key),
+            ) {
+                (_, _, true) | (false, false, false) => Storage::Folded,
+                (true, _, false) => Storage::ReadWrite,
+                (false, true, false) => Storage::ReadOnly,
             };
             let encoding = encoding_of(source, &key)
                 .with_internal_context(|| format!("the attribute {key:?} has no encoding"))?;

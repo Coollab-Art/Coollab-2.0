@@ -117,14 +117,20 @@ fn init() -> Out { return Out(Vec(0.1), Vec(2.0)); }
     assert!(reflect(writing_its_parts, &[], &[]).is_ok());
 }
 
-/// Rules branch on the system's shape, whatever it is: the constant is declared to them.
+/// Rules branch on the system's shape, whatever it is: the constant is declared to them, and a
+/// rule naming it says so, so that only the kernels composing it declare it.
 #[test]
 fn a_rule_reads_the_particles_shape() {
-    let wgsl = r"
+    let naming = r"
 struct Out { opacity: f32 }
 fn init() -> Out { return Out(select(1.0, 0.5, PARTICLE_SHAPE_IS_BOX)); }
 ";
-    assert!(reflect(wgsl, &[], &[]).is_ok());
+    assert!(reflect(naming, &[], &[]).unwrap().names_shape);
+    let not_naming = r"
+struct Out { opacity: f32 }
+fn init() -> Out { return Out(0.5); }
+";
+    assert!(!reflect(not_naming, &[], &[]).unwrap().names_shape);
 }
 
 #[test]

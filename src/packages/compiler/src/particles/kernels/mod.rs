@@ -382,7 +382,10 @@ fn kernel_interface(
     purpose: Purpose,
 ) -> Result<KernelInterface> {
     let mut wgsl = source.dimension.aliases_wgsl().to_owned();
-    wgsl += &shape_declaration_wgsl(source.shape);
+    // Only where a rule names it, so that the other kernels stay as they are whatever the shape.
+    if (rules.iter()).any(|rule| is_called(rule, called) && rule.rule.names_shape) {
+        wgsl += &shape_declaration_wgsl(source.shape);
+    }
     let mut bound_inputs = Vec::new();
     // A seeding kernel runs once, outside any step: no time passes.
     let (mut fields, dt) = match purpose {
@@ -448,9 +451,17 @@ fn kernel_interface(
         binding_index - 1
     };
     let bound = (plan.attributes.iter()).filter(|attribute| match purpose {
-        Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn { .. } => {
-            attribute.storage != Storage::Folded
-        }
+        // A derived attribute only where the kernel writes it: never loaded, it is read as its
+        // parts' product.
+        Purpose::Update | Purpose::PoolUpdate { .. } => match attribute.key {
+            AttributeKey::Derived(_) => attribute.storage == Storage::ReadWrite,
+            AttributeKey::Role(_)
+            | AttributeKey::Custom(..)
+            | AttributeKey::Column(_)
+            | AttributeKey::Source
+            | AttributeKey::SizePart(_) => attribute.storage != Storage::Folded,
+        },
+        Purpose::Spawn { .. } => attribute.storage != Storage::Folded,
         Purpose::Seed {
             attribute: seeded, ..
         } => attribute.key == *seeded,
@@ -1264,6 +1275,7 @@ fn has_local(attribute: &super::Attribute) -> bool {
 mod tests {
     use super::*;
     use crate::particles::ParticleShape;
+    use crate::particles::shape::SHAPE_CONSTANT;
     use crate::particles::system::binding_of;
     use crate::particles::{
         DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, Population,
@@ -1473,6 +1485,32 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(Vec(amount() * p.normaliz
             "{}",
             kernel.wgsl
         );
+    }
+
+    /// `size` equal to `base_size` while `scale` folds is bound by no kernel; and only a kernel
+    /// composing a rule naming `PARTICLE_SHAPE_IS_BOX` declares it, so that the others stay as
+    /// they are whatever the shape.
+    #[test]
+    fn a_kernel_binds_and_declares_only_what_its_rules_need() {
+        let grow = rule(
+            r"
+struct EvolveOut { base_size: Vec }
+fn evolve() -> EvolveOut { return EvolveOut(Vec(amount())); }
+",
+            "amount",
+        );
+        let kernel = update_kernel_of(vec![instance(1, &grow)]);
+        assert!(binding_of(&kernel, &AttributeKey::Derived(Derived::Size)).is_err());
+        assert!(!kernel.wgsl.contains(SHAPE_CONSTANT), "{}", kernel.wgsl);
+        let boxed = rule(
+            r"
+struct EvolveOut { opacity: f32 }
+fn evolve() -> EvolveOut { return EvolveOut(select(amount(), 1.0, PARTICLE_SHAPE_IS_BOX)); }
+",
+            "amount",
+        );
+        let kernel = update_kernel_of(vec![instance(1, &boxed)]);
+        assert!(kernel.wgsl.contains(SHAPE_CONSTANT), "{}", kernel.wgsl);
     }
 
     /// The name of the local variable `pointer` points to, if it does.

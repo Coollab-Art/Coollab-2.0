@@ -74,10 +74,13 @@ pub(super) fn is_shape_member(member: &Member) -> bool {
     member.id.as_str() == SHAPE_MEMBER
 }
 
-/// The WGSL declaring `PARTICLE_SHAPE_IS_BOX` for `shape`, which a physical rule branches on.
+/// The constant a rule reads its system's shape through, a physical rule branching on it.
+pub(super) const SHAPE_CONSTANT: &str = "PARTICLE_SHAPE_IS_BOX";
+
+/// The WGSL declaring [`SHAPE_CONSTANT`] for `shape`.
 pub(super) fn shape_declaration_wgsl(shape: ParticleShape) -> String {
     format!(
-        "const PARTICLE_SHAPE_IS_BOX = {};\n",
+        "const {SHAPE_CONSTANT} = {};\n",
         shape == ParticleShape::Box
     )
 }

@@ -357,7 +357,7 @@ impl DtnParticleSystem {
                     let seeded = given_by_columns(table_roles(&population.table, dimension)?);
                     let attributes = attribute_columns(&plan, &seeded)?;
                     let output_table =
-                        output_table(&population.table, &seeded, &attributes, dimension)?;
+                        output_table(&population.table, &seeded, &plan, &attributes, dimension)?;
                     let population_input = InputSlotContract::bundle(
                         SlotId::new("population")?,
                         BundleContract::new(Vec::new(), true)?,
@@ -369,6 +369,7 @@ impl DtnParticleSystem {
                     );
                     let outputs = vec![OutputSlot::new(output_contract(
                         &output_table,
+                        &plan,
                         &attributes,
                     )?)];
                     let table = InputPin::new_typed(
@@ -1121,17 +1122,15 @@ fn attribute_columns(
 fn output_table(
     population: &Table,
     seeded: &[(AttributeKey, SlotId)],
+    plan: &ParticleSystemPlan,
     attributes: &[(super::Attribute, AttributeColumn)],
     dimension: Dimension,
 ) -> Result<Table> {
     let mut columns = Vec::new();
-    for (attribute, column) in attributes {
-        // TODO(Particles) a public custom attribute's column, `<instance label>.<id>`, once a
-        // slot id can carry it.
-        let Some(role) = attribute.key.table_role() else {
-            continue;
-        };
-        let member = match column {
+    // TODO(Particles) a public custom attribute's column, `<instance label>.<id>`, once a slot id
+    // can carry it.
+    for (role, holding) in plan.table_columns() {
+        let member = match column_of(attributes, &holding.key)? {
             AttributeColumn::Population(id) => population_member(population, id)?.clone(),
             AttributeColumn::Seeded | AttributeColumn::State(_) => Member {
                 id: role.slot_id(),
@@ -1139,10 +1138,8 @@ fn output_table(
                 role: Some(Role::Element(role)),
             },
         };
-        columns.push((role, member));
+        columns.push(member);
     }
-    columns.sort_by_key(|(role, _)| *role);
-    let mut columns: Vec<Member> = columns.into_iter().map(|(_, member)| member).collect();
     // Its system's shape, never the one a population's Table carries.
     let forwarded = (population.members().iter()).filter(|member| {
         !seeded.iter().any(|(_, id)| *id == member.id) && !is_shape_member(member)
@@ -1156,6 +1153,17 @@ fn output_table(
     Table::new(columns, table_wide).internal_context("the particle Table")
 }
 
+/// Where the column of the stored attribute `key` comes from.
+fn column_of<'a>(
+    attributes: &'a [(super::Attribute, AttributeColumn)],
+    key: &AttributeKey,
+) -> Result<&'a AttributeColumn> {
+    (attributes.iter())
+        .find(|(attribute, _)| attribute.key == *key)
+        .map(|(_, column)| column)
+        .with_internal_context(|| format!("{key:?} is not stored"))
+}
+
 fn population_member<'a>(population: &'a Table, id: &SlotId) -> Result<&'a Member> {
     (population.members().iter())
         .find(|member| member.id == *id)
@@ -1166,6 +1174,7 @@ fn population_member<'a>(population: &'a Table, id: &SlotId) -> Result<&'a Membe
 /// stores, each forwarded member as the population's data holds it.
 fn output_contract(
     table: &Table,
+    plan: &ParticleSystemPlan,
     attributes: &[(super::Attribute, AttributeColumn)],
 ) -> Result<OutputSlotContract> {
     let members = (table.members().iter())
@@ -1176,16 +1185,16 @@ fn output_contract(
             let slot_type = member.slot_type.as_simple().with_internal_context(|| {
                 format!("the particle Table's member `{}` is no column", member.id)
             })?;
-            let stored = attributes.iter().find(|(attribute, column)| {
-                !matches!(column, AttributeColumn::Population(_))
-                    && attribute.key
-                        == AttributeKey::of_table_role(match member.role {
-                            Some(Role::Element(role)) => role,
-                            _ => return false,
-                        })
-            });
+            // A column its kernels store, rather than its population's as it is.
+            let stored = match member.role {
+                Some(Role::Element(role)) => plan.table_column(role).filter(|holding| {
+                    column_of(attributes, &holding.key)
+                        .is_ok_and(|column| !matches!(column, AttributeColumn::Population(_)))
+                }),
+                _ => None,
+            };
             let produces = match stored {
-                Some((attribute, _)) => Produces::Fixed(attribute.encoding),
+                Some(attribute) => Produces::Fixed(attribute.encoding),
                 None => Produces::AtRuntime,
             };
             let contract =
@@ -1408,15 +1417,13 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
                     .connect(graph.add_node(DtnConstant::new(parts.source.shape)))?;
                 continue;
             }
-            let producer = match member_type.role {
-                Some(Role::Element(role))
-                    if (parts.attributes.iter()).any(|(attribute, _)| {
-                        attribute.key == AttributeKey::of_table_role(role)
-                    }) =>
-                {
-                    attribute_producer(&mut graph, &AttributeKey::of_table_role(role), 0)?
-                }
-                _ => member(&mut graph, &member_type.id)?,
+            let holding = match member_type.role {
+                Some(Role::Element(role)) => parts.plan.table_column(role),
+                _ => None,
+            };
+            let producer = match holding {
+                Some(attribute) => attribute_producer(&mut graph, &attribute.key, 0)?,
+                None => member(&mut graph, &member_type.id)?,
             };
             bundle
                 .input_pin(member_type.id.as_str())?

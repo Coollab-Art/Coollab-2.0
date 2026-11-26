@@ -714,14 +714,22 @@ fn particle_table_output(
     let output_table = pool_output_table(parts.plan, parts.source.dimension)?;
     let source = (parts.plan.stored(&AttributeKey::Source))
         .map(|attribute| (attribute.key.clone(), attribute.encoding));
-    let gathered: Vec<(AttributeKey, Encoding)> = (parts.plan.table_columns().into_iter())
-        .map(|(_, attribute)| (attribute.key.clone(), attribute.encoding))
-        .chain(
-            (parts.plan.copied_columns().into_iter())
-                .map(|(id, encoding)| (AttributeKey::Column(id), encoding)),
-        )
-        .chain(source)
-        .collect();
+    // Each gathered attribute, with the column of the particle Table holding it: none for the
+    // hidden source.
+    let (gathered, gathered_into): (Vec<(AttributeKey, Encoding)>, Vec<Option<SlotId>>) =
+        (parts.plan.table_columns().into_iter())
+            .map(|(role, attribute)| {
+                (
+                    (attribute.key.clone(), attribute.encoding),
+                    Some(role.slot_id()),
+                )
+            })
+            .chain(
+                (parts.plan.copied_columns().into_iter())
+                    .map(|(id, encoding)| ((AttributeKey::Column(id.clone()), encoding), Some(id))),
+            )
+            .chain(source.map(|source| (source, None)))
+            .unzip();
     let gather_kernel = gather_kernel(&gathered, &sorted(&parts.source.rules))?;
     let state_of = |key: &AttributeKey| -> Result<&BufferState> {
         let (_, (_, state)) = (states.attributes.iter())
@@ -759,18 +767,9 @@ fn particle_table_output(
     };
     let particles = {
         let mut particles = DtnBundle::new(Bundle::clone(&output_table));
-        for ((key, _), (_, _, column)) in gathered.iter().zip(&gather_kernel.columns) {
-            let id = match key {
-                AttributeKey::Role(_) | AttributeKey::Derived(_) => {
-                    let role = (key.table_role())
-                        .with_internal_context(|| format!("no column holds {key:?}"))?;
-                    role.slot_id()
-                }
-                AttributeKey::Column(id) => id.clone(),
-                // Hidden.
-                AttributeKey::Custom(..) | AttributeKey::Source | AttributeKey::SizePart(_) => {
-                    continue;
-                }
+        for (into, (_, _, column)) in gathered_into.iter().zip(&gather_kernel.columns) {
+            let Some(id) = into else {
+                continue;
             };
             particles
                 .input_pin(id.as_str())?

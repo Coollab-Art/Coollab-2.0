@@ -330,6 +330,27 @@ fn size_is_stored_with_its_parts() {
     }
 }
 
+/// While `scale` folds at its default of 1, `size` is `base_size`: the particle Table's `size`
+/// column is `base_size`'s buffer, `size` never stored apart.
+#[test]
+fn size_is_the_base_size_while_scale_folds() {
+    let mut population = unseeded();
+    population
+        .seeded
+        .push(AttributeKey::given_by_column(ElementRole::Size));
+    let fade = rule(FADE);
+    let plan = plan_particle_system(&system(vec![instance(1, &fade)], vec![population])).unwrap();
+    assert!(
+        plan.stored(&AttributeKey::Derived(Derived::Size)).is_none(),
+        "{plan:?}"
+    );
+    assert_eq!(
+        plan.table_column(ElementRole::Size)
+            .map(|attribute| &attribute.key),
+        Some(&AttributeKey::SizePart(SizePart::BaseSize))
+    );
+}
+
 /// A Table's `size` column is the size its particles are born with, their `base_size`, which a
 /// rule's Set writes over: their `size` is computed.
 #[test]
