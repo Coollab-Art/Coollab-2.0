@@ -7,14 +7,15 @@ mod order;
 mod tests;
 
 use super::{
-    AtBirth, CustomAttribute, Dimension, Field, ParticleFilter, ReflectedRule, Stage, StageKind,
-    WriteMode, role_at_birth, role_encoding,
+    CustomAttribute, Derived, Dimension, Field, ParticleFilter, ReflectedRule, SizePart, Stage,
+    StageKind, WriteMode, role_encoding,
 };
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::UiNodePath;
 use runtime::operations::prelude::StateId;
 use slots::{ElementRole, Encoding, IntWidth, ParticleShape, SlotId};
 use std::collections::{BTreeMap, HashSet};
+use strum::IntoEnumIterator;
 use utils::{OptionExt, Result, internal_error, user_error};
 
 /// What a system is made of.
@@ -47,18 +48,19 @@ pub struct RuleInstance<'a> {
 
 pub struct Population {
     pub id: UiNodePath,
-    /// The roles its Table's columns seed.
+    /// The attributes its Table's columns playing a role seed (`AttributeKey::given_by_column`).
     // TODO(Particles) the role-less columns it passes through, by id, once the output Table
     // forwards them.
-    pub roles: Vec<ElementRole>,
+    pub seeded: Vec<AttributeKey>,
 }
 
 /// A spawner of one particle per row of its Table, each column playing a role giving the
 /// particle its starting value of that attribute.
 pub struct TableSpawner {
     pub id: UiNodePath,
-    /// The roles its Table's columns play.
-    pub roles: Vec<ElementRole>,
+    /// The attributes its Table's columns playing a role give its particles at their birth
+    /// (`AttributeKey::given_by_column`).
+    pub given: Vec<AttributeKey>,
     /// Its Table's role-less columns each particle it gives birth to copies from its row
     /// (`AttributeKey::Column`), each in the encoding the GPU reads it in.
     pub copied_columns: Vec<(SlotId, Encoding)>,
@@ -84,13 +86,12 @@ impl SpawnSource {
 }
 
 /// A particle attribute: a role, shared by every rule, a rule instance's custom attribute, a
-/// role-less column of a Table spawner's Table, a particle's hidden source, or one of the two parts
-/// of its `size`.
+/// role-less column of a Table spawner's Table, a particle's hidden source, one of the two parts
+/// of its `size`, or an attribute derived from two others.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum AttributeKey {
-    /// `size`'s is computed, never written: `base_size * scale`, of [`AttributeKey::BaseSize`] and
-    /// [`AttributeKey::Scale`]. A stage reading it computes it from them; stored, it is the
-    /// product as the kernel storing it left them, for the particle Table and the neighbours.
+    /// Never `size`, which is [`Derived::Size`]: what the particle Table's column playing the role
+    /// holds ([`Self::of_table_role`]).
     Role(ElementRole),
     Custom(UiNodePath, SlotId),
     /// A role-less column of the Tables of the Table spawners copying one of this name
@@ -102,57 +103,18 @@ pub enum AttributeKey {
     /// only when a filter tests it (`ParticleFilter::sources`), on a stage other than `init` or
     /// on a renderer. Folded in a fixed population, whose one source is its population.
     Source,
-    /// The size a particle is born with: what a Table's `size` column gives it, what Init Size
-    /// writes. Never a column of the particle Table, which holds the product, `size`, so no
-    /// renderer applies `scale` twice.
-    BaseSize,
-    /// The multiplier of a particle's `base_size` over its life: what Size over Life writes. Never
-    /// a column of the particle Table.
-    Scale,
+    SizePart(SizePart),
+    /// Computed from its parts wherever it is read. Stored only as a column of the particle
+    /// Table, written by the kernels writing one of its parts.
+    Derived(Derived),
 }
 
 impl AttributeKey {
-    /// Where a particle born of a row of a Table takes it from: a role as `role_at_birth` says,
-    /// anything else from its pool, no Table column playing it.
-    pub fn at_birth(&self) -> AtBirth {
-        match self {
-            AttributeKey::Role(role) => role_at_birth(*role),
-            AttributeKey::Column(_) | AttributeKey::BaseSize => AtBirth::FromItsRow,
-            AttributeKey::Custom(..) | AttributeKey::Source | AttributeKey::Scale => {
-                AtBirth::FromItsPool
-            }
-        }
-    }
-
-    /// The role whose `drive_<role>` toggle turns a rule's writes of it on and off: its own, and
-    /// `size`'s for its two parts; `None` for an attribute no toggle drives.
-    pub fn driven_by(&self) -> Option<ElementRole> {
-        match self {
-            AttributeKey::Role(role) => Some(*role),
-            AttributeKey::BaseSize | AttributeKey::Scale => Some(ElementRole::Size),
-            AttributeKey::Custom(..) | AttributeKey::Column(_) | AttributeKey::Source => None,
-        }
-    }
-
-    /// The role of the Table column giving it to a particle at birth ([`Self::of_column`]'s); `None`
-    /// for an attribute no column playing a role gives - `size`, computed.
-    pub fn column_role(&self) -> Option<ElementRole> {
-        match self {
-            AttributeKey::Role(ElementRole::Size) => None,
-            AttributeKey::Role(role) => Some(*role),
-            AttributeKey::BaseSize => Some(ElementRole::Size),
-            AttributeKey::Custom(..)
-            | AttributeKey::Column(_)
-            | AttributeKey::Source
-            | AttributeKey::Scale => None,
-        }
-    }
-
-    /// The attribute a Table's column playing `role` gives its particles at birth: a `size`
-    /// column their `base_size`, which their `size` is computed from.
-    pub fn of_column(role: ElementRole) -> Self {
+    /// The attribute a Table's column playing `role` gives a particle at its birth: a `size`
+    /// column its `base_size`, which its `size` is computed from.
+    pub fn given_by_column(role: ElementRole) -> Self {
         match role {
-            ElementRole::Size => AttributeKey::BaseSize,
+            ElementRole::Size => AttributeKey::SizePart(SizePart::BaseSize),
             ElementRole::Position
             | ElementRole::Rotation
             | ElementRole::Color
@@ -161,6 +123,61 @@ impl AttributeKey {
             | ElementRole::Lifetime
             | ElementRole::Opacity
             | ElementRole::Id => AttributeKey::Role(role),
+        }
+    }
+
+    /// The attribute the particle Table's column playing `role` holds: [`Self::table_role`]'s
+    /// inverse.
+    pub fn of_table_role(role: ElementRole) -> Self {
+        match role {
+            ElementRole::Size => AttributeKey::Derived(Derived::Size),
+            ElementRole::Position
+            | ElementRole::Rotation
+            | ElementRole::Color
+            | ElementRole::Velocity
+            | ElementRole::Age
+            | ElementRole::Lifetime
+            | ElementRole::Opacity
+            | ElementRole::Id => AttributeKey::Role(role),
+        }
+    }
+
+    /// The role of the particle Table's column holding it: [`Self::of_table_role`]'s inverse.
+    /// `None` for an attribute no such column holds.
+    pub fn table_role(&self) -> Option<ElementRole> {
+        match self {
+            AttributeKey::Role(role) => Some(*role),
+            AttributeKey::Derived(derived) => derived.table_role(),
+            AttributeKey::Custom(..)
+            | AttributeKey::Column(_)
+            | AttributeKey::Source
+            | AttributeKey::SizePart(_) => None,
+        }
+    }
+
+    /// The role whose `drive_<role>` toggle turns a rule's writes of it on and off; `None` for an
+    /// attribute no toggle drives.
+    pub fn driven_by(&self) -> Option<ElementRole> {
+        match self {
+            AttributeKey::Role(role) => Some(*role),
+            AttributeKey::SizePart(part) => Some(part.driven_by()),
+            AttributeKey::Custom(..)
+            | AttributeKey::Column(_)
+            | AttributeKey::Source
+            | AttributeKey::Derived(_) => None,
+        }
+    }
+
+    /// What it stands for in the attributes it is read through: a derived attribute its parts,
+    /// any other itself.
+    pub fn read_through(&self) -> Vec<AttributeKey> {
+        match self {
+            AttributeKey::Derived(derived) => derived.parts().to_vec(),
+            AttributeKey::Role(_)
+            | AttributeKey::Custom(..)
+            | AttributeKey::Column(_)
+            | AttributeKey::Source
+            | AttributeKey::SizePart(_) => vec![self.clone()],
         }
     }
 
@@ -173,8 +190,8 @@ impl AttributeKey {
             AttributeKey::Custom(rule, id) => format!("custom {rule} {id}"),
             AttributeKey::Column(id) => format!("column {id}"),
             AttributeKey::Source => "source".to_owned(),
-            AttributeKey::BaseSize => "base_size".to_owned(),
-            AttributeKey::Scale => "scale".to_owned(),
+            AttributeKey::SizePart(part) => format!("size part {}", part.name()),
+            AttributeKey::Derived(derived) => format!("derived {}", derived.name()),
         };
         StateId::named(&format!("{purpose} {key}"))
     }
@@ -287,6 +304,17 @@ pub struct ParticleSystemPlan {
 }
 
 impl ParticleSystemPlan {
+    /// The particle Table's columns playing a role, in the roles' order, each with the stored
+    /// attribute holding it (`AttributeKey::of_table_role`).
+    pub fn table_columns(&self) -> Vec<(ElementRole, &Attribute)> {
+        let mut columns: Vec<(ElementRole, &Attribute)> = (self.attributes.iter())
+            .filter(|attribute| attribute.storage != Storage::Folded)
+            .filter_map(|attribute| Some((attribute.key.table_role()?, attribute)))
+            .collect();
+        columns.sort_by_key(|(role, _)| *role);
+        columns
+    }
+
     /// The role-less columns of the Table spawners' Tables its particles copy at birth
     /// (`AttributeKey::Column`), each with its encoding: the output Table's columns after the
     /// roles', and what a filter's condition may name besides them.
@@ -297,8 +325,8 @@ impl ParticleSystemPlan {
                 AttributeKey::Role(_)
                 | AttributeKey::Custom(..)
                 | AttributeKey::Source
-                | AttributeKey::BaseSize
-                | AttributeKey::Scale => None,
+                | AttributeKey::SizePart(_)
+                | AttributeKey::Derived(_) => None,
             })
             .collect()
     }
@@ -556,10 +584,10 @@ fn attributes(
     let tables = (source
         .populations
         .iter()
-        .map(|population| &population.roles))
-    .chain(source.table_spawners.iter().map(|spawner| &spawner.roles));
-    for roles in tables {
-        born.extend(roles.iter().map(|role| AttributeKey::of_column(*role)));
+        .map(|population| &population.seeded))
+    .chain(source.table_spawners.iter().map(|spawner| &spawner.given));
+    for given in tables {
+        born.extend(given.iter().cloned());
     }
     let columns = copied_columns_of(&source.table_spawners);
     born.extend((columns.iter()).map(|(id, _)| AttributeKey::Column(id.clone())));
@@ -570,7 +598,11 @@ fn attributes(
         for stage in &rule.rule.stages {
             if stage.kind == StageKind::Interact {
                 read_from_neighbors.insert(AttributeKey::Role(ElementRole::Position));
-                read_from_neighbors.extend(input_reads(rule, stage));
+                read_from_neighbors.extend(
+                    input_reads(rule, stage)
+                        .iter()
+                        .flat_map(AttributeKey::read_through),
+                );
             }
             read.extend(stage_reads(source, rule, stage.kind)?);
             let written = stage_writes(rule, stage.kind);
@@ -601,29 +633,33 @@ fn attributes(
     if mode == Mode::Pool && read.contains(&AttributeKey::Source) {
         born.insert(AttributeKey::Source);
     }
-    // `size` changes where one of its parts does, and its parts are kept wherever it is read.
-    let size = AttributeKey::Role(ElementRole::Size);
-    let size_parts = [AttributeKey::BaseSize, AttributeKey::Scale];
-    if size_parts.iter().any(|part| born.contains(part)) {
-        born.insert(size.clone());
-    }
-    if size_parts.iter().any(|part| updated.contains(part)) {
-        updated.insert(size.clone());
+    // A derived attribute stored - `size`, the particle Table's - changes where one of its parts
+    // does, and its parts are kept wherever it is read.
+    for derived in Derived::iter().filter(|derived| derived.table_role().is_some()) {
+        let parts = derived.parts();
+        if parts.iter().any(|part| born.contains(part)) {
+            born.insert(AttributeKey::Derived(derived));
+        }
+        if parts.iter().any(|part| updated.contains(part)) {
+            updated.insert(AttributeKey::Derived(derived));
+        }
     }
     for key in born.iter().chain(&updated) {
         let is_public = match key {
-            AttributeKey::Role(_) | AttributeKey::Column(_) => true,
+            AttributeKey::Role(_) | AttributeKey::Column(_) | AttributeKey::Derived(_) => true,
             AttributeKey::Custom(id, attribute) => custom_attribute(source, id, attribute)
                 .is_some_and(|declaration| declaration.public),
-            AttributeKey::Source | AttributeKey::BaseSize | AttributeKey::Scale => false,
+            AttributeKey::Source | AttributeKey::SizePart(_) => false,
         };
         if is_public {
             read.insert(key.clone());
         }
     }
-    if read.contains(&size) {
-        read.extend(size_parts);
-    }
+    let read_derived: Vec<AttributeKey> = (read.iter())
+        .filter(|key| matches!(key, AttributeKey::Derived(_)))
+        .flat_map(AttributeKey::read_through)
+        .collect();
+    read.extend(read_derived);
 
     let age = AttributeKey::Role(ElementRole::Age);
     if read.contains(&age) {
@@ -668,9 +704,8 @@ fn encoding_of(source: &SystemSource, key: &AttributeKey) -> Option<Encoding> {
             .find(|(copied, _)| copied == id)
             .map(|(_, encoding)| encoding),
         AttributeKey::Source => Some(Encoding::Integer(IntWidth::U32)),
-        AttributeKey::BaseSize | AttributeKey::Scale => {
-            Some(role_encoding(ElementRole::Size, source.dimension))
-        }
+        AttributeKey::SizePart(part) => Some(part.encoding(source.dimension)),
+        AttributeKey::Derived(derived) => Some(derived.encoding(source.dimension)),
     }
 }
 
@@ -727,26 +762,24 @@ struct PendingBirth {
 
 /// Each spawn source's births, by source: its own write, then the Init rules reaching it.
 fn births(source: &SystemSource) -> Vec<PendingBirth> {
-    let columns = |id: &UiNodePath, roles: &[ElementRole]| {
+    let columns = |id: &UiNodePath, given: &[AttributeKey]| {
         let mut compositions: BTreeMap<AttributeKey, PendingComposition> = BTreeMap::new();
-        for role in roles {
-            (compositions
-                .entry(AttributeKey::of_column(*role))
-                .or_default())
-            .starting_value = Some(Writer::Column(id.clone()));
+        for key in given {
+            compositions.entry(key.clone()).or_default().starting_value =
+                Some(Writer::Column(id.clone()));
         }
         compositions
     };
     let populations = (source.populations.iter()).map(|population| {
         (
             SpawnSource::Population(population.id.clone()),
-            columns(&population.id, &population.roles),
+            columns(&population.id, &population.seeded),
         )
     });
     let table_spawners = (source.table_spawners.iter()).map(|spawner| {
         (
             SpawnSource::TableSpawner(spawner.id.clone()),
-            columns(&spawner.id, &spawner.roles),
+            columns(&spawner.id, &spawner.given),
         )
     });
     let spawners = (sorted(&source.rules).into_iter())
@@ -864,7 +897,7 @@ fn stage_writes(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
 }
 
 /// What `rule` writes in its stage `kind`, its undriven roles dropped - `base_size` and `scale`
-/// with `size`'s; `force` is no attribute, nor is a `normalized_age`, which no stage writes.
+/// with `size`'s. `force` is no attribute, and a derived attribute no stage writes.
 pub(super) fn stage_written_fields(
     rule: &RuleInstance,
     kind: StageKind,
@@ -885,9 +918,10 @@ pub(super) fn stage_written_fields(
         .collect()
 }
 
-/// What `rule` reads in its stage `kind`: a `normalized_age`, the age and the lifetime it derives
-/// from - a `size`, its parts, as the plan adds; and what its filter tests there (`filter_reads`). A user error on a filter's condition
-/// that does not compile (`ParticleFilter::verify`).
+/// What `rule` reads in its stage `kind`, through its input and through its filter
+/// (`filter_reads`): a derived attribute as the two parts it is computed from, which the rules
+/// writing them in that stage run before. A user error on a filter's condition that does not
+/// compile (`ParticleFilter::verify`).
 fn stage_reads(
     source: &SystemSource,
     rule: &RuleInstance,
@@ -908,24 +942,18 @@ fn stage_reads(
         Vec::new()
     };
     reads.extend(input_reads(rule, stage));
-    Ok(reads)
+    Ok((reads.iter())
+        .flat_map(AttributeKey::read_through)
+        .collect())
 }
 
-/// The attributes `stage` of `rule` reads through its input struct.
+/// The attributes `stage` of `rule` reads through its input struct, a derived attribute as itself.
 fn input_reads(rule: &RuleInstance, stage: &Stage) -> Vec<AttributeKey> {
     let Some(input) = &stage.input else {
         return Vec::new();
     };
     (input.fields.iter())
-        .flat_map(|field| match field {
-            Field::NormalizedAge => vec![
-                AttributeKey::Role(ElementRole::Age),
-                AttributeKey::Role(ElementRole::Lifetime),
-            ],
-            Field::Role(_) | Field::Force | Field::BaseSize | Field::Scale | Field::Custom(_) => {
-                attribute_key(rule, field).into_iter().collect()
-            }
-        })
+        .filter_map(|field| attribute_key(rule, field))
         .collect()
 }
 
@@ -938,10 +966,11 @@ pub(super) enum SourcesTested {
     AtBirth,
 }
 
-/// What `filter` tests: the roles its condition reads, over the roles and the Table spawners'
-/// `columns` in `dimension`, and each particle's source when they are tested on it. The columns
-/// it reads are kept anyway, as the output Table's, and no rule writes them. A user error on a
-/// condition that does not compile (`ParticleFilter::verify`).
+/// What `filter` tests: the attributes of the roles its condition reads, over the roles and the
+/// Table spawners' `columns` in `dimension` - a derived attribute as itself - and each particle's
+/// source when they are tested on it. The columns it reads are kept anyway, as the output Table's,
+/// and no rule writes them. A user error on a condition that does not compile
+/// (`ParticleFilter::verify`).
 pub(super) fn filter_reads(
     filter: &ParticleFilter,
     columns: &[(SlotId, Encoding)],
@@ -950,7 +979,7 @@ pub(super) fn filter_reads(
 ) -> Result<Vec<AttributeKey>> {
     let mut reads: Vec<AttributeKey> = (filter.condition_reads(columns, dimension)?.into_iter())
         .map(|(key, _)| key)
-        .filter(|key| matches!(key, AttributeKey::Role(_)))
+        .filter(|key| key.table_role().is_some())
         .collect();
     if sources == SourcesTested::PerParticle && !filter.sources.is_empty() {
         reads.push(AttributeKey::Source);
@@ -974,12 +1003,12 @@ pub fn source_hash(source: &UiNodePath) -> u32 {
     folded.max(1)
 }
 
+/// The attribute `field` of `rule` is; `None` for `force`, which no particle keeps.
 pub(super) fn attribute_key(rule: &RuleInstance, field: &Field) -> Option<AttributeKey> {
     match field {
-        Field::Role(role) => Some(AttributeKey::Role(*role)),
         Field::Custom(id) => Some(AttributeKey::Custom(rule.id.clone(), id.clone())),
-        Field::BaseSize => Some(AttributeKey::BaseSize),
-        Field::Scale => Some(AttributeKey::Scale),
-        Field::Force | Field::NormalizedAge => None,
+        Field::Role(_) | Field::Force | Field::Derived(_) | Field::SizePart(_) => {
+            field.shared_attribute()
+        }
     }
 }

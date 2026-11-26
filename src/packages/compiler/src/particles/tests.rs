@@ -569,7 +569,10 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
     good.multiply = vec![id("scale")];
     good.add = vec![id("age")];
     let rule = reflect_rule(&good).unwrap();
-    assert_eq!(rule.write_mode(&Field::Scale), WriteMode::Multiply);
+    assert_eq!(
+        rule.write_mode(&Field::SizePart(SizePart::Scale)),
+        WriteMode::Multiply
+    );
     assert_eq!(
         rule.write_mode(&Field::Role(ElementRole::Age)),
         WriteMode::Add
@@ -764,7 +767,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(1.0 - p.normalized_age); 
         .input
         .as_ref()
         .unwrap();
-    assert_eq!(input.fields, vec![Field::NormalizedAge]);
+    assert_eq!(input.fields, vec![Field::Derived(Derived::NormalizedAge)]);
     let writes = r"
 struct EvolveOut { normalized_age: f32 }
 fn evolve() -> EvolveOut { return EvolveOut(0.5); }

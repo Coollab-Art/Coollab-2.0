@@ -453,10 +453,10 @@ fn particle_boxes(rule: &ReflectedRule) -> Vec<ParticleBox> {
 fn box_of_field(field: &Field) -> Option<ParticleBox> {
     match field {
         Field::Role(role) => box_of_role(*role),
-        Field::BaseSize | Field::Scale => Some(ParticleBox::Size),
+        Field::SizePart(part) => box_of_role(part.driven_by()),
         Field::Force => Some(ParticleBox::Motion),
         Field::Custom(id) => Some(ParticleBox::Custom(id.to_string())),
-        Field::NormalizedAge => None,
+        Field::Derived(_) => None,
     }
 }
 

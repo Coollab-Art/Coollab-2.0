@@ -6,12 +6,13 @@
 //! waiting for a slot, its last births' range and whether it ended.
 
 use super::{
-    Entry, Kernel, Purpose, attribute_binding, compose_kernel, local_name, stages, update_stages,
+    Entry, Kernel, Purpose, attribute_binding, compose_kernel, has_local, local_name, stages,
+    update_stages,
 };
 use crate::particles::system_plan::source_hash;
 use crate::particles::{
-    AtBirth, AttributeKey, Birth, Composition, ParticleSystemPlan, RuleInstance, SpawnSource,
-    StageKind, Storage, SystemSource, TableSpawner, Writer, attribute_wgsl_type,
+    AttributeKey, Birth, Composition, ParticleSystemPlan, RuleInstance, SpawnSource, StageKind,
+    Storage, SystemSource, TableSpawner, Writer, attribute_wgsl_type,
 };
 
 use runtime::UiNodePath;
@@ -85,22 +86,12 @@ pub fn spawner_births(plan: &ParticleSystemPlan) -> Vec<&Birth> {
 }
 
 /// The roles a pool stores, each with the encoding it is stored in: the columns of its output
-/// Table and of its deaths Table.
+/// Table and of its deaths Table (`ParticleSystemPlan::table_columns`).
+// TODO(Particles) a public custom attribute's column, `<instance label>.<id>`, once a slot id can
+// carry it.
 pub fn stored_roles(plan: &ParticleSystemPlan) -> Vec<(ElementRole, Encoding)> {
-    (plan.attributes.iter())
-        .filter_map(|attribute| match (&attribute.key, attribute.storage) {
-            (_, Storage::Folded) => None,
-            // TODO(Particles) a public custom attribute's column, `<instance label>.<id>`, once a
-            // slot id can carry it.
-            (AttributeKey::Custom(..), _) => None,
-            // A column of its own, after the roles' (`ParticleSystemPlan::copied_columns`).
-            (AttributeKey::Column(_), _) => None,
-            // Hidden; and `size`'s parts, whose product is its column.
-            (AttributeKey::Source | AttributeKey::BaseSize | AttributeKey::Scale, _) => None,
-            (AttributeKey::Role(role), Storage::ReadOnly | Storage::ReadWrite) => {
-                Some((*role, attribute.encoding))
-            }
-        })
+    (plan.table_columns().into_iter())
+        .map(|(role, attribute)| (role, attribute.encoding))
         .collect()
 }
 
@@ -168,8 +159,7 @@ pub fn spawn_kernel(
 /// The attributes the columns of `spawner`'s Table give the particles it gives birth to: those
 /// playing a role, then its role-less ones.
 pub fn table_attributes(spawner: &TableSpawner) -> Vec<AttributeKey> {
-    (spawner.roles.iter())
-        .map(|role| AttributeKey::of_column(*role))
+    (spawner.given.iter().cloned())
         .chain((spawner.copied_columns.iter()).map(|(id, _)| AttributeKey::Column(id.clone())))
         .collect()
 }
@@ -474,13 +464,16 @@ impl Entry<'_> {
             "    let slot = {DEAD}[{COUNTERS}[{}] + index];\n",
             counters.first_slot
         );
-        for attribute in &self.plan.attributes {
+        for attribute in self
+            .plan
+            .attributes
+            .iter()
+            .filter(|attribute| has_local(attribute))
+        {
             let local = local_name(&attribute.key, self.rules)?;
-            // What its pool owns, no row gives.
-            let column = match attribute.key.at_birth() {
-                AtBirth::FromItsRow => self.column(&attribute.key)?,
-                AtBirth::FromItsPool => None,
-            };
+            // What its pool owns no row gives: a Table spawner binds no column of it
+            // (`role_at_birth`).
+            let column = self.column(&attribute.key)?;
             let value = match (column, &attribute.key) {
                 (Some(column), _) => column,
                 (None, AttributeKey::Role(ElementRole::Id)) => {
@@ -492,8 +485,8 @@ impl Entry<'_> {
                     AttributeKey::Role(_)
                     | AttributeKey::Custom(..)
                     | AttributeKey::Column(_)
-                    | AttributeKey::BaseSize
-                    | AttributeKey::Scale,
+                    | AttributeKey::SizePart(_)
+                    | AttributeKey::Derived(_),
                 ) => self.default_wgsl(attribute)?,
             };
             body += &format!("    var {local} = {value};\n");
@@ -509,13 +502,12 @@ impl Entry<'_> {
             &init_compositions(birth, spawner),
             StageKind::Init,
         )?;
-        body += &self.computed_size()?;
         for attribute in &self.plan.attributes {
             if attribute.storage != Storage::Folded {
                 body += &format!(
                     "    {}[slot] = {};\n",
                     self.binding(&attribute.key)?,
-                    local_name(&attribute.key, self.rules)?
+                    self.attribute_read_wgsl(&attribute.key)?
                 );
             }
         }
@@ -547,14 +539,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 let killed = self.call(id, StageKind::Kill, &mut body)?;
                 body += &killed.when_passed(format!("dies = dies || {};", killed.result));
             }
-            let stored = stored_roles(self.plan);
+            let stored = self.plan.table_columns();
             let (first, _) = stored.first().internal_context("a pool stores no role")?;
             let mut deaths = String::new();
-            for (role, _) in &stored {
+            for (role, attribute) in &stored {
                 deaths += &format!(
                     "            {}[death] = {};\n",
                     deaths_binding(*role),
-                    role.slot_id()
+                    self.attribute_read_wgsl(&attribute.key)?
                 );
             }
             body += &format!(

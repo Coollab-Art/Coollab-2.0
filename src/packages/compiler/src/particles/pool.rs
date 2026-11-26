@@ -524,22 +524,13 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
             if let SpawnSource::TableSpawner(id) = &birth.source {
                 let (spawner, table) = table_of(id)?;
                 for (key, binding) in &kernel.column_bindings {
-                    let id = match (key, key.column_role()) {
-                        (_, Some(role)) => (spawner.roles.iter())
-                            .find(|(played, _)| *played == role)
+                    let id = if let AttributeKey::Column(id) = key {
+                        id
+                    } else {
+                        (spawner.given.iter())
+                            .find(|(given, _)| given == key)
                             .map(|(_, id)| id)
-                            .internal_context("a Table spawner's role without its column")?,
-                        (AttributeKey::Column(id), None) => id,
-                        (
-                            AttributeKey::Role(_)
-                            | AttributeKey::Custom(..)
-                            | AttributeKey::Source
-                            | AttributeKey::BaseSize
-                            | AttributeKey::Scale,
-                            None,
-                        ) => {
-                            return Err(internal_error!("a Table's column giving {key:?}"));
-                        }
+                            .with_internal_context(|| format!("a Table's column giving {key:?}"))?
                     };
                     let column = table_column(&mut graph, spawner, table.clone(), id)?;
                     spawn.input_pin(binding)?.connect(column)?;
@@ -724,8 +715,8 @@ fn particle_table_output(
             attribute.key == AttributeKey::Source && attribute.storage != Storage::Folded
         })
         .map(|attribute| (attribute.key.clone(), attribute.encoding));
-    let gathered: Vec<(AttributeKey, Encoding)> = (stored_roles(parts.plan).into_iter())
-        .map(|(role, encoding)| (AttributeKey::Role(role), encoding))
+    let gathered: Vec<(AttributeKey, Encoding)> = (parts.plan.table_columns().into_iter())
+        .map(|(_, attribute)| (attribute.key.clone(), attribute.encoding))
         .chain(
             (parts.plan.copied_columns().into_iter())
                 .map(|(id, encoding)| (AttributeKey::Column(id), encoding)),
@@ -771,13 +762,16 @@ fn particle_table_output(
         let mut particles = DtnBundle::new(Bundle::clone(&output_table));
         for ((key, _), (_, _, column)) in gathered.iter().zip(&gather_kernel.columns) {
             let id = match key {
-                AttributeKey::Role(role) => role.slot_id(),
+                AttributeKey::Role(_) | AttributeKey::Derived(_) => {
+                    let role = (key.table_role())
+                        .with_internal_context(|| format!("no column holds {key:?}"))?;
+                    role.slot_id()
+                }
                 AttributeKey::Column(id) => id.clone(),
                 // Hidden.
-                AttributeKey::Custom(..)
-                | AttributeKey::Source
-                | AttributeKey::BaseSize
-                | AttributeKey::Scale => continue,
+                AttributeKey::Custom(..) | AttributeKey::Source | AttributeKey::SizePart(_) => {
+                    continue;
+                }
             };
             particles
                 .input_pin(id.as_str())?
@@ -1004,7 +998,7 @@ impl StepStates {
                 .collect::<Result<_>>()?,
             deaths: (stored_roles(plan).into_iter())
                 .map(|(role, encoding)| {
-                    let id = AttributeKey::Role(role).state_id("deaths");
+                    let id = AttributeKey::of_table_role(role).state_id("deaths");
                     Ok((role, (encoding, buffer(id, encoding, 1)?)))
                 })
                 .collect::<Result<_>>()?,

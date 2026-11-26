@@ -307,9 +307,9 @@ mod tests {
     use compiler::image::flat_color_image;
     use compiler::ir::{DtnConstantDyn, DtnEmbeddedFile, DtnParseCsv, UpdateRate};
     use compiler::particles::{
-        Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
-        ParticleSources, Population, ReflectedRule, RuleInputKind, RuleInstance, StageKind,
-        SystemSource, plan_particle_system,
+        AttributeKey, Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+        ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInputKind,
+        RuleInstance, StageKind, SystemSource, plan_particle_system,
     };
     use compiler::pin::IntoOutputPin;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
@@ -559,7 +559,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 populations: (!rule.is_spawner())
                     .then(|| Population {
                         id: UiNodePath::of_ui_node(NodeId::new(0, 0)),
-                        roles: vec![ElementRole::Position],
+                        seeded: vec![AttributeKey::Role(ElementRole::Position)],
                     })
                     .into_iter()
                     .collect(),

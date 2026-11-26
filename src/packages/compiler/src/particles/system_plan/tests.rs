@@ -1,7 +1,7 @@
 use super::*;
 use crate::particles::{
-    DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, neighbors_within_radius,
-    radius_inputs, reflect_rule, ui_node_path,
+    DeclaredAttribute, Derived, ParticleFilter, ParticleRuleSource, PerDimension, SizePart,
+    neighbors_within_radius, radius_inputs, reflect_rule, ui_node_path,
 };
 use slots::{FloatWidth, ParticleShape};
 
@@ -283,38 +283,40 @@ struct EvolveOut { scale: Vec }
 fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(Vec(1.0 - p.normalized_age)); }
 ";
 
+const READS_SIZE: &str = r"
+struct EvolveIn { size: Vec }
+struct EvolveOut { opacity: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.size.x); }
+";
+
 /// Reading `size` stores its two parts, which it is computed from, and a system storing one of
 /// them stores `size`, its particle Table's column; one neither reading nor writing them stores
 /// none of the three.
 #[test]
 fn size_is_stored_with_its_parts() {
-    const READS_SIZE: &str = r"
-struct EvolveIn { size: Vec }
-struct EvolveOut { opacity: f32 }
-fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.size.x); }
-";
     let storage_in = |plan: &ParticleSystemPlan, key: AttributeKey| {
         (plan.attributes.iter())
             .find(|attribute| attribute.key == key)
             .map(|attribute| attribute.storage)
     };
-    let size = AttributeKey::Role(ElementRole::Size);
+    let size = AttributeKey::Derived(Derived::Size);
+    let (base_size, scale) = (
+        AttributeKey::SizePart(SizePart::BaseSize),
+        AttributeKey::SizePart(SizePart::Scale),
+    );
     let reads_size = rule(READS_SIZE);
     let reading =
         plan_particle_system(&system(vec![instance(1, &reads_size)], vec![unseeded()])).unwrap();
     assert_eq!(
-        storage_in(&reading, AttributeKey::BaseSize),
+        storage_in(&reading, base_size.clone()),
         Some(Storage::Folded)
     );
-    assert_eq!(
-        storage_in(&reading, AttributeKey::Scale),
-        Some(Storage::Folded)
-    );
+    assert_eq!(storage_in(&reading, scale.clone()), Some(Storage::Folded));
     let shrink = rule(SIZE_OVER_LIFE);
     let shrinking =
         plan_particle_system(&system(vec![instance(1, &shrink)], vec![unseeded()])).unwrap();
     assert_eq!(
-        storage_in(&shrinking, AttributeKey::Scale),
+        storage_in(&shrinking, scale.clone()),
         Some(Storage::ReadWrite)
     );
     assert_eq!(
@@ -323,7 +325,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.size.x); }
     );
     let fade = rule(FADE);
     let fading = plan_particle_system(&system(vec![instance(1, &fade)], vec![unseeded()])).unwrap();
-    for key in [size, AttributeKey::BaseSize, AttributeKey::Scale] {
+    for key in [size, base_size, scale] {
         assert_eq!(storage_in(&fading, key), None);
     }
 }
@@ -338,7 +340,9 @@ fn init() -> InitOut { return InitOut(Vec(0.1)); }
 ";
     let init = rule(INIT_SIZE);
     let mut spawner = table_spawner(5, Vec::new());
-    spawner.roles.push(ElementRole::Size);
+    spawner
+        .given
+        .push(AttributeKey::given_by_column(ElementRole::Size));
     let source = SystemSource {
         table_spawners: vec![spawner],
         ..system(vec![], vec![])
@@ -346,11 +350,11 @@ fn init() -> InitOut { return InitOut(Vec(0.1)); }
     let plan = plan_particle_system(&source).unwrap();
     let birth = &plan.births[0];
     assert_eq!(
-        birth.compositions[&AttributeKey::BaseSize].set,
+        birth.compositions[&AttributeKey::SizePart(SizePart::BaseSize)].set,
         Some(Writer::Column(id(5)))
     );
     assert!(
-        !(birth.compositions).contains_key(&AttributeKey::Role(ElementRole::Size)),
+        !(birth.compositions).contains_key(&AttributeKey::Derived(Derived::Size)),
         "{birth:?}"
     );
     let source = SystemSource {
@@ -359,19 +363,44 @@ fn init() -> InitOut { return InitOut(Vec(0.1)); }
     };
     let plan = plan_particle_system(&source).unwrap();
     assert_eq!(
-        plan.births[0].compositions[&AttributeKey::BaseSize].set,
+        plan.births[0].compositions[&AttributeKey::SizePart(SizePart::BaseSize)].set,
         Some(Writer::Rule(id(1), StageKind::Init))
     );
 }
 
 /// A rule's writes of `base_size` and `scale` are driven by its `drive_size` toggle.
 #[test]
-fn size_s_toggle_drives_its_parts() {
+fn the_size_toggle_drives_its_parts() {
     let shrink = rule(SIZE_OVER_LIFE);
     let mut undriven = instance(1, &shrink);
     undriven.undriven = HashSet::from([ElementRole::Size]);
     let plan = plan_particle_system(&system(vec![undriven], vec![unseeded()])).unwrap();
     assert!(plan.evolve_compositions.is_empty(), "{plan:?}");
+}
+
+/// A rule reading `size`, through its stage's input or its filter, runs after the rules writing
+/// one of its parts in that stage, though its instance id is the smaller: it reads the `size` of
+/// this step, never the last one's.
+#[test]
+fn a_reader_of_size_runs_after_the_writers_of_its_parts() {
+    let (reads_size, shrink, fade) = (rule(READS_SIZE), rule(SIZE_OVER_LIFE), rule(FADE));
+    let evolve_order = |reader: RuleInstance| {
+        let plan = plan_particle_system(&system(
+            vec![reader, instance(2, &shrink)],
+            vec![unseeded()],
+        ))
+        .unwrap();
+        plan.evolve_order
+    };
+    assert_eq!(evolve_order(instance(1, &reads_size)), vec![id(2), id(1)]);
+    let filtered = RuleInstance {
+        filter: ParticleFilter {
+            sources: Vec::new(),
+            condition: Some("size.x > 0.01".to_owned()),
+        },
+        ..instance(1, &fade)
+    };
+    assert_eq!(evolve_order(filtered), vec![id(2), id(1)]);
 }
 
 #[test]
@@ -800,7 +829,7 @@ fn instance(counter: u64, rule: &ReflectedRule) -> RuleInstance<'_> {
 fn population(counter: u64) -> Population {
     Population {
         id: id(counter),
-        roles: vec![ElementRole::Position],
+        seeded: vec![AttributeKey::Role(ElementRole::Position)],
     }
 }
 
@@ -809,7 +838,7 @@ fn population(counter: u64) -> Population {
 fn table_spawner(counter: u64, copied_columns: Vec<(SlotId, Encoding)>) -> TableSpawner {
     TableSpawner {
         id: id(counter),
-        roles: vec![ElementRole::Position],
+        given: vec![AttributeKey::Role(ElementRole::Position)],
         copied_columns,
     }
 }
@@ -818,7 +847,7 @@ fn table_spawner(counter: u64, copied_columns: Vec<(SlotId, Encoding)>) -> Table
 fn unseeded() -> Population {
     Population {
         id: id(99),
-        roles: Vec::new(),
+        seeded: Vec::new(),
     }
 }
 

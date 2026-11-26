@@ -5,8 +5,7 @@
 
 use super::filter::{CONDITION, source_test};
 use super::{
-    AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_wgsl_type,
-    role_default_wgsl, role_encoding,
+    AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_wgsl_type, role_encoding,
 };
 use crate::data_graph::DataGraph;
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
@@ -19,7 +18,7 @@ use slots::{
     Bundle, BundleContract, Encoding, Member, OutputSlotContract, Produces, Role, Shape,
     SimpleType, SlotId, SlotType, Table,
 };
-use utils::{Result, ResultExt, internal_error};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// The id of the output of a system's Table of the particles the renderer of filter `index` draws.
 pub(super) fn drawn_output_id(index: usize) -> SlotId {
@@ -51,9 +50,10 @@ pub(super) fn drawn_columns(
     dimension: Dimension,
 ) -> Vec<(AttributeKey, Encoding)> {
     let roles = (table.members().iter()).filter_map(|member| match member.role {
-        Some(Role::Element(role)) if member.slot_type.column_type().is_some() => {
-            Some((AttributeKey::Role(role), role_encoding(role, dimension)))
-        }
+        Some(Role::Element(role)) if member.slot_type.column_type().is_some() => Some((
+            AttributeKey::of_table_role(role),
+            role_encoding(role, dimension),
+        )),
         _ => None,
     });
     let columns = (plan.copied_columns().into_iter())
@@ -64,12 +64,15 @@ pub(super) fn drawn_columns(
 /// The id of the column holding `key`, and the role it plays, if any.
 fn column_of(key: &AttributeKey) -> Result<(SlotId, Option<Role>)> {
     match key {
-        AttributeKey::Role(role) => Ok((role.slot_id(), Some(Role::Element(*role)))),
+        AttributeKey::Role(_) | AttributeKey::Derived(_) => {
+            let role = (key.table_role())
+                .with_internal_context(|| format!("a drawn Table holding {key:?}"))?;
+            Ok((role.slot_id(), Some(Role::Element(role))))
+        }
         AttributeKey::Column(id) => Ok((id.clone(), None)),
-        AttributeKey::Custom(..)
-        | AttributeKey::Source
-        | AttributeKey::BaseSize
-        | AttributeKey::Scale => Err(internal_error!("a drawn Table holding {key:?}")),
+        AttributeKey::Custom(..) | AttributeKey::Source | AttributeKey::SizePart(_) => {
+            Err(internal_error!("a drawn Table holding {key:?}"))
+        }
     }
 }
 
@@ -260,14 +263,15 @@ fn drawn_kernel(
                                 written.prelude_item(&particles_binding(&id))?
                             ))
                         }
-                        (false, AttributeKey::Role(role)) => role_default_wgsl(*role, dimension),
+                        (false, AttributeKey::Role(_) | AttributeKey::Derived(_)) => {
+                            key.default_wgsl(dimension)
+                        }
                         (
                             false,
                             AttributeKey::Column(_)
                             | AttributeKey::Custom(..)
                             | AttributeKey::Source
-                            | AttributeKey::BaseSize
-                            | AttributeKey::Scale,
+                            | AttributeKey::SizePart(_),
                         ) => Err(internal_error!(
                             "a drawn Table's condition reads {key:?}, which its Table lacks"
                         )),

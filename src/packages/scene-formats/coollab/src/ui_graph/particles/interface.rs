@@ -150,7 +150,9 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
                 AttributeKey::Column(id) => id.to_string(),
                 AttributeKey::Source => "source".to_owned(),
                 // What its 'Drive Size' toggle turns off.
-                AttributeKey::BaseSize | AttributeKey::Scale => ElementRole::Size.label().to_owned(),
+                AttributeKey::SizePart(part) => part.driven_by().label().to_owned(),
+                // Never written, so never in conflict.
+                AttributeKey::Derived(derived) => derived.name().to_string(),
             };
             (
                 user_error!(

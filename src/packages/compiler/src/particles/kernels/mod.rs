@@ -12,13 +12,12 @@ use super::grid::{
     GRID_BINDINGS, GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_HASH, GRID_RANGES,
     GRID_SLOTS, cell_count_around, grid_functions_wgsl,
 };
-use super::roles::{base_size_default_wgsl, scale_default_wgsl};
 use super::shape::shape_declaration_wgsl;
 use super::system_plan::{attribute_key, sorted, source_hash, stage_written_fields};
 use super::{
     AttributeKey, Birth, Composition, Dimension, Field, Mode, ParticleSystemPlan, RuleInstance,
     SpawnSource, Stage, StageKind, StageStruct, Storage, SystemSource, WriteMode, Writer,
-    attribute_wgsl_type, force_encoding, role_default_wgsl, role_encoding,
+    attribute_wgsl_type, force_encoding, role_encoding,
 };
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
@@ -153,15 +152,13 @@ pub fn seed_kernel(
     attribute: &AttributeKey,
 ) -> Result<Kernel> {
     let birth = population_birth(plan)?;
-    let columns: Vec<AttributeKey> = (population_columns(source, birth)?.iter())
-        .map(|role| AttributeKey::of_column(*role))
-        .collect();
+    let columns = population_columns(source, birth)?;
     let called = stages(&birth.init_order, StageKind::Init).collect();
     compose_kernel(
         source,
         plan,
         Purpose::Seed {
-            from_columns: &columns,
+            from_columns: columns,
             attribute,
         },
         &called,
@@ -169,15 +166,15 @@ pub fn seed_kernel(
     )
 }
 
-/// The roles of the population's columns a seeding kernel reads, in order: its
+/// The attributes the population's columns a seeding kernel reads seed, in order: its
 /// `column_bindings`.
 pub fn population_columns<'a>(
     source: &'a SystemSource,
     birth: &Birth,
-) -> Result<&'a [ElementRole]> {
+) -> Result<&'a [AttributeKey]> {
     (source.populations.iter())
         .find(|population| matches!(&birth.source, SpawnSource::Population(id) if *id == population.id))
-        .map(|population| population.roles.as_slice())
+        .map(|population| population.seeded.as_slice())
         .internal_context("seeding the particles of a population the system does not have")
 }
 
@@ -503,8 +500,8 @@ fn kernel_interface(
                 AttributeKey::Column(_)
                 | AttributeKey::Custom(..)
                 | AttributeKey::Source
-                | AttributeKey::BaseSize
-                | AttributeKey::Scale => (plan.attributes.iter())
+                | AttributeKey::SizePart(_)
+                | AttributeKey::Derived(_) => (plan.attributes.iter())
                     .find(|attribute| attribute.key == *key)
                     .map(|attribute| attribute.encoding)
                     .with_internal_context(|| format!("a Table's column of {key:?}, unkept"))?,
@@ -574,8 +571,10 @@ struct KernelInterface {
     column_bindings: Vec<(AttributeKey, String)>,
 }
 
-/// The entry point's local holding `key` while a particle is updated: a custom attribute's is
-/// named by its rule's index, apart from the stage results (`Entry::call`).
+/// The entry point's local holding `key` while a particle is updated, and what its bindings are
+/// named after: a custom attribute's is named by its rule's index, apart from the stage results
+/// (`Entry::call`). A derived attribute has no local: it is read as its parts' product
+/// (`Entry::attribute_read_wgsl`).
 fn local_name(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
     Ok(match key {
         AttributeKey::Role(role) => role.slot_id().to_string(),
@@ -587,8 +586,8 @@ fn local_name(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
         // Apart from the roles' and the entry point's own locals.
         AttributeKey::Column(id) => format!("column_{id}"),
         AttributeKey::Source => "source".to_owned(),
-        AttributeKey::BaseSize => "base_size".to_owned(),
-        AttributeKey::Scale => "scale".to_owned(),
+        AttributeKey::SizePart(part) => part.name().to_string(),
+        AttributeKey::Derived(derived) => derived.name().to_string(),
     })
 }
 
@@ -680,7 +679,6 @@ impl Entry<'_> {
             body += &self.assign_outputs(id, StageKind::Constrain, &output)?;
         }
         body += &self.evolve()?;
-        body += &self.computed_size()?;
         Ok(body)
     }
 
@@ -689,7 +687,12 @@ impl Entry<'_> {
     /// reaching it.
     fn seed_wgsl(&self, birth: &Birth, seeded: &AttributeKey) -> Result<String> {
         let mut body = String::new();
-        for attribute in &self.plan.attributes {
+        for attribute in self
+            .plan
+            .attributes
+            .iter()
+            .filter(|attribute| has_local(attribute))
+        {
             let local = local_name(&attribute.key, self.rules)?;
             let column = self.column(&attribute.key)?;
             let value = match (column, &attribute.key) {
@@ -700,11 +703,10 @@ impl Entry<'_> {
             body += &format!("    var {local} = {value};\n");
         }
         body += &self.ordered_stage(&birth.init_order, &birth.compositions, StageKind::Init)?;
-        body += &self.computed_size()?;
         body += &format!(
             "    {}[index] = {};\n",
             self.binding(seeded)?,
-            local_name(seeded, self.rules)?
+            self.attribute_read_wgsl(seeded)?
         );
         self.entry_point(&body)
     }
@@ -728,7 +730,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     /// default.
     fn loads(&self, at: &str) -> Result<String> {
         let mut loads = String::new();
-        for attribute in &self.plan.attributes {
+        for attribute in self
+            .plan
+            .attributes
+            .iter()
+            .filter(|attribute| has_local(attribute))
+        {
             let local = local_name(&attribute.key, self.rules)?;
             let value = match attribute.storage {
                 Storage::Folded => self.default_wgsl(attribute)?,
@@ -741,46 +748,30 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         Ok(loads)
     }
 
-    /// The statement giving the local `size` its value from its parts once they are final, for
-    /// the kernel to store it: nothing when the system does not store it.
-    fn computed_size(&self) -> Result<String> {
-        let size = AttributeKey::Role(ElementRole::Size);
-        let stored = (self.plan.attributes.iter())
-            .any(|attribute| attribute.key == size && attribute.storage != Storage::Folded);
-        if !stored {
-            return Ok(String::new());
-        }
-        Ok(format!(
-            "    {} = {};\n",
-            local_name(&size, self.rules)?,
-            self.size_wgsl()?
-        ))
-    }
-
-    /// `size` as its parts' locals hold it now: what a stage or a filter reads, never the local
-    /// `size`, which holds what the kernel loaded until [`Self::computed_size`].
-    fn size_wgsl(&self) -> Result<String> {
-        Ok(format!(
-            "({} * {})",
-            local_name(&AttributeKey::BaseSize, self.rules)?,
-            local_name(&AttributeKey::Scale, self.rules)?
-        ))
-    }
-
-    /// The value of `key` a stage or a filter reads: its local, or for `size`, its parts'
-    /// product.
-    fn read_wgsl(&self, key: &AttributeKey) -> Result<String> {
+    /// The value of `key` a stage, a filter or a store reads: its local, or for a derived
+    /// attribute, its value computed from its parts' locals as they are now.
+    fn attribute_read_wgsl(&self, key: &AttributeKey) -> Result<String> {
         match key {
-            AttributeKey::Role(ElementRole::Size) => self.size_wgsl(),
-            _ => local_name(key, self.rules),
+            AttributeKey::Derived(derived) => {
+                let [first, second] = derived.parts();
+                Ok(derived.wgsl([
+                    local_name(&first, self.rules)?,
+                    local_name(&second, self.rules)?,
+                ]))
+            }
+            AttributeKey::Role(_)
+            | AttributeKey::Custom(..)
+            | AttributeKey::Column(_)
+            | AttributeKey::Source
+            | AttributeKey::SizePart(_) => local_name(key, self.rules),
         }
     }
 
     fn default_wgsl(&self, attribute: &super::Attribute) -> Result<String> {
         match &attribute.key {
-            AttributeKey::Role(role) => role_default_wgsl(*role, self.dimension),
-            AttributeKey::BaseSize => base_size_default_wgsl(self.dimension),
-            AttributeKey::Scale => scale_default_wgsl(self.dimension),
+            AttributeKey::Role(_) | AttributeKey::SizePart(_) | AttributeKey::Derived(_) => {
+                attribute.key.default_wgsl(self.dimension)
+            }
             // A particle of no Table copying the column holds zero.
             AttributeKey::Custom(..) | AttributeKey::Column(_) => {
                 Ok(format!("{}()", attribute_wgsl_type(attribute.encoding)?))
@@ -797,7 +788,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         }
     }
 
-    /// Each read-write attribute's local, stored into its buffer at the index `at` names.
+    /// Each read-write attribute's value, stored into its buffer at the index `at` names.
     fn stores(&self, at: &str) -> Result<String> {
         let mut stores = String::new();
         for attribute in &self.plan.attributes {
@@ -807,7 +798,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             stores += &format!(
                 "    {}[{at}] = {};\n",
                 self.binding(&attribute.key)?,
-                local_name(&attribute.key, self.rules)?
+                self.attribute_read_wgsl(&attribute.key)?
             );
         }
         Ok(stores)
@@ -939,18 +930,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         neighbors: &NeighborReads,
     ) -> Result<String> {
         match field {
-            Field::NormalizedAge => Ok(format!(
-                "select(clamp({age} / {lifetime}, 0.0, 1.0), 1.0, {lifetime} <= 0.0)",
-                age =
-                    self.neighbor_attribute_wgsl(&AttributeKey::Role(ElementRole::Age), neighbors)?,
-                lifetime = self.neighbor_attribute_wgsl(
-                    &AttributeKey::Role(ElementRole::Lifetime),
-                    neighbors
-                )?,
-            )),
-            Field::Role(_) | Field::BaseSize | Field::Scale | Field::Custom(_) => {
+            Field::Derived(derived) => {
+                let [first, second] = derived.parts();
+                Ok(derived.wgsl([
+                    self.neighbor_attribute_wgsl(&first, neighbors)?,
+                    self.neighbor_attribute_wgsl(&second, neighbors)?,
+                ]))
+            }
+            Field::Role(_) | Field::SizePart(_) | Field::Custom(_) => {
                 let key = (attribute_key(rule, field))
-                    .internal_context("a role or a custom attribute is an attribute")?;
+                    .internal_context("every field but `force` is an attribute")?;
                 self.neighbor_attribute_wgsl(&key, neighbors)
             }
             Field::Force => Err(internal_error!("a neighbour's `force` read")),
@@ -1150,7 +1139,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             let reads =
                 (rule.filter).condition_reads(&self.plan.copied_columns(), self.dimension)?;
             let arguments = (reads.iter())
-                .map(|(key, _)| self.read_wgsl(key))
+                .map(|(key, _)| self.attribute_read_wgsl(key))
                 .collect::<Result<Vec<_>>>()?;
             tests.push(format!(
                 "{}({})",
@@ -1165,14 +1154,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         (input.fields.iter())
             .map(|field| match field {
                 Field::Force => Ok("force".to_owned()),
-                // Its life over at once, with no lifetime to live: never 0 / 0.
-                Field::NormalizedAge => {
-                    Ok("select(clamp(age / lifetime, 0.0, 1.0), 1.0, lifetime <= 0.0)".to_owned())
-                }
-                Field::Role(_) | Field::BaseSize | Field::Scale | Field::Custom(_) => {
+                Field::Role(_) | Field::Derived(_) | Field::SizePart(_) | Field::Custom(_) => {
                     let key = (attribute_key(rule, field))
-                        .internal_context("a role or a custom attribute is an attribute")?;
-                    self.read_wgsl(&key)
+                        .internal_context("every field but `force` is an attribute")?;
+                    self.attribute_read_wgsl(&key)
                 }
             })
             .collect()
@@ -1264,19 +1249,26 @@ fn field_label(key: &AttributeKey) -> String {
         AttributeKey::Custom(_, attribute) => attribute.to_string(),
         AttributeKey::Column(id) => id.to_string(),
         AttributeKey::Source => "source".to_owned(),
-        AttributeKey::BaseSize => "base_size".to_owned(),
-        AttributeKey::Scale => "scale".to_owned(),
+        AttributeKey::SizePart(part) => part.name().to_string(),
+        AttributeKey::Derived(derived) => derived.name().to_string(),
     }
+}
+
+/// Whether a kernel holds `attribute` in a local while it runs: every attribute but a derived
+/// one, read as its parts' product.
+fn has_local(attribute: &super::Attribute) -> bool {
+    !matches!(attribute.key, AttributeKey::Derived(_))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::particles::ui_node_path;
+    use crate::particles::system::binding_of;
     use crate::particles::{
         DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, Population,
         ReflectedRule, TableSpawner, neighbors_within_radius, plan_particle_system, reflect_rule,
     };
+    use crate::particles::{Derived, ui_node_path};
     use slots::{DeclaredInput, ParticleShape, declared_input_slots};
     use std::collections::HashSet;
 
@@ -1319,7 +1311,7 @@ fn constrain(p: ConstrainIn) -> ConstrainOut {
             rules: vec![instance(1, &gravity), instance(2, &init_velocity)],
             populations: vec![Population {
                 id: ui_node_path(0, 9),
-                roles: vec![ElementRole::Position],
+                seeded: vec![AttributeKey::Role(ElementRole::Position)],
             }],
             table_spawners: Vec::new(),
             external_reads: Vec::new(),
@@ -1417,19 +1409,11 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(Vec(p.opacity * amount())
         assert!(add < reader_call, "{}", kernel.wgsl);
     }
 
-    /// The particle Table's `size` is `base_size * scale` as the step left them: stored once
-    /// `evolve` composed `scale`, and read by a stage as that product, never as the `size` the
-    /// kernel loaded.
+    /// The particle Table's `size` is `base_size * scale` as the step left them: the kernel stores
+    /// their product, and a rule reading `size` - declared before the rule writing `scale` - is
+    /// called after `scale` is written.
     #[test]
     fn the_stored_size_is_the_product_of_its_parts_after_the_step() {
-        let shrink = rule(
-            r"
-struct EvolveIn { normalized_age: f32 }
-struct EvolveOut { scale: Vec }
-fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(Vec(amount() * p.normalized_age)); }
-",
-            "amount",
-        );
         let reader = rule(
             r"
 struct EvolveIn { size: Vec }
@@ -1438,25 +1422,100 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.size.x * amount()); }
 ",
             "amount",
         );
-        let kernel = update_kernel_of(vec![instance(1, &shrink), instance(2, &reader)]);
-        let lines: Vec<&str> = kernel.wgsl.lines().collect();
-        let position = |prefix: &str| {
-            (lines.iter())
-                .position(|line| line.trim_start().starts_with(prefix))
-                .unwrap_or_else(|| panic!("no `{prefix}` in\n{}", kernel.wgsl))
-        };
-        let scale_written = *writes_of(&kernel, "scale").last().unwrap();
-        let size_computed = position("size = (");
-        let size_stored = position("attribute_size[index] = ");
+        let shrink = rule(
+            r"
+struct EvolveIn { normalized_age: f32 }
+struct EvolveOut { scale: Vec }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(Vec(amount() * p.normalized_age)); }
+",
+            "amount",
+        );
+        let kernel = update_kernel_of(vec![instance(1, &reader), instance(2, &shrink)]);
+        let module = naga::front::wgsl::parse_str(&kernel.wgsl).unwrap();
+        let entry = &module.entry_points[0].function;
+        let size_binding = binding_of(&kernel, &AttributeKey::Derived(Derived::Size)).unwrap();
+        let statements: Vec<&naga::Statement> = entry.body.iter().collect();
+        // Where the local `scale` is last assigned, and where the rule reading `size` is called.
+        let scale_written = (statements.iter())
+            .rposition(|statement| match statement {
+                naga::Statement::Store { pointer, .. } => {
+                    local_named(entry, *pointer) == Some("scale")
+                }
+                _ => false,
+            })
+            .unwrap_or_else(|| panic!("`scale` is never written in\n{}", kernel.wgsl));
+        let reader_called = (statements.iter())
+            .position(|statement| match statement {
+                naga::Statement::Call { function, .. } => {
+                    takes_member(&module, &module.functions[*function], "size")
+                }
+                _ => false,
+            })
+            .unwrap_or_else(|| panic!("the reader is never called in\n{}", kernel.wgsl));
+        assert!(scale_written < reader_called, "{}", kernel.wgsl);
+        let stored = (statements.iter()).find_map(|statement| match statement {
+            naga::Statement::Store { pointer, value }
+                if stored_global(&module, entry, *pointer) == Some(size_binding) =>
+            {
+                Some(&entry.expressions[*value])
+            }
+            _ => None,
+        });
         assert!(
-            scale_written < size_computed && size_computed < size_stored,
+            matches!(
+                stored,
+                Some(naga::Expression::Binary {
+                    op: naga::BinaryOperator::Multiply,
+                    ..
+                })
+            ),
             "{}",
             kernel.wgsl
         );
-        // The reader takes the product of the parts' locals, not the loaded `size`.
-        let read = (lines.iter())
-            .any(|line| line.contains("p1_evolve(p1_EvolveIn((") && line.contains(" * "));
-        assert!(read, "{}", kernel.wgsl);
+    }
+
+    /// The name of the local variable `pointer` points to, if it does.
+    fn local_named(
+        function: &naga::Function,
+        pointer: naga::Handle<naga::Expression>,
+    ) -> Option<&str> {
+        match function.expressions[pointer] {
+            naga::Expression::LocalVariable(local) => {
+                function.local_variables[local].name.as_deref()
+            }
+            _ => None,
+        }
+    }
+
+    /// The name of the global array an element of which `pointer` points to, if it does.
+    fn stored_global<'a>(
+        module: &'a naga::Module,
+        function: &naga::Function,
+        pointer: naga::Handle<naga::Expression>,
+    ) -> Option<&'a str> {
+        let (naga::Expression::Access { base, .. } | naga::Expression::AccessIndex { base, .. }) =
+            function.expressions[pointer]
+        else {
+            return None;
+        };
+        match function.expressions[base] {
+            naga::Expression::GlobalVariable(global) => {
+                module.global_variables[global].name.as_deref()
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `function`'s first argument is a struct with a member named `member`.
+    fn takes_member(module: &naga::Module, function: &naga::Function, member: &str) -> bool {
+        (function.arguments.first()).is_some_and(|argument| {
+            match &module.types[argument.ty].inner {
+                naga::TypeInner::Struct { members, .. } => {
+                    (members.iter()).any(|candidate| candidate.name.as_deref() == Some(member))
+                }
+                _ => false,
+            }
+        })
     }
 
     /// The second constraint reads what the first wrote, each write assigned as it returns.
@@ -1596,7 +1655,10 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
             populations: Vec::new(),
             table_spawners: vec![TableSpawner {
                 id: ui_node_path(0, 5),
-                roles: vec![ElementRole::Position, ElementRole::Color],
+                given: vec![
+                    AttributeKey::Role(ElementRole::Position),
+                    AttributeKey::Role(ElementRole::Color),
+                ],
                 copied_columns: vec![(weight.clone(), number)],
             }],
             external_reads: Vec::new(),
@@ -1686,7 +1748,7 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
                 rules: vec![instance(1, &init_velocity), instance(2, &jitter)],
                 populations: vec![Population {
                     id: ui_node_path(0, 9),
-                    roles: vec![ElementRole::Position],
+                    seeded: vec![AttributeKey::Role(ElementRole::Position)],
                 }],
                 table_spawners: Vec::new(),
                 external_reads: Vec::new(),
@@ -1859,7 +1921,7 @@ fn force(p: ForceIn, neighbors: Jostle) -> ForceOut { return ForceOut(neighbors.
                 rules: vec![instance(1, &jostle)],
                 populations: vec![Population {
                     id: ui_node_path(0, 9),
-                    roles: vec![ElementRole::Position],
+                    seeded: vec![AttributeKey::Role(ElementRole::Position)],
                 }],
                 table_spawners: Vec::new(),
                 external_reads: Vec::new(),
@@ -1883,7 +1945,7 @@ fn force(p: ForceIn, neighbors: Jostle) -> ForceOut { return ForceOut(neighbors.
             rules,
             populations: vec![Population {
                 id: ui_node_path(0, 99),
-                roles: Vec::new(),
+                seeded: Vec::new(),
             }],
             table_spawners: Vec::new(),
             external_reads: Vec::new(),
@@ -2057,7 +2119,7 @@ fn evolve(p: EvolveIn) -> EvolveOut {
             populations: Vec::new(),
             table_spawners: vec![TableSpawner {
                 id: ui_node_path(0, 5),
-                roles: vec![ElementRole::Position],
+                given: vec![AttributeKey::Role(ElementRole::Position)],
                 copied_columns: vec![(
                     SlotId::new("weight2").unwrap(),
                     slots::Encoding::Number(slots::FloatWidth::F32),

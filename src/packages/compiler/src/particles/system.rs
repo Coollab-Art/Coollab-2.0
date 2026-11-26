@@ -178,8 +178,8 @@ enum SystemMode {
         /// The pin of the population's Table.
         table: InputPin<TypedAtConstruction>,
         population: ParticlePopulation,
-        /// Each role a column of the population plays, and that column's id.
-        roles: Vec<(ElementRole, SlotId)>,
+        /// Each attribute a column of the population playing a role seeds, and that column's id.
+        seeded: Vec<(AttributeKey, SlotId)>,
         attributes: Vec<(super::Attribute, AttributeColumn)>,
     },
     Pool {
@@ -193,9 +193,9 @@ enum SystemMode {
 pub(super) struct PoolTableSpawner {
     pub id: UiNodePath,
     pub table: Table,
-    /// Each role a column of its Table plays, its particles' starting value of that attribute
+    /// Each attribute a column of its Table playing a role gives its particles at their birth
     /// (`spawned_roles`), and that column's id.
-    pub roles: Vec<(ElementRole, SlotId)>,
+    pub given: Vec<(AttributeKey, SlotId)>,
     /// Its Table's role-less columns each particle it gives birth to copies from its row, each
     /// in the encoding the GPU reads it in.
     pub copied_columns: Vec<(SlotId, Encoding)>,
@@ -260,21 +260,21 @@ impl DtnParticleSystem {
         let plan = Self::plan_of(dimension, sources)?;
         let mut tables = Vec::new();
         for population in &sources.populations {
-            let roles = table_roles(&population.table, dimension)?;
-            tables.push((SpawnSource::Population(population.id.clone()), roles));
+            let seeded = given_by_columns(table_roles(&population.table, dimension)?);
+            tables.push((SpawnSource::Population(population.id.clone()), seeded));
         }
         for spawner in &sources.table_spawners {
-            let roles = spawned_roles(table_roles(&spawner.table, dimension)?);
-            tables.push((SpawnSource::TableSpawner(spawner.id.clone()), roles));
+            let given = given_by_columns(spawned_roles(table_roles(&spawner.table, dimension)?));
+            tables.push((SpawnSource::TableSpawner(spawner.id.clone()), given));
         }
         let mut overrides = Vec::new();
-        for (spawn_source, roles) in tables {
+        for (spawn_source, given) in tables {
             let birth = (plan.births.iter())
                 .find(|birth| birth.source == spawn_source)
                 .internal_context("a Table's births missing from its plan")?;
-            for (role, column) in roles {
-                let set = (birth.compositions.get(&AttributeKey::of_column(role)))
-                    .and_then(|composition| composition.set.as_ref());
+            for (key, column) in given {
+                let set =
+                    (birth.compositions.get(&key)).and_then(|composition| composition.set.as_ref());
                 match set {
                     Some(Writer::Rule(rule, _)) => overrides.push(ColumnOverride {
                         ui_node: spawn_source.id().clone(),
@@ -352,10 +352,10 @@ impl DtnParticleSystem {
                 Mode::Fixed => {
                     let population = (populations.into_iter().next())
                         .internal_context("a fixed population's system without its population")?;
-                    let roles = table_roles(&population.table, dimension)?;
-                    let attributes = attribute_columns(&plan, &roles)?;
+                    let seeded = given_by_columns(table_roles(&population.table, dimension)?);
+                    let attributes = attribute_columns(&plan, &seeded)?;
                     let output_table =
-                        output_table(&population.table, &roles, &attributes, dimension)?;
+                        output_table(&population.table, &seeded, &attributes, dimension)?;
                     let population_input = InputSlotContract::bundle(
                         SlotId::new("population")?,
                         BundleContract::new(Vec::new(), true)?,
@@ -376,7 +376,7 @@ impl DtnParticleSystem {
                     let mode = SystemMode::Fixed {
                         table,
                         population,
-                        roles,
+                        seeded,
                         attributes,
                     };
                     // Its call's rate reads the rest itself.
@@ -614,12 +614,12 @@ impl DtnParticleSystem {
     fn callee_graph(&self) -> Result<DataGraph> {
         let source = match &self.mode {
             SystemMode::Fixed {
-                population, roles, ..
+                population, seeded, ..
             } => system_source(
                 self.dimension,
                 self.shape,
                 &self.rules,
-                vec![population_source(population.id.clone(), roles)],
+                vec![population_source(population.id.clone(), seeded)],
                 &[],
                 &self.renderer_filters,
             )?,
@@ -635,14 +635,14 @@ impl DtnParticleSystem {
         match &self.mode {
             SystemMode::Fixed {
                 population,
-                roles,
+                seeded,
                 attributes,
                 ..
             } => callee_graph(CalleeParts {
                 source: &source,
                 plan: &self.plan,
                 population: &population.table,
-                roles,
+                seeded,
                 attributes,
                 output_table: &self.output_table,
                 interface: &self.interface,
@@ -787,17 +787,17 @@ fn read_sources(
 ) -> Result<(Vec<Population>, Vec<PoolTableSpawner>)> {
     let populations = (populations.iter())
         .map(|population| {
-            let roles = table_roles(&population.table, dimension)?;
-            Ok(population_source(population.id.clone(), &roles))
+            let seeded = given_by_columns(table_roles(&population.table, dimension)?);
+            Ok(population_source(population.id.clone(), &seeded))
         })
         .collect::<Result<_>>()?;
     Ok((populations, pool_table_spawners(table_spawners, dimension)?))
 }
 
-fn population_source(id: UiNodePath, roles: &[(ElementRole, SlotId)]) -> Population {
+fn population_source(id: UiNodePath, seeded: &[(AttributeKey, SlotId)]) -> Population {
     Population {
         id,
-        roles: roles.iter().map(|(role, _)| *role).collect(),
+        seeded: seeded.iter().map(|(key, _)| key.clone()).collect(),
     }
 }
 
@@ -844,7 +844,7 @@ fn pool_table_spawners(
         spawners.push(PoolTableSpawner {
             id: spawner.id.clone(),
             table: spawner.table.clone(),
-            roles: spawned_roles(playing),
+            given: given_by_columns(spawned_roles(playing)),
             copied_columns,
             left_out,
         });
@@ -857,6 +857,15 @@ fn pool_table_spawners(
 fn spawned_roles(playing: Vec<(ElementRole, SlotId)>) -> Vec<(ElementRole, SlotId)> {
     (playing.into_iter())
         .filter(|(role, _)| role_at_birth(*role) == AtBirth::FromItsRow)
+        .collect()
+}
+
+/// The attribute each of the columns `playing` a role gives a particle at its birth
+/// (`AttributeKey::given_by_column`), and that column's id: the one place a Table's column
+/// becomes an attribute, so nothing after sees a `size` column as anything but a `base_size`.
+fn given_by_columns(playing: Vec<(ElementRole, SlotId)>) -> Vec<(AttributeKey, SlotId)> {
+    (playing.into_iter())
+        .map(|(role, id)| (AttributeKey::given_by_column(role), id))
         .collect()
 }
 
@@ -962,7 +971,7 @@ impl PoolTableSpawner {
     fn source(&self) -> TableSpawner {
         TableSpawner {
             id: self.id.clone(),
-            roles: self.roles.iter().map(|(role, _)| *role).collect(),
+            given: self.given.iter().map(|(key, _)| key.clone()).collect(),
             copied_columns: self.copied_columns.clone(),
         }
     }
@@ -1072,7 +1081,7 @@ enum AttributeColumn {
 /// Every attribute the system stores, and where its column comes from.
 fn attribute_columns(
     plan: &ParticleSystemPlan,
-    roles: &[(ElementRole, SlotId)],
+    seeded: &[(AttributeKey, SlotId)],
 ) -> Result<Vec<(super::Attribute, AttributeColumn)>> {
     let birth = population_birth(plan)?;
     let mut columns = Vec::new();
@@ -1080,22 +1089,16 @@ fn attribute_columns(
         if attribute.storage == Storage::Folded {
             continue;
         }
-        let as_it_is = match (
-            attribute.key.column_role(),
-            birth.compositions.get(&attribute.key),
-        ) {
-            (
-                Some(role),
-                Some(Composition {
-                    set: Some(Writer::Column(_)),
-                    multiply,
-                    add,
-                }),
-            ) if attribute.storage == Storage::ReadOnly
+        let as_it_is = match birth.compositions.get(&attribute.key) {
+            Some(Composition {
+                set: Some(Writer::Column(_)),
+                multiply,
+                add,
+            }) if attribute.storage == Storage::ReadOnly
                 && multiply.is_empty()
                 && add.is_empty() =>
             {
-                roles.iter().find(|(played, _)| *played == role)
+                seeded.iter().find(|(key, _)| *key == attribute.key)
             }
             _ => None,
         };
@@ -1111,10 +1114,11 @@ fn attribute_columns(
     Ok(columns)
 }
 
-/// The particle Table: a column per stored role, then the population's other members.
+/// The particle Table: a column per stored attribute playing a role, in the roles' order, then
+/// the population's other members.
 fn output_table(
     population: &Table,
-    roles: &[(ElementRole, SlotId)],
+    seeded: &[(AttributeKey, SlotId)],
     attributes: &[(super::Attribute, AttributeColumn)],
     dimension: Dimension,
 ) -> Result<Table> {
@@ -1122,20 +1126,23 @@ fn output_table(
     for (attribute, column) in attributes {
         // TODO(Particles) a public custom attribute's column, `<instance label>.<id>`, once a
         // slot id can carry it.
-        let AttributeKey::Role(role) = attribute.key else {
+        let Some(role) = attribute.key.table_role() else {
             continue;
         };
-        columns.push(match column {
+        let member = match column {
             AttributeColumn::Population(id) => population_member(population, id)?.clone(),
             AttributeColumn::Seeded | AttributeColumn::State(_) => Member {
                 id: role.slot_id(),
                 slot_type: SlotType::column_of(super::role_encoding(role, dimension).kind()),
                 role: Some(Role::Element(role)),
             },
-        });
+        };
+        columns.push((role, member));
     }
+    columns.sort_by_key(|(role, _)| *role);
+    let mut columns: Vec<Member> = columns.into_iter().map(|(_, member)| member).collect();
     let forwarded = (population.members().iter())
-        .filter(|member| !roles.iter().any(|(_, id)| *id == member.id));
+        .filter(|member| !seeded.iter().any(|(_, id)| *id == member.id));
     let (forwarded_columns, table_wide): (Vec<&Member>, Vec<&Member>) =
         forwarded.partition(|member| member.slot_type.column_type().is_some());
     columns.extend(forwarded_columns.into_iter().cloned());
@@ -1163,7 +1170,7 @@ fn output_contract(
             let stored = attributes.iter().find(|(attribute, column)| {
                 !matches!(column, AttributeColumn::Population(_))
                     && attribute.key
-                        == AttributeKey::Role(match member.role {
+                        == AttributeKey::of_table_role(match member.role {
                             Some(Role::Element(role)) => role,
                             _ => return false,
                         })
@@ -1222,7 +1229,7 @@ struct CalleeParts<'a> {
     source: &'a SystemSource<'a>,
     plan: &'a ParticleSystemPlan,
     population: &'a Table,
-    roles: &'a [(ElementRole, SlotId)],
+    seeded: &'a [(AttributeKey, SlotId)],
     attributes: &'a [(super::Attribute, AttributeColumn)],
     output_table: &'a Table,
     interface: &'a Interface,
@@ -1257,11 +1264,11 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     let birth = population_birth(parts.plan)?;
     let columns = population_columns(parts.source, birth)?;
     let mut column_producers = Vec::new();
-    for role in columns {
-        let (_, id) = (parts.roles.iter())
-            .find(|(played, _)| played == role)
-            .internal_context("a population role without its column")?;
-        column_producers.push((*role, member(&mut graph, id)?));
+    for key in columns {
+        let (_, id) = (parts.seeded.iter())
+            .find(|(seeded, _)| seeded == key)
+            .internal_context("a population's seeded attribute without its column")?;
+        column_producers.push((key, member(&mut graph, id)?));
     }
     let row_count = {
         let mut count = DtnRowCount::new(parts.population.clone())?;
@@ -1285,11 +1292,9 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         if seed_arguments.iter().any(|(name, _)| name == binding) {
             continue;
         }
-        let role = (key.column_role())
-            .with_internal_context(|| format!("a population's column giving {key:?}"))?;
         let (_, producer) = (column_producers.iter())
-            .find(|(played, _)| *played == role)
-            .internal_context("a seeded column without its producer")?;
+            .find(|(seeded, _)| *seeded == key)
+            .with_internal_context(|| format!("a population's column giving {key:?}"))?;
         seed_arguments.push((binding.clone(), producer.clone()));
     }
     // A seeding kernel drawing random numbers seeds their streams with the placement too: a
@@ -1390,10 +1395,11 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         for member_type in parts.output_table.members() {
             let producer = match member_type.role {
                 Some(Role::Element(role))
-                    if (parts.attributes.iter())
-                        .any(|(attribute, _)| attribute.key == AttributeKey::Role(role)) =>
+                    if (parts.attributes.iter()).any(|(attribute, _)| {
+                        attribute.key == AttributeKey::of_table_role(role)
+                    }) =>
                 {
-                    attribute_producer(&mut graph, &AttributeKey::Role(role), 0)?
+                    attribute_producer(&mut graph, &AttributeKey::of_table_role(role), 0)?
                 }
                 _ => member(&mut graph, &member_type.id)?,
             };

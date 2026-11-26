@@ -100,7 +100,12 @@ impl<Source: Clone + PartialEq> ParticleFilter<Source> {
         };
         // Every attribute it may read a parameter, those its body reads kept.
         let readable: Vec<(AttributeKey, Encoding)> = (ElementRole::iter())
-            .map(|role| (AttributeKey::Role(role), role_encoding(role, dimension)))
+            .map(|role| {
+                (
+                    AttributeKey::of_table_role(role),
+                    role_encoding(role, dimension),
+                )
+            })
             .chain(
                 (columns.iter())
                     .map(|(id, encoding)| (AttributeKey::Column(id.clone()), *encoding)),
@@ -167,11 +172,9 @@ fn condition_function(condition: &str, parameters: &[(AttributeKey, Encoding)]) 
         .map(|(key, encoding)| {
             let name = match key {
                 AttributeKey::Role(role) => role.slot_id(),
+                AttributeKey::Derived(derived) => derived.name(),
                 AttributeKey::Column(id) => id.clone(),
-                AttributeKey::Custom(..)
-                | AttributeKey::Source
-                | AttributeKey::BaseSize
-                | AttributeKey::Scale => {
+                AttributeKey::Custom(..) | AttributeKey::Source | AttributeKey::SizePart(_) => {
                     return Err(internal_error!("a condition reads {key:?}"));
                 }
             };

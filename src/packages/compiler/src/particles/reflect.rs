@@ -1,7 +1,7 @@
 //! What a rule's WGSL declares: its stage functions, recognized by name, each reading the fields
 //! of its input struct and writing those of its output struct, under the closed convention - a
-//! field is a role, `force`, `normalized_age`, `base_size`, `scale`, or one of the rule's custom
-//! attributes.
+//! field is a role, `force`, a derived attribute (`normalized_age`, `size`), a part of `size`
+//! (`base_size`, `scale`), or one of the rule's custom attributes.
 
 use super::generated::{
     RANDOM, built_in_functions_wgsl, built_in_names, slot_function_names, slot_functions_wgsl,
@@ -9,8 +9,8 @@ use super::generated::{
 use super::shape::shape_declaration_wgsl;
 use super::taint::{StageReach, slots_reaching_result};
 use super::{
-    DeclaredAttribute, Dimension, Need, ParticleRuleSource, attribute_encoding_of,
-    attribute_wgsl_type, force_encoding, role_encoding,
+    AttributeKey, DeclaredAttribute, Derived, Dimension, Need, ParticleRuleSource, SizePart,
+    attribute_encoding_of, attribute_wgsl_type, force_encoding, role_encoding,
 };
 use crate::wgsl_composer::parse_validated_wgsl;
 use naga::common::wgsl::TypeContext;
@@ -18,7 +18,7 @@ use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::{Block, Function, Handle, Module, Scalar, ScalarKind, Span, Statement, Type, TypeInner};
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
-    Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, FloatWidth, InputSlot,
+    Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
     InputSlotContract, Interface, ParticleShape, SimpleType, SlotId, TypeKind,
 };
 use std::collections::{HashMap, HashSet};
@@ -29,12 +29,6 @@ use utils::{
 
 /// The field a rule's `force` stage writes its push into.
 const FORCE_FIELD: &str = "force";
-/// The field a stage reads its particle's normalized age from (`Field::NormalizedAge`).
-const NORMALIZED_AGE_FIELD: &str = "normalized_age";
-/// The field of the size a particle is born with (`Field::BaseSize`).
-const BASE_SIZE_FIELD: &str = "base_size";
-/// The field of the multiplier of its size over its life (`Field::Scale`).
-const SCALE_FIELD: &str = "scale";
 
 /// A rule's stages, declared in the order a tick runs them: [`ReflectedRule::stages`] is sorted by
 /// it.
@@ -114,30 +108,60 @@ impl StageKind {
 /// What a stage reads or writes of a particle.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Field {
+    /// Never `size`, a derived attribute.
     Role(ElementRole),
     /// Summed over the rules' `force` stages, then integrated.
     Force,
-    /// How far into its life a particle is: its age over its lifetime, from 0 at its birth to 1
-    /// once its lifetime is over, 0 all along for a particle living forever. Derived, never
-    /// stored: read only.
-    NormalizedAge,
-    /// The size a particle is born with, which its `size` is, times its `scale`. A `Vec`.
-    BaseSize,
-    /// The multiplier of its `base_size` over its life, its `size` the product. A `Vec`.
-    Scale,
+    /// Read only.
+    Derived(Derived),
+    SizePart(SizePart),
     /// One of the rule's own attributes.
     Custom(SlotId),
 }
 
 impl Field {
-    /// The role whose `drive_<role>` toggle turns a rule's writes of it on and off: its own, and
-    /// `size`'s for its two parts; `None` for a field no toggle drives.
-    pub fn driven_by(&self) -> Option<ElementRole> {
-        match self {
-            Field::Role(role) => Some(*role),
-            Field::BaseSize | Field::Scale => Some(ElementRole::Size),
-            Field::Force | Field::NormalizedAge | Field::Custom(_) => None,
+    /// The field every rule names `name`, its type aside: a role, `force`, a derived attribute or
+    /// a part of `size`. `None` for any other name, a custom attribute's.
+    pub fn built_in_named(name: &str) -> Option<Self> {
+        // First: `size` is named like its role, a Table's column.
+        if let Some(derived) = Derived::named(name) {
+            return Some(Field::Derived(derived));
         }
+        if let Some(part) = SizePart::named(name) {
+            return Some(Field::SizePart(part));
+        }
+        if name == FORCE_FIELD {
+            return Some(Field::Force);
+        }
+        ElementRole::named(name).map(Field::Role)
+    }
+
+    /// What a rule's struct names it.
+    pub fn name(&self) -> SlotId {
+        match self {
+            Field::Role(role) => role.slot_id(),
+            Field::Force => SlotId::normalized_from(FORCE_FIELD),
+            Field::Derived(derived) => derived.name(),
+            Field::SizePart(part) => part.name(),
+            Field::Custom(id) => id.clone(),
+        }
+    }
+
+    /// The attribute it is, shared by every rule: `None` for a custom attribute, which is its
+    /// rule instance's, and for `force`, which no particle keeps.
+    pub fn shared_attribute(&self) -> Option<AttributeKey> {
+        match self {
+            Field::Role(role) => Some(AttributeKey::Role(*role)),
+            Field::Derived(derived) => Some(AttributeKey::Derived(*derived)),
+            Field::SizePart(part) => Some(AttributeKey::SizePart(*part)),
+            Field::Force | Field::Custom(_) => None,
+        }
+    }
+
+    /// The role whose `drive_<role>` toggle turns a rule's writes of it on and off
+    /// (`AttributeKey::driven_by`); `None` for a field no toggle drives.
+    pub fn driven_by(&self) -> Option<ElementRole> {
+        self.shared_attribute()?.driven_by()
     }
 }
 
@@ -360,7 +384,7 @@ fn write_modes(source: &ParticleRuleSource, stages: &[Stage]) -> Result<HashMap<
     ] {
         for id in ids {
             let field = (written.iter())
-                .find(|field| is_named(field, id.as_str()))
+                .find(|field| field.name() == *id)
                 .ok_or_else(|| {
                     user_error!("`{key}` names `{id}`, which the rule does not write")
                         .fix("name only attributes a stage returns")
@@ -385,17 +409,6 @@ fn write_modes(source: &ParticleRuleSource, stages: &[Stage]) -> Result<HashMap<
     Ok(write_modes)
 }
 
-fn is_named(field: &Field, name: &str) -> bool {
-    match field {
-        Field::Role(role) => role.slot_id().as_str() == name,
-        Field::Force => name == FORCE_FIELD,
-        Field::NormalizedAge => name == NORMALIZED_AGE_FIELD,
-        Field::BaseSize => name == BASE_SIZE_FIELD,
-        Field::Scale => name == SCALE_FIELD,
-        Field::Custom(id) => id.as_str() == name,
-    }
-}
-
 fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
     let ids = source.attributes.iter().map(|attribute| &attribute.id);
     if let Some(duplicate) = first_duplicate(ids) {
@@ -405,15 +418,12 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
     }
     for attribute in &source.attributes {
         let id = attribute.id.as_str();
-        let built_in = [
-            FORCE_FIELD,
-            NORMALIZED_AGE_FIELD,
-            BASE_SIZE_FIELD,
-            SCALE_FIELD,
-        ];
-        if ElementRole::named(id).is_some() || built_in.contains(&id) {
-            return Err(user_error!("the attribute `{id}` is named like a role")
-                .fix("rename it: a role's field already means that role"));
+        if Field::built_in_named(id).is_some() {
+            return Err(
+                user_error!("the attribute `{id}` is named like a built-in field").fix(
+                    "rename it: a field of that name already means what every rule reads or writes by it",
+                ),
+            );
         }
     }
     if let Some(FrequencyValue(rate)) = source.min_rate
@@ -1015,42 +1025,40 @@ impl StageReader<'_> {
                     .fix(format!("make it a `{}`", attribute_wgsl_type(expected)?)))
             }
         };
-        if let Some(role) = ElementRole::named(name) {
-            if role == ElementRole::Id && side == Side::Output {
-                return Err(user_error!("a rule writes a particle's `element_id`")
-                    .fix("read it only: it identifies the particle for its whole life"));
+        if let Some(built_in) = Field::built_in_named(name) {
+            match &built_in {
+                Field::Role(role) => {
+                    if *role == ElementRole::Id && side == Side::Output {
+                        return Err(user_error!("a rule writes a particle's `element_id`")
+                            .fix("read it only: it identifies the particle for its whole life"));
+                    }
+                    verify_type(role_encoding(*role, self.dimension))?;
+                }
+                Field::Force => {
+                    if (kind, side) != (StageKind::Force, Side::Output) {
+                        return Err(user_error!("only the stage `force` names `force`").fix(
+                            "forces are summed over the rules, then integrated: read `velocity`",
+                        ));
+                    }
+                    verify_type(force_encoding(self.dimension))?;
+                }
+                Field::Derived(derived) => {
+                    if side == Side::Output {
+                        return Err(
+                            user_error!("a rule writes a particle's `{}`", derived.name())
+                                .fix(derived.write_fix()),
+                        );
+                    }
+                    verify_type(derived.encoding(self.dimension))?;
+                }
+                Field::SizePart(part) => verify_type(part.encoding(self.dimension))?,
+                Field::Custom(_) => {
+                    return Err(internal_error!(
+                        "a custom attribute named like a built-in field"
+                    ));
+                }
             }
-            if role == ElementRole::Size && side == Side::Output {
-                return Err(user_error!("a rule writes a particle's `size`").fix(
-                    "write `base_size` (the size it is born with) or `scale` (a multiplier over its life)",
-                ));
-            }
-            verify_type(role_encoding(role, self.dimension))?;
-            return Ok(Field::Role(role));
-        }
-        if name == FORCE_FIELD {
-            if (kind, side) != (StageKind::Force, Side::Output) {
-                return Err(user_error!("only the stage `force` names `force`")
-                    .fix("forces are summed over the rules, then integrated: read `velocity`"));
-            }
-            verify_type(force_encoding(self.dimension))?;
-            return Ok(Field::Force);
-        }
-        if name == NORMALIZED_AGE_FIELD {
-            if side == Side::Output {
-                return Err(user_error!("a rule writes a particle's `normalized_age`")
-                    .fix("read it only: it is its age over its lifetime, which it writes"));
-            }
-            verify_type(Encoding::Number(FloatWidth::F32))?;
-            return Ok(Field::NormalizedAge);
-        }
-        if name == BASE_SIZE_FIELD || name == SCALE_FIELD {
-            verify_type(self.dimension.vec_encoding())?;
-            return Ok(if name == BASE_SIZE_FIELD {
-                Field::BaseSize
-            } else {
-                Field::Scale
-            });
+            return Ok(built_in);
         }
         let Some(attribute) =
             (self.attributes.iter()).find(|attribute| attribute.id.as_str() == name)

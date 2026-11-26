@@ -1,7 +1,7 @@
 //! What a particle attribute is on the GPU: the encoding each canonical role is stored in, in each
 //! dimension, its default, and which Table columns can play it, written once for every reader.
 
-use super::Dimension;
+use super::{Derived, Dimension};
 use crate::shader_interface::encoding_of_value_type;
 use naga::TypeInner;
 use slots::{ElementRole, Encoding, FloatWidth, IntWidth, Member, SimpleType, Table};
@@ -90,12 +90,8 @@ pub fn role_default_wgsl(role: ElementRole, dimension: Dimension) -> Result<Stri
             format!("{ty}()")
         }
         ElementRole::Opacity | ElementRole::Color => format!("{ty}(1.0)"),
-        // What it is computed as, of what its two parts are when nothing writes them.
-        ElementRole::Size => format!(
-            "({} * {})",
-            base_size_default_wgsl(dimension)?,
-            scale_default_wgsl(dimension)?
-        ),
+        // A Table's column of it: what a particle's `size` is when nothing writes its parts.
+        ElementRole::Size => Derived::Size.default_wgsl(dimension)?,
         ElementRole::Rotation => match dimension {
             Dimension::Two => format!("{ty}()"),
             // The identity quaternion: no axis, a real part of 1.
@@ -105,25 +101,6 @@ pub fn role_default_wgsl(role: ElementRole, dimension: Dimension) -> Result<Stri
         // one cross the image, short enough that a spawner left alone does not fill its pool.
         ElementRole::Lifetime => format!("{ty}(5.0)"),
     })
-}
-
-/// The size a particle is born with when nothing writes its `base_size`, as WGSL of a `Vec`: a
-/// fiftieth of the image's height, the image being 2 units tall - a few hundred particles read as
-/// dots apart, none hiding the image, from the first particle a spawner throws.
-pub fn base_size_default_wgsl(dimension: Dimension) -> Result<String> {
-    Ok(format!(
-        "{}(0.04)",
-        attribute_wgsl_type(dimension.vec_encoding())?
-    ))
-}
-
-/// The multiplier of a particle's `base_size` when nothing writes its `scale`, as WGSL of a `Vec`:
-/// none.
-pub fn scale_default_wgsl(dimension: Dimension) -> Result<String> {
-    Ok(format!(
-        "{}(1.0)",
-        attribute_wgsl_type(dimension.vec_encoding())?
-    ))
 }
 
 /// The column of `table` playing `role`, if any. A user error when it holds something else than

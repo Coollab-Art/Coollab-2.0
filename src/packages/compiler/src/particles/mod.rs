@@ -6,6 +6,7 @@
 //! sees a rule file: a format reads one into a [`ParticleRuleSource`]. See
 //! `274-Particle Rule Files.md`.
 
+mod derived;
 mod dimension;
 mod drawn;
 mod filter;
@@ -26,6 +27,7 @@ mod tests;
 #[cfg(test)]
 use runtime::{NodeId, UiNodePath};
 
+pub use derived::{Derived, SizePart};
 pub use dimension::{Dimension, PerDimension};
 pub use filter::ParticleFilter;
 pub use generated::RuleInputKind;
