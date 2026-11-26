@@ -187,8 +187,10 @@ fn click_label(editor: &mut TestEditor, label: &str) {
     editor.settle();
 }
 
+/// Whether a widget labelled `label` is shown, once or more: an entry is
+/// listed in each box it belongs to.
 fn is_shown(editor: &TestEditor, label: &str) -> bool {
-    editor.ui().query_by_label(label).is_some()
+    editor.ui().query_all_by_label(label).next().is_some()
 }
 
 /// Adds the UiNode intrinsic to a scene of the id `id` (`value.number`) to

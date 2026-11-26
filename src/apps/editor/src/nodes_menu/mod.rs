@@ -14,7 +14,7 @@ use crate::document::{
     AuthoredSceneSpec, Document, EntryInProject, PlacingRule, SceneId, UiNode, imagined_node,
 };
 use crate::node_graph::{GraphContent, NodesMenuContext, NodesMenuRequest, canvas_style};
-use crate::placeable::{self, Fits, WireToFit};
+use crate::placeable::{self, DanglingWire, Fits, WireToFit};
 use crate::theme::Theme;
 use crate::type_colors::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
@@ -26,7 +26,7 @@ use coollab_scenes::{
 };
 use egui::{Color32, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
-use egui_noodle::{CanvasStyle, show_node};
+use egui_noodle::{CanvasStyle, Wire, show_node};
 use egui_phosphor::regular as icons;
 use masonry::masonry;
 use slots::{ElementRole, SlotId};
@@ -114,9 +114,12 @@ struct MenuMemory {
     /// The fitting search result Enter places: the top one again as the
     /// query changes.
     selected: usize,
-    /// `None` for a scene no user authors.
-    main_tab_by_scene_kind: HashMap<Option<AuthoredSceneKind>, MainTab>,
-    secondary_tab_by_main_tab: BTreeMap<MainTab, SecondaryTab>,
+    /// The main tab the user last clicked, per kind of scene (`None` for a
+    /// scene no user authors) - never one the menu opened on by itself, which
+    /// may have been the only one there was.
+    clicked_main_tab_by_scene_kind: HashMap<Option<AuthoredSceneKind>, MainTab>,
+    /// The secondary tab the user last clicked in each main tab.
+    clicked_secondary_tab_by_main_tab: BTreeMap<MainTab, SecondaryTab>,
     expanded: BTreeSet<(MainTab, Option<SecondaryTab>, GroupBox)>,
 }
 
@@ -333,16 +336,21 @@ impl MenuView<'_> {
             ui.weak("Nothing fits here.");
             return None;
         };
+        // The tab of the dragged wire's type, else the one last clicked, else
+        // the particles in a particle scene.
         let is_particles = scene_kind == Some(AuthoredSceneKind::Particles);
-        let default = if is_particles && main_tabs.contains(&MainTab::Particles) {
-            MainTab::Particles
-        } else {
-            first
-        };
-        let mut main_tab = (memory.main_tab_by_scene_kind.get(&scene_kind))
-            .copied()
-            .filter(|tab| main_tabs.contains(tab))
-            .unwrap_or(default);
+        let shown = (self.wire_main_tab())
+            .into_iter()
+            .chain(
+                memory
+                    .clicked_main_tab_by_scene_kind
+                    .get(&scene_kind)
+                    .copied(),
+            )
+            .chain(is_particles.then_some(MainTab::Particles))
+            .find(|tab| main_tabs.contains(tab))
+            .unwrap_or(first);
+        let mut main_tab = shown;
         let mut action = None;
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
@@ -356,8 +364,27 @@ impl MenuView<'_> {
                 action = self.show_main_tab(ui, &fitting, main_tab, memory);
             });
         });
-        memory.main_tab_by_scene_kind.insert(scene_kind, main_tab);
+        if main_tab != shown {
+            (memory.clicked_main_tab_by_scene_kind).insert(scene_kind, main_tab);
+        }
         action
+    }
+
+    /// The main tab of the type of the wire the menu was opened for.
+    fn wire_main_tab(&self) -> Option<MainTab> {
+        let NodesMenuContext::Wire(wire) = self.entries_key.context else {
+            return None;
+        };
+        let wire_type = match wire {
+            WireToFit::Dangling(DanglingWire::FromOutput(from))
+            | WireToFit::Between(Wire { from, .. }) => self.document.output_type(from)?,
+            WireToFit::Dangling(DanglingWire::ToInput(to)) => {
+                (self.document.node(to.node)?.payload)
+                    .input_pin(to.input)?
+                    .slot_type
+            }
+        };
+        Some(MainTab::of(&wire_type))
     }
 
     /// The main tab `main_tab`: Images by secondary tab, then each tab its
@@ -380,16 +407,19 @@ impl MenuView<'_> {
                             .any(|(_, spot)| spot.secondary_tab == Some(*secondary))
                     })
                     .collect();
-                let mut secondary = (memory.secondary_tab_by_main_tab.get(&main_tab))
+                let shown = (memory.clicked_secondary_tab_by_main_tab.get(&main_tab))
                     .copied()
                     .filter(|secondary| secondary_tabs.contains(secondary))
                     .or_else(|| secondary_tabs.first().copied());
+                let mut secondary = shown;
                 if let Some(selected) = secondary.as_mut() {
                     let labelled: Vec<(SecondaryTab, &str)> = (secondary_tabs.iter())
                         .map(|tab| (*tab, tab.label()))
                         .collect();
                     tabs(ui, selected, &labelled, TabsDirection::Horizontal);
-                    memory.secondary_tab_by_main_tab.insert(main_tab, *selected);
+                    if Some(*selected) != shown {
+                        (memory.clicked_secondary_tab_by_main_tab).insert(main_tab, *selected);
+                    }
                 }
                 secondary
             }

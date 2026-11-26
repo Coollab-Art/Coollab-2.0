@@ -132,3 +132,28 @@ fn the_inputs_and_outputs_tab_places_the_ui_node_it_draws() {
     super::click_label(&mut editor, "Number Input");
     assert_eq!(nodes(&editor).len(), 1);
 }
+
+/// The menu opens on the tab of the wire dragged, else on the one last
+/// clicked - never on one it only fell back to.
+#[test]
+fn the_menu_opens_on_the_wire_s_tab_else_on_the_one_last_clicked() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
+    open(&mut editor, NodesMenuContext::Place);
+    super::click_label(&mut editor, "Inputs & Outputs");
+    editor.ui().key_press(Key::Escape);
+    editor.settle();
+    let dragged = NodesMenuContext::Wire(WireToFit::Dangling(DanglingWire::FromOutput(
+        image_output(generator),
+    )));
+    open(&mut editor, dragged);
+    assert!(is_shown(&editor, "post"), "an image wire opens on Images");
+    editor.ui().key_press(Key::Escape);
+    editor.settle();
+    open(&mut editor, NodesMenuContext::Place);
+    assert!(
+        is_shown(&editor, "Number Input"),
+        "back on the tab last clicked"
+    );
+}
