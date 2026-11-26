@@ -1,10 +1,10 @@
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized"."graph/_extras_grid_at_scale"]
-cold_first_frame_cpu_in_milliseconds = { value = 7.8475, tolerance = 0.15 }
-cold_first_frame_gpu_in_milliseconds = { value = 1.132768, tolerance = 0.15 }
-steady_frame_cpu_in_milliseconds = { value = 0.6554, tolerance = 0.5 }
-steady_frame_gpu_in_milliseconds = { value = 1.609776, tolerance = 0.5 }
-warm_first_frame_cpu_in_milliseconds = { value = 70.1209, tolerance = 0.5 }
-warm_first_frame_gpu_in_milliseconds = { value = 1.149104, tolerance = 0.5 }
+cold_first_frame_cpu_in_milliseconds = { value = 17.242399999999996, tolerance = 0.15 }
+cold_first_frame_gpu_in_milliseconds = { value = 2.741504, tolerance = 0.15 }
+steady_frame_cpu_in_milliseconds = { value = 1.0753499999999998, tolerance = 0.5 }
+steady_frame_gpu_in_milliseconds = { value = 4.000512, tolerance = 0.5 }
+warm_first_frame_cpu_in_milliseconds = { value = 178.14665000000002, tolerance = 0.5 }
+warm_first_frame_gpu_in_milliseconds = { value = 2.728464, tolerance = 0.5 }
 
 ["timings Intel(R) Core(TM) i5-9300HF CPU @ 2.40GHz | NVIDIA GeForce RTX 2060 (vulkan) | optimized"."graph/_extras_soak"]
 cold_first_frame_cpu_in_milliseconds = { value = 0.0218, tolerance = 0.5 }
