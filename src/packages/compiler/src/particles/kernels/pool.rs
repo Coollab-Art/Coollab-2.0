@@ -320,7 +320,7 @@ pub(super) fn pool_bindings(
             let mut bindings = vec![binding(ALIVE_COUNT, "read", "u32")];
             // Unused, a binding would be compacted away: after the cut, the grid gives each
             // invocation its particle.
-            if !part.in_grid_order() {
+            if !part.is_after_the_cut() {
                 bindings.push(binding(ALIVE, "read", "array<u32>"));
             }
             if !part.ends_the_update() {
@@ -507,7 +507,8 @@ impl Entry<'_> {
             && self.rule(spawner)?.rule.stage(StageKind::Spawn).is_some()
         {
             let output = self.call(spawner, StageKind::Spawn, &mut body)?;
-            body += &self.assign_outputs(spawner, StageKind::Spawn, &output)?;
+            let (assigned, _) = self.assign_outputs(spawner, StageKind::Spawn, &output)?;
+            body += &assigned;
         }
         body += &self.ordered_stage(
             &birth.init_order,
@@ -535,9 +536,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     }
 
     fn pool_update_wgsl(&self, part: UpdatePart) -> Result<String> {
-        let (mut body, slot) = self.particle_slot(part)?;
+        let (mut body, slot) = self.slot_variable(part)?;
         body += &self.loads(slot)?;
-        body += &self.update_stages(part, slot)?;
+        let (stages, changed) = self.update_stages(part, slot)?;
+        body += &stages;
         // One death, whatever killed the particle: the built-in death, or a kill rule, appended to
         // the frame's deaths as it died, past their room dropped (counted by the emit kernel).
         if part.ends_the_update() && pool_kills(self.plan) {
@@ -573,7 +575,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 first_deaths = deaths_binding(*first),
             );
         }
-        body += &self.stores(slot, part)?;
+        body += &self.stores(&changed, slot)?;
         body += &self.next_neighbor_copies()?;
         if part.ends_the_update() {
             body += &format!("    {NEXT_ALIVE}[atomicAdd(&{NEXT_ALIVE_COUNT}, 1u)] = slot;\n");

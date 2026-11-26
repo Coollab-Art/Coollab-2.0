@@ -6,7 +6,7 @@ use super::drawn::{
     DrawnSources, drawn_columns, drawn_contract, drawn_output_id, drawn_particles, drawn_table,
 };
 use super::filter::is_named_like_a_wgsl_builtin;
-use super::grid::{Alive, Grid, GridParticles, build_grid};
+use super::grid::{Alive, BuiltGrid, GridParticles, build_grid};
 use super::kernels::{
     BoundInput, Kernel, PLACEMENT, ROW_COUNT, STEP, UpdateKernels, UpdatePart, population_birth,
     population_columns, rule_input_name, seed_kernel, update_kernels,
@@ -20,8 +20,8 @@ use super::shape::{is_shape_member, shape_member, shape_member_contract};
 use super::system_plan::{SourcesTested, copied_columns_of, filter_reads};
 use super::{
     AttributeKey, Composition, Conflict, Dimension, Mode, ParticleFilter, ParticleSystemPlan,
-    Population, ReflectedRule, RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner,
-    Writer, find_conflicts, plan_particle_system,
+    PerGrid, Population, ReflectedRule, RuleInstance, SpawnSource, Storage, SystemSource,
+    TableSpawner, Writer, find_conflicts, plan_particle_system,
 };
 use crate::Callee;
 use crate::connect_role_inputs;
@@ -1380,7 +1380,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         let kernels = update_kernels(parts.source, parts.plan)?;
         // Each read once: a second read of a state 1 step ago would stop the state lending its
         // buffer to the write (`276-State Entry Lending.md`).
-        let mut attributes = HashMap::new();
+        let mut attributes = AttributeBuffers::new();
         for (key, _) in &kernels.first().attribute_bindings {
             attributes.insert(key.clone(), attribute_producer(&mut graph, key, 1)?);
         }
@@ -1404,7 +1404,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
             },
         )?;
         for (key, state) in &states {
-            state.write(&mut graph, updated(&attributes, key)?)?;
+            state.write(&mut graph, attribute_buffer(&attributes, key)?)?;
         }
     }
 
@@ -1465,12 +1465,12 @@ pub(super) fn binding_of<'a>(kernel: &'a Kernel, key: &AttributeKey) -> Result<&
         .with_internal_context(|| format!("the kernel binds no buffer of {key:?}"))
 }
 
-/// The current buffer of each stored attribute a step's update binds, by attribute.
-pub(super) type UpdatedAttributes = HashMap<AttributeKey, OutputPin<TypedAtConstruction>>;
+/// The current buffer of each stored attribute a step binds, by attribute.
+pub(super) type AttributeBuffers = HashMap<AttributeKey, OutputPin<TypedAtConstruction>>;
 
 /// The buffer of `key` in `attributes`.
-pub(super) fn updated(
-    attributes: &UpdatedAttributes,
+pub(super) fn attribute_buffer(
+    attributes: &AttributeBuffers,
     key: &AttributeKey,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     (attributes.get(key))
@@ -1478,91 +1478,122 @@ pub(super) fn updated(
         .with_internal_context(|| format!("{key:?} has no buffer"))
 }
 
-/// Adds a step's update, the passes of `kernels` in order (`UpdateKernels::passes`): each made by
-/// `new_pass`, which wires what is its own - its dispatch, its inputs, a pool's lists - then
-/// wired here to the buffers in `attributes`, each attribute's, which then hold what it wrote,
-/// and to the grid it traverses, built of the particles `alive` gives where the update first
-/// traverses it, before the update for the forces, after the cut for the constraints. Returns
-/// the last pass.
+/// Adds a step's update, the passes of `kernels` in order: each made by `new_pass`, which wires
+/// what is its own - its dispatch, its inputs, a pool's lists - then wired to the buffers in
+/// `attributes`, which then hold what it wrote, and to the grid it traverses, built once a step
+/// of the particles `alive` gives. Returns the last pass.
 pub(super) fn add_update(
     graph: &mut DataGraph,
     (source, plan): (&SystemSource, &ParticleSystemPlan),
     kernels: &UpdateKernels,
     rule_arguments: &RuleArguments,
-    (attributes, alive): (&mut UpdatedAttributes, &Alive),
+    (attributes, alive): (&mut AttributeBuffers, &Alive),
     mut new_pass: impl FnMut(&mut DataGraph, &Kernel, UpdatePart) -> Result<DtnAllInOneComputePass>,
 ) -> Result<OutputPins> {
-    let mut grid: Option<Grid> = None;
-    let mut last: Option<(UpdatePart, OutputPins)> = None;
-    for (part, kernel) in kernels.passes(plan) {
-        // The constraints' passes share the grid the first of them builds, its cells as the
-        // prediction left the particles: one a pass moves into another cell is missed by its new
-        // neighbours until the next step's grid. Standard in position-based dynamics, where a pass
-        // moves particles little; a grid per pass would multiply the sort's cost by the passes.
-        let reuses_grid = matches!(last, Some((UpdatePart::Constraints, _)));
-        if let (Some(traversed), false) = (part.grid(plan), reuses_grid) {
-            let particles = GridParticles {
-                neighbor_reads: (traversed.reads.iter())
-                    .map(|key| {
-                        Ok((
-                            key.clone(),
-                            encoding_of(plan, key)?,
-                            updated(attributes, key)?,
-                        ))
-                    })
-                    .collect::<Result<_>>()?,
-                alive: alive.clone(),
-            };
-            grid = Some(build_grid(
-                graph,
-                source,
-                traversed,
-                rule_arguments,
-                particles,
-            )?);
-        }
-        let mut pass = new_pass(graph, kernel, part)?;
+    // The constraints' passes share the grid the first of them builds, its cells as the
+    // prediction left the particles: one a pass moves into another cell is missed by its new
+    // neighbours, and misses them, until the next step's grid. Standard in position-based
+    // dynamics, where a pass moves particles little; a grid per pass would multiply the sort's
+    // cost by the passes.
+    let mut grids: PerGrid<Option<BuiltGrid>> = PerGrid::default();
+    // Wired alike but for what the pass before wrote: made once, its shader reflected once.
+    let mut intermediate_constraints: Option<DtnAllInOneComputePass> = None;
+    let mut last = None;
+    for (part, kernel) in kernels.passes() {
+        let mut pass = match (part, &intermediate_constraints) {
+            (UpdatePart::IntermediateConstraints, Some(made)) => made.clone(),
+            _ => {
+                let pass = new_pass(graph, kernel, part)?;
+                if part == UpdatePart::IntermediateConstraints {
+                    intermediate_constraints = Some(pass.clone());
+                }
+                pass
+            }
+        };
         for (key, binding) in &kernel.attribute_bindings {
             pass.input_pin(binding)?
-                .connect(updated(attributes, key)?)?;
+                .connect(attribute_buffer(attributes, key)?)?;
         }
-        if part.grid(plan).is_some() {
-            let grid = grid
-                .as_ref()
-                .internal_context("a pass traversing no grid built")?;
-            grid.connect(&mut pass, kernel)?;
-            // Written up to the count: no need to clear them.
-            for (key, name) in &kernel.next_neighbor_bindings {
-                let copy = grid.copy(key)?.clone();
-                let next =
-                    DtnUninitializedBuffer::new(encoding_of(plan, key)?, BufferLength::Like, copy)?;
-                pass.input_pin(name)?.connect(graph.add_node(next))?;
+        let grid = match part.grid(plan) {
+            Some((kind, traversed)) => {
+                let built = grids.get_mut(kind);
+                if built.is_none() {
+                    let particles = GridParticles {
+                        neighbor_reads: (traversed.reads.iter())
+                            .map(|key| {
+                                Ok((
+                                    key.clone(),
+                                    plan.attribute(key)?.encoding,
+                                    attribute_buffer(attributes, key)?,
+                                ))
+                            })
+                            .collect::<Result<_>>()?,
+                        alive: alive.clone(),
+                    };
+                    *built = Some(build_grid(
+                        graph,
+                        source,
+                        traversed,
+                        rule_arguments,
+                        particles,
+                    )?);
+                }
+                let grid = built.as_mut().internal_context("a grid just built")?;
+                connect_grid(graph, plan, grid, kernel, &mut pass)?;
+                Some(grid)
             }
-        }
+            None => None,
+        };
         let written = graph.add_node(pass);
-        for attribute in &plan.attributes {
-            if attribute.storage == Storage::ReadWrite {
-                let binding = binding_of(kernel, &attribute.key)?;
-                attributes.insert(attribute.key.clone(), written.output_pin_named(binding)?);
-            }
-        }
-        if let Some(grid) = &mut grid {
-            for (key, name) in &kernel.next_neighbor_bindings {
-                grid.set_copy(key, written.output_pin_named(name)?)?;
-            }
-        }
-        last = Some((part, written));
+        rebind_written(plan, kernel, &written, attributes, grid)?;
+        last = Some(written);
     }
-    let (_, last) = last.internal_context("an update of no pass")?;
-    Ok(last)
+    last.internal_context("an update of no pass")
 }
 
-/// The encoding of the attribute `key` `plan` keeps.
-fn encoding_of(plan: &ParticleSystemPlan, key: &AttributeKey) -> Result<Encoding> {
-    (plan.attributes.iter())
-        .find(|attribute| attribute.key == *key)
-        .map(|attribute| attribute.encoding)
-        .with_internal_context(|| format!("{key:?}, unkept"))
+/// Wires `pass`, dispatching `kernel`, to `grid`, and to a fresh copy of each attribute it writes
+/// for the next pass to read of its neighbours (`Kernel::next_neighbor_bindings`).
+fn connect_grid(
+    graph: &mut DataGraph,
+    plan: &ParticleSystemPlan,
+    grid: &BuiltGrid,
+    kernel: &Kernel,
+    pass: &mut DtnAllInOneComputePass,
+) -> Result<()> {
+    grid.connect(pass, kernel)?;
+    // Written up to the count: no need to clear them.
+    for (key, name) in &kernel.next_neighbor_bindings {
+        let next = DtnUninitializedBuffer::new(
+            plan.attribute(key)?.encoding,
+            BufferLength::Like,
+            grid.copy(key)?.clone(),
+        )?;
+        pass.input_pin(name)?.connect(graph.add_node(next))?;
+    }
+    Ok(())
+}
+
+/// Makes what `written`, dispatching `kernel`, wrote the buffers the next pass reads: in
+/// `attributes`, and in `grid`, the grid it traversed, the copies it wrote for the next pass.
+fn rebind_written(
+    plan: &ParticleSystemPlan,
+    kernel: &Kernel,
+    written: &OutputPins,
+    attributes: &mut AttributeBuffers,
+    grid: Option<&mut BuiltGrid>,
+) -> Result<()> {
+    for attribute in &plan.attributes {
+        if attribute.storage == Storage::ReadWrite {
+            let binding = binding_of(kernel, &attribute.key)?;
+            attributes.insert(attribute.key.clone(), written.output_pin_named(binding)?);
+        }
+    }
+    if let Some(grid) = grid {
+        for (key, name) in &kernel.next_neighbor_bindings {
+            grid.set_copy(key, written.output_pin_named(name)?)?;
+        }
+    }
+    Ok(())
 }
 
 /// The call's argument for each rule's run-time input, by the rule and the input's slot.

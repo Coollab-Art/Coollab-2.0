@@ -22,8 +22,8 @@ use super::kernels::{
 };
 use super::shape::{shape_member, shape_member_contract};
 use super::system::{
-    BufferState, PoolTableSpawner, RuleArguments, add_update, connect_random_seeds, rule_argument,
-    seconds, takes_field,
+    AttributeBuffers, BufferState, PoolTableSpawner, RuleArguments, add_update, attribute_buffer,
+    connect_random_seeds, rule_argument, seconds, takes_field,
 };
 use super::system_plan::sorted;
 use super::{
@@ -44,7 +44,6 @@ use slots::{
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
     OutputSlotContract, Produces, Role, Shape, SimpleType, SlotId, SlotType, Table, TypeKind,
 };
-use std::collections::HashMap;
 use std::num::{NonZeroU32, NonZeroUsize};
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
@@ -473,7 +472,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     };
     let mut alive = grown(&mut graph, &states.alive, SLOT)?.output_pin_named("output")?;
     let mut alive_count = states.alive_count.read(&mut graph, 1).into_output_pin();
-    let mut attributes: HashMap<AttributeKey, OutputPin<TypedAtConstruction>> = HashMap::new();
+    let mut attributes = AttributeBuffers::new();
     for (key, (encoding, state)) in &states.attributes {
         let grown = grown(&mut graph, state, *encoding)?.output_pin_named("output")?;
         attributes.insert(key.clone(), grown);
@@ -550,7 +549,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
             for (key, binding) in &kernel.attribute_bindings {
                 spawn
                     .input_pin(binding)?
-                    .connect(attribute(&attributes, key)?)?;
+                    .connect(attribute_buffer(&attributes, key)?)?;
             }
             graph.add_node(spawn)
         };
@@ -568,7 +567,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
         let grid_alive = Alive::List {
             alive: alive.clone(),
             alive_count: alive_count.clone(),
-            element_id: attribute(&attributes, &AttributeKey::Role(ElementRole::Id))?,
+            element_id: attribute_buffer(&attributes, &AttributeKey::Role(ElementRole::Id))?,
         };
         let kernels = update_kernels(parts.source, parts.plan)?;
         add_update(
@@ -586,7 +585,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
                     .input_pin(ALIVE_COUNT)?
                     .connect(alive_count.clone())?;
                 // After the cut, the grid gives each invocation its particle.
-                if !part.in_grid_order() {
+                if !part.is_after_the_cut() {
                     update.input_pin(ALIVE)?.connect(alive.clone())?;
                 }
                 if !part.ends_the_update() {
@@ -661,7 +660,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
         state.write(&mut graph, buffer.clone())?;
     }
     for (key, (_, state)) in &states.attributes {
-        state.write(&mut graph, attribute(&attributes, key)?)?;
+        state.write(&mut graph, attribute_buffer(&attributes, key)?)?;
     }
 
     // The output half.
@@ -844,13 +843,6 @@ fn slot_size_in_bytes(plan: &ParticleSystemPlan) -> Result<u64> {
         size += buffer_element_size_in_bytes(&encoding)?;
     }
     Ok(size)
-}
-
-fn attribute(
-    attributes: &HashMap<AttributeKey, OutputPin<TypedAtConstruction>>,
-    key: &AttributeKey,
-) -> Result<OutputPin<TypedAtConstruction>> {
-    (attributes.get(key).cloned()).with_internal_context(|| format!("{key:?} is not stored"))
 }
 
 /// A count of `value`: 0 for what a kernel appends through.

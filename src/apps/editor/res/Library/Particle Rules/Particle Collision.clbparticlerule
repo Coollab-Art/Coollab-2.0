@@ -35,7 +35,7 @@ fn interact(p: InteractIn, other: InteractIn) -> Contacts {
         if any(overlap <= Vec()) {
             return Contacts(Vec(), 0.0);
         }
-        let least = -largest_side(-overlap);
+        let least = smallest_side(overlap);
         let side = select(sign(offset), Vec(apart), offset == Vec());
         return Contacts(0.5 * least * select(Vec(), side, overlap == Vec(least)), 1.0);
     }

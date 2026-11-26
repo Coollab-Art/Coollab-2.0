@@ -47,9 +47,9 @@ pub use system::{
     ParticleSources, ParticleTableSpawner, highest_min_rate,
 };
 pub use system_plan::{
-    Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, Mode, NeighborGrid,
-    ParticleSystemPlan, Population, RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner,
-    Writer, find_conflicts, plan_particle_system,
+    Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, GridKind, GridPlan, Mode,
+    ParticleSystemPlan, PerGrid, Population, RuleInstance, SpawnSource, Storage, SystemSource,
+    TableSpawner, Writer, find_conflicts, plan_particle_system,
 };
 
 use serde::Deserialize;
@@ -84,7 +84,8 @@ pub struct ParticleRuleSource {
 }
 
 /// The most [`ParticleRuleSource::iterations`] a rule may ask: each is a pass over the particles
-/// in every step of a system reading neighbours in its constraints.
+/// in every step of a system reading neighbours in its constraints, a pass of its own in the
+/// compiled graph, which this bounds the growth of.
 pub const MAX_ITERATIONS: u32 = 16;
 
 /// A structure a rule reads besides its own particle, which its system builds each step and

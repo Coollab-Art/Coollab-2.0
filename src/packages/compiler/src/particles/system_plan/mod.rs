@@ -206,7 +206,7 @@ pub enum Storage {
     /// Written only at birth, read-only in the update kernel.
     ReadOnly,
     /// Updated in place: each particle writes its own slot alone. Its neighbours read it from the
-    /// grid's copy (`NeighborGrid::reads`).
+    /// grid's copy (`GridPlan::reads`).
     ReadWrite,
 }
 
@@ -295,12 +295,12 @@ pub struct ParticleSystemPlan {
     pub kills: Vec<UiNodePath>,
     /// The grid of the rules whose `force` reads their neighbours, built each step after the
     /// births: they read the state the step starts from, in the one update kernel.
-    pub force_grid: Option<NeighborGrid>,
+    pub force_grid: Option<GridPlan>,
     /// The grid of the rules whose `constrain` reads their neighbours, built each step on the
     /// positions the integration predicted, as position-based dynamics needs: the update is cut
     /// after the integration, and the constraints run in kernels of their own
     /// (`kernels::UpdatePart`). A system with both grids builds two a step.
-    pub constraint_grid: Option<NeighborGrid>,
+    pub constraint_grid: Option<GridPlan>,
     /// How many times a step runs the constraints: the most any rule asks, at least once
     /// (`ParticleRuleSource::iterations`).
     pub iterations: NonZeroU32,
@@ -309,9 +309,12 @@ pub struct ParticleSystemPlan {
 /// A grid of the particles a step builds, and the neighbour rules reading through it, in one
 /// traversal for them all.
 #[derive(Clone, PartialEq, Debug)]
-pub struct NeighborGrid {
+pub struct GridPlan {
     /// By instance id.
     pub rules: Vec<UiNodePath>,
+    /// Whether one of them reaches the neighbours it touches (`NeighborReach::Touching`): its
+    /// cell is then at least as large as the largest size alive.
+    pub touching: bool,
     /// The attributes the traversal reads of a neighbour, folded ones aside: `position`, which
     /// places it in the grid and measures how far it is, what the rules' `interact` stages read,
     /// and for a rule needing the neighbours it touches, the parts of `size`, which reach that
@@ -321,7 +324,82 @@ pub struct NeighborGrid {
     pub reads: Vec<AttributeKey>,
 }
 
+/// Which of a system's grids: the forces', built on the state a step starts from, or the
+/// constraints', on the positions its integration predicted.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum GridKind {
+    Force,
+    Constraint,
+}
+
+impl GridKind {
+    /// The grid of the neighbour rules whose sum `sum_taker` takes. An internal error for a stage
+    /// taking no sum.
+    pub fn of_sum_taker(sum_taker: StageKind) -> Result<Self> {
+        match sum_taker {
+            StageKind::Force => Ok(GridKind::Force),
+            StageKind::Constrain => Ok(GridKind::Constraint),
+            StageKind::Spawn
+            | StageKind::EmitCount
+            | StageKind::Ended
+            | StageKind::Init
+            | StageKind::Interact
+            | StageKind::Evolve
+            | StageKind::Kill => Err(internal_error!(
+                "a neighbour sum taken by `{}`",
+                sum_taker.function_name()
+            )),
+        }
+    }
+}
+
+/// One `T` for each grid kind.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct PerGrid<T> {
+    pub force: T,
+    pub constraint: T,
+}
+
+impl<T> PerGrid<T> {
+    pub fn get(&self, kind: GridKind) -> &T {
+        match kind {
+            GridKind::Force => &self.force,
+            GridKind::Constraint => &self.constraint,
+        }
+    }
+
+    pub fn get_mut(&mut self, kind: GridKind) -> &mut T {
+        match kind {
+            GridKind::Force => &mut self.force,
+            GridKind::Constraint => &mut self.constraint,
+        }
+    }
+
+    pub fn map<To>(self, mut transform: impl FnMut(T) -> To) -> PerGrid<To> {
+        PerGrid {
+            force: transform(self.force),
+            constraint: transform(self.constraint),
+        }
+    }
+}
+
 impl ParticleSystemPlan {
+    /// Its grid `kind`, if it builds one.
+    pub fn grid(&self, kind: GridKind) -> Option<&GridPlan> {
+        match kind {
+            GridKind::Force => self.force_grid.as_ref(),
+            GridKind::Constraint => self.constraint_grid.as_ref(),
+        }
+    }
+
+    /// Its attribute `key`, however it is stored. An internal error for an attribute it does not
+    /// keep.
+    pub fn attribute(&self, key: &AttributeKey) -> Result<&Attribute> {
+        (self.attributes.iter())
+            .find(|attribute| attribute.key == *key)
+            .with_internal_context(|| format!("the attribute {key:?}, unkept"))
+    }
+
     /// Its attribute `key` when it keeps it in a buffer; `None` when it folds it, or keeps no such
     /// attribute.
     pub fn stored(&self, key: &AttributeKey) -> Option<&Attribute> {
@@ -534,17 +612,27 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         || (source.rules.iter())
             .any(|rule| writes(rule).contains(&AttributeKey::Role(ElementRole::Velocity)));
     let dies_of_age = mode == Mode::Pool;
-    let (attributes, [force_reads, constraint_reads]) =
-        attributes(source, mode, integrate, !forces.is_empty())?;
-    let grid = |sum_taker: StageKind, reads: Vec<AttributeKey>| {
-        let rules: Vec<UiNodePath> = (rules_defining(source, StageKind::Interact).into_iter())
-            .filter(|rule| neighbor_sum_taker(rule) == Some(sum_taker))
-            .map(|rule| rule.id.clone())
-            .collect();
-        (!rules.is_empty()).then_some(NeighborGrid { rules, reads })
+    let (attributes, neighbor_reads) = attributes(source, mode, integrate, !forces.is_empty())?;
+    let grid = |kind: GridKind, reads: Vec<AttributeKey>| -> Result<Option<GridPlan>> {
+        let mut rules = Vec::new();
+        let mut touching = false;
+        for rule in rules_defining(source, StageKind::Interact) {
+            let Some(neighbors) = &rule.rule.neighbors else {
+                continue;
+            };
+            if GridKind::of_sum_taker(neighbors.sum_taker)? == kind {
+                rules.push(rule.id.clone());
+                touching |= neighbors.reach == NeighborReach::Touching;
+            }
+        }
+        Ok((!rules.is_empty()).then_some(GridPlan {
+            rules,
+            touching,
+            reads,
+        }))
     };
-    let force_grid = grid(StageKind::Force, force_reads);
-    let constraint_grid = grid(StageKind::Constrain, constraint_reads);
+    let force_grid = grid(GridKind::Force, neighbor_reads.force)?;
+    let constraint_grid = grid(GridKind::Constraint, neighbor_reads.constraint)?;
     let iterations = (rules_defining(source, StageKind::Constrain).into_iter())
         .filter_map(|rule| rule.rule.iterations)
         .max()
@@ -621,13 +709,8 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
     Ok(plan)
 }
 
-/// The stage taking the sum of `rule`'s `interact`, for a neighbour rule.
-fn neighbor_sum_taker(rule: &RuleInstance) -> Option<StageKind> {
-    (rule.rule.neighbors.as_ref()).map(|neighbors| neighbors.sum_taker)
-}
-
 /// The attributes the system keeps, each with how it is stored, and what the force grid's and the
-/// constraint grid's traversals read of a neighbour (`NeighborGrid::reads`). An attribute nobody
+/// constraint grid's traversals read of a neighbour (`GridPlan::reads`). An attribute nobody
 /// reads is left out: only a private custom attribute can be, since the output Table reads every
 /// written role, public attribute and Table spawner's role-less column.
 /// `age`, read, is updated: the built-in aging advances it.
@@ -636,7 +719,7 @@ fn attributes(
     mode: Mode,
     integrate: bool,
     has_forces: bool,
-) -> Result<(Vec<Attribute>, [Vec<AttributeKey>; 2])> {
+) -> Result<(Vec<Attribute>, PerGrid<Vec<AttributeKey>>)> {
     let dies_of_age = mode == Mode::Pool;
     let mut born: HashSet<AttributeKey> = HashSet::from([AttributeKey::Role(ElementRole::Id)]);
     let mut updated = HashSet::new();
@@ -654,14 +737,12 @@ fn attributes(
     // What each grid's traversal reads of other particles: their position, which places them in
     // the grid and measures how far they are, what the `interact` stages read, and for touching
     // neighbours their size, which reaches that far.
-    let mut read_from_neighbors: [HashSet<AttributeKey>; 2] = Default::default();
+    let mut read_from_neighbors: PerGrid<HashSet<AttributeKey>> = PerGrid::default();
     for rule in &source.rules {
         for stage in &rule.rule.stages {
             if let (StageKind::Interact, Some(neighbors)) = (stage.kind, &rule.rule.neighbors) {
-                let grid = match neighbors.sum_taker {
-                    StageKind::Constrain => &mut read_from_neighbors[1],
-                    _ => &mut read_from_neighbors[0],
-                };
+                let grid =
+                    read_from_neighbors.get_mut(GridKind::of_sum_taker(neighbors.sum_taker)?);
                 grid.insert(AttributeKey::Role(ElementRole::Position));
                 grid.extend(
                     input_reads(rule, stage)
@@ -684,7 +765,8 @@ fn attributes(
             }
         }
     }
-    read.extend(read_from_neighbors.iter().flatten().cloned());
+    read.extend(read_from_neighbors.force.iter().cloned());
+    read.extend(read_from_neighbors.constraint.iter().cloned());
     if integrate {
         updated.insert(AttributeKey::Role(ElementRole::Position));
         read.insert(AttributeKey::Role(ElementRole::Position));

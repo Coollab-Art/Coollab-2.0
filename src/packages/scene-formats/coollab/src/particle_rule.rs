@@ -372,7 +372,7 @@ fn force(p: ForceIn) -> ForceOut {
         assert!(!file.source.hard);
     }
 
-    /// A unit variant of a reach is a string in json5; no iteration is refused.
+    /// A unit variant of a reach is a string in json5; zero iterations are refused.
     #[test]
     fn touching_neighbors_and_iterations_are_read_from_the_json5_block() {
         let text = WANDER.replace(

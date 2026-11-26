@@ -419,7 +419,7 @@ fn reflect_storage_content(
     let naga::ir::TypeInner::Array { base, stride, .. } = inner else {
         return Err(unsupported());
     };
-    // An atomic is stored as its scalar: a grid's cell size, raised with `atomicMax`.
+    // An atomic is stored as its scalar.
     let element = match &module.types[*base].inner {
         naga::ir::TypeInner::Atomic(scalar) => {
             encoding_of_value_type(&naga::ir::TypeInner::Scalar(*scalar))

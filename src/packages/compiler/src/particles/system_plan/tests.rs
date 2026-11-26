@@ -839,7 +839,7 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
 /// A neighbour force reads the state the step starts from, through a grid built after the births;
 /// a neighbour constraint the positions the integration predicted, through a grid built on them,
 /// which cuts the update after the integration. A system with both builds two grids a step. A
-/// touching rule's grid copies its neighbours' size, which places them.
+/// touching rule's grid copies its neighbours' size, which says how far they reach.
 #[test]
 fn a_neighbor_constraint_cuts_the_update_after_the_integration() {
     let separation = rule_with(SEPARATION, |source| {
@@ -863,13 +863,16 @@ fn a_neighbor_constraint_cuts_the_update_after_the_integration() {
     };
 
     let (force, constraint) = grids(vec![instance(1, &separation)]);
-    assert_eq!(force.unwrap().rules, [id(1)]);
+    let force = force.unwrap();
+    assert_eq!(force.rules, [id(1)]);
+    assert!(!force.touching);
     assert!(constraint.is_none());
 
     let (force, constraint) = grids(vec![instance(1, &gravity), instance(2, &collision)]);
     assert!(force.is_none());
     let constraint = constraint.unwrap();
     assert_eq!(constraint.rules, [id(2)]);
+    assert!(constraint.touching);
     let reads: HashSet<&AttributeKey> = constraint.reads.iter().collect();
     assert!(reads.contains(&AttributeKey::Role(ElementRole::Position)));
     assert!(reads.contains(&AttributeKey::SizePart(SizePart::BaseSize)));
