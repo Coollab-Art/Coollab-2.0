@@ -15,8 +15,8 @@
             "LABEL": "Dithering Type",
             "VALUES": [0, 1, 2],
             "LABELS": [
-                "Noise",
                 "Bayer",
+                "Noise",
                 "Voronoi"
             ],
             "DEFAULT": 0,
@@ -34,7 +34,7 @@
             "NAME": "amount",
             "LABEL":"Amount",
             "TYPE": "float",
-            "DEFAULT": 0.1,
+            "DEFAULT": 0.3,
             "MIN": 0,
             "MAX": 1
         },
@@ -49,16 +49,16 @@
             "NAME": "scale",
             "LABEL":"Scale",
             "TYPE": "float",
-            "DEFAULT": 30,
+            "DEFAULT": 100,
             "MIN": 0,
-            "MAX": 100
+            "MAX": 200
         },
         {
             "NAME": "steps",
             "LABEL":"Steps",
             "TYPE": "float",
-            "DEFAULT": 2,
-            "MIN": 2,
+            "DEFAULT": 1,
+            "MIN": 1,
             "MAX": 15
         }
         
@@ -123,7 +123,7 @@ void main() {
 
   vec4 color;
   float noise;
-  if(type ==0){
+  if(type ==1){
 
   vec2 square_coords= floor(uv*scale)/scale;
   uv= undo_aspect(square_coords);
@@ -134,7 +134,7 @@ void main() {
   
   }
 
-  if(type ==1){
+  if(type ==0){
 
   vec2 square_coords= floor(uv*scale);
  

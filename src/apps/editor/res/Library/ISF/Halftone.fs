@@ -16,8 +16,9 @@
             "LABEL": "",
             "VALUES": [0, 1],
             "LABELS": [
-                "Black & White",
-                "Cyan Magenta Yellow"
+                
+                "Cyan Magenta Yellow",
+                "Black & White"
             ],
             "DEFAULT": 0,
             "TYPE": "long"
@@ -26,15 +27,15 @@
             "NAME": "scale",
             "LABEL":"Scale",
             "TYPE": "float",
-            "DEFAULT": 30,
+            "DEFAULT": 70,
             "MIN": 0,
-            "MAX": 100
+            "MAX": 200
         },
         {
             "NAME": "width",
             "LABEL":"Width",
             "TYPE": "float",
-            "DEFAULT": 0.5,
+            "DEFAULT": 0.6,
             "MIN": 0,
             "MAX": 1
         },
@@ -43,8 +44,8 @@
             "LABEL":"Shape",
             "TYPE": "float",
             "DEFAULT": 2,
-            "MIN": 0,
-            "MAX": 100
+            "MIN": 0.1,
+            "MAX": 4
         }
   
         
@@ -129,7 +130,7 @@ void main() {
   uv = aspect(uv);
   
   vec3 render;
-  if(color ==1){
+  if(color ==0){
   vec3 yellow =mix(vec3(1.),vec3(1.,1.,0.), halftone(uv,vec3(0.,0.,1.),0.));
   vec3 magenta = mix(vec3(1.),vec3(1.,0.,1.), halftone(uv,vec3(0.,1.,0.),0.52));
   vec3 cyan = mix(vec3(1.),vec3(0.,1.,1.),halftone(uv,vec3(1.,0.,0.),1.04));

@@ -22,8 +22,8 @@
             "LABEL":"Shape",
             "TYPE": "float",
             "DEFAULT": 2,
-            "MIN": 0,
-            "MAX": 8
+            "MIN": 0.1,
+            "MAX": 4
         },
         {
             "NAME": "scale",

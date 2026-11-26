@@ -13,8 +13,9 @@
         {
             "NAME": "A",
             "TYPE": "float",
-            "MIN": 2,
-            "MAX": 100
+            "DEFAULT": 2,
+            "MIN": 0,
+            "MAX": 8
         },
         {
             "NAME": "B",
@@ -28,14 +29,14 @@
             "TYPE": "float",
             "DEFAULT": 6,
             "MIN": 0,
-            "MAX": 100
+            "MAX": 8
         },
         {
             "NAME": "Scale",
             "TYPE": "float",
             "DEFAULT": 1,
             "MIN": 0,
-            "MAX": 100
+            "MAX": 10
         }
     ]
   
