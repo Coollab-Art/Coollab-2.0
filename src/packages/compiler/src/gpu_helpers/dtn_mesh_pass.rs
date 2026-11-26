@@ -3,13 +3,14 @@ use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ColorOutputs, ShaderInterface, TextureReads, VertexAttributes};
+use crate::wgsl_composer::parse_validated_wgsl;
 use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyCount, DtyDepthStencilAttachment, DtyIndexBuffer, DtyInteger,
     DtyVertexBuffer, IndexData, ShaderStage, WithDataType,
 };
 use runtime::operations::wgpu;
 use slots::{SimpleType, SlotType};
-use utils::{OptionExt, Result, ResultExt, internal_error};
+use utils::{OptionExt, Result, internal_error};
 
 /// One draw of one mesh, as a composite DataNode - the vertex-buffer sibling of
 /// `DtnFullscreenPass`. `new` reflects both shader stages: the bind-group
@@ -112,10 +113,8 @@ impl DtnMeshPass {
         fragment_wgsl: &str,
         texture_reads: TextureReads,
     ) -> Result<Self> {
-        let vertex_module = naga::front::wgsl::parse_str(vertex_wgsl)
-            .context("the vertex shader does not compile")?;
-        let fragment_module = naga::front::wgsl::parse_str(fragment_wgsl)
-            .context("the fragment shader does not compile")?;
+        let (vertex_module, _) = parse_validated_wgsl(vertex_wgsl, "the vertex shader")?;
+        let (fragment_module, _) = parse_validated_wgsl(fragment_wgsl, "the fragment shader")?;
         let (interface, inputs) = ShaderInterface::reflect(
             &[
                 (&vertex_module, wgpu::ShaderStages::VERTEX),
@@ -968,7 +967,8 @@ fn main() -> GBuffer {
             graph.add_node(sampler)
         };
         let color_attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+            let mut attachment =
+                DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -1078,7 +1078,8 @@ fn main() -> GBuffer {
         )
         .unwrap();
         let attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+            let mut attachment =
+                DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(graph.test_render_size_parameter());
             attachment
                 .clear_color

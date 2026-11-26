@@ -4,13 +4,14 @@ use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_outputs};
+use crate::wgsl_composer::parse_validated_wgsl;
 use runtime::operations::prelude::{DataType, DtyColorAttachment, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::IntegerValue;
 use slots::{SimpleType, SlotType};
 use std::sync::LazyLock;
+use utils::internal_error;
 use utils::{Error, Result};
-use utils::{ResultExt, internal_error};
 
 /// The vertex stage every `DtnFullscreenPass` pairs its fragment with. Draws one
 /// oversized bufferless triangle covering the viewport, handing the fragment
@@ -39,8 +40,8 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 /// pass - the source is a constant, so every parse would produce the same module
 /// (`naga::Module` is `Sync`, so one can be shared).
 static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> = LazyLock::new(|| {
-    naga::front::wgsl::parse_str(FULLSCREEN_VERTEX_WGSL)
-        .context("the fullscreen vertex shader does not compile")
+    parse_validated_wgsl(FULLSCREEN_VERTEX_WGSL, "the fullscreen vertex shader")
+        .map(|(module, _)| module)
 });
 
 /// A whole fullscreen pass from just a fragment shader, as a composite DataNode: a
@@ -104,8 +105,7 @@ impl DtnFullscreenPass {
         color_format: wgpu::TextureFormat,
         texture_reads: TextureReads,
     ) -> Result<Self> {
-        let fragment_module = naga::front::wgsl::parse_str(fragment_wgsl)
-            .context("the fragment shader does not compile")?;
+        let (fragment_module, _) = parse_validated_wgsl(fragment_wgsl, "the fragment shader")?;
         verify_writes_a_single_color_output(&fragment_module)?;
         let vertex_module = FULLSCREEN_VERTEX_MODULE.as_ref().map_err(Error::clone)?;
         let (interface, inputs) = ShaderInterface::reflect(
@@ -324,6 +324,27 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
         );
     }
 
+    /// wgpu's SPIR-V backend panics on a pointer into part of a variable
+    /// passed to a function, so the pass refuses it before it reaches wgpu.
+    #[test]
+    fn a_pointer_argument_into_part_of_a_variable_errs() {
+        let pass = DtnFullscreenPass::new(
+            r"
+fn write(p: ptr<function, f32>) { *p = 1.0; }
+
+@fragment
+fn main() -> @location(0) vec4f {
+    var values: array<f32, 4>;
+    write(&values[0]);
+    return vec4f(values[0]);
+}
+",
+            wgpu::TextureFormat::Rgba8Unorm,
+            TextureReads::NONE,
+        );
+        assert!(pass.is_err());
+    }
+
     #[test]
     fn input_pin_with_an_undeclared_name_errs() {
         let mut pass = DtnFullscreenPass::new(
@@ -407,7 +428,8 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
                 TextureReads::All(srgb()),
             )
             .unwrap();
-            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+            let mut attachment =
+                DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -469,7 +491,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                     .connect(graph.add_node(DtnConstant::new(*mode)));
                 graph.add_node(sampler)
             };
-            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+            let mut attachment =
+                DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
             attachment.size.connect(render_size);
             attachment
                 .clear_color

@@ -75,6 +75,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 A renderer in a particle scene can draw a Table wired into it instead of the scene's particles, which the scene then draws with its default sprites
 - 🤏 A particle scene is transparent where there are no particles, so placed over another layer it shows that layer between them
 - 🐛 An ISF shader passing an element of an array, a struct field or a vector component to a function's `out` or `inout` parameter no longer crashes Coollab on Vulkan
+- 🐛 A particle rule passing a pointer into part of a variable (`&values[0]`, `&s.field`) to a function shows an error instead of crashing Coollab on Vulkan
 - 🐛 A particle scene spawning from a Table with no row - an empty CSV, a filter keeping nothing - or whose particles such a Table gives, has no particle instead of failing
 - ✨ Particles can read their neighbours: a rule asks for those within a radius and sums what it takes of each, and Boids, a new rule, flocks the particles like birds or fish
 - 🤏 An image input you leave unwired reads transparent rather than black, so an effect placed with nothing wired in shows only what it draws itself

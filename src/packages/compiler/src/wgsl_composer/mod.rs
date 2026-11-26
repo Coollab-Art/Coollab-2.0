@@ -270,8 +270,9 @@ fn names_written(module: &Module) -> FastHashMap<NameKey, String> {
     names
 }
 
-/// `source` parsed and validated, as WGSL a user wrote: its errors are user errors, naga's report
-/// showing `source`'s lines.
+/// `source` parsed and validated: its errors are user errors, naga's report showing `source`'s
+/// lines. The gate every WGSL module passes before reaching wgpu, whose own naga would panic on
+/// some of what [`validator`] refuses.
 pub(crate) fn parse_validated_wgsl(source: &str, what: &str) -> Result<(Module, ModuleInfo)> {
     let does_not_compile = |report: String| user_error!("{what} does not compile:\n{report}");
     let module =

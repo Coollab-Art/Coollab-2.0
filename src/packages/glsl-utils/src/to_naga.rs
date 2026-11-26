@@ -54,7 +54,14 @@ pub fn naga_module_to_wgsl(module: &naga::Module) -> Result<String> {
     Ok(wgsl)
 }
 
-/// The validator every shader we build goes through.
+/// The validator every shader we build goes through. Without
+/// `POINTER_ARGUMENT_INTO_PART_OF_VARIABLE`: wgpu's SPIR-V backend panics on
+/// such an argument (`&array[0]` passed to a function), ending the app on
+/// Vulkan, so we refuse it here as an error.
 pub fn validator() -> Validator {
-    Validator::new(ValidationFlags::all(), Capabilities::all()) // TODO(Compiler) maybe not all capabilities, but just the ones we set in our device?
+    Validator::new(
+        ValidationFlags::all(),
+        // TODO(Compiler) maybe not all capabilities, but just the ones we set in our device?
+        Capabilities::all() - Capabilities::POINTER_ARGUMENT_INTO_PART_OF_VARIABLE,
+    )
 }
