@@ -9,6 +9,7 @@ use super::{
     CalledStages, Entry, Kernel, Purpose, UpdatePart, attribute_binding, compose_kernel, has_local,
     local_name, stages,
 };
+use crate::particles::bindings::{Access, Bindings};
 use crate::particles::system_plan::source_hash;
 use crate::particles::{
     AttributeKey, Birth, Composition, ParticleSystemPlan, RuleInstance, SpawnSource, StageKind,
@@ -225,14 +226,9 @@ pub fn gather_kernel(
     attributes: &[(AttributeKey, Encoding)],
     rules: &[&RuleInstance],
 ) -> Result<GatherKernel> {
-    let mut wgsl = format!(
-        "@group(0) @binding(0) var<storage, read> {ALIVE_COUNT}: u32;\n@group(0) @binding(1) var<storage, read> {ALIVE}: array<u32>;\n"
-    );
-    let mut next_binding = 2;
-    let mut binding = || {
-        next_binding += 1;
-        next_binding - 1
-    };
+    let mut bindings = Bindings::new();
+    bindings.storage(Access::Read, ALIVE_COUNT, "u32");
+    bindings.array(Access::Read, ALIVE, "u32");
     let mut body = String::new();
     let mut columns = Vec::new();
     for (key, encoding) in attributes {
@@ -241,23 +237,21 @@ pub fn gather_kernel(
             format!("column_{}", local_name(key, rules)?),
         );
         let ty = attribute_wgsl_type(*encoding)?;
-        wgsl += &format!(
-            "@group(0) @binding({}) var<storage, read> {attribute}: array<{ty}>;\n@group(0) @binding({}) var<storage, read_write> {column}: array<{ty}>;\n",
-            binding(),
-            binding()
-        );
+        bindings.array(Access::Read, &attribute, ty);
+        bindings.array(Access::ReadWrite, &column, ty);
         body += &format!("    {column}[index] = {attribute}[slot];\n");
         columns.push((key.clone(), attribute, column));
     }
-    wgsl += &format!(
-        r"
+    let wgsl = format!(
+        r"{bindings}
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
     let index = id.x;
     if index >= {ALIVE_COUNT} {{ return; }}
     let slot = {ALIVE}[index];
 {body}}}
-"
+",
+        bindings = bindings.wgsl(),
     );
     Ok(GatherKernel { wgsl, columns })
 }
@@ -274,28 +268,20 @@ pub fn copied_binding(role: ElementRole) -> String {
 /// that the next frame's steps can overwrite the deaths buffers in place.
 pub fn deaths_copy_wgsl(roles: &[(ElementRole, Encoding)]) -> Result<String> {
     let (first, _) = roles.first().internal_context("a pool stores no role")?;
-    let mut wgsl = format!(
-        "@group(0) @binding(0) var<storage, read> {DEATHS_COUNT}: u32;\n@group(0) @binding(1) var<storage, read_write> {COPIED_COUNT}: u32;\n"
-    );
-    let mut next_binding = 2;
-    let mut binding = || {
-        next_binding += 1;
-        next_binding - 1
-    };
+    let mut bindings = Bindings::new();
+    bindings.storage(Access::Read, DEATHS_COUNT, "u32");
+    bindings.storage(Access::ReadWrite, COPIED_COUNT, "u32");
     let mut body = String::new();
     for (role, encoding) in roles {
         let ty = attribute_wgsl_type(*encoding)?;
         let (deaths, copied) = (deaths_binding(*role), copied_binding(*role));
-        wgsl += &format!(
-            "@group(0) @binding({}) var<storage, read> {deaths}: array<{ty}>;\n@group(0) @binding({}) var<storage, read_write> {copied}: array<{ty}>;\n",
-            binding(),
-            binding()
-        );
+        bindings.array(Access::Read, &deaths, ty);
+        bindings.array(Access::ReadWrite, &copied, ty);
         body += &format!("    {copied}[index] = {deaths}[index];\n");
     }
     let first = deaths_binding(*first);
     Ok(format!(
-        r"{wgsl}
+        r"{bindings}
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
     let index = id.x;
@@ -303,66 +289,67 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     if index >= copied {{ return; }}
     if index == 0u {{ {COPIED_COUNT} = copied; }}
 {body}}}
-"
+",
+        bindings = bindings.wgsl(),
     ))
 }
 
-/// The pool's bindings a kernel of `purpose` declares, after its attributes': each name, access
-/// and type.
-pub(super) fn pool_bindings(
+/// Declares in `bindings` the pool's bindings a kernel of `purpose` declares, after its
+/// attributes'.
+pub(super) fn declare_pool_bindings(
     purpose: Purpose,
     plan: &ParticleSystemPlan,
-) -> Result<Vec<(String, &'static str, String)>> {
-    let binding = |name: &str, access, ty: &str| (name.to_owned(), access, ty.to_owned());
-    Ok(match purpose {
-        Purpose::Update(_) | Purpose::Seed { .. } => Vec::new(),
+    bindings: &mut Bindings,
+) -> Result<()> {
+    match purpose {
+        Purpose::Update(_) | Purpose::Seed { .. } => {}
         Purpose::PoolUpdate(part) => {
-            let mut bindings = vec![binding(ALIVE_COUNT, "read", "u32")];
+            bindings.storage(Access::Read, ALIVE_COUNT, "u32");
             // Unused, a binding would be compacted away: after the cut, the grid gives each
             // invocation its particle.
             if !part.is_after_the_cut() {
-                bindings.push(binding(ALIVE, "read", "array<u32>"));
+                bindings.array(Access::Read, ALIVE, "u32");
             }
             if !part.ends_the_update() {
-                return Ok(bindings);
+                return Ok(());
             }
-            bindings.push(binding(NEXT_ALIVE, "read_write", "array<u32>"));
-            bindings.push(binding(NEXT_ALIVE_COUNT, "read_write", "atomic<u32>"));
+            bindings.array(Access::ReadWrite, NEXT_ALIVE, "u32");
+            bindings.storage(Access::ReadWrite, NEXT_ALIVE_COUNT, "atomic<u32>");
             if pool_kills(plan) {
-                bindings.push(binding(DEAD, "read_write", "array<u32>"));
-                bindings.push(binding(DEAD_COUNT, "read_write", "atomic<u32>"));
-                bindings.push(binding(DEATHS_COUNT, "read_write", "atomic<u32>"));
+                bindings.array(Access::ReadWrite, DEAD, "u32");
+                bindings.storage(Access::ReadWrite, DEAD_COUNT, "atomic<u32>");
+                bindings.storage(Access::ReadWrite, DEATHS_COUNT, "atomic<u32>");
                 for (role, encoding) in stored_roles(plan) {
-                    let ty = format!("array<{}>", attribute_wgsl_type(encoding)?);
-                    bindings.push(binding(&deaths_binding(role), "read_write", &ty));
+                    bindings.array(
+                        Access::ReadWrite,
+                        &deaths_binding(role),
+                        attribute_wgsl_type(encoding)?,
+                    );
                 }
             }
-            bindings
         }
-        Purpose::Spawn { .. } => vec![
-            binding(BIRTHS, "read", "u32"),
-            binding(COUNTERS, "read", "array<u32>"),
-            binding(DEAD, "read", "array<u32>"),
-            binding(ALIVE, "read_write", "array<u32>"),
-            binding(ALIVE_COUNT, "read_write", "atomic<u32>"),
-        ],
+        Purpose::Spawn { .. } => {
+            bindings.storage(Access::Read, BIRTHS, "u32");
+            bindings.array(Access::Read, COUNTERS, "u32");
+            bindings.array(Access::Read, DEAD, "u32");
+            bindings.array(Access::ReadWrite, ALIVE, "u32");
+            bindings.storage(Access::ReadWrite, ALIVE_COUNT, "atomic<u32>");
+        }
         Purpose::Emit => {
-            let mut bindings = vec![
-                binding(ALIVE_COUNT, "read", "u32"),
-                binding(DEAD, "read", "array<u32>"),
-                binding(DEAD_COUNT, "read_write", "u32"),
-                binding(COUNTERS, "read_write", "array<u32>"),
-                binding(DEATHS_COUNT, "read_write", "u32"),
-            ];
+            bindings.storage(Access::Read, ALIVE_COUNT, "u32");
+            bindings.array(Access::Read, DEAD, "u32");
+            bindings.storage(Access::ReadWrite, DEAD_COUNT, "u32");
+            bindings.array(Access::ReadWrite, COUNTERS, "u32");
+            bindings.storage(Access::ReadWrite, DEATHS_COUNT, "u32");
             for (index, birth) in spawner_births(plan).iter().enumerate() {
-                bindings.push(binding(&births_binding(index), "read_write", "u32"));
+                bindings.storage(Access::ReadWrite, &births_binding(index), "u32");
                 if let SpawnSource::TableSpawner(_) = birth.source {
-                    bindings.push(binding(&rows_binding(index), "read", "u32"));
+                    bindings.storage(Access::Read, &rows_binding(index), "u32");
                 }
             }
-            bindings
         }
-    })
+    }
+    Ok(())
 }
 
 fn birth_of_spawner(plan: &ParticleSystemPlan, index: usize) -> Result<&Birth> {

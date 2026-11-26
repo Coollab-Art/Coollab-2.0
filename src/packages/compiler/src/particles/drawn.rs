@@ -3,6 +3,7 @@
 //! as a sprite and as a glow), and a renderer stays a scene drawing a Table, knowing no index list
 //! (`285-Particle Filters and Several Renderers.md`).
 
+use super::bindings::{Access, Bindings};
 use super::filter::{CONDITION, source_test};
 use super::shape::{shape_member, shape_member_contract, shape_member_of};
 use super::{
@@ -216,32 +217,19 @@ fn drawn_kernel(
     filter: &ParticleFilter,
     dimension: Dimension,
 ) -> Result<ComposedShader> {
-    let mut prelude = dimension.aliases_wgsl().to_owned();
-    prelude += &format!(
-        "@group(0) @binding(0) var<storage, read> {ROW_COUNT}: u32;\n@group(0) @binding(1) var<storage, read_write> {DRAWN_COUNT}: atomic<u32>;\n"
-    );
-    let mut next_binding = 2;
-    let mut binding = || {
-        next_binding += 1;
-        next_binding - 1
-    };
+    let mut bindings = Bindings::new();
+    bindings.storage(Access::Read, ROW_COUNT, "u32");
+    bindings.storage(Access::ReadWrite, DRAWN_COUNT, "atomic<u32>");
     if let DrawnSources::Column(_) = sources {
-        prelude += &format!(
-            "@group(0) @binding({}) var<storage, read> {SOURCES}: array<u32>;\n",
-            binding()
-        );
+        bindings.array(Access::Read, SOURCES, "u32");
     }
     for (key, encoding) in columns {
         let (id, _) = column_of(key)?;
         let wgsl_type = attribute_wgsl_type(*encoding)?;
-        prelude += &format!(
-            "@group(0) @binding({}) var<storage, read> {}: array<{wgsl_type}>;\n@group(0) @binding({}) var<storage, read_write> {}: array<{wgsl_type}>;\n",
-            binding(),
-            particles_binding(&id),
-            binding(),
-            drawn_binding(&id),
-        );
+        bindings.array(Access::Read, &particles_binding(&id), wgsl_type);
+        bindings.array(Access::ReadWrite, &drawn_binding(&id), wgsl_type);
     }
+    let prelude = format!("{}{}", dimension.aliases_wgsl(), bindings.wgsl());
     let mut composer = WgslComposer::new(&prelude)?;
     let copied_columns = plan.copied_columns();
     let condition = match filter.condition_wgsl(&copied_columns, dimension)? {

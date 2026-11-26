@@ -6,6 +6,7 @@
 //! sees a rule file: a format reads one into a [`ParticleRuleSource`]. See
 //! `274-Particle Rule Files.md`.
 
+mod bindings;
 mod derived;
 mod dimension;
 mod drawn;

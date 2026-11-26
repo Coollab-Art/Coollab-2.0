@@ -3,6 +3,7 @@
 //! one storage buffer per stored attribute, one part per rule instance, and an entry point running
 //! one particle per invocation.
 
+use super::bindings::{Access, Bindings};
 use super::filter::{CONDITION, source_test};
 use super::generated::{
     RandomSeed, RuleInputKind, built_in_functions_wgsl, parameter_stored_as, parameter_wgsl_type,
@@ -417,15 +418,14 @@ pub(super) fn uniform_input(
     })
 }
 
-/// The `parameters` uniform of `fields`, at binding 0; nothing for no field, since a struct
-/// needs a member.
-pub(super) fn parameters_wgsl(fields: &str) -> String {
+/// The struct of the `parameters` uniform of `fields`, which it declares in `bindings`; nothing
+/// for no field, since a struct needs a member.
+pub(super) fn parameters_wgsl(fields: &str, bindings: &mut Bindings) -> String {
     if fields.is_empty() {
         return String::new();
     }
-    format!(
-        "struct {PARAMETERS_STRUCT} {{\n{fields}}}\n@group(0) @binding(0) var<uniform> parameters: {PARAMETERS_STRUCT};\n"
-    )
+    bindings.uniform("parameters", PARAMETERS_STRUCT);
+    format!("struct {PARAMETERS_STRUCT} {{\n{fields}}}\n")
 }
 
 /// The kernel of `purpose`, whose entry point `entry_wgsl` writes. It composes only the rules in
@@ -613,15 +613,11 @@ fn kernel_interface(
             });
         }
     }
-    wgsl += &parameters_wgsl(&fields);
+    let mut bindings = Bindings::new();
+    wgsl += &parameters_wgsl(&fields, &mut bindings);
     let mut attribute_bindings = Vec::new();
     let mut neighbor_bindings = Vec::new();
     let mut column_bindings = Vec::new();
-    let mut binding_index = 1u32;
-    let mut binding = || {
-        binding_index += 1;
-        binding_index - 1
-    };
     let bound = (plan.attributes.iter()).filter(|attribute| match purpose {
         // A derived attribute only where the kernel writes it: never loaded, it is read as its
         // parts' product.
@@ -644,31 +640,26 @@ fn kernel_interface(
         // A seeding kernel writes its attribute's first value, a spawning one every attribute's.
         let access = match (purpose, attribute.storage) {
             (Purpose::Seed { .. } | Purpose::Spawn { .. }, _)
-            | (Purpose::Update(_) | Purpose::PoolUpdate(_), Storage::ReadWrite) => "read_write",
+            | (Purpose::Update(_) | Purpose::PoolUpdate(_), Storage::ReadWrite) => {
+                Access::ReadWrite
+            }
             (Purpose::Update(_) | Purpose::PoolUpdate(_), Storage::Folded | Storage::ReadOnly)
-            | (Purpose::Emit, _) => "read",
+            | (Purpose::Emit, _) => Access::Read,
         };
-        let ty = attribute_wgsl_type(attribute.encoding)?;
-        wgsl += &format!(
-            "@group(0) @binding({}) var<storage, {access}> {name}: array<{ty}>;\n",
-            binding(),
-        );
+        bindings.array(access, &name, attribute_wgsl_type(attribute.encoding)?);
         attribute_bindings.push((attribute.key.clone(), name));
     }
     let mut next_neighbor_bindings = Vec::new();
     if let Some((_, grid)) = traversed {
         for (name, element) in GRID_BINDINGS {
-            wgsl += &format!(
-                "@group(0) @binding({}) var<storage, read> {name}: array<{element}>;\n",
-                binding()
-            );
+            bindings.array(Access::Read, name, element);
         }
         if part.is_some_and(UpdatePart::is_after_the_cut) {
             let position = plan.attribute(&AttributeKey::Role(ElementRole::Position))?;
-            wgsl += &format!(
-                "@group(0) @binding({}) var<storage, read> {GRID_SORTED_POSITIONS}: array<{}>;\n",
-                binding(),
-                attribute_wgsl_type(position.encoding)?
+            bindings.array(
+                Access::Read,
+                GRID_SORTED_POSITIONS,
+                attribute_wgsl_type(position.encoding)?,
             );
         }
         let next_copies = match part {
@@ -681,17 +672,11 @@ fn kernel_interface(
         for key in &grid.reads {
             let ty = attribute_wgsl_type(plan.attribute(key)?.encoding)?;
             let name = neighbor_binding(key, rules)?;
-            wgsl += &format!(
-                "@group(0) @binding({}) var<storage, read> {name}: array<{ty}>;\n",
-                binding(),
-            );
+            bindings.array(Access::Read, &name, ty);
             neighbor_bindings.push((key.clone(), name));
             if next_copies.contains(key) {
                 let name = next_neighbor_binding(key, rules)?;
-                wgsl += &format!(
-                    "@group(0) @binding({}) var<storage, read_write> {name}: array<{ty}>;\n",
-                    binding(),
-                );
+                bindings.array(Access::ReadWrite, &name, ty);
                 next_neighbor_bindings.push((key.clone(), name));
             }
         }
@@ -707,32 +692,18 @@ fn kernel_interface(
                 | AttributeKey::Derived(_) => plan.attribute(key)?.encoding,
             };
             let name = column_binding(key, rules)?;
-            wgsl += &format!(
-                "@group(0) @binding({}) var<storage, read> {name}: array<{}>;\n",
-                binding(),
-                attribute_wgsl_type(encoding)?
-            );
+            bindings.array(Access::Read, &name, attribute_wgsl_type(encoding)?);
             column_bindings.push((key.clone(), name));
         }
     }
     if let Purpose::Update(_) | Purpose::Seed { .. } = purpose {
-        wgsl += &format!(
-            "@group(0) @binding({}) var<storage, read> {ROW_COUNT}: u32;\n",
-            binding()
-        );
+        bindings.storage(Access::Read, ROW_COUNT, "u32");
     }
-    for (name, access, ty) in pool::pool_bindings(purpose, plan)? {
-        wgsl += &format!(
-            "@group(0) @binding({}) var<storage, {access}> {name}: {ty};\n",
-            binding()
-        );
-    }
+    pool::declare_pool_bindings(purpose, plan, &mut bindings)?;
     for name in textures {
-        wgsl += &format!(
-            "@group(0) @binding({}) var {name}: texture_2d<f32>;\n",
-            binding()
-        );
+        bindings.texture(&name, "texture_2d<f32>");
     }
+    wgsl += bindings.wgsl();
     Ok(KernelInterface {
         prelude: wgsl,
         bound_inputs,

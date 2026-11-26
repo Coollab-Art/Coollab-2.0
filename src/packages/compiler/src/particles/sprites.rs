@@ -1,5 +1,6 @@
 //! A minimal sprite renderer: an ellipse or a rectangle per row of any Table, from soft to crisp.
 
+use super::bindings::{Access, Bindings};
 use super::roles::column_playing;
 use super::shape::shape_member_of;
 use super::{Dimension, ParticleShape, attribute_wgsl_type, role_default_wgsl, role_encoding};
@@ -215,19 +216,21 @@ const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
 /// unvaried, so the fragment stage measures from its own pixel centre - the same on every GPU,
 /// where an interpolated corner would not be.
 fn vertex_wgsl(read: &[(ElementRole, slots::SlotId)]) -> Result<String> {
-    let mut wgsl = String::from(
-        "struct Parameters { width_in_pixels: f32, height_in_pixels: f32, hardness: f32, drawn_shape: i32, particles_shape: i32 }\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n",
-    );
-    wgsl += &enum_position_constants_wgsl::<ParticleShape>("SHAPE");
-    wgsl += &enum_position_constants_wgsl::<SpriteShape>("DRAWN");
-    for (binding, (role, _)) in read.iter().enumerate() {
-        wgsl += &format!(
-            "@group(0) @binding({}) var<storage, read> {}: array<{}>;\n",
-            binding + 1,
-            role.slot_id(),
-            attribute_wgsl_type(role_encoding(*role, Dimension::Two))?
+    let mut bindings = Bindings::new();
+    bindings.uniform("parameters", "Parameters");
+    for (role, _) in read {
+        bindings.array(
+            Access::Read,
+            role.slot_id().as_str(),
+            attribute_wgsl_type(role_encoding(*role, Dimension::Two))?,
         );
     }
+    let mut wgsl = String::from(
+        "struct Parameters { width_in_pixels: f32, height_in_pixels: f32, hardness: f32, drawn_shape: i32, particles_shape: i32 }\n",
+    );
+    wgsl += bindings.wgsl();
+    wgsl += &enum_position_constants_wgsl::<ParticleShape>("SHAPE");
+    wgsl += &enum_position_constants_wgsl::<SpriteShape>("DRAWN");
     let mut values = String::new();
     for role in READ_ROLES {
         let name = role.slot_id();

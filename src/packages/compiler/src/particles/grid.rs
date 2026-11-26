@@ -11,6 +11,7 @@
 //! cell is the same on every run, and so is every sum over neighbours. The choices measured, and
 //! the alternatives rejected: `298-Particle Neighbors.md`.
 
+use super::bindings::{Access, Bindings};
 use super::generated::sides_wgsl;
 use super::kernels::{
     ALIVE, BoundInput, Kernel, parameters_wgsl, role_binding, run_time_inputs, uniform_input,
@@ -377,25 +378,25 @@ fn grid_start_wgsl(
     let mut largest = (bound.iter()).fold("1e-6".to_owned(), |largest, radius| {
         format!("max({largest}, parameters.{})", radius.name)
     });
-    let mut prelude = String::new();
+    let mut bindings = Bindings::new();
+    let parameters = parameters_wgsl(&fields, &mut bindings);
+    bindings.array(Access::ReadWrite, GRID_CELL_SIZE, "u32");
+    bindings.array(Access::ReadWrite, GRID_RANGES, "u32");
+    let mut extent = String::new();
     match largest_extent {
         LargestExtent::Unread | LargestExtent::EachStep => {}
         LargestExtent::Folded => {
-            prelude = extent_wgsl(source);
+            extent = extent_wgsl(source);
             let size = Derived::Size.default_wgsl(source.dimension)?;
             largest = format!("max({largest}, extent_of({size}))");
         }
         LargestExtent::Kept(_) => {
-            prelude = format!(
-                "@group(0) @binding(3) var<storage, read> {GRID_LARGEST_EXTENT}: array<u32>;\n"
-            );
+            bindings.array(Access::Read, GRID_LARGEST_EXTENT, "u32");
             largest = format!("max({largest}, bitcast<f32>({GRID_LARGEST_EXTENT}[0]))");
         }
     }
     let wgsl = format!(
-        r"{prelude}{parameters}@group(0) @binding(1) var<storage, read_write> {GRID_CELL_SIZE}: array<u32>;
-@group(0) @binding(2) var<storage, read_write> {GRID_RANGES}: array<u32>;
-
+        r"{extent}{parameters}{bindings}
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
     let index = id.x;
@@ -404,7 +405,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     if index == 0u {{ {GRID_CELL_SIZE}[0] = bitcast<u32>({largest}); }}
 }}
 ",
-        parameters = parameters_wgsl(&fields),
+        bindings = bindings.wgsl(),
     );
     Ok((bound, wgsl))
 }
@@ -448,24 +449,16 @@ fn largest_extent_pass(
     particles: &GridParticles,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let dimension = source.dimension;
-    let mut bindings = String::new();
-    // After the count and the largest extent.
-    let mut binding_index = 2u32;
-    let mut binding = || {
-        binding_index += 1;
-        binding_index - 1
-    };
+    let mut bindings = Bindings::new();
+    bindings.storage(Access::Read, GRID_COUNT, "u32");
+    bindings.array(Access::ReadWrite, GRID_LARGEST_EXTENT, "atomic<u32>");
     let mut size_part_buffers = Vec::new();
     let [first, second] = Derived::Size.parts().map(|key| -> Result<String> {
         let read = (particles.neighbor_reads.iter()).find(|(read, _, _)| *read == key);
         match read {
             Some((_, encoding, buffer)) => {
                 let name = format!("size_part{}", size_part_buffers.len());
-                bindings += &format!(
-                    "@group(0) @binding({}) var<storage, read> {name}: array<{}>;\n",
-                    binding(),
-                    attribute_wgsl_type(*encoding)?
-                );
+                bindings.array(Access::Read, &name, attribute_wgsl_type(*encoding)?);
                 size_part_buffers.push((name.clone(), buffer.clone()));
                 Ok(format!("{name}[slot]"))
             }
@@ -477,17 +470,12 @@ fn largest_extent_pass(
     let slot = match &particles.alive {
         Alive::Rows(_) => "index".to_owned(),
         Alive::List { .. } => {
-            bindings += &format!(
-                "@group(0) @binding({}) var<storage, read> {ALIVE}: array<u32>;\n",
-                binding()
-            );
+            bindings.array(Access::Read, ALIVE, "u32");
             format!("{ALIVE}[index]")
         }
     };
     let wgsl = format!(
-        r"{extent}@group(0) @binding(0) var<storage, read> {GRID_COUNT}: u32;
-@group(0) @binding(1) var<storage, read_write> {GRID_LARGEST_EXTENT}: array<atomic<u32>>;
-{bindings}
+        r"{extent}{bindings}
 var<workgroup> largest: array<f32, 64>;
 
 @compute @workgroup_size(64)
@@ -510,6 +498,7 @@ fn main(
 }}
 ",
         extent = extent_wgsl(source),
+        bindings = bindings.wgsl(),
     );
     let mut pass = DtnAllInOneComputePass::new(&wgsl, TextureReads::NONE)?;
     pass.label = Some("particle largest extent".to_owned());
@@ -586,31 +575,32 @@ fn grid_keys(
 
 /// The WGSL of the pass giving each particle its cell's key and its slot (`grid_keys`).
 fn keys_wgsl(dimension: Dimension, alive: &Alive) -> Result<String> {
-    let position = attribute_wgsl_type(dimension.vec_encoding())?;
     let position_binding = role_binding(ElementRole::Position);
-    let (alive_bindings, slot, element_id) = match alive {
-        Alive::Rows(_) => (String::new(), "index".to_owned(), String::new()),
+    let mut bindings = Bindings::new();
+    bindings.storage(Access::Read, GRID_COUNT, "u32");
+    bindings.array(Access::Read, GRID_CELL_SIZE, "u32");
+    bindings.array(
+        Access::Read,
+        &position_binding,
+        attribute_wgsl_type(dimension.vec_encoding())?,
+    );
+    bindings.array(Access::ReadWrite, GRID_CELLS, "u32");
+    bindings.array(Access::ReadWrite, GRID_SLOTS, "u32");
+    let (slot, element_id) = match alive {
+        Alive::Rows(_) => ("index".to_owned(), String::new()),
         Alive::List { .. } => {
             let element_id_binding = role_binding(ElementRole::Id);
+            bindings.array(Access::Read, ALIVE, "u32");
+            bindings.array(Access::Read, &element_id_binding, "u32");
+            bindings.array(Access::ReadWrite, GRID_ELEMENT_IDS, "u32");
             (
-                format!(
-                    "@group(0) @binding(5) var<storage, read> {ALIVE}: array<u32>;
-@group(0) @binding(6) var<storage, read> {element_id_binding}: array<u32>;
-@group(0) @binding(7) var<storage, read_write> {GRID_ELEMENT_IDS}: array<u32>;
-"
-                ),
                 format!("{ALIVE}[index]"),
                 format!("    {GRID_ELEMENT_IDS}[index] = {element_id_binding}[slot];\n"),
             )
         }
     };
     Ok(format!(
-        r"{aliases}@group(0) @binding(0) var<storage, read> {GRID_COUNT}: u32;
-@group(0) @binding(1) var<storage, read> {GRID_CELL_SIZE}: array<u32>;
-@group(0) @binding(2) var<storage, read> {position_binding}: array<{position}>;
-@group(0) @binding(3) var<storage, read_write> {GRID_CELLS}: array<u32>;
-@group(0) @binding(4) var<storage, read_write> {GRID_SLOTS}: array<u32>;
-{alive_bindings}{functions}
+        r"{aliases}{bindings}{functions}
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
     let index = id.x;
@@ -621,6 +611,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 {element_id}}}
 ",
         aliases = dimension.aliases_wgsl(),
+        bindings = bindings.wgsl(),
         functions = grid_functions_wgsl(dimension),
     ))
 }
@@ -678,26 +669,21 @@ type MarkedCells = (
 /// The WGSL of the pass marking each cell's start and end (`mark_cells`), and copying each
 /// attribute of `encodings` in the grid's order.
 fn mark_wgsl(dimension: Dimension, encodings: &[Encoding]) -> Result<String> {
-    let mut copy_bindings = String::new();
+    let mut bindings = Bindings::new();
+    bindings.storage(Access::Read, GRID_COUNT, "u32");
+    bindings.array(Access::Read, GRID_CELLS, "u32");
+    bindings.array(Access::Read, GRID_SLOTS, "u32");
+    bindings.array(Access::ReadWrite, GRID_RANGES, "u32");
     let mut copies = String::new();
     for (index, encoding) in encodings.iter().enumerate() {
         let (read, copy) = (neighbor_read(index), neighbor_copy(index));
         let ty = attribute_wgsl_type(*encoding)?;
-        copy_bindings += &format!(
-            "@group(0) @binding({}) var<storage, read> {read}: array<{ty}>;
-@group(0) @binding({}) var<storage, read_write> {copy}: array<{ty}>;
-",
-            4 + 2 * index,
-            5 + 2 * index,
-        );
+        bindings.array(Access::Read, &read, ty);
+        bindings.array(Access::ReadWrite, &copy, ty);
         copies += &format!("    {copy}[index] = {read}[slot];\n");
     }
     Ok(format!(
-        r"{aliases}@group(0) @binding(0) var<storage, read> {GRID_COUNT}: u32;
-@group(0) @binding(1) var<storage, read> {GRID_CELLS}: array<u32>;
-@group(0) @binding(2) var<storage, read> {GRID_SLOTS}: array<u32>;
-@group(0) @binding(3) var<storage, read_write> {GRID_RANGES}: array<u32>;
-{copy_bindings}
+        r"{aliases}{bindings}
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
     let index = id.x;
@@ -709,6 +695,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 {copies}}}
 ",
         aliases = dimension.aliases_wgsl(),
+        bindings = bindings.wgsl(),
     ))
 }
 
