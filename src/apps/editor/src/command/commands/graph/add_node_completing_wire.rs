@@ -63,32 +63,28 @@ impl Command for AddNodeCompletingWire {
             kind,
             pos: self.pos,
         })?;
-        // A UiNode completing a wire into an existing UiNode's input is
-        // upstream of it, so what is being previewed should not change. A
-        // UiNode fed by a dropped output is what the user just made, and wants
-        // to see.
-        let (wire, feeds_an_existing_node) = match self.dangling {
-            DanglingWire::FromOutput(from) => {
-                let to = InPin {
+        let wire = match self.dangling {
+            DanglingWire::FromOutput(from) => Wire {
+                from,
+                to: InPin {
                     node: id,
                     input: input_id(pin.as_str()),
-                };
-                (Wire { from, to }, false)
-            }
-            DanglingWire::ToInput(to) => {
-                let from = OutPin {
+                },
+            },
+            DanglingWire::ToInput(to) => Wire {
+                from: OutPin {
                     node: id,
                     output: output_id(pin.as_str()),
-                };
-                (Wire { from, to }, true)
-            }
+                },
+                to,
+            },
         };
         for edit in connect_edits(ctx.document, wire) {
             ctx.apply(edit)?;
         }
-        if !feeds_an_existing_node {
-            ctx.node_graph.select_only(id);
-        }
+        // What the user just made is what they want to set in the Inspector,
+        // whichever end of the wire it landed on, as `AddNode` does.
+        ctx.node_graph.select_only(id);
         Ok(CommandOutput::Node(id).into())
     }
 

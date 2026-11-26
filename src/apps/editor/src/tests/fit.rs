@@ -163,7 +163,8 @@ fn inserting_a_modifier_into_a_wire_uses_its_main_pins() {
     assert_eq!(wires(&editor), expected.into());
 }
 
-/// A wire dropped from an input is fed by the new node's main output.
+/// A wire dropped from an input is fed by the new node's main output, the
+/// new node selected.
 #[test]
 fn completing_a_wire_dropped_from_an_input_wires_the_main_output() {
     let mut editor = TestEditor::new();
@@ -184,6 +185,10 @@ fn completing_a_wire_dropped_from_an_input_wires_the_main_output() {
         to: input,
     };
     assert_eq!(wires(&editor), [expected].into());
+    assert_eq!(
+        editor.node_graph().canvas.selection().nodes,
+        [generator].into()
+    );
 }
 
 /// Completing a wire with an entry that fits nothing, or into an input that
