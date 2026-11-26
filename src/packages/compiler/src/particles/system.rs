@@ -1495,7 +1495,10 @@ pub(super) fn add_update(
     let mut grid: Option<Grid> = None;
     let mut last: Option<(UpdatePart, OutputPins)> = None;
     for (part, kernel) in kernels.passes(plan) {
-        // The constraints' passes share the grid the first of them builds.
+        // The constraints' passes share the grid the first of them builds, its cells as the
+        // prediction left the particles: one a pass moves into another cell is missed by its new
+        // neighbours until the next step's grid. Standard in position-based dynamics, where a pass
+        // moves particles little; a grid per pass would multiply the sort's cost by the passes.
         let reuses_grid = matches!(last, Some((UpdatePart::Constraints, _)));
         if let (Some(traversed), false) = (part.grid(plan), reuses_grid) {
             let particles = GridParticles {
