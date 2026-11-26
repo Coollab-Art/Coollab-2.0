@@ -13,8 +13,8 @@ use egui::Pos2;
 use egui_noodle::{InPin, InputId, Wire};
 use runtime::ColumnId;
 use scene_format::EntryMetadata;
-use slots::Conversion;
 use slots::prelude::Value;
+use slots::{Conversion, ParticleShape};
 use table::{AuthoredTable, Column, Row, RowId, RowsLocation, TableSource};
 use utils::{OptionExt, Result, internal_error};
 
@@ -143,6 +143,12 @@ pub enum Edit {
     SetFollowsOrigin {
         scene: SceneId,
         follows: bool,
+    },
+    /// The shape the particles of the particle scene have for its physics,
+    /// which its renderers draw by default. Recompiles it.
+    SetParticleShape {
+        scene: SceneId,
+        shape: ParticleShape,
     },
     /// The UiNode arrives isolated, at its pins' defaults - those of a graph
     /// scene copied from its Inputs onto its pin values
@@ -426,6 +432,15 @@ impl Edit {
             Edit::SetFollowsOrigin { scene, follows } => {
                 verify_scene(scene, "setting whether it follows its origin")?;
                 store::set_follows_origin(loro, scene, follows)?;
+            }
+            Edit::SetParticleShape { scene, shape } => {
+                (verify_scene(scene, "shaping the particles of")?.particle_shape())
+                    .with_internal_context(|| {
+                        format!(
+                            "shaping the particles of scene {scene}, which is no particle scene"
+                        )
+                    })?;
+                store::set_particle_shape(loro, scene, shape)?;
             }
             Edit::AddNode {
                 id,

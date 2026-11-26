@@ -31,7 +31,7 @@ use scene_format::CallableScenes;
 use slots::prelude::{
     DateValue, EventValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value,
 };
-use slots::{ColorLosses, Encoding, InheritedRole};
+use slots::{ColorLosses, Encoding, EnumValueBridge, InheritedRole, ParticleShape};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -93,6 +93,7 @@ enum PreviewedPart {
     /// A particle scene, whole: its renderers' images, added.
     ParticleScene {
         dimension: Dimension,
+        shape: ParticleShape,
         rules: ParticleRules,
         packs: ParticleScenes,
     },
@@ -169,6 +170,7 @@ impl Task for PreviewCompile {
                 }
                 PreviewedPart::ParticleScene {
                     dimension,
+                    shape,
                     rules,
                     packs,
                 } => build_particle_preview_graph(ParticleSceneParts {
@@ -177,6 +179,7 @@ impl Task for PreviewCompile {
                     rules,
                     packs,
                     dimension: *dimension,
+                    shape: *shape,
                 })?,
             }
         };
@@ -282,11 +285,11 @@ impl EditorState {
         if makes_no_particles(roles) {
             return self.show_empty_preview();
         }
-        let Some(dimension) = self
-            .document
-            .scene(scene)
-            .and_then(EntryInProject::dimension)
-        else {
+        let shown = self.document.scene(scene);
+        let (Some(dimension), Some(shape)) = (
+            shown.and_then(EntryInProject::dimension),
+            shown.and_then(EntryInProject::particle_shape),
+        ) else {
             let error = internal_error!("previewing scene {scene}, which is no particle scene");
             return self.fail_to_start_compile(error, None);
         };
@@ -300,6 +303,7 @@ impl EditorState {
             ui_graph,
             previewed: PreviewedPart::ParticleScene {
                 dimension,
+                shape,
                 rules,
                 packs,
             },
@@ -908,6 +912,8 @@ pub(crate) fn role_values(
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
         InheritedRole::TickProgress => Ok(Value::Normalized(Clock::FULLY_ADVANCED_TICK_PROGRESS)),
         InheritedRole::Placement => Ok(Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT))),
+        // Outside any particle scene, which provides its own.
+        InheritedRole::ParticleShape => Ok(ParticleShape::default().to_value()),
     })
 }
 

@@ -283,7 +283,7 @@ fn filter_editor(
             )
         })
         .inner;
-    response.on_hover_text("A WGSL boolean expression over the particle's attributes, each named as rule code names it - position, velocity, age, lifetime, color, radius, opacity... - and over the columns its Spawn from Table nodes copy into their particles, by their name.");
+    response.on_hover_text("A WGSL boolean expression over the particle's attributes, each named as rule code names it - position, velocity, age, lifetime, color, size, opacity... - and over the columns its Spawn from Table nodes copy into their particles, by their name.");
     if let Some(text) = committed {
         commands.push(set_filter(filter.sources.clone(), Some(text)));
     }

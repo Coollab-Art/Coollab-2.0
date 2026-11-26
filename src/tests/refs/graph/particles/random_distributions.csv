@@ -1,4 +1,4 @@
-element_id,lifetime,radius,opacity
+element_id,lifetime,rotation,opacity
 0,1,1,1
 1,1,1,1
 2,1,1,1

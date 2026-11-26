@@ -136,7 +136,7 @@ fn vector(x: f64, y: f64) -> Value {
     Value::Vector2(Vector2Value(DVec2::new(x, y)))
 }
 
-/// Points parsed from `CSV`, each with its radius, and their Table's type.
+/// Points parsed from `CSV`, each with its size, and their Table's type.
 fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |id: &str, kind| -> Result<Member> {
         Ok(Member {
@@ -148,7 +148,7 @@ fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Tabl
     let table = Table::new(
         vec![
             column("position", TypeKind::Vector2)?,
-            column("radius", TypeKind::Number)?,
+            column("size", TypeKind::Vector2)?,
         ],
         vec![],
     )?;
@@ -159,15 +159,15 @@ fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Tabl
     Ok((graph.add_node(parse), table))
 }
 
-const CSV: &str = r"position_x,position_y,radius
--0.6,0.3,0.05
--0.3,0.5,0.05
-0,0.2,0.05
-0.3,0.6,0.05
-0.6,0.4,0.05
--0.5,-0.2,0.05
--0.1,-0.4,0.05
-0.2,-0.1,0.05
-0.5,-0.3,0.05
-0.1,0.4,0.05
+const CSV: &str = r"position_x,position_y,size_x,size_y
+-0.6,0.3,0.1,0.1
+-0.3,0.5,0.1,0.1
+0,0.2,0.1,0.1
+0.3,0.6,0.1,0.1
+0.6,0.4,0.1,0.1
+-0.5,-0.2,0.1,0.1
+-0.1,-0.4,0.1,0.1
+0.2,-0.1,0.1,0.1
+0.5,-0.3,0.1,0.1
+0.1,0.4,0.1,0.1
 ";

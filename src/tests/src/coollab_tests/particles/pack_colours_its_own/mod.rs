@@ -18,7 +18,7 @@ use glam::DVec2;
 use runtime::{NodeId, ValueKey};
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{ColorValue, Value, Vector2Value};
-use slots::{SlotId, SlotPath, SlotType};
+use slots::{ParticleShape, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -115,6 +115,7 @@ fn scenes(host: UiGraph, fountain: UiGraph) -> Result<CallableScenes> {
     let fountain = Arc::new(ParticleScene::new(
         fountain,
         Dimension::Two,
+        ParticleShape::Disk,
         scenes.clone(),
         rules.clone(),
         ParticleScenes::new(),
@@ -126,7 +127,14 @@ fn scenes(host: UiGraph, fountain: UiGraph) -> Result<CallableScenes> {
         fountain.clone(),
     ));
     let packs = ParticleScenes::from([(FOUNTAIN, fountain)]);
-    let host = ParticleScene::new(host, Dimension::Two, scenes.clone(), rules, packs);
+    let host = ParticleScene::new(
+        host,
+        Dimension::Two,
+        ParticleShape::Disk,
+        scenes.clone(),
+        rules,
+        packs,
+    );
     scenes.insert_keeping_compiles(CallableScene::from_source(
         HOST,
         "host",

@@ -1,10 +1,12 @@
 //! What a rule's WGSL declares: its stage functions, recognized by name, each reading the fields
 //! of its input struct and writing those of its output struct, under the closed convention - a
-//! field is a role, `force`, or one of the rule's custom attributes.
+//! field is a role, `force`, `normalized_age`, `base_size`, `scale`, or one of the rule's custom
+//! attributes.
 
 use super::generated::{
     RANDOM, built_in_functions_wgsl, built_in_names, slot_function_names, slot_functions_wgsl,
 };
+use super::shape::shape_declaration_wgsl;
 use super::taint::{StageReach, slots_reaching_result};
 use super::{
     DeclaredAttribute, Dimension, Need, ParticleRuleSource, attribute_encoding_of,
@@ -17,7 +19,7 @@ use naga::{Block, Function, Handle, Module, Scalar, ScalarKind, Span, Statement,
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
     Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, FloatWidth, InputSlot,
-    InputSlotContract, Interface, SimpleType, SlotId, TypeKind,
+    InputSlotContract, Interface, ParticleShape, SimpleType, SlotId, TypeKind,
 };
 use std::collections::{HashMap, HashSet};
 use strum::IntoEnumIterator;
@@ -29,6 +31,10 @@ use utils::{
 const FORCE_FIELD: &str = "force";
 /// The field a stage reads its particle's normalized age from (`Field::NormalizedAge`).
 const NORMALIZED_AGE_FIELD: &str = "normalized_age";
+/// The field of the size a particle is born with (`Field::BaseSize`).
+const BASE_SIZE_FIELD: &str = "base_size";
+/// The field of the multiplier of its size over its life (`Field::Scale`).
+const SCALE_FIELD: &str = "scale";
 
 /// A rule's stages, declared in the order a tick runs them: [`ReflectedRule::stages`] is sorted by
 /// it.
@@ -115,8 +121,24 @@ pub enum Field {
     /// once its lifetime is over, 0 all along for a particle living forever. Derived, never
     /// stored: read only.
     NormalizedAge,
+    /// The size a particle is born with, which its `size` is, times its `scale`. A `Vec`.
+    BaseSize,
+    /// The multiplier of its `base_size` over its life, its `size` the product. A `Vec`.
+    Scale,
     /// One of the rule's own attributes.
     Custom(SlotId),
+}
+
+impl Field {
+    /// The role whose `drive_<role>` toggle turns a rule's writes of it on and off: its own, and
+    /// `size`'s for its two parts; `None` for a field no toggle drives.
+    pub fn driven_by(&self) -> Option<ElementRole> {
+        match self {
+            Field::Role(role) => Some(*role),
+            Field::BaseSize | Field::Scale => Some(ElementRole::Size),
+            Field::Force | Field::NormalizedAge | Field::Custom(_) => None,
+        }
+    }
 }
 
 /// A stage's input or output struct, by the name its rule gave it (the entry point names it).
@@ -368,6 +390,8 @@ fn is_named(field: &Field, name: &str) -> bool {
         Field::Role(role) => role.slot_id().as_str() == name,
         Field::Force => name == FORCE_FIELD,
         Field::NormalizedAge => name == NORMALIZED_AGE_FIELD,
+        Field::BaseSize => name == BASE_SIZE_FIELD,
+        Field::Scale => name == SCALE_FIELD,
         Field::Custom(id) => id.as_str() == name,
     }
 }
@@ -381,7 +405,13 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
     }
     for attribute in &source.attributes {
         let id = attribute.id.as_str();
-        if ElementRole::named(id).is_some() || id == FORCE_FIELD || id == NORMALIZED_AGE_FIELD {
+        let built_in = [
+            FORCE_FIELD,
+            NORMALIZED_AGE_FIELD,
+            BASE_SIZE_FIELD,
+            SCALE_FIELD,
+        ];
+        if ElementRole::named(id).is_some() || built_in.contains(&id) {
             return Err(user_error!("the attribute `{id}` is named like a role")
                 .fix("rename it: a role's field already means that role"));
         }
@@ -468,11 +498,13 @@ fn reflect_in_dimension(
 ) -> Result<DimensionReflection> {
     verify_input_names(inputs, dimension)?;
     let slot_functions_wgsl = slot_functions_wgsl(inputs)?;
+    // Whatever shape its system has: a rule only branches on it.
     let text = format!(
-        "{}\n{slot_functions_wgsl}{}{}",
+        "{}\n{slot_functions_wgsl}{}{}{}",
         source.wgsl,
         built_in_functions_wgsl("0.0", dimension),
-        dimension.aliases_wgsl()
+        dimension.aliases_wgsl(),
+        shape_declaration_wgsl(ParticleShape::default())
     );
     let (module, _) = parse_validated_wgsl(&text, "the rule")?;
     let mut reader = StageReader {
@@ -808,10 +840,7 @@ fn record_slot_uses(stage: &Stage, reach: &StageReach, slot_uses: &mut [SlotUse]
     for (index, slots) in reach.fields.iter().enumerate() {
         let role = (stage.output.as_ref())
             .and_then(|output| output.fields.get(index))
-            .and_then(|field| match field {
-                Field::Role(role) => Some(*role),
-                Field::Force | Field::NormalizedAge | Field::Custom(_) => None,
-            });
+            .and_then(Field::driven_by);
         for slot in slots {
             if let Some(slot_use) = slot_uses.get_mut(*slot) {
                 match role {
@@ -991,6 +1020,11 @@ impl StageReader<'_> {
                 return Err(user_error!("a rule writes a particle's `element_id`")
                     .fix("read it only: it identifies the particle for its whole life"));
             }
+            if role == ElementRole::Size && side == Side::Output {
+                return Err(user_error!("a rule writes a particle's `size`").fix(
+                    "write `base_size` (the size it is born with) or `scale` (a multiplier over its life)",
+                ));
+            }
             verify_type(role_encoding(role, self.dimension))?;
             return Ok(Field::Role(role));
         }
@@ -1009,6 +1043,14 @@ impl StageReader<'_> {
             }
             verify_type(Encoding::Number(FloatWidth::F32))?;
             return Ok(Field::NormalizedAge);
+        }
+        if name == BASE_SIZE_FIELD || name == SCALE_FIELD {
+            verify_type(self.dimension.vec_encoding())?;
+            return Ok(if name == BASE_SIZE_FIELD {
+                Field::BaseSize
+            } else {
+                Field::Scale
+            });
         }
         let Some(attribute) =
             (self.attributes.iter()).find(|attribute| attribute.id.as_str() == name)
@@ -1072,11 +1114,13 @@ fn custom_attribute(
     })
 }
 
-/// A `drive_<role>` toggle per role a stage writes, in the roles' order.
+/// A `drive_<role>` toggle per role a stage writes, in the roles' order: `size`'s for its parts.
 fn drive_toggles(stages: &[Stage]) -> Vec<InputSlot> {
     let written = |role: ElementRole| {
         stages.iter().any(|stage| {
-            (stage.output.as_ref()).is_some_and(|output| output.fields.contains(&Field::Role(role)))
+            (stage.output.as_ref()).is_some_and(|output| {
+                (output.fields.iter()).any(|field| field.driven_by() == Some(role))
+            })
         })
     };
     ElementRole::iter()

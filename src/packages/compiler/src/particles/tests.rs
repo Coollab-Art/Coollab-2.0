@@ -96,6 +96,37 @@ fn init() -> Out { return Out(0u); }
     assert!(reflect(wgsl, &[], &[]).is_err());
 }
 
+/// `size` is computed from `base_size` and `scale`: a stage reads it, never writes it.
+#[test]
+fn a_rule_reads_size_but_writes_its_parts() {
+    let reading = r"
+struct In { size: Vec }
+struct Out { opacity: f32 }
+fn evolve(p: In) -> Out { return Out(p.size.x); }
+";
+    assert!(reflect(reading, &[], &[]).is_ok());
+    let writing = r"
+struct Out { size: Vec }
+fn init() -> Out { return Out(Vec(0.1)); }
+";
+    assert!(reflect(writing, &[], &[]).is_err());
+    let writing_its_parts = r"
+struct Out { base_size: Vec, scale: Vec }
+fn init() -> Out { return Out(Vec(0.1), Vec(2.0)); }
+";
+    assert!(reflect(writing_its_parts, &[], &[]).is_ok());
+}
+
+/// Rules branch on the system's shape, whatever it is: the constant is declared to them.
+#[test]
+fn a_rule_reads_the_particles_shape() {
+    let wgsl = r"
+struct Out { opacity: f32 }
+fn init() -> Out { return Out(select(1.0, 0.5, PARTICLE_SHAPE_IS_BOX)); }
+";
+    assert!(reflect(wgsl, &[], &[]).is_ok());
+}
+
 #[test]
 fn a_custom_attribute_of_two_types_is_refused() {
     let wgsl = r"
@@ -529,19 +560,16 @@ fn toggle(id: &str) -> Condition {
 #[test]
 fn write_modes_name_attributes_the_rule_writes_and_never_force() {
     let wgsl = r"
-struct Out { radius: f32, age: f32 }
-fn evolve() -> Out { return Out(0.99, 0.1); }
+struct Out { scale: Vec, age: f32 }
+fn evolve() -> Out { return Out(Vec(0.99), 0.1); }
 struct ForceOut { force: Vec }
 fn force() -> ForceOut { return ForceOut(Vec()); }
 ";
     let mut good = source(wgsl, &[], &[]);
-    good.multiply = vec![id("radius")];
+    good.multiply = vec![id("scale")];
     good.add = vec![id("age")];
     let rule = reflect_rule(&good).unwrap();
-    assert_eq!(
-        rule.write_mode(&Field::Role(ElementRole::Radius)),
-        WriteMode::Multiply
-    );
+    assert_eq!(rule.write_mode(&Field::Scale), WriteMode::Multiply);
     assert_eq!(
         rule.write_mode(&Field::Role(ElementRole::Age)),
         WriteMode::Add
@@ -549,7 +577,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
 
     for (multiply, add) in [
         (vec![id("force")], vec![]),
-        (vec![id("radius")], vec![id("radius")]),
+        (vec![id("scale")], vec![id("scale")]),
         (vec![id("opacity")], vec![]),
     ] {
         let mut bad = source(wgsl, &[], &[]);
@@ -563,7 +591,7 @@ fn force() -> ForceOut { return ForceOut(Vec()); }
 fn hard_is_for_a_rule_defining_constrain() {
     let mut not_a_constraint = source(
         r"
-struct Out { radius: f32 }
+struct Out { opacity: f32 }
 fn evolve() -> Out { return Out(1.0); }
 ",
         &[],
@@ -588,7 +616,7 @@ fn constrain(p: In) -> Out { return Out(fract(p.position)); }
 fn a_minimum_rate_is_a_positive_frequency() {
     let mut rule = source(
         r"
-struct Out { radius: f32 }
+struct Out { opacity: f32 }
 fn evolve() -> Out { return Out(1.0); }
 ",
         &[],

@@ -38,7 +38,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             MinRateFrom::Rules,
         )?;
         let mut inputs = Vec::new();
-        for (sprayer, count, x, size) in [(1, 2, -0.6, 0.07), (2, 4, 0.6, 0.03)] {
+        for (sprayer, count, x, size) in [(1, 2, -0.6, 0.14), (2, 4, 0.6, 0.06)] {
             inputs.extend([
                 (sprayer, "count", Value::Integer(IntegerValue(count))),
                 (

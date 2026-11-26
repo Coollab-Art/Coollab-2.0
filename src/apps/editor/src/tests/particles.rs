@@ -11,7 +11,7 @@ use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::runtime::ReadCounters;
 use crate::command::commands::scene::NewScene;
 use crate::command::commands::{Placing, SceneToRun, debug_options, preview};
-use crate::command::commands::{canvas, project, scene, table};
+use crate::command::commands::{canvas, history, project, scene, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
 use crate::document::{NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id};
@@ -30,7 +30,7 @@ use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
 use slots::prelude::{FrequencyValue, Value};
-use slots::{EditingSpec, ElementRole, SlotId, SlotType, TypeKind};
+use slots::{EditingSpec, ElementRole, ParticleShape, SlotId, SlotType, TypeKind};
 use std::collections::BTreeSet;
 
 const SPRAY: &str = "spray.clbparticlerule";
@@ -86,6 +86,38 @@ fn a_particle_scene_holds_its_rule_across_a_restart() {
         UiNodeKind::Rule(_)
     ));
     assert_eq!(document.authored_scene_count(), 2);
+}
+
+/// A particle scene's particles are disks until set otherwise: setting their shape recompiles
+/// the scene, undoes, and holds across a restart.
+#[test]
+fn the_particles_shape_recompiles_and_holds_across_a_restart() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
+    let shape = |editor: &TestEditor| {
+        (editor.document().scene(particles))
+            .and_then(|scene| scene.particle_shape())
+            .unwrap()
+    };
+    let key = |editor: &TestEditor| editor.document().compiled_scene_key(particles).unwrap();
+    assert_eq!(shape(&editor), ParticleShape::Disk);
+    let before = key(&editor);
+
+    editor
+        .run_command(scene::SetParticleShape {
+            scene: particles,
+            shape: ParticleShape::Box,
+        })
+        .unwrap();
+    assert_eq!(shape(&editor), ParticleShape::Box);
+    assert_ne!(key(&editor), before);
+    editor.run_command(history::Undo).unwrap();
+    assert_eq!(shape(&editor), ParticleShape::Disk);
+    editor.run_command(history::Redo).unwrap();
+
+    let editor = editor.restart();
+    assert_eq!(shape(&editor), ParticleShape::Box);
 }
 
 #[test]
@@ -249,7 +281,7 @@ fn an_edited_rule_file_updates_its_copy() {
     editor.settle();
     assert_eq!(
         input_names(&editor, spray),
-        ["speed", "size", "drive_velocity", "drive_radius"]
+        ["speed", "size", "drive_velocity", "drive_size"]
     );
 }
 
@@ -577,7 +609,7 @@ fn an_edited_rule_file_is_followed() {
     editor.settle();
     assert_eq!(
         input_names(&editor, spray),
-        ["speed", "size", "drive_velocity", "drive_radius"]
+        ["speed", "size", "drive_velocity", "drive_size"]
     );
 }
 

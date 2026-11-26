@@ -36,15 +36,15 @@ const COLUMNS: u32 = 400;
 const ROWS: u32 = 250;
 /// How far Boids reads a particle's neighbors: about twenty of them, at this density.
 const NEIGHBOR_RADIUS: f64 = 0.02;
-/// How large each particle is drawn, its Table's `radius`.
-const SPRITE_RADIUS: f64 = 0.003;
+/// How large each particle is drawn, its Table's `size` on each side.
+const SPRITE_SIZE: f64 = 0.006;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let table = Table::new(
         vec![
             column("position", TypeKind::Vector2)?,
-            column("radius", TypeKind::Number)?,
+            column("size", TypeKind::Vector2)?,
         ],
         vec![],
     )?;
@@ -112,15 +112,16 @@ fn column(id: &str, kind: TypeKind) -> Result<Member> {
 }
 
 /// `COLUMNS` by `ROWS` points on a jittered lattice over the image, each moved off its lattice
-/// point by a fixed amount of its own, drawn `SPRITE_RADIUS` large.
+/// point by a fixed amount of its own, drawn `SPRITE_SIZE` large.
 fn csv() -> String {
-    let mut csv = String::from("position_x,position_y,radius\n");
+    let mut csv = String::from("position_x,position_y,size_x,size_y\n");
     for row in 0..ROWS {
         for column in 0..COLUMNS {
             let wobble = |seed: u32| f64::from((row * 7 + column * 13 + seed) % 11) * 0.0008;
             let x = -1.78 + 3.56 * f64::from(column) / f64::from(COLUMNS) + wobble(0);
             let y = -1.0 + 2.0 * f64::from(row) / f64::from(ROWS) + wobble(3);
-            writeln!(csv, "{x:.5},{y:.5},{SPRITE_RADIUS}").expect("writing to a String");
+            writeln!(csv, "{x:.5},{y:.5},{SPRITE_SIZE},{SPRITE_SIZE}")
+                .expect("writing to a String");
         }
     }
     csv

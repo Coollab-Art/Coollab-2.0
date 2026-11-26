@@ -1,18 +1,21 @@
-//! The shown scene's properties, with nothing selected: its name, what the
-//! nodes menu files and finds it by - its categories, suggested from the
-//! entries sharing its spots in the menu, and its keywords - and its
-//! description.
+//! The shown scene's properties, with nothing selected: its name, a particle
+//! scene's dimension and the shape of its particles, what the nodes menu
+//! files and finds it by - its categories, suggested from the entries sharing
+//! its spots in the menu, and its keywords - and its description.
 
 use crate::command::CommandQueue;
 use crate::command::commands::scene;
 use crate::document::{Document, EntryInProject, SceneId};
 use crate::placeable;
 use crate::widgets::{Lines, cached, chips_field, text_field_committed_on_blur};
+use compiler::particles::Dimension;
 use coollab_scenes::{EntrySpot, GroupBox, SceneLibrary, SpotPlace};
 use egui::Ui;
 use scene_format::EntryMetadata;
+use slots::{EnumValueBridge, ParticleShape};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use strum::IntoEnumIterator;
 
 pub fn show_scene(
     ui: &mut Ui,
@@ -26,6 +29,9 @@ pub fn show_scene(
     };
     ui.heading("Scene");
     name_field(ui, shown, id, commands);
+    if let (Some(dimension), Some(shape)) = (shown.dimension(), shown.particle_shape()) {
+        particle_fields(ui, dimension, shape, id, commands);
+    }
     let metadata = shown.metadata();
     let set_metadata = |metadata: EntryMetadata| scene::SetMetadata {
         scene: id,
@@ -90,6 +96,37 @@ fn name_field(ui: &mut Ui, shown: &EntryInProject, id: SceneId, commands: &mut C
     if let Some(name) = committed.filter(|name| !name.is_empty()) {
         commands.push(scene::Rename { scene: id, name });
     }
+}
+
+/// A particle scene's dimension, which it keeps from when it was made, and
+/// the shape of its particles.
+fn particle_fields(
+    ui: &mut Ui,
+    dimension: Dimension,
+    shape: ParticleShape,
+    id: SceneId,
+    commands: &mut CommandQueue,
+) {
+    ui.label(format!("Dimension: {}", dimension.label()));
+    ui.horizontal(|ui| {
+        ui.label("Shape").on_hover_text(
+            "What its particles are for its physics, which its renderers draw by default: the ellipse or the rectangle of sides their size",
+        );
+        egui::ComboBox::from_id_salt(("particle_shape", id))
+            .selected_text(shape.label())
+            .show_ui(ui, |ui| {
+                for option in ParticleShape::iter() {
+                    if ui.selectable_label(option == shape, option.label()).clicked()
+                        && option != shape
+                    {
+                        commands.push(scene::SetParticleShape {
+                            scene: id,
+                            shape: option,
+                        });
+                    }
+                }
+            });
+    });
 }
 
 /// The categories of the entries sharing one of the scene's spots in the

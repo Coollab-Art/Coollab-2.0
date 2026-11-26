@@ -13,13 +13,15 @@ use super::{
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::UiNodePath;
 use runtime::operations::prelude::StateId;
-use slots::{ElementRole, Encoding, IntWidth, SlotId};
+use slots::{ElementRole, Encoding, IntWidth, ParticleShape, SlotId};
 use std::collections::{BTreeMap, HashSet};
 use utils::{OptionExt, Result, internal_error, user_error};
 
 /// What a system is made of.
 pub struct SystemSource<'a> {
     pub dimension: Dimension,
+    /// Declared to its rules (`PARTICLE_SHAPE_IS_BOX`).
+    pub shape: ParticleShape,
     pub rules: Vec<RuleInstance<'a>>,
     /// The "Particles from Table" UiNodes seeding a fixed population: at most one.
     pub populations: Vec<Population>,
@@ -82,9 +84,13 @@ impl SpawnSource {
 }
 
 /// A particle attribute: a role, shared by every rule, a rule instance's custom attribute, a
-/// role-less column of a Table spawner's Table, or a particle's hidden source.
+/// role-less column of a Table spawner's Table, a particle's hidden source, or one of the two parts
+/// of its `size`.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum AttributeKey {
+    /// `size`'s is computed, never written: `base_size * scale`, of [`AttributeKey::BaseSize`] and
+    /// [`AttributeKey::Scale`]. A stage reading it computes it from them; stored, it is the
+    /// product as the kernel storing it left them, for the particle Table and the neighbours.
     Role(ElementRole),
     Custom(UiNodePath, SlotId),
     /// A role-less column of the Tables of the Table spawners copying one of this name
@@ -96,6 +102,13 @@ pub enum AttributeKey {
     /// only when a filter tests it (`ParticleFilter::sources`), on a stage other than `init` or
     /// on a renderer. Folded in a fixed population, whose one source is its population.
     Source,
+    /// The size a particle is born with: what a Table's `size` column gives it, what Init Size
+    /// writes. Never a column of the particle Table, which holds the product, `size`, so no
+    /// renderer applies `scale` twice.
+    BaseSize,
+    /// The multiplier of a particle's `base_size` over its life: what Size over Life writes. Never
+    /// a column of the particle Table.
+    Scale,
 }
 
 impl AttributeKey {
@@ -104,8 +117,50 @@ impl AttributeKey {
     pub fn at_birth(&self) -> AtBirth {
         match self {
             AttributeKey::Role(role) => role_at_birth(*role),
-            AttributeKey::Column(_) => AtBirth::FromItsRow,
-            AttributeKey::Custom(..) | AttributeKey::Source => AtBirth::FromItsPool,
+            AttributeKey::Column(_) | AttributeKey::BaseSize => AtBirth::FromItsRow,
+            AttributeKey::Custom(..) | AttributeKey::Source | AttributeKey::Scale => {
+                AtBirth::FromItsPool
+            }
+        }
+    }
+
+    /// The role whose `drive_<role>` toggle turns a rule's writes of it on and off: its own, and
+    /// `size`'s for its two parts; `None` for an attribute no toggle drives.
+    pub fn driven_by(&self) -> Option<ElementRole> {
+        match self {
+            AttributeKey::Role(role) => Some(*role),
+            AttributeKey::BaseSize | AttributeKey::Scale => Some(ElementRole::Size),
+            AttributeKey::Custom(..) | AttributeKey::Column(_) | AttributeKey::Source => None,
+        }
+    }
+
+    /// The role of the Table column giving it to a particle at birth ([`Self::of_column`]'s); `None`
+    /// for an attribute no column playing a role gives - `size`, computed.
+    pub fn column_role(&self) -> Option<ElementRole> {
+        match self {
+            AttributeKey::Role(ElementRole::Size) => None,
+            AttributeKey::Role(role) => Some(*role),
+            AttributeKey::BaseSize => Some(ElementRole::Size),
+            AttributeKey::Custom(..)
+            | AttributeKey::Column(_)
+            | AttributeKey::Source
+            | AttributeKey::Scale => None,
+        }
+    }
+
+    /// The attribute a Table's column playing `role` gives its particles at birth: a `size`
+    /// column their `base_size`, which their `size` is computed from.
+    pub fn of_column(role: ElementRole) -> Self {
+        match role {
+            ElementRole::Size => AttributeKey::BaseSize,
+            ElementRole::Position
+            | ElementRole::Rotation
+            | ElementRole::Color
+            | ElementRole::Velocity
+            | ElementRole::Age
+            | ElementRole::Lifetime
+            | ElementRole::Opacity
+            | ElementRole::Id => AttributeKey::Role(role),
         }
     }
 
@@ -118,6 +173,8 @@ impl AttributeKey {
             AttributeKey::Custom(rule, id) => format!("custom {rule} {id}"),
             AttributeKey::Column(id) => format!("column {id}"),
             AttributeKey::Source => "source".to_owned(),
+            AttributeKey::BaseSize => "base_size".to_owned(),
+            AttributeKey::Scale => "scale".to_owned(),
         };
         StateId::named(&format!("{purpose} {key}"))
     }
@@ -237,7 +294,11 @@ impl ParticleSystemPlan {
         (self.attributes.iter())
             .filter_map(|attribute| match &attribute.key {
                 AttributeKey::Column(id) => Some((id.clone(), attribute.encoding)),
-                AttributeKey::Role(_) | AttributeKey::Custom(..) | AttributeKey::Source => None,
+                AttributeKey::Role(_)
+                | AttributeKey::Custom(..)
+                | AttributeKey::Source
+                | AttributeKey::BaseSize
+                | AttributeKey::Scale => None,
             })
             .collect()
     }
@@ -498,7 +559,7 @@ fn attributes(
         .map(|population| &population.roles))
     .chain(source.table_spawners.iter().map(|spawner| &spawner.roles));
     for roles in tables {
-        born.extend(roles.iter().map(|role| AttributeKey::Role(*role)));
+        born.extend(roles.iter().map(|role| AttributeKey::of_column(*role)));
     }
     let columns = copied_columns_of(&source.table_spawners);
     born.extend((columns.iter()).map(|(id, _)| AttributeKey::Column(id.clone())));
@@ -540,16 +601,28 @@ fn attributes(
     if mode == Mode::Pool && read.contains(&AttributeKey::Source) {
         born.insert(AttributeKey::Source);
     }
+    // `size` changes where one of its parts does, and its parts are kept wherever it is read.
+    let size = AttributeKey::Role(ElementRole::Size);
+    let size_parts = [AttributeKey::BaseSize, AttributeKey::Scale];
+    if size_parts.iter().any(|part| born.contains(part)) {
+        born.insert(size.clone());
+    }
+    if size_parts.iter().any(|part| updated.contains(part)) {
+        updated.insert(size.clone());
+    }
     for key in born.iter().chain(&updated) {
         let is_public = match key {
             AttributeKey::Role(_) | AttributeKey::Column(_) => true,
             AttributeKey::Custom(id, attribute) => custom_attribute(source, id, attribute)
                 .is_some_and(|declaration| declaration.public),
-            AttributeKey::Source => false,
+            AttributeKey::Source | AttributeKey::BaseSize | AttributeKey::Scale => false,
         };
         if is_public {
             read.insert(key.clone());
         }
+    }
+    if read.contains(&size) {
+        read.extend(size_parts);
     }
 
     let age = AttributeKey::Role(ElementRole::Age);
@@ -595,6 +668,9 @@ fn encoding_of(source: &SystemSource, key: &AttributeKey) -> Option<Encoding> {
             .find(|(copied, _)| copied == id)
             .map(|(_, encoding)| encoding),
         AttributeKey::Source => Some(Encoding::Integer(IntWidth::U32)),
+        AttributeKey::BaseSize | AttributeKey::Scale => {
+            Some(role_encoding(ElementRole::Size, source.dimension))
+        }
     }
 }
 
@@ -654,8 +730,10 @@ fn births(source: &SystemSource) -> Vec<PendingBirth> {
     let columns = |id: &UiNodePath, roles: &[ElementRole]| {
         let mut compositions: BTreeMap<AttributeKey, PendingComposition> = BTreeMap::new();
         for role in roles {
-            (compositions.entry(AttributeKey::Role(*role)).or_default()).starting_value =
-                Some(Writer::Column(id.clone()));
+            (compositions
+                .entry(AttributeKey::of_column(*role))
+                .or_default())
+            .starting_value = Some(Writer::Column(id.clone()));
         }
         compositions
     };
@@ -785,8 +863,8 @@ fn stage_writes(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
         .collect()
 }
 
-/// What `rule` writes in its stage `kind`, its undriven roles dropped; `force` is no attribute,
-/// nor is a `normalized_age`, which no stage writes.
+/// What `rule` writes in its stage `kind`, its undriven roles dropped - `base_size` and `scale`
+/// with `size`'s; `force` is no attribute, nor is a `normalized_age`, which no stage writes.
 pub(super) fn stage_written_fields(
     rule: &RuleInstance,
     kind: StageKind,
@@ -800,15 +878,15 @@ pub(super) fn stage_written_fields(
     };
     (output.fields.iter())
         .filter_map(|field| Some((attribute_key(rule, field)?, field.clone())))
-        .filter(|(key, _)| match key {
-            AttributeKey::Role(role) => !rule.undriven.contains(role),
-            AttributeKey::Custom(..) | AttributeKey::Column(_) | AttributeKey::Source => true,
+        .filter(|(key, _)| {
+            key.driven_by()
+                .is_none_or(|role| !rule.undriven.contains(&role))
         })
         .collect()
 }
 
 /// What `rule` reads in its stage `kind`: a `normalized_age`, the age and the lifetime it derives
-/// from; and what its filter tests there (`filter_reads`). A user error on a filter's condition
+/// from - a `size`, its parts, as the plan adds; and what its filter tests there (`filter_reads`). A user error on a filter's condition
 /// that does not compile (`ParticleFilter::verify`).
 fn stage_reads(
     source: &SystemSource,
@@ -844,7 +922,7 @@ fn input_reads(rule: &RuleInstance, stage: &Stage) -> Vec<AttributeKey> {
                 AttributeKey::Role(ElementRole::Age),
                 AttributeKey::Role(ElementRole::Lifetime),
             ],
-            Field::Role(_) | Field::Force | Field::Custom(_) => {
+            Field::Role(_) | Field::Force | Field::BaseSize | Field::Scale | Field::Custom(_) => {
                 attribute_key(rule, field).into_iter().collect()
             }
         })
@@ -900,6 +978,8 @@ pub(super) fn attribute_key(rule: &RuleInstance, field: &Field) -> Option<Attrib
     match field {
         Field::Role(role) => Some(AttributeKey::Role(*role)),
         Field::Custom(id) => Some(AttributeKey::Custom(rule.id.clone(), id.clone())),
+        Field::BaseSize => Some(AttributeKey::BaseSize),
+        Field::Scale => Some(AttributeKey::Scale),
         Field::Force | Field::NormalizedAge => None,
     }
 }

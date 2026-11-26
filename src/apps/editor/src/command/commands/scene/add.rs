@@ -8,6 +8,7 @@ use coollab_formats::{AuthoredSceneKind, GraphTemplate};
 use scene_format::EntryMetadata;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use slots::ParticleShape;
 use strum::IntoEnumIterator;
 use utils::Result;
 
@@ -64,7 +65,10 @@ impl Command for Add {
             NewScene::Particles { dimension } => vec![Edit::AddScene {
                 id,
                 name,
-                spec: AuthoredSceneSpec::Particles { dimension },
+                spec: AuthoredSceneSpec::Particles {
+                    dimension,
+                    shape: ParticleShape::default(),
+                },
                 metadata: EntryMetadata::default(),
             }],
         };

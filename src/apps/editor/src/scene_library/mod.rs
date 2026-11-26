@@ -317,7 +317,7 @@ mod tests {
     use coollab_scenes::{CopySource, SceneCopySource};
     use runtime::{NodeId, UiNodePath};
     use slots::prelude::ColorValue;
-    use slots::{ElementRole, Member, SlotId, SlotType, Table, TypeKind};
+    use slots::{ElementRole, Member, ParticleShape, SlotId, SlotType, Table, TypeKind};
     use std::collections::HashSet;
     use std::sync::Arc;
 
@@ -548,6 +548,7 @@ void main() { gl_FragColor = vec4(1.0); }
             );
             let source = SystemSource {
                 dimension: Dimension::Three,
+                shape: ParticleShape::Disk,
                 rules: vec![RuleInstance {
                     id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
                     rule: &rule,

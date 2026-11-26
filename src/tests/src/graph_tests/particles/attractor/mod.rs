@@ -2,7 +2,8 @@
 //! image (Spawn at Rate, Init Position in Box), each drifting off in a direction of its own (Init
 //! Velocity at Random), pulled toward a point right of the centre (Attractor) and slowed (Drag), so
 //! they settle around it rather than orbit it, turning from yellow to red and shrinking over the
-//! lives Init Lifetime gives them (Color over Life, Radius over Life), dying at their end. Frame 90
+//! lives Init Lifetime gives them (Color over Life, Size over Life from the size Init Size gives
+//! them), dying at their end. Frame 90
 //! shows a cluster around the point, of the particles longest pulled, smaller and redder, the
 //! yellow newborns still spread over the image - which only the attraction can gather: without it,
 //! they would drift apart.
@@ -50,11 +51,12 @@ fn attractor() -> Result<Box<dyn ErasedDataNode>> {
     let velocity = rule(3, shipped!("Init Velocity at Random"))?;
     let attractor = rule(4, shipped!("Attractor"))?;
     let lifetime = rule(6, shipped!("Init Lifetime"))?;
+    let size = rule(7, shipped!("Init Size"))?;
     let color = rule(8, shipped!("Color over Life"))?;
-    let radius = rule(9, shipped!("Radius over Life"))?;
+    let shrink = rule(9, shipped!("Size over Life"))?;
     let drag = rule(10, shipped!("Drag"))?;
     let rules = vec![
-        spawn, position, velocity, attractor, lifetime, color, radius, drag,
+        spawn, position, velocity, attractor, lifetime, size, color, shrink, drag,
     ];
     let particles = {
         let mut system = DtnParticleSystem::new(
@@ -76,8 +78,9 @@ fn attractor() -> Result<Box<dyn ErasedDataNode>> {
                 (4, "center", vector(0.4, 0.0)),
                 (4, "strength", number(1.5)),
                 (6, "lifetime", number(2.5)),
-                (9, "start", number(0.03)),
-                (9, "end", number(0.015)),
+                (7, "size", number(0.06)),
+                (9, "start", number(1.0)),
+                (9, "end", number(0.5)),
                 (10, "amount", number(1.0)),
             ],
         )?;

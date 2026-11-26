@@ -52,8 +52,6 @@ pub fn role_at_birth(role: ElementRole) -> AtBirth {
         | ElementRole::Color
         | ElementRole::Velocity
         | ElementRole::Lifetime
-        | ElementRole::Radius
-        | ElementRole::Scale
         | ElementRole::Size
         | ElementRole::Opacity => AtBirth::FromItsRow,
         ElementRole::Id | ElementRole::Age => AtBirth::FromItsPool,
@@ -63,7 +61,7 @@ pub fn role_at_birth(role: ElementRole) -> AtBirth {
 /// The encoding `role` is stored in, in `dimension`.
 pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
     match role {
-        ElementRole::Position | ElementRole::Velocity | ElementRole::Scale => {
+        ElementRole::Position | ElementRole::Velocity | ElementRole::Size => {
             dimension.vec_encoding()
         }
         ElementRole::Rotation => dimension.rotation_encoding(),
@@ -71,10 +69,9 @@ pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
         // Until the colour role has a colour space, its components are taken as linear: an
         // authored sRGB colour shows brighter than written, accepted until then.
         ElementRole::Color => Encoding::Vector4(FloatWidth::F32),
-        ElementRole::Opacity | ElementRole::Age | ElementRole::Lifetime | ElementRole::Radius => {
+        ElementRole::Opacity | ElementRole::Age | ElementRole::Lifetime => {
             Encoding::Number(FloatWidth::F32)
         }
-        ElementRole::Size => Encoding::Vector2(FloatWidth::F32),
         ElementRole::Id => Encoding::Integer(IntWidth::U32),
     }
 }
@@ -92,13 +89,13 @@ pub fn role_default_wgsl(role: ElementRole, dimension: Dimension) -> Result<Stri
         ElementRole::Position | ElementRole::Velocity | ElementRole::Age | ElementRole::Id => {
             format!("{ty}()")
         }
-        ElementRole::Scale | ElementRole::Opacity | ElementRole::Size | ElementRole::Color => {
-            format!("{ty}(1.0)")
-        }
-        // A radius of a hundredth of the image's height, the image being 2 units tall: a few
-        // hundred particles read as dots apart, none hiding the image, from the first particle a
-        // spawner throws.
-        ElementRole::Radius => format!("{ty}(0.02)"),
+        ElementRole::Opacity | ElementRole::Color => format!("{ty}(1.0)"),
+        // What it is computed as, of what its two parts are when nothing writes them.
+        ElementRole::Size => format!(
+            "({} * {})",
+            base_size_default_wgsl(dimension)?,
+            scale_default_wgsl(dimension)?
+        ),
         ElementRole::Rotation => match dimension {
             Dimension::Two => format!("{ty}()"),
             // The identity quaternion: no axis, a real part of 1.
@@ -108,6 +105,25 @@ pub fn role_default_wgsl(role: ElementRole, dimension: Dimension) -> Result<Stri
         // one cross the image, short enough that a spawner left alone does not fill its pool.
         ElementRole::Lifetime => format!("{ty}(5.0)"),
     })
+}
+
+/// The size a particle is born with when nothing writes its `base_size`, as WGSL of a `Vec`: a
+/// fiftieth of the image's height, the image being 2 units tall - a few hundred particles read as
+/// dots apart, none hiding the image, from the first particle a spawner throws.
+pub fn base_size_default_wgsl(dimension: Dimension) -> Result<String> {
+    Ok(format!(
+        "{}(0.04)",
+        attribute_wgsl_type(dimension.vec_encoding())?
+    ))
+}
+
+/// The multiplier of a particle's `base_size` when nothing writes its `scale`, as WGSL of a `Vec`:
+/// none.
+pub fn scale_default_wgsl(dimension: Dimension) -> Result<String> {
+    Ok(format!(
+        "{}(1.0)",
+        attribute_wgsl_type(dimension.vec_encoding())?
+    ))
 }
 
 /// The column of `table` playing `role`, if any. A user error when it holds something else than

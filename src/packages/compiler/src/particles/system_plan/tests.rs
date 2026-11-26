@@ -3,7 +3,7 @@ use crate::particles::{
     DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, neighbors_within_radius,
     radius_inputs, reflect_rule, ui_node_path,
 };
-use slots::FloatWidth;
+use slots::{FloatWidth, ParticleShape};
 
 const SPRAY: &str = r"
 struct SpawnOut { position: Vec, velocity: Vec }
@@ -277,6 +277,103 @@ fn attributes_are_folded_read_only_or_read_write_by_who_writes_them() {
     assert_eq!(storage(ElementRole::Color), None);
 }
 
+const SIZE_OVER_LIFE: &str = r"
+struct EvolveIn { normalized_age: f32 }
+struct EvolveOut { scale: Vec }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(Vec(1.0 - p.normalized_age)); }
+";
+
+/// Reading `size` stores its two parts, which it is computed from, and a system storing one of
+/// them stores `size`, its particle Table's column; one neither reading nor writing them stores
+/// none of the three.
+#[test]
+fn size_is_stored_with_its_parts() {
+    const READS_SIZE: &str = r"
+struct EvolveIn { size: Vec }
+struct EvolveOut { opacity: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.size.x); }
+";
+    let storage_in = |plan: &ParticleSystemPlan, key: AttributeKey| {
+        (plan.attributes.iter())
+            .find(|attribute| attribute.key == key)
+            .map(|attribute| attribute.storage)
+    };
+    let size = AttributeKey::Role(ElementRole::Size);
+    let reads_size = rule(READS_SIZE);
+    let reading =
+        plan_particle_system(&system(vec![instance(1, &reads_size)], vec![unseeded()])).unwrap();
+    assert_eq!(
+        storage_in(&reading, AttributeKey::BaseSize),
+        Some(Storage::Folded)
+    );
+    assert_eq!(
+        storage_in(&reading, AttributeKey::Scale),
+        Some(Storage::Folded)
+    );
+    let shrink = rule(SIZE_OVER_LIFE);
+    let shrinking =
+        plan_particle_system(&system(vec![instance(1, &shrink)], vec![unseeded()])).unwrap();
+    assert_eq!(
+        storage_in(&shrinking, AttributeKey::Scale),
+        Some(Storage::ReadWrite)
+    );
+    assert_eq!(
+        storage_in(&shrinking, size.clone()),
+        Some(Storage::ReadWrite)
+    );
+    let fade = rule(FADE);
+    let fading = plan_particle_system(&system(vec![instance(1, &fade)], vec![unseeded()])).unwrap();
+    for key in [size, AttributeKey::BaseSize, AttributeKey::Scale] {
+        assert_eq!(storage_in(&fading, key), None);
+    }
+}
+
+/// A Table's `size` column is the size its particles are born with, their `base_size`, which a
+/// rule's Set writes over: their `size` is computed.
+#[test]
+fn a_size_column_gives_the_base_size() {
+    const INIT_SIZE: &str = r"
+struct InitOut { base_size: Vec }
+fn init() -> InitOut { return InitOut(Vec(0.1)); }
+";
+    let init = rule(INIT_SIZE);
+    let mut spawner = table_spawner(5, Vec::new());
+    spawner.roles.push(ElementRole::Size);
+    let source = SystemSource {
+        table_spawners: vec![spawner],
+        ..system(vec![], vec![])
+    };
+    let plan = plan_particle_system(&source).unwrap();
+    let birth = &plan.births[0];
+    assert_eq!(
+        birth.compositions[&AttributeKey::BaseSize].set,
+        Some(Writer::Column(id(5)))
+    );
+    assert!(
+        !(birth.compositions).contains_key(&AttributeKey::Role(ElementRole::Size)),
+        "{birth:?}"
+    );
+    let source = SystemSource {
+        rules: vec![instance(1, &init)],
+        ..source
+    };
+    let plan = plan_particle_system(&source).unwrap();
+    assert_eq!(
+        plan.births[0].compositions[&AttributeKey::BaseSize].set,
+        Some(Writer::Rule(id(1), StageKind::Init))
+    );
+}
+
+/// A rule's writes of `base_size` and `scale` are driven by its `drive_size` toggle.
+#[test]
+fn size_s_toggle_drives_its_parts() {
+    let shrink = rule(SIZE_OVER_LIFE);
+    let mut undriven = instance(1, &shrink);
+    undriven.undriven = HashSet::from([ElementRole::Size]);
+    let plan = plan_particle_system(&system(vec![undriven], vec![unseeded()])).unwrap();
+    assert!(plan.evolve_compositions.is_empty(), "{plan:?}");
+}
+
 #[test]
 fn integration_runs_only_with_a_force_or_velocity_writer() {
     let (fade, gravity) = (rule(FADE), rule(GRAVITY));
@@ -414,11 +511,11 @@ fn constrain(p: In) -> Out { return Out(p.position); }
 #[test]
 fn rules_multiplying_what_they_read_compose_rather_than_wait() {
     const SHRINK: &str = r"
-struct EvolveIn { radius: f32 }
-struct EvolveOut { radius: f32 }
-fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(0.99); }
+struct EvolveIn { scale: Vec }
+struct EvolveOut { scale: Vec }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(Vec(0.99)); }
 ";
-    let shrink = rule_with(SHRINK, |source| source.multiply = vec![slot("radius")]);
+    let shrink = rule_with(SHRINK, |source| source.multiply = vec![slot("scale")]);
     assert!(
         plan_particle_system(&system(
             vec![instance(1, &shrink), instance(2, &shrink)],
@@ -728,6 +825,7 @@ fn unseeded() -> Population {
 fn system<'a>(rules: Vec<RuleInstance<'a>>, populations: Vec<Population>) -> SystemSource<'a> {
     SystemSource {
         dimension: Dimension::Two,
+        shape: ParticleShape::Disk,
         rules,
         populations,
         table_spawners: Vec::new(),

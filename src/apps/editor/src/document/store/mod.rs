@@ -61,7 +61,7 @@ use loro::{
 use scene_format::EntryMetadata;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use slots::Conversion;
+use slots::{Conversion, ParticleShape};
 use std::collections::{BTreeMap, BTreeSet};
 use tables::{ColumnFields, authored_table};
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -75,6 +75,7 @@ const GRAPH: &str = "graph";
 /// The kind of a particle scene.
 const PARTICLES: &str = "particles";
 const DIMENSION: &str = "dimension";
+const SHAPE: &str = "shape";
 /// The kind of a copy, stored as `file`, which documents already
 /// hold.
 const FILE_SCENE: &str = "file";
@@ -167,6 +168,7 @@ enum SourceFields {
         nodes: BTreeMap<String, serde_json::Value>,
         wires: BTreeMap<String, WireFields>,
         dimension: Dimension,
+        shape: ParticleShape,
     },
     File {
         source: CopySource<AssetId>,
@@ -195,11 +197,13 @@ pub(super) fn insert_scene(
     let scene = new_scene(doc, id, name, metadata)?;
     match kind {
         AuthoredSceneSpec::Graph => scene.insert(KIND, GRAPH),
-        AuthoredSceneSpec::Particles { dimension } => {
+        AuthoredSceneSpec::Particles { dimension, shape } => {
             let dimension = to_loro(&dimension)?;
+            let shape = to_loro(&shape)?;
             scene
                 .insert(KIND, PARTICLES)
                 .and_then(|()| scene.insert(DIMENSION, dimension))
+                .and_then(|()| scene.insert(SHAPE, shape))
         }
     }
     .and_then(|()| scene.insert(ORDER, order))
@@ -238,6 +242,13 @@ fn new_scene(doc: &LoroDoc, id: SceneId, name: &str, metadata: &EntryMetadata) -
         .internal_context("could not write a scene")?;
     write_metadata(&child_map_or_inserted(&scene, METADATA)?, metadata)?;
     Ok(scene)
+}
+
+/// The shape of the particles of the particle scene `id`.
+pub(super) fn set_particle_shape(doc: &LoroDoc, id: SceneId, shape: ParticleShape) -> Result<()> {
+    scene(doc, id)?
+        .insert(SHAPE, to_loro(&shape)?)
+        .internal_context("could not write the shape of a particle scene's particles")
 }
 
 pub(super) fn set_follows_origin(doc: &LoroDoc, id: SceneId, follows: bool) -> Result<()> {
@@ -469,9 +480,11 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 nodes,
                 wires,
                 dimension,
+                shape,
             } => EntrySource::Particles {
                 graph: stored_graph(order, nodes, wires)?,
                 dimension,
+                shape,
             },
             SourceFields::File { source } => EntrySource::Copy(source),
             SourceFields::Table {

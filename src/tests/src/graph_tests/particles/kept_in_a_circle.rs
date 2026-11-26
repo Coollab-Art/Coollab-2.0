@@ -2,7 +2,7 @@
 //! atomic count (`DtnAllInOneComputePass::buffer_counted_by`): a Table whose rows only the GPU
 //! counts, drawn as sprites by an indirect draw of that count. Four of the eight points are kept,
 //! the four within 0.6 of the centre. The kept columns are as long as the Table, their slots past
-//! the count at the centre, with the radii of the Table's last rows: a draw of every slot would
+//! the count at the centre, with the sizes of the Table's last rows: a draw of every slot would
 //! add discs at the centre of the image, where no point is.
 
 use crate::Result;
@@ -53,10 +53,10 @@ pub(super) fn kept_in_a_circle(
             member.bundle.connect(points.clone())?;
             let member = graph.add_node(member);
             pass.input_pin(column)?.connect(member.clone())?;
-            // What the GPU appends into, as long as the Table: zeros, but for the radii, the
+            // What the GPU appends into, as long as the Table: zeros, but for the sizes, the
             // Table's own, so that a slot past the count would be drawn, a disc at the centre.
             let kept = match column {
-                "radius" => member,
+                "size" => member,
                 _ => {
                     let mut zeroed = DtnZeroedBuffer::new(element)?;
                     zeroed.length.connect(rows);
@@ -81,7 +81,7 @@ pub(super) fn kept_in_a_circle(
 /// Each column of the Table, and what the shader's array of it holds.
 const COLUMNS: [(&str, Encoding); 3] = [
     ("position", Encoding::Vector2(FloatWidth::F32)),
-    ("radius", Encoding::Number(FloatWidth::F32)),
+    ("size", Encoding::Vector2(FloatWidth::F32)),
     ("element_id", Encoding::Integer(IntWidth::I32)),
 ];
 
@@ -97,7 +97,7 @@ pub(super) fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruc
     let table = Table::new(
         vec![
             column(ElementRole::Position, TypeKind::Vector2)?,
-            column(ElementRole::Radius, TypeKind::Number)?,
+            column(ElementRole::Size, TypeKind::Vector2)?,
             column(ElementRole::Id, TypeKind::Integer)?,
         ],
         vec![],
@@ -110,23 +110,23 @@ pub(super) fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruc
 }
 
 // The image spans -1 to 1 vertically, and wider horizontally. Every value is exact in 32 bits.
-const CSV: &str = r"position_x,position_y,radius,element_id
-0.25,0.25,0.125,10
-0.75,0.5,0.125,20
--0.5,0.125,0.0625,30
--1.0,0.75,0.125,40
--0.25,-0.375,0.09375,50
-0.125,-0.875,0.125,60
-0.5,-0.25,0.0625,70
-1.25,-0.5,0.125,80
+const CSV: &str = r"position_x,position_y,size_x,size_y,element_id
+0.25,0.25,0.25,0.25,10
+0.75,0.5,0.25,0.25,20
+-0.5,0.125,0.125,0.125,30
+-1.0,0.75,0.25,0.25,40
+-0.25,-0.375,0.1875,0.1875,50
+0.125,-0.875,0.25,0.25,60
+0.5,-0.25,0.125,0.125,70
+1.25,-0.5,0.25,0.25,80
 ";
 
 const KEEP_WGSL: &str = r"
 @group(0) @binding(0) var<storage, read> position: array<vec2f>;
-@group(0) @binding(1) var<storage, read> radius: array<f32>;
+@group(0) @binding(1) var<storage, read> size: array<vec2f>;
 @group(0) @binding(2) var<storage, read> element_id: array<i32>;
 @group(0) @binding(3) var<storage, read_write> kept_position: array<vec2f>;
-@group(0) @binding(4) var<storage, read_write> kept_radius: array<f32>;
+@group(0) @binding(4) var<storage, read_write> kept_size: array<vec2f>;
 @group(0) @binding(5) var<storage, read_write> kept_element_id: array<i32>;
 @group(0) @binding(6) var<storage, read_write> kept_count: atomic<u32>;
 
@@ -137,7 +137,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     let slot = atomicAdd(&kept_count, 1u);
     kept_position[slot] = position[id.x];
-    kept_radius[slot] = radius[id.x];
+    kept_size[slot] = size[id.x];
     kept_element_id[slot] = element_id[id.x];
 }
 ";

@@ -14,7 +14,7 @@ use glsl_utils::NAGA_STACK_SIZE;
 use runtime::{NodeId, UiNodePath, ValueKey};
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes, SceneId};
 use slots::prelude::{BoolValue, FrequencyValue, Value};
-use slots::{ElementRole, Interface, Role, SlotId, SlotPath, SlotType, TypeKind};
+use slots::{ElementRole, Interface, ParticleShape, Role, SlotId, SlotPath, SlotType, TypeKind};
 use std::sync::Arc;
 use table::{ColumnDeclaration, RowsLocation, TableSource};
 use tasks::{Config, Tasks};
@@ -106,7 +106,7 @@ fn scene_interface(parts: ParticleSceneParts) -> Result<Interface> {
     particle_scene_interface(&ParticleSystemUiNodes::of(parts))
 }
 
-/// A 2D particle scene of `ui_graph`, placing `scenes`, `rules` and the particle scenes
+/// A 2D particle scene of disks of `ui_graph`, placing `scenes`, `rules` and the particle scenes
 /// `packs`.
 fn parts<'a>(
     ui_graph: &'a UiGraph,
@@ -120,6 +120,7 @@ fn parts<'a>(
         rules,
         packs,
         dimension: Dimension::Two,
+        shape: ParticleShape::Disk,
     }
 }
 
@@ -533,6 +534,7 @@ fn a_pack_placing_its_host_is_refused() {
     let host = Arc::new(ParticleScene::new(
         graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })]),
         Dimension::Two,
+        ParticleShape::Disk,
         scenes.clone(),
         rules.clone(),
         ParticleScenes::new(),
@@ -547,6 +549,7 @@ fn a_pack_placing_its_host_is_refused() {
     let pack = Arc::new(ParticleScene::new(
         UiGraph::of_kinds(PACK, vec![UiNodeKind::Scene(SceneCall::new(SCENE))]),
         Dimension::Two,
+        ParticleShape::Disk,
         scenes.clone(),
         rules.clone(),
         ParticleScenes::from([(SCENE, host)]),

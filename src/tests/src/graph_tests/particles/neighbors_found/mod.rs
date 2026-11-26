@@ -1,5 +1,5 @@
 //! The grid finds exactly the particles within a neighbour rule's radius: 1000 particles at
-//! random positions, each carrying in its `radius` how many others are within 1/16 of it,
+//! random positions, each carrying in its `rotation` how many others are within 1/16 of it,
 //! counted on the CPU by comparing every pair. A neighbour rule counts them through the grid and
 //! writes 1 into `opacity` where both counts agree, 0 where not. Read back as a CSV: every flag
 //! 1 - a neighbour missed, or one counted twice (two cells around a particle hashing to one
@@ -40,7 +40,7 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedDataNode>> {
     let table = Table::new(
         vec![
             column("position", TypeKind::Vector2)?,
-            column("radius", TypeKind::Number)?,
+            column("rotation", TypeKind::Number)?,
         ],
         vec![],
     )?;
@@ -114,10 +114,10 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedDataNode>> {
 
 /// Counts each particle's neighbours through the grid, and flags whether they are as many as the
 /// CPU counted. Both ride on roles, the only fields a Table gives and a readback reads: the CPU's
-/// count arrives in `radius`, the flag leaves in `opacity` - no Table's column feeds a custom
+/// count arrives in `rotation`, the flag leaves in `opacity` - no Table's column feeds a custom
 /// attribute, and none reaches the particle Table yet.
 const COUNTER: &str = r#"```md
-Writes 1 into `opacity` where a particle has as many neighbours within Reach as its `radius` says, 0 where not.
+Writes 1 into `opacity` where a particle has as many neighbours within Reach as its `rotation` says, 0 where not.
 ```
 
 ```json5
@@ -132,10 +132,10 @@ struct InteractIn { position: Vec }
 struct Found { count: f32 }
 fn interact(p: InteractIn, other: InteractIn) -> Found { return Found(1.0); }
 
-struct ForceIn { radius: f32 }
+struct ForceIn { rotation: f32 }
 struct ForceOut { force: Vec, opacity: f32 }
 fn force(p: ForceIn, neighbors: Found) -> ForceOut {
-    return ForceOut(Vec(), select(0.0, 1.0, neighbors.count == p.radius));
+    return ForceOut(Vec(), select(0.0, 1.0, neighbors.count == p.rotation));
 }
 ```
 "#;
@@ -154,7 +154,7 @@ fn csv() -> String {
     let positions: Vec<(f64, f64)> = (0..PARTICLES)
         .map(|_| (coordinate(), coordinate()))
         .collect();
-    let mut csv = String::from("position_x,position_y,radius\n");
+    let mut csv = String::from("position_x,position_y,rotation\n");
     for (index, &(x, y)) in positions.iter().enumerate() {
         let neighbors = (positions.iter().enumerate())
             .filter(|&(other, &(other_x, other_y))| {

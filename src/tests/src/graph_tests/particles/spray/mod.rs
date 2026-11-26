@@ -55,7 +55,7 @@ fn spray() -> Result<Box<dyn ErasedDataNode>> {
             ),
             (1, "speed", Value::Number(NumberValue(2.0))),
             (1, "spread", Value::Number(NumberValue(0.8))),
-            (1, "size", Value::Number(NumberValue(0.04))),
+            (1, "size", Value::Number(NumberValue(0.08))),
             (1, "spraying", Value::Bool(BoolValue(true))),
             (2, "strength", Value::Number(NumberValue(3.0))),
             (

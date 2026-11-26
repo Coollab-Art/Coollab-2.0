@@ -57,14 +57,14 @@ fn color_from_image() -> Result<Box<dyn ErasedDataNode>> {
     };
     let spawn = rule(1, shipped!("Spawn at Rate"))?;
     let color = rule(2, shipped!("Color from Image"))?;
-    let radius = rule(3, shipped!("Init Radius"))?;
+    let size = rule(3, shipped!("Init Size"))?;
     let position = rule(4, shipped!("Init Position in Box"))?;
     let velocity = rule(5, shipped!("Init Velocity at Random"))?;
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                rules: vec![spawn, color, radius, position, velocity],
+                rules: vec![spawn, color, size, position, velocity],
                 ..ParticleSources::default()
             },
             MinRateFrom::Rules,
@@ -77,7 +77,7 @@ fn color_from_image() -> Result<Box<dyn ErasedDataNode>> {
             .connect(image)?;
         for (rule, slot, value) in [
             (1, "rate", Value::Number(NumberValue(3000.0))),
-            (3, "radius", Value::Number(NumberValue(0.025))),
+            (3, "size", Value::Number(NumberValue(0.05))),
             (3, "variation", Value::Normalized(NormalizedValue(0.0))),
             (4, "center", Value::Vector2(Vector2Value(DVec2::ZERO))),
             // The pattern's whole extent: 16:9, 2 units tall.

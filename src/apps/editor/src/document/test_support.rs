@@ -149,7 +149,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnO
 ```
 "#;
 
-/// [`SPRAY`] with an input more, `size`, and the radius it gives.
+/// [`SPRAY`] with an input more, `size`, and the size its births are born with.
 pub const SPRAY_SIZED: &str = r#"
 ```json5
 {
@@ -162,9 +162,9 @@ pub const SPRAY_SIZED: &str = r#"
 
 ```wgsl
 struct SpawnIn { element_id: u32 }
-struct SpawnOut { velocity: Vec, radius: f32 }
+struct SpawnOut { velocity: Vec, base_size: Vec }
 fn emit_count() -> u32 { return 2u; }
-fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnOut(up, size()); }
+fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnOut(up, Vec(size())); }
 ```
 "#;
 

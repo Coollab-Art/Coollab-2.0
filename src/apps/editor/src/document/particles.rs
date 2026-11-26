@@ -5,7 +5,7 @@
 //! Tables of a population or a Table spawner its rules override, and the
 //! hints about what their rules leave to defaults.
 
-use super::{Document, Edit, NodeId, SceneId, input_id};
+use super::{Document, Edit, EntryInProject, NodeId, SceneId, input_id};
 use compiler::ir::UpdateRate;
 use compiler::particles::{Dimension, ParticleFilter, ReflectedRule, drive_toggle_id};
 use coollab_formats::ui_graph::{
@@ -13,6 +13,7 @@ use coollab_formats::ui_graph::{
     overridden_columns, resolve_particle_conflicts,
 };
 use coollab_formats::{ParticleRules, RuleCall, RuleId, UiNodeKind};
+use slots::ParticleShape;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -129,8 +130,8 @@ impl Document {
             | Edit::AddColumn { .. }
             | Edit::SetColumn { .. }
             | Edit::RemoveColumn { .. } => changes.every_scene = true,
-            // Nothing a system plans from: a position, a name, a cell, what
-            // nothing places yet.
+            // Nothing a system's conflicts come from: a position, a name, a
+            // cell, the particles' shape, what nothing places yet.
             Edit::AddScene { .. }
             | Edit::RenameScene { .. }
             | Edit::AddCopy { .. }
@@ -146,6 +147,7 @@ impl Document {
             | Edit::SetFolder { .. }
             | Edit::SetMetadata { .. }
             | Edit::SetFollowsOrigin { .. }
+            | Edit::SetParticleShape { .. }
             | Edit::MoveNode { .. } => {}
         }
     }
@@ -326,7 +328,11 @@ impl Document {
         &self,
         scene: SceneId,
     ) -> Result<Option<TranslatedParticleScene>> {
-        let Some(dimension) = self.scene(scene).and_then(|scene| scene.dimension()) else {
+        let shown = self.scene(scene);
+        let (Some(dimension), Some(shape)) = (
+            shown.and_then(EntryInProject::dimension),
+            shown.and_then(EntryInProject::particle_shape),
+        ) else {
             return Ok(None);
         };
         let ui_graph = self.to_ui_graph(scene)?;
@@ -336,6 +342,7 @@ impl Document {
             ui_graph,
             rules,
             dimension,
+            shape,
         }))
     }
 
@@ -364,6 +371,7 @@ pub(crate) struct TranslatedParticleScene {
     pub ui_graph: UiGraph,
     pub rules: ParticleRules,
     pub dimension: Dimension,
+    pub shape: ParticleShape,
 }
 
 impl TranslatedParticleScene {
@@ -375,6 +383,7 @@ impl TranslatedParticleScene {
             rules: &self.rules,
             packs: &document.entries().particle_scenes,
             dimension: self.dimension,
+            shape: self.shape,
         }
     }
 

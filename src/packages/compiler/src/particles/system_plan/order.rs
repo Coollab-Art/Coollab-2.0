@@ -15,7 +15,7 @@ pub(super) struct RuleAccess {
 
 /// `accesses` sorted so that each writer of an attribute comes before the rules reading it. A
 /// rule that also writes what it reads composes with the attribute's other writers rather than
-/// consuming them (two constraints on `position`, two rules multiplying `radius` by what it
+/// consuming them (two constraints on `position`, two rules multiplying `scale` by what it
 /// was): it waits for no one on that attribute. A cycle is a user error, each rule left
 /// unordered attached.
 pub(super) fn order_by_reads_and_writes(accesses: &[RuleAccess]) -> Result<Vec<UiNodePath>> {

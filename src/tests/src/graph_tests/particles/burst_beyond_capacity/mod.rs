@@ -65,7 +65,7 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
             ),
             ("speed", Value::Number(NumberValue(1.0))),
             ("spread", Value::Number(NumberValue(0.8))),
-            ("size", Value::Number(NumberValue(0.03))),
+            ("size", Value::Number(NumberValue(0.06))),
         ] {
             system
                 .rule_input(

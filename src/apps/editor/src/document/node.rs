@@ -225,7 +225,7 @@ impl UiNode {
             (_, UiNodeKind::Scene(call), _) => entries.scenes.interface(call.scene).cloned(),
             (_, UiNodeKind::Rule(call), _) => match placed_in {
                 // A rule's pins depend on the dimension it is placed in.
-                AuthoredSceneSpec::Particles { dimension } => (entries.rules.get(&call.entry))
+                AuthoredSceneSpec::Particles { dimension, .. } => (entries.rules.get(&call.entry))
                     .and_then(|rule| rule.reflected.as_ref().ok())
                     .and_then(|rule| rule_pins(rule, dimension))
                     .map(Arc::new),

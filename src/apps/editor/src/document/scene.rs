@@ -14,7 +14,7 @@ use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::{EntryMetadata, FileOnDisk};
 use serde::{Deserialize, Serialize};
-use slots::Conversion;
+use slots::{Conversion, ParticleShape};
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
@@ -49,26 +49,28 @@ pub struct EntryInProject<G = GraphSource> {
 /// graphs today. See `214-Scene Formats.md`.
 pub enum EntrySource<G = GraphSource> {
     Graph(G),
-    /// A particle scene: a graph of the node graph's shape, and its
-    /// dimension.
+    /// A particle scene: a graph of the node graph's shape, its dimension and
+    /// the shape of its particles.
     Particles {
         graph: G,
         dimension: Dimension,
+        shape: ParticleShape,
     },
     Copy(CopySource<AssetId>),
     AuthoredTable(AuthoredTable),
 }
 
 /// What sets an authored scene apart, besides its graph: a node graph, or a
-/// particle scene of a dimension. What a scene is made of, and what a
-/// `.coollab-scene` file says it holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+/// particle scene of a dimension and a shape. What a scene is made of, and
+/// what a `.coollab-scene` file says it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AuthoredSceneSpec {
     Graph,
     Particles {
         #[schemars(with = "crate::command::schema::Dimension")]
         dimension: Dimension,
+        shape: ParticleShape,
     },
 }
 
@@ -217,8 +219,11 @@ impl<G> EntryInProject<G> {
     pub fn authored_spec(&self) -> Option<AuthoredSceneSpec> {
         match &self.source {
             EntrySource::Graph(_) => Some(AuthoredSceneSpec::Graph),
-            EntrySource::Particles { dimension, .. } => Some(AuthoredSceneSpec::Particles {
+            EntrySource::Particles {
+                dimension, shape, ..
+            } => Some(AuthoredSceneSpec::Particles {
                 dimension: *dimension,
+                shape: *shape,
             }),
             EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
         }
@@ -227,6 +232,14 @@ impl<G> EntryInProject<G> {
     /// What it is placed as: a scene, or a particle rule.
     pub fn entry_kind(&self) -> EntryKind {
         self.source.entry_kind()
+    }
+
+    /// The shape of its particles, for a particle scene.
+    pub fn particle_shape(&self) -> Option<ParticleShape> {
+        match &self.source {
+            EntrySource::Particles { shape, .. } => Some(*shape),
+            EntrySource::Graph(_) | EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
+        }
     }
 
     /// Its dimension, for a particle scene.

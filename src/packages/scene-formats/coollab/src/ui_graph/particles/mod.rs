@@ -33,7 +33,7 @@ use crate::particle_scene::{ParticleRules, ParticleScene, ParticleScenes};
 use crate::ui_graph::{UiGraph, UiNode};
 use compiler::particles::Dimension;
 use scene_format::CallableScenes;
-use slots::SlotId;
+use slots::{ParticleShape, SlotId};
 use utils::Error;
 
 /// The id of every particle scene's input of its minimum rate.
@@ -67,6 +67,8 @@ pub struct ParticleSceneParts<'a> {
     /// The particle scenes its UiNodes place, each a pack.
     pub packs: &'a ParticleScenes,
     pub dimension: Dimension,
+    /// Its system's, which its renderers draw by default: a pack's own is its host's.
+    pub shape: ParticleShape,
 }
 
 impl<'a> ParticleSceneParts<'a> {

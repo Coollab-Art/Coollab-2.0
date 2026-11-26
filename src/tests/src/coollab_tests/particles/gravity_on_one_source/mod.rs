@@ -17,7 +17,7 @@ use glam::DVec2;
 use runtime::{NodeId, ValueKey};
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{NumberValue, Value, Vector2Value};
-use slots::{SlotId, SlotPath, SlotType};
+use slots::{ParticleShape, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -106,6 +106,7 @@ fn scenes(particles: UiGraph) -> Result<CallableScenes> {
     let particles = ParticleScene::new(
         particles,
         Dimension::Two,
+        ParticleShape::Disk,
         scenes.clone(),
         rules,
         ParticleScenes::new(),

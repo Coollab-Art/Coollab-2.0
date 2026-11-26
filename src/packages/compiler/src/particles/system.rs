@@ -36,8 +36,8 @@ use slots::prelude::FrequencyValue;
 use slots::{
     Accepts, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, ResolvedConversion, Role, SimpleType, SlotId, SlotType, Table,
-    TimeUnit, TypeKind, WireReading,
+    OutputSlotContract, ParticleShape, Produces, ResolvedConversion, Role, SimpleType, SlotId,
+    SlotType, Table, TimeUnit, TypeKind, WireReading,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -98,6 +98,8 @@ pub struct ParticleTableSpawner {
 /// and its Table spawners, each by the UiNode placing it.
 #[derive(Clone, Debug, Default)]
 pub struct ParticleSources {
+    /// What its rules read as `PARTICLE_SHAPE_IS_BOX`.
+    pub shape: ParticleShape,
     pub rules: Vec<ParticleRuleInstance>,
     /// At most one plans: two are a conflict (`Conflict::TwoPopulations`).
     pub populations: Vec<ParticlePopulation>,
@@ -155,6 +157,7 @@ pub struct DtnParticleSystem {
     /// Which rule each run-time input is of, in `rule_inputs`' order.
     rule_input_owners: Vec<(UiNodePath, SlotId)>,
     dimension: Dimension,
+    shape: ParticleShape,
     /// By id.
     rules: Vec<ParticleRuleInstance>,
     plan: ParticleSystemPlan,
@@ -208,6 +211,7 @@ impl DtnParticleSystem {
             read_sources(dimension, &sources.populations, &sources.table_spawners)?;
         Ok(find_conflicts(&system_source(
             dimension,
+            sources.shape,
             &sources.rules,
             populations,
             &table_spawners,
@@ -222,6 +226,7 @@ impl DtnParticleSystem {
             read_sources(dimension, &sources.populations, &sources.table_spawners)?;
         plan_particle_system(&system_source(
             dimension,
+            sources.shape,
             &sources.rules,
             populations,
             &table_spawners,
@@ -268,7 +273,7 @@ impl DtnParticleSystem {
                 .find(|birth| birth.source == spawn_source)
                 .internal_context("a Table's births missing from its plan")?;
             for (role, column) in roles {
-                let set = (birth.compositions.get(&AttributeKey::Role(role)))
+                let set = (birth.compositions.get(&AttributeKey::of_column(role)))
                     .and_then(|composition| composition.set.as_ref());
                 match set {
                     Some(Writer::Rule(rule, _)) => overrides.push(ColumnOverride {
@@ -294,6 +299,7 @@ impl DtnParticleSystem {
         min_rate_from: MinRateFrom,
     ) -> Result<Self> {
         let ParticleSources {
+            shape,
             mut rules,
             populations,
             mut table_spawners,
@@ -305,6 +311,7 @@ impl DtnParticleSystem {
             read_sources(dimension, &populations, &table_spawners)?;
         let source = system_source(
             dimension,
+            shape,
             &rules,
             read_populations,
             &table_spawners,
@@ -478,6 +485,7 @@ impl DtnParticleSystem {
             output_table,
             rule_input_owners,
             dimension,
+            shape,
             rules,
             plan,
             mode,
@@ -609,6 +617,7 @@ impl DtnParticleSystem {
                 population, roles, ..
             } => system_source(
                 self.dimension,
+                self.shape,
                 &self.rules,
                 vec![population_source(population.id.clone(), roles)],
                 &[],
@@ -616,6 +625,7 @@ impl DtnParticleSystem {
             )?,
             SystemMode::Pool { table_spawners } => system_source(
                 self.dimension,
+                self.shape,
                 &self.rules,
                 Vec::new(),
                 table_spawners,
@@ -962,6 +972,7 @@ impl PoolTableSpawner {
 /// (`ParticleFilter::verify`).
 fn system_source<'a>(
     dimension: Dimension,
+    shape: ParticleShape,
     rules: &'a [ParticleRuleInstance],
     populations: Vec<Population>,
     table_spawners: &[PoolTableSpawner],
@@ -983,6 +994,7 @@ fn system_source<'a>(
     }
     Ok(SystemSource {
         dimension,
+        shape,
         rules: (rules.iter())
             .map(|rule| RuleInstance {
                 id: rule.id.clone(),
@@ -1068,9 +1080,12 @@ fn attribute_columns(
         if attribute.storage == Storage::Folded {
             continue;
         }
-        let as_it_is = match (&attribute.key, birth.compositions.get(&attribute.key)) {
+        let as_it_is = match (
+            attribute.key.column_role(),
+            birth.compositions.get(&attribute.key),
+        ) {
             (
-                AttributeKey::Role(role),
+                Some(role),
                 Some(Composition {
                     set: Some(Writer::Column(_)),
                     multiply,
@@ -1080,7 +1095,7 @@ fn attribute_columns(
                 && multiply.is_empty()
                 && add.is_empty() =>
             {
-                roles.iter().find(|(played, _)| played == role)
+                roles.iter().find(|(played, _)| *played == role)
             }
             _ => None,
         };
@@ -1270,11 +1285,10 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         if seed_arguments.iter().any(|(name, _)| name == binding) {
             continue;
         }
-        let AttributeKey::Role(role) = key else {
-            return Err(internal_error!("a population's column giving {key:?}"));
-        };
+        let role = (key.column_role())
+            .with_internal_context(|| format!("a population's column giving {key:?}"))?;
         let (_, producer) = (column_producers.iter())
-            .find(|(played, _)| played == role)
+            .find(|(played, _)| *played == role)
             .internal_context("a seeded column without its producer")?;
         seed_arguments.push((binding.clone(), producer.clone()));
     }

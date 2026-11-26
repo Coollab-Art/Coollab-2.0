@@ -32,6 +32,7 @@ pub use crate::operations::op_match_option::OpMatchOption;
 pub use crate::operations::op_switcher::{OpSwitcher, Transition};
 pub use crate::operations::op_video_player::OpVideoPlayer;
 pub use crate::operations::operation::*;
+pub use crate::operations::particle_shape_pin::DtyParticleShape;
 pub use crate::operations::pin::*;
 pub use crate::operations::state::{OpStateRead, OpStateWrite, StateDeclaration, StateId};
 pub use crate::operations::table::{

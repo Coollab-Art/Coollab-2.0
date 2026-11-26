@@ -49,13 +49,13 @@ fn particles_from_image() -> Result<Box<dyn ErasedDataNode>> {
     let pixels = pixels(&mut graph)?;
     let velocity = rule(1, shipped!("Init Velocity at Random"))?;
     let gravity = rule(2, shipped!("Gravity"))?;
-    let radius = rule(3, shipped!("Init Radius"))?;
+    let size = rule(3, shipped!("Init Size"))?;
     let population = NodeId::new(0, 4);
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                rules: vec![velocity, gravity, radius],
+                rules: vec![velocity, gravity, size],
                 populations: vec![ParticlePopulation {
                     id: UiNodePath::of_ui_node(population),
                     table: DtnImagePixels::table()?,
@@ -78,7 +78,7 @@ fn particles_from_image() -> Result<Box<dyn ErasedDataNode>> {
                 "direction",
                 Value::Direction2D(Direction2DValue(glam::DVec2::new(0.0, -1.0))),
             ),
-            (3, "radius", Value::Number(NumberValue(0.04))),
+            (3, "size", Value::Number(NumberValue(0.08))),
             (3, "variation", Value::Normalized(NormalizedValue(0.0))),
         ] {
             system

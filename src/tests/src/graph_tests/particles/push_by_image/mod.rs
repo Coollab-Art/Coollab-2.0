@@ -57,12 +57,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let push = rule(1, shipped!("Push by Image"))?;
     let drag = rule(2, shipped!("Drag"))?;
     let color = rule(3, shipped!("Init Color"))?;
-    let radius = rule(4, shipped!("Init Radius"))?;
+    let size = rule(4, shipped!("Init Size"))?;
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
             ParticleSources {
-                rules: vec![push, drag, color, radius],
+                rules: vec![push, drag, color, size],
                 populations: vec![ParticlePopulation {
                     id: UiNodePath::of_ui_node(NodeId::new(0, 5)),
                     table: DtnImagePixels::table()?,
@@ -92,7 +92,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                 "color",
                 Value::Color(ColorValue::new(1.0, 1.0, 1.0, 1.0)),
             ),
-            (4, "radius", Value::Number(NumberValue(0.02))),
+            (4, "size", Value::Number(NumberValue(0.04))),
             (4, "variation", Value::Normalized(NormalizedValue(0.0))),
         ] {
             system

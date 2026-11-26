@@ -33,6 +33,7 @@ mod op_match_option;
 mod op_switcher;
 mod op_video_player;
 mod operation;
+mod particle_shape_pin;
 mod pin;
 pub mod prelude;
 mod state;

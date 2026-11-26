@@ -1,6 +1,6 @@
 use crate::{
-    BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, Shape, SimpleType, SlotId,
-    SlotType, TimeEncoding, TypeKind,
+    BoolWidth, EditingSpec, Encoding, EnumValueBridge, FloatWidth, IntWidth, NormalizedWidth,
+    Shape, SimpleType, SlotId, SlotType, TimeEncoding, TypeKind,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -53,11 +53,8 @@ pub enum ElementRole {
     Age,
     /// How long it lives; its age over its lifetime is derived, never stored.
     Lifetime,
-    /// Its physical extent, for collisions.
-    Radius,
-    /// A multiplier of its transform.
-    Scale,
-    /// A local box's size (a word's, in a word cloud).
+    /// Its size: the dimension's vector of its full sides, the box it fits in - an ellipse for a
+    /// disc whose sides differ.
     Size,
     /// A multiplier on top of its colour's alpha.
     Opacity,
@@ -103,6 +100,39 @@ pub enum InheritedRole {
     /// apart by it - a particle scene's random draws. Stable across
     /// recompiles and sessions while those UiNodes stay.
     Placement,
+    /// The shape its particles have for the physics, a disk or a box, which a
+    /// renderer draws by default: its particle scene's, a disk outside any.
+    ParticleShape,
+}
+
+/// The shape every particle of a particle system has for its physics, its
+/// `size` the sides of the box it fits in: what plays
+/// [`InheritedRole::ParticleShape`]. A renderer draws it by default, and may
+/// draw another shape. The matching `DtyParticleShape` pin marker is
+/// hand-written in `runtime`: `EnumDataType` emits `::runtime::` paths, and
+/// `slots` cannot depend on `runtime`.
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Debug,
+    Default,
+    Serialize,
+    Deserialize,
+    EnumValueBridge,
+    strum::EnumIter,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleShape {
+    /// The ellipse its `size` bounds; a disk for its physics, of its largest
+    /// side.
+    #[default]
+    Disk,
+    /// The rectangle, or box, of sides its `size`.
+    Box,
 }
 
 /// The parts of a clock, which every driver answers alike from the clock it
@@ -274,6 +304,7 @@ impl InheritedRole {
             InheritedRole::TickProgress => SlotId::normalized_from("tick_progress"),
             InheritedRole::OutputEncoding => SlotId::normalized_from("output_encoding"),
             InheritedRole::Placement => SlotId::normalized_from("placement"),
+            InheritedRole::ParticleShape => SlotId::normalized_from("particle_shape"),
         }
     }
 
@@ -286,6 +317,7 @@ impl InheritedRole {
             InheritedRole::TickProgress => "Tick Progress",
             InheritedRole::OutputEncoding => "Output Encoding",
             InheritedRole::Placement => "Placement",
+            InheritedRole::ParticleShape => "Particle Shape",
         }
     }
 
@@ -302,7 +334,22 @@ impl InheritedRole {
             InheritedRole::TickProgress => TypeKind::Normalized,
             InheritedRole::OutputEncoding => TypeKind::ImageEncoding,
             InheritedRole::Placement => TypeKind::Integer,
+            InheritedRole::ParticleShape => TypeKind::Enum,
         })
+    }
+
+    /// How a slot added to play it is edited: the dropdown of an Enum's
+    /// options, nothing to say otherwise.
+    pub fn editing_spec(&self) -> EditingSpec {
+        match self {
+            InheritedRole::ParticleShape => ParticleShape::editing_spec(),
+            InheritedRole::Clock(_)
+            | InheritedRole::CurrentDate
+            | InheritedRole::RenderSize { .. }
+            | InheritedRole::TickProgress
+            | InheritedRole::OutputEncoding
+            | InheritedRole::Placement => EditingSpec::default(),
+        }
     }
 
     /// The 64-bit form a driver gives its value in.
@@ -314,6 +361,7 @@ impl InheritedRole {
             InheritedRole::TickProgress => Encoding::Normalized(NormalizedWidth::F64),
             InheritedRole::OutputEncoding => Encoding::ImageEncoding,
             InheritedRole::Placement => Encoding::Integer(IntWidth::I64),
+            InheritedRole::ParticleShape => Encoding::Enum,
         }
     }
 }
@@ -414,8 +462,6 @@ impl ElementRole {
             ElementRole::Velocity => "velocity",
             ElementRole::Age => "age",
             ElementRole::Lifetime => "lifetime",
-            ElementRole::Radius => "radius",
-            ElementRole::Scale => "scale",
             ElementRole::Size => "size",
             ElementRole::Opacity => "opacity",
             ElementRole::Id => "element_id",
@@ -436,8 +482,6 @@ impl ElementRole {
             ElementRole::Velocity => "Velocity",
             ElementRole::Age => "Age",
             ElementRole::Lifetime => "Lifetime",
-            ElementRole::Radius => "Radius",
-            ElementRole::Scale => "Scale",
             ElementRole::Size => "Size",
             ElementRole::Opacity => "Opacity",
             ElementRole::Id => "Element Id",

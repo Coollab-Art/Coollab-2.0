@@ -168,7 +168,10 @@ fn condition_function(condition: &str, parameters: &[(AttributeKey, Encoding)]) 
             let name = match key {
                 AttributeKey::Role(role) => role.slot_id(),
                 AttributeKey::Column(id) => id.clone(),
-                AttributeKey::Custom(..) | AttributeKey::Source => {
+                AttributeKey::Custom(..)
+                | AttributeKey::Source
+                | AttributeKey::BaseSize
+                | AttributeKey::Scale => {
                     return Err(internal_error!("a condition reads {key:?}"));
                 }
             };

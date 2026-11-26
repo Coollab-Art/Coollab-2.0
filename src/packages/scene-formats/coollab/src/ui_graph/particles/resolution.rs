@@ -222,10 +222,12 @@ fn loser(conflict: &Conflict<NodeId>, winners: &BTreeSet<NodeId>) -> Option<Turn
             },
         ),
         Conflict::TwoSets {
-            attribute: AttributeKey::Role(role),
-            writers,
-            ..
+            attribute, writers, ..
         } => {
+            // A role, or a part of `size`, which its toggle drives. One rule instance's own
+            // attribute: two of its stages, which its reflection refuses. A Table's column and
+            // the source: no rule writes them.
+            let role = attribute.driven_by()?;
             // Rules only: a population's column is a starting value, no Set. Each named once
             // (`conflict_as_ui_nodes`).
             let rules: Vec<NodeId> = (writers.iter())
@@ -237,14 +239,8 @@ fn loser(conflict: &Conflict<NodeId>, winners: &BTreeSet<NodeId>) -> Option<Turn
             let kept = kept(&rules, winners)?;
             (rules.into_iter())
                 .find(|rule| *rule != kept)
-                .map(|node| TurnOff::Drive { node, role: *role })
+                .map(|node| TurnOff::Drive { node, role })
         }
-        // One rule instance's own attribute: two of its stages, which its
-        // reflection refuses. A Table's column and the source: no rule writes them.
-        Conflict::TwoSets {
-            attribute: AttributeKey::Custom(..) | AttributeKey::Column(_) | AttributeKey::Source,
-            ..
-        } => None,
     }
 }
 
@@ -265,6 +261,7 @@ mod tests {
     use compiler::particles::Dimension;
     use scene_format::CallableScenes;
     use scene_format::SceneId;
+    use slots::ParticleShape;
     use std::sync::Arc;
 
     const SPRAY: RuleId = RuleId::from_raw(1);
@@ -384,6 +381,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
             rules: &rules(),
             packs,
             dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
         };
         resolve_particle_conflicts(parts, &winners)
     }
@@ -395,6 +393,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
             rules: &rules(),
             packs: &ParticleScenes::new(),
             dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
         })
         .hints()
     }

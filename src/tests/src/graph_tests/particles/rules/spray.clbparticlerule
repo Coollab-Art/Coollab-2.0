@@ -9,14 +9,14 @@ Throws particles up from a point, a few each step, each in a direction of its ow
         {id: "origin", label: "Origin", type: {kind: "Vector2"}, default: [0, -0.8]},
         {id: "speed", label: "Speed", type: {kind: "Number"}, default: 1.5},
         {id: "spread", label: "Spread", type: {kind: "Number"}, default: 0.8},
-        {id: "size", label: "Size", type: {kind: "Number"}, default: 0.03},
+        {id: "size", label: "Size", type: {kind: "Number"}, default: 0.06},
         {id: "spraying", label: "Spraying", type: {kind: "Bool"}, default: true},
     ],
 }
 ```
 
 ```wgsl
-struct SpawnOut { position: Vec, velocity: Vec, radius: f32 }
+struct SpawnOut { position: Vec, velocity: Vec, base_size: Vec }
 
 fn emit_count() -> u32 {
     return select(0u, u32(count()), spraying());
@@ -29,6 +29,6 @@ fn ended() -> bool {
 fn spawn() -> SpawnOut {
     let sideways = spread() * (random() - 0.5);
     let launch = speed() * (0.75 + 0.5 * random());
-    return SpawnOut(origin(), launch * vec2<f32>(sideways, 1.0), size());
+    return SpawnOut(origin(), launch * vec2<f32>(sideways, 1.0), Vec(size()));
 }
 ```

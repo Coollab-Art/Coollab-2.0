@@ -65,7 +65,7 @@ fn empty(table: &Table) -> Result<DataGraph> {
     parse
         .bytes
         .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(
-            b"position_x,position_y,radius,element_id".to_vec(),
+            b"position_x,position_y,size_x,size_y,element_id".to_vec(),
         ))));
     let empty = graph.add_node(parse);
     graph.set_output(empty);

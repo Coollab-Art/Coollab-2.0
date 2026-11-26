@@ -604,7 +604,7 @@ fn an_input_is_greyed_while_what_it_reaches_is_not_driven() {
     editor
         .run_command(SetPinValue {
             node: sized,
-            pin: SlotId::new("drive_radius").unwrap(),
+            pin: SlotId::new("drive_size").unwrap(),
             value: Some(Value::Bool(BoolValue(false))),
         })
         .unwrap();

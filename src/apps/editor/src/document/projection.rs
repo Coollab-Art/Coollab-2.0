@@ -282,13 +282,18 @@ impl Document {
                         self.project_graph((id, spec), graph, &mut changes, &changed_scenes)?;
                     EntrySource::Graph(projected)
                 }
-                EntrySource::Particles { graph, dimension } => {
-                    let spec = AuthoredSceneSpec::Particles { dimension };
+                EntrySource::Particles {
+                    graph,
+                    dimension,
+                    shape,
+                } => {
+                    let spec = AuthoredSceneSpec::Particles { dimension, shape };
                     let projected =
                         self.project_graph((id, spec), graph, &mut changes, &changed_scenes)?;
                     EntrySource::Particles {
                         graph: projected,
                         dimension,
+                        shape,
                     }
                 }
             };

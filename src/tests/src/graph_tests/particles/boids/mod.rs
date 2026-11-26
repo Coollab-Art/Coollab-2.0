@@ -90,7 +90,7 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
 }
 
 /// 400 points on a jittered 20 by 20 lattice over the image, each moved off its lattice point by
-/// a fixed amount of its own, with a small radius, and their Table's type.
+/// a fixed amount of its own, with a small size, and their Table's type.
 fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |id: &str, kind| -> Result<Member> {
         Ok(Member {
@@ -102,18 +102,18 @@ fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Tabl
     let table = Table::new(
         vec![
             column("position", TypeKind::Vector2)?,
-            column("radius", TypeKind::Number)?,
+            column("size", TypeKind::Vector2)?,
         ],
         vec![],
     )?;
-    let mut csv = String::from("position_x,position_y,radius\n");
+    let mut csv = String::from("position_x,position_y,size_x,size_y\n");
     for row in 0..20 {
         for column in 0..20 {
             // A wobble of a few hundredths, the same on every run.
             let wobble = |seed: i32| f64::from((row * 7 + column * 13 + seed) % 11 - 5) * 0.012;
             let x = -1.6 + 3.2 * f64::from(column) / 19.0 + wobble(0);
             let y = -0.9 + 1.8 * f64::from(row) / 19.0 + wobble(3);
-            writeln!(csv, "{x:.4},{y:.4},0.02").expect("writing to a String");
+            writeln!(csv, "{x:.4},{y:.4},0.04,0.04").expect("writing to a String");
         }
     }
     let mut parse = DtnParseCsv::new(table.clone())?;

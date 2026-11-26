@@ -453,6 +453,7 @@ fn particle_boxes(rule: &ReflectedRule) -> Vec<ParticleBox> {
 fn box_of_field(field: &Field) -> Option<ParticleBox> {
     match field {
         Field::Role(role) => box_of_role(*role),
+        Field::BaseSize | Field::Scale => Some(ParticleBox::Size),
         Field::Force => Some(ParticleBox::Motion),
         Field::Custom(id) => Some(ParticleBox::Custom(id.to_string())),
         Field::NormalizedAge => None,
@@ -464,9 +465,7 @@ fn box_of_role(role: ElementRole) -> Option<ParticleBox> {
     match role {
         ElementRole::Position | ElementRole::Velocity => Some(ParticleBox::Motion),
         ElementRole::Color | ElementRole::Opacity => Some(ParticleBox::Color),
-        // TODO(Particles) one `size` role whose type gives the shape, once
-        // the particle plan merges these into it.
-        ElementRole::Radius | ElementRole::Size | ElementRole::Scale => Some(ParticleBox::Size),
+        ElementRole::Size => Some(ParticleBox::Size),
         ElementRole::Rotation => Some(ParticleBox::Rotation),
         ElementRole::Lifetime => Some(ParticleBox::Lifetime),
         ElementRole::Age | ElementRole::Id => None,
@@ -561,15 +560,15 @@ void main() { gl_FragColor = vec4(1.0); }"#;
     }
 
     #[test]
-    fn a_rule_writing_colour_radius_and_an_attribute_of_its_own_is_in_each_box() {
+    fn a_rule_writing_colour_size_and_an_attribute_of_its_own_is_in_each_box() {
         let rule = r#"
 ```json5
 { attributes: [{id: "heat"}] }
 ```
 
 ```wgsl
-struct InitOut { color: vec4<f32>, radius: f32, heat: f32 }
-fn init() -> InitOut { return InitOut(vec4(1.0), 0.1, 0.0); }
+struct InitOut { color: vec4<f32>, base_size: Vec, heat: f32 }
+fn init() -> InitOut { return InitOut(vec4(1.0), Vec(0.1), 0.0); }
 ```
 "#;
         assert_eq!(

@@ -82,7 +82,7 @@ pub(super) fn stopping_spray(
         ),
         (1, "speed", Value::Number(NumberValue(1.0))),
         (1, "spread", Value::Number(NumberValue(0.8))),
-        (1, "size", Value::Number(NumberValue(0.03))),
+        (1, "size", Value::Number(NumberValue(0.06))),
     ] {
         system
             .rule_input(

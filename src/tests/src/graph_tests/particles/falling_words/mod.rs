@@ -1,5 +1,5 @@
 //! A particle system over a Table of words: each row a particle, at its `position` (the CSV's
-//! `position_x` and `position_y` columns) with its `radius`, pulled down by gravity and slowed
+//! `position_x` and `position_y` columns) with its `size`, pulled down by gravity and slowed
 //! by drag, drawn as sprites. Frame 0 shows the words where the Table puts them - its one step
 //! lasts no time - frame 1 one step later, barely moved from there, and frame 30 every word half a second
 //! into its fall, all at the same height below where it started, since gravity pulls each the
@@ -102,7 +102,7 @@ fn words(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         vec![
             column("text", TypeKind::Text)?,
             column("position", TypeKind::Vector2)?,
-            column("radius", TypeKind::Number)?,
+            column("size", TypeKind::Vector2)?,
         ],
         vec![],
     )?;
@@ -114,10 +114,10 @@ fn words(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
 }
 
 // The image spans -1 to 1 vertically, and wider horizontally.
-const CSV: &str = r"text,position_x,position_y,radius
-particles,-0.9,0.7,0.12
-fall,0.6,0.8,0.08
-from,-0.2,0.4,0.1
-a,0.9,0.3,0.05
-table,0.1,0.85,0.15
+const CSV: &str = r"text,position_x,position_y,size_x,size_y
+particles,-0.9,0.7,0.24,0.24
+fall,0.6,0.8,0.16,0.16
+from,-0.2,0.4,0.2,0.2
+a,0.9,0.3,0.1,0.1
+table,0.1,0.85,0.3,0.3
 ";

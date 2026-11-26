@@ -35,6 +35,7 @@ pub(super) fn with_pack_of(
     let pack = Arc::new(crate::ParticleScene::new(
         ui_graph,
         compiler::particles::Dimension::Two,
+        slots::ParticleShape::Disk,
         scenes.clone(),
         rules.clone(),
         crate::ParticleScenes::new(),

@@ -15,6 +15,7 @@ mod kernels;
 mod pool;
 mod reflect;
 mod roles;
+mod shape;
 mod sprites;
 mod system;
 mod system_plan;

@@ -10,7 +10,7 @@ pub fn attribute_icon(role: ElementRole) -> &'static str {
         ElementRole::Rotation => icons::ARROW_CLOCKWISE,
         ElementRole::Color => icons::PALETTE,
         ElementRole::Opacity => icons::DROP_HALF,
-        ElementRole::Radius | ElementRole::Scale | ElementRole::Size => icons::ARROWS_OUT,
+        ElementRole::Size => icons::ARROWS_OUT,
         ElementRole::Age | ElementRole::Lifetime => icons::HOURGLASS,
         ElementRole::Id => icons::HASH,
     }

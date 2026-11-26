@@ -1,5 +1,5 @@
 //! A particle scene placed in a graph scene: its particles the rows of the
-//! word Table beside the test (`words.csv`, its `position` and `radius`
+//! word Table beside the test (`words.csv`, its `position` and `size`
 //! columns playing their roles), wired into its "Particles from Table", its
 //! Gravity rule pulling them down at the strength the rule defaults to, and
 //! no renderer placed: the sprite renderer draws them at its defaults, as
@@ -23,7 +23,7 @@ use coollab_formats::{
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
-use slots::{SlotId, SlotPath, SlotType};
+use slots::{ParticleShape, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -80,6 +80,7 @@ fn scenes(particles: UiGraph) -> Result<CallableScenes> {
     let particles = ParticleScene::new(
         particles,
         Dimension::Two,
+        ParticleShape::Disk,
         scenes.clone(),
         rules,
         ParticleScenes::new(),

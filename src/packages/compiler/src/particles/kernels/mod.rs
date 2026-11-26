@@ -12,6 +12,8 @@ use super::grid::{
     GRID_BINDINGS, GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_HASH, GRID_RANGES,
     GRID_SLOTS, cell_count_around, grid_functions_wgsl,
 };
+use super::roles::{base_size_default_wgsl, scale_default_wgsl};
+use super::shape::shape_declaration_wgsl;
 use super::system_plan::{attribute_key, sorted, source_hash, stage_written_fields};
 use super::{
     AttributeKey, Birth, Composition, Dimension, Field, Mode, ParticleSystemPlan, RuleInstance,
@@ -152,7 +154,7 @@ pub fn seed_kernel(
 ) -> Result<Kernel> {
     let birth = population_birth(plan)?;
     let columns: Vec<AttributeKey> = (population_columns(source, birth)?.iter())
-        .map(|role| AttributeKey::Role(*role))
+        .map(|role| AttributeKey::of_column(*role))
         .collect();
     let called = stages(&birth.init_order, StageKind::Init).collect();
     compose_kernel(
@@ -383,6 +385,7 @@ fn kernel_interface(
     purpose: Purpose,
 ) -> Result<KernelInterface> {
     let mut wgsl = source.dimension.aliases_wgsl().to_owned();
+    wgsl += &shape_declaration_wgsl(source.shape);
     let mut bound_inputs = Vec::new();
     // A seeding kernel runs once, outside any step: no time passes.
     let (mut fields, dt) = match purpose {
@@ -497,12 +500,14 @@ fn kernel_interface(
         for key in from_columns {
             let encoding = match key {
                 AttributeKey::Role(role) => role_encoding(*role, source.dimension),
-                AttributeKey::Column(_) | AttributeKey::Custom(..) | AttributeKey::Source => {
-                    (plan.attributes.iter())
-                        .find(|attribute| attribute.key == *key)
-                        .map(|attribute| attribute.encoding)
-                        .with_internal_context(|| format!("a Table's column of {key:?}, unkept"))?
-                }
+                AttributeKey::Column(_)
+                | AttributeKey::Custom(..)
+                | AttributeKey::Source
+                | AttributeKey::BaseSize
+                | AttributeKey::Scale => (plan.attributes.iter())
+                    .find(|attribute| attribute.key == *key)
+                    .map(|attribute| attribute.encoding)
+                    .with_internal_context(|| format!("a Table's column of {key:?}, unkept"))?,
             };
             let name = column_binding(key, rules)?;
             wgsl += &format!(
@@ -582,6 +587,8 @@ fn local_name(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
         // Apart from the roles' and the entry point's own locals.
         AttributeKey::Column(id) => format!("column_{id}"),
         AttributeKey::Source => "source".to_owned(),
+        AttributeKey::BaseSize => "base_size".to_owned(),
+        AttributeKey::Scale => "scale".to_owned(),
     })
 }
 
@@ -673,6 +680,7 @@ impl Entry<'_> {
             body += &self.assign_outputs(id, StageKind::Constrain, &output)?;
         }
         body += &self.evolve()?;
+        body += &self.computed_size()?;
         Ok(body)
     }
 
@@ -692,6 +700,7 @@ impl Entry<'_> {
             body += &format!("    var {local} = {value};\n");
         }
         body += &self.ordered_stage(&birth.init_order, &birth.compositions, StageKind::Init)?;
+        body += &self.computed_size()?;
         body += &format!(
             "    {}[index] = {};\n",
             self.binding(seeded)?,
@@ -732,9 +741,46 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         Ok(loads)
     }
 
+    /// The statement giving the local `size` its value from its parts once they are final, for
+    /// the kernel to store it: nothing when the system does not store it.
+    fn computed_size(&self) -> Result<String> {
+        let size = AttributeKey::Role(ElementRole::Size);
+        let stored = (self.plan.attributes.iter())
+            .any(|attribute| attribute.key == size && attribute.storage != Storage::Folded);
+        if !stored {
+            return Ok(String::new());
+        }
+        Ok(format!(
+            "    {} = {};\n",
+            local_name(&size, self.rules)?,
+            self.size_wgsl()?
+        ))
+    }
+
+    /// `size` as its parts' locals hold it now: what a stage or a filter reads, never the local
+    /// `size`, which holds what the kernel loaded until [`Self::computed_size`].
+    fn size_wgsl(&self) -> Result<String> {
+        Ok(format!(
+            "({} * {})",
+            local_name(&AttributeKey::BaseSize, self.rules)?,
+            local_name(&AttributeKey::Scale, self.rules)?
+        ))
+    }
+
+    /// The value of `key` a stage or a filter reads: its local, or for `size`, its parts'
+    /// product.
+    fn read_wgsl(&self, key: &AttributeKey) -> Result<String> {
+        match key {
+            AttributeKey::Role(ElementRole::Size) => self.size_wgsl(),
+            _ => local_name(key, self.rules),
+        }
+    }
+
     fn default_wgsl(&self, attribute: &super::Attribute) -> Result<String> {
         match &attribute.key {
             AttributeKey::Role(role) => role_default_wgsl(*role, self.dimension),
+            AttributeKey::BaseSize => base_size_default_wgsl(self.dimension),
+            AttributeKey::Scale => scale_default_wgsl(self.dimension),
             // A particle of no Table copying the column holds zero.
             AttributeKey::Custom(..) | AttributeKey::Column(_) => {
                 Ok(format!("{}()", attribute_wgsl_type(attribute.encoding)?))
@@ -902,7 +948,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                     neighbors
                 )?,
             )),
-            Field::Role(_) | Field::Custom(_) => {
+            Field::Role(_) | Field::BaseSize | Field::Scale | Field::Custom(_) => {
                 let key = (attribute_key(rule, field))
                     .internal_context("a role or a custom attribute is an attribute")?;
                 self.neighbor_attribute_wgsl(&key, neighbors)
@@ -1104,7 +1150,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             let reads =
                 (rule.filter).condition_reads(&self.plan.copied_columns(), self.dimension)?;
             let arguments = (reads.iter())
-                .map(|(key, _)| local_name(key, self.rules))
+                .map(|(key, _)| self.read_wgsl(key))
                 .collect::<Result<Vec<_>>>()?;
             tests.push(format!(
                 "{}({})",
@@ -1123,10 +1169,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 Field::NormalizedAge => {
                     Ok("select(clamp(age / lifetime, 0.0, 1.0), 1.0, lifetime <= 0.0)".to_owned())
                 }
-                Field::Role(_) | Field::Custom(_) => {
+                Field::Role(_) | Field::BaseSize | Field::Scale | Field::Custom(_) => {
                     let key = (attribute_key(rule, field))
                         .internal_context("a role or a custom attribute is an attribute")?;
-                    local_name(&key, self.rules)
+                    self.read_wgsl(&key)
                 }
             })
             .collect()
@@ -1218,6 +1264,8 @@ fn field_label(key: &AttributeKey) -> String {
         AttributeKey::Custom(_, attribute) => attribute.to_string(),
         AttributeKey::Column(id) => id.to_string(),
         AttributeKey::Source => "source".to_owned(),
+        AttributeKey::BaseSize => "base_size".to_owned(),
+        AttributeKey::Scale => "scale".to_owned(),
     }
 }
 
@@ -1229,7 +1277,7 @@ mod tests {
         DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, Population,
         ReflectedRule, TableSpawner, neighbors_within_radius, plan_particle_system, reflect_rule,
     };
-    use slots::{DeclaredInput, declared_input_slots};
+    use slots::{DeclaredInput, ParticleShape, declared_input_slots};
     use std::collections::HashSet;
 
     const GRAVITY: &str = r"
@@ -1267,6 +1315,7 @@ fn constrain(p: ConstrainIn) -> ConstrainOut {
         let init_velocity = rule(INIT_VELOCITY, "speed");
         let source = SystemSource {
             dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
             rules: vec![instance(1, &gravity), instance(2, &init_velocity)],
             populations: vec![Population {
                 id: ui_node_path(0, 9),
@@ -1343,8 +1392,8 @@ fn evolve() -> EvolveOut { return EvolveOut(amount()); }
         let size_by_opacity = rule(
             r"
 struct EvolveIn { opacity: f32 }
-struct EvolveOut { radius: f32 }
-fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.opacity * amount()); }
+struct EvolveOut { scale: Vec }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(Vec(p.opacity * amount())); }
 ",
             "amount",
         );
@@ -1366,6 +1415,48 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.opacity * amount()); }
             .position(|line| line.contains("= p3_evolve("))
             .unwrap();
         assert!(add < reader_call, "{}", kernel.wgsl);
+    }
+
+    /// The particle Table's `size` is `base_size * scale` as the step left them: stored once
+    /// `evolve` composed `scale`, and read by a stage as that product, never as the `size` the
+    /// kernel loaded.
+    #[test]
+    fn the_stored_size_is_the_product_of_its_parts_after_the_step() {
+        let shrink = rule(
+            r"
+struct EvolveIn { normalized_age: f32 }
+struct EvolveOut { scale: Vec }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(Vec(amount() * p.normalized_age)); }
+",
+            "amount",
+        );
+        let reader = rule(
+            r"
+struct EvolveIn { size: Vec }
+struct EvolveOut { opacity: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.size.x * amount()); }
+",
+            "amount",
+        );
+        let kernel = update_kernel_of(vec![instance(1, &shrink), instance(2, &reader)]);
+        let lines: Vec<&str> = kernel.wgsl.lines().collect();
+        let position = |prefix: &str| {
+            (lines.iter())
+                .position(|line| line.trim_start().starts_with(prefix))
+                .unwrap_or_else(|| panic!("no `{prefix}` in\n{}", kernel.wgsl))
+        };
+        let scale_written = *writes_of(&kernel, "scale").last().unwrap();
+        let size_computed = position("size = (");
+        let size_stored = position("attribute_size[index] = ");
+        assert!(
+            scale_written < size_computed && size_computed < size_stored,
+            "{}",
+            kernel.wgsl
+        );
+        // The reader takes the product of the parts' locals, not the loaded `size`.
+        let read = (lines.iter())
+            .any(|line| line.contains("p1_evolve(p1_EvolveIn((") && line.contains(" * "));
+        assert!(read, "{}", kernel.wgsl);
     }
 
     /// The second constraint reads what the first wrote, each write assigned as it returns.
@@ -1438,6 +1529,7 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
         let kill = rule(KILL_OLD, "lifetime");
         let source = SystemSource {
             dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
             rules: vec![
                 instance(1, &spray),
                 instance(2, &spray),
@@ -1493,6 +1585,7 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
         let init_velocity = rule(INIT_VELOCITY, "speed");
         let source = SystemSource {
             dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
             rules: vec![
                 RuleInstance {
                     undriven: HashSet::from([ElementRole::Velocity]),
@@ -1589,6 +1682,7 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
         for dimension in [Dimension::Two, Dimension::Three] {
             let source = SystemSource {
                 dimension,
+                shape: ParticleShape::Disk,
                 rules: vec![instance(1, &init_velocity), instance(2, &jitter)],
                 populations: vec![Population {
                     id: ui_node_path(0, 9),
@@ -1610,6 +1704,7 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
         let spray = rule(RANDOM_SPRAY, "speed");
         let source = SystemSource {
             dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
             rules: vec![instance(1, &spray)],
             populations: Vec::new(),
             table_spawners: Vec::new(),
@@ -1675,6 +1770,7 @@ struct SpawnOut { velocity: Vec }
         for spawner in [&spray, &reads_speed_in_emit_only] {
             let source = SystemSource {
                 dimension: Dimension::Two,
+                shape: ParticleShape::Disk,
                 rules: vec![instance(1, spawner)],
                 populations: Vec::new(),
                 table_spawners: Vec::new(),
@@ -1715,6 +1811,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
         let kill = rule(KILL_OLD, "lifetime");
         let source = SystemSource {
             dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
             rules: vec![
                 instance(1, &spray),
                 instance(2, &over_life),
@@ -1758,6 +1855,7 @@ fn force(p: ForceIn, neighbors: Jostle) -> ForceOut { return ForceOut(neighbors.
         for dimension in [Dimension::Two, Dimension::Three] {
             let source = SystemSource {
                 dimension,
+                shape: ParticleShape::Disk,
                 rules: vec![instance(1, &jostle)],
                 populations: vec![Population {
                     id: ui_node_path(0, 9),
@@ -1781,6 +1879,7 @@ fn force(p: ForceIn, neighbors: Jostle) -> ForceOut { return ForceOut(neighbors.
     fn update_kernel_of(rules: Vec<RuleInstance>) -> Kernel {
         let source = SystemSource {
             dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
             rules,
             populations: vec![Population {
                 id: ui_node_path(0, 99),
@@ -1842,6 +1941,7 @@ fn force(p: ForceIn, neighbors: Jostle) -> ForceOut { return ForceOut(neighbors.
         };
         let source = SystemSource {
             dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
             rules: vec![
                 RuleInstance {
                     undriven: HashSet::from([ElementRole::Velocity]),
@@ -1898,6 +1998,7 @@ fn force(p: ForceIn, neighbors: Jostle) -> ForceOut { return ForceOut(neighbors.
             });
             let source = SystemSource {
                 dimension: Dimension::Two,
+                shape: ParticleShape::Disk,
                 rules,
                 populations: Vec::new(),
                 table_spawners: Vec::new(),
@@ -1951,6 +2052,7 @@ fn evolve(p: EvolveIn) -> EvolveOut {
         .unwrap();
         let source = SystemSource {
             dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
             rules: vec![instance(1, &phased)],
             populations: Vec::new(),
             table_spawners: vec![TableSpawner {

@@ -524,13 +524,20 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
             if let SpawnSource::TableSpawner(id) = &birth.source {
                 let (spawner, table) = table_of(id)?;
                 for (key, binding) in &kernel.column_bindings {
-                    let id = match key {
-                        AttributeKey::Role(role) => (spawner.roles.iter())
-                            .find(|(played, _)| played == role)
+                    let id = match (key, key.column_role()) {
+                        (_, Some(role)) => (spawner.roles.iter())
+                            .find(|(played, _)| *played == role)
                             .map(|(_, id)| id)
                             .internal_context("a Table spawner's role without its column")?,
-                        AttributeKey::Column(id) => id,
-                        AttributeKey::Custom(..) | AttributeKey::Source => {
+                        (AttributeKey::Column(id), None) => id,
+                        (
+                            AttributeKey::Role(_)
+                            | AttributeKey::Custom(..)
+                            | AttributeKey::Source
+                            | AttributeKey::BaseSize
+                            | AttributeKey::Scale,
+                            None,
+                        ) => {
                             return Err(internal_error!("a Table's column giving {key:?}"));
                         }
                     };
@@ -767,7 +774,10 @@ fn particle_table_output(
                 AttributeKey::Role(role) => role.slot_id(),
                 AttributeKey::Column(id) => id.clone(),
                 // Hidden.
-                AttributeKey::Custom(..) | AttributeKey::Source => continue,
+                AttributeKey::Custom(..)
+                | AttributeKey::Source
+                | AttributeKey::BaseSize
+                | AttributeKey::Scale => continue,
             };
             particles
                 .input_pin(id.as_str())?

@@ -24,7 +24,7 @@ use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_co
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
 use runtime::{NodeId, UiNodePath, ValueKey};
 use slots::prelude::Value;
-use slots::{Interface, SlotId, SlotPath, refused_wire_into_value_only};
+use slots::{InheritedRole, Interface, SlotId, SlotPath, refused_wire_into_value_only};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
@@ -93,13 +93,17 @@ pub fn build_particle_preview_graph(parts: ParticleSceneParts) -> Result<(DataGr
 }
 
 /// Its system and what it reads into `graph`, its Input UiNodes giving what
-/// `inputs` says and its system stepping at least at `min_rate`.
+/// `inputs` says and its system stepping at least at `min_rate`. Every UiNode
+/// it holds, its packs' included, reads its shape as the particles' shape,
+/// unless a wire says otherwise: what its renderers draw by default.
 fn lower_particles(
     parts: ParticleSceneParts,
     mut graph: DataGraph,
     inputs: InputsFrom,
     min_rate: OutputPin<DtyFrequency>,
 ) -> Result<LoweredParticles> {
+    let shape = graph.add_node(DtnConstant::new(parts.shape));
+    graph.provide_role(InheritedRole::ParticleShape, shape);
     let compiled = parts.ui_graph;
     let system_nodes = ParticleSystemUiNodes::of(parts);
     system_nodes.verify()?;

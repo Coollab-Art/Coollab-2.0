@@ -66,9 +66,10 @@ fn column_of(key: &AttributeKey) -> Result<(SlotId, Option<Role>)> {
     match key {
         AttributeKey::Role(role) => Ok((role.slot_id(), Some(Role::Element(*role)))),
         AttributeKey::Column(id) => Ok((id.clone(), None)),
-        AttributeKey::Custom(..) | AttributeKey::Source => {
-            Err(internal_error!("a drawn Table holding {key:?}"))
-        }
+        AttributeKey::Custom(..)
+        | AttributeKey::Source
+        | AttributeKey::BaseSize
+        | AttributeKey::Scale => Err(internal_error!("a drawn Table holding {key:?}")),
     }
 }
 
@@ -264,7 +265,9 @@ fn drawn_kernel(
                             false,
                             AttributeKey::Column(_)
                             | AttributeKey::Custom(..)
-                            | AttributeKey::Source,
+                            | AttributeKey::Source
+                            | AttributeKey::BaseSize
+                            | AttributeKey::Scale,
                         ) => Err(internal_error!(
                             "a drawn Table's condition reads {key:?}, which its Table lacks"
                         )),

@@ -136,7 +136,7 @@ fn stopping_spray_finished(graph: &mut DataGraph) -> Result<OutputPin<TypedAtCon
         ),
         (1, "speed", Value::Number(NumberValue(1.0))),
         (1, "spread", Value::Number(NumberValue(0.8))),
-        (1, "size", Value::Number(NumberValue(0.03))),
+        (1, "size", Value::Number(NumberValue(0.06))),
         (2, "lifetime", Value::Number(NumberValue(0.11))),
     ] {
         system

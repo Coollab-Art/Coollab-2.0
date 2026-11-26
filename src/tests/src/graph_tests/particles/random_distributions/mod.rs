@@ -53,12 +53,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         read_back.data.connect(particles)?;
         graph.add_node(read_back)
     };
-    // `lifetime` says whether `random_in_ball()` is uniform, `radius` `random_in_box()`,
+    // `lifetime` says whether `random_in_ball()` is uniform, `rotation` `random_in_box()`,
     // `opacity` whether `random_direction()` is of length 1.
     let columns: Vec<Member> = [
         ElementRole::Id,
         ElementRole::Lifetime,
-        ElementRole::Radius,
+        ElementRole::Rotation,
         ElementRole::Opacity,
     ]
     .into_iter()
@@ -125,7 +125,7 @@ they should be, 0 where not.
 ```
 
 ```wgsl
-struct InitOut { lifetime: f32, radius: f32, opacity: f32 }
+struct InitOut { lifetime: f32, rotation: f32, opacity: f32 }
 
 fn init() -> InitOut {
     let draws = 2000.0;

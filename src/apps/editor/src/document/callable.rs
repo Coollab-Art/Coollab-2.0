@@ -389,9 +389,11 @@ impl Document {
             Some(EntrySource::Particles {
                 graph: source,
                 dimension,
+                shape,
             }) => (
                 AuthoredSceneSpec::Particles {
                     dimension: *dimension,
+                    shape: *shape,
                 },
                 source,
             ),
@@ -484,7 +486,7 @@ impl Document {
             })
         };
         let compile_hash = session_hash_with(|hasher| {
-            (&name, entry.authored_kind(), entry.dimension()).hash(hasher);
+            (&name, entry.authored_spec()).hash(hasher);
             ui_graph.compile_hash().hash(hasher);
             hash_of_runs(CallableScene::compile_hash).hash(hasher);
         });
@@ -505,11 +507,13 @@ impl Document {
                 let source = GraphScene::new(ui_graph, scenes);
                 (CallableScene::from_source(id, name, hashes, source), None)
             }
-            EntrySource::Particles { dimension, .. } => {
+            EntrySource::Particles {
+                dimension, shape, ..
+            } => {
                 let rules = self.entries.particle_rules(places);
                 let packs = self.entries.particle_scenes_among(runs);
                 let source = Arc::new(ParticleScene::new(
-                    ui_graph, *dimension, scenes, rules, packs,
+                    ui_graph, *dimension, *shape, scenes, rules, packs,
                 ));
                 let scene = CallableScene::from_shared_source(id, name, hashes, source.clone());
                 (scene, Some(source))

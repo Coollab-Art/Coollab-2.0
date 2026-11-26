@@ -77,7 +77,7 @@ fn discs(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
     let table = Table::new(
         vec![
             column(ElementRole::Position, TypeKind::Vector2)?,
-            column(ElementRole::Radius, TypeKind::Number)?,
+            column(ElementRole::Size, TypeKind::Vector2)?,
             column(ElementRole::Opacity, TypeKind::Number)?,
         ],
         vec![],
@@ -90,10 +90,10 @@ fn discs(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
 }
 
 // The image spans -1 to 1 vertically, and wider horizontally. Every value is exact in 32 bits.
-const CSV: &str = r"position_x,position_y,radius,opacity
--0.75,0.0,0.375,0.5
--0.375,0.0,0.375,0.5
-0.75,0.0,0.375,1.0
+const CSV: &str = r"position_x,position_y,size_x,size_y,opacity
+-0.75,0.0,0.75,0.75,0.5
+-0.375,0.0,0.75,0.75,0.5
+0.75,0.0,0.75,0.75,1.0
 ";
 
 const OVER_WGSL: &str = r"

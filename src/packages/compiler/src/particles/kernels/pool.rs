@@ -95,8 +95,8 @@ pub fn stored_roles(plan: &ParticleSystemPlan) -> Vec<(ElementRole, Encoding)> {
             (AttributeKey::Custom(..), _) => None,
             // A column of its own, after the roles' (`ParticleSystemPlan::copied_columns`).
             (AttributeKey::Column(_), _) => None,
-            // Hidden.
-            (AttributeKey::Source, _) => None,
+            // Hidden; and `size`'s parts, whose product is its column.
+            (AttributeKey::Source | AttributeKey::BaseSize | AttributeKey::Scale, _) => None,
             (AttributeKey::Role(role), Storage::ReadOnly | Storage::ReadWrite) => {
                 Some((*role, attribute.encoding))
             }
@@ -169,7 +169,7 @@ pub fn spawn_kernel(
 /// playing a role, then its role-less ones.
 pub fn table_attributes(spawner: &TableSpawner) -> Vec<AttributeKey> {
     (spawner.roles.iter())
-        .map(|role| AttributeKey::Role(*role))
+        .map(|role| AttributeKey::of_column(*role))
         .chain((spawner.copied_columns.iter()).map(|(id, _)| AttributeKey::Column(id.clone())))
         .collect()
 }
@@ -489,7 +489,11 @@ impl Entry<'_> {
                 (None, AttributeKey::Source) => format!("{}u", source_hash(spawner)),
                 (
                     None,
-                    AttributeKey::Role(_) | AttributeKey::Custom(..) | AttributeKey::Column(_),
+                    AttributeKey::Role(_)
+                    | AttributeKey::Custom(..)
+                    | AttributeKey::Column(_)
+                    | AttributeKey::BaseSize
+                    | AttributeKey::Scale,
                 ) => self.default_wgsl(attribute)?,
             };
             body += &format!("    var {local} = {value};\n");
@@ -505,6 +509,7 @@ impl Entry<'_> {
             &init_compositions(birth, spawner),
             StageKind::Init,
         )?;
+        body += &self.computed_size()?;
         for attribute in &self.plan.attributes {
             if attribute.storage != Storage::Folded {
                 body += &format!(

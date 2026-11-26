@@ -87,9 +87,18 @@ impl InputSlot {
     }
 
     /// Fed where nothing is wired by `default`, edited as `editing_spec`
-    /// says. A dropdown's options are also the contract's, their labels
-    /// normalized into ids, so the two cannot disagree.
-    pub fn with_default(mut self, default: Value, editing_spec: EditingSpec) -> Self {
+    /// says ([`Self::with_editing_spec`]).
+    pub fn with_default(self, default: Value, editing_spec: EditingSpec) -> Self {
+        Self {
+            default: Some(default),
+            ..self.with_editing_spec(editing_spec)
+        }
+    }
+
+    /// Edited as `editing_spec` says. A dropdown's options are also the
+    /// contract's, their labels normalized into ids, so the two cannot
+    /// disagree.
+    pub fn with_editing_spec(mut self, editing_spec: EditingSpec) -> Self {
         let dropdown = editing_spec.options();
         if let (false, Some(simple)) = (dropdown.is_empty(), self.contract.simple_mut()) {
             simple.options = OptionId::normalized_distinct(
@@ -98,7 +107,6 @@ impl InputSlot {
             );
         }
         Self {
-            default: Some(default),
             editing_spec,
             ..self
         }
@@ -110,14 +118,15 @@ impl InputSlot {
     }
 
     /// A scene's input of the inherited `role`, named after it, accepting
-    /// the 64-bit form a driver gives.
+    /// the 64-bit form a driver gives, edited as its role says.
     pub fn of_inherited_role(role: InheritedRole) -> Self {
         let contract = InputSlotContract::new(
             role.slot_id(),
             role.simple_type(),
             Accepts::only(role.driver_encoding()),
         );
-        Self::new(contract.with_role(Role::Inherited(role)))
+        let editing_spec = role.editing_spec();
+        Self::new(contract.with_role(Role::Inherited(role))).with_editing_spec(editing_spec)
     }
 }
 

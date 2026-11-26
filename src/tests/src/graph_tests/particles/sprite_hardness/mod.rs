@@ -43,7 +43,7 @@ fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Tabl
     let table = Table::new(
         vec![
             column(ElementRole::Position, TypeKind::Vector2)?,
-            column(ElementRole::Radius, TypeKind::Number)?,
+            column(ElementRole::Size, TypeKind::Vector2)?,
         ],
         vec![],
     )?;
@@ -55,12 +55,12 @@ fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Tabl
 }
 
 // The image spans -1 to 1 vertically, and wider horizontally. Every value is exact in 32 bits.
-const CSV: &str = r"position_x,position_y,radius
--0.75,0.375,0.5
-0.25,0.5,0.25
-0.625,0.5,0.25
-0.25,-0.5,0.125
-0.75,-0.5,0.0625
-1.0,-0.5,0.03125
--0.875,-0.625,0.1875
+const CSV: &str = r"position_x,position_y,size_x,size_y
+-0.75,0.375,1.0,1.0
+0.25,0.5,0.5,0.5
+0.625,0.5,0.5,0.5
+0.25,-0.5,0.25,0.25
+0.75,-0.5,0.125,0.125
+1.0,-0.5,0.0625,0.0625
+-0.875,-0.625,0.375,0.375
 ";

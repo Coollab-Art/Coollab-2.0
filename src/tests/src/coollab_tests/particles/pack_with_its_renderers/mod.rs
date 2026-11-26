@@ -1,8 +1,8 @@
 //! A fountain particle scene - a Spray thrown from its Origin input, its particles made big by
-//! Init Radius, under Gravity, drawn by soft Sprites (hardness 0) - placed twice as a pack in
+//! Init Size, under Gravity, drawn by soft Sprites (hardness 0) - placed twice as a pack in
 //! another particle scene: from the left and from the right, each placement its own particles,
-//! drawn apart. A pack's rules and renderers reach its own particles only: each Init Radius joins
-//! its own births alone, so the two set no particle's radius twice, and each brings its renderer,
+//! drawn apart. A pack's rules and renderers reach its own particles only: each Init Size joins
+//! its own births alone, so the two set no particle's size twice, and each brings its renderer,
 //! drawing its own particles. Frame 60 is a second in.
 //! `pack_without_its_renderers` is the same with neither bringing its renderer.
 
@@ -21,7 +21,7 @@ use glam::DVec2;
 use runtime::{NodeId, ValueKey};
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{BoolValue, NormalizedValue, NumberValue, Value, Vector2Value};
-use slots::{EditingSpec, SlotId, SlotPath, SlotType, TypeKind};
+use slots::{EditingSpec, ParticleShape, SlotId, SlotPath, SlotType, TypeKind};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,7 +32,7 @@ const FOUNTAIN: SceneId = SceneId::from_raw(2);
 const SPRITES: SceneId = SceneId::from_raw(3);
 const SPRAY: RuleId = RuleId::from_raw(4);
 const GRAVITY: RuleId = RuleId::from_raw(5);
-const INIT_RADIUS: RuleId = RuleId::from_raw(6);
+const INIT_SIZE: RuleId = RuleId::from_raw(6);
 
 pub fn test() -> Result<Project> {
     project(true)
@@ -64,8 +64,8 @@ pub fn project(bring_renderers: bool) -> Result<Project> {
         (pin_key(HOST, left, "origin")?, vector(-0.5, -0.8)),
         (pin_key(HOST, right, "origin")?, vector(0.5, -0.8)),
         (
-            pin_key(FOUNTAIN, NodeId::new(0, 5), "radius")?,
-            Value::Number(NumberValue(0.06)),
+            pin_key(FOUNTAIN, NodeId::new(0, 5), "size")?,
+            Value::Number(NumberValue(0.12)),
         ),
     ];
     // Read only while the fountain's renderer comes along.
@@ -86,7 +86,7 @@ pub fn project(bring_renderers: bool) -> Result<Project> {
     })
 }
 
-/// The fountain: its Origin input wired into a Spray's, Init Radius, Gravity, and soft Sprites.
+/// The fountain: its Origin input wired into a Spray's, Init Size, Gravity, and soft Sprites.
 fn fountain_graph() -> Result<UiGraph> {
     let origin = InputDeclaration {
         id: SlotId::new("origin")?,
@@ -105,7 +105,7 @@ fn fountain_graph() -> Result<UiGraph> {
             ui_node(2, "spray", UiNodeKind::Rule(RuleCall { entry: SPRAY })),
             ui_node(3, "gravity", UiNodeKind::Rule(RuleCall { entry: GRAVITY })),
             ui_node(4, "soft", UiNodeKind::Scene(SceneCall::new(SPRITES))),
-            ui_node(5, "big", UiNodeKind::Rule(RuleCall { entry: INIT_RADIUS })),
+            ui_node(5, "big", UiNodeKind::Rule(RuleCall { entry: INIT_SIZE })),
         ],
         connections: vec![UiConnection {
             from: UiNodeIndex(0),
@@ -151,7 +151,7 @@ fn scenes(host: UiGraph) -> Result<CallableScenes> {
     for (id, file) in [
         (SPRAY, "spray"),
         (GRAVITY, "gravity"),
-        (INIT_RADIUS, "init_radius"),
+        (INIT_SIZE, "init_size"),
     ] {
         let text = ParticleRuleText::read(&beside_the_test(&format!("{file}.clbparticlerule")))?;
         rules.insert(id, Ok(Arc::new(text.reflect()?)));
@@ -167,6 +167,7 @@ fn scenes(host: UiGraph) -> Result<CallableScenes> {
     let fountain = Arc::new(ParticleScene::new(
         fountain_graph()?,
         Dimension::Two,
+        ParticleShape::Disk,
         scenes.clone(),
         rules.clone(),
         ParticleScenes::new(),
@@ -182,6 +183,7 @@ fn scenes(host: UiGraph) -> Result<CallableScenes> {
     let host = ParticleScene::new(
         host,
         Dimension::Two,
+        ParticleShape::Disk,
         scenes.clone(),
         ParticleRules::new(),
         packs,

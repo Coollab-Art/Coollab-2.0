@@ -493,7 +493,10 @@ impl<'a> ParticleSystemUiNodes<'a> {
 
     /// What makes its system's particles, and steps them.
     pub fn sources(&self) -> ParticleSources {
-        let mut sources = ParticleSources::default();
+        let mut sources = ParticleSources {
+            shape: self.parts.shape,
+            ..ParticleSources::default()
+        };
         for member in &self.members {
             match &member.kind {
                 MemberKind::Rule(instance) => sources.rules.push(instance.clone()),

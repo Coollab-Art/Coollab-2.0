@@ -9,7 +9,7 @@ use compiler::data_graph::ErasedDataNode;
 use runtime::operations::prelude::{DataType, Module};
 use runtime::{Clock, EntryParameter};
 use slots::prelude::*;
-use slots::{EditingSpec, Encoding, InheritedRole, Role, SlotType};
+use slots::{EditingSpec, Encoding, EnumValueBridge, InheritedRole, ParticleShape, Role, SlotType};
 use std::collections::BTreeMap;
 use utils::{ImageSize, OptionExt, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -205,6 +205,8 @@ impl TestArguments {
                 Ok(Value::Normalized(Clock::FULLY_ADVANCED_TICK_PROGRESS))
             }
             InheritedRole::Placement => Ok(Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT))),
+            // Outside any particle scene, which provides its own.
+            InheritedRole::ParticleShape => Ok(ParticleShape::default().to_value()),
             // What a reference PNG holds.
             InheritedRole::OutputEncoding => Ok(Value::ImageEncoding(ImageEncodingValue(
                 Encoding::SRGB_U8_STRAIGHT,

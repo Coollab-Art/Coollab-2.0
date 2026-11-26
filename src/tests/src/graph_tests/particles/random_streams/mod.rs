@@ -1,10 +1,10 @@
 //! `random()` in rule code: each stage of each rule instance draws from a stream of its own, per
 //! particle, seeded anew each step. Two instances of one rule draw at birth, each writing its
-//! first draw into a column of its own - `lifetime` for the first, `radius` for the second, each
+//! first draw into a column of its own - `lifetime` for the first, `rotation` for the second, each
 //! leaving the other's undriven - and the first draws again each step into `opacity`, from its
 //! `evolve`. Four particles of a fixed population, read back as a CSV: in every row the three
 //! columns differ, and the rows differ from each other; from frame to frame `opacity` changes
-//! while `lifetime` and `radius` stay what the particle drew at its birth. A draw is integer
+//! while `lifetime` and `rotation` stay what the particle drew at its birth. A draw is integer
 //! arithmetic turned into a float by a power of two, so the CSV compares exactly on every GPU,
 //! and a second run of the same graph draws the same.
 
@@ -40,7 +40,7 @@ fn random_streams() -> Result<Box<dyn ErasedDataNode>> {
             Dimension::Two,
             ParticleSources {
                 rules: vec![
-                    rule(1, HashSet::from([ElementRole::Radius]))?,
+                    rule(1, HashSet::from([ElementRole::Rotation]))?,
                     rule(
                         2,
                         HashSet::from([ElementRole::Lifetime, ElementRole::Opacity]),
@@ -68,7 +68,7 @@ fn random_streams() -> Result<Box<dyn ErasedDataNode>> {
     let columns: Vec<Member> = [
         ElementRole::Id,
         ElementRole::Lifetime,
-        ElementRole::Radius,
+        ElementRole::Rotation,
         ElementRole::Opacity,
     ]
     .into_iter()
@@ -137,7 +137,7 @@ fn rule(counter: u64, undriven: HashSet<ElementRole>) -> Result<ParticleRuleInst
 }
 
 const DRAWS: &str = r"```md
-Draws a number at birth into `lifetime` and `radius`, and one each step into `opacity`.
+Draws a number at birth into `lifetime` and `rotation`, and one each step into `opacity`.
 ```
 
 ```json5
@@ -145,7 +145,7 @@ Draws a number at birth into `lifetime` and `radius`, and one each step into `op
 ```
 
 ```wgsl
-struct InitOut { lifetime: f32, radius: f32 }
+struct InitOut { lifetime: f32, rotation: f32 }
 struct EvolveOut { opacity: f32 }
 
 fn init() -> InitOut {

@@ -431,9 +431,10 @@ fn image_pixels_interface() -> Result<Interface> {
     })
 }
 
-/// Any Table, the particles it draws, how crisp each disc is, and the size of
-/// its image; the image out: a Renderer. Inside a particle scene, while no
-/// wire feeds its particles, they are its system's.
+/// Any Table, the particles it draws, how crisp each shape is, the size of
+/// its image and the shape it draws them as; the image out: a Renderer.
+/// Inside a particle scene, while no wire feeds its particles, they are its
+/// system's, and while none feeds their shape, it is the scene's.
 fn particle_sprites_interface() -> Result<Interface> {
     let particles =
         any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::RendererInput));
@@ -457,6 +458,7 @@ fn particle_sprites_interface() -> Result<Interface> {
             InputSlot::new(particles),
             hardness,
             InputSlot::of_inherited_role(InheritedRole::render_size()),
+            InputSlot::of_inherited_role(InheritedRole::ParticleShape),
         ],
         outputs: vec![OutputSlot::new(image)],
         functions: Vec::new(),

@@ -149,6 +149,8 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
                 AttributeKey::Custom(_, id) => id.to_string(),
                 AttributeKey::Column(id) => id.to_string(),
                 AttributeKey::Source => "source".to_owned(),
+                // What its 'Drive Size' toggle turns off.
+                AttributeKey::BaseSize | AttributeKey::Scale => ElementRole::Size.label().to_owned(),
             };
             (
                 user_error!(
@@ -166,7 +168,8 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
 /// What a particle scene takes and gives: an input per Input UiNode, in
 /// order (`input_slots`), then its minimum rate ([`MIN_RATE_INPUT`]),
 /// then the inherited roles its system and the UiNodes its rules, its
-/// population, its Table spawners, its packs and its renderer read; its
+/// population, its Table spawners, its packs and its renderer read - but
+/// its particles' shape, which it provides them (`lower_particles`); its
 /// particle Table out (and for a pool, its deaths Table and the event of its
 /// finishing), then its renderers' images, added. A user
 /// error on a scene whose system does not plan (rules in conflict, a pool
@@ -228,6 +231,7 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
             roles.push(role);
         }
     }
+    roles.retain(|role| *role != InheritedRole::ParticleShape);
     roles.sort_by_key(|role| role.slot_id());
     inputs.extend(roles.into_iter().map(InputSlot::of_inherited_role));
     let interface = Interface {

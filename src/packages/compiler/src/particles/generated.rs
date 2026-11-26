@@ -3,13 +3,14 @@
 //! aliases come after it too, apart, since a system's kernel declares them once for all its
 //! rules, with the built-in functions.
 
+use super::shape::shape_declaration_wgsl;
 use super::{Dimension, StageKind};
 use crate::image::uv_of_position_wgsl;
 use runtime::UiNodePath;
 use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{ColorValue, Value};
-use slots::{BoolWidth, Encoding, InputSlot, NormalizedWidth, Shape, SlotType};
+use slots::{BoolWidth, Encoding, InputSlot, NormalizedWidth, ParticleShape, Shape, SlotType};
 use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
 };
@@ -120,19 +121,21 @@ fn count_at_rate(rate: f32) -> u32 {{
     )
 }
 
-/// The names the built-in functions declare in `dimension`, their helpers' and globals' included,
-/// read off them: what no input of a rule may be named.
+/// The names the built-in functions declare in `dimension`, their helpers', their globals' and the
+/// shape's constant included, read off them: what no input of a rule may be named.
 pub(super) fn built_in_names(dimension: Dimension) -> Result<Vec<String>> {
     let wgsl = format!(
-        "{}{}",
+        "{}{}{}",
         built_in_functions_wgsl("0.0", dimension),
-        dimension.aliases_wgsl()
+        dimension.aliases_wgsl(),
+        shape_declaration_wgsl(ParticleShape::default())
     );
     let module = naga::front::wgsl::parse_str(&wgsl)
         .map_err(|error| internal_error!("the built-in functions do not compile: {error}"))?;
     let functions = (module.functions.iter()).filter_map(|(_, function)| function.name.clone());
     let globals = (module.global_variables.iter()).filter_map(|(_, global)| global.name.clone());
-    Ok(functions.chain(globals).collect())
+    let constants = (module.constants.iter()).filter_map(|(_, constant)| constant.name.clone());
+    Ok(functions.chain(globals).chain(constants).collect())
 }
 
 /// The statement an entry point runs before it calls the stage `stage` of the rule placed by
