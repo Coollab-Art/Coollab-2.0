@@ -13,7 +13,6 @@
         {
             "NAME": "color",
             "LABEL":"Color",
-            "LABEL": "",
             "VALUES": [0, 1],
             "LABELS": [
                 
@@ -113,14 +112,14 @@ float halftone_lum(vec2 uv){
     vec2 offset = vec2(x,y);
     
     vec4 color = IMG_NORM_PIXEL(inputImage, undo_aspect((circle_id+0.5+offset)/scale));
-    float lum = dot(color.rgb,vec3(0.2,0.7,0.07));
+    float lum = 1.-dot(color.rgb,vec3(0.2,0.7,0.07));
 
     float dis = minkowski(circle_id+0.5+offset-uv,shape)-lum*width;
 
     if(dis<min_dis){min_dis=dis;}
   }
   }
-  return step(min_dis,0.);
+  return step(0.,min_dis);
 
 }
 

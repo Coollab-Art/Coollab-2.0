@@ -9,15 +9,49 @@
           "NAME": "inputImage",
           "TYPE": "image"
         },
+        
+        {
+            "NAME": "Restart",
+            "TYPE": "event"
+        },
         { 
           "NAME": "mask",
           "LABEL":"Mask",
           "TYPE": "image"
         },
         {
-            "NAME": "Restart",
-            "TYPE": "event"
+            "NAME":"Da",
+            "LABEL": "Diffusion A",
+            "TYPE": "float",
+            "DEFAULT": 1.0,
+            "MIN": 0.0,
+            "MAX": 2.0
+        },
+        {
+            "NAME":"Db",
+            "LABEL": "Diffusion B",
+            "TYPE": "float",
+            "DEFAULT": 0.5,
+            "MIN": 0.0,
+            "MAX": 2.0
+        },
+        {
+            "NAME":"f",
+            "LABEL": "Feed Rate",
+            "TYPE": "float",
+            "DEFAULT": 0.055,
+            "MIN": 0.03,
+            "MAX": 0.075
+        },
+        {
+            "NAME":"k",
+            "LABEL": "Kill Rate",
+            "TYPE": "float",
+            "DEFAULT": 0.062,
+            "MIN": 0.06,
+            "MAX": 0.063
         }
+
     ],
     "PASSES": [
         {
@@ -133,7 +167,8 @@ void main() {
     vec4 LD = IMG_PIXEL(lastData, leftb_coord);
     vec4 RD = IMG_PIXEL(lastData, rightb_coord);
 
-    float Da = 1., Db=.5,f=.055, k=.062, dt =1.;
+    //float Da = 1., Db=.5,f=.055, k=.062, 
+    float dt =1.;
     float A = prev_color.x;
     float B = prev_color.y;
 
@@ -157,7 +192,19 @@ void main() {
 
 
     if(Restart){
-      color =vec4(1.,IMG_PIXEL(inputImage,coord).x,1.,1.); 
+        vec4 input_col = IMG_PIXEL(inputImage,coord);
+        if(input_col.a!=0){
+            color =vec4(1.,IMG_PIXEL(inputImage,coord).x,1.,1.); 
+         }
+
+        else{
+            vec2 uv = isf_FragNormCoord;
+            vec2 aspect = vec2(RENDERSIZE.x / RENDERSIZE.y, 1.0);
+            uv = (uv - 0.5) * aspect + 0.5;
+            float circle = step(0.2,length(fract(uv*3.)-0.5));
+            color =vec4(1.,circle,1.,1.); 
+
+        }
 
     }
     gl_FragColor = color;
