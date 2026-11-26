@@ -1,13 +1,12 @@
 use super::system_ui_nodes::{Member, ParticleSystemUiNodes};
 use super::{
-    IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts, at_node,
-    include_renderers_id,
+    IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts, include_renderers_id,
 };
 use crate::TableUse;
 use crate::built_in::default_particle_renderer;
 use crate::graph_scene::{inherited_roles, input_slots};
 use crate::ui_graph::place::is_wired;
-use crate::ui_graph::{UiGraph, UiNode, UiNodeIndex, node_at};
+use crate::ui_graph::{UiGraph, UiNode, UiNodeIndex, at_node, node_at};
 use compiler::image::ADDED_LIGHT_ENCODING;
 use compiler::particles::{
     AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ReflectedRule,
@@ -336,9 +335,9 @@ fn renderer_image(parts: ParticleSceneParts, index: UiNodeIndex) -> Result<Outpu
         .internal_context("a renderer places no scene")?;
     let interface = parts.scenes.get(scene)?.interface()?;
     let (_, image) = image_output(interface)
-        .with_context(|| format!("the renderer '{}' outputs no image", node.instance_label))
+        .context("it outputs no image")
         .fix("draw the particles with a renderer outputting an image")
-        .map_err(|error| error.attach(node.id))?;
+        .map_err(at_node(node))?;
     renamed_image(image)
 }
 

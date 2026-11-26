@@ -2,7 +2,7 @@ use super::wiring::{
     NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image, wired_slot_type,
 };
 use super::{
-    InputsFrom, UiGraph, UiNode, UiNodeIndex, interface_of, node_at, renderer_table_input,
+    InputsFrom, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at, renderer_table_input,
 };
 use crate::ui_node_kind::{graph_ui_node_pin_id, image_working_encoding};
 use crate::{
@@ -75,16 +75,14 @@ impl<'a> SceneLowering<'a> {
         let ui_graph = self.ui_graph;
         let mut warnings = Vec::new();
         for index in order {
-            let at_node = |error: Error| match node_at(ui_graph, index) {
-                Ok(node) => error
-                    .context(format!("the node '{}'", node.instance_label))
-                    .attach(node.id),
+            let located = |error: Error| match node_at(ui_graph, index) {
+                Ok(node) => at_node(node)(error),
                 Err(_) => error.context("the node '?'"),
             };
             let node_warnings = self
                 .place_ui_node(graph, index)
-                .map_err(|error| at_node(error.context("building it")))?;
-            warnings.extend(node_warnings.into_iter().map(at_node));
+                .map_err(|error| located(error.context("building it")))?;
+            warnings.extend(node_warnings.into_iter().map(located));
         }
         Ok(warnings)
     }

@@ -3,7 +3,7 @@
 //! do, and is built by lowering its UiGraph (`ui_graph::build_scene_graph`).
 //! See `266-Graph Scenes.md`.
 
-use crate::ui_graph::{UiGraph, UiNodeIndex, build_scene_graph, upstream_of};
+use crate::ui_graph::{UiGraph, UiNodeIndex, at_node, build_scene_graph, upstream_of};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownKind, UiNodeKind};
 use compiler::BoundSlots;
@@ -104,9 +104,8 @@ pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
     let mut inputs: Vec<InputSlot> = Vec::new();
     for node in &ui_graph.nodes {
         if let UiNodeKind::Input(input) = &node.kind {
-            let slot = (input.interface_slot(node.input_default.as_ref()))
-                .with_context(|| format!("the node '{}'", node.instance_label))
-                .map_err(|error| error.attach(node.id))?;
+            let slot =
+                (input.interface_slot(node.input_default.as_ref())).map_err(at_node(node))?;
             inputs.push(slot);
         }
     }

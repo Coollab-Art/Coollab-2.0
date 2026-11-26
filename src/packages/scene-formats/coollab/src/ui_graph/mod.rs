@@ -406,6 +406,15 @@ fn interface_of<'a>(kind: &UiNodeKind, scenes: &'a CallableScenes) -> Result<Cow
     }
 }
 
+/// What adds the UiNode to an error: its label, and its id, which locates it.
+pub(crate) fn at_node(node: &UiNode) -> impl Fn(Error) -> Error + '_ {
+    move |error: Error| {
+        error
+            .context(format!("the node '{}'", node.instance_label))
+            .attach(node.id)
+    }
+}
+
 fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
     ui_graph
         .nodes

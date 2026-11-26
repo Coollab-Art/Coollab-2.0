@@ -30,10 +30,9 @@ pub(crate) use system_ui_nodes::ParticleSystemUiNodes;
 
 use crate::UiNodeKind;
 use crate::particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
-use crate::ui_graph::{UiGraph, UiNode};
+use crate::ui_graph::UiGraph;
 use scene_format::CallableScenes;
 use slots::SlotId;
-use utils::Error;
 
 /// The id of every particle scene's input of its minimum rate.
 // TODO(Particles) its value overridden in the particle scene's own preview, and mapped to MIDI
@@ -74,14 +73,5 @@ impl<'a> ParticleSceneParts<'a> {
     /// What a UiNode of `kind` is to its system.
     pub fn role_of(&self, kind: &UiNodeKind) -> ParticleRole<&'a ParticleScene> {
         particle_role(kind, self.scenes, self.rules, self.packs)
-    }
-}
-
-/// What adds the UiNode to an error: its label, and its id, which locates it.
-fn at_node(node: &UiNode) -> impl Fn(Error) -> Error + '_ {
-    move |error: Error| {
-        error
-            .context(format!("the node '{}'", node.instance_label))
-            .attach(node.id)
     }
 }

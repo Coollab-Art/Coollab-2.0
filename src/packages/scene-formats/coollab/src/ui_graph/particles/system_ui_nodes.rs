@@ -1,9 +1,9 @@
 use super::interface::{particle_table, rule_inputs};
 use super::role::{ParticleRole, draws_particles};
-use super::{ParticleSceneParts, at_node, include_renderers_id};
+use super::{ParticleSceneParts, include_renderers_id};
 use crate::graph_scene::wired_type;
 use crate::particle_scene::ParticleScene;
-use crate::ui_graph::{UiGraph, UiNode, UiNodeIndex};
+use crate::ui_graph::{UiGraph, UiNode, UiNodeIndex, at_node};
 use crate::{RuleId, TableUse};
 use compiler::particles::{
     Conflict, DtnParticleSystem, ParticleFilter, ParticlePopulation, ParticleRuleInstance,
@@ -634,14 +634,11 @@ fn rule_instance(
     entry: RuleId,
     id: UiNodePath,
 ) -> Result<ParticleRuleInstance> {
-    let rule = (parts.rules.get(&entry))
-        .ok_or_else(|| {
-            user_error!("the rule of the node '{}' is gone", node.instance_label)
-                .fix("delete the node")
-                .attach(node.id)
-        })?
-        .clone()
-        .map_err(at_node(node))?;
+    let rule = match parts.rules.get(&entry) {
+        Some(rule) => rule.clone(),
+        None => Err(user_error!("its rule is gone").fix("delete the node")),
+    }
+    .map_err(at_node(node))?;
     let undriven = undriven_roles(rule_inputs(&rule, node, parts.settings.dimension)?, node);
     Ok(ParticleRuleInstance {
         id,
