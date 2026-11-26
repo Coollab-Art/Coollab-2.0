@@ -49,6 +49,11 @@ const GRID_COUNT: &str = "grid_count";
 /// Each particle's `element_id`, a pool's second key word.
 const GRID_ELEMENT_IDS: &str = "grid_element_ids";
 
+/// Each particle's position as the grid sorted it, in its order: the cell a kernel after the
+/// cut walks the cells around, whatever the passes before it moved the particle since
+/// (`UpdatePart::is_after_the_cut`), so that two particles see each other or neither does.
+pub const GRID_SORTED_POSITIONS: &str = "grid_sorted_positions";
+
 /// What a kernel traversing a grid binds of it, each with the type of its elements.
 pub const GRID_BINDINGS: [(&str, &str); 3] = [
     (GRID_CELL_SIZE, "u32"),
@@ -158,6 +163,8 @@ pub(super) struct BuiltGrid {
     cell_size: OutputPin<TypedAtConstruction>,
     slots: OutputPin<TypedAtConstruction>,
     ranges: OutputPin<TypedAtConstruction>,
+    /// `GRID_SORTED_POSITIONS`.
+    sorted_positions: OutputPin<TypedAtConstruction>,
     /// The copy, in the grid's order, of each attribute the traversal reads of a neighbour: the
     /// one the grid made, or the one the previous pass of the constraints wrote anew
     /// (`Self::set_copy`).
@@ -187,11 +194,21 @@ impl BuiltGrid {
         Ok(())
     }
 
-    /// Wires it into `pass`, which dispatches `kernel`, a kernel traversing it.
-    pub(super) fn connect(&self, pass: &mut DtnAllInOneComputePass, kernel: &Kernel) -> Result<()> {
+    /// Wires it into `pass`, which dispatches `kernel`, a kernel traversing it - after the cut
+    /// when `after_the_cut`.
+    pub(super) fn connect(
+        &self,
+        pass: &mut DtnAllInOneComputePass,
+        kernel: &Kernel,
+        after_the_cut: bool,
+    ) -> Result<()> {
         let pins = [&self.cell_size, &self.slots, &self.ranges];
         for ((name, _), pin) in GRID_BINDINGS.iter().zip(pins) {
             pass.input_pin(name)?.connect(pin.clone())?;
+        }
+        if after_the_cut {
+            pass.input_pin(GRID_SORTED_POSITIONS)?
+                .connect(self.sorted_positions.clone())?;
         }
         for (key, name) in &kernel.neighbor_bindings {
             pass.input_pin(name)?.connect(self.copy(key)?.clone())?;
@@ -248,10 +265,15 @@ pub(super) fn build_grid(
     let slots = sorted.output_pin_named("values")?;
     let (ranges, neighbor_reads) =
         mark_cells(graph, dimension, (&cells, &slots), ranges, &particles)?;
+    let sorted_positions = (neighbor_reads.iter())
+        .find(|(key, _)| *key == AttributeKey::Role(ElementRole::Position))
+        .map(|(_, copy)| copy.clone())
+        .internal_context("a grid over particles of no position")?;
     Ok(BuiltGrid {
         cell_size,
         slots,
         ranges,
+        sorted_positions,
         neighbor_reads,
     })
 }

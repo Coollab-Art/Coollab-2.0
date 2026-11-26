@@ -10,7 +10,7 @@ use super::generated::{
 };
 use super::grid::{
     GRID_BINDINGS, GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_HASH, GRID_RANGES,
-    GRID_SLOTS, cell_count_around, grid_functions_wgsl,
+    GRID_SLOTS, GRID_SORTED_POSITIONS, cell_count_around, grid_functions_wgsl,
 };
 use super::shape::shape_declaration_wgsl;
 use super::system_plan::{attribute_key, sorted, source_hash, stage_written_fields};
@@ -663,6 +663,14 @@ fn kernel_interface(
                 binding()
             );
         }
+        if part.is_some_and(UpdatePart::is_after_the_cut) {
+            let position = plan.attribute(&AttributeKey::Role(ElementRole::Position))?;
+            wgsl += &format!(
+                "@group(0) @binding({}) var<storage, read> {GRID_SORTED_POSITIONS}: array<{}>;\n",
+                binding(),
+                attribute_wgsl_type(position.encoding)?
+            );
+        }
         let next_copies = match part {
             Some(UpdatePart::IntermediateConstraints) => {
                 iterated_neighbor_reads(grid, &constraint_writes(plan, rules))
@@ -899,7 +907,20 @@ impl Entry<'_> {
                 bindings: self.neighbor_bindings,
                 at: "sorted",
             };
-            body += &self.traversal(&grid.rules, StageKind::Interact, &neighbors, slot_variable)?;
+            // Where the grid sorted the particle, which a pass before may have moved it from.
+            let walked_from = if part.is_after_the_cut() {
+                format!(
+                    "{}[index]",
+                    self.written.prelude_item(GRID_SORTED_POSITIONS)?
+                )
+            } else {
+                "position".to_owned()
+            };
+            let walk = Walk {
+                slot_variable,
+                walked_from: &walked_from,
+            };
+            body += &self.traversal(&grid.rules, StageKind::Interact, &neighbors, &walk)?;
         }
         if part.predicts() {
             let (prediction, predicted) = self.prediction()?;
@@ -1117,8 +1138,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 
     /// Each rule of `rules`' sum of what its stage `stage` returns over the particle's neighbours,
     /// in `neighbors<index>`: one walk of the cells around the particle in the grid (`grid.rs`),
-    /// each rule taking the neighbours within its own reach, read as `neighbors` says, around the
-    /// particle whose slot the variable `slot_variable` holds.
+    /// each rule taking the neighbours within its own reach, read as `neighbors` says, as `walk`
+    /// says.
     // TODO(Particles) a filtered neighbour rule traverses for every particle, its filter tested
     // only on the stage taking its sum.
     fn traversal(
@@ -1126,7 +1147,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         rules: &[UiNodePath],
         stage: StageKind,
         neighbors: &NeighborReads,
-        slot_variable: &str,
+        walk: &Walk,
     ) -> Result<String> {
         let mut declarations = String::new();
         let mut interactions = String::new();
@@ -1142,7 +1163,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 let distance_squared = dot(offset, offset);
 {interactions}"
         );
-        Ok(declarations + &self.cell_walk(&per_neighbor, slot_variable)?)
+        Ok(declarations + &self.cell_walk(&per_neighbor, walk)?)
     }
 
     /// The rule `id`'s part of a traversal: the declarations of its sum, `neighbors<index>`, and
@@ -1205,16 +1226,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         Ok((declaration, block))
     }
 
-    /// The walk over every other particle in the cells around the particle's in the grid, each
-    /// cell once whatever their hashes, running `per_neighbor` for each other particle than the one
-    /// whose slot the variable `slot_variable` holds, `other` its slot and `sorted` its index in
-    /// the grid's order.
-    fn cell_walk(&self, per_neighbor: &str, slot_variable: &str) -> Result<String> {
+    /// The walk `walk` over every other particle in the cells around the particle's in the grid,
+    /// each cell once whatever their hashes, running `per_neighbor` for each, `other` its slot and
+    /// `sorted` its index in the grid's order.
+    fn cell_walk(&self, per_neighbor: &str, walk: &Walk) -> Result<String> {
+        let Walk {
+            slot_variable,
+            walked_from,
+        } = walk;
         let cells = cell_count_around(self.dimension);
         let item = |name| self.written.prelude_item(name);
         Ok(format!(
             "    {{
-        let cell = {cell_of}(position, {cell_size});
+        let cell = {cell_of}({walked_from}, {cell_size});
         var visited: array<u32, {cells}>;
         for (var around = 0u; around < {cells}u; around++) {{
             let hash = {hash}({around_fn}(cell, around));
@@ -1534,6 +1558,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         };
         Ok(Some(format!("{}[index]", self.written.prelude_item(name)?)))
     }
+}
+
+/// Whose neighbours a traversal walks: the particle whose slot the variable `slot_variable`
+/// holds, from the cell `walked_from`, a position, falls in.
+struct Walk<'a> {
+    slot_variable: &'a str,
+    walked_from: &'a str,
 }
 
 /// What a part of the update changes, which it stores.

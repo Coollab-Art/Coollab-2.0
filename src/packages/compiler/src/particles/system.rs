@@ -1491,10 +1491,11 @@ pub(super) fn add_update(
     mut new_pass: impl FnMut(&mut DataGraph, &Kernel, UpdatePart) -> Result<DtnAllInOneComputePass>,
 ) -> Result<OutputPins> {
     // The constraints' passes share the grid the first of them builds, its cells as the
-    // prediction left the particles: one a pass moves into another cell is missed by its new
-    // neighbours, and misses them, until the next step's grid. Standard in position-based
-    // dynamics, where a pass moves particles little; a grid per pass would multiply the sort's
-    // cost by the passes.
+    // prediction left the particles, each particle walking the cells around the one it was
+    // sorted into (`GRID_SORTED_POSITIONS`): one a pass moves into another cell meets its new
+    // neighbours only at the next step's grid, and they meet it only then too. Standard in
+    // position-based dynamics, where a pass moves particles little; a grid per pass would
+    // multiply the sort's cost by the passes.
     let mut grids: PerGrid<Option<BuiltGrid>> = PerGrid::default();
     // Wired alike but for what the pass before wrote: made once, its shader reflected once.
     let mut intermediate_constraints: Option<DtnAllInOneComputePass> = None;
@@ -1539,7 +1540,7 @@ pub(super) fn add_update(
                     )?);
                 }
                 let grid = built.as_mut().internal_context("a grid just built")?;
-                connect_grid(graph, plan, grid, kernel, &mut pass)?;
+                connect_grid(graph, plan, grid, (kernel, part), &mut pass)?;
                 Some(grid)
             }
             None => None,
@@ -1551,16 +1552,16 @@ pub(super) fn add_update(
     last.internal_context("an update of no pass")
 }
 
-/// Wires `pass`, dispatching `kernel`, to `grid`, and to a fresh copy of each attribute it writes
+/// Wires `pass`, dispatching `kernel`, the update's `part`, to `grid`, and to a fresh copy of each attribute it writes
 /// for the next pass to read of its neighbours (`Kernel::next_neighbor_bindings`).
 fn connect_grid(
     graph: &mut DataGraph,
     plan: &ParticleSystemPlan,
     grid: &BuiltGrid,
-    kernel: &Kernel,
+    (kernel, part): (&Kernel, UpdatePart),
     pass: &mut DtnAllInOneComputePass,
 ) -> Result<()> {
-    grid.connect(pass, kernel)?;
+    grid.connect(pass, kernel, part.is_after_the_cut())?;
     // Written up to the count: no need to clear them.
     for (key, name) in &kernel.next_neighbor_bindings {
         let next = DtnUninitializedBuffer::new(
