@@ -77,6 +77,7 @@ fn a_fault_option_shows_its_error_until_turned_off() {
     let faults = [
         ("fault.compile_error", StatusKey::Compile, ErrorKind::User),
         ("fault.render_error", StatusKey::Render, ErrorKind::Internal),
+        ("fault.call_error", StatusKey::Render, ErrorKind::User),
         (
             "fault.gpu_device_lost",
             StatusKey::GpuDevice,

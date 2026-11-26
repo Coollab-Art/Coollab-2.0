@@ -14,7 +14,7 @@ impl TimePointValue {
     }
 }
 
-const NANOSECONDS_PER_SECOND: f64 = 1e9;
+pub const NANOSECONDS_PER_SECOND: f64 = 1e9;
 
 /// Rounded, so decimal seconds stay exact (0.1 s is 100_000_000 ns).
 pub(crate) fn nanoseconds_of_seconds(seconds: f64) -> i64 {

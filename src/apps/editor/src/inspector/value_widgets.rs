@@ -52,7 +52,6 @@ fn component_widgets<T: egui::emath::Numeric>(
     let spec = &slot.editing_spec;
     let domain = slot.domain();
     let speed = spec.drag_speed(domain.as_ref(), kind);
-    let range = spec.display_range(domain.as_ref());
     let identity = (slot.identity.as_ref())
         .and_then(Value::numeric_components)
         .unwrap_or_default();
@@ -64,7 +63,7 @@ fn component_widgets<T: egui::emath::Numeric>(
         for (index, component) in components.iter_mut().enumerate() {
             let widget = NumberWidget::new(component)
                 .speed(speed)
-                .range(range)
+                .range(spec.soft_range)
                 .domain(domain)
                 .identity(identity.get(index).copied())
                 .step(spec.step)

@@ -85,8 +85,8 @@ fn a_vector_is_edited_component_by_component() {
 /// A CSS cm, in points.
 const CM: f32 = POINTS_PER_CM as f32;
 
-/// Where the first number widget is, on screen: the value's own, before its
-/// editing spec's.
+/// Where the first number widget is, on screen: the value's own, the
+/// Inspector also showing its editing spec's numbers below it.
 fn first_number(editor: &TestEditor) -> Pos2 {
     let mut numbers = editor.ui().query_all_by_role(Role::SpinButton);
     numbers.next().unwrap().rect().center()
@@ -185,7 +185,7 @@ fn a_drag_counts_each_move_from_the_press_whether_or_not_the_move_back_is_report
 /// A drag stops at the soft range's ends; one starting past them - a value
 /// typed there - brings it back to the nearer end at once.
 #[test]
-fn a_drag_stays_inside_the_soft_range() {
+fn a_drag_stays_inside_the_soft_range_and_brings_a_typed_value_back() {
     let mut editor = TestEditor::new();
     let value = place_value(&mut editor, "value.number");
     editor
@@ -210,6 +210,38 @@ fn a_drag_stays_inside_the_soft_range() {
     assert_eq!(number_on(&editor, value), 1.0, "brought back to the range");
 }
 
+/// Opening the typing and leaving it untouched writes nothing, though the
+/// text it starts from shows the value rounded to its precision.
+#[test]
+fn typing_left_untouched_keeps_the_value_unrounded() {
+    let mut editor = TestEditor::new();
+    let value = place_value(&mut editor, "value.number");
+    editor
+        .run_command(SetEditingSpec {
+            node: value,
+            editing_spec: EditingSpec {
+                precision: Some(0),
+                ..EditingSpec::default()
+            },
+        })
+        .unwrap();
+    editor.settle();
+    set_spin_button(&mut editor, 0, 0.4);
+    let at = first_number(&editor);
+    frames(
+        &mut editor,
+        vec![
+            egui::Event::PointerMoved(at),
+            primary_button(at, true),
+            primary_button(at, false),
+        ],
+    );
+    editor.settle();
+    editor.ui().key_press(egui::Key::Enter);
+    editor.settle();
+    assert_eq!(number_on(&editor, value), 0.4);
+}
+
 /// Moving up while dragging speeds the drag up, down slows it down.
 #[test]
 fn moving_up_while_dragging_speeds_it_up() {
@@ -228,6 +260,7 @@ fn moving_up_while_dragging_speeds_it_up() {
         drag_by(&mut editor, start, &moves);
         number_on(&editor, value) - before
     };
+    // The dead zone, then a decade of speed beyond it: x10 up, x0.1 down.
     let faster = moved_by(315.0);
     let slower = moved_by(-315.0);
     assert!(faster > 4.0 * slower, "up {faster}, down {slower}");

@@ -16,6 +16,7 @@ use crate::wgsl_composer::parse_validated_wgsl;
 use naga::common::wgsl::TypeContext;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::{Block, Function, Handle, Module, Scalar, ScalarKind, Span, Statement, Type, TypeInner};
+use runtime::operations::verify_rate;
 use serde::Deserialize;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
@@ -460,13 +461,8 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
             );
         }
     }
-    if let Some(FrequencyValue(rate)) = source.min_rate
-        && !(rate.is_finite() && rate > 0.0)
-    {
-        return Err(
-            user_error!("its minimum rate, {rate} Hz, is no positive frequency")
-                .fix("give it a number of steps per second above 0"),
-        );
+    if let Some(rate) = &source.min_rate {
+        verify_rate(rate).context("its minimum rate")?;
     }
     Ok(())
 }

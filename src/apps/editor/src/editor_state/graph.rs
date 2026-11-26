@@ -22,6 +22,7 @@ use coollab_formats::ui_graph::{
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
 use runtime::DeviceLost;
+use runtime::debug_options::FAULT_CALL;
 use runtime::{
     Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation, Runtime, RuntimeHandle,
     SetOutcome, Simulation, ValueKey, ValueStore, WriteOrigin, roles_only,
@@ -734,6 +735,7 @@ impl EditorState {
             scene_key,
             previewed_ui_node,
             pretend_failure: FAULT_COMPILE.is_on(),
+            pretend_call_failure: FAULT_CALL.is_on(),
         }
     }
 }
@@ -845,6 +847,9 @@ pub(super) struct CompileKey {
     previewed_ui_node: Option<NodeId>,
     /// `fault.compile_error`: switching it recompiles.
     pretend_failure: bool,
+    /// `fault.call_error`: switching it recompiles, so a pull that
+    /// changed nothing else is not reused from before.
+    pretend_call_failure: bool,
 }
 
 impl CompileKey {
@@ -865,6 +870,10 @@ impl CompileKey {
             (
                 self.pretend_failure != previous.pretend_failure,
                 "the fault.compile_error debug option",
+            ),
+            (
+                self.pretend_call_failure != previous.pretend_call_failure,
+                "the fault.call_error debug option",
             ),
         ]
         .into_iter()

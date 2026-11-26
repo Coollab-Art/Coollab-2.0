@@ -14,8 +14,7 @@ const SPEED_DEAD_ZONE_IN_POINTS: f64 = 15.0;
 /// by 10 (up) or divides it by 10 (down).
 const POINTS_PER_SPEED_DECADE: f64 = 300.0;
 
-/// How far the speed multiplier goes either way, in decades: x0.01 to x100,
-/// what the ladder shows.
+/// How far the speed multiplier goes either way, in decades: x0.01 to x100.
 pub const SPEED_DECADES: i32 = 2;
 
 /// Horizontal travel, in points, a logarithmic drag rests on 0 before it
@@ -151,7 +150,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_speed_is_x1_within_the_dead_zone_and_tenfold_per_band_beyond_it() {
+    fn the_speed_is_x1_within_the_dead_zone_then_tenfold_per_decade_of_travel_up_to_x100() {
         assert_eq!(speed_multiplier(0.0), 1.0);
         assert_eq!(speed_multiplier(SPEED_DEAD_ZONE_IN_POINTS), 1.0);
         assert_eq!(speed_multiplier(-SPEED_DEAD_ZONE_IN_POINTS), 1.0);

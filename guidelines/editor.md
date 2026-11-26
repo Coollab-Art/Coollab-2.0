@@ -62,12 +62,12 @@ The editor itself may run in a browser one day. **`document`, `command/` (except
 - **A task's failure nobody reads reaches the sink through `Tasks::take_unread_failures()`, drained every frame.**
 - **The log** (`logging/`) has one file per session; `log.read` and `log.reveal` are the commands, and `log.verbose` adds the packages' diagnostics.
 - **Projects** (`project/`): see its `//!`, `207-Project Document and Sync.md` and `208-Project Assets.md`.
-- **The `fault.*` debug options pretend a failure** to try the error UI by hand and in tests. Each stands in for the real result where it reaches the sink (`debug_options::or_pretend`); a new condition worth trying gets its option the same way.
+- **The `fault.*` debug options pretend a failure** to try the error UI by hand and in tests. Each stands in for the real result where it reaches the sink (`debug_options::or_pretend`); a new condition worth trying gets its option the same way, unless its error needs what only the package raising it knows (a call's UiNodes for `fault.call_error`): that one is declared in the package's own `debug_options`.
 - **Never give a test editor a feedback endpoint** - it would post to the real one. Its `EditorEnvironment::feedback_endpoint` is `None`, so a report fails as unsent.
 
 ## Debug options
 
-Switches that turn on extra logging, a debug window or a changed behaviour, kept around for the next time they are needed. Add one whenever a debugging session would have gone faster with it - one entry in `debug_options/mod.rs` (its `//!` says how); a button is a command registered with `debug_entry!`.
+Switches that turn on extra logging, a debug window or a changed behaviour, kept around for the next time they are needed. Add one whenever a debugging session would have gone faster with it - one entry in `debug_options/mod.rs` (its `//!` says how), or in a package's own `debug_options!` block, chained into `all_options`; a button is a command registered with `debug_entry!`.
 
 - **Something a user wants to leave on is a setting, not a debug option.** The menu warns while any option is on.
 

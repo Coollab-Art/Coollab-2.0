@@ -12,7 +12,7 @@ A number's widget guessed its drag speed from a made-up fallback range (0..1, -1
 
 **Two keys, `drag_speed` on a linear scale and `drag_log_speed` on a logarithmic one, vs. one `drag_speed` whose unit follows the scale.** A key whose meaning flips with another field misleads whoever reads or edits it. Each `Scale` variant carries its own speed, so the wrong one cannot be built, and reading refuses the other scale's key.
 
-**A logarithmic speed in decades per cm, vs. doublings.** Decades read most naturally to a user editing the property, and the ruler's ticks fall on powers of ten anyway.
+**A logarithmic speed in decades per cm, vs. doublings.** Decades read most naturally to a user editing the property, and ~~the ruler's ticks fall on powers of ten anyway~~ the speed ladder's marks are a decade apart.
 
 **A speed declared optionally and decided in one place, vs. required on every slot.** The user first wanted it required; ISF and Shadertoy declare none, and they agreed the decision belongs in one place, so even our own formats declare one only where the default proves wrong. `EditingSpec::drag_speed` decides: the declared speed, else the display range crossed in ~~5 cm~~ 20 cm (5 cm was far too fast in use), else by kind (0.025 per cm for a Number, 0.25 for an Integer, 0.05 decades per cm on a logarithmic scale). Never from the step: a step either makes a value move by whole multiples or caps its precision, and neither says how fast a drag should go (the user's objection to deriving 5 steps per cm).
 

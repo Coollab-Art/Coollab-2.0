@@ -125,16 +125,7 @@ impl EditingSpec {
     /// infinite; a soft end past the domain's is held at it. Each widget
     /// decides what it needs of it (a fill, both ends).
     pub fn display_range(&self, domain: Option<&Domain>) -> SoftRange {
-        let bound = |bound: fn(&Domain) -> Bound| domain.map(bound).and_then(Bound::value);
-        let (domain_min, domain_max) = (bound(Domain::min), bound(Domain::max));
-        let inside = |end: f64| {
-            let end = domain_min.map_or(end, |min| end.max(min));
-            domain_max.map_or(end, |max| end.min(max))
-        };
-        SoftRange::new(
-            self.soft_range.min().map(inside).or(domain_min),
-            self.soft_range.max().map(inside).or(domain_max),
-        )
+        self.soft_range.within(domain)
     }
 
     /// How fast a drag goes: the declared speed, else the display range
@@ -216,6 +207,20 @@ impl SoftRange {
             min: min.map(FloatBits),
             max: max.map(FloatBits),
         }
+    }
+
+    /// Each end held inside `domain`, else the domain's, else infinite.
+    pub fn within(&self, domain: Option<&Domain>) -> SoftRange {
+        let bound = |bound: fn(&Domain) -> Bound| domain.map(bound).and_then(Bound::value);
+        let (domain_min, domain_max) = (bound(Domain::min), bound(Domain::max));
+        let inside = |end: f64| {
+            let end = domain_min.map_or(end, |min| end.max(min));
+            domain_max.map_or(end, |max| end.min(max))
+        };
+        SoftRange::new(
+            self.min().map(inside).or(domain_min),
+            self.max().map(inside).or(domain_max),
+        )
     }
 
     pub fn min(&self) -> Option<f64> {

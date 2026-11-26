@@ -17,15 +17,16 @@ use egui::emath::Numeric;
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
 use egui::{
-    CursorIcon, Event, Id, Key, Pos2, Rect, Response, Sense, Stroke, TextEdit, Ui, Widget,
+    Context, CursorIcon, Event, Id, Key, Pos2, Rect, Response, Sense, Stroke, TextEdit, Ui, Widget,
     WidgetInfo, vec2,
 };
 use math::{LogMapping, fill, fill_anchor, near_zero, speed_multiplier, travel_in_position};
-use slots::{Bound, Domain, DragSpeed, EditingSpec, ResolvedDomainFit, SoftRange, Step, TypeKind};
+use slots::{Domain, DragSpeed, EditingSpec, ResolvedDomainFit, SoftRange, Step, TypeKind};
 use utils::{Error, Result, ResultExt, user_error};
 
 /// A number dragged or typed. Edits stay inside `domain` (clamped, or
-/// wrapped round a cycle); a value already outside it is shown as it is,
+/// wrapped round a cycle), and a drag inside `range` too, where a typed value
+/// may go past it; a value already outside the domain is shown as it is,
 /// outlined, and never rewritten until edited.
 pub struct NumberWidget<'a, T: Numeric> {
     value: &'a mut T,
@@ -54,8 +55,10 @@ struct Drag {
     press: Pos2,
     up_in_points: f64,
     position: DragPosition,
-    /// The lowest and highest position it reaches, in the position's unit.
-    bounds: (f64, f64),
+    /// The lowest and highest value it reaches.
+    value_bounds: (f64, f64),
+    /// The same, in the position's unit.
+    position_bounds: (f64, f64),
 }
 
 /// Where a drag holds the value, apart from snapping: what travel moves.
@@ -72,6 +75,10 @@ enum DragPosition {
 #[derive(Clone, Debug, Default)]
 struct Typing {
     text: String,
+    /// What it started from: left as it is, it commits nothing - neither the
+    /// value rounded as shown, nor the old value over one set meanwhile
+    /// (by an agent).
+    initial_text: String,
     refused: Option<Error>,
     focus_requested: bool,
 }
@@ -96,7 +103,9 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
         Self { speed, ..self }
     }
 
-    /// The range it shows: a fill across it when both ends are there.
+    /// The soft range: held inside the domain, each end falling back to the
+    /// domain's, it is the range shown - a fill across it when both ends are
+    /// there - and the one a drag stays inside.
     pub fn range(self, range: SoftRange) -> Self {
         Self { range, ..self }
     }
@@ -164,7 +173,7 @@ impl<T: Numeric> Widget for NumberWidget<'_, T> {
 
 impl<T: Numeric> NumberWidget<'_, T> {
     /// `value` as the field shows it, suffixed.
-    fn formatted(&self, value: f64) -> String {
+    fn formatted_with_suffix(&self, value: f64) -> String {
         let mut text = self.formatted_number(value);
         text.push_str(self.suffix);
         text
@@ -184,6 +193,8 @@ impl<T: Numeric> NumberWidget<'_, T> {
 /// no value of its kind fits nothing, and the field says so (`unfit`).
 struct Field<'w, 'a, T: Numeric> {
     widget: &'w NumberWidget<'a, T>,
+    /// The soft range held inside the domain, each end falling back to its.
+    shown_range: SoftRange,
     fit: Option<ResolvedDomainFit>,
     unfit: Option<Error>,
     log_mapping: Option<LogMapping>,
@@ -196,15 +207,17 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             Ok(fit) => (fit, None),
             Err(error) => (None, Some(error)),
         };
+        let shown_range = widget.range.within(widget.domain.as_ref());
         let log_mapping = match widget.speed {
             DragSpeed::Logarithmic { decades_per_cm } => Some(LogMapping::new(
-                near_zero(widget.step.map(Step::size), &widget.range),
+                near_zero(widget.step.map(Step::size), &shown_range),
                 decades_per_cm,
             )),
             DragSpeed::Linear { .. } => None,
         };
         Self {
             widget,
+            shown_range,
             fit,
             unfit,
             log_mapping,
@@ -268,8 +281,10 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             pointer::restore(ui.ctx());
         }
         if (response.clicked() || response.double_clicked()) && !response.dragged() {
+            let text = self.widget.formatted_number(value);
             let typing = Typing {
-                text: self.widget.formatted_number(value),
+                initial_text: text.clone(),
+                text,
                 ..Typing::default()
             };
             ui.data_mut(|data| data.insert_temp(id.with("typing"), typing));
@@ -313,16 +328,15 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             },
             None => DragPosition::Linear(value),
         };
-        let (low, high) = self.drag_bounds();
-        let in_position = |value: f64| match self.log_mapping {
-            Some(mapping) if value.is_finite() => mapping.position_of(value),
-            Some(_) | None => value,
-        };
+        let (low, high) = self.drag_bounds_in_values();
+        let in_position =
+            |value: f64| (self.log_mapping).map_or(value, |mapping| mapping.position_of(value));
         let drag = Drag {
             press,
             up_in_points: 0.0,
             position,
-            bounds: (in_position(low), in_position(high)),
+            value_bounds: (low, high),
+            position_bounds: (in_position(low), in_position(high)),
         };
         ui.data_mut(|data| data.insert_temp(id.with("drag"), drag));
         pointer::hide(ui.ctx(), id, press);
@@ -335,43 +349,57 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
         drag.up_in_points -= f64::from(travel.y);
         let multiplier = speed_multiplier(drag.up_in_points);
         let moved = travel_in_position(f64::from(travel.x), self.widget.speed, multiplier);
-        let (low, high) = drag.bounds;
-        // The position itself is held at the bounds, so a drag far past one
-        // turns back at once.
+        let (low, high) = drag.position_bounds;
+        // The position itself is held at the bounds, so a drag far past one -
+        // or starting past one, a value typed there - turns back at once; a
+        // cycle's, unbounded, wraps instead.
+        let held = |position: f64| position.max(low).min(high);
         let value = match &mut drag.position {
             DragPosition::Linear(value) => {
-                *value = self.fitted((*value + moved).clamp(low, high));
+                *value = self.fitted(held(*value + moved));
                 *value
             }
             DragPosition::Logarithmic { position, mapping } => {
-                *position = (*position + moved).clamp(low, high);
+                *position = held(*position + moved);
                 mapping.value_at(*position)
             }
         };
         ui.data_mut(|data| data.insert_temp(id.with("drag"), drag));
         ladder::show(ui.ctx(), id, field, drag.press, multiplier);
-        self.written(value)
+        self.written_within(value, drag.value_bounds)
     }
 
-    /// The lowest and highest values a drag reaches: the range it shows,
-    /// each end falling back to its domain's. A drag starting past them - a
-    /// value typed there - brings it back to the nearer one at once. A cycle
-    /// has no bounds: it wraps once written. A typed value goes past them.
-    fn drag_bounds(&self) -> (f64, f64) {
-        let domain = self.widget.domain;
-        if domain.is_some_and(|domain| domain.is_periodic()) {
+    /// The lowest and highest values a drag reaches: the range it shows;
+    /// unbounded for a cycle.
+    fn drag_bounds_in_values(&self) -> (f64, f64) {
+        if (self.widget.domain).is_some_and(|domain| domain.is_periodic()) {
             return (f64::NEG_INFINITY, f64::INFINITY);
         }
-        let domain_end =
-            |bound: fn(&Domain) -> Bound| domain.as_ref().map(bound).and_then(Bound::value);
         (
-            (self.widget.range.min())
-                .or(domain_end(Domain::min))
-                .unwrap_or(f64::NEG_INFINITY),
-            (self.widget.range.max())
-                .or(domain_end(Domain::max))
-                .unwrap_or(f64::INFINITY),
+            self.shown_range.min().unwrap_or(f64::NEG_INFINITY),
+            self.shown_range.max().unwrap_or(f64::INFINITY),
         )
+    }
+
+    /// `value` as a drag writes it, on the step nearest it inside `(low,
+    /// high)` when there is one: snapping alone could leave the bounds.
+    fn written_within(&self, value: f64, (low, high): (f64, f64)) -> f64 {
+        let written = self.written(value);
+        let Some(step) = self.widget.step else {
+            return written;
+        };
+        let back_inside = if written > high {
+            written - step.size()
+        } else if written < low {
+            written + step.size()
+        } else {
+            return written;
+        };
+        if (low..=high).contains(&back_inside) {
+            back_inside
+        } else {
+            written
+        }
     }
 
     fn paint(&self, ui: &Ui, response: &Response, value: f64) {
@@ -379,7 +407,7 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
         let rect = response.rect;
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, visuals.corner_radius, visuals.bg_fill);
-        if let Some(range) = self.widget.range.both_ends() {
+        if let Some(range) = self.shown_range.both_ends() {
             let periodic = (self.widget.domain).is_some_and(|domain| domain.is_periodic());
             let logarithmic = self.log_mapping.is_some();
             let anchor = fill_anchor(self.widget.identity, range, logarithmic, periodic);
@@ -419,7 +447,7 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            self.widget.formatted(value),
+            self.widget.formatted_with_suffix(value),
             egui::TextStyle::Button.resolve(ui.style()),
             visuals.text_color(),
         );
@@ -434,7 +462,7 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             builder.add_action(Action::Increment);
             builder.add_action(Action::Decrement);
             builder.clear_label();
-            builder.set_value(self.widget.formatted(value));
+            builder.set_value(self.widget.formatted_with_suffix(value));
         });
     }
 
@@ -492,6 +520,7 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             return (None, response);
         }
         match evaluated(&typing.text) {
+            Ok(_) if typing.text == typing.initial_text => (None, response),
             Ok(typed) => {
                 let typed = self.typed_written(typed);
                 if typed == self.widget.value.to_f64() {
@@ -512,7 +541,7 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
 }
 
 /// Selects all of `text` in the text edit `edit_id`, so typing replaces it.
-fn select_all(ctx: &egui::Context, edit_id: Id, text: &str) {
+fn select_all(ctx: &Context, edit_id: Id, text: &str) {
     let mut state = TextEditState::load(ctx, edit_id).unwrap_or_default();
     let all = CCursorRange::two(CCursor::new(0), CCursor::new(text.chars().count()));
     state.cursor.set_char_range(Some(all));

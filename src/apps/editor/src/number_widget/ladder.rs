@@ -6,9 +6,7 @@
 use super::math::SPEED_DECADES;
 use egui::{Align2, Context, FontId, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, pos2};
 
-/// The height of a decade on the ladder, in points: its own scale, far
-/// shorter than the vertical travel a decade takes.
-const DECADE_IN_POINTS: f32 = 22.0;
+const LADDER_DECADE_HEIGHT_IN_POINTS: f32 = 22.0;
 
 /// Draws the ladder right of `field`, centred on `press`, its marker at
 /// `multiplier`.
@@ -17,7 +15,7 @@ pub fn show(ctx: &Context, owner: Id, field: Rect, press: Pos2, multiplier: f64)
     let style = ctx.global_style();
     let visuals = &style.visuals;
     let decades = f64::from(SPEED_DECADES);
-    let y_of = |decade: f64| press.y - decade as f32 * DECADE_IN_POINTS;
+    let y_of = |decade: f64| press.y - decade as f32 * LADDER_DECADE_HEIGHT_IN_POINTS;
     // The current multiplier's label left of the rail, the decades' right.
     let rail_x = field.right() + 56.0;
     let frame = Rect::from_min_max(
@@ -68,7 +66,6 @@ pub fn show(ctx: &Context, owner: Id, field: Rect, press: Pos2, multiplier: f64)
     );
 }
 
-/// Two significant digits.
 fn with_two_significant_digits(multiplier: f64) -> String {
     let digits = (1 - multiplier.abs().log10().floor() as i32).max(0) as usize;
     format!("{multiplier:.digits$}")

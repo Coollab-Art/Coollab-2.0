@@ -5,7 +5,7 @@ use crate::jobs::ModeKind;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::{EventValue, FrequencyValue, NormalizedValue, TimePointValue, Value};
-use slots::{ClockRole, InheritedRole};
+use slots::{ClockRole, InheritedRole, NANOSECONDS_PER_SECOND};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -330,23 +330,36 @@ fn verify_min_rate(&FrequencyValue(rate_in_hertz): &FrequencyValue) -> Result<()
     )
 }
 
-/// The highest rate a call steps at: one step a nanosecond.
-pub const MAX_RATE_IN_HERTZ: f64 = 1e9;
+/// The shortest period a call steps at.
+const MIN_PERIOD_IN_NANOSECONDS: f64 = 1.0;
+
+/// The highest rate a call steps at.
+pub const MAX_RATE_IN_HERTZ: f64 = NANOSECONDS_PER_SECOND / MIN_PERIOD_IN_NANOSECONDS;
+
+/// A user error unless a call can step at `rate`: its period neither
+/// shorter than a nanosecond nor longer than a time holds.
+pub fn verify_rate(rate: &FrequencyValue) -> Result<()> {
+    period_in_nanoseconds(rate, f64::round).map(|_| ())
+}
 
 /// One over a rate a call reads from a pin, in whole nanoseconds as `round`
-/// rounds them: a user error unless the rate is between 1 nHz and
-/// `MAX_RATE_IN_HERTZ`, so the period is never zero nor longer than a time
-/// holds.
+/// rounds them: a user error unless the period is between
+/// `MIN_PERIOD_IN_NANOSECONDS` and what a time holds.
 fn period_in_nanoseconds(
     &FrequencyValue(rate_in_hertz): &FrequencyValue,
     round: fn(f64) -> f64,
 ) -> Result<i64> {
-    let period = 1e9 / rate_in_hertz;
+    let period = NANOSECONDS_PER_SECOND / rate_in_hertz;
     // A rate of 0, negative or not finite gives a period out of the range
     // too, a NaN included.
-    if !(1.0..i64::MAX as f64).contains(&period) {
-        return Err(user_error!("a rate of {rate_in_hertz} Hz is not supported")
-            .fix("give a rate between 1 nHz and 1 GHz"));
+    let longest_period = i64::MAX as f64;
+    if !(MIN_PERIOD_IN_NANOSECONDS..longest_period).contains(&period) {
+        let lowest_rate = NANOSECONDS_PER_SECOND / longest_period;
+        return Err(
+            user_error!("a rate of {rate_in_hertz} Hz is not supported").fix(format!(
+                "give a rate above {lowest_rate:.1e} Hz, up to {MAX_RATE_IN_HERTZ:e} Hz"
+            )),
+        );
     }
     Ok(round(period) as i64)
 }
@@ -370,18 +383,13 @@ impl OpCall {
     /// far the frame falls between two ticks; at a minimum rate, the frame's
     /// substeps.
     fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
-        if FAULT_CALL.is_on() {
-            return Err(user_error!(
-                "a pretend error in a call, from the Debug menu"
-            ));
-        }
         let pins: Vec<PlannedArgument> = (0..self.arguments.len())
             .map(PlannedArgument::Pin)
             .collect();
         let (callee_steps, output_arguments) = match &self.rate {
             CallRate::EveryFrame => {
                 return Ok(CallPlan::calls(
-                    Key::of(&()),
+                    self.choice_key(),
                     vec![PlannedCall::whole(Self::FUNCTION_CALLEE, pins)],
                     Some(0),
                 ));
@@ -396,8 +404,21 @@ impl OpCall {
         };
         Ok(CallPlan {
             callee_steps,
-            ..CallPlan::calls(Key::of(&()), vec![output], Some(0))
+            ..CallPlan::calls(self.choice_key(), vec![output], Some(0))
         })
+    }
+
+    fn fails_by_fault(&self) -> bool {
+        FAULT_CALL.is_on() && self.call_site.is_some()
+    }
+
+    /// What its plan's choice is keyed by: whether it fails by
+    /// `fault.call_error`, so switching the option computes the call again
+    /// instead of serving its output from before. Read here rather than set
+    /// on the op when compiling: a scene compiled once keeps the ops it was
+    /// compiled with, so its calls would keep the option's old state.
+    fn choice_key(&self) -> Key {
+        Key::of(&self.fails_by_fault())
     }
 
     /// In a step, the frame's substeps, unless this step already ran them;
@@ -590,6 +611,13 @@ fn with_values(
 
 impl Execute for OpCall {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        // After its callee ran, so the innermost placed call fails first and
+        // the error crosses every call placing it.
+        if self.fails_by_fault() {
+            return Err(user_error!(
+                "a pretend error in a call, from the debug option `fault.call_error`"
+            ));
+        }
         Ok(ctx.make_output_call()?.into())
     }
 }
