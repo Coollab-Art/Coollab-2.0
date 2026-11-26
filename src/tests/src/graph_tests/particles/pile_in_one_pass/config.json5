@@ -1,0 +1,14 @@
+[
+  {
+    // Mid-fall, the bottom rows already landed, then four seconds along, the
+    // pile settled.
+    clock: { frames: [45, 240] },
+    // Each step builds the grid of the constraints on the positions the
+    // integration predicted, and every pass of the constraints writes the
+    // attributes in place: none of them copied.
+    counters: {
+      "45": { BufferCopies: 0 },
+      "240": { BufferCopies: 0 },
+    },
+  },
+]
