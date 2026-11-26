@@ -1,10 +1,7 @@
-/// `clamp` that never panics, for a number or anything ordered: the standard
-/// `clamp` panics when `min` is above `max`, or when a float bound is `NaN`.
-/// When the bounds cross, `min` wins, as CSS's `min-width` wins over its
-/// `max-width`: a minimum is what the caller needs, a maximum what it can
-/// spare. A bound that compares with nothing (`NaN`) bounds nothing, and a
-/// `NaN` value stays `NaN`.
 pub trait Clamped: PartialOrd + Sized {
+    /// `clamp` that never panics: when the bounds cross, `min` wins, as CSS's
+    /// `min-width` beats its `max-width`; a `NaN` bound bounds nothing, and a
+    /// `NaN` value stays `NaN`. See `302-Clamped.md`.
     fn clamped(self, min: Self, max: Self) -> Self {
         let at_most_max = if self > max { max } else { self };
         if at_most_max < min { min } else { at_most_max }

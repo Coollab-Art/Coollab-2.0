@@ -75,6 +75,10 @@ pub fn route_wire(ends: &WireEndpoints, routing: &WireRouting, lane_offset: f32)
         } else {
             Rangef::new(from.x, to.x)
         };
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the lane is built in order just above, so it never panics: this crate depends on no workspace crate, so not on `utils::Clamped`"
+        )]
         let vertical_x = lane.clamp((from.x + to.x) / 2.0 + lane_offset);
         return vec![from, pos2(vertical_x, from.y), pos2(vertical_x, to.y), to];
     }

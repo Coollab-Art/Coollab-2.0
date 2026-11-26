@@ -249,14 +249,17 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
         },
         WireReading::Size2DToImageSize(rounding) => match value {
             Value::Size2D(Size2DValue(size)) => {
-                // At least 1: every consumer of an image size allocates. A
-                // float cast saturates at the integer bounds, and NaN becomes 0.
-                let axis = |length: f64| {
-                    rounded(length, *rounding).clamped(1., f64::from(u32::MAX)) as u32
+                // At least 1: every consumer of an image size allocates.
+                let axis = |length: f64| -> Result<u32> {
+                    if length.is_nan() {
+                        return Err(user_error!("an image size of NaN is no size")
+                            .fix("give the size a number"));
+                    }
+                    Ok(rounded(length, *rounding).clamped(1., f64::from(u32::MAX)) as u32)
                 };
                 Some(Value::ImageSize(ImageSizeValue(ImageSize::new(
-                    axis(size.x),
-                    axis(size.y),
+                    axis(size.x)?,
+                    axis(size.y)?,
                 )?)))
             }
             _ => None,

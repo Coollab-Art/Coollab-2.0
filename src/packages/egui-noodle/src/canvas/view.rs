@@ -44,7 +44,8 @@ impl ViewState {
     /// point under `screen_pointer` exactly where it is.
     pub fn zoom_about(&mut self, screen_pointer: Pos2, panel: Rect, factor: f32, range: Rangef) {
         let anchor = self.to_global(panel).inverse() * screen_pointer;
-        self.zoom = range.clamp(self.zoom * factor);
+        // Not `Rangef::clamp`, which panics on a crossed range (`302-Clamped.md`).
+        self.zoom = (self.zoom * factor).max(range.min).min(range.max);
         self.center = anchor - (screen_pointer - panel.center()) / self.zoom;
     }
 }

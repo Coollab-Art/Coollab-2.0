@@ -22,7 +22,7 @@ use egui::{
 };
 use math::{LogMapping, fill, fill_anchor, near_zero, speed_multiplier, travel_in_position};
 use slots::{Domain, DragSpeed, EditingSpec, ResolvedDomainFit, SoftRange, Step, TypeKind};
-use utils::{Error, Result, ResultExt, user_error};
+use utils::{Clamped, Error, Result, ResultExt, user_error};
 
 /// A number dragged or typed. Edits stay inside `domain` (clamped, or
 /// wrapped round a cycle), and a drag inside `range` too, where a typed value
@@ -353,7 +353,7 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
         // The position itself is held at the bounds, so a drag far past one -
         // or starting past one, a value typed there - turns back at once; a
         // cycle's, unbounded, wraps instead.
-        let held = |position: f64| position.max(low).min(high);
+        let held = |position: f64| position.clamped(low, high);
         let value = match &mut drag.position {
             DragPosition::Linear(value) => {
                 *value = self.fitted(held(*value + moved));

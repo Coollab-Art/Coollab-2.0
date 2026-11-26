@@ -102,7 +102,8 @@ fn frame_in(
     };
     ViewState {
         center: bounds.center(),
-        zoom: zoom_range.clamp(zoom),
+        // Not `Rangef::clamp`, which panics on a crossed range (`302-Clamped.md`).
+        zoom: zoom.max(zoom_range.min).min(zoom_range.max),
     }
 }
 

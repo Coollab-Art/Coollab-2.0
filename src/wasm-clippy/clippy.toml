@@ -1,14 +1,19 @@
 # Clippy's configuration for the browser build only, used through
 # `CLIPPY_CONF_DIR` by `scripts/check_browser_build.py`. Every call below
 # compiles for `wasm32-unknown-unknown` and then fails or panics in a browser,
-# so the compile check alone can't catch it. Code behind
+# so the compile check alone can't catch it - besides the rules of
+# `src/clippy.toml` it repeats, as clippy reads only the nearest config. Code behind
 # `#[cfg(not(target_arch = "wasm32"))]` is not compiled for this target, so it
 # needs no `#[allow]`. See `189-Browser Build Check.md`.
 
 disallowed-methods = [
-    { path = "f32::clamp", reason = "it panics on inverted or NaN bounds: use `utils::Clamped::clamped`" },
-    { path = "f64::clamp", reason = "it panics on inverted or NaN bounds: use `utils::Clamped::clamped`" },
-    { path = "core::cmp::Ord::clamp", reason = "it panics on inverted bounds: use `utils::Clamped::clamped`" },
+    { path = "f32::clamp", reason = "it panics when its bounds cross or one is NaN: use `utils::Clamped::clamped`" },
+    { path = "f64::clamp", reason = "it panics when its bounds cross or one is NaN: use `utils::Clamped::clamped`" },
+    { path = "core::cmp::Ord::clamp", reason = "it panics when its bounds cross or one is NaN: use `utils::Clamped::clamped`" },
+    { path = "emath::Rangef::clamp", reason = "it panics when its bounds cross or one is NaN: use `utils::Clamped::clamped`" },
+    { path = "emath::Vec2::clamp", reason = "it panics when its bounds cross or one is NaN: use `utils::Clamped::clamped`" },
+    { path = "emath::Pos2::clamp", reason = "it panics when its bounds cross or one is NaN: use `utils::Clamped::clamped`" },
+    { path = "emath::Rect::clamp", reason = "it panics when its bounds cross or one is NaN: use `utils::Clamped::clamped`" },
     { path = "wgpu::CommandEncoder::begin_render_pass", reason = "begin it on the frame, `FrameEncoder::begin_render_pass`, which times it for the op profiler" },
     { path = "wgpu::CommandEncoder::begin_compute_pass", reason = "begin it on the frame, `FrameEncoder::begin_compute_pass`, which times it for the op profiler" },
     { path = "std::fs::read", reason = "a browser has no filesystem" },
