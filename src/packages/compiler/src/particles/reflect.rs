@@ -8,8 +8,9 @@ use super::generated::{
 };
 use super::taint::{StageReach, slots_reaching_result};
 use super::{
-    AttributeKey, DeclaredAttribute, Derived, Dimension, Need, ParticleRuleSource, ParticleShape,
-    SizePart, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_encoding,
+    AttributeKey, DeclaredAttribute, Derived, Dimension, MAX_ITERATIONS, Need, ParticleRuleSource,
+    ParticleShape, SizePart, attribute_encoding_of, attribute_wgsl_type, force_encoding,
+    role_encoding,
 };
 use crate::wgsl_composer::parse_validated_wgsl;
 use naga::common::wgsl::TypeContext;
@@ -21,10 +22,9 @@ use slots::{
     InputSlotContract, Interface, SimpleType, SlotId, TypeKind,
 };
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
-use utils::{
-    OptionExt, Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error,
-};
+use utils::{OptionExt, Result, ResultExt, first_duplicate, internal_error, user_error};
 
 /// The field a rule's `force` stage writes its push into.
 const FORCE_FIELD: &str = "force";
@@ -92,10 +92,10 @@ impl StageKind {
             StageKind::Interact => format!(
                 "fn {name}(p: <input struct>, other: <input struct>) -> <struct of numbers summed over the neighbours>"
             ),
-            StageKind::Force => format!(
+            StageKind::Force | StageKind::Constrain => format!(
                 "fn {name}(p: <input struct>) -> <output struct>, fn {name}() -> <output struct>, or fn {name}(p: <input struct>, neighbors: <the struct `interact` returns>) -> <output struct>"
             ),
-            StageKind::Spawn | StageKind::Init | StageKind::Constrain | StageKind::Evolve => {
+            StageKind::Spawn | StageKind::Init | StageKind::Evolve => {
                 format!(
                     "fn {name}(p: <input struct>) -> <output struct>, or fn {name}() -> <output struct>"
                 )
@@ -171,15 +171,25 @@ pub struct StageStruct {
     pub fields: Vec<Field>,
 }
 
-/// What a neighbour rule reads of the other particles: those within its radius, each given with
+/// What a neighbour rule reads of the other particles: those within its reach, each given with
 /// the particle to its `interact`, whose results are summed for the one stage taking the sum.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Neighbors {
-    /// Its input saying how far a neighbour is at most: a run-time Number.
-    pub radius: SlotId,
+    pub reach: NeighborReach,
     pub sum: NeighborSum,
-    /// The stage taking the sum, as its second argument.
+    /// The stage taking the sum, as its second argument: `force`, or `constrain`, which then
+    /// reads its neighbours where the step's integration put them.
     pub sum_taker: StageKind,
+}
+
+/// How far a neighbour rule's neighbours are at most.
+#[derive(Clone, PartialEq, Debug)]
+pub enum NeighborReach {
+    /// The radius its input of this id gives: a run-time Number.
+    Radius(SlotId),
+    /// As far as two particles may be while their shapes touch: the largest size alive
+    /// (`Need::TouchingNeighbors`).
+    Touching,
 }
 
 /// The struct `interact` returns, summed field by field over a particle's neighbours, from zero.
@@ -230,6 +240,9 @@ pub struct ReflectedRule {
     pub hard: bool,
     /// Positive and finite.
     pub min_rate: Option<FrequencyValue>,
+    /// At most [`MAX_ITERATIONS`], for a rule defining `constrain`
+    /// (`ParticleRuleSource::iterations`).
+    pub iterations: Option<NonZeroU32>,
     /// What it reads of its neighbours, for a rule that needs them.
     pub neighbors: Option<Neighbors>,
     /// Its code names `PARTICLE_SHAPE_IS_BOX`: a kernel composing it declares it.
@@ -360,6 +373,20 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         return Err(user_error!("the rule is `hard` but defines no `constrain`")
             .fix("remove `hard`: it orders constraints"));
     }
+    if let Some(iterations) = source.iterations {
+        if !defines(StageKind::Constrain) {
+            return Err(
+                user_error!("the rule asks for `iterations` but defines no `constrain`")
+                    .fix("remove `iterations`: it repeats the constraints"),
+            );
+        }
+        if iterations.get() > MAX_ITERATIONS {
+            return Err(user_error!(
+                "the rule asks for {iterations} iterations, above the {MAX_ITERATIONS} a step may run"
+            )
+            .fix("ask for fewer, or raise the system's minimum rate: smaller steps converge too"));
+        }
+    }
     Ok(ReflectedRule {
         stages,
         interfaces,
@@ -367,6 +394,7 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         write_modes,
         hard: source.hard,
         min_rate: source.min_rate.clone(),
+        iterations: source.iterations,
         neighbors,
         names_shape,
         wgsl: source.wgsl.clone(),
@@ -539,6 +567,7 @@ fn reflect_in_dimension(
         Need::Neighbors { radius } => {
             (inputs.iter()).position(|input| input.contract.id == *radius)
         }
+        Need::TouchingNeighbors => None,
     });
     let function_names: Vec<Vec<String>> = inputs.iter().map(slot_function_names).collect();
     let slot_functions: HashMap<Handle<Function>, usize> = (module.functions.iter())
@@ -594,7 +623,7 @@ fn neighbors_of(
     inputs: &[InputSlot],
     reader: &StageReader,
 ) -> Result<Option<Neighbors>> {
-    let radius = neighbor_radius(source, inputs)?;
+    let reach = neighbor_reach(source, inputs)?;
     let interact = reader.interact_result;
     for (kind, ty, line) in &reader.sum_takers {
         if interact.map(|(sum, _)| sum) != Some(*ty) {
@@ -605,7 +634,7 @@ fn neighbors_of(
             .fix(kind.expected_signature()));
         }
     }
-    let ((sum_type, line), radius) = match (interact, radius) {
+    let ((sum_type, line), reach) = match (interact, reach) {
         (None, None) => return Ok(None),
         (None, Some(_)) => {
             return Err(
@@ -617,29 +646,31 @@ fn neighbors_of(
             return Err(user_error!(
                 "line {line}: the rule defines `interact` but needs no neighbours"
             )
-            .fix(r#"add `needs: [{neighbors: {radius: "<the id of an input>"}}]` to its json5 block"#));
+            .fix(r#"add `needs: [{neighbors: {radius: "<the id of an input>"}}]`, or `needs: ["touching_neighbors"]`, to its json5 block"#));
         }
-        (Some(interact), Some(radius)) => (interact, radius),
+        (Some(interact), Some(reach)) => (interact, reach),
     };
     Ok(Some(Neighbors {
-        radius: radius.clone(),
+        reach,
         sum: neighbor_sum(reader.module, sum_type, line)?,
         sum_taker: sum_taker(reader, line)?,
     }))
 }
 
-/// The input a rule's json5 block `needs` as its neighbours' radius - a run-time Number it
-/// declares - or `None` for a rule needing no neighbours.
-fn neighbor_radius<'a>(
-    source: &'a ParticleRuleSource,
+/// How far the neighbours a rule's json5 block `needs` are - for a radius, a run-time Number
+/// input it declares - or `None` for a rule needing no neighbours.
+fn neighbor_reach(
+    source: &ParticleRuleSource,
     inputs: &[InputSlot],
-) -> Result<Option<&'a SlotId>> {
+) -> Result<Option<NeighborReach>> {
     let radius = match source.needs.as_slice() {
         [] => return Ok(None),
+        [Need::TouchingNeighbors] => return Ok(Some(NeighborReach::Touching)),
         [Need::Neighbors { radius }] => radius,
         _ => {
-            return Err(user_error!("the rule needs its neighbours twice")
-                .fix("keep one `neighbors` in its `needs`"));
+            return Err(
+                user_error!("the rule needs its neighbours twice").fix("keep one of its `needs`")
+            );
         }
     };
     let input = (inputs.iter())
@@ -658,32 +689,22 @@ fn neighbor_radius<'a>(
                 .fix("name a Number input"),
         );
     }
-    Ok(Some(radius))
+    Ok(Some(NeighborReach::Radius(radius.clone())))
 }
 
 /// The one stage taking the sum of what `interact`, at `line`, returns.
 fn sum_taker(reader: &StageReader, line: usize) -> Result<StageKind> {
-    let sum_taker = match reader.sum_takers.as_slice() {
-        [] => {
-            return Err(user_error!(
-                "line {line}: no stage takes the sum of what `interact` returns"
-            )
-            .fix("take it as the second argument of `force`: fn force(p: ForceIn, neighbors: <its struct>) -> ForceOut"));
-        }
-        [(kind, _, _)] => *kind,
-        [_, (_, _, second), ..] => {
-            return Err(user_error!(
-                "line {second}: two stages take the sum of what `interact` returns"
-            )
-            .fix("take it in one of them"));
-        }
-    };
-    if sum_taker == StageKind::Constrain {
-        return Err(unsupported_error!(
-            "a constraint reading its neighbours (`constrain` taking the sum of `interact`)"
-        ));
+    match reader.sum_takers.as_slice() {
+        [] => Err(user_error!(
+            "line {line}: no stage takes the sum of what `interact` returns"
+        )
+        .fix("take it as the second argument of `force` or `constrain`: fn force(p: ForceIn, neighbors: <its struct>) -> ForceOut")),
+        [(kind, _, _)] => Ok(*kind),
+        [_, (_, _, second), ..] => Err(user_error!(
+            "line {second}: two stages take the sum of what `interact` returns"
+        )
+        .fix("take it in one of them")),
     }
-    Ok(sum_taker)
 }
 
 /// The struct `sum_type` `interact` returns at `line`, each field of which is summed.

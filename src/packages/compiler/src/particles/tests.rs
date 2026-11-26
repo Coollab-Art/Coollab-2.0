@@ -2,6 +2,7 @@ use super::*;
 use slots::prelude::FrequencyValue;
 use slots::{Condition, DeclaredInput, ElementRole, declared_input_slots};
 use std::collections::HashSet;
+use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
 use utils::Result;
 
@@ -664,6 +665,7 @@ fn source(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> ParticleRuleSourc
         hard: false,
         min_rate: None,
         needs: Vec::new(),
+        iterations: None,
     }
 }
 
@@ -752,6 +754,67 @@ fn constrain(p: ForceIn, neighbors: Neighborhood) -> ConstrainOut {{ return Cons
         .replace("count: f32 }", "count: f32, near: bool }")
         .replace("p.position, 1.0)", "p.position, 1.0, true)");
     assert!(neighbor_rule(&unsummable, &["radius"]).is_err());
+}
+
+/// A collision-like neighbour rule: `interact` reads both particles' positions and sizes, its sum
+/// taken by `constrain`.
+const PUSHED_APART: &str = r"
+struct InteractIn { position: Vec, size: Vec }
+struct Push { push: Vec, count: f32 }
+fn interact(p: InteractIn, other: InteractIn) -> Push {
+    return Push(p.position - other.position, 1.0);
+}
+struct ConstrainIn { position: Vec }
+struct ConstrainOut { position: Vec }
+fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
+    return ConstrainOut(p.position + neighbors.push / max(neighbors.count, 1.0));
+}
+";
+
+/// `constrain` takes the sum of `interact` as `force` does, over the neighbours within a radius
+/// or those the particle may touch.
+#[test]
+fn constrain_takes_the_sum_over_the_neighbors_within_a_radius_or_touching() {
+    let within_radius = neighbor_rule(PUSHED_APART, &["radius"]).unwrap();
+    let neighbors = within_radius.neighbors.as_ref().unwrap();
+    assert_eq!(neighbors.sum_taker, StageKind::Constrain);
+    assert_eq!(neighbors.reach, NeighborReach::Radius(id("radius")));
+
+    let mut touching = source(PUSHED_APART, &[], &[]);
+    touching.needs = vec![Need::TouchingNeighbors];
+    let touching = reflect_rule(&touching).unwrap();
+    let neighbors = touching.neighbors.as_ref().unwrap();
+    assert_eq!(neighbors.sum_taker, StageKind::Constrain);
+    assert_eq!(neighbors.reach, NeighborReach::Touching);
+
+    let mut twice = source(PUSHED_APART, &[RADIUS_INPUT], &[]);
+    twice.needs = vec![Need::TouchingNeighbors, neighbors_within_radius().remove(0)];
+    assert!(reflect_rule(&twice).is_err());
+}
+
+/// A rule asks for its constraints to be iterated only if it constrains, at least once.
+#[test]
+fn iterations_are_for_a_rule_defining_constrain() {
+    let mut iterated = source(PUSHED_APART, &[RADIUS_INPUT], &[]);
+    iterated.needs = neighbors_within_radius();
+    iterated.iterations = NonZeroU32::new(4);
+    assert_eq!(
+        reflect_rule(&iterated).unwrap().iterations,
+        NonZeroU32::new(4)
+    );
+    iterated.iterations = NonZeroU32::new(MAX_ITERATIONS + 1);
+    assert!(reflect_rule(&iterated).is_err());
+
+    let mut not_a_constraint = source(
+        r"
+struct Out { opacity: f32 }
+fn evolve() -> Out { return Out(1.0); }
+",
+        &[],
+        &[],
+    );
+    not_a_constraint.iterations = NonZeroU32::new(4);
+    assert!(reflect_rule(&not_a_constraint).is_err());
 }
 
 fn custom(id: &str) -> Field {

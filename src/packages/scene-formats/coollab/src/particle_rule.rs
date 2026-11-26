@@ -16,6 +16,7 @@ use scene_format::{EntryMetadata, FileFormat, ReadBy, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
 use slots::{DeclaredInput, InputSlot, Interface, SlotId, TypeKind, declared_input_slots};
+use std::num::NonZeroU32;
 use std::path::Path;
 use utils::{
     OptionExt, Result, ResultExt, parse_code_file, unsupported_error, user_error, without_bom,
@@ -143,6 +144,7 @@ pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
             hard: declaration.hard,
             min_rate: declaration.min_rate_hz,
             needs: declaration.needs,
+            iterations: declaration.iterations,
         },
     })
 }
@@ -247,9 +249,14 @@ struct RuleDeclaration {
     /// The rate below which it misbehaves, in steps per second.
     #[serde(default)]
     min_rate_hz: Option<FrequencyValue>,
-    /// What it reads besides its own particle: `[{neighbors: {radius: "<input id>"}}]`.
+    /// What it reads besides its own particle: `[{neighbors: {radius: "<input id>"}}]`, or
+    /// `["touching_neighbors"]`.
     #[serde(default)]
     needs: Vec<Need>,
+    /// How many times a step runs the constraints, for a rule whose physics converges over
+    /// several passes: `iterations: 4`.
+    #[serde(default)]
+    iterations: Option<NonZeroU32>,
 }
 
 #[cfg(test)]
@@ -363,6 +370,19 @@ fn force(p: ForceIn) -> ForceOut {
         let file = read_particle_rule(&text).unwrap();
         assert_eq!(file.source.add.len(), 1);
         assert!(!file.source.hard);
+    }
+
+    /// A unit variant of `needs` is a string in json5; no iteration is refused.
+    #[test]
+    fn touching_neighbors_and_iterations_are_read_from_the_json5_block() {
+        let text = WANDER.replace(
+            "attributes: [{id: \"phase\"}],",
+            "attributes: [{id: \"phase\"}], needs: [\"touching_neighbors\"], iterations: 4,",
+        );
+        let file = read_particle_rule(&text).unwrap();
+        assert_eq!(file.source.needs, [Need::TouchingNeighbors]);
+        assert_eq!(file.source.iterations, NonZeroU32::new(4));
+        assert!(read_particle_rule(&text.replace("iterations: 4", "iterations: 0")).is_err());
     }
 
     #[test]

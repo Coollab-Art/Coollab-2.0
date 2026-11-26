@@ -1,22 +1,27 @@
-//! The spatial hash grid a system builds each step for its neighbour rules, after the births:
+//! The spatial hash grids a system builds each step for its neighbour rules (`NeighborGrid`):
 //! each particle's cell hashed into a table of a fixed length (`GRID_TABLE_BITS`) - so the grid
-//! has no bounds - its cell as large as the largest of their radii, a live value one pass
-//! computes for every other to read (`grid_cell_size`). The particles are sorted by their cell,
-//! stably - a pool's by their `element_id` too, its slots being in no fixed order - then a pass
-//! marks where each cell's particles start and end in the sorted order, in a table cleared
-//! each step, and copies what the
-//! traversal reads of a neighbour in that order, so a cell's particles are read from contiguous
-//! memory, and as the step found them while the update writes them in place. A kernel traverses
-//! it (`Entry::traversal`). The order inside a cell is the same on every run, and so is every
-//! sum over neighbours. The choices measured, and the alternatives rejected:
-//! `298-Particle Neighbors.md`.
+//! has no bounds - its cell as large as the farthest any of them reaches, a live value the grid's
+//! first passes compute for every other to read (`grid_cell_size`): the largest of their radii,
+//! and for rules needing the neighbours they touch, the largest size alive. The particles are
+//! sorted by their cell, stably - a pool's by their `element_id` too, its slots being in no fixed
+//! order - then a pass marks where each cell's particles start and end in the sorted order, in a
+//! table cleared each step, and copies what the traversal reads of a neighbour in that order, so
+//! a cell's particles are read from contiguous memory, and as the grid found them while the
+//! update writes them in place. A kernel traverses it (`Entry::traversal`). The order inside a
+//! cell is the same on every run, and so is every sum over neighbours. The choices measured, and
+//! the alternatives rejected: `298-Particle Neighbors.md`.
 
+use super::generated::largest_side_wgsl;
 use super::kernels::{
     ALIVE, BoundInput, Kernel, parameters_wgsl, role_binding, run_time_inputs, uniform_input,
 };
+use super::shape::shape_declaration_wgsl;
 use super::system::{RuleArguments, rule_argument};
 use super::system_plan::sorted;
-use super::{AttributeKey, Dimension, RuleInstance, SystemSource, attribute_wgsl_type};
+use super::{
+    AttributeKey, Derived, Dimension, NeighborGrid, NeighborReach, RuleInstance, SystemSource,
+    attribute_wgsl_type,
+};
 use crate::data_graph::DataGraph;
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use crate::ir::*;
@@ -24,12 +29,13 @@ use crate::pin::{IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
 use runtime::UiNodePath;
 use runtime::operations::prelude::*;
 use slots::prelude::IntegerValue;
-use slots::{ElementRole, Encoding, FloatWidth, InputSlot, IntWidth};
+use slots::{ElementRole, Encoding, InputSlot, IntWidth};
 use utils::{OptionExt, Result};
 
 // The buffers of a grid, as its passes and the kernels traversing it bind them.
 
-/// The cell size, one element.
+/// The cell size, one element: the bits of an `f32`, which the pass computing the largest size
+/// alive takes the maximum of atomically, as a `u32` (the order of positive floats).
 pub const GRID_CELL_SIZE: &str = "grid_cell_size";
 /// Each particle's cell, sorted.
 const GRID_CELLS: &str = "grid_cells";
@@ -45,7 +51,7 @@ const GRID_ELEMENT_IDS: &str = "grid_element_ids";
 
 /// What a kernel traversing a grid binds of it, each with the type of its elements.
 pub const GRID_BINDINGS: [(&str, &str); 3] = [
-    (GRID_CELL_SIZE, "f32"),
+    (GRID_CELL_SIZE, "u32"),
     (GRID_SLOTS, "u32"),
     (GRID_RANGES, "u32"),
 ];
@@ -127,6 +133,7 @@ impl GridParticles {
 }
 
 /// Which slots hold a particle.
+#[derive(Clone)]
 pub(super) enum Alive {
     /// A fixed population's: the first `row_count`, in `element_id` order already.
     Rows(OutputPin<DtyCount>),
@@ -149,14 +156,37 @@ impl Alive {
 
 /// A grid built, as a kernel traversing it binds it (`GRID_BINDINGS`, `Kernel::neighbor_bindings`).
 pub(super) struct Grid {
-    pub cell_size: OutputPin<TypedAtConstruction>,
-    pub slots: OutputPin<TypedAtConstruction>,
-    pub ranges: OutputPin<TypedAtConstruction>,
-    /// The copy, in the grid's order, of each attribute the traversal reads of a neighbour.
-    pub neighbor_reads: Vec<(AttributeKey, OutputPin<TypedAtConstruction>)>,
+    cell_size: OutputPin<TypedAtConstruction>,
+    slots: OutputPin<TypedAtConstruction>,
+    ranges: OutputPin<TypedAtConstruction>,
+    /// The copy, in the grid's order, of each attribute the traversal reads of a neighbour: the
+    /// one the grid made, or the one the last pass of the constraints wrote anew
+    /// (`Self::set_copy`).
+    neighbor_reads: Vec<(AttributeKey, OutputPin<TypedAtConstruction>)>,
 }
 
 impl Grid {
+    /// Its copy of `key`, in its order.
+    pub(super) fn copy(&self, key: &AttributeKey) -> Result<&OutputPin<TypedAtConstruction>> {
+        (self.neighbor_reads.iter())
+            .find(|(copied, _)| copied == key)
+            .map(|(_, copy)| copy)
+            .with_internal_context(|| format!("the grid copies no {key:?}"))
+    }
+
+    /// Makes `copy` its copy of `key`, which a pass of the constraints wrote anew for the next.
+    pub(super) fn set_copy(
+        &mut self,
+        key: &AttributeKey,
+        copy: OutputPin<TypedAtConstruction>,
+    ) -> Result<()> {
+        let (_, held) = (self.neighbor_reads.iter_mut())
+            .find(|(copied, _)| copied == key)
+            .with_internal_context(|| format!("the grid copies no {key:?}"))?;
+        *held = copy;
+        Ok(())
+    }
+
     /// Wires it into `pass`, which dispatches `kernel`, a kernel traversing it.
     pub(super) fn connect(&self, pass: &mut DtnAllInOneComputePass, kernel: &Kernel) -> Result<()> {
         let pins = [&self.cell_size, &self.slots, &self.ranges];
@@ -164,26 +194,39 @@ impl Grid {
             pass.input_pin(name)?.connect(pin.clone())?;
         }
         for (key, name) in &kernel.neighbor_bindings {
-            let (_, copy) = (self.neighbor_reads.iter())
-                .find(|(copied, _)| copied == key)
-                .with_internal_context(|| format!("the grid copies no {key:?}"))?;
-            pass.input_pin(name)?.connect(copy.clone())?;
+            pass.input_pin(name)?.connect(self.copy(key)?.clone())?;
         }
         Ok(())
     }
 }
 
-/// The grid of `particles` this step, its cells of `cell_size` (`grid_cell_size`): each
-/// particle's cell and slot - and in a pool its `element_id` - sorted by them, then each cell's
-/// start and end marked in its table, cleared by `grid_start`, and what the traversal reads
-/// copied in that order.
+/// The grid `grid` of `particles` this step, the rules' radius inputs fed by `rule_arguments`:
+/// its table cleared and its cell size computed (`grid_start`, then `grid_extent` for touching
+/// neighbours), each particle's cell and slot - and in a pool its `element_id` - sorted by them,
+/// then each cell's start and end marked in its table and what the traversal reads copied in that
+/// order.
 pub(super) fn build_grid(
     graph: &mut DataGraph,
-    dimension: Dimension,
-    start: GridStart,
+    source: &SystemSource,
+    grid: &NeighborGrid,
+    rule_arguments: &RuleArguments,
     particles: GridParticles,
 ) -> Result<Grid> {
-    let GridStart { cell_size, ranges } = start;
+    let dimension = source.dimension;
+    let position = particles.position()?.clone();
+    let GridStart {
+        mut cell_size,
+        ranges,
+    } = grid_start(graph, source, &grid.rules, rule_arguments, position)?;
+    let rules = sorted(&source.rules);
+    let touching = (rules.iter()).any(|rule| {
+        grid.rules.contains(&rule.id)
+            && (rule.rule.neighbors.as_ref())
+                .is_some_and(|neighbors| neighbors.reach == NeighborReach::Touching)
+    });
+    if touching {
+        cell_size = grid_extent(graph, source, cell_size, &particles)?;
+    }
     let keys = grid_keys(graph, dimension, &cell_size, &particles)?;
     let sorted = {
         let mut sort = DtnSortByKeys::new(
@@ -220,15 +263,16 @@ pub(super) fn build_grid(
 }
 
 /// What a grid's first pass gives the passes building it: its cell size, and its table cleared.
-pub(super) struct GridStart {
-    pub cell_size: OutputPin<TypedAtConstruction>,
+struct GridStart {
+    cell_size: OutputPin<TypedAtConstruction>,
     ranges: OutputPin<TypedAtConstruction>,
 }
 
 /// The pass starting a grid for the neighbour rules `rules`: it clears its table and computes
-/// its cell size, their largest radius, never 0 - the one place it is computed, which every pass
-/// of the grid and every kernel traversing it read.
-pub(super) fn grid_start(
+/// its cell size, the largest radius of those reading one, never 0 - which `grid_extent` may
+/// raise, the only other place it is computed, which every pass of the grid and every kernel
+/// traversing it read.
+fn grid_start(
     graph: &mut DataGraph,
     source: &SystemSource,
     rules: &[UiNodePath],
@@ -251,11 +295,7 @@ pub(super) fn grid_start(
         graph.add_node(table_length)
     });
     // Buffers moving with what the grid is built of, so they are fresh every step.
-    let cell_size = DtnUninitializedBuffer::new(
-        Encoding::Number(FloatWidth::F32),
-        BufferLength::Elements(1),
-        like.clone(),
-    )?;
+    let cell_size = DtnUninitializedBuffer::new(U32, BufferLength::Elements(1), like.clone())?;
     pass.input_pin(GRID_CELL_SIZE)?
         .connect(graph.add_node(cell_size))?;
     let ranges =
@@ -285,7 +325,7 @@ fn grid_start_wgsl(
         format!("max({largest}, parameters.{})", radius.name)
     });
     let wgsl = format!(
-        r"{parameters}@group(0) @binding(1) var<storage, read_write> {GRID_CELL_SIZE}: array<f32>;
+        r"{parameters}@group(0) @binding(1) var<storage, read_write> {GRID_CELL_SIZE}: array<u32>;
 @group(0) @binding(2) var<storage, read_write> {GRID_RANGES}: array<u32>;
 
 @compute @workgroup_size(64)
@@ -293,7 +333,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     let index = id.x;
     if index >= arrayLength(&{GRID_RANGES}) {{ return; }}
     {GRID_RANGES}[index] = 0u;
-    if index == 0u {{ {GRID_CELL_SIZE}[0] = {largest}; }}
+    if index == 0u {{ {GRID_CELL_SIZE}[0] = bitcast<u32>({largest}); }}
 }}
 ",
         parameters = parameters_wgsl(&fields),
@@ -301,28 +341,121 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     Ok((bound, wgsl))
 }
 
-/// The radius input of each neighbour rule of `rules`, with the rule and its index among the
-/// system's rules sorted by id, which names its uniform field.
+/// The radius input of each neighbour rule of `rules` reading one, with the rule and its index
+/// among the system's rules sorted by id, which names its uniform field.
 fn radius_inputs<'a>(
     source: &'a SystemSource,
     rules: &[UiNodePath],
 ) -> Result<Vec<(usize, &'a RuleInstance<'a>, &'a InputSlot)>> {
     let sorted_rules = sorted(&source.rules);
-    rules
-        .iter()
-        .map(|id| {
-            let index = (sorted_rules.iter().position(|rule| rule.id == *id))
-                .with_internal_context(|| format!("no rule {id} in the system"))?;
-            let rule = sorted_rules[index];
-            let radius = (rule.rule.neighbors.as_ref())
-                .map(|neighbors| &neighbors.radius)
-                .with_internal_context(|| format!("{id} reads no neighbours"))?;
-            let input = (run_time_inputs(rule, source.dimension)?.into_iter())
-                .find(|input| input.contract.id == *radius)
-                .with_internal_context(|| format!("{id} has no run-time radius `{radius}`"))?;
-            Ok((index, rule, input))
-        })
-        .collect()
+    let mut radii = Vec::new();
+    for id in rules {
+        let index = (sorted_rules.iter().position(|rule| rule.id == *id))
+            .with_internal_context(|| format!("no rule {id} in the system"))?;
+        let rule = sorted_rules[index];
+        let reach = (rule.rule.neighbors.as_ref())
+            .map(|neighbors| &neighbors.reach)
+            .with_internal_context(|| format!("{id} reads no neighbours"))?;
+        let NeighborReach::Radius(radius) = reach else {
+            continue;
+        };
+        let input = (run_time_inputs(rule, source.dimension)?.into_iter())
+            .find(|input| input.contract.id == *radius)
+            .with_internal_context(|| format!("{id} has no run-time radius `{radius}`"))?;
+        radii.push((index, rule, input));
+    }
+    Ok(radii)
+}
+
+/// The pass raising the cell size `cell_size` to the largest size alive among `particles`, over
+/// which two particles' shapes may touch: a Disk's largest side, a Box's diagonal. Each workgroup
+/// takes the largest of its particles', then the largest of its own and the cell size,
+/// atomically.
+// TODO(Particles) a rotated box's diagonal still bounds it, once something writes `rotation`.
+fn grid_extent(
+    graph: &mut DataGraph,
+    source: &SystemSource,
+    cell_size: OutputPin<TypedAtConstruction>,
+    particles: &GridParticles,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let dimension = source.dimension;
+    let mut bindings = String::new();
+    let mut parts = Vec::new();
+    let mut stored = Vec::new();
+    for key in Derived::Size.parts() {
+        let read = (particles.neighbor_reads.iter()).find(|(read, _, _)| *read == key);
+        match read {
+            Some((_, encoding, buffer)) => {
+                let name = format!("extent_part{}", stored.len());
+                bindings += &format!(
+                    "@group(0) @binding({}) var<storage, read> {name}: array<{}>;\n",
+                    2 + stored.len(),
+                    attribute_wgsl_type(*encoding)?
+                );
+                parts.push(format!("{name}[slot]"));
+                stored.push((name, buffer.clone()));
+            }
+            // Folded: no particle has another.
+            None => parts.push(key.default_wgsl(dimension)?),
+        }
+    }
+    let slot = match &particles.alive {
+        Alive::Rows(_) => "index".to_owned(),
+        Alive::List { .. } => {
+            bindings += &format!(
+                "@group(0) @binding({}) var<storage, read> {ALIVE}: array<u32>;\n",
+                2 + stored.len()
+            );
+            format!("{ALIVE}[index]")
+        }
+    };
+    let size = Derived::Size.wgsl([parts[0].clone(), parts[1].clone()]);
+    let wgsl = format!(
+        r"{aliases}{shape}{largest_side}@group(0) @binding(0) var<storage, read> {GRID_COUNT}: u32;
+@group(0) @binding(1) var<storage, read_write> {GRID_CELL_SIZE}: array<atomic<u32>>;
+{bindings}
+var<workgroup> largest: array<f32, 64>;
+
+@compute @workgroup_size(64)
+fn main(
+    @builtin(global_invocation_id) id: vec3u,
+    @builtin(local_invocation_index) lane: u32,
+) {{
+    let index = id.x;
+    var extent = 0.0;
+    if index < {GRID_COUNT} {{
+        let slot = {slot};
+        let size = abs({size});
+        extent = select(largest_side(size), length(size), PARTICLE_SHAPE_IS_BOX);
+        // A size of no finite extent reaches nothing.
+        extent = select(0.0, extent, extent <= 3.0e38);
+    }}
+    largest[lane] = extent;
+    for (var half = 32u; half > 0u; half >>= 1u) {{
+        workgroupBarrier();
+        if lane < half {{ largest[lane] = max(largest[lane], largest[lane + half]); }}
+    }}
+    if lane == 0u {{ atomicMax(&{GRID_CELL_SIZE}[0], bitcast<u32>(largest[0])); }}
+}}
+",
+        aliases = dimension.aliases_wgsl(),
+        shape = shape_declaration_wgsl(source.shape),
+        largest_side = largest_side_wgsl(dimension),
+    );
+    let mut pass = DtnAllInOneComputePass::new(&wgsl, TextureReads::NONE)?;
+    pass.label = Some("particle grid extent".to_owned());
+    let count = particles.alive.count();
+    pass.invocation_count_x
+        .connect(count.try_typed::<DtyCount>()?);
+    pass.input_pin(GRID_COUNT)?.connect(count)?;
+    pass.input_pin(GRID_CELL_SIZE)?.connect(cell_size)?;
+    for (name, buffer) in stored {
+        pass.input_pin(&name)?.connect(buffer)?;
+    }
+    if let Alive::List { alive, .. } = &particles.alive {
+        pass.input_pin(ALIVE)?.connect(alive.clone())?;
+    }
+    graph.add_node(pass).output_pin_named(GRID_CELL_SIZE)
 }
 
 /// The pass giving each particle its cell's key - the hash of its cell - and its slot, in the
@@ -385,7 +518,7 @@ fn keys_wgsl(dimension: Dimension, alive: &Alive) -> Result<String> {
     };
     Ok(format!(
         r"{aliases}@group(0) @binding(0) var<storage, read> {GRID_COUNT}: u32;
-@group(0) @binding(1) var<storage, read> {GRID_CELL_SIZE}: array<f32>;
+@group(0) @binding(1) var<storage, read> {GRID_CELL_SIZE}: array<u32>;
 @group(0) @binding(2) var<storage, read> {position_binding}: array<{position}>;
 @group(0) @binding(3) var<storage, read_write> {GRID_CELLS}: array<u32>;
 @group(0) @binding(4) var<storage, read_write> {GRID_SLOTS}: array<u32>;
@@ -395,7 +528,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     let index = id.x;
     if index >= {GRID_COUNT} {{ return; }}
     let slot = {slot};
-    {GRID_CELLS}[index] = {GRID_HASH}({GRID_CELL_OF}({position_binding}[slot], {GRID_CELL_SIZE}[0]));
+    {GRID_CELLS}[index] = {GRID_HASH}({GRID_CELL_OF}({position_binding}[slot], bitcast<f32>({GRID_CELL_SIZE}[0])));
     {GRID_SLOTS}[index] = slot;
 {element_id}}}
 ",
@@ -429,11 +562,14 @@ fn mark_cells(
     mark.input_pin(GRID_COUNT)?.connect(count)?;
     mark.input_pin(GRID_CELLS)?.connect(cells.clone())?;
     mark.input_pin(GRID_SLOTS)?.connect(slots.clone())?;
-    // Written up to the count: no need to clear them.
+    // Written up to the count: no need to clear them. Each like the positions, which move every
+    // step: like an attribute written only at birth, a copy would be keyed alike from one step to
+    // the next, so kept, and its next write would copy it.
+    let position = particles.position()?;
     for (index, (_, encoding, attribute)) in particles.neighbor_reads.iter().enumerate() {
         mark.input_pin(&neighbor_read(index))?
             .connect(attribute.clone())?;
-        let copy = DtnUninitializedBuffer::new(*encoding, BufferLength::Like, attribute.clone())?;
+        let copy = DtnUninitializedBuffer::new(*encoding, BufferLength::Like, position.clone())?;
         mark.input_pin(&neighbor_copy(index))?
             .connect(graph.add_node(copy))?;
     }

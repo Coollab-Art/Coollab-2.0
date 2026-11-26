@@ -32,8 +32,9 @@ pub use dimension::{Dimension, PerDimension};
 pub use filter::ParticleFilter;
 pub use generated::RuleInputKind;
 pub use reflect::{
-    CustomAttribute, Field, NeighborSum, Neighbors, ReflectedRule, Stage, StageKind, StageStruct,
-    WriteMode, compile_time_toggle, drive_toggle, drive_toggle_id, reflect_rule, toggle_is_off,
+    CustomAttribute, Field, NeighborReach, NeighborSum, Neighbors, ReflectedRule, Stage, StageKind,
+    StageStruct, WriteMode, compile_time_toggle, drive_toggle, drive_toggle_id, reflect_rule,
+    toggle_is_off,
 };
 pub use roles::{
     AtBirth, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_at_birth,
@@ -46,14 +47,15 @@ pub use system::{
     ParticleSources, ParticleTableSpawner, highest_min_rate,
 };
 pub use system_plan::{
-    Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, Mode, ParticleSystemPlan,
-    Population, RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner, Writer,
-    find_conflicts, plan_particle_system,
+    Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, Mode, NeighborGrid,
+    ParticleSystemPlan, Population, RuleInstance, SpawnSource, Storage, SystemSource, TableSpawner,
+    Writer, find_conflicts, plan_particle_system,
 };
 
 use serde::Deserialize;
 use slots::prelude::FrequencyValue;
 use slots::{InputSlot, SlotId};
+use std::num::NonZeroU32;
 
 /// A particle rule as its format read it.
 #[derive(Clone, Debug)]
@@ -75,7 +77,15 @@ pub struct ParticleRuleSource {
     pub min_rate: Option<FrequencyValue>,
     /// The structures it reads besides its own particle.
     pub needs: Vec<Need>,
+    /// How many times a step runs the constraints of a system holding it, for a rule whose own
+    /// physics converges only over several passes (a pile of colliding particles): the system
+    /// takes the highest any of its rules asks. Only for a rule defining `constrain`.
+    pub iterations: Option<NonZeroU32>,
 }
+
+/// The most [`ParticleRuleSource::iterations`] a rule may ask: each is a pass over the particles
+/// in every step of a system reading neighbours in its constraints.
+pub const MAX_ITERATIONS: u32 = 16;
 
 /// A structure a rule reads besides its own particle, which its system builds each step and
 /// shares between the rules needing it.
@@ -85,6 +95,10 @@ pub enum Need {
     /// The other particles within the radius its input `radius` gives, each of which its
     /// `interact` stage is called with, the results summed.
     Neighbors { radius: SlotId },
+    /// The other particles whose shape may touch the particle's, as [`Self::Neighbors`]: those
+    /// within the largest size alive, which the system computes each step from every particle's
+    /// `size` and its shape.
+    TouchingNeighbors,
 }
 
 /// A custom attribute as its rule declares it: its type is that of the fields naming it.

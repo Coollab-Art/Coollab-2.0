@@ -15,9 +15,9 @@ use super::grid::{
 use super::shape::shape_declaration_wgsl;
 use super::system_plan::{attribute_key, sorted, source_hash, stage_written_fields};
 use super::{
-    AttributeKey, Birth, Composition, Dimension, Field, Mode, ParticleSystemPlan, RuleInstance,
-    SpawnSource, Stage, StageKind, StageStruct, Storage, SystemSource, WriteMode, Writer,
-    attribute_wgsl_type, force_encoding, role_encoding,
+    AttributeKey, Birth, Composition, Derived, Dimension, Field, Mode, NeighborGrid, NeighborReach,
+    ParticleSystemPlan, RuleInstance, SpawnSource, Stage, StageKind, StageStruct, Storage,
+    SystemSource, WriteMode, Writer, attribute_wgsl_type, force_encoding, role_encoding,
 };
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
@@ -26,6 +26,7 @@ use runtime::UiNodePath;
 use runtime::operations::prelude::DtyCount;
 use slots::{Accepts, ElementRole, Encoding, InputSlot, SlotId};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use strum::IntoEnumIterator;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 mod pool;
@@ -52,8 +53,11 @@ pub struct Kernel {
     /// The storage buffer of each stored attribute.
     pub attribute_bindings: Vec<(AttributeKey, String)>,
     /// The grid's copy, in its order, of each attribute a kernel traversing it reads of a
-    /// neighbour (`ParticleSystemPlan::neighbor_reads`).
+    /// neighbour (`NeighborGrid::reads`).
     pub neighbor_bindings: Vec<(AttributeKey, String)>,
+    /// The fresh copy, in the grid's order, of each attribute neighbours read that a pass of the
+    /// constraints but the last writes, for the next pass to read (`UpdatePart::Constraints`).
+    pub next_neighbor_bindings: Vec<(AttributeKey, String)>,
     /// The Table's columns a seeding or a spawning kernel reads, each by the attribute it gives
     /// its particles.
     pub column_bindings: Vec<(AttributeKey, String)>,
@@ -133,13 +137,152 @@ impl Kernel {
     }
 }
 
-/// The update kernel: every rule's forces summed, the integration, the constraints in order,
-/// then `evolve`, each attribute's writes composed as the plan says. Stores what it changed.
-pub fn update_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<Kernel> {
-    let called = update_stages(plan).collect();
-    compose_kernel(source, plan, Purpose::Update, &called, |entry| {
-        entry.update_wgsl()
+/// A part of a step's update, each a kernel of its own: the whole update in one, or for a system
+/// whose constraints read their neighbours, cut after the integration (`NeighborGrid`). Each
+/// stores what it changed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UpdatePart {
+    /// Every rule's forces summed, the integration, the constraints in order - looped as many
+    /// times as the system iterates them - then `evolve`, each attribute's writes composed as the
+    /// plan says. A pool's then kills.
+    Whole,
+    /// The forces and the integration: the positions the constraint grid is built on.
+    Prediction,
+    /// A pass of the constraints but the last, over the particles in the grid's order: it reads
+    /// its neighbours from the grid's copies as the previous pass left them, and writes what it
+    /// changed of them into fresh copies for the next pass (`Kernel::next_neighbor_bindings`),
+    /// so every pass reads every neighbour as one state (Jacobi), whatever order the particles run
+    /// in.
+    Constraints,
+    /// The last pass of the constraints, then `evolve`, then a pool's kills.
+    LastConstraints,
+}
+
+impl UpdatePart {
+    /// The label of a pass dispatching its kernel.
+    pub fn label(self) -> &'static str {
+        match self {
+            UpdatePart::Whole => "particle update",
+            UpdatePart::Prediction => "particle prediction",
+            UpdatePart::Constraints | UpdatePart::LastConstraints => "particle constraints",
+        }
+    }
+
+    /// Whether it runs the forces and the integration.
+    fn predicts(self) -> bool {
+        match self {
+            UpdatePart::Whole | UpdatePart::Prediction => true,
+            UpdatePart::Constraints | UpdatePart::LastConstraints => false,
+        }
+    }
+
+    fn constrains(self) -> bool {
+        match self {
+            UpdatePart::Whole | UpdatePart::Constraints | UpdatePart::LastConstraints => true,
+            UpdatePart::Prediction => false,
+        }
+    }
+
+    /// Whether it ends the step's update: it evolves, and a pool's kills and lists its survivors.
+    pub fn ends_the_update(self) -> bool {
+        match self {
+            UpdatePart::Whole | UpdatePart::LastConstraints => true,
+            UpdatePart::Prediction | UpdatePart::Constraints => false,
+        }
+    }
+
+    /// The grid it traverses, if any: the forces' before the cut, the constraints' after it.
+    pub fn grid(self, plan: &ParticleSystemPlan) -> Option<&NeighborGrid> {
+        match self {
+            UpdatePart::Whole | UpdatePart::Prediction => plan.force_grid.as_ref(),
+            UpdatePart::Constraints | UpdatePart::LastConstraints => plan.constraint_grid.as_ref(),
+        }
+    }
+
+    /// Whether it runs over the particles in the order of the grid it traverses, rather than
+    /// their rows or a pool's alive list: each invocation writes the copies at its index in it.
+    pub(super) fn in_grid_order(self) -> bool {
+        match self {
+            UpdatePart::Whole | UpdatePart::Prediction => false,
+            UpdatePart::Constraints | UpdatePart::LastConstraints => true,
+        }
+    }
+}
+
+/// The kernels of a step's update (`UpdatePart`).
+pub enum UpdateKernels {
+    Whole(Kernel),
+    Cut {
+        prediction: Kernel,
+        /// Run `ParticleSystemPlan::iterations` minus one times, if it is above one.
+        constraints: Option<Kernel>,
+        last: Kernel,
+    },
+}
+
+impl UpdateKernels {
+    /// The kernel of the first pass. Every pass binds the same attributes.
+    pub fn first(&self) -> &Kernel {
+        match self {
+            UpdateKernels::Whole(whole) => whole,
+            UpdateKernels::Cut { prediction, .. } => prediction,
+        }
+    }
+
+    /// The kernels a step dispatches, in order, each with its part: the constraints' as many times
+    /// as `plan` iterates them.
+    pub fn passes(&self, plan: &ParticleSystemPlan) -> Vec<(UpdatePart, &Kernel)> {
+        match self {
+            UpdateKernels::Whole(whole) => vec![(UpdatePart::Whole, whole)],
+            UpdateKernels::Cut {
+                prediction,
+                constraints,
+                last,
+            } => {
+                let mut passes = vec![(UpdatePart::Prediction, prediction)];
+                if let Some(constraints) = constraints {
+                    let repeated = plan.iterations.get() - 1;
+                    passes.extend((0..repeated).map(|_| (UpdatePart::Constraints, constraints)));
+                }
+                passes.push((UpdatePart::LastConstraints, last));
+                passes
+            }
+        }
+    }
+}
+
+/// The kernels updating the particles each step: one, or cut after the integration for a system
+/// whose constraints read their neighbours.
+pub fn update_kernels(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<UpdateKernels> {
+    if plan.constraint_grid.is_none() {
+        return Ok(UpdateKernels::Whole(update_kernel(
+            source,
+            plan,
+            UpdatePart::Whole,
+        )?));
+    }
+    Ok(UpdateKernels::Cut {
+        prediction: update_kernel(source, plan, UpdatePart::Prediction)?,
+        constraints: (plan.iterations.get() > 1)
+            .then(|| update_kernel(source, plan, UpdatePart::Constraints))
+            .transpose()?,
+        last: update_kernel(source, plan, UpdatePart::LastConstraints)?,
     })
+}
+
+/// The kernel of the update's `part`, a fixed population's or a pool's.
+fn update_kernel(
+    source: &SystemSource,
+    plan: &ParticleSystemPlan,
+    part: UpdatePart,
+) -> Result<Kernel> {
+    let called = update_stages(plan, part).collect();
+    match plan.mode {
+        Mode::Fixed => compose_kernel(source, plan, Purpose::Update(part), &called, |entry| {
+            entry.update_wgsl(part)
+        }),
+        Mode::Pool => pool_update_kernel(source, plan, part, called),
+    }
 }
 
 /// The kernel giving `attribute` of a fixed population's particles its first value: from the
@@ -197,15 +340,23 @@ pub(super) fn stages(
     ids.iter().map(move |id| (id.clone(), kind))
 }
 
-/// The stages a step's update calls: the neighbour rules' `interact`, the forces, the constraints
-/// and `evolve`.
+/// The stages the update's `part` calls, of the neighbour rules' `interact`, the forces, the
+/// constraints and `evolve`.
 pub(super) fn update_stages(
     plan: &ParticleSystemPlan,
+    part: UpdatePart,
 ) -> impl Iterator<Item = (UiNodePath, StageKind)> + '_ {
-    stages(&plan.neighbor_rules, StageKind::Interact)
-        .chain(stages(&plan.forces, StageKind::Force))
-        .chain(stages(&plan.constraints, StageKind::Constrain))
-        .chain(stages(&plan.evolve_order, StageKind::Evolve))
+    fn only_if(runs: bool, rules: &[UiNodePath]) -> &[UiNodePath] {
+        if runs { rules } else { &[] }
+    }
+    let neighbor_rules = part.grid(plan).map_or(&[][..], |grid| &grid.rules);
+    let forces = only_if(part.predicts(), &plan.forces);
+    let constraints = only_if(part.constrains(), &plan.constraints);
+    let evolve_order = only_if(part.ends_the_update(), &plan.evolve_order);
+    stages(neighbor_rules, StageKind::Interact)
+        .chain(stages(forces, StageKind::Force))
+        .chain(stages(constraints, StageKind::Constrain))
+        .chain(stages(evolve_order, StageKind::Evolve))
 }
 
 /// The stages of `rule` in `called`, among those it defines.
@@ -298,7 +449,7 @@ fn compose_kernel(
     }
     let element_id = local_name(&AttributeKey::Role(ElementRole::Id), &rules)?;
     let (element_id, step) = match purpose {
-        Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn { .. } => {
+        Purpose::Update(_) | Purpose::PoolUpdate(_) | Purpose::Spawn { .. } => {
             (element_id, format!("parameters.{STEP}"))
         }
         // No particle: its stream is the step's alone.
@@ -323,6 +474,7 @@ fn compose_kernel(
             written,
             attribute_bindings: &interface.attribute_bindings,
             neighbor_bindings: &interface.neighbor_bindings,
+            next_neighbor_bindings: &interface.next_neighbor_bindings,
             column_bindings: &interface.column_bindings,
         })
     })?;
@@ -334,6 +486,7 @@ fn compose_kernel(
     };
     let attribute_bindings = as_written(interface.attribute_bindings)?;
     let neighbor_bindings = as_written(interface.neighbor_bindings)?;
+    let next_neighbor_bindings = as_written(interface.next_neighbor_bindings)?;
     let column_bindings = as_written(interface.column_bindings)?;
     let bound_inputs = (interface.bound_inputs.into_iter())
         .map(|input| {
@@ -352,6 +505,7 @@ fn compose_kernel(
         bound_inputs,
         attribute_bindings,
         neighbor_bindings,
+        next_neighbor_bindings,
         column_bindings,
     })
 }
@@ -389,7 +543,7 @@ fn kernel_interface(
     let mut bound_inputs = Vec::new();
     // A seeding kernel runs once, outside any step: no time passes.
     let (mut fields, dt) = match purpose {
-        Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn { .. } => {
+        Purpose::Update(_) | Purpose::PoolUpdate(_) | Purpose::Spawn { .. } => {
             (String::from("    dt: f32,\n"), "parameters.dt")
         }
         Purpose::Emit => (
@@ -453,7 +607,7 @@ fn kernel_interface(
     let bound = (plan.attributes.iter()).filter(|attribute| match purpose {
         // A derived attribute only where the kernel writes it: never loaded, it is read as its
         // parts' product.
-        Purpose::Update | Purpose::PoolUpdate { .. } => match attribute.key {
+        Purpose::Update(_) | Purpose::PoolUpdate(_) => match attribute.key {
             AttributeKey::Derived(_) => attribute.storage == Storage::ReadWrite,
             AttributeKey::Role(_)
             | AttributeKey::Custom(..)
@@ -472,8 +626,8 @@ fn kernel_interface(
         // A seeding kernel writes its attribute's first value, a spawning one every attribute's.
         let access = match (purpose, attribute.storage) {
             (Purpose::Seed { .. } | Purpose::Spawn { .. }, _)
-            | (Purpose::Update | Purpose::PoolUpdate { .. }, Storage::ReadWrite) => "read_write",
-            (Purpose::Update | Purpose::PoolUpdate { .. }, Storage::Folded | Storage::ReadOnly)
+            | (Purpose::Update(_) | Purpose::PoolUpdate(_), Storage::ReadWrite) => "read_write",
+            (Purpose::Update(_) | Purpose::PoolUpdate(_), Storage::Folded | Storage::ReadOnly)
             | (Purpose::Emit, _) => "read",
         };
         let ty = attribute_wgsl_type(attribute.encoding)?;
@@ -483,6 +637,7 @@ fn kernel_interface(
         );
         attribute_bindings.push((attribute.key.clone(), name));
     }
+    let mut next_neighbor_bindings = Vec::new();
     if traverses_grid {
         for (name, element) in GRID_BINDINGS {
             wgsl += &format!(
@@ -490,18 +645,33 @@ fn kernel_interface(
                 binding()
             );
         }
-        for key in &plan.neighbor_reads {
+        let part = (purpose.update_part())
+            .internal_context("a kernel traversing a grid outside the update")?;
+        let grid = (part.grid(plan)).internal_context("a kernel traversing no grid")?;
+        let next_copies = match part {
+            UpdatePart::Constraints => iterated_neighbor_reads(plan, rules),
+            UpdatePart::Whole | UpdatePart::Prediction | UpdatePart::LastConstraints => Vec::new(),
+        };
+        for key in &grid.reads {
             let encoding = (plan.attributes.iter())
                 .find(|attribute| attribute.key == *key)
                 .map(|attribute| attribute.encoding)
                 .with_internal_context(|| format!("a neighbour's {key:?}, unkept"))?;
+            let ty = attribute_wgsl_type(encoding)?;
             let name = neighbor_binding(key, rules)?;
             wgsl += &format!(
-                "@group(0) @binding({}) var<storage, read> {name}: array<{}>;\n",
+                "@group(0) @binding({}) var<storage, read> {name}: array<{ty}>;\n",
                 binding(),
-                attribute_wgsl_type(encoding)?
             );
             neighbor_bindings.push((key.clone(), name));
+            if next_copies.contains(key) {
+                let name = next_neighbor_binding(key, rules)?;
+                wgsl += &format!(
+                    "@group(0) @binding({}) var<storage, read_write> {name}: array<{ty}>;\n",
+                    binding(),
+                );
+                next_neighbor_bindings.push((key.clone(), name));
+            }
         }
     }
     if let Purpose::Seed { from_columns, .. } | Purpose::Spawn { from_columns } = purpose {
@@ -526,7 +696,7 @@ fn kernel_interface(
             column_bindings.push((key.clone(), name));
         }
     }
-    if let Purpose::Update | Purpose::Seed { .. } = purpose {
+    if let Purpose::Update(_) | Purpose::Seed { .. } = purpose {
         wgsl += &format!(
             "@group(0) @binding({}) var<storage, read> {ROW_COUNT}: u32;\n",
             binding()
@@ -549,18 +719,40 @@ fn kernel_interface(
         bound_inputs,
         attribute_bindings,
         neighbor_bindings,
+        next_neighbor_bindings,
         column_bindings,
     })
+}
+
+/// What the constraint grid's traversal reads of a neighbour that the constraints write: what a
+/// pass of them but the last copies anew for the next one (`UpdatePart::Constraints`).
+fn iterated_neighbor_reads(
+    plan: &ParticleSystemPlan,
+    rules: &[&RuleInstance],
+) -> Vec<AttributeKey> {
+    let Some(grid) = &plan.constraint_grid else {
+        return Vec::new();
+    };
+    let written: HashSet<AttributeKey> = (rules.iter())
+        .filter(|rule| plan.constraints.contains(&rule.id))
+        .flat_map(|rule| stage_written_fields(rule, StageKind::Constrain))
+        .map(|(key, _)| key)
+        .collect();
+    (grid.reads.iter())
+        .filter(|key| written.contains(key))
+        .cloned()
+        .collect()
 }
 
 /// What a kernel is for, which decides what it binds.
 #[derive(Clone, Copy)]
 enum Purpose<'a> {
-    /// Updates a fixed population's particles, one per invocation.
-    Update,
-    /// Updates a pool's living particles, through its alive list, then its kill rules, if it
-    /// `kills`.
-    PoolUpdate { kills: bool },
+    /// Updates a fixed population's particles, one per invocation - in the order of the grid it
+    /// traverses for a part after the cut (`UpdatePart::in_grid_order`).
+    Update(UpdatePart),
+    /// Updates a pool's living particles, through its alive list - or the grid, as [`Self::Update`]
+    /// does - then, for the part ending the update, its kill rules and its built-in death.
+    PoolUpdate(UpdatePart),
     /// Gives birth to one spawner's particles: a Table spawner's from its Table's columns giving
     /// these attributes, a spawner rule's from none.
     Spawn { from_columns: &'a [AttributeKey] },
@@ -574,11 +766,21 @@ enum Purpose<'a> {
     },
 }
 
+impl Purpose<'_> {
+    fn update_part(self) -> Option<UpdatePart> {
+        match self {
+            Purpose::Update(part) | Purpose::PoolUpdate(part) => Some(part),
+            Purpose::Spawn { .. } | Purpose::Emit | Purpose::Seed { .. } => None,
+        }
+    }
+}
+
 struct KernelInterface {
     prelude: String,
     bound_inputs: Vec<BoundInput>,
     attribute_bindings: Vec<(AttributeKey, String)>,
     neighbor_bindings: Vec<(AttributeKey, String)>,
+    next_neighbor_bindings: Vec<(AttributeKey, String)>,
     column_bindings: Vec<(AttributeKey, String)>,
 }
 
@@ -613,6 +815,12 @@ fn neighbor_binding(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<Strin
     Ok(format!("neighbor_{}", local_name(key, rules)?))
 }
 
+/// The binding of the fresh copy of `key`, in the grid's order, which a pass of the constraints
+/// but the last writes for the next one to read (`UpdatePart::Constraints`).
+fn next_neighbor_binding(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
+    Ok(format!("next_neighbor_{}", local_name(key, rules)?))
+}
+
 /// [`attribute_binding`] of the role `role`, which names no rule.
 pub(super) fn role_binding(role: ElementRole) -> String {
     format!("attribute_{}", role.slot_id())
@@ -635,31 +843,75 @@ struct Entry<'a> {
     written: &'a WrittenNames<'a>,
     attribute_bindings: &'a [(AttributeKey, String)],
     neighbor_bindings: &'a [(AttributeKey, String)],
+    next_neighbor_bindings: &'a [(AttributeKey, String)],
     column_bindings: &'a [(AttributeKey, String)],
 }
 
 impl Entry<'_> {
-    fn update_wgsl(&self) -> Result<String> {
-        let mut body = self.loads("index")?;
-        body += &self.update_stages()?;
-        body += &self.stores("index")?;
+    /// A fixed population's update `part`, one particle per invocation.
+    fn update_wgsl(&self, part: UpdatePart) -> Result<String> {
+        let (mut body, particle) = self.particle_slot(part)?;
+        body += &self.loads(particle)?;
+        body += &self.update_stages(part, particle)?;
+        body += &self.stores(particle, part)?;
+        body += &self.next_neighbor_copies()?;
         self.entry_point(&body)
     }
 
-    /// Every rule's forces summed, the integration, the constraints in order, then `evolve`, on
-    /// the locals.
-    fn update_stages(&self) -> Result<String> {
+    /// The statements binding the slot of the particle the invocation `index` of the update's
+    /// `part` updates, and the slot's name: the slot the grid sorted at `index` in the grid's
+    /// order, else a fixed population's row `index`, or a pool's slot `index` in its alive list.
+    fn particle_slot(&self, part: UpdatePart) -> Result<(String, &'static str)> {
+        if part.in_grid_order() {
+            let slots = self.written.prelude_item(GRID_SLOTS)?;
+            return Ok((format!("    let slot = {slots}[index];\n"), "slot"));
+        }
+        Ok(match self.plan.mode {
+            Mode::Fixed => (String::new(), "index"),
+            Mode::Pool => (format!("    let slot = {ALIVE}[index];\n"), "slot"),
+        })
+    }
+
+    /// What the update's `part` runs on the locals of the particle of slot `particle`: every
+    /// rule's forces summed, then the integration; the constraints in order; then `evolve`.
+    fn update_stages(&self, part: UpdatePart, particle: &str) -> Result<String> {
         // The aliases are gone from the written parts: naga resolves them.
         let mut body = String::new();
-        if !self.plan.neighbor_rules.is_empty() {
+        if let Some(grid) = part.grid(self.plan) {
             let neighbors = NeighborReads {
                 bindings: self.neighbor_bindings,
                 at: "sorted",
             };
-            body += &self.traversal(&self.plan.neighbor_rules, StageKind::Interact, &neighbors)?;
+            body += &self.traversal(&grid.rules, StageKind::Interact, &neighbors, particle)?;
         }
+        if part.predicts() {
+            body += &self.prediction()?;
+        }
+        if part.constrains() {
+            let mut constraints = String::new();
+            for id in &self.plan.constraints {
+                let output = self.call(id, StageKind::Constrain, &mut constraints)?;
+                constraints += &self.assign_outputs(id, StageKind::Constrain, &output)?;
+            }
+            // Cut, the update runs a kernel per iteration instead (`UpdateKernels::passes`).
+            let iterations = self.plan.iterations.get();
+            if part == UpdatePart::Whole && iterations > 1 && !constraints.is_empty() {
+                constraints = format!(
+                    "    for (var iteration = 0u; iteration < {iterations}u; iteration++) {{\n{constraints}    }}\n"
+                );
+            }
+            body += &constraints;
+        }
+        if part.ends_the_update() {
+            body += &self.evolve()?;
+        }
+        Ok(body)
+    }
+
+    /// Every rule's forces summed, then the integration and the aging.
+    fn prediction(&self) -> Result<String> {
         let vec = attribute_wgsl_type(force_encoding(self.dimension))?;
-        body += &format!("    var force = {vec}();\n");
+        let mut body = format!("    var force = {vec}();\n");
         let mut force_outputs = Vec::new();
         for id in &self.plan.forces {
             let output = self.call(id, StageKind::Force, &mut body)?;
@@ -675,7 +927,6 @@ impl Entry<'_> {
             StageKind::Force,
             &force_outputs,
         )?;
-
         if self.plan.integrate {
             if !self.plan.forces.is_empty() {
                 body += "    velocity += force * parameters.dt;\n";
@@ -685,12 +936,58 @@ impl Entry<'_> {
         if self.plan.advance_age {
             body += "    age += parameters.dt;\n";
         }
-        for id in &self.plan.constraints {
-            let output = self.call(id, StageKind::Constrain, &mut body)?;
-            body += &self.assign_outputs(id, StageKind::Constrain, &output)?;
-        }
-        body += &self.evolve()?;
         Ok(body)
+    }
+
+    /// The attributes the update's `part` changes; `None` for every attribute the update changes.
+    fn changed_by(&self, part: UpdatePart) -> Option<HashSet<AttributeKey>> {
+        let constrained = || {
+            (self.rules.iter())
+                .filter(|rule| self.plan.constraints.contains(&rule.id))
+                .flat_map(|rule| stage_written_fields(rule, StageKind::Constrain))
+                .map(|(key, _)| key)
+        };
+        match part {
+            UpdatePart::Whole => None,
+            UpdatePart::Prediction => {
+                let plan = self.plan;
+                let mut changed: HashSet<AttributeKey> =
+                    plan.force_compositions.keys().cloned().collect();
+                if plan.integrate {
+                    changed.insert(AttributeKey::Role(ElementRole::Position));
+                    if !plan.forces.is_empty() {
+                        changed.insert(AttributeKey::Role(ElementRole::Velocity));
+                    }
+                }
+                if plan.advance_age {
+                    changed.insert(AttributeKey::Role(ElementRole::Age));
+                }
+                Some(changed)
+            }
+            UpdatePart::Constraints => Some(constrained().collect()),
+            // A derived attribute stored is the product of its parts as the step leaves them.
+            UpdatePart::LastConstraints => Some(
+                constrained()
+                    .chain(self.plan.evolve_compositions.keys().cloned())
+                    .chain(Derived::iter().map(AttributeKey::Derived))
+                    .collect(),
+            ),
+        }
+    }
+
+    /// Each attribute a pass of the constraints but the last changed of those neighbours read,
+    /// stored into its fresh copy at the particle's index in the grid's order, for the next pass
+    /// to read (`UpdatePart::Constraints`).
+    fn next_neighbor_copies(&self) -> Result<String> {
+        let mut copies = String::new();
+        for (key, name) in self.next_neighbor_bindings {
+            copies += &format!(
+                "    {}[index] = {};\n",
+                self.written.prelude_item(name)?,
+                self.attribute_read_wgsl(key)?
+            );
+        }
+        Ok(copies)
     }
 
     /// Each particle's first value of `seeded`: from its population's columns, the row's index as
@@ -799,11 +1096,15 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         }
     }
 
-    /// Each read-write attribute's value, stored into its buffer at the index `at` names.
-    fn stores(&self, at: &str) -> Result<String> {
+    /// Each read-write attribute the update's `part` changes, stored into its buffer at the index
+    /// `at` names.
+    fn stores(&self, at: &str, part: UpdatePart) -> Result<String> {
+        let changed = self.changed_by(part);
         let mut stores = String::new();
         for attribute in &self.plan.attributes {
-            if attribute.storage != Storage::ReadWrite {
+            let is_changed =
+                (changed.as_ref()).is_none_or(|changed| changed.contains(&attribute.key));
+            if attribute.storage != Storage::ReadWrite || !is_changed {
                 continue;
             }
             stores += &format!(
@@ -817,7 +1118,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 
     /// Each rule of `rules`' sum of what its stage `stage` returns over the particle's neighbours,
     /// in `neighbors<index>`: one walk of the cells around the particle in the grid (`grid.rs`),
-    /// each rule taking the neighbours within its own radius, read as `neighbors` says.
+    /// each rule taking the neighbours within its own reach, read as `neighbors` says, around the
+    /// particle of slot `particle`.
     // TODO(Particles) a filtered neighbour rule traverses for every particle, its filter tested
     // only on the stage taking its sum.
     fn traversal(
@@ -825,6 +1127,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         rules: &[UiNodePath],
         stage: StageKind,
         neighbors: &NeighborReads,
+        particle: &str,
     ) -> Result<String> {
         let mut declarations = String::new();
         let mut interactions = String::new();
@@ -840,7 +1143,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 let distance_squared = dot(offset, offset);
 {interactions}"
         );
-        Ok(declarations + &self.cell_walk(&per_neighbor)?)
+        Ok(declarations + &self.cell_walk(&per_neighbor, particle)?)
     }
 
     /// The rule `id`'s part of a traversal: the declarations of its sum, `neighbors<index>`, and
@@ -859,11 +1162,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             .with_internal_context(|| format!("{id} reads no neighbours"))?;
         let input = (reflected.input.as_ref())
             .with_internal_context(|| format!("an `{}` with no input", stage.function_name()))?;
+        let reach = match &neighbor_rule.reach {
+            NeighborReach::Radius(radius) => {
+                format!(
+                    "max({}(), 0.0)",
+                    self.written.part_item(part, radius.as_str())?
+                )
+            }
+            // The cell size, as large as the largest size alive (`grid.rs`): the rule tells
+            // whether the shapes touch.
+            NeighborReach::Touching => self.cell_size_wgsl()?,
+        };
         let mut declaration = format!(
-            "    var neighbors{index} = {}();\n    let reach{index} = max({}(), 0.0);\n",
+            "    var neighbors{index} = {}();\n    let reach{index} = {reach};\n",
             self.written.part_item(part, &neighbor_rule.sum.name)?,
-            self.written
-                .part_item(part, neighbor_rule.radius.as_str())?,
         );
         // One stream over every neighbour, in the grid's order, which is the same each run.
         if reflected.draws_random {
@@ -895,18 +1207,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     }
 
     /// The walk over every other particle in the cells around the particle's in the grid, each
-    /// cell once whatever their hashes, running `per_neighbor` for each, `other` its slot and
-    /// `sorted` its index in the grid's order.
-    fn cell_walk(&self, per_neighbor: &str) -> Result<String> {
-        let particle = match self.plan.mode {
-            Mode::Fixed => "index",
-            Mode::Pool => "slot",
-        };
+    /// cell once whatever their hashes, running `per_neighbor` for each other particle than the one
+    /// of slot `particle`, `other` its slot and `sorted` its index in the grid's order.
+    fn cell_walk(&self, per_neighbor: &str, particle: &str) -> Result<String> {
         let cells = cell_count_around(self.dimension);
         let item = |name| self.written.prelude_item(name);
         Ok(format!(
             "    {{
-        let cell = {cell_of}(position, {cell_size}[0]);
+        let cell = {cell_of}(position, {cell_size});
         var visited: array<u32, {cells}>;
         for (var around = 0u; around < {cells}u; around++) {{
             let hash = {hash}({around_fn}(cell, around));
@@ -925,11 +1233,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     }}
 ",
             cell_of = item(GRID_CELL_OF)?,
-            cell_size = item(GRID_CELL_SIZE)?,
+            cell_size = self.cell_size_wgsl()?,
             hash = item(GRID_HASH)?,
             around_fn = item(GRID_CELL_AROUND)?,
             ranges = item(GRID_RANGES)?,
             slots = item(GRID_SLOTS)?,
+        ))
+    }
+
+    /// The grid's cell size, which its buffer holds as the bits of an `f32` (`grid.rs`).
+    fn cell_size_wgsl(&self) -> Result<String> {
+        Ok(format!(
+            "bitcast<f32>({}[0])",
+            self.written.prelude_item(GRID_CELL_SIZE)?
         ))
     }
 
@@ -1281,9 +1597,10 @@ mod tests {
         DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, Population,
         ReflectedRule, TableSpawner, neighbors_within_radius, plan_particle_system, reflect_rule,
     };
-    use crate::particles::{Derived, ui_node_path};
+    use crate::particles::{Derived, Need, ui_node_path};
     use slots::{DeclaredInput, declared_input_slots};
     use std::collections::HashSet;
+    use std::num::NonZeroU32;
 
     const GRAVITY: &str = r"
 struct ForceOut { force: Vec }
@@ -1346,7 +1663,7 @@ fn constrain(p: ConstrainIn) -> ConstrainOut {
             kernel.bound_inputs
         );
         assert!(
-            update_kernel(&source, &plan)
+            update_kernel(&source, &plan, UpdatePart::Whole)
                 .unwrap()
                 .bound_inputs
                 .iter()
@@ -1647,7 +1964,7 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
             // The spawner's and the Init rules' inputs alone.
             assert_eq!(kernel.bound_inputs.len(), 1);
         }
-        let update = pool_update_kernel(&source, &plan).unwrap();
+        let update = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();
         verify_valid(&update);
         assert!(update.wgsl.contains("_kill("), "{}", update.wgsl);
         let rules = sorted(&source.rules);
@@ -1733,7 +2050,7 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
             "{}",
             rule_spawn.wgsl
         );
-        let update = pool_update_kernel(&source, &plan).unwrap();
+        let update = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();
         verify_valid(&update);
         assert!(update.wgsl.contains(DEATHS_COUNT), "{}", update.wgsl);
         let gathered: Vec<(AttributeKey, slots::Encoding)> = (plan.table_columns().into_iter())
@@ -1794,7 +2111,7 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
             let plan = plan_particle_system(&source).unwrap();
             let seed = seed_kernel(&source, &plan, &velocity).unwrap();
             verify_valid(&seed);
-            verify_valid(&update_kernel(&source, &plan).unwrap());
+            verify_valid(&update_kernel(&source, &plan, UpdatePart::Whole).unwrap());
             // A pass binds no 3D vector yet.
             if dimension == Dimension::Two {
                 assert!(!takes_step(&seed));
@@ -1850,6 +2167,7 @@ fn evolve() -> EvolveOut { return EvolveOut(fade()); }
             hard: false,
             min_rate: None,
             needs: Vec::new(),
+            iterations: None,
         })
         .unwrap();
         let update = update_kernel_of(vec![instance(1, &born_moving)]);
@@ -1922,7 +2240,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_a
             external_reads: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
-        let update = pool_update_kernel(&source, &plan).unwrap();
+        let update = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();
         verify_valid(&update);
         assert_eq!(
             update.wgsl.matches("(&dead_count)").count(),
@@ -1965,13 +2283,96 @@ fn force(p: ForceIn, neighbors: Jostle) -> ForceOut { return ForceOut(neighbors.
                 external_reads: Vec::new(),
             };
             let plan = plan_particle_system(&source).unwrap();
-            let kernel = update_kernel(&source, &plan).unwrap();
+            let kernel = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();
             verify_valid(&kernel);
             assert_eq!(kernel.bound_inputs.len(), 1, "{:?}", kernel.bound_inputs);
             let neighbor_reads: Vec<&AttributeKey> = (kernel.neighbor_bindings.iter())
                 .map(|(key, _)| key)
                 .collect();
             assert_eq!(neighbor_reads, [&AttributeKey::Role(ElementRole::Position)]);
+        }
+    }
+
+    /// Collision: each particle pushed out of the neighbours it touches.
+    const COLLIDE: &str = r"
+struct InteractIn { position: Vec, size: Vec }
+struct Push { away: Vec, count: f32 }
+fn interact(p: InteractIn, other: InteractIn) -> Push {
+    let offset = p.position - other.position;
+    let overlap = 0.5 * (largest_side(p.size) + largest_side(other.size)) - length(offset);
+    return Push(select(Vec(), 0.5 * overlap * normalize(offset), overlap > 0.0), 1.0);
+}
+struct ConstrainIn { position: Vec }
+struct ConstrainOut { position: Vec }
+fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
+    return ConstrainOut(p.position + neighbors.away / max(neighbors.count, 1.0));
+}
+";
+
+    /// A system whose constraint reads its neighbours is cut after the integration, in both modes
+    /// and both dimensions: the prediction integrates and traverses no grid; each pass of the
+    /// constraints but the last copies the positions it moves for the next; the last evolves, and
+    /// a pool's kills.
+    #[test]
+    fn a_neighbor_constraint_cuts_the_update_into_valid_kernels() {
+        let collide = rule_with(COLLIDE, "unused", |source| {
+            source.needs = vec![Need::TouchingNeighbors];
+            source.iterations = NonZeroU32::new(3);
+        });
+        let gravity = rule(GRAVITY, "strength");
+        let spray = rule(SPRAY, "speed");
+        let position = AttributeKey::Role(ElementRole::Position);
+        for dimension in [Dimension::Two, Dimension::Three] {
+            let system = |rules, populations| SystemSource {
+                dimension,
+                shape: ParticleShape::Box,
+                rules,
+                populations,
+                table_spawners: Vec::new(),
+                external_reads: Vec::new(),
+            };
+            let fixed = system(
+                vec![instance(1, &gravity), instance(2, &collide)],
+                vec![Population {
+                    id: ui_node_path(0, 9),
+                    seeded: vec![position.clone()],
+                }],
+            );
+            let pool = system(
+                vec![
+                    instance(1, &gravity),
+                    instance(2, &collide),
+                    instance(3, &spray),
+                ],
+                Vec::new(),
+            );
+            for source in [fixed, pool] {
+                let plan = plan_particle_system(&source).unwrap();
+                let kernels = update_kernels(&source, &plan).unwrap();
+                let passes = kernels.passes(&plan);
+                let parts: Vec<UpdatePart> = passes.iter().map(|(part, _)| *part).collect();
+                assert_eq!(
+                    parts,
+                    [
+                        UpdatePart::Prediction,
+                        UpdatePart::Constraints,
+                        UpdatePart::Constraints,
+                        UpdatePart::LastConstraints
+                    ]
+                );
+                for (part, kernel) in &passes {
+                    verify_valid(kernel);
+                    let traverses = !kernel.neighbor_bindings.is_empty();
+                    assert_eq!(traverses, *part != UpdatePart::Prediction, "{part:?}");
+                    let copies: Vec<&AttributeKey> = (kernel.next_neighbor_bindings.iter())
+                        .map(|(key, _)| key)
+                        .collect();
+                    match part {
+                        UpdatePart::Constraints => assert_eq!(copies, [&position]),
+                        _ => assert!(copies.is_empty(), "{part:?}"),
+                    }
+                }
+            }
         }
     }
 
@@ -1989,7 +2390,7 @@ fn force(p: ForceIn, neighbors: Jostle) -> ForceOut { return ForceOut(neighbors.
             external_reads: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
-        let kernel = update_kernel(&source, &plan).unwrap();
+        let kernel = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();
         verify_valid(&kernel);
         kernel
     }
@@ -2063,7 +2464,7 @@ fn force(p: ForceIn, neighbors: Jostle) -> ForceOut { return ForceOut(neighbors.
         let binds_its_source = |kernel: &Kernel| {
             (kernel.attribute_bindings.iter()).any(|(key, _)| *key == AttributeKey::Source)
         };
-        let update = pool_update_kernel(&source, &plan).unwrap();
+        let update = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();
         verify_valid(&update);
         // The source the force tests.
         assert!(binds_its_source(&update), "{}", update.wgsl);
@@ -2148,6 +2549,7 @@ fn evolve(p: EvolveIn) -> EvolveOut {
             hard: false,
             min_rate: None,
             needs: Vec::new(),
+            iterations: None,
         })
         .unwrap();
         let source = SystemSource {
@@ -2166,7 +2568,7 @@ fn evolve(p: EvolveIn) -> EvolveOut {
             external_reads: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();
-        let update = pool_update_kernel(&source, &plan).unwrap();
+        let update = update_kernel(&source, &plan, UpdatePart::Whole).unwrap();
         assert_eq!(update.bound_inputs.len(), 2, "{}", update.wgsl);
         for kernel in [update, spawn_kernel(&source, &plan, 0).unwrap()] {
             verify_valid(&kernel);
@@ -2200,6 +2602,7 @@ fn evolve(p: EvolveIn) -> EvolveOut {
             hard: false,
             min_rate: None,
             needs: Vec::new(),
+            iterations: None,
         };
         edit(&mut source);
         reflect_rule(&source).unwrap()

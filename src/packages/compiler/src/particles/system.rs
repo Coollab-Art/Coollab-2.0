@@ -6,10 +6,10 @@ use super::drawn::{
     DrawnSources, drawn_columns, drawn_contract, drawn_output_id, drawn_particles, drawn_table,
 };
 use super::filter::is_named_like_a_wgsl_builtin;
-use super::grid::{Alive, GridParticles, build_grid, grid_start};
+use super::grid::{Alive, Grid, GridParticles, build_grid};
 use super::kernels::{
-    BoundInput, Kernel, PLACEMENT, ROW_COUNT, STEP, population_birth, population_columns,
-    rule_input_name, seed_kernel, update_kernel,
+    BoundInput, Kernel, PLACEMENT, ROW_COUNT, STEP, UpdateKernels, UpdatePart, population_birth,
+    population_columns, rule_input_name, seed_kernel, update_kernels,
 };
 use super::pool::{
     DEFAULT_INITIAL_CAPACITY, MIN_RATE, PoolParts, StepsRate, pool_callee_graph, pool_output_table,
@@ -1376,34 +1376,35 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
                 }
             }
         };
-    let update = update_kernel(parts.source, parts.plan)?;
     if !states.is_empty() {
-        let pass = {
-            let mut pass = update.population_pass("particle update", row_count)?;
-            if takes_field(&pass, "dt") {
-                pass.input_pin("dt")?
-                    .connect(seconds(&mut graph, frame_delta)?)?;
-            }
-            connect_random_seeds(&mut pass, |role| roles.producer_of(role))?;
-            for input in &update.bound_inputs {
-                input.connect(&mut pass, rule_argument(&rule_arguments, input)?)?;
-            }
-            connect_update_attributes(
-                &mut graph,
-                &mut pass,
-                &update,
-                (parts.source, parts.plan),
-                &rule_arguments,
-                |graph, key| attribute_producer(graph, key, 1),
-                Alive::Rows(row_count),
-            )?;
-            graph.add_node(pass)
-        };
+        let kernels = update_kernels(parts.source, parts.plan)?;
+        // Each read once: a second read of a state 1 step ago would stop the state lending its
+        // buffer to the write (`276-State Entry Lending.md`).
+        let mut attributes = HashMap::new();
+        for (key, _) in &kernels.first().attribute_bindings {
+            attributes.insert(key.clone(), attribute_producer(&mut graph, key, 1)?);
+        }
+        let dt = seconds(&mut graph, frame_delta)?;
+        add_update(
+            &mut graph,
+            (parts.source, parts.plan),
+            &kernels,
+            &rule_arguments,
+            (&mut attributes, &Alive::Rows(row_count)),
+            |_, kernel, part| {
+                let mut pass = kernel.population_pass(part.label(), row_count)?;
+                if takes_field(&pass, "dt") {
+                    pass.input_pin("dt")?.connect(dt)?;
+                }
+                connect_random_seeds(&mut pass, |role| roles.producer_of(role))?;
+                for input in &kernel.bound_inputs {
+                    input.connect(&mut pass, rule_argument(&rule_arguments, input)?)?;
+                }
+                Ok(pass)
+            },
+        )?;
         for (key, state) in &states {
-            state.write(
-                &mut graph,
-                pass.output_pin_named(binding_of(&update, key)?)?,
-            )?;
+            state.write(&mut graph, updated(&attributes, key)?)?;
         }
     }
 
@@ -1464,55 +1465,101 @@ pub(super) fn binding_of<'a>(kernel: &'a Kernel, key: &AttributeKey) -> Result<&
         .with_internal_context(|| format!("the kernel binds no buffer of {key:?}"))
 }
 
-/// Wires each attribute buffer `pass`, dispatching the update `kernel`, binds, read by `read`
-/// once - a second read of a state 1 step ago would stop the state lending its buffer to the
-/// write (`276-State Entry Lending.md`) - and, for a system reading neighbours, the grid of the
-/// particles `alive` gives, built of those reads.
-pub(super) fn connect_update_attributes(
+/// The current buffer of each stored attribute a step's update binds, by attribute.
+pub(super) type UpdatedAttributes = HashMap<AttributeKey, OutputPin<TypedAtConstruction>>;
+
+/// The buffer of `key` in `attributes`.
+pub(super) fn updated(
+    attributes: &UpdatedAttributes,
+    key: &AttributeKey,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    (attributes.get(key))
+        .cloned()
+        .with_internal_context(|| format!("{key:?} has no buffer"))
+}
+
+/// Adds a step's update, the passes of `kernels` in order (`UpdateKernels::passes`): each made by
+/// `new_pass`, which wires what is its own - its dispatch, its inputs, a pool's lists - then
+/// wired here to the buffers in `attributes`, each attribute's, which then hold what it wrote,
+/// and to the grid it traverses, built of the particles `alive` gives where the update first
+/// traverses it, before the update for the forces, after the cut for the constraints. Returns
+/// the last pass.
+pub(super) fn add_update(
     graph: &mut DataGraph,
-    pass: &mut DtnAllInOneComputePass,
-    kernel: &Kernel,
     (source, plan): (&SystemSource, &ParticleSystemPlan),
+    kernels: &UpdateKernels,
     rule_arguments: &RuleArguments,
-    mut read: impl FnMut(&mut DataGraph, &AttributeKey) -> Result<OutputPin<TypedAtConstruction>>,
-    alive: Alive,
-) -> Result<()> {
-    let mut read_attributes = Vec::new();
-    for (key, binding) in &kernel.attribute_bindings {
-        let buffer = read(graph, key)?;
-        pass.input_pin(binding)?.connect(buffer.clone())?;
-        read_attributes.push((key, buffer));
+    (attributes, alive): (&mut UpdatedAttributes, &Alive),
+    mut new_pass: impl FnMut(&mut DataGraph, &Kernel, UpdatePart) -> Result<DtnAllInOneComputePass>,
+) -> Result<OutputPins> {
+    let mut grid: Option<Grid> = None;
+    let mut last: Option<(UpdatePart, OutputPins)> = None;
+    for (part, kernel) in kernels.passes(plan) {
+        // The constraints' passes share the grid the first of them builds.
+        let reuses_grid = matches!(last, Some((UpdatePart::Constraints, _)));
+        if let (Some(traversed), false) = (part.grid(plan), reuses_grid) {
+            let particles = GridParticles {
+                neighbor_reads: (traversed.reads.iter())
+                    .map(|key| {
+                        Ok((
+                            key.clone(),
+                            encoding_of(plan, key)?,
+                            updated(attributes, key)?,
+                        ))
+                    })
+                    .collect::<Result<_>>()?,
+                alive: alive.clone(),
+            };
+            grid = Some(build_grid(
+                graph,
+                source,
+                traversed,
+                rule_arguments,
+                particles,
+            )?);
+        }
+        let mut pass = new_pass(graph, kernel, part)?;
+        for (key, binding) in &kernel.attribute_bindings {
+            pass.input_pin(binding)?
+                .connect(updated(attributes, key)?)?;
+        }
+        if part.grid(plan).is_some() {
+            let grid = grid
+                .as_ref()
+                .internal_context("a pass traversing no grid built")?;
+            grid.connect(&mut pass, kernel)?;
+            // Written up to the count: no need to clear them.
+            for (key, name) in &kernel.next_neighbor_bindings {
+                let copy = grid.copy(key)?.clone();
+                let next =
+                    DtnUninitializedBuffer::new(encoding_of(plan, key)?, BufferLength::Like, copy)?;
+                pass.input_pin(name)?.connect(graph.add_node(next))?;
+            }
+        }
+        let written = graph.add_node(pass);
+        for attribute in &plan.attributes {
+            if attribute.storage == Storage::ReadWrite {
+                let binding = binding_of(kernel, &attribute.key)?;
+                attributes.insert(attribute.key.clone(), written.output_pin_named(binding)?);
+            }
+        }
+        if let Some(grid) = &mut grid {
+            for (key, name) in &kernel.next_neighbor_bindings {
+                grid.set_copy(key, written.output_pin_named(name)?)?;
+            }
+        }
+        last = Some((part, written));
     }
-    if plan.neighbor_rules.is_empty() {
-        return Ok(());
-    }
-    let neighbor_reads = (plan.neighbor_reads.iter())
-        .map(|key| {
-            let (_, buffer) = (read_attributes.iter())
-                .find(|(read, _)| *read == key)
-                .with_internal_context(|| format!("a neighbour's {key:?}, unread"))?;
-            let encoding = (plan.attributes.iter())
-                .find(|attribute| attribute.key == *key)
-                .map(|attribute| attribute.encoding)
-                .with_internal_context(|| format!("a neighbour's {key:?}, unkept"))?;
-            Ok((key.clone(), encoding, buffer.clone()))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let (_, _, position) = (neighbor_reads.iter())
-        .find(|(key, _, _)| *key == AttributeKey::Role(ElementRole::Position))
-        .internal_context("a grid over particles of no position")?;
-    let start = grid_start(
-        graph,
-        source,
-        &plan.neighbor_rules,
-        rule_arguments,
-        position.clone(),
-    )?;
-    let particles = GridParticles {
-        neighbor_reads,
-        alive,
-    };
-    build_grid(graph, source.dimension, start, particles)?.connect(pass, kernel)
+    let (_, last) = last.internal_context("an update of no pass")?;
+    Ok(last)
+}
+
+/// The encoding of the attribute `key` `plan` keeps.
+fn encoding_of(plan: &ParticleSystemPlan, key: &AttributeKey) -> Result<Encoding> {
+    (plan.attributes.iter())
+        .find(|attribute| attribute.key == *key)
+        .map(|attribute| attribute.encoding)
+        .with_internal_context(|| format!("{key:?}, unkept"))
 }
 
 /// The call's argument for each rule's run-time input, by the rule and the input's slot.
@@ -1684,12 +1731,14 @@ mod tests {
     use super::*;
     use crate::particles::ui_node_path;
     use crate::particles::{
-        ParticleRuleSource, PerDimension, neighbors_within_radius, radius_inputs, reflect_rule,
+        Need, ParticleRuleSource, PerDimension, neighbors_within_radius, radius_inputs,
+        reflect_rule,
     };
     use crate::test_utils::compile_blocking;
     use runtime::{NodeId, UiNodePath};
     use slots::prelude::NumberValue;
     use slots::{DeclaredInput, declared_input_slots};
+    use std::num::NonZeroU32;
 
     const GRAVITY: &str = r"
 struct ForceOut { force: Vec }
@@ -1773,6 +1822,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(
                     hard: false,
                     min_rate: None,
                     needs: Vec::new(),
+                    iterations: None,
                 })
                 .unwrap(),
             ),
@@ -2064,6 +2114,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             hard: false,
             min_rate: None,
             needs: Vec::new(),
+            iterations: None,
         })
         .unwrap();
         let system = DtnParticleSystem::new(
@@ -2502,6 +2553,7 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
             hard: false,
             min_rate: None,
             needs: neighbors_within_radius(),
+            iterations: None,
         })
         .unwrap();
         ParticleRuleInstance {
@@ -2581,6 +2633,110 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
         }
     }
 
+    /// Pushes each particle out of the neighbours it touches, read where the integration put them,
+    /// over three passes.
+    const COLLIDE: &str = r"
+struct InteractIn { position: Vec, size: Vec }
+struct Push { away: Vec, count: f32 }
+fn interact(p: InteractIn, other: InteractIn) -> Push {
+    let offset = p.position - other.position;
+    let overlap = 0.5 * (largest_side(p.size) + largest_side(other.size)) - length(offset);
+    return Push(select(Vec(), 0.5 * overlap * normalize(offset), overlap > 0.0), 1.0);
+}
+struct ConstrainIn { position: Vec }
+struct ConstrainOut { position: Vec }
+fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
+    return ConstrainOut(p.position + neighbors.away / max(neighbors.count, 1.0));
+}
+";
+
+    fn collision_rule(counter: u64) -> ParticleRuleInstance {
+        let rule = reflect_rule(&ParticleRuleSource {
+            wgsl: COLLIDE.to_owned(),
+            inputs: PerDimension::same(Vec::new()),
+            attributes: Vec::new(),
+            multiply: Vec::new(),
+            add: Vec::new(),
+            hard: true,
+            min_rate: None,
+            needs: vec![Need::TouchingNeighbors],
+            iterations: NonZeroU32::new(3),
+        })
+        .unwrap();
+        ParticleRuleInstance {
+            id: ui_node_path(0, counter),
+            rule: Arc::new(rule),
+            undriven: HashSet::new(),
+            filter: Default::default(),
+        }
+    }
+
+    /// A step builds a grid for its neighbour forces, before the update, and one for its
+    /// neighbour constraints, after the integration: one, one, or two sorts a step, in both
+    /// modes, each compiling. A constraint's grid is built once whatever its iterations.
+    #[test]
+    fn a_step_builds_a_grid_for_its_forces_and_one_for_its_constraints() {
+        for pool in [false, true] {
+            for (forces, constraints, sorts) in
+                [(true, false, 1), (false, true, 1), (true, true, 2)]
+            {
+                let mut graph = DataGraph::new();
+                let mut rules = Vec::new();
+                let mut inputs = Vec::new();
+                if forces {
+                    rules.push(neighbor_rule(1));
+                    inputs.push((1, "radius"));
+                }
+                if constraints {
+                    rules.push(collision_rule(2));
+                }
+                let mut populations = Vec::new();
+                if pool {
+                    rules.push(instance(3, SPRAY, "speed", None));
+                    inputs.push((3, "speed"));
+                } else {
+                    populations.push(ParticlePopulation {
+                        id: ui_node_path(0, 3),
+                        table: words(),
+                    });
+                }
+                let mut system = DtnParticleSystem::new(
+                    Dimension::Two,
+                    ParticleSources {
+                        rules,
+                        populations,
+                        ..ParticleSources::default()
+                    },
+                    MinRateFrom::Rules,
+                )
+                .unwrap();
+                if !pool {
+                    let table =
+                        graph.add_parameter_dyn("population", DataType::Slot(words().slot_type()));
+                    system.population().unwrap().connect(table).unwrap();
+                }
+                for (rule, slot) in inputs {
+                    system
+                        .rule_input(&ui_node_path(0, rule), &SlotId::new(slot).unwrap())
+                        .unwrap()
+                        .connect(graph.add_node(DtnConstant::new(NumberValue(0.2))))
+                        .unwrap();
+                }
+                let particles = graph
+                    .add_node(system)
+                    .output_pin_named("particles")
+                    .unwrap();
+                graph.set_output(particles);
+                let module = compile_blocking(Box::new(graph)).unwrap();
+                assert_eq!(
+                    key_word_counts_of_sorts(&module).len(),
+                    sorts,
+                    "pool: {pool}, forces: {forces}, constraints: {constraints}"
+                );
+            }
+        }
+    }
+
     /// Words at positions: a `text` column, playing no role, and a `position` one.
     fn words() -> Table {
         Table::new(
@@ -2620,6 +2776,7 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
             hard: false,
             min_rate,
             needs: Vec::new(),
+            iterations: None,
         })
         .unwrap();
         ParticleRuleInstance {

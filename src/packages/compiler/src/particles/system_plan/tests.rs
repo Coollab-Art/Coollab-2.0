@@ -1,9 +1,10 @@
 use super::*;
 use crate::particles::{
-    DeclaredAttribute, Derived, ParticleFilter, ParticleRuleSource, PerDimension, SizePart,
+    DeclaredAttribute, Derived, Need, ParticleFilter, ParticleRuleSource, PerDimension, SizePart,
     neighbors_within_radius, radius_inputs, reflect_rule, ui_node_path,
 };
 use slots::FloatWidth;
+use std::num::NonZeroU32;
 
 const SPRAY: &str = r"
 struct SpawnOut { position: Vec, velocity: Vec }
@@ -798,8 +799,9 @@ fn the_grid_copies_what_the_traversal_reads_of_a_neighbor() {
         vec![population(9)],
     ))
     .unwrap();
-    assert_eq!(plan.neighbor_rules, [ui_node_path(0, 1)]);
-    let neighbor_reads: HashSet<&AttributeKey> = plan.neighbor_reads.iter().collect();
+    let grid = plan.force_grid.as_ref().unwrap();
+    assert_eq!(grid.rules, [ui_node_path(0, 1)]);
+    let neighbor_reads: HashSet<&AttributeKey> = grid.reads.iter().collect();
     assert_eq!(
         neighbor_reads,
         HashSet::from([
@@ -815,8 +817,89 @@ fn the_grid_copies_what_the_traversal_reads_of_a_neighbor() {
     let gravity = rule(GRAVITY);
     let plan =
         plan_particle_system(&system(vec![instance(1, &gravity)], vec![population(9)])).unwrap();
-    assert!(plan.neighbor_rules.is_empty());
-    assert!(plan.neighbor_reads.is_empty());
+    assert!(plan.force_grid.is_none());
+    assert!(plan.constraint_grid.is_none());
+}
+
+/// Collision: each particle pushed out of the neighbours it touches, read where the integration
+/// put them.
+const COLLISION: &str = r"
+struct InteractIn { position: Vec, size: Vec }
+struct Push { away: Vec, count: f32 }
+fn interact(p: InteractIn, other: InteractIn) -> Push {
+    return Push(p.position - other.position, 1.0);
+}
+struct ConstrainIn { position: Vec }
+struct ConstrainOut { position: Vec }
+fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
+    return ConstrainOut(p.position + neighbors.away / max(neighbors.count, 1.0));
+}
+";
+
+/// A neighbour force reads the state the step starts from, through a grid built after the births;
+/// a neighbour constraint the positions the integration predicted, through a grid built on them,
+/// which cuts the update after the integration. A system with both builds two grids a step. A
+/// touching rule's grid copies its neighbours' size, which places them.
+#[test]
+fn a_neighbor_constraint_cuts_the_update_after_the_integration() {
+    let separation = rule_with(SEPARATION, |source| {
+        source.inputs = radius_inputs();
+        source.needs = neighbors_within_radius();
+    });
+    let collision = rule_with(COLLISION, |source| {
+        source.needs = vec![Need::TouchingNeighbors];
+    });
+    let gravity = rule(GRAVITY);
+    let sized = || Population {
+        id: id(9),
+        seeded: vec![
+            AttributeKey::Role(ElementRole::Position),
+            AttributeKey::SizePart(SizePart::BaseSize),
+        ],
+    };
+    let grids = |rules: Vec<RuleInstance>| {
+        let plan = plan_particle_system(&system(rules, vec![sized()])).unwrap();
+        (plan.force_grid, plan.constraint_grid)
+    };
+
+    let (force, constraint) = grids(vec![instance(1, &separation)]);
+    assert_eq!(force.unwrap().rules, [id(1)]);
+    assert!(constraint.is_none());
+
+    let (force, constraint) = grids(vec![instance(1, &gravity), instance(2, &collision)]);
+    assert!(force.is_none());
+    let constraint = constraint.unwrap();
+    assert_eq!(constraint.rules, [id(2)]);
+    let reads: HashSet<&AttributeKey> = constraint.reads.iter().collect();
+    assert!(reads.contains(&AttributeKey::Role(ElementRole::Position)));
+    assert!(reads.contains(&AttributeKey::SizePart(SizePart::BaseSize)));
+
+    let (force, constraint) = grids(vec![instance(1, &separation), instance(2, &collision)]);
+    assert_eq!(force.unwrap().rules, [id(1)]);
+    assert_eq!(constraint.unwrap().rules, [id(2)]);
+}
+
+/// A system runs its constraints as many times a step as the most any of its rules asks, once
+/// when none asks.
+#[test]
+fn a_system_iterates_its_constraints_as_much_as_its_rules_ask() {
+    let iterated = |iterations| {
+        rule_with(COLLISION, |source| {
+            source.needs = vec![Need::TouchingNeighbors];
+            source.iterations = NonZeroU32::new(iterations);
+        })
+    };
+    let (twice, four_times) = (iterated(2), iterated(4));
+    let gravity = rule(GRAVITY);
+    let iterations = |rules: Vec<RuleInstance>| {
+        let plan = plan_particle_system(&system(rules, vec![population(9)])).unwrap();
+        plan.iterations.get()
+    };
+    assert_eq!(iterations(vec![instance(1, &gravity)]), 1);
+    assert_eq!(
+        iterations(vec![instance(1, &twice), instance(2, &four_times)]),
+        4
+    );
 }
 
 fn rule(wgsl: &str) -> ReflectedRule {
@@ -833,6 +916,7 @@ fn rule_with(wgsl: &str, edit: impl FnOnce(&mut ParticleRuleSource)) -> Reflecte
         hard: false,
         min_rate: None,
         needs: Vec::new(),
+        iterations: None,
     };
     edit(&mut source);
     reflect_rule(&source).unwrap()

@@ -38,6 +38,8 @@ pub(super) const RANDOM: &str = "random";
 ///   `count_at_rate(rate)`, `rate` times the step's duration, rounded up or down at random: `rate`
 ///   per second on average, whatever the frame rate.
 /// - `perpendicular(v)`: `v` turned a quarter turn counterclockwise, around the z axis in 3D.
+/// - `largest_side(v)`: the largest component of `v`: of a `size`, the diameter of the circle a
+///   Disk collides as.
 /// - `luminance(rgb)`: the luminance of a linear colour, Rec. 709's, as the runtime reads it.
 ///
 /// A kernel whose stages call none of them keeps none: the composed shader is compacted. See
@@ -110,7 +112,7 @@ fn {RANDOM}() -> f32 {{
     let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
     return f32(((word >> 22u) ^ word) >> 8u) * (1.0 / 16777216.0);
 }}
-{in_dimension}fn random_in_cone(direction: Vec, spread: f32) -> Vec {{
+{in_dimension}{largest_side}fn random_in_cone(direction: Vec, spread: f32) -> Vec {{
     let scattered = direction + spread * random_in_ball();
     return select(direction, normalize(scattered), length(scattered) > 1e-6);
 }}
@@ -118,8 +120,18 @@ fn count_at_rate(rate: f32) -> u32 {{
     return u32(floor(max(rate, 0.0) * dt() + random()));
 }}
 {luminance}",
+        largest_side = largest_side_wgsl(dimension),
         luminance = luminance_wgsl()
     )
+}
+
+/// The WGSL of `largest_side(v: Vec) -> f32` in `dimension`, a built-in (`built_in_functions_wgsl`)
+/// which the grid computing the largest size alive calls too.
+pub(super) fn largest_side_wgsl(dimension: Dimension) -> &'static str {
+    match dimension {
+        Dimension::Two => "fn largest_side(v: Vec) -> f32 { return max(v.x, v.y); }\n",
+        Dimension::Three => "fn largest_side(v: Vec) -> f32 { return max(max(v.x, v.y), v.z); }\n",
+    }
 }
 
 /// What a rule's text is reflected with in `dimension`, after its inputs' functions: the built-in

@@ -6,8 +6,8 @@
 //! waiting for a slot, its last births' range and whether it ended.
 
 use super::{
-    Entry, Kernel, Purpose, attribute_binding, compose_kernel, has_local, local_name, stages,
-    update_stages,
+    CalledStages, Entry, Kernel, Purpose, UpdatePart, attribute_binding, compose_kernel, has_local,
+    local_name, stages,
 };
 use crate::particles::system_plan::source_hash;
 use crate::particles::{
@@ -170,19 +170,27 @@ fn table_spawner<'a>(source: &'a SystemSource, id: &UiNodePath) -> Result<&'a Ta
         .with_internal_context(|| format!("no Table spawner {id} in the system"))
 }
 
-/// The update of a pool's living particles, one invocation per slot of its alive list: the
-/// update of a fixed population, then the kill rules - the dead pushed onto the dead stack, the
-/// survivors stored and appended to the next alive list.
-pub fn pool_update_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<Kernel> {
-    let called = update_stages(plan)
-        .chain(stages(&plan.kills, StageKind::Kill))
-        .collect();
-    let purpose = Purpose::PoolUpdate {
-        kills: !plan.kills.is_empty() || plan.dies_of_age,
-    };
-    compose_kernel(source, plan, purpose, &called, |entry| {
-        entry.pool_update_wgsl()
+/// The update `part` of a pool's living particles, calling the stages `called`, one invocation
+/// per living particle: the update of a fixed population, then for the part ending the update the
+/// kill rules - the dead pushed onto the dead stack, the survivors stored and appended to the next
+/// alive list.
+pub(super) fn pool_update_kernel(
+    source: &SystemSource,
+    plan: &ParticleSystemPlan,
+    part: UpdatePart,
+    mut called: CalledStages,
+) -> Result<Kernel> {
+    if part.ends_the_update() {
+        called.extend(stages(&plan.kills, StageKind::Kill));
+    }
+    compose_kernel(source, plan, Purpose::PoolUpdate(part), &called, |entry| {
+        entry.pool_update_wgsl(part)
     })
+}
+
+/// Whether a pool's update kills: its kill rules, or its built-in death.
+pub fn pool_kills(plan: &ParticleSystemPlan) -> bool {
+    !plan.kills.is_empty() || plan.dies_of_age
 }
 
 /// The kernel pushing the slots a pool grew by onto its dead stack, one invocation per slot:
@@ -307,16 +315,20 @@ pub(super) fn pool_bindings(
 ) -> Result<Vec<(String, &'static str, String)>> {
     let binding = |name: &str, access, ty: &str| (name.to_owned(), access, ty.to_owned());
     Ok(match purpose {
-        Purpose::Update | Purpose::Seed { .. } => Vec::new(),
-        Purpose::PoolUpdate { kills } => {
-            let mut bindings = vec![
-                binding(ALIVE_COUNT, "read", "u32"),
-                binding(ALIVE, "read", "array<u32>"),
-                binding(NEXT_ALIVE, "read_write", "array<u32>"),
-                binding(NEXT_ALIVE_COUNT, "read_write", "atomic<u32>"),
-            ];
-            // Unused, a binding would be compacted away.
-            if kills {
+        Purpose::Update(_) | Purpose::Seed { .. } => Vec::new(),
+        Purpose::PoolUpdate(part) => {
+            let mut bindings = vec![binding(ALIVE_COUNT, "read", "u32")];
+            // Unused, a binding would be compacted away: after the cut, the grid gives each
+            // invocation its particle.
+            if !part.in_grid_order() {
+                bindings.push(binding(ALIVE, "read", "array<u32>"));
+            }
+            if !part.ends_the_update() {
+                return Ok(bindings);
+            }
+            bindings.push(binding(NEXT_ALIVE, "read_write", "array<u32>"));
+            bindings.push(binding(NEXT_ALIVE_COUNT, "read_write", "atomic<u32>"));
+            if pool_kills(plan) {
                 bindings.push(binding(DEAD, "read_write", "array<u32>"));
                 bindings.push(binding(DEAD_COUNT, "read_write", "atomic<u32>"));
                 bindings.push(binding(DEATHS_COUNT, "read_write", "atomic<u32>"));
@@ -522,13 +534,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         ))
     }
 
-    fn pool_update_wgsl(&self) -> Result<String> {
-        let mut body = format!("    let slot = {ALIVE}[index];\n");
-        body += &self.loads("slot")?;
-        body += &self.update_stages()?;
+    fn pool_update_wgsl(&self, part: UpdatePart) -> Result<String> {
+        let (mut body, slot) = self.particle_slot(part)?;
+        body += &self.loads(slot)?;
+        body += &self.update_stages(part, slot)?;
         // One death, whatever killed the particle: the built-in death, or a kill rule, appended to
         // the frame's deaths as it died, past their room dropped (counted by the emit kernel).
-        if self.plan.dies_of_age || !self.plan.kills.is_empty() {
+        if part.ends_the_update() && pool_kills(self.plan) {
             let of_age = if self.plan.dies_of_age {
                 "age >= lifetime"
             } else {
@@ -561,8 +573,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 first_deaths = deaths_binding(*first),
             );
         }
-        body += &self.stores("slot")?;
-        body += &format!("    {NEXT_ALIVE}[atomicAdd(&{NEXT_ALIVE_COUNT}, 1u)] = slot;\n");
+        body += &self.stores(slot, part)?;
+        body += &self.next_neighbor_copies()?;
+        if part.ends_the_update() {
+            body += &format!("    {NEXT_ALIVE}[atomicAdd(&{NEXT_ALIVE_COUNT}, 1u)] = slot;\n");
+        }
         Ok(format!(
             "@compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{

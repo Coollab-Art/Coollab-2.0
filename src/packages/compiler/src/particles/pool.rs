@@ -17,13 +17,13 @@ use super::kernels::{
     ADDED, ALIVE, ALIVE_COUNT, BIRTHS, BIRTHS_PRESIZED, COPIED_COUNT, COUNTERS, DEAD, DEAD_COUNT,
     DEATHS_COUNT, FIRST_SLOT, FRAME_START, GROWN_BY, Kernel, NEXT_ALIVE, NEXT_ALIVE_COUNT,
     PUSH_SLOTS_WGSL, births_binding, copied_binding, counters_len, deaths_binding,
-    deaths_copy_wgsl, emit_kernel, gather_kernel, pool_update_kernel, rows_binding, spawn_kernel,
-    spawner_births, stored_roles,
+    deaths_copy_wgsl, emit_kernel, gather_kernel, pool_kills, rows_binding, spawn_kernel,
+    spawner_births, stored_roles, update_kernels,
 };
 use super::shape::{shape_member, shape_member_contract};
 use super::system::{
-    BufferState, PoolTableSpawner, RuleArguments, binding_of, connect_random_seeds,
-    connect_update_attributes, rule_argument, seconds, takes_field,
+    BufferState, PoolTableSpawner, RuleArguments, add_update, connect_random_seeds, rule_argument,
+    seconds, takes_field,
 };
 use super::system_plan::sorted;
 use super::{
@@ -562,71 +562,70 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     }
 
     // The update, and the deaths.
-    let kills = !parts.plan.kills.is_empty() || parts.plan.dies_of_age;
+    let kills = pool_kills(parts.plan);
     let update = {
-        let kernel = pool_update_kernel(parts.source, parts.plan)?;
-        let mut update = kernel_inputs.pass(&kernel, "particle update")?;
-        update
-            .invocation_count_x
-            .connect(alive_count.try_typed::<DtyCount>()?);
-        update
-            .input_pin(ALIVE_COUNT)?
-            .connect(alive_count.clone())?;
-        // Written up to its count: no need to clear it.
-        let next_alive = graph.add_node(DtnUninitializedBuffer::new(
-            SLOT,
-            BufferLength::Like,
-            alive.clone(),
-        )?);
-        update.input_pin(ALIVE)?.connect(alive.clone())?;
-        update.input_pin(NEXT_ALIVE)?.connect(next_alive)?;
-        update
-            .input_pin(NEXT_ALIVE_COUNT)?
-            .connect(count(&mut graph, 0))?;
-        update.buffer_counted_by(NEXT_ALIVE, NEXT_ALIVE_COUNT)?;
-        if kills {
-            update.input_pin(DEAD)?.connect(dead.clone())?;
-            update
-                .input_pin(DEAD_COUNT)?
-                .connect(emit.output_pin_named(DEAD_COUNT)?)?;
-            update
-                .input_pin(DEATHS_COUNT)?
-                .connect(emit.output_pin_named(DEATHS_COUNT)?)?;
-            // The deaths buffers are not `buffer_counted_by` `DEATHS_COUNT`: the next step's emit
-            // kernel resets the count in place. Only the deaths Table's copies are counted; here
-            // the count is only bounded by the buffers' length.
-            for (role, buffer) in &deaths {
-                update
-                    .input_pin(&deaths_binding(*role))?
-                    .connect(buffer.clone())?;
-            }
-            if let Some((role, _)) = deaths.first() {
-                update.count_bounded_by(DEATHS_COUNT, &deaths_binding(*role))?;
-            }
-        }
-        // The particles alive once born, which the grid holds.
+        // The particles alive once born, which the grids hold.
         let grid_alive = Alive::List {
-            alive,
-            alive_count,
+            alive: alive.clone(),
+            alive_count: alive_count.clone(),
             element_id: attribute(&attributes, &AttributeKey::Role(ElementRole::Id))?,
         };
-        connect_update_attributes(
+        let kernels = update_kernels(parts.source, parts.plan)?;
+        add_update(
             &mut graph,
-            &mut update,
-            &kernel,
             (parts.source, parts.plan),
+            &kernels,
             &rule_arguments,
-            |_, key| attribute(&attributes, key),
-            grid_alive,
-        )?;
-        let written = graph.add_node(update);
-        for attribute in &parts.plan.attributes {
-            if attribute.storage == Storage::ReadWrite {
-                let binding = binding_of(&kernel, &attribute.key)?;
-                attributes.insert(attribute.key.clone(), written.output_pin_named(binding)?);
-            }
-        }
-        written
+            (&mut attributes, &grid_alive),
+            |graph, kernel, part| {
+                let mut update = kernel_inputs.pass(kernel, part.label())?;
+                update
+                    .invocation_count_x
+                    .connect(alive_count.try_typed::<DtyCount>()?);
+                update
+                    .input_pin(ALIVE_COUNT)?
+                    .connect(alive_count.clone())?;
+                // After the cut, the grid gives each invocation its particle.
+                if !part.in_grid_order() {
+                    update.input_pin(ALIVE)?.connect(alive.clone())?;
+                }
+                if !part.ends_the_update() {
+                    return Ok(update);
+                }
+                // Written up to its count: no need to clear it.
+                let next_alive = graph.add_node(DtnUninitializedBuffer::new(
+                    SLOT,
+                    BufferLength::Like,
+                    alive.clone(),
+                )?);
+                update.input_pin(NEXT_ALIVE)?.connect(next_alive)?;
+                update
+                    .input_pin(NEXT_ALIVE_COUNT)?
+                    .connect(count(graph, 0))?;
+                update.buffer_counted_by(NEXT_ALIVE, NEXT_ALIVE_COUNT)?;
+                if kills {
+                    update.input_pin(DEAD)?.connect(dead.clone())?;
+                    update
+                        .input_pin(DEAD_COUNT)?
+                        .connect(emit.output_pin_named(DEAD_COUNT)?)?;
+                    update
+                        .input_pin(DEATHS_COUNT)?
+                        .connect(emit.output_pin_named(DEATHS_COUNT)?)?;
+                    // The deaths buffers are not `buffer_counted_by` `DEATHS_COUNT`: the next
+                    // step's emit kernel resets the count in place. Only the deaths Table's copies
+                    // are counted; here the count is only bounded by the buffers' length.
+                    for (role, buffer) in &deaths {
+                        update
+                            .input_pin(&deaths_binding(*role))?
+                            .connect(buffer.clone())?;
+                    }
+                    if let Some((role, _)) = deaths.first() {
+                        update.count_bounded_by(DEATHS_COUNT, &deaths_binding(*role))?;
+                    }
+                }
+                Ok(update)
+            },
+        )?
     };
     states
         .alive
@@ -1014,6 +1013,7 @@ mod tests {
     use crate::particles::{Attribute, Mode};
     use slots::FloatWidth;
     use std::collections::BTreeMap;
+    use std::num::NonZeroU32;
 
     fn plan(attributes: Vec<Attribute>) -> ParticleSystemPlan {
         ParticleSystemPlan {
@@ -1029,8 +1029,9 @@ mod tests {
             evolve_order: Vec::new(),
             evolve_compositions: BTreeMap::new(),
             kills: Vec::new(),
-            neighbor_rules: Vec::new(),
-            neighbor_reads: Vec::new(),
+            force_grid: None,
+            constraint_grid: None,
+            iterations: NonZeroU32::MIN,
         }
     }
 

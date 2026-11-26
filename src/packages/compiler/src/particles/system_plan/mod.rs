@@ -8,14 +8,15 @@ mod tests;
 
 use super::ParticleShape;
 use super::{
-    CustomAttribute, Derived, Dimension, Field, ParticleFilter, ReflectedRule, SizePart, Stage,
-    StageKind, WriteMode, role_encoding,
+    CustomAttribute, Derived, Dimension, Field, NeighborReach, ParticleFilter, ReflectedRule,
+    SizePart, Stage, StageKind, WriteMode, role_encoding,
 };
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::UiNodePath;
 use runtime::operations::prelude::StateId;
 use slots::{ElementRole, Encoding, IntWidth, SlotId};
 use std::collections::{BTreeMap, HashSet};
+use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
 use utils::{OptionExt, Result, internal_error, user_error};
 
@@ -205,7 +206,7 @@ pub enum Storage {
     /// Written only at birth, read-only in the update kernel.
     ReadOnly,
     /// Updated in place: each particle writes its own slot alone. Its neighbours read it from the
-    /// grid's copy (`ParticleSystemPlan::neighbor_reads`).
+    /// grid's copy (`NeighborGrid::reads`).
     ReadWrite,
 }
 
@@ -292,16 +293,32 @@ pub struct ParticleSystemPlan {
     pub evolve_compositions: BTreeMap<AttributeKey, Composition>,
     /// By instance id.
     pub kills: Vec<UiNodePath>,
-    /// The rules reading their neighbours, by instance id: through one grid, built each step after
-    /// the births, which the update kernel traverses once for them all. Empty, the system builds
-    /// no grid.
-    pub neighbor_rules: Vec<UiNodePath>,
+    /// The grid of the rules whose `force` reads their neighbours, built each step after the
+    /// births: they read the state the step starts from, in the one update kernel.
+    pub force_grid: Option<NeighborGrid>,
+    /// The grid of the rules whose `constrain` reads their neighbours, built each step on the
+    /// positions the integration predicted, as position-based dynamics needs: the update is cut
+    /// after the integration, and the constraints run in kernels of their own
+    /// (`kernels::UpdatePart`). A system with both grids builds two a step.
+    pub constraint_grid: Option<NeighborGrid>,
+    /// How many times a step runs the constraints: the most any rule asks, at least once
+    /// (`ParticleRuleSource::iterations`).
+    pub iterations: NonZeroU32,
+}
+
+/// A grid of the particles a step builds, and the neighbour rules reading through it, in one
+/// traversal for them all.
+#[derive(Clone, PartialEq, Debug)]
+pub struct NeighborGrid {
+    /// By instance id.
+    pub rules: Vec<UiNodePath>,
     /// The attributes the traversal reads of a neighbour, folded ones aside: `position`, which
-    /// places it in the grid and measures how far it is, and what the `interact` stages read.
-    /// The grid copies each in its order, which the traversal reads instead of the attribute,
-    /// so the update writes the attribute in place while neighbours read it as the step found
-    /// it.
-    pub neighbor_reads: Vec<AttributeKey>,
+    /// places it in the grid and measures how far it is, what the rules' `interact` stages read,
+    /// and for a rule needing the neighbours it touches, the parts of `size`, which reach that
+    /// far. The grid copies each in its order, which the traversal reads instead of the
+    /// attribute, so the update writes the attribute in place while neighbours read it as the
+    /// grid found it.
+    pub reads: Vec<AttributeKey>,
 }
 
 impl ParticleSystemPlan {
@@ -517,8 +534,21 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         || (source.rules.iter())
             .any(|rule| writes(rule).contains(&AttributeKey::Role(ElementRole::Velocity)));
     let dies_of_age = mode == Mode::Pool;
-    let (attributes, neighbor_reads) = attributes(source, mode, integrate, !forces.is_empty())?;
-    let neighbor_rules = ids_defining(source, StageKind::Interact);
+    let (attributes, [force_reads, constraint_reads]) =
+        attributes(source, mode, integrate, !forces.is_empty())?;
+    let grid = |sum_taker: StageKind, reads: Vec<AttributeKey>| {
+        let rules: Vec<UiNodePath> = (rules_defining(source, StageKind::Interact).into_iter())
+            .filter(|rule| neighbor_sum_taker(rule) == Some(sum_taker))
+            .map(|rule| rule.id.clone())
+            .collect();
+        (!rules.is_empty()).then_some(NeighborGrid { rules, reads })
+    };
+    let force_grid = grid(StageKind::Force, force_reads);
+    let constraint_grid = grid(StageKind::Constrain, constraint_reads);
+    let iterations = (rules_defining(source, StageKind::Constrain).into_iter())
+        .filter_map(|rule| rule.rule.iterations)
+        .max()
+        .unwrap_or(NonZeroU32::MIN);
     let advance_age =
         (attributes.iter()).any(|attribute| attribute.key == AttributeKey::Role(ElementRole::Age));
     let kept: HashSet<&AttributeKey> = attributes.iter().map(|attribute| &attribute.key).collect();
@@ -569,11 +599,15 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         evolve_order: order_by_reads_and_writes(&accesses(source, &evolving, StageKind::Evolve)?)?,
         evolve_compositions: finish(update_compositions(source, StageKind::Evolve)),
         kills: ids_defining(source, StageKind::Kill),
-        neighbor_rules,
-        neighbor_reads,
+        force_grid,
+        constraint_grid,
+        iterations,
         attributes,
     };
-    if let Some(rule) = plan.neighbor_rules.first()
+    let neighbor_rule = (plan.force_grid.iter())
+        .chain(&plan.constraint_grid)
+        .find_map(|grid| grid.rules.first());
+    if let Some(rule) = neighbor_rule
         && plan
             .stored(&AttributeKey::Role(ElementRole::Position))
             .is_none()
@@ -587,16 +621,22 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
     Ok(plan)
 }
 
-/// The attributes the system keeps, each with how it is stored. An attribute nobody reads is
-/// left out: only a private custom attribute can be, since the output Table reads every written
-/// role, public attribute and Table spawner's role-less column.
+/// The stage taking the sum of `rule`'s `interact`, for a neighbour rule.
+fn neighbor_sum_taker(rule: &RuleInstance) -> Option<StageKind> {
+    (rule.rule.neighbors.as_ref()).map(|neighbors| neighbors.sum_taker)
+}
+
+/// The attributes the system keeps, each with how it is stored, and what the force grid's and the
+/// constraint grid's traversals read of a neighbour (`NeighborGrid::reads`). An attribute nobody
+/// reads is left out: only a private custom attribute can be, since the output Table reads every
+/// written role, public attribute and Table spawner's role-less column.
 /// `age`, read, is updated: the built-in aging advances it.
 fn attributes(
     source: &SystemSource,
     mode: Mode,
     integrate: bool,
     has_forces: bool,
-) -> Result<(Vec<Attribute>, Vec<AttributeKey>)> {
+) -> Result<(Vec<Attribute>, [Vec<AttributeKey>; 2])> {
     let dies_of_age = mode == Mode::Pool;
     let mut born: HashSet<AttributeKey> = HashSet::from([AttributeKey::Role(ElementRole::Id)]);
     let mut updated = HashSet::new();
@@ -611,18 +651,26 @@ fn attributes(
     }
     let columns = copied_columns_of(&source.table_spawners);
     born.extend((columns.iter()).map(|(id, _)| AttributeKey::Column(id.clone())));
-    // What the update reads of other particles: their position, which places them in the grid
-    // and measures how far they are, and what the `interact` stages read.
-    let mut read_from_neighbors = HashSet::new();
+    // What each grid's traversal reads of other particles: their position, which places them in
+    // the grid and measures how far they are, what the `interact` stages read, and for touching
+    // neighbours their size, which reaches that far.
+    let mut read_from_neighbors: [HashSet<AttributeKey>; 2] = Default::default();
     for rule in &source.rules {
         for stage in &rule.rule.stages {
-            if stage.kind == StageKind::Interact {
-                read_from_neighbors.insert(AttributeKey::Role(ElementRole::Position));
-                read_from_neighbors.extend(
+            if let (StageKind::Interact, Some(neighbors)) = (stage.kind, &rule.rule.neighbors) {
+                let grid = match neighbors.sum_taker {
+                    StageKind::Constrain => &mut read_from_neighbors[1],
+                    _ => &mut read_from_neighbors[0],
+                };
+                grid.insert(AttributeKey::Role(ElementRole::Position));
+                grid.extend(
                     input_reads(rule, stage)
                         .iter()
                         .flat_map(AttributeKey::read_through),
                 );
+                if neighbors.reach == NeighborReach::Touching {
+                    grid.extend(AttributeKey::Derived(Derived::Size).read_through());
+                }
             }
             read.extend(stage_reads(source, rule, stage.kind)?);
             let written = stage_writes(rule, stage.kind);
@@ -636,7 +684,7 @@ fn attributes(
             }
         }
     }
-    read.extend(read_from_neighbors.iter().cloned());
+    read.extend(read_from_neighbors.iter().flatten().cloned());
     if integrate {
         updated.insert(AttributeKey::Role(ElementRole::Position));
         read.insert(AttributeKey::Role(ElementRole::Position));
@@ -720,12 +768,14 @@ fn attributes(
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let neighbor_reads = (attributes.iter())
-        .filter(|attribute| {
-            read_from_neighbors.contains(&attribute.key) && attribute.storage != Storage::Folded
-        })
-        .map(|attribute| attribute.key.clone())
-        .collect();
+    let neighbor_reads = read_from_neighbors.map(|read_from_neighbors| {
+        (attributes.iter())
+            .filter(|attribute| {
+                read_from_neighbors.contains(&attribute.key) && attribute.storage != Storage::Folded
+            })
+            .map(|attribute| attribute.key.clone())
+            .collect()
+    });
     Ok((attributes, neighbor_reads))
 }
 
