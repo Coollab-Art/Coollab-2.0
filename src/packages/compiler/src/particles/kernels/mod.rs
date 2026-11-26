@@ -9,8 +9,8 @@ use super::generated::{
     random_seed_wgsl, slot_bound_functions_wgsl,
 };
 use super::grid::{
-    GRID_BINDINGS, GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_CELLS, GRID_END, GRID_HASH,
-    GRID_SLOTS, GRID_START, cell_count_around, grid_functions_wgsl,
+    GRID_BINDINGS, GRID_CELL_AROUND, GRID_CELL_OF, GRID_CELL_SIZE, GRID_HASH, GRID_RANGES,
+    GRID_SLOTS, cell_count_around, grid_functions_wgsl,
 };
 use super::system_plan::{attribute_key, sorted, source_hash, stage_written_fields};
 use super::{
@@ -850,9 +850,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     /// cell once whatever their hashes, running `per_neighbor` for each, `other` its slot and
     /// `sorted` its index in the grid's order.
     fn cell_walk(&self, per_neighbor: &str) -> Result<String> {
-        let (count, particle) = match self.plan.mode {
-            Mode::Fixed => (ROW_COUNT, "index"),
-            Mode::Pool => (ALIVE_COUNT, "slot"),
+        let particle = match self.plan.mode {
+            Mode::Fixed => "index",
+            Mode::Pool => "slot",
         };
         let cells = cell_count_around(self.dimension);
         let item = |name| self.written.prelude_item(name);
@@ -867,10 +867,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 seen = seen || visited[earlier] == hash;
             }}
             visited[around] = hash;
-            let start = {start}[hash];
-            if seen || start >= {count} || {grid_cells}[start] != hash {{ continue; }}
-            let end = {end}[hash];
-            for (var sorted = start; sorted < end; sorted++) {{
+            if seen {{ continue; }}
+            let end = {ranges}[2u * hash + 1u];
+            for (var sorted = {ranges}[2u * hash]; sorted < end; sorted++) {{
                 let other = {slots}[sorted];
                 if other == {particle} {{ continue; }}
 {per_neighbor}            }}
@@ -881,9 +880,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             cell_size = item(GRID_CELL_SIZE)?,
             hash = item(GRID_HASH)?,
             around_fn = item(GRID_CELL_AROUND)?,
-            start = item(GRID_START)?,
-            end = item(GRID_END)?,
-            grid_cells = item(GRID_CELLS)?,
+            ranges = item(GRID_RANGES)?,
             slots = item(GRID_SLOTS)?,
         ))
     }

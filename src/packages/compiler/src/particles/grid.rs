@@ -3,7 +3,8 @@
 //! has no bounds - its cell as large as the largest of their radii, a live value one pass
 //! computes for every other to read (`grid_cell_size`). The particles are sorted by their cell,
 //! stably - a pool's by their `element_id` too, its slots being in no fixed order - then a pass
-//! marks where each cell's particles start and end in the sorted order, and copies what the
+//! marks where each cell's particles start and end in the sorted order, in a table cleared
+//! each step, and copies what the
 //! traversal reads of a neighbour in that order, so a cell's particles are read from contiguous
 //! memory, and as the step found them while the update writes them in place. A kernel traverses
 //! it (`Entry::traversal`). The order inside a cell is the same on every run, and so is every
@@ -30,24 +31,22 @@ use utils::{OptionExt, Result};
 /// The cell size, one element.
 pub const GRID_CELL_SIZE: &str = "grid_cell_size";
 /// Each particle's cell, sorted.
-pub const GRID_CELLS: &str = "grid_cells";
+const GRID_CELLS: &str = "grid_cells";
 /// Each particle's slot, sorted by cell.
 pub const GRID_SLOTS: &str = "grid_slots";
-/// For each entry of the table, where its cell's particles start and end in the sorted order.
-pub const GRID_START: &str = "grid_start";
-pub const GRID_END: &str = "grid_end";
+/// For each entry of the table, where its cell's particles start and end in the sorted order,
+/// side by side - both 0 for an entry no particle's cell hashes to.
+pub const GRID_RANGES: &str = "grid_ranges";
 /// How many particles the grid holds, which its passes bind.
 const GRID_COUNT: &str = "grid_count";
 /// Each particle's `element_id`, a pool's second key word.
 const GRID_ELEMENT_IDS: &str = "grid_element_ids";
 
 /// What a kernel traversing a grid binds of it, each with the type of its elements.
-pub const GRID_BINDINGS: [(&str, &str); 5] = [
+pub const GRID_BINDINGS: [(&str, &str); 3] = [
     (GRID_CELL_SIZE, "f32"),
-    (GRID_CELLS, "u32"),
     (GRID_SLOTS, "u32"),
-    (GRID_START, "u32"),
-    (GRID_END, "u32"),
+    (GRID_RANGES, "u32"),
 ];
 
 // The functions `grid_functions_wgsl` declares, which a kernel calls by these names.
@@ -59,6 +58,7 @@ pub const GRID_CELL_AROUND: &str = "grid_cell_around";
 /// The bits of the table's length, a power of two, which the cells hash into: the sort sorts
 /// that many bits of each.
 const GRID_TABLE_BITS: u32 = 17;
+const GRID_TABLE_LENGTH: u32 = 1 << GRID_TABLE_BITS;
 const U32: Encoding = Encoding::Integer(IntWidth::U32);
 
 /// How many cells a particle's neighbours are in, its own included: a 3 by 3 square in 2D, a 3 by
@@ -145,10 +145,8 @@ impl Alive {
 /// A grid built, as a kernel traversing it binds it (`GRID_BINDINGS`, `Kernel::neighbor_bindings`).
 pub(super) struct Grid {
     pub cell_size: OutputPin<TypedAtConstruction>,
-    pub cells: OutputPin<TypedAtConstruction>,
     pub slots: OutputPin<TypedAtConstruction>,
-    pub start: OutputPin<TypedAtConstruction>,
-    pub end: OutputPin<TypedAtConstruction>,
+    pub ranges: OutputPin<TypedAtConstruction>,
     /// The copy, in the grid's order, of each attribute the traversal reads of a neighbour.
     pub neighbor_reads: Vec<(AttributeKey, OutputPin<TypedAtConstruction>)>,
 }
@@ -156,13 +154,7 @@ pub(super) struct Grid {
 impl Grid {
     /// Wires it into `pass`, which dispatches `kernel`, a kernel traversing it.
     pub(super) fn connect(&self, pass: &mut DtnAllInOneComputePass, kernel: &Kernel) -> Result<()> {
-        let pins = [
-            &self.cell_size,
-            &self.cells,
-            &self.slots,
-            &self.start,
-            &self.end,
-        ];
+        let pins = [&self.cell_size, &self.slots, &self.ranges];
         for ((name, _), pin) in GRID_BINDINGS.iter().zip(pins) {
             pass.input_pin(name)?.connect(pin.clone())?;
         }
@@ -178,13 +170,15 @@ impl Grid {
 
 /// The grid of `particles` this step, its cells of `cell_size` (`grid_cell_size`): each
 /// particle's cell and slot - and in a pool its `element_id` - sorted by them, then each cell's
-/// start and end marked in its table, and what the traversal reads copied in that order.
+/// start and end marked in its table, cleared by `grid_start`, and what the traversal reads
+/// copied in that order.
 pub(super) fn build_grid(
     graph: &mut DataGraph,
     dimension: Dimension,
-    cell_size: OutputPin<TypedAtConstruction>,
+    start: GridStart,
     particles: GridParticles,
 ) -> Result<Grid> {
+    let GridStart { cell_size, ranges } = start;
     let keys = grid_keys(graph, dimension, &cell_size, &particles)?;
     let sorted = {
         let mut sort = DtnSortByKeys::new(
@@ -210,53 +204,69 @@ pub(super) fn build_grid(
     };
     let cells = sorted.output_pin_named("key_0")?;
     let slots = sorted.output_pin_named("values")?;
-    let (start, end, neighbor_reads) = mark_cells(graph, dimension, &cells, &slots, &particles)?;
+    let (ranges, neighbor_reads) =
+        mark_cells(graph, dimension, (&cells, &slots), ranges, &particles)?;
     Ok(Grid {
         cell_size,
-        cells,
         slots,
-        start,
-        end,
+        ranges,
         neighbor_reads,
     })
 }
 
-/// The pass computing the cell size of a grid for the neighbour rules `rules`: their largest
-/// radius, never 0. The one place it is computed, which every pass of the grid and every kernel
-/// traversing it read.
-pub(super) fn grid_cell_size(
+/// What a grid's first pass gives the passes building it: its cell size, and its table cleared.
+pub(super) struct GridStart {
+    pub cell_size: OutputPin<TypedAtConstruction>,
+    ranges: OutputPin<TypedAtConstruction>,
+}
+
+/// The pass starting a grid for the neighbour rules `rules`: it clears its table and computes
+/// its cell size, their largest radius, never 0 - the one place it is computed, which every pass
+/// of the grid and every kernel traversing it read.
+pub(super) fn grid_start(
     graph: &mut DataGraph,
     source: &SystemSource,
     rules: &[UiNodePath],
     rule_arguments: &RuleArguments,
     like: OutputPin<TypedAtConstruction>,
-) -> Result<OutputPin<TypedAtConstruction>> {
-    let (radii, wgsl) = cell_size_wgsl(source, rules)?;
+) -> Result<GridStart> {
+    let (radii, wgsl) = grid_start_wgsl(source, rules)?;
     let mut pass = DtnAllInOneComputePass::new(&wgsl, TextureReads::NONE)?;
-    pass.label = Some("particle grid cell size".to_owned());
+    pass.label = Some("particle grid start".to_owned());
     for radius in &radii {
         radius.connect(&mut pass, rule_argument(rule_arguments, radius)?)?;
     }
     pass.invocation_count_x.connect({
-        let mut one = DtnCountFromInteger::new("a grid's cell size");
-        one.integer
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
-        graph.add_node(one)
+        let mut table_length = DtnCountFromInteger::new("a grid's table length");
+        table_length
+            .integer
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(
+                (2 * GRID_TABLE_LENGTH).into(),
+            ))));
+        graph.add_node(table_length)
     });
-    // A buffer moving with what the grid is built of, so it is fresh every step.
+    // Buffers moving with what the grid is built of, so they are fresh every step.
     let cell_size = DtnUninitializedBuffer::new(
         Encoding::Number(FloatWidth::F32),
         BufferLength::Elements(1),
-        like,
+        like.clone(),
     )?;
     pass.input_pin(GRID_CELL_SIZE)?
         .connect(graph.add_node(cell_size))?;
-    graph.add_node(pass).output_pin_named(GRID_CELL_SIZE)
+    let ranges =
+        DtnUninitializedBuffer::new(U32, BufferLength::Elements(2 * GRID_TABLE_LENGTH), like)?;
+    pass.input_pin(GRID_RANGES)?
+        .connect(graph.add_node(ranges))?;
+    let pass = graph.add_node(pass);
+    Ok(GridStart {
+        cell_size: pass.output_pin_named(GRID_CELL_SIZE)?,
+        ranges: pass.output_pin_named(GRID_RANGES)?,
+    })
 }
 
-/// The kernel computing the cell size from the radii of the neighbour rules `rules`, and what it
-/// binds of those radii.
-fn cell_size_wgsl(
+/// The kernel starting a grid from the radii of the neighbour rules `rules` (`grid_start`), and
+/// what it binds of those radii.
+fn grid_start_wgsl(
     source: &SystemSource,
     rules: &[UiNodePath],
 ) -> Result<(Vec<BoundInput>, String)> {
@@ -271,10 +281,14 @@ fn cell_size_wgsl(
     });
     let wgsl = format!(
         r"{parameters}@group(0) @binding(1) var<storage, read_write> {GRID_CELL_SIZE}: array<f32>;
+@group(0) @binding(2) var<storage, read_write> {GRID_RANGES}: array<u32>;
 
-@compute @workgroup_size(1)
-fn main() {{
-    {GRID_CELL_SIZE}[0] = {largest};
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {{
+    let index = id.x;
+    if index >= arrayLength(&{GRID_RANGES}) {{ return; }}
+    {GRID_RANGES}[index] = 0u;
+    if index == 0u {{ {GRID_CELL_SIZE}[0] = {largest}; }}
 }}
 ",
         parameters = parameters_wgsl(&fields),
@@ -385,14 +399,17 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     ))
 }
 
-/// The pass marking, in the table, where each cell's particles start and end among the
-/// particles sorted by cell - `cells`, their slots `slots` - and copying in that order what the
+/// The pass marking, in the table `ranges`, where each cell's particles start and end among the
+/// particles sorted by cell - their cells and their slots - and copying in that order what the
 /// traversal reads of a neighbour.
 fn mark_cells(
     graph: &mut DataGraph,
     dimension: Dimension,
-    cells: &OutputPin<TypedAtConstruction>,
-    slots: &OutputPin<TypedAtConstruction>,
+    (cells, slots): (
+        &OutputPin<TypedAtConstruction>,
+        &OutputPin<TypedAtConstruction>,
+    ),
+    ranges: OutputPin<TypedAtConstruction>,
     particles: &GridParticles,
 ) -> Result<MarkedCells> {
     let encodings: Vec<Encoding> = (particles.neighbor_reads.iter())
@@ -415,33 +432,18 @@ fn mark_cells(
         mark.input_pin(&neighbor_copy(index))?
             .connect(graph.add_node(copy))?;
     }
-    // An entry no particle's cell hashes to keeps whatever it held: the traversal knows it by
-    // its start, past the count or at a particle of another cell - so the table is never
-    // cleared.
-    for name in [GRID_START, GRID_END] {
-        let table = DtnUninitializedBuffer::new(
-            U32,
-            BufferLength::Elements(1 << GRID_TABLE_BITS),
-            particles.position()?.clone(),
-        )?;
-        mark.input_pin(name)?.connect(graph.add_node(table))?;
-    }
+    mark.input_pin(GRID_RANGES)?.connect(ranges)?;
     let mark = graph.add_node(mark);
     let neighbor_reads = (particles.neighbor_reads.iter().enumerate())
         .map(|(index, (key, _, _))| {
             Ok((key.clone(), mark.output_pin_named(&neighbor_copy(index))?))
         })
         .collect::<Result<_>>()?;
-    Ok((
-        mark.output_pin_named(GRID_START)?,
-        mark.output_pin_named(GRID_END)?,
-        neighbor_reads,
-    ))
+    Ok((mark.output_pin_named(GRID_RANGES)?, neighbor_reads))
 }
 
-/// The table's start and end of each cell, and the copies in the grid's order (`Grid`).
+/// The table of each cell's start and end, and the copies in the grid's order (`Grid`).
 type MarkedCells = (
-    OutputPin<TypedAtConstruction>,
     OutputPin<TypedAtConstruction>,
     Vec<(AttributeKey, OutputPin<TypedAtConstruction>)>,
 );
@@ -458,8 +460,8 @@ fn mark_wgsl(dimension: Dimension, encodings: &[Encoding]) -> Result<String> {
             "@group(0) @binding({}) var<storage, read> {read}: array<{ty}>;
 @group(0) @binding({}) var<storage, read_write> {copy}: array<{ty}>;
 ",
+            4 + 2 * index,
             5 + 2 * index,
-            6 + 2 * index,
         );
         copies += &format!("    {copy}[index] = {read}[slot];\n");
     }
@@ -467,16 +469,15 @@ fn mark_wgsl(dimension: Dimension, encodings: &[Encoding]) -> Result<String> {
         r"{aliases}@group(0) @binding(0) var<storage, read> {GRID_COUNT}: u32;
 @group(0) @binding(1) var<storage, read> {GRID_CELLS}: array<u32>;
 @group(0) @binding(2) var<storage, read> {GRID_SLOTS}: array<u32>;
-@group(0) @binding(3) var<storage, read_write> {GRID_START}: array<u32>;
-@group(0) @binding(4) var<storage, read_write> {GRID_END}: array<u32>;
+@group(0) @binding(3) var<storage, read_write> {GRID_RANGES}: array<u32>;
 {copy_bindings}
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
     let index = id.x;
     if index >= {GRID_COUNT} {{ return; }}
     let cell = {GRID_CELLS}[index];
-    if index == 0u || {GRID_CELLS}[index - 1u] != cell {{ {GRID_START}[cell] = index; }}
-    if index + 1u == {GRID_COUNT} || {GRID_CELLS}[index + 1u] != cell {{ {GRID_END}[cell] = index + 1u; }}
+    if index == 0u || {GRID_CELLS}[index - 1u] != cell {{ {GRID_RANGES}[2u * cell] = index; }}
+    if index + 1u == {GRID_COUNT} || {GRID_CELLS}[index + 1u] != cell {{ {GRID_RANGES}[2u * cell + 1u] = index + 1u; }}
     let slot = {GRID_SLOTS}[index];
 {copies}}}
 ",

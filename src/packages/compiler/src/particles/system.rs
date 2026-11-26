@@ -5,7 +5,7 @@ use super::drawn::{
     DrawnSources, drawn_columns, drawn_contract, drawn_output_id, drawn_particles, drawn_table,
 };
 use super::filter::is_named_like_a_wgsl_builtin;
-use super::grid::{Alive, GridParticles, build_grid, grid_cell_size};
+use super::grid::{Alive, GridParticles, build_grid, grid_start};
 use super::kernels::{
     BoundInput, Kernel, PLACEMENT, ROW_COUNT, STEP, population_birth, population_columns,
     rule_input_name, seed_kernel, update_kernel,
@@ -1459,7 +1459,7 @@ pub(super) fn connect_update_attributes(
     let (_, _, position) = (neighbor_reads.iter())
         .find(|(key, _, _)| *key == AttributeKey::Role(ElementRole::Position))
         .internal_context("a grid over particles of no position")?;
-    let cell_size = grid_cell_size(
+    let start = grid_start(
         graph,
         source,
         &plan.neighbor_rules,
@@ -1470,7 +1470,7 @@ pub(super) fn connect_update_attributes(
         neighbor_reads,
         alive,
     };
-    build_grid(graph, source.dimension, cell_size, particles)?.connect(pass, kernel)
+    build_grid(graph, source.dimension, start, particles)?.connect(pass, kernel)
 }
 
 /// The call's argument for each rule's run-time input, by the rule and the input's slot.
