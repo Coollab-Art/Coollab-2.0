@@ -691,7 +691,9 @@ fn force(p: ForceIn, neighbors: Neighborhood) -> ForceOut {
 fn neighbor_rule(wgsl: &str, needs: &[&str]) -> Result<ReflectedRule> {
     let mut source = source(wgsl, &[RADIUS_INPUT], &[]);
     source.needs = (needs.iter())
-        .map(|radius| Need::Neighbors { radius: id(radius) })
+        .map(|radius| Need::Neighbors {
+            reach: NeighborReach::Radius(id(radius)),
+        })
         .collect();
     reflect_rule(&source)
 }
@@ -781,14 +783,14 @@ fn constrain_takes_the_sum_over_the_neighbors_within_a_radius_or_touching() {
     assert_eq!(neighbors.reach, NeighborReach::Radius(id("radius")));
 
     let mut touching = source(PUSHED_APART, &[], &[]);
-    touching.needs = vec![Need::TouchingNeighbors];
+    touching.needs = vec![touching_neighbors()];
     let touching = reflect_rule(&touching).unwrap();
     let neighbors = touching.neighbors.as_ref().unwrap();
     assert_eq!(neighbors.sum_taker, StageKind::Constrain);
     assert_eq!(neighbors.reach, NeighborReach::Touching);
 
     let mut twice = source(PUSHED_APART, &[RADIUS_INPUT], &[]);
-    twice.needs = vec![Need::TouchingNeighbors, neighbors_within_radius().remove(0)];
+    twice.needs = vec![touching_neighbors(), neighbors_within_radius().remove(0)];
     assert!(reflect_rule(&twice).is_err());
 }
 

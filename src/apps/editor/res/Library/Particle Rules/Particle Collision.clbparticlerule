@@ -9,7 +9,7 @@ Tip: with Gravity and Bounce in Bounds, particles piling up at the bottom of a b
 ```json5
 {
     keywords: ["collide", "bounce", "separate", "pile"],
-    needs: ["touching_neighbors"],
+    needs: [{neighbors: {reach: "touching"}}],
     hard: true,
     // A particle in a pile is pushed by those above and below it at once: each pass resolves
     // part of it, so a pile a few particles high needs a few passes to stop sinking into itself.

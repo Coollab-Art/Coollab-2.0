@@ -20,7 +20,7 @@ Tip: throw the particles first (Init Velocity at Random), and keep the flock in 
         {id: "separation", label: "Separation", type: {kind: "Number"}, default: 0.02},
         {id: "speed", label: "Speed", type: {kind: "Number"}, default: 0.5, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
     ],
-    needs: [{neighbors: {radius: "radius"}}],
+    needs: [{neighbors: {reach: {radius: "radius"}}}],
 }
 ```
 

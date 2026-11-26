@@ -123,7 +123,7 @@ Writes 1 into `opacity` where a particle has as many neighbours within Reach as 
 ```json5
 {
     inputs: [{id: "reach", type: {kind: "Number"}, default: 0.0625}],
-    needs: [{neighbors: {radius: "reach"}}],
+    needs: [{neighbors: {reach: {radius: "reach"}}}],
 }
 ```
 

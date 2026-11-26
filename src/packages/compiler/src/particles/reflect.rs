@@ -16,6 +16,7 @@ use crate::wgsl_composer::parse_validated_wgsl;
 use naga::common::wgsl::TypeContext;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::{Block, Function, Handle, Module, Scalar, ScalarKind, Span, Statement, Type, TypeInner};
+use serde::Deserialize;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
     Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
@@ -182,13 +183,15 @@ pub struct Neighbors {
     pub sum_taker: StageKind,
 }
 
-/// How far a neighbour rule's neighbours are at most.
-#[derive(Clone, PartialEq, Debug)]
+/// How far a neighbour rule's neighbours are at most: `{radius: "<input id>"}` or `"touching"`
+/// in its json5 block.
+#[derive(Clone, PartialEq, Debug, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum NeighborReach {
     /// The radius its input of this id gives: a run-time Number.
     Radius(SlotId),
-    /// As far as two particles may be while their shapes touch: the largest size alive
-    /// (`Need::TouchingNeighbors`).
+    /// As far as two particles may be while their shapes touch: the largest size alive, which
+    /// the system computes each step from every particle's `size` and its shape.
     Touching,
 }
 
@@ -564,10 +567,12 @@ fn reflect_in_dimension(
     // A neighbour rule's `interact` reads its radius, which picks the neighbours whose results
     // are summed, whatever its code does with it.
     let radius = (source.needs.iter()).find_map(|need| match need {
-        Need::Neighbors { radius } => {
-            (inputs.iter()).position(|input| input.contract.id == *radius)
-        }
-        Need::TouchingNeighbors => None,
+        Need::Neighbors {
+            reach: NeighborReach::Radius(radius),
+        } => (inputs.iter()).position(|input| input.contract.id == *radius),
+        Need::Neighbors {
+            reach: NeighborReach::Touching,
+        } => None,
     });
     let function_names: Vec<Vec<String>> = inputs.iter().map(slot_function_names).collect();
     let slot_functions: HashMap<Handle<Function>, usize> = (module.functions.iter())
@@ -646,7 +651,7 @@ fn neighbors_of(
             return Err(user_error!(
                 "line {line}: the rule defines `interact` but needs no neighbours"
             )
-            .fix(r#"add `needs: [{neighbors: {radius: "<the id of an input>"}}]`, or `needs: ["touching_neighbors"]`, to its json5 block"#));
+            .fix(r#"add `needs: [{neighbors: {reach: {radius: "<the id of an input>"}}}]`, or `needs: [{neighbors: {reach: "touching"}}]`, to its json5 block"#));
         }
         (Some(interact), Some(reach)) => (interact, reach),
     };
@@ -663,15 +668,17 @@ fn neighbor_reach(
     source: &ParticleRuleSource,
     inputs: &[InputSlot],
 ) -> Result<Option<NeighborReach>> {
-    let radius = match source.needs.as_slice() {
+    let reach = match source.needs.as_slice() {
         [] => return Ok(None),
-        [Need::TouchingNeighbors] => return Ok(Some(NeighborReach::Touching)),
-        [Need::Neighbors { radius }] => radius,
+        [Need::Neighbors { reach }] => reach,
         _ => {
             return Err(
                 user_error!("the rule needs its neighbours twice").fix("keep one of its `needs`")
             );
         }
+    };
+    let NeighborReach::Radius(radius) = reach else {
+        return Ok(Some(reach.clone()));
     };
     let input = (inputs.iter())
         .find(|input| input.contract.id == *radius)

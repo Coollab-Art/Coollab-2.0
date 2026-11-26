@@ -92,13 +92,9 @@ pub const MAX_ITERATIONS: u32 = 16;
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Need {
-    /// The other particles within the radius its input `radius` gives, each of which its
-    /// `interact` stage is called with, the results summed.
-    Neighbors { radius: SlotId },
-    /// The other particles whose shape may touch the particle's, as [`Self::Neighbors`]: those
-    /// within the largest size alive, which the system computes each step from every particle's
-    /// `size` and its shape.
-    TouchingNeighbors,
+    /// The other particles within `reach`, each of which its `interact` stage is called with,
+    /// the results summed.
+    Neighbors { reach: NeighborReach },
 }
 
 /// A custom attribute as its rule declares it: its type is that of the fields naming it.
@@ -131,10 +127,18 @@ pub(crate) fn radius_inputs() -> PerDimension<Vec<InputSlot>> {
     PerDimension::same(slots::declared_input_slots(&declared).unwrap())
 }
 
+/// What a rule needing the neighbours it touches `needs`.
+#[cfg(test)]
+pub(crate) fn touching_neighbors() -> Need {
+    Need::Neighbors {
+        reach: NeighborReach::Touching,
+    }
+}
+
 /// What a neighbour rule `needs`: its neighbours within its input `radius`.
 #[cfg(test)]
 pub(crate) fn neighbors_within_radius() -> Vec<Need> {
     vec![Need::Neighbors {
-        radius: SlotId::new("radius").unwrap(),
+        reach: NeighborReach::Radius(SlotId::new("radius").unwrap()),
     }]
 }

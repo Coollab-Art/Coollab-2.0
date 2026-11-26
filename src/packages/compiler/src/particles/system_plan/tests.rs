@@ -1,7 +1,7 @@
 use super::*;
 use crate::particles::{
-    DeclaredAttribute, Derived, Need, ParticleFilter, ParticleRuleSource, PerDimension, SizePart,
-    neighbors_within_radius, radius_inputs, reflect_rule, ui_node_path,
+    DeclaredAttribute, Derived, ParticleFilter, ParticleRuleSource, PerDimension, SizePart,
+    neighbors_within_radius, radius_inputs, reflect_rule, touching_neighbors, ui_node_path,
 };
 use slots::FloatWidth;
 use std::num::NonZeroU32;
@@ -847,7 +847,7 @@ fn a_neighbor_constraint_cuts_the_update_after_the_integration() {
         source.needs = neighbors_within_radius();
     });
     let collision = rule_with(COLLISION, |source| {
-        source.needs = vec![Need::TouchingNeighbors];
+        source.needs = vec![touching_neighbors()];
     });
     let gravity = rule(GRAVITY);
     let sized = || Population {
@@ -885,7 +885,7 @@ fn a_neighbor_constraint_cuts_the_update_after_the_integration() {
 fn a_system_iterates_its_constraints_as_much_as_its_rules_ask() {
     let iterated = |iterations| {
         rule_with(COLLISION, |source| {
-            source.needs = vec![Need::TouchingNeighbors];
+            source.needs = vec![touching_neighbors()];
             source.iterations = NonZeroU32::new(iterations);
         })
     };

@@ -1734,8 +1734,8 @@ mod tests {
     use super::*;
     use crate::particles::ui_node_path;
     use crate::particles::{
-        Need, ParticleRuleSource, PerDimension, neighbors_within_radius, radius_inputs,
-        reflect_rule,
+        ParticleRuleSource, PerDimension, neighbors_within_radius, radius_inputs, reflect_rule,
+        touching_neighbors,
     };
     use crate::test_utils::compile_blocking;
     use runtime::{NodeId, UiNodePath};
@@ -2662,7 +2662,7 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
             add: Vec::new(),
             hard: true,
             min_rate: None,
-            needs: vec![Need::TouchingNeighbors],
+            needs: vec![touching_neighbors()],
             iterations: NonZeroU32::new(3),
         })
         .unwrap();

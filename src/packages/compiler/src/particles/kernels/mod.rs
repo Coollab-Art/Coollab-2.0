@@ -1601,7 +1601,7 @@ mod tests {
         DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, Population,
         ReflectedRule, TableSpawner, neighbors_within_radius, plan_particle_system, reflect_rule,
     };
-    use crate::particles::{Derived, Need, ui_node_path};
+    use crate::particles::{Derived, touching_neighbors, ui_node_path};
     use slots::{DeclaredInput, declared_input_slots};
     use std::collections::HashSet;
     use std::num::NonZeroU32;
@@ -2320,7 +2320,7 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
     #[test]
     fn a_neighbor_constraint_cuts_the_update_into_valid_kernels() {
         let collide = rule_with(COLLIDE, "unused", |source| {
-            source.needs = vec![Need::TouchingNeighbors];
+            source.needs = vec![touching_neighbors()];
             source.iterations = NonZeroU32::new(3);
         });
         let gravity = rule(GRAVITY, "strength");

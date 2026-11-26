@@ -249,8 +249,8 @@ struct RuleDeclaration {
     /// The rate below which it misbehaves, in steps per second.
     #[serde(default)]
     min_rate_hz: Option<FrequencyValue>,
-    /// What it reads besides its own particle: `[{neighbors: {radius: "<input id>"}}]`, or
-    /// `["touching_neighbors"]`.
+    /// What it reads besides its own particle: `[{neighbors: {reach: {radius: "<input id>"}}}]`,
+    /// or `[{neighbors: {reach: "touching"}}]`.
     #[serde(default)]
     needs: Vec<Need>,
     /// How many times a step runs the constraints, for a rule whose physics converges over
@@ -262,7 +262,7 @@ struct RuleDeclaration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler::particles::{Field, StageKind, reflect_rule};
+    use compiler::particles::{Field, NeighborReach, StageKind, reflect_rule};
 
     const WANDER: &str = r#"
 ```md
@@ -372,15 +372,20 @@ fn force(p: ForceIn) -> ForceOut {
         assert!(!file.source.hard);
     }
 
-    /// A unit variant of `needs` is a string in json5; no iteration is refused.
+    /// A unit variant of a reach is a string in json5; no iteration is refused.
     #[test]
     fn touching_neighbors_and_iterations_are_read_from_the_json5_block() {
         let text = WANDER.replace(
             "attributes: [{id: \"phase\"}],",
-            "attributes: [{id: \"phase\"}], needs: [\"touching_neighbors\"], iterations: 4,",
+            "attributes: [{id: \"phase\"}], needs: [{neighbors: {reach: \"touching\"}}], iterations: 4,",
         );
         let file = read_particle_rule(&text).unwrap();
-        assert_eq!(file.source.needs, [Need::TouchingNeighbors]);
+        assert_eq!(
+            file.source.needs,
+            [Need::Neighbors {
+                reach: NeighborReach::Touching
+            }]
+        );
         assert_eq!(file.source.iterations, NonZeroU32::new(4));
         assert!(read_particle_rule(&text.replace("iterations: 4", "iterations: 0")).is_err());
     }
