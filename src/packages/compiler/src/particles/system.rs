@@ -38,8 +38,7 @@ use slots::prelude::FrequencyValue;
 use slots::{
     Accepts, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, ResolvedConversion, Role, SimpleType, SlotId, SlotType, Table,
-    TimeUnit, TypeKind, WireReading,
+    OutputSlotContract, Produces, Role, SimpleType, SlotId, SlotType, Table, TypeKind,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -1636,9 +1635,7 @@ pub(super) fn seconds(
     graph: &mut DataGraph,
     duration: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<DtyNumber>> {
-    let mut in_seconds = DtnConvertTo::<DtyNumber>::new_from(DataType::DURATION);
-    in_seconds.conversion =
-        ResolvedConversion::of_reading(WireReading::DurationToNumber(TimeUnit::Seconds));
+    let mut in_seconds = DtnConvertTo::<DtyNumber>::as_a_wire_reads(DataType::DURATION)?;
     in_seconds.input.connect(duration)?;
     Ok(graph.add_node(in_seconds))
 }

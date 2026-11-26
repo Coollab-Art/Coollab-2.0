@@ -38,11 +38,7 @@ pub fn test() -> Result<Project> {
         nodes: vec![
             ui_node(1, "left spray", rule(SPRAY)),
             ui_node(2, "gravity", rule(GRAVITY)),
-            ui_node(
-                3,
-                "red fountain",
-                UiNodeKind::Scene(SceneCall::pack(FOUNTAIN)),
-            ),
+            ui_node(3, "red fountain", UiNodeKind::pack(FOUNTAIN)),
         ],
         connections: Vec::new(),
     };

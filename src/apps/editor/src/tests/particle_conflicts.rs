@@ -396,12 +396,11 @@ fn a_particle_scene_of_another_dimension_is_no_pack() {
         scene: host,
         pos: Pos2::ZERO,
     });
-    assert_eq!(refused.unwrap_err().kind(), utils::ErrorKind::User);
+    assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
     let placements = editor.document().placements();
-    let may_place = |kind: UiNodeKind| {
-        (editor.document()).verify_may_place_project_entry(host, &kind, &placements)
-    };
-    let packed = may_place(UiNodeKind::Scene(SceneCall::pack(three)));
+    let may_place =
+        |kind: UiNodeKind| (editor.document()).verify_may_place(host, &kind, &placements);
+    let packed = may_place(UiNodeKind::pack(three));
     assert_eq!(packed.unwrap_err().kind(), utils::ErrorKind::User);
     may_place(UiNodeKind::Scene(SceneCall::new(three))).unwrap();
 }

@@ -153,24 +153,24 @@ pub fn particle_role<'a>(
         },
         // A pack as the user placed it, never because of its host
         // (`301-Particle Scene Placements.md`).
-        UiNodeKind::Scene(call) => match (call.placed_as, packs.get(&call.scene)) {
-            (PlacedAs::Pack, Some(scene)) => ParticleRole::Pack(scene),
-            (PlacedAs::Pack, None) => ParticleRole::Unloaded(
-                user_error!("a pack places a particle scene, which it does not")
-                    .fix("place it as a scene, from the nodes menu's Images tab"),
-            ),
-            (PlacedAs::Scene, _) => {
-                match scenes.get(call.scene).and_then(|scene| scene.interface()) {
-                    Err(error) => ParticleRole::Unloaded(error),
-                    Ok(interface) => match renderer_table_input(interface) {
-                        Some(input) => ParticleRole::Renderer {
-                            particles: input.contract.id.clone(),
-                        },
-                        None => ParticleRole::Ordinary,
+        UiNodeKind::Scene(call) => {
+            let interface = scenes.get(call.scene).and_then(|scene| scene.interface());
+            match (call.placed_as, packs.get(&call.scene), interface) {
+                (PlacedAs::Pack, Some(scene), _) => ParticleRole::Pack(scene),
+                // Its scene gone or not loading says so.
+                (_, _, Err(error)) => ParticleRole::Unloaded(error),
+                (PlacedAs::Pack, None, Ok(_)) => ParticleRole::Unloaded(
+                    user_error!("the scene {} packed here is no particle scene", call.scene)
+                        .fix("place it as a scene, from the nodes menu's Images tab"),
+                ),
+                (PlacedAs::Scene, _, Ok(interface)) => match renderer_table_input(interface) {
+                    Some(input) => ParticleRole::Renderer {
+                        particles: input.contract.id.clone(),
                     },
-                }
+                    None => ParticleRole::Ordinary,
+                },
             }
-        },
+        }
         UiNodeKind::Input(_)
         | UiNodeKind::InheritedInput(_)
         | UiNodeKind::Output(_)

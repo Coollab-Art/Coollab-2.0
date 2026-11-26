@@ -855,7 +855,7 @@ mod tests {
             let error = through_its_child.unwrap_err();
             assert_eq!(error.kind(), utils::ErrorKind::User);
             let placements = document.placements();
-            let refused = document.verify_may_place_project_entry(
+            let refused = document.verify_may_place(
                 child,
                 &UiNodeKind::Scene(SceneCall::new(parent)),
                 &placements,

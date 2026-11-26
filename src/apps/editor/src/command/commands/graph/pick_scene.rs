@@ -69,7 +69,7 @@ impl Command for PickScene {
         };
         match slot
             .constraint
-            .verify_fit(interface, node.payload.bound_types())
+            .fit(interface, node.payload.bound_types())
             .with_context(|| format!("{} does not fit \"{}\"", self.scene.name(), self.slot))
             .fix("pick one of the scenes its dropdown lists")
         {
@@ -110,9 +110,9 @@ pub fn scenes_fitting(
     let Some(into) = document.scene_of(id) else {
         return Vec::new();
     };
-    let fit = |interface: &Interface| {
+    let fit_of = |interface: &Interface| {
         (slot.constraint)
-            .verify_fit(interface, node.payload.bound_types())
+            .fit(interface, node.payload.bound_types())
             .ok()
     };
     // Sorted by name already: a stable sort keeps it within each fit.
@@ -121,7 +121,7 @@ pub fn scenes_fitting(
             .into_iter()
             .filter(|entry| entry.placeable_here.is_ok())
             .filter_map(|entry| {
-                let fit = fit(entry.interface.as_deref()?)?;
+                let fit = fit_of(entry.interface.as_deref()?)?;
                 match entry.placing {
                     Placing::Scene(scene) => Some((fit, entry.name.to_owned(), scene)),
                     Placing::Pack(_) | Placing::Intrinsic(_) => None,

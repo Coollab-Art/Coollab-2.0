@@ -378,7 +378,7 @@ fn picked_functions(
         let scene = scenes.get(picked)?;
         let picked_interface = scene.interface().with_context(picked_as)?;
         slot.constraint
-            .verify_fit(picked_interface, bound_types)
+            .fit(picked_interface, bound_types)
             .with_context(|| format!("{} does not fit it", picked_as()))
             .fix("pick another scene in its dropdown")?;
         let callee = scene.callee_for(&BoundSlots::default());

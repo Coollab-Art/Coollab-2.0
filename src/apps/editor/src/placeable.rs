@@ -7,7 +7,7 @@
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, NodeId, SceneId};
 use crate::node_graph::NodesMenuContext;
-use coollab_formats::{AuthoredSceneKind, SceneCall, UiNodeKind, intrinsic_ui_node_entries};
+use coollab_formats::{AuthoredSceneKind, UiNodeKind, intrinsic_ui_node_entries};
 use coollab_scenes::{EntrySpot, LibraryEntryId, SceneLibrary, intrinsic_ui_node_spot, pack_spot};
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::EntryMetadata;
@@ -261,8 +261,8 @@ fn project_entries(document: &Document, into: SceneId) -> Vec<PlaceableEntry<'_>
         (document.copies_and_tables()).filter(|(_, scene)| scene.is_listed_in_project());
     let mut entries = Vec::new();
     for (id, scene) in authored.chain(brought_in) {
-        let placeable_here =
-            |kind: UiNodeKind| document.verify_may_place_project_entry(into, &kind, &placements);
+        let verify_placeable_here =
+            |kind: UiNodeKind| document.verify_may_place(into, &kind, &placements);
         entries.push(PlaceableEntry {
             placing: Placing::Scene(SceneToRun::Scene(id)),
             name: scene.name(),
@@ -270,7 +270,7 @@ fn project_entries(document: &Document, into: SceneId) -> Vec<PlaceableEntry<'_>
             metadata: scene.metadata(),
             spots: (document.entries().spots.get(&id))
                 .map_or(Cow::Owned(Vec::new()), |spots| Cow::Borrowed(spots)),
-            placeable_here: document.kind_placing(id).and_then(placeable_here),
+            placeable_here: document.kind_placing(id).and_then(verify_placeable_here),
         });
         // A particle scene runs as a scene of its own, or joins a particle
         // scene's system as a pack: one entry each, in their own places.
@@ -278,10 +278,10 @@ fn project_entries(document: &Document, into: SceneId) -> Vec<PlaceableEntry<'_>
             entries.push(PlaceableEntry {
                 placing: Placing::Pack(id),
                 name: scene.name(),
-                interface: document.pack_pins(id).cloned().map(Arc::new),
+                interface: document.pack_pins(id).cloned(),
                 metadata: scene.metadata(),
                 spots: Cow::Owned(vec![pack_spot()]),
-                placeable_here: placeable_here(UiNodeKind::Scene(SceneCall::pack(id))),
+                placeable_here: verify_placeable_here(UiNodeKind::pack(id)),
             });
         }
     }

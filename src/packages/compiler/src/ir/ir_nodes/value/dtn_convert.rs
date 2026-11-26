@@ -3,8 +3,9 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::ResolvedConversion;
+use slots::{KindStep, ResolvedConversion, SlotType};
 use std::marker::PhantomData;
+use utils::{OptionExt, Result};
 
 /// The erased `Convert` payload stored in the graph: converts its input value to
 /// `to`, as `OpConvert` does. Built via the typed `DtnConvertTo<To>`.
@@ -48,6 +49,21 @@ pub struct DtnConvertTo<To: WithDataType> {
 }
 
 impl<To: WithDataType> DtnConvertTo<To> {
+    /// Converts a value of `from` as a new wire does (`KindStep::between`): a
+    /// time in seconds, a number true above a half. An internal error where
+    /// no wire converts the one into the other.
+    pub fn as_a_wire_reads(from: DataType) -> Result<Self> {
+        let to = To::data_type();
+        let step = (from.as_slot().and_then(SlotType::single_kind))
+            .zip(to.as_slot().and_then(SlotType::single_kind))
+            .and_then(|(from_kind, to_kind)| KindStep::between(from_kind, to_kind))
+            .with_internal_context(|| format!("no wire reads a {from:?} as a {to:?}"))?;
+        Ok(Self {
+            conversion: ResolvedConversion::of_kind_step(step),
+            ..Self::new_from(from)
+        })
+    }
+
     pub fn new_from(from: DataType) -> Self {
         let step = implicit_kind_step(&from, &To::data_type());
         Self {

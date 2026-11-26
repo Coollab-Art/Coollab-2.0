@@ -51,7 +51,7 @@ pub fn project(bring_renderers: bool) -> Result<Project> {
                 Value::Bool(BoolValue(bring_renderers)),
             )]
             .into(),
-            ..ui_node(counter, label, UiNodeKind::Scene(SceneCall::pack(FOUNTAIN)))
+            ..ui_node(counter, label, UiNodeKind::pack(FOUNTAIN))
         })
     };
     let host = UiGraph {

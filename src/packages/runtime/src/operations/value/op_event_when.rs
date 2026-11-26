@@ -2,7 +2,7 @@ use crate::prelude::*;
 use slots::prelude::{BoolValue, EventValue, Value};
 
 /// An event firing on each step `condition` holds: what turns a computed
-/// truth into a trigger, the Every and Flip Flop scenes' events.
+/// truth into a trigger.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpEventWhen {
     pub condition: InputPin<DtyBool>,

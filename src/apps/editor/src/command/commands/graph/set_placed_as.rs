@@ -4,7 +4,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{NodeId, UiNodeKind};
-use coollab_formats::PlacedAs;
+use coollab_formats::{PlacedAs, SceneCall};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{Result, internal_error};
@@ -13,35 +13,12 @@ use utils::{Result, internal_error};
 /// image an Image Generator's, or join it to the system of the particle scene
 /// holding it as a pack, like a rule. Its wires and values stay where their
 /// pins are still there.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema, Clone, Hash)]
 #[serde(deny_unknown_fields)]
 pub struct SetPlacedAs {
     pub node: NodeId,
     #[schemars(with = "crate::command::schema::PlacedAs")]
     pub placed_as: PlacedAs,
-}
-
-impl SetPlacedAs {
-    /// The node's kind once placed as asked; why it can't be otherwise.
-    fn placed_kind(&self, ctx: &CommandContext) -> std::result::Result<UiNodeKind, Availability> {
-        let (_, kind) = available_node(ctx, Some(self.node))?;
-        let UiNodeKind::Scene(call) = kind else {
-            return Err(Availability::Unavailable {
-                reason: format!("node {} places no scene", self.node),
-            });
-        };
-        let mut call = call.clone();
-        call.placed_as = self.placed_as;
-        let placed = UiNodeKind::Scene(call);
-        let scene = ctx.document.scene_of(self.node);
-        match scene.map(|scene| ctx.document.verify_may_hold(scene, &placed)) {
-            Some(Ok(())) => Ok(placed),
-            Some(Err(error)) => Err(Availability::from(&error)),
-            None => Err(Availability::Unavailable {
-                reason: format!("node {} is in no scene", self.node),
-            }),
-        }
-    }
 }
 
 impl Command for SetPlacedAs {
@@ -57,22 +34,51 @@ impl Command for SetPlacedAs {
         Ok(CommandOutput::Nothing.into())
     }
 
+    /// Unavailable on a node placing no scene, or where the scene holding it
+    /// may not hold it so: a pack outside a particle scene of its dimension.
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match self.placed_kind(ctx) {
-            Ok(_) => Availability::Available,
-            Err(unavailable) => unavailable,
+        let (_, kind) = match available_node(ctx, Some(self.node)) {
+            Ok(node) => node,
+            Err(unavailable) => return unavailable,
+        };
+        let UiNodeKind::Scene(call) = kind else {
+            return Availability::Unavailable {
+                reason: format!("node {} places no scene", self.node),
+            };
+        };
+        let placed = UiNodeKind::Scene(SceneCall {
+            placed_as: self.placed_as,
+            ..call.clone()
+        });
+        match (ctx.document.scene_of(self.node))
+            .map(|scene| ctx.document.verify_may_hold(scene, &placed))
+        {
+            Some(Ok(())) => Availability::Available,
+            Some(Err(error)) => Availability::from(&error),
+            None => Availability::Unavailable {
+                reason: format!("node {} is in no scene", self.node),
+            },
         }
     }
 
     fn display_name(&self) -> String {
-        match self.placed_as {
-            PlacedAs::Scene => "Run the particle scene on its own".to_owned(),
-            PlacedAs::Pack => "Pack the particle scene".to_owned(),
-        }
+        format!(
+            "Place the particle scene as: {}",
+            placed_as_label(self.placed_as)
+        )
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
         None
+    }
+}
+
+/// What the user reads `placed_as` as, the Inspector's choice and the
+/// command's name alike.
+pub fn placed_as_label(placed_as: PlacedAs) -> &'static str {
+    match placed_as {
+        PlacedAs::Scene => "Image",
+        PlacedAs::Pack => "Pack",
     }
 }
 

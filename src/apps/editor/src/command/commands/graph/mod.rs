@@ -48,7 +48,7 @@ pub use set_enabled::SetEnabled;
 pub use set_filter::SetFilter;
 pub use set_label::SetLabel;
 pub use set_pin_value::SetPinValue;
-pub use set_placed_as::SetPlacedAs;
+pub use set_placed_as::{SetPlacedAs, placed_as_label};
 pub use set_wire_conversion::SetWireConversion;
 pub use split_pin::SplitPin;
 

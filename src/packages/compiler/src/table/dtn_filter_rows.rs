@@ -30,7 +30,7 @@ impl DtnFilterRows {
     /// [`Self::predicate_constraint`].
     pub fn new(table: Table, predicate: &BoundFunction) -> Result<Self> {
         Self::predicate_constraint()?
-            .verify_fit(
+            .fit(
                 &predicate.interface,
                 &BoundTypes::binding(SlotId::new(TABLE)?, table.slot_type()),
             )

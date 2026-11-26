@@ -1,5 +1,5 @@
 use super::connect_edits;
-use crate::command::commands::{Placing, placed_kind};
+use crate::command::commands::{Placing, placed_kind, require_placeable_in};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -89,7 +89,12 @@ impl Command for AddNodeCompletingWire {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if let unavailable @ Availability::Unavailable { .. } = self.placing.require(ctx) {
+        let Some(scene) = ctx.document.scene_of(self.dangling.node()) else {
+            return super::require_nodes(ctx, [self.dangling.node()].iter());
+        };
+        if let unavailable @ Availability::Unavailable { .. } =
+            require_placeable_in(&self.placing, ctx, scene)
+        {
             return unavailable;
         }
         super::require_nodes(ctx, [self.dangling.node()].iter()).and_then(|| match self.pin(ctx) {

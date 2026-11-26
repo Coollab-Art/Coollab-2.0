@@ -7,12 +7,13 @@
 //! picking another recompiles. A wire carrying a function will feed the
 //! same slot. See `262-Function Slots.md`.
 
+use crate::interface::shown_label;
 use crate::{Archetype, BoundTypes, Interface, Member, SimpleType, SlotId, SlotType};
 use std::borrow::Cow;
-use utils::{Result, ResultExt, to_title_case, unsupported_error, user_error};
+use utils::{Result, ResultExt, unsupported_error, user_error};
 
 /// An input taking a function, which a scene picked for it is
-/// ([`FunctionConstraint::verify_fit`]).
+/// ([`FunctionConstraint::fit`]).
 #[derive(Clone, PartialEq, Debug)]
 pub struct FunctionSlot {
     pub id: SlotId,
@@ -38,11 +39,13 @@ pub enum FunctionConstraint {
 }
 
 /// How closely a scene fitting a [`FunctionConstraint`] fits it, closest
-/// first: a list of the scenes fitting a slot puts those giving what it asks
-/// for before those giving a subkind of it (a Bool where a number is asked).
+/// first: a list of the scenes fitting a slot puts the exact ones first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum FunctionFit {
+    /// Each output of the kind asked.
     Exact,
+    /// An output of a subkind of the one asked, for one at least: a Bool
+    /// where a number is asked.
     Subkind,
 }
 
@@ -56,13 +59,8 @@ impl FunctionSlot {
         }
     }
 
-    /// What the user reads it as: its declared label, else its id written as
-    /// words (`input_image` reads `Input Image`).
     pub fn label(&self) -> Cow<'_, str> {
-        match &self.label {
-            Some(label) => Cow::Borrowed(label),
-            None => Cow::Owned(to_title_case(self.id.as_str())),
-        }
+        shown_label(self.label.as_deref(), &self.id)
     }
 }
 
@@ -73,11 +71,7 @@ impl FunctionConstraint {
     /// bound yet leaves its row unknown: any input taking one value may read
     /// one of its members. Inputs playing an inherited role are no row's:
     /// their caller fills them.
-    pub fn verify_fit(
-        &self,
-        candidate: &Interface,
-        bound_types: &BoundTypes,
-    ) -> Result<FunctionFit> {
+    pub fn fit(&self, candidate: &Interface, bound_types: &BoundTypes) -> Result<FunctionFit> {
         if candidate.is_generic() {
             return Err(unsupported_error!(
                 "a picked scene taking any type, as a generic input does"
@@ -92,7 +86,7 @@ impl FunctionConstraint {
         }
         match self {
             FunctionConstraint::OnRow { table, gives } => {
-                let fit = verify_gives(candidate, gives)?;
+                let fit = fit_of_outputs(candidate, gives)?;
                 candidate.verify_reads_rows(bound_types.type_of(table))?;
                 Ok(fit)
             }
@@ -109,9 +103,9 @@ impl FunctionConstraint {
     }
 }
 
-/// `candidate` gives exactly `gives`, in order, each a subtype of the one
-/// wanted: exactly it, or a subkind of it for one at least.
-fn verify_gives(candidate: &Interface, gives: &[SimpleType]) -> Result<FunctionFit> {
+/// How closely `candidate`'s outputs, exactly `gives` in order, each of a
+/// subtype of the one wanted, fit them; errs when they don't.
+fn fit_of_outputs(candidate: &Interface, gives: &[SimpleType]) -> Result<FunctionFit> {
     let mut fit = FunctionFit::Exact;
     if candidate.outputs.len() != gives.len() {
         return Err(user_error!(
@@ -129,7 +123,7 @@ fn verify_gives(candidate: &Interface, gives: &[SimpleType]) -> Result<FunctionF
                 output.contract.id
             ));
         }
-        if given != wanted {
+        if given.single_kind() != wanted.single_kind() {
             fit = FunctionFit::Subkind;
         }
     }
@@ -283,23 +277,21 @@ mod tests {
     #[test]
     fn a_function_reading_some_members_of_the_row_fits() {
         let bound_types = bound_to_sizes_and_weights();
+        on_row().fit(&predicate(&["weight"]), &bound_types).unwrap();
         on_row()
-            .verify_fit(&predicate(&["weight"]), &bound_types)
-            .unwrap();
-        on_row()
-            .verify_fit(&predicate(&["size", "weight"]), &bound_types)
+            .fit(&predicate(&["size", "weight"]), &bound_types)
             .unwrap();
     }
 
     #[test]
     fn a_function_reading_a_member_the_row_lacks_does_not_fit() {
         let bound_types = bound_to_sizes_and_weights();
-        let missing = on_row().verify_fit(&predicate(&["size", "colour"]), &bound_types);
+        let missing = on_row().fit(&predicate(&["size", "colour"]), &bound_types);
         assert_eq!(missing.unwrap_err().kind(), utils::ErrorKind::User);
         // A member of the right name but of another type does not either.
         let mut text = predicate(&[]);
         text.inputs.push(input("size", TypeKind::Text));
-        assert!(on_row().verify_fit(&text, &bound_types).is_err());
+        assert!(on_row().fit(&text, &bound_types).is_err());
     }
 
     /// A function giving a Bool where a number is asked fits, behind one
@@ -313,8 +305,7 @@ mod tests {
         };
         let mut number = predicate(&["size"]);
         number.outputs = vec![output("doubled", SimpleType::single(TypeKind::Number))];
-        let fit =
-            |candidate: &Interface| gives_a_number.verify_fit(candidate, &bound_types).unwrap();
+        let fit = |candidate: &Interface| gives_a_number.fit(candidate, &bound_types).unwrap();
         assert_eq!(fit(&number), FunctionFit::Exact);
         assert_eq!(fit(&predicate(&["size"])), FunctionFit::Subkind);
         assert!(FunctionFit::Exact < FunctionFit::Subkind);
@@ -325,11 +316,11 @@ mod tests {
         let bound_types = bound_to_sizes_and_weights();
         let mut number = predicate(&["size"]);
         number.outputs = vec![output("passes", SimpleType::single(TypeKind::Number))];
-        assert!(on_row().verify_fit(&number, &bound_types).is_err());
+        assert!(on_row().fit(&number, &bound_types).is_err());
         let mut two = predicate(&["size"]);
         two.outputs
             .push(output("also", SimpleType::single(TypeKind::Bool)));
-        assert!(on_row().verify_fit(&two, &bound_types).is_err());
+        assert!(on_row().fit(&two, &bound_types).is_err());
     }
 
     /// Before a Table is wired, its row is unknown: any function reading
@@ -337,16 +328,14 @@ mod tests {
     #[test]
     fn an_unbound_row_takes_any_single_value() {
         let unbound = BoundTypes::default();
-        on_row()
-            .verify_fit(&predicate(&["anything"]), &unbound)
-            .unwrap();
+        on_row().fit(&predicate(&["anything"]), &unbound).unwrap();
         let mut image = predicate(&[]);
         image.inputs.push(InputSlot::new(InputSlotContract::new(
             id("image"),
             SimpleType::RADIANCE_IMAGE,
             Accepts::only(Encoding::SRGB_U8_STRAIGHT),
         )));
-        assert!(on_row().verify_fit(&image, &unbound).is_err());
+        assert!(on_row().fit(&image, &unbound).is_err());
     }
 
     #[test]
@@ -395,8 +384,8 @@ mod tests {
         };
         let constraint = FunctionConstraint::Archetype(Archetype::Transition);
         let unbound = BoundTypes::default();
-        constraint.verify_fit(&transition, &unbound).unwrap();
-        assert!(constraint.verify_fit(&modifier, &unbound).is_err());
+        constraint.fit(&transition, &unbound).unwrap();
+        assert!(constraint.fit(&modifier, &unbound).is_err());
     }
 
     #[test]

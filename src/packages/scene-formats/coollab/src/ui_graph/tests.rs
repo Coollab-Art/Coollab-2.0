@@ -16,7 +16,7 @@ use tasks::{Config, Tasks};
 pub(super) const PACK: SceneId = SceneId::from_raw(20);
 
 /// `scenes` and the particle scene `PACK` of UiNodes of `kinds`, placing `rules`, made against
-/// them: a pack, placed in another particle scene; and `PACK` alone among the particle scenes.
+/// them: a pack, packed in another particle scene; and `PACK` alone among the particle scenes.
 pub(super) fn with_pack(
     scenes: CallableScenes,
     rules: &crate::ParticleRules,
@@ -2171,7 +2171,7 @@ mod scenes_of_numbers {
             let bound = BoundTypes::binding(id("table"), rows);
             filter.functions[0]
                 .constraint
-                .verify_fit(predicate, &bound)
+                .fit(predicate, &bound)
                 .unwrap();
 
             let mut filter_node = SceneCall::new(FILTER_ID);

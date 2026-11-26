@@ -65,7 +65,7 @@ pub(crate) struct Renderer {
     pub drawn_table: Option<usize>,
 }
 
-/// A particle scene placed in another, its *host*: a `UiNodeKind::Scene` call inlined rather
+/// A particle scene packed in another (`PlacedAs::Pack`), its *host*: a `UiNodeKind::Scene` call inlined rather
 /// than called, behaving like one rule. Its rules, populations, Table spawners and - while its
 /// "include renderers" toggle is on - its renderers join its host's system, their ids enclosed
 /// by its `id`'s UiNodes, its own implicit renderer never; each of its toggles turned off turns off

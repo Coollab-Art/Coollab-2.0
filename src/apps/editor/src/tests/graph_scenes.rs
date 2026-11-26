@@ -138,19 +138,19 @@ fn a_graph_scene_runs_inside_another_with_the_value_set_on_its_input() {
     assert_eq!(previewed_number(&mut editor), 6.0);
 }
 
-/// Placing a scene in itself is refused, naming it.
+/// Placing a scene in itself is unavailable.
 #[test]
 fn a_graph_scene_is_not_placed_in_itself() {
     let mut editor = TestEditor::new();
     let doubling = doubling_scene(&mut editor);
-    let error = editor
+    let placed = editor
         .run_command(AddNode {
             placing: Placing::Scene(SceneToRun::Scene(doubling)),
             scene: doubling,
             pos: Pos2::ZERO,
         })
-        .unwrap_err();
-    assert_eq!(error.kind(), utils::ErrorKind::User);
+        .unwrap();
+    assert!(matches!(placed, CommandCompletion::Unavailable { .. }));
 }
 
 /// Two Inputs pasted beside each other are two inputs of the scene: the

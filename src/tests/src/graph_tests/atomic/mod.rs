@@ -13,6 +13,7 @@ graph_tests!(
         test_gpu_image,
     },
     bundle_member_of_call,
+    event_when,
     fixed_rate_call,
     min_rate_call,
     flat_color_image,

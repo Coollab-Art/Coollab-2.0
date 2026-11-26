@@ -884,7 +884,7 @@ struct FrameStates {
 impl FrameStates {
     fn new(initial_capacity: NonZeroU32) -> Self {
         let depth = NonZeroUsize::MIN;
-        let integer = |value: i64| constant(Value::Integer(IntegerValue(value)));
+        let integer = |value: i64| DataGraph::of_constant(Value::Integer(IntegerValue(value)));
         Self {
             capacity: StateSpec::new(
                 StateId::named("capacity"),
@@ -896,23 +896,15 @@ impl FrameStates {
             finished: StateSpec::new(
                 StateId::named("finished"),
                 depth,
-                constant(Value::Bool(BoolValue(false))),
+                DataGraph::of_constant(Value::Bool(BoolValue(false))),
             ),
             just_finished: StateSpec::new(
                 StateId::named("just finished"),
                 depth,
-                constant(Value::Event(EventValue::default())),
+                DataGraph::of_constant(Value::Event(EventValue::default())),
             ),
         }
     }
-}
-
-/// A seed giving `value`.
-fn constant(value: Value) -> DataGraph {
-    let mut graph = DataGraph::new();
-    let constant = graph.add_node(DtnConstantDyn::new(value));
-    graph.set_output(constant);
-    graph
 }
 
 /// The inner callee's states, each kept 1 step back, each named by what it holds, never by its

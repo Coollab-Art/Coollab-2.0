@@ -89,9 +89,10 @@ pub struct SceneCall {
     pub placed_as: PlacedAs,
 }
 
-/// What a UiNode placing a scene makes of it, which the user picks by where
-/// they place it from: a particle scene runs as a scene of its own anywhere,
-/// or joins a particle scene's system as a pack.
+/// What a UiNode placing a scene makes of it, which the user picks by the
+/// nodes menu's tab they place it from, and switches in the Inspector: a
+/// particle scene runs as a scene of its own anywhere, or joins a particle
+/// scene's system as a pack.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlacedAs {
@@ -272,6 +273,11 @@ impl UiNodeKind {
             | UiNodeKind::Value(_)
             | UiNodeKind::TableOfParticles(_) => self.scenes(),
         }
+    }
+
+    /// The particle scene `scene` packed in a particle scene (`PlacedAs::Pack`).
+    pub fn pack(scene: SceneId) -> Self {
+        UiNodeKind::Scene(SceneCall::pack(scene))
     }
 
     /// Whether a scene of `kind` may hold it: a rule and a Table of
@@ -620,7 +626,7 @@ impl SceneCall {
         }
     }
 
-    /// The particle scene `scene` as a pack.
+    /// The particle scene `scene` as a pack (`UiNodeKind::pack`).
     pub fn pack(scene: SceneId) -> Self {
         Self {
             placed_as: PlacedAs::Pack,

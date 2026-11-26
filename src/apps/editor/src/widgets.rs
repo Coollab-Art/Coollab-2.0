@@ -141,15 +141,17 @@ pub enum TabsDirection {
 
 /// A row or a column of tabs, the one `selected` marked by an accent bar
 /// rather than a button's frame. Clicking one selects it, a `greyed` one
-/// too: it shows why it holds nothing usable.
+/// too, drawn dimmed: the caller shows why it holds nothing usable. Returns
+/// the tab clicked this frame.
 pub fn tabs<T: PartialEq + Copy>(
     ui: &mut Ui,
     selected: &mut T,
     labelled_tabs: &[(T, &str)],
     greyed: &[T],
     direction: TabsDirection,
-) {
+) -> Option<T> {
     const BAR_WIDTH: f32 = 2.0;
+    let mut clicked = None;
     let mut show = |ui: &mut Ui| {
         for (tab, label) in labelled_tabs {
             let is_selected = *selected == *tab;
@@ -163,6 +165,7 @@ pub fn tabs<T: PartialEq + Copy>(
             let response = ui.add(egui::Button::selectable(is_selected, text).frame(false));
             if response.clicked() {
                 *selected = *tab;
+                clicked = Some(*tab);
             }
             if is_selected {
                 let rect = response.rect;
@@ -189,6 +192,7 @@ pub fn tabs<T: PartialEq + Copy>(
             ui.vertical(|ui| show(ui));
         }
     }
+    clicked
 }
 
 /// Values picked from an open set, as chips: each with a button removing

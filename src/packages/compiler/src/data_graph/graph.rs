@@ -1,5 +1,5 @@
 use crate::data_graph::{AddressedOutputs, DataNode, ErasedDataNode, ErasedOutputs, TypedDataNode};
-use crate::ir::{DtnParameterDyn, DtnStoredReadDyn, IrGraph};
+use crate::ir::{DtnConstantDyn, DtnParameterDyn, DtnStoredReadDyn, IrGraph};
 use crate::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
     OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction,
@@ -246,6 +246,14 @@ impl DataGraph {
             }
         }
         Ok((positional, roles))
+    }
+
+    /// A graph giving `value`: a state's seed.
+    pub fn of_constant(value: Value) -> Self {
+        let mut graph = DataGraph::new();
+        let constant = graph.add_node(DtnConstantDyn::new(value));
+        graph.set_output(constant);
+        graph
     }
 
     /// A body of one input named `name`, whose output is what `body` makes

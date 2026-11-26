@@ -2,7 +2,7 @@
 
 *2026 November 20*
 
-Filter needs a predicate, and the Switcher a transition: a scene a UiNode calls, chosen by the user. Now an interface declares function slots (`Interface::functions`, `FunctionSlot`), each with a constraint a picked scene must fit (`FunctionConstraint::{OnRow, Archetype}`, one `verify_fit`), the UiNode stores its picks (`SceneNode.picks`), the compile calls the picked scene (`compiler::BoundSlots`), and the UiNode shows a dropdown of the fitting scenes (`graph.pick_scene`).
+Filter needs a predicate, and the Switcher a transition: a scene a UiNode calls, chosen by the user. Now an interface declares function slots (`Interface::functions`, `FunctionSlot`), each with a constraint a picked scene must fit (`FunctionConstraint::{OnRow, Archetype}`, one ~~`verify_fit`~~ `fit`), the UiNode stores its picks (`SceneNode.picks`), the compile calls the picked scene (`compiler::BoundSlots`), and the UiNode shows a dropdown of the fitting scenes (`graph.pick_scene`).
 
 ## Alternatives considered
 

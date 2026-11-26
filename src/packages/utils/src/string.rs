@@ -96,65 +96,78 @@ fn is_word_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-/// `text`'s words, lowercased and joined by `_`: `inputImage` and `Target
-/// Position` give `input_image` and `target_position`. A word starts after a
-/// separator, at a lowercase-to-uppercase step, and before the last capital
-/// of a run followed by a lowercase letter (`URLPath` gives `url_path`).
-/// Anything but an ASCII letter or digit is a separator, so `Größe` gives
-/// `gr_e`; a text with no letter or digit gives `""`.
+/// `text`'s [`words`], lowercased and joined by `_`: `inputImage` and
+/// `Target Position` give `input_image` and `target_position`, `URLPath`
+/// gives `url_path`, `Größe` gives `gr_e`.
 pub fn to_snake_case(text: &str) -> String {
-    (words(text).iter())
-        .map(|word| word.to_ascii_lowercase())
-        .collect::<Vec<_>>()
-        .join("_")
+    joined(text, "_", |word, joined| {
+        joined.extend(word.chars().map(|c| c.to_ascii_lowercase()))
+    })
 }
 
-/// `text`'s words, each starting with a capital, joined by spaces, as a user
-/// reads a name: `input_image`, `inputImage` and `URLPath` give `Input Image`,
-/// `Input Image` and `URL Path`. Its words are [`to_snake_case`]'s, their
-/// letters kept as they are past the first.
+/// `text`'s [`words`], each [`capitalized`], joined by spaces, as a user reads
+/// a name: `input_image`, `inputImage` and `URLPath` give `Input Image`,
+/// `Input Image` and `URL Path`.
 pub fn to_title_case(text: &str) -> String {
-    (words(text).iter())
-        .map(|word| {
-            let mut characters = word.chars();
-            characters.next().map_or_else(String::new, |first| {
-                first.to_ascii_uppercase().to_string() + characters.as_str()
-            })
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    joined(text, " ", |word, joined| {
+        let mut characters = word.chars();
+        if let Some(first) = characters.next() {
+            joined.push(first.to_ascii_uppercase());
+            joined.push_str(characters.as_str());
+        }
+    })
 }
 
-/// `text`'s words, as [`to_snake_case`] splits them, their letters as they are.
-fn words(text: &str) -> Vec<String> {
-    let characters: Vec<char> = text.chars().collect();
-    let mut words: Vec<String> = Vec::new();
-    let mut current = String::new();
+/// `text`'s [`words`], each written by `write` after `separator`: one
+/// allocation, as labels are written for every pin of a frame.
+fn joined(text: &str, separator: &str, write: impl Fn(&str, &mut String)) -> String {
+    let mut joined = String::with_capacity(text.len() + 4);
+    for (index, word) in words(text).into_iter().enumerate() {
+        if index > 0 {
+            joined.push_str(separator);
+        }
+        write(word, &mut joined);
+    }
+    joined
+}
+
+/// `text`'s words, their letters as they are. A word starts after a
+/// separator, at a lowercase-to-uppercase step, and before the last capital
+/// of a run followed by a lowercase letter (`URLPath` is `URL`, `Path`).
+/// Anything but an ASCII letter or digit is a separator; a text with no
+/// letter or digit has none.
+fn words(text: &str) -> Vec<&str> {
+    let characters: Vec<(usize, char)> = text.char_indices().collect();
+    let mut words = Vec::new();
+    let mut start: Option<usize> = None;
     let mut previous: Option<char> = None;
-    for (index, &character) in characters.iter().enumerate() {
+    for (position, &(index, character)) in characters.iter().enumerate() {
         if !character.is_ascii_alphanumeric() {
-            if !current.is_empty() {
-                words.push(std::mem::take(&mut current));
+            if let Some(begin) = start.take() {
+                words.push(&text[begin..index]);
             }
         } else {
-            let next_is_lowercase = characters
-                .get(index + 1)
-                .is_some_and(char::is_ascii_lowercase);
+            let next_is_lowercase =
+                (characters.get(position + 1)).is_some_and(|(_, next)| next.is_ascii_lowercase());
             let starts_a_word = character.is_ascii_uppercase()
                 && previous.is_some_and(|before| {
                     before.is_ascii_lowercase()
                         || before.is_ascii_digit()
                         || (before.is_ascii_uppercase() && next_is_lowercase)
                 });
-            if starts_a_word && !current.is_empty() {
-                words.push(std::mem::take(&mut current));
+            match start {
+                Some(begin) if starts_a_word => {
+                    words.push(&text[begin..index]);
+                    start = Some(index);
+                }
+                Some(_) => {}
+                None => start = Some(index),
             }
-            current.push(character);
         }
         previous = Some(character);
     }
-    if !current.is_empty() {
-        words.push(current);
+    if let Some(begin) = start {
+        words.push(&text[begin..]);
     }
     words
 }

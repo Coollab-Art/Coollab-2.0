@@ -1,4 +1,4 @@
-use crate::command::commands::{Placing, placed_kind, require_scene};
+use crate::command::commands::{Placing, placed_kind, require_placeable_in, require_scene};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -38,10 +38,8 @@ impl Command for AddNode {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if let unavailable @ Availability::Unavailable { .. } = require_scene(ctx, self.scene) {
-            return unavailable;
-        }
-        self.placing.require(ctx)
+        require_scene(ctx, self.scene)
+            .and_then(|| require_placeable_in(&self.placing, ctx, self.scene))
     }
 
     fn display_name(&self) -> String {

@@ -9,7 +9,7 @@ use serde::Deserialize;
 use utils::Result;
 
 /// Enable or disable a rule, a "Particles from Table" or a "Spawn from Table"
-/// node, or a particle scene placed in another (a pack): a disabled one is
+/// node, or a particle scene packed in another (a pack): a disabled one is
 /// left out of its particle system, kept with its wiring. Enabling one turns
 /// off what conflicts with it - the other rules' toggles of what it sets, the
 /// population beside a spawner, a "Spawn from Table" or a kill rule, those
@@ -36,7 +36,7 @@ impl Command for SetEnabled {
         if !node.payload.may_be_disabled() {
             return Availability::Unavailable {
                 reason: format!(
-                    "node {} is neither a rule, '{}', '{}' nor a particle scene placed in another: only those can be disabled for now",
+                    "node {} is neither a rule, '{}', '{}' nor a particle scene packed in another: only those can be disabled for now",
                     self.node,
                     TableUse::Population.name(),
                     TableUse::Spawner.name(),

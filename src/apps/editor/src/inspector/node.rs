@@ -1,7 +1,7 @@
 use super::editing_spec::editing_spec_editor;
 use super::hint;
 use super::value_widgets::value_widget;
-use crate::command::commands::graph::{PLAYS_A_PART, SetPlacedAs, scenes_fitting};
+use crate::command::commands::graph::{PLAYS_A_PART, SetPlacedAs, placed_as_label, scenes_fitting};
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
@@ -121,19 +121,28 @@ fn placed_as_editor(
     if !in_particles || !document.entries().particle_scenes.contains_key(&call.scene) {
         return;
     }
-    let mut placed_as = call.placed_as;
     ui.horizontal(|ui| {
-        ui.selectable_value(&mut placed_as, PlacedAs::Scene, "Image")
-            .on_hover_text("Runs as a scene of its own, its rules acting on its particles only: its image is an image generator's.");
-        ui.selectable_value(&mut placed_as, PlacedAs::Pack, "Pack")
-            .on_hover_text("Joins the particle system of this scene, like a rule: its rules and spawners become this scene's.");
+        for (placed_as, hover) in [
+            (
+                PlacedAs::Scene,
+                "Runs as a scene of its own, its rules acting on its particles only: its image is an image generator's.",
+            ),
+            (
+                PlacedAs::Pack,
+                "Joins the particle system of this scene, like a rule: its rules and spawners become this scene's.",
+            ),
+        ] {
+            let is_selected = placed_as == call.placed_as;
+            let button = egui::Button::selectable(is_selected, placed_as_label(placed_as)).frame(false);
+            // Greyed with why where it may not be placed so.
+            let response = if is_selected {
+                ui.add(button)
+            } else {
+                command_button_with(ui, commands, button, SetPlacedAs { node: id, placed_as })
+            };
+            response.on_hover_text(hover);
+        }
     });
-    if placed_as != call.placed_as {
-        commands.push(SetPlacedAs {
-            node: id,
-            placed_as,
-        });
-    }
 }
 
 /// The part of its scene's archetype an Input or an Output plays, which

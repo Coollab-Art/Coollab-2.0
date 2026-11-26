@@ -36,10 +36,10 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, Edit, NewVersion, NodeId, PortableAsset, PortableNodes,
-    PortableScene, SceneId, UiNodeKind, new_scene_id,
+    AssetFile, AssetId, AssetPlan, Document, Edit, NewVersion, NodeId, PortableAsset,
+    PortableNodes, PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
-use coollab_formats::{PlacedAs, SceneCall, intrinsic_ui_node_entry};
+use coollab_formats::{PlacedAs, intrinsic_ui_node_entry};
 use coollab_scenes::{LibraryEntryId, MainTab};
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
@@ -48,7 +48,7 @@ use slots::Interface;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
-use utils::{OptionExt, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 /// Every command the palette offers: the ones that take no arguments, since
 /// the palette has none to give. `graph::AddNode` is not here -
@@ -247,7 +247,9 @@ impl Placing {
     fn interface<'a>(&self, ctx: &'a CommandContext) -> Option<Cow<'a, Interface>> {
         match self {
             Placing::Scene(scene) => scene.interface(ctx).map(Cow::Borrowed),
-            Placing::Pack(scene) => ctx.document.pack_pins(*scene).map(Cow::Borrowed),
+            Placing::Pack(scene) => {
+                (ctx.document.pack_pins(*scene)).map(|pins| Cow::Borrowed(pins.as_ref()))
+            }
             Placing::Intrinsic(id) => intrinsic_ui_node_entry(id)?
                 .kind
                 .own_interface()?
@@ -262,9 +264,7 @@ impl Placing {
             Placing::Scene(scene) => scene.require(ctx),
             Placing::Pack(scene) => match self.interface(ctx) {
                 Some(_) => Availability::Available,
-                None => Availability::Unavailable {
-                    reason: format!("no particle scene {scene} that loads to pack"),
-                },
+                None => Availability::from(&pack_not_loading(*scene)),
             },
             Placing::Intrinsic(id) => match self.interface(ctx) {
                 Some(_) => Availability::Available,
@@ -277,6 +277,41 @@ impl Placing {
             },
         }
     }
+}
+
+/// Unavailable when it is gone, or when the scene `into` may not hold it -
+/// what the nodes menu greys it for (`placeable::entries`), asked without
+/// copying anything into the project.
+fn require_placeable_in(placing: &Placing, ctx: &CommandContext, into: SceneId) -> Availability {
+    if let unavailable @ Availability::Unavailable { .. } = placing.require(ctx) {
+        return unavailable;
+    }
+    let document: &Document = ctx.document;
+    let placeable = match placing {
+        Placing::Scene(SceneToRun::Library(entry)) => (ctx.library.find(entry))
+            .map_or(Ok(()), |entry| {
+                document.verify_may_place_entry_of_kind(into, entry.source().entry_kind())
+            }),
+        Placing::Scene(SceneToRun::Scene(entry)) => (document.kind_placing(*entry))
+            .and_then(|kind| document.verify_may_place(into, &kind, &document.placements())),
+        Placing::Pack(packed) => {
+            document.verify_may_place(into, &UiNodeKind::pack(*packed), &document.placements())
+        }
+        Placing::Intrinsic(id) => match intrinsic_ui_node_entry(id) {
+            Some(entry) => document.verify_may_hold(into, &entry.kind),
+            None => Ok(()),
+        },
+    };
+    match placeable {
+        Ok(()) => Availability::Available,
+        Err(error) => Availability::from(&error),
+    }
+}
+
+/// The error of packing the particle scene `scene`, which does not load.
+fn pack_not_loading(scene: SceneId) -> Error {
+    user_error!("the particle scene {scene} does not load, so it can't be packed")
+        .fix("show it: its errors say what to fix")
 }
 
 /// What every command that names a library entry answers when it is not there.
@@ -336,10 +371,9 @@ fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> R
         }
         Placing::Pack(packed) => {
             if placing.interface(ctx).is_none() {
-                return Err(user_error!("the particle scene {packed} does not load")
-                    .fix("fix it, then pack it again"));
+                return Err(pack_not_loading(*packed));
             }
-            UiNodeKind::Scene(SceneCall::pack(*packed))
+            UiNodeKind::pack(*packed)
         }
         Placing::Intrinsic(id) => {
             let entry = intrinsic_ui_node_entry(id)
@@ -439,13 +473,10 @@ fn add_portable_nodes(
         }
         // A pack copied where none may be (a node graph, a particle scene of
         // another dimension) runs its particle scene on its own instead.
-        if let UiNodeKind::Scene(call) = &mut kind
-            && call.placed_as == PlacedAs::Pack
-            && ctx
-                .document
-                .verify_may_hold(scene, &UiNodeKind::Scene(call.clone()))
-                .is_err()
-        {
+        let is_a_misplaced_pack = (kind.as_scene_call())
+            .is_some_and(|call| call.placed_as == PlacedAs::Pack)
+            && ctx.document.verify_may_hold(scene, &kind).is_err();
+        if is_a_misplaced_pack && let UiNodeKind::Scene(call) = &mut kind {
             call.placed_as = PlacedAs::Scene;
         }
         let kind = ctx.document.with_slot_id_free_in(scene, kind);

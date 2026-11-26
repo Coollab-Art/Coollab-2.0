@@ -219,9 +219,9 @@ impl Document {
 
     /// The pins of a UiNode packing the particle scene `scene`, a rule's;
     /// `None` when it is no particle scene, or does not load.
-    pub fn pack_pins(&self, scene: SceneId) -> Option<&Interface> {
+    pub fn pack_pins(&self, scene: SceneId) -> Option<&Arc<Interface>> {
         let packed = self.entries.particle_scenes.get(&scene)?;
-        packed.pack_pins().ok().map(Arc::as_ref)
+        packed.pack_pins().ok()
     }
 
     /// What the project holds and nothing uses, for a cleanup.
@@ -391,7 +391,7 @@ impl Document {
     /// one of the project's entries, the reason why not otherwise: what
     /// `Edit::AddNode` refuses, a cycle of placements included, found in
     /// `placements` ([`Self::placements`], built once for many entries).
-    pub fn verify_may_place_project_entry(
+    pub fn verify_may_place(
         &self,
         into: SceneId,
         kind: &UiNodeKind,
@@ -480,7 +480,8 @@ impl Document {
         let dimension_of = |entry: SceneId| {
             (self.scene(entry)?.particle_settings()).map(|settings| settings.dimension)
         };
-        // A scene gone is no pack's to refuse: the UiNode placing it does not load.
+        // A packed scene that no longer exists is not refused here: the UiNode
+        // placing it already fails to load.
         if self.scene(packed).is_none() {
             return Ok(());
         }

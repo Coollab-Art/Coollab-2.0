@@ -178,9 +178,8 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
 /// population, its Table spawners, its packs and its renderer read; its
 /// renderers' images out, added - an Image Generator's output - then its
 /// particle Table (and for a pool, its deaths Table and the event of its
-/// finishing). A user
-/// error on a scene whose system does not plan (rules in conflict, a pool
-/// with no spawner).
+/// finishing). A user error on a scene whose system does not plan (rules in
+/// conflict, a pool with no spawner).
 pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> Result<Interface> {
     let parts = system_nodes.parts;
     let mut inputs = input_slots(parts.ui_graph)?;
@@ -202,7 +201,7 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
         let interface = default_particle_renderer().interface()?;
         let (_, image) =
             image_output(&interface).internal_context("a renderer outputs no image")?;
-        outputs.insert(0, renamed_image(image)?);
+        outputs.insert(0, as_generator_output(image)?);
         (interface.inputs.iter())
             .filter_map(|input| input.contract.role.as_ref()?.inherited().cloned())
             .collect()
@@ -344,7 +343,7 @@ fn renderer_image(parts: ParticleSceneParts, index: UiNodeIndex) -> Result<Outpu
         .context("it outputs no image")
         .fix("draw the particles with a renderer outputting an image")
         .map_err(at_node(node))?;
-    renamed_image(image)
+    as_generator_output(image)
 }
 
 /// A renderer's image output, and its index among its outputs.
@@ -356,7 +355,7 @@ pub(super) fn image_output(interface: &Interface) -> Option<(usize, &OutputSlot)
 /// A renderer's image, as the particle scene's output ([`IMAGE_OUTPUT`]):
 /// the output of an Image Generator, which a particle scene is when placed
 /// as a scene, its first.
-fn renamed_image(image: &OutputSlot) -> Result<OutputSlot> {
+fn as_generator_output(image: &OutputSlot) -> Result<OutputSlot> {
     let mut image = image.clone();
     image.contract.id = SlotId::new(IMAGE_OUTPUT)?;
     image.contract.role = Some(Role::Archetype(ArchetypePart::GeneratorOutput));

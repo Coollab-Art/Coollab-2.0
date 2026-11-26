@@ -113,13 +113,8 @@ impl InputSlot {
         }
     }
 
-    /// What the user reads it as: its declared label, else its id written as
-    /// words (`input_image` reads `Input Image`).
     pub fn label(&self) -> Cow<'_, str> {
-        match &self.label {
-            Some(label) => Cow::Borrowed(label),
-            None => Cow::Owned(to_title_case(self.contract.id.as_str())),
-        }
+        shown_label(self.label.as_deref(), &self.contract.id)
     }
 
     /// A scene's input of the inherited `role`, named after it, accepting
@@ -143,13 +138,17 @@ impl OutputSlot {
         }
     }
 
-    /// What the user reads it as: its declared label, else its id written as
-    /// words (`input_image` reads `Input Image`).
     pub fn label(&self) -> Cow<'_, str> {
-        match &self.label {
-            Some(label) => Cow::Borrowed(label),
-            None => Cow::Owned(to_title_case(self.contract.id.as_str())),
-        }
+        shown_label(self.label.as_deref(), &self.contract.id)
+    }
+}
+
+/// What the user reads a slot as: its declared `label`, else its `id`
+/// written as words (`input_image` reads `Input Image`).
+pub(crate) fn shown_label<'a>(label: Option<&'a str>, id: &SlotId) -> Cow<'a, str> {
+    match label {
+        Some(label) => Cow::Borrowed(label),
+        None => Cow::Owned(to_title_case(id.as_str())),
     }
 }
 

@@ -242,7 +242,8 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<LibraryEntryId> {
     ids
 }
 
-/// What the menu does not offer, a command placing it is refused too.
+/// What the menu does not offer, a command placing it is unavailable for,
+/// saying why.
 #[test]
 fn a_node_graph_refuses_a_rule() {
     let mut editor = TestEditor::new();
@@ -253,8 +254,7 @@ fn a_node_graph_refuses_a_rule() {
         scene: graph,
         pos: Pos2::ZERO,
     });
-    assert!(placed.is_err());
-    editor.take_error();
+    assert!(matches!(placed, Ok(CommandCompletion::Unavailable { .. })));
     assert!(editor.shown_graph().nodes().next().is_none());
 }
 
@@ -527,10 +527,10 @@ fn the_inspector_button_triggers_an_event_for_one_step() {
     assert!(is_lit(&mut editor), "no particle after the trigger");
 }
 
-/// A particle scene is placed in a node graph, or as a pack in another
-/// particle scene of its dimension - never in one it places, which the
-/// menu does not offer and placing refuses as the user's error. Its spray makes
-/// it load, as only a scene that loads is offered.
+/// A particle scene is placed in a node graph, or in another particle scene
+/// as a scene or, of its dimension, as a pack - never in one it places,
+/// which the menu does not offer and placing is unavailable for. Its spray
+/// makes it load, as only a scene that loads is offered.
 #[test]
 fn a_particle_scene_is_placed_in_another_as_a_scene_or_a_pack_but_never_in_one_it_places() {
     let mut editor = TestEditor::new();
@@ -574,7 +574,7 @@ fn a_particle_scene_is_placed_in_another_as_a_scene_or_a_pack_but_never_in_one_i
         scene: first,
         pos: Pos2::ZERO,
     });
-    assert_eq!(placed.unwrap_err().kind(), utils::ErrorKind::User);
+    assert!(matches!(placed, Ok(CommandCompletion::Unavailable { .. })));
 }
 
 /// A particle scene declares its minimum rate by itself: an Input UiNode

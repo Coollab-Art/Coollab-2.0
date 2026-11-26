@@ -142,6 +142,12 @@ impl Document {
         )
     }
 
+    /// The type the input `to` takes; `None` while its UiNode's pins are not
+    /// known.
+    pub fn input_type(&self, to: InPin<NodeId>) -> Option<SlotType> {
+        Some(self.node(to.node)?.payload.input_pin(to.input)?.slot_type)
+    }
+
     /// What wiring `from` into the input `input` of a UiNode of `interface`
     /// not placed yet takes, nothing else wired into it.
     pub fn plug_output_into_entry(

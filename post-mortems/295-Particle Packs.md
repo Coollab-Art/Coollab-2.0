@@ -2,7 +2,7 @@
 
 *2026 November 25*
 
-A particle scene placed in another particle scene is a pack: its rules, populations, Table spawners and (with "include renderers") renderers are inlined into its host's `DtnParticleSystem` at compile time, recursively, never called. Step 7c of the particle plan built it (~~`ui_graph/particles.rs`~~ `ui_graph/particles/`, a folder since, ~~`compiler::particles::MemberId`~~ `runtime::UiNodePath`), then its review round reshaped how the members are collected and named, and the user decided what a pack's rules reach.
+~~A particle scene placed in another particle scene is a pack~~ A particle scene packed in another particle scene is a pack (since [301-Particle Scene Placements.md](301-Particle%20Scene%20Placements.md), placed as a scene it runs on its own): its rules, populations, Table spawners and (with "include renderers") renderers are inlined into its host's `DtnParticleSystem` at compile time, recursively, never called. Step 7c of the particle plan built it (~~`ui_graph/particles.rs`~~ `ui_graph/particles/`, a folder since, ~~`compiler::particles::MemberId`~~ `runtime::UiNodePath`), then its review round reshaped how the members are collected and named, and the user decided what a pack's rules reach.
 
 ## Alternatives considered
 

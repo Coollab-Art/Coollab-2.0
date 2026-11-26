@@ -1,5 +1,5 @@
 use super::{into_wire_edits, require_wire};
-use crate::command::commands::{Placing, placed_kind};
+use crate::command::commands::{Placing, placed_kind, require_placeable_in};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput,
@@ -114,10 +114,13 @@ impl Command for AddNodeIntoWire {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if let unavailable @ Availability::Unavailable { .. } = self.placing.require(ctx) {
-            return unavailable;
-        }
-        require_wire(ctx, self.wire).and_then(|| Availability::from(&self.pins(ctx)))
+        require_wire(ctx, self.wire).and_then(|| {
+            let Some(scene) = ctx.document.scene_of(self.wire.to.node) else {
+                return Availability::Available;
+            };
+            require_placeable_in(&self.placing, ctx, scene)
+                .and_then(|| Availability::from(&self.pins(ctx)))
+        })
     }
 
     fn display_name(&self) -> String {
