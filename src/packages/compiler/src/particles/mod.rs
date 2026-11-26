@@ -1,7 +1,7 @@
 //! Particle systems: rules written as WGSL functions over one particle, reflected and analysed
 //! here, planned into a system (`plan_particle_system`) whose kernels are composed from them, run
 //! by [`DtnParticleSystem`] - a fixed population, one particle per row of a Table, or a pool its
-//! spawners give birth to (`pool.rs`), its neighbour rules reading each other through a grid it
+//! spawners give birth to (`pool.rs`), its neighbour rules reading each other through the grids it
 //! builds each step (`grid.rs`) - and drawn by [`DtnParticleSprites`]. The compiler never
 //! sees a rule file: a format reads one into a [`ParticleRuleSource`]. See
 //! `274-Particle Rule Files.md`.
@@ -70,7 +70,7 @@ pub struct ParticleRuleSource {
     /// The attributes its writes multiply, then those they add to; every other write sets.
     pub multiply: Vec<SlotId>,
     pub add: Vec<SlotId>,
-    /// Whether its `constrain` must hold at the end of a tick.
+    /// Whether its `constrain` must hold at the end of a step.
     pub hard: bool,
     /// The rate below which it misbehaves (a collider tunnelled through, a stiff spring
     /// exploding): a system steps at least this often.

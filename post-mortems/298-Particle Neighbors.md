@@ -2,7 +2,7 @@
 
 *2026 November 26*
 
-Step 8c of the particle plan let a particle read its neighbours: a rule declares `needs: [{neighbors: {radius}}]` and an `interact(p, other)` stage whose results are summed for its `force`, over a spatial hash grid each system builds every step (`compiler/src/particles/grid.rs`). Its review round reshaped the grid for speed and for 8d, which adds neighbour constraints on predicted positions. Timings are GPU pass time on an RTX 2060, whose steady GPU times vary by up to 4x between runs of one binary, so only A/B runs (`--ab`) were trusted.
+Step 8c of the particle plan let a particle read its neighbours: a rule declares ~~`needs: [{neighbors: {radius}}]`~~ `needs: [{neighbors: {reach: {radius: ..}}}]` (step 8d, which added `reach: "touching"`) and an `interact(p, other)` stage whose results are summed for its `force`, over a spatial hash grid ~~each system builds~~ each system builds - two since step 8d, one for forces and one for constraints (`300-Particle Constraints and Collision.md`) - every step (`compiler/src/particles/grid.rs`). Its review round reshaped the grid for speed and for 8d, which adds neighbour constraints on predicted positions. Timings are GPU pass time on an RTX 2060, whose steady GPU times vary by up to 4x between runs of one binary, so only A/B runs (`--ab`) were trusted.
 
 ## Alternatives considered
 
@@ -12,7 +12,7 @@ Step 8c of the particle plan let a particle read its neighbours: a rule declares
 
 **A table of the capacity's power of two (17 bits at 100k particles), vs rounded down to whole radix digits (16 bits).** The 16-bit table saves a radix pass, but more cells collide: steady GPU 23-35% slower in two clean A/B runs. The reason is recorded on `GRID_TABLE_BITS`.
 
-**The cell size computed once per step into a buffer every grid pass and traversal reads, vs each kernel folding the largest radius itself.** Two spellings of one value that must agree: if they drift, the traversal looks in the wrong cells and silently misses neighbours. One pass computes it; the radius is recorded as read by `interact`, so it binds like any input.
+**The cell size computed once per step into a buffer every grid pass and traversal reads, vs each kernel folding the largest radius itself.** Two spellings of one value that must agree: if they drift, the traversal looks in the wrong cells and silently misses neighbours. ~~One pass computes it;~~ The grid's first pass (`grid_start`) writes it, and for a touching reach the pass computing the largest extent alive may raise it (`300-Particle Constraints and Collision.md`); the radius is recorded as read by `interact`, so it binds like any input.
 
 **A fixed population sorts by the cell alone; a pool by the cell then `element_id`, vs one key for both.** The traversal order inside a cell decides a floating-point sum, so it must be the same every run. A fixed population's slots are already in `element_id` order and the sort is stable; a pool's alive list is appended with atomics (step 6), so it also sorts by `element_id`, on all 32 bits since it is a running birth counter, never below the capacity. A stable compaction of the alive list would let a pool sort by the cell alone; it was raised with the user, not decided here.
 

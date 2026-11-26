@@ -1574,8 +1574,8 @@ enum Changed {
 }
 
 /// Where a traversal of the grid reads its neighbours' attributes: each from its binding, at the
-/// index `at` names. The kernel never writes them, so every neighbour is read as the step found
-/// it.
+/// index `at` names. The kernel never writes them, so every neighbour is read as the grid, or the
+/// pass of the constraints before, left it.
 struct NeighborReads<'a> {
     bindings: &'a [(AttributeKey, String)],
     at: &'a str,

@@ -99,10 +99,9 @@ mod tests {
     use crate::test_utils::compile_blocking;
     use slots::prelude::IntegerValue;
 
-    /// The sort of a grid: by (cell, element id), the cells below the
-    /// capacity and wanted sorted, the element ids - a running birth count,
-    /// of all their bits - only sorted by.
-    fn grid_sort(graph: &mut DataGraph) -> DtnSortByKeys {
+    /// A sort by two key words: the first below the capacity and returned
+    /// sorted, the second - of all its bits - only sorted by.
+    fn two_word_sort(graph: &mut DataGraph) -> DtnSortByKeys {
         let mut buffer = |position| {
             graph
                 .add_node(DtnParameterDyn::new(
@@ -119,12 +118,12 @@ mod tests {
         sort
     }
 
-    /// A sort by (cell, element id) whose sorted values a graph outputs
+    /// A sort by two key words whose sorted values a graph outputs
     /// codegens, both key words reaching the op.
     #[test]
     fn a_sort_by_two_key_words_codegens() {
         let mut graph = DataGraph::new();
-        let sort = grid_sort(&mut graph);
+        let sort = two_word_sort(&mut graph);
         let sorted = graph.add_node(sort);
         graph.set_output(sorted.output_pin_named("values").unwrap());
         let module = compile_blocking(Box::new(graph)).unwrap();
@@ -172,7 +171,7 @@ mod tests {
     #[test]
     fn a_key_word_only_sorted_by_is_no_output() {
         let mut graph = DataGraph::new();
-        let sort = grid_sort(&mut graph);
+        let sort = two_word_sort(&mut graph);
         let names: Vec<String> = sort
             .output_pin_specs()
             .into_iter()

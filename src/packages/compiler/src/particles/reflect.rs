@@ -30,11 +30,11 @@ use utils::{OptionExt, Result, ResultExt, first_duplicate, internal_error, user_
 /// The field a rule's `force` stage writes its push into.
 const FORCE_FIELD: &str = "force";
 
-/// A rule's stages, declared in the order a tick runs them: [`ReflectedRule::stages`] is sorted by
+/// A rule's stages, declared in the order a step runs them: [`ReflectedRule::stages`] is sorted by
 /// it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, strum::EnumIter)]
 pub enum StageKind {
-    /// How many particles a spawner creates this tick.
+    /// How many particles a spawner creates this step.
     EmitCount,
     /// Whether a spawner ended: it creates no more particles, so its system
     /// finishes once they are gone. A spawner without it never ends.
@@ -239,7 +239,7 @@ pub struct ReflectedRule {
     pub attributes: Vec<CustomAttribute>,
     /// The attributes it multiplies or adds to rather than sets.
     pub write_modes: HashMap<Field, WriteMode>,
-    /// Its `constrain` must hold at the end of a tick, so runs after the soft ones.
+    /// Its `constrain` must hold at the end of a step, so runs after the soft ones.
     pub hard: bool,
     /// Positive and finite.
     pub min_rate: Option<FrequencyValue>,

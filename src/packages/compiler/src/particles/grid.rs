@@ -694,7 +694,7 @@ fn mark_cells(
     Ok((mark.output_pin_named(GRID_RANGES)?, neighbor_reads))
 }
 
-/// The table of each cell's start and end, and the copies in the grid's order (`Grid`).
+/// The table of each cell's start and end, and the copies in the grid's order (`BuiltGrid`).
 type MarkedCells = (
     OutputPin<TypedAtConstruction>,
     Vec<(AttributeKey, OutputPin<TypedAtConstruction>)>,

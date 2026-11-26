@@ -2,7 +2,7 @@
 
 *2026 November 25*
 
-Step 8 of the particle plan builds a neighbour grid every substep, sorting the particles by (cell, `element_id`) so the order inside a cell, which decides a floating-point sum, is the same on every run. Step 8b built the sort as a general primitive (`OpSortByKeys`, `DtnSortByKeys`, `runtime/src/buffer_data/sort_by_keys.rs`), and its review round reshaped it for the grid's use. Timings below are GPU pass time on an RTX 2060 (Vulkan), full 32-bit keys.
+Step 8 of the particle plan builds a neighbour grid every substep, sorting the particles by (cell, `element_id`) so the order inside a cell, which decides a floating-point sum, is the same on every run. Step 8b built the sort as a general primitive (`OpSortByKeys`, `DtnSortByKeys`, ~~`runtime/src/buffer_data/sort_by_keys.rs`~~ `runtime/src/buffer_data/sort_by_keys/`), and its review round reshaped it for the grid's use. Timings below are GPU pass time on an RTX 2060 (Vulkan), full 32-bit keys.
 
 ## Alternatives considered
 
@@ -28,4 +28,4 @@ Step 8 of the particle plan builds a neighbour grid every substep, sorting the p
 
 **Not folding the next pass's tile histogram into this pass's scatter.** The per-pass histogram is at most 8% of a sort (4-6 µs per pass up to 100k, about 34 µs at 1M); the fold adds a global atomic per key and a clear per pass, so it cannot win clearly.
 
-**A key word declaring the bits it uses (`KeyBits::BelowCapacity`) and whether it is output (`KeyWordOutput`), vs every word sorted on its 32 bits and output.** The grid's cell is a hash below the table size, a fraction of 32 bits, and the grid never reads sorted `element_id`s, so skipping the passes over unused bits and dropping a word from the scatter once consumed removes most of its fixed cost. The bits are a run-time fact (a pool's capacity grows), read from the word's buffer capacity, not a compile-time constant. Results are returned in whichever buffers the passes leave them, so a pass count that varies costs no copy back.
+**A key word declaring the bits it uses (~~`KeyBits::BelowCapacity`~~ `KeyBits`) and whether it is output (`KeyWordOutput`), vs every word sorted on its 32 bits and output.** The grid's cell is a hash below the table size, a fraction of 32 bits, and the grid never reads sorted `element_id`s, so skipping the passes over unused bits and dropping a word from the scatter once consumed removes most of its fixed cost. ~~The bits are a run-time fact (a pool's capacity grows), read from the word's buffer capacity, not a compile-time constant.~~ The grid's table has a fixed length since step 8c, so it sorts by a fixed number of low bits, `KeyBits::Low(GRID_TABLE_BITS)` (`298-Particle Neighbors.md`); `KeyBits::BelowCapacity` stays for a key indexing its own buffer, whose bits are a run-time fact read from the buffer's capacity. Results are returned in whichever buffers the passes leave them, so a pass count that varies costs no copy back.
