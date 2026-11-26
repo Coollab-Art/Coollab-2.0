@@ -1,0 +1,7 @@
+[
+  {
+    // The first disks landing, then the pile in its steady state, the
+    // oldest disks gone.
+    clock: { frames: [30, 150] },
+  },
+]

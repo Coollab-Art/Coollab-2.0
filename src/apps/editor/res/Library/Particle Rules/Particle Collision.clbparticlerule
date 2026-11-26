@@ -3,17 +3,24 @@ Keeps the particles from overlapping: a particle touching others is pushed out o
 
 Each particle collides as the scene's shape: a Disk as the circle of its largest side, a Box as its rectangle, upright.
 
-Tip: with Gravity and Bounce in Bounds, particles piling up at the bottom of a box. If fast particles pass through each other, raise the scene's minimum rate.
+The scene steps at least 60 times a second: the longer a step, the deeper a pile sinks into itself. Particles crossing more than their size in a step can still pass through each other; raising the scene's minimum rate shortens the steps.
+
+Tip: add Gravity and Bounce in Bounds to pile particles up at the bottom of a box.
 ```
 
 ```json5
 {
-    keywords: ["collide", "bounce", "separate", "pile"],
+    keywords: ["overlap", "stack", "solid", "separate", "pile"],
+    attributes: [{id: "pushed"}],
+    add: ["velocity"],
     needs: [{neighbors: {reach: "touching"}}],
     hard: true,
     // A particle in a pile is pushed by those above and below it at once: each pass resolves
     // part of it, so a pile a few particles high needs a few passes to stop sinking into itself.
     iterations: 4,
+    // How deep a pile sinks into itself in a step grows with the step's duration squared, against
+    // a fixed number of passes.
+    min_rate_hz: 60,
 }
 ```
 
@@ -27,8 +34,11 @@ struct Contacts { push: Vec, count: f32 }
 // boxes.
 fn interact(p: InteractIn, other: InteractIn) -> Contacts {
     let offset = p.position - other.position;
-    // Two particles at the same place part along an axis, each the way their ids order.
-    let apart = select(-1.0, 1.0, p.element_id > other.element_id);
+    // Two particles at the same place part along a direction their pair of ids picks, each the
+    // opposite way.
+    let low = min(p.element_id, other.element_id);
+    let high = max(p.element_id, other.element_id);
+    let apart = select(-1.0, 1.0, p.element_id > other.element_id) * hashed_direction(low, high);
     if PARTICLE_SHAPE_IS_BOX {
         // TODO(Particles) a rotated box, once something writes `rotation`: separating axes.
         let overlap = 0.5 * (abs(p.size) + abs(other.size)) - abs(offset);
@@ -36,7 +46,7 @@ fn interact(p: InteractIn, other: InteractIn) -> Contacts {
             return Contacts(Vec(), 0.0);
         }
         let least = smallest_side(overlap);
-        let side = select(sign(offset), Vec(apart), offset == Vec());
+        let side = select(sign(offset), sign(apart), offset == Vec());
         return Contacts(0.5 * least * select(Vec(), side, overlap == Vec(least)), 1.0);
     }
     let distance = length(offset);
@@ -44,26 +54,30 @@ fn interact(p: InteractIn, other: InteractIn) -> Contacts {
     if overlap <= 0.0 {
         return Contacts(Vec(), 0.0);
     }
-    var direction = Vec();
-    direction.x = apart;
-    if distance > 1e-6 {
-        direction = offset / distance;
-    }
+    let direction = select(apart, offset / distance, distance > 1e-6);
     return Contacts(0.5 * overlap * direction, 1.0);
 }
 
-struct ConstrainIn { position: Vec, velocity: Vec }
-struct ConstrainOut { position: Vec, velocity: Vec }
+struct ConstrainIn { position: Vec, pushed: Vec }
+struct ConstrainOut { position: Vec, pushed: Vec }
 
 // Moved by the average of its pushes, so a particle squeezed among many is not pushed by all of
-// them at once; its velocity changed by that move over the step, so it stops moving into the
-// others, whatever the frame rate.
+// them at once; how far every pass of the step pushed it summed in `pushed`.
 fn constrain(p: ConstrainIn, neighbors: Contacts) -> ConstrainOut {
     if neighbors.count == 0.0 {
-        return ConstrainOut(p.position, p.velocity);
+        return ConstrainOut(p.position, p.pushed);
     }
     let push = neighbors.push / neighbors.count;
-    let velocity = select(p.velocity, p.velocity + push / dt(), dt() > 0.0);
-    return ConstrainOut(p.position + push, velocity);
+    return ConstrainOut(p.position + push, p.pushed + push);
+}
+
+struct EvolveIn { pushed: Vec }
+struct EvolveOut { velocity: Vec, pushed: Vec }
+
+// Once every pass ran, its velocity changed (`add`) by how far they pushed it over the step, so
+// it stops moving into the others, whatever the frame rate - once, so that another hard
+// constraint (a bounce off a wall) never takes a push for the particle's own speed.
+fn evolve(p: EvolveIn) -> EvolveOut {
+    return EvolveOut(select(Vec(), p.pushed / dt(), dt() > 0.0), Vec());
 }
 ```

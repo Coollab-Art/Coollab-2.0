@@ -1,6 +1,5 @@
-//! `pile` in a scene of the Box shape: rectangles of a Table, 0.7 times as tall as wide,
-//! colliding as upright boxes, so they stack in columns rather than roll into the gaps. The
-//! second run draws the same images.
+//! `pile` in a scene of the Box shape: the same squares, colliding as upright boxes, so they
+//! stack in columns rather than roll into the gaps. The second run draws the same images.
 
 use crate::Result;
 use compiler::data_graph::*;
@@ -136,8 +135,7 @@ fn vector(x: f64, y: f64) -> Value {
 }
 
 /// 120 particles in 10 rows of 12 over the box's upper half, each moved off its lattice point by
-/// a fixed amount of its own, from 0.08 to 0.14 wide and 0.7 times as tall, and their Table's
-/// type.
+/// a fixed amount of its own, of sizes from 0.08 to 0.14, and their Table's type.
 fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |id: &str, kind| -> Result<Member> {
         Ok(Member {
@@ -161,8 +159,7 @@ fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Tabl
             let x = -1.0 + 2.0 * f64::from(column) / 11.0 + wobble(0);
             let y = -0.1 + 0.95 * f64::from(row) / 9.0 + wobble(3);
             let side = 0.08 + 0.015 * f64::from((row * 3 + column * 5) % 5);
-            let height = side * 0.7;
-            writeln!(csv, "{x:.4},{y:.4},{side:.4},{height:.4}").expect("writing to a String");
+            writeln!(csv, "{x:.4},{y:.4},{side:.4},{side:.4}").expect("writing to a String");
         }
     }
     let mut parse = DtnParseCsv::new(table.clone())?;

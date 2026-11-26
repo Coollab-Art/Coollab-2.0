@@ -37,6 +37,9 @@ pub(super) const RANDOM: &str = "random";
 ///   from 0 (along it) to 1 (over the whole half-circle facing it, the half-sphere in 3D);
 ///   `count_at_rate(rate)`, `rate` times the step's duration, rounded up or down at random: `rate`
 ///   per second on average, whatever the frame rate.
+/// - `hashed_direction(a, b)`: a unit vector the two numbers alone pick, uniformly over the
+///   circle (the sphere in 3D): the same wherever it is called with them, on every GPU, and
+///   drawing from no stream.
 /// - `perpendicular(v)`: `v` turned a quarter turn counterclockwise, around the z axis in 3D.
 /// - `largest_side(v)`: the largest component of `v`: of a `size`, the diameter of the circle a
 ///   Disk collides as; `smallest_side(v)`, the smallest.
@@ -60,6 +63,10 @@ fn random_in_box() -> Vec {
     let y = random();
     return 2.0 * Vec(x, y) - 1.0;
 }
+fn hashed_direction(a: u32, b: u32) -> Vec {
+    let angle = 6.2831855 * hashed_unit(a, b, 0u);
+    return Vec(cos(angle), sin(angle));
+}
 fn perpendicular(v: Vec) -> Vec {
     return Vec(-v.y, v.x);
 }
@@ -81,6 +88,12 @@ fn random_in_box() -> Vec {
     let y = random();
     let z = random();
     return 2.0 * Vec(x, y, z) - 1.0;
+}
+fn hashed_direction(a: u32, b: u32) -> Vec {
+    let z = 1.0 - 2.0 * hashed_unit(a, b, 0u);
+    let angle = 6.2831855 * hashed_unit(a, b, 1u);
+    let radius = sqrt(max(0.0, 1.0 - z * z));
+    return Vec(radius * cos(angle), radius * sin(angle), z);
 }
 fn perpendicular(v: Vec) -> Vec {
     return Vec(-v.y, v.x, 0.0);
@@ -105,6 +118,10 @@ fn random_mix(element_id: u32, stream: u32, step: u32, placement: u32) -> u32 {{
     mixed.z += mixed.x * mixed.y;
     mixed.w += mixed.y * mixed.z;
     return mixed.x ^ mixed.y ^ mixed.z ^ mixed.w;
+}}
+// The `draw`th number in [0, 1) `a` and `b` pick, as `random` turns a word into one.
+fn hashed_unit(a: u32, b: u32, draw: u32) -> f32 {{
+    return f32(random_mix(a, b, draw, 0u) >> 8u) * (1.0 / 16777216.0);
 }}
 fn {RANDOM}() -> f32 {{
     random_state = random_state * 747796405u + 2891336453u;
