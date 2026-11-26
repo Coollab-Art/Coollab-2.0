@@ -17,7 +17,7 @@ fn read_back_zeros() -> Arc<Module> {
             }),
             Operation::ZeroedBuffer(OpZeroedBuffer {
                 element: Encoding::Number(FloatWidth::F32),
-                length: InputPin::new(output_of(0)),
+                length: BufferLength::Count(InputPin::new(output_of(0))),
             }),
             Operation::ReadBack(OpReadBack {
                 data: vec![UntypedInputPin { from: output_of(1) }],
@@ -121,7 +121,7 @@ fn zeros_seed(functions: &mut ModuleBuilder) -> FunctionId {
                 }),
                 Operation::ZeroedBuffer(OpZeroedBuffer {
                     element: Encoding::Number(FloatWidth::F32),
-                    length: InputPin::new(output_of(0)),
+                    length: BufferLength::Count(InputPin::new(output_of(0))),
                 }),
             ],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::INTEGER))]),

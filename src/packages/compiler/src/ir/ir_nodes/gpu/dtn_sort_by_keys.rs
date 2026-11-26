@@ -95,7 +95,7 @@ impl TypedDataNode for DtnSortByKeys {
 mod tests {
     use super::*;
     use crate::data_graph::DataGraph;
-    use crate::ir::{DtnConstant, DtnParameterDyn, DtnZeroedBuffer};
+    use crate::ir::{BufferLengthSlot, DtnConstant, DtnParameterDyn, DtnZeroedBuffer};
     use crate::test_utils::compile_blocking;
     use slots::prelude::IntegerValue;
 
@@ -147,10 +147,11 @@ mod tests {
     fn a_key_word_known_not_of_u32s_is_refused() {
         for (element, compiles) in [(IntWidth::I32, false), (IntWidth::U32, true)] {
             let mut graph = DataGraph::new();
-            let mut zeroed = DtnZeroedBuffer::new(Encoding::Integer(element)).unwrap();
-            zeroed
-                .length
-                .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
+            let zeroed = DtnZeroedBuffer::new(
+                Encoding::Integer(element),
+                BufferLengthSlot::count(graph.add_node(DtnConstant::new(IntegerValue(4)))),
+            )
+            .unwrap();
             let keys = graph
                 .add_node(zeroed)
                 .try_typed::<DtyBuffer<DtyInteger>>()

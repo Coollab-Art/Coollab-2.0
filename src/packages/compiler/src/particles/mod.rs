@@ -52,8 +52,12 @@ pub use system_plan::{
     TableSpawner, Writer, find_conflicts, plan_particle_system,
 };
 
+use crate::data_graph::DataGraph;
+use crate::ir::{DtnConstant, DtnCountFromInteger};
+use crate::pin::OutputPin;
+use runtime::operations::prelude::DtyCount;
 use serde::Deserialize;
-use slots::prelude::FrequencyValue;
+use slots::prelude::{FrequencyValue, IntegerValue};
 use slots::{InputSlot, SlotId};
 use std::num::NonZeroU32;
 
@@ -106,6 +110,16 @@ pub struct DeclaredAttribute {
     /// Also a column of the system's output Table, `<instance>.<id>`.
     #[serde(default)]
     pub public: bool,
+}
+
+/// A count of `value`, for a pin taking a count Data rather than an integer (a pass's binding):
+/// 0 for what a kernel appends through.
+fn constant_count(graph: &mut DataGraph, value: i64) -> OutputPin<DtyCount> {
+    let mut count = DtnCountFromInteger::new("a particle system's count");
+    count
+        .integer
+        .connect(graph.add_node(DtnConstant::new(IntegerValue(value))));
+    graph.add_node(count)
 }
 
 /// The path of the UiNode `NodeId::new(site, counter)` of the scene compiled.

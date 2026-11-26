@@ -315,7 +315,7 @@ pub struct GridPlan {
     /// By instance id.
     pub rules: Vec<UiNodePath>,
     /// Whether one of them reaches the neighbours it touches (`NeighborReach::Touching`): its
-    /// cell is then at least as large as the largest size alive.
+    /// cell is then at least as large as the largest extent alive.
     pub touching: bool,
     /// The attributes the traversal reads of a neighbour, folded ones aside: `position`, which
     /// places it in the grid and measures how far it is, what the rules' `interact` stages read,

@@ -190,7 +190,7 @@ pub struct Neighbors {
 pub enum NeighborReach {
     /// The radius its input of this id gives: a run-time Number.
     Radius(SlotId),
-    /// As far as two particles may be while their shapes touch: the largest size alive, which
+    /// As far as two particles may be while their shapes touch: the largest extent alive, which
     /// the system computes each step from every particle's `size` and its shape.
     Touching,
 }

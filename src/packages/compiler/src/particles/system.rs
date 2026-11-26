@@ -1583,8 +1583,7 @@ fn connect_grid(
     for (key, name) in &kernel.next_neighbor_bindings {
         let next = DtnUninitializedBuffer::new(
             plan.attribute(key)?.encoding,
-            BufferLength::Like,
-            grid.copy(key)?.clone(),
+            BufferLengthSlot::like(grid.copy(key)?.clone())?,
         )?;
         pass.input_pin(name)?.connect(graph.add_node(next))?;
     }
@@ -1666,8 +1665,7 @@ fn seed_graph(
     };
     let row_count = parameter(ROW_COUNT)?.try_typed::<DtyCount>()?;
     let zeroed = {
-        let mut zeroed = DtnZeroedBuffer::new(encoding)?;
-        zeroed.length.connect(row_count);
+        let zeroed = DtnZeroedBuffer::new(encoding, BufferLengthSlot::count(row_count))?;
         graph.add_node(zeroed)
     };
     let (_, binding) = (kernel.attribute_bindings.first())

@@ -1189,7 +1189,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                     self.written.part_item(part, radius.as_str())?
                 )
             }
-            // The cell size, as large as the largest size alive (`grid.rs`): the rule tells
+            // The cell size, as large as the largest extent alive (`grid.rs`): the rule tells
             // whether the shapes touch.
             NeighborReach::Touching => self.cell_size_wgsl()?,
         };

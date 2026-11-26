@@ -46,10 +46,11 @@ fn the_composed_shader_codegens_through_a_compute_pass() {
         .connect(graph.add_node(DtnConstant::new(IntegerValue(64))));
     for name in ["heights", "speeds"] {
         let buffer = {
-            let mut buffer = DtnZeroedBuffer::new(Encoding::Number(FloatWidth::F32)).unwrap();
-            buffer
-                .length
-                .connect(graph.add_node(DtnConstant::new(IntegerValue(256))));
+            let buffer = DtnZeroedBuffer::new(
+                Encoding::Number(FloatWidth::F32),
+                BufferLengthSlot::count(graph.add_node(DtnConstant::new(IntegerValue(256)))),
+            )
+            .unwrap();
             graph.add_node(buffer)
         };
         pass.input_pin(name).unwrap().connect(buffer).unwrap();

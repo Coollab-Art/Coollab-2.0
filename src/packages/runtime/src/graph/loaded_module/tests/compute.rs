@@ -57,7 +57,7 @@ fn accumulating_module() -> Arc<Module> {
         count_of(value_count),               // 3
         Operation::ZeroedBuffer(OpZeroedBuffer {
             element: Encoding::Number(FloatWidth::F32),
-            length: InputPin::new(output_of(3)),
+            length: BufferLength::Count(InputPin::new(output_of(3))),
         }), // 4
         count_of(count),                     // 5
         add_one(output_of(4), output_of(3)), // 6
@@ -224,7 +224,7 @@ fn buffer_state_module() -> Arc<Module> {
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
                         element: Encoding::Number(FloatWidth::F32),
-                        length: InputPin::new(output_of(0)),
+                        length: BufferLength::Count(InputPin::new(output_of(0))),
                     }),
                 ],
                 constants: pool.constants,
@@ -623,7 +623,7 @@ fn counted_dispatch_module(appended: i64) -> Arc<Module> {
         count_of(eight),                                            // 5
         Operation::ZeroedBuffer(OpZeroedBuffer {
             element: Encoding::Number(FloatWidth::F32),
-            length: InputPin::new(output_of(5)),
+            length: BufferLength::Count(InputPin::new(output_of(5))),
         }), // 6
         Operation::ComputePass(Box::new(OpComputePass {
             pipeline: InputPin::new(output_of(2)),
@@ -731,7 +731,7 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
         count_of(eight),                                           // 5
         Operation::ZeroedBuffer(OpZeroedBuffer {
             element: Encoding::Number(FloatWidth::F32),
-            length: InputPin::new(output_of(5)),
+            length: BufferLength::Count(InputPin::new(output_of(5))),
         }), // 6
         Operation::ComputePass(Box::new(OpComputePass {
             pipeline: InputPin::new(output_of(2)),
@@ -888,7 +888,7 @@ fn length_reading_module(invocations: i64) -> Arc<Module> {
         count_of(invocations),               // 4
         Operation::ZeroedBuffer(OpZeroedBuffer {
             element: Encoding::Number(FloatWidth::F32),
-            length: InputPin::new(output_of(3)),
+            length: BufferLength::Count(InputPin::new(output_of(3))),
         }), // 5
         Operation::ComputePass(Box::new(OpComputePass {
             pipeline: InputPin::new(output_of(2)),
@@ -971,7 +971,7 @@ fn dispatched_by_zero_module() -> Arc<Module> {
         count_of(value_count),               // 3
         Operation::ZeroedBuffer(OpZeroedBuffer {
             element: Encoding::Number(FloatWidth::F32),
-            length: InputPin::new(output_of(3)),
+            length: BufferLength::Count(InputPin::new(output_of(3))),
         }), // 4
         count_of(zero),                      // 5
         add_one(output_of(4), output_of(5)), // 6
@@ -1053,7 +1053,7 @@ fn lending_chain_module() -> Arc<Module> {
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
                         element: Encoding::Number(FloatWidth::F32),
-                        length: InputPin::new(output_of(0)),
+                        length: BufferLength::Count(InputPin::new(output_of(0))),
                     }),
                 ],
                 constants: pool.constants,
@@ -1194,7 +1194,7 @@ fn fresh_copy_module() -> Arc<Module> {
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
                         element: Encoding::Number(FloatWidth::F32),
-                        length: InputPin::new(output_of(0)),
+                        length: BufferLength::Count(InputPin::new(output_of(0))),
                     }),
                 ],
                 constants: pool.constants,
@@ -1221,12 +1221,11 @@ fn fresh_copy_module() -> Arc<Module> {
         count_of(value_count),                                     // 4
         Operation::ZeroedBuffer(OpZeroedBuffer {
             element: Encoding::Number(FloatWidth::F32),
-            length: InputPin::new(output_of(4)),
+            length: BufferLength::Count(InputPin::new(output_of(4))),
         }), // 5
         Operation::UninitializedBuffer(OpUninitializedBuffer {
             element: Encoding::Number(FloatWidth::F32),
-            length: BufferLength::Like,
-            like: InputPin::new(output_of(5)),
+            length: BufferLength::Like(InputPin::new(output_of(5))),
         }), // 6
         Operation::ComputePass(Box::new(OpComputePass {
             pipeline: InputPin::new(output_of(2)),

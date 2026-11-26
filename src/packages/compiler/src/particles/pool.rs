@@ -27,7 +27,8 @@ use super::system::{
 };
 use super::system_plan::sorted;
 use super::{
-    AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, SpawnSource, Storage, SystemSource,
+    AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, SpawnSource, Storage,
+    SystemSource, constant_count,
 };
 use crate::data_graph::DataGraph;
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
@@ -505,7 +506,8 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
         emit.input_pin(BIRTHS_PRESIZED)?.connect(births_presized)?;
         for (index, birth) in spawner_births(parts.plan).iter().enumerate() {
             let births = births_binding(index);
-            emit.input_pin(&births)?.connect(count(&mut graph, 0))?;
+            emit.input_pin(&births)?
+                .connect(constant_count(&mut graph, 0))?;
             emit.count_bounded_by(&births, DEAD)?;
             if let SpawnSource::TableSpawner(id) = &birth.source {
                 let (spawner, table) = table_of(id)?;
@@ -594,13 +596,12 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
                 // Written up to its count: no need to clear it.
                 let next_alive = graph.add_node(DtnUninitializedBuffer::new(
                     SLOT,
-                    BufferLength::Like,
-                    alive.clone(),
+                    BufferLengthSlot::like(alive.clone())?,
                 )?);
                 update.input_pin(NEXT_ALIVE)?.connect(next_alive)?;
                 update
                     .input_pin(NEXT_ALIVE_COUNT)?
-                    .connect(count(graph, 0))?;
+                    .connect(constant_count(graph, 0))?;
                 update.buffer_counted_by(NEXT_ALIVE, NEXT_ALIVE_COUNT)?;
                 if kills {
                     update.input_pin(DEAD)?.connect(dead.clone())?;
@@ -749,8 +750,7 @@ fn particle_table_output(
          -> Result<()> {
             let compact = graph.add_node(DtnUninitializedBuffer::new(
                 encoding,
-                BufferLength::Like,
-                alive.clone(),
+                BufferLengthSlot::like(alive.clone())?,
             )?);
             gather.input_pin(column)?.connect(compact)?;
             gather.buffer_counted_by(column, ALIVE_COUNT)
@@ -798,14 +798,14 @@ fn deaths_table_output(
         let deaths_count = states.deaths_count.read(graph, 0);
         copy.invocation_count_x.connect(deaths_count);
         copy.input_pin(DEATHS_COUNT)?.connect(deaths_count)?;
-        copy.input_pin(COPIED_COUNT)?.connect(count(graph, 0))?;
+        copy.input_pin(COPIED_COUNT)?
+            .connect(constant_count(graph, 0))?;
         for (role, (encoding, state)) in &states.deaths {
             let deaths = state.read(graph, 0)?;
             // Written up to the count of the deaths copied, which counts it.
             let copied = graph.add_node(DtnUninitializedBuffer::new(
                 *encoding,
-                BufferLength::Like,
-                deaths.clone(),
+                BufferLengthSlot::like(deaths.clone())?,
             )?);
             copy.input_pin(&deaths_binding(*role))?.connect(deaths)?;
             copy.input_pin(&copied_binding(*role))?.connect(copied)?;
@@ -843,15 +843,6 @@ fn slot_size_in_bytes(plan: &ParticleSystemPlan) -> Result<u64> {
         size += buffer_element_size_in_bytes(&encoding)?;
     }
     Ok(size)
-}
-
-/// A count of `value`: 0 for what a kernel appends through.
-fn count(graph: &mut DataGraph, value: i64) -> OutputPin<DtyCount> {
-    let mut count = DtnCountFromInteger::new("a pool's count");
-    count
-        .integer
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(value))));
-    graph.add_node(count)
 }
 
 /// What a pool's kernels share: the step's duration, the roles seeding random streams when a
@@ -954,17 +945,17 @@ impl StepStates {
     fn new(plan: &ParticleSystemPlan) -> Result<Self> {
         let count_seed = |value| {
             let mut graph = DataGraph::new();
-            let count = count(&mut graph, value);
+            let count = constant_count(&mut graph, value);
             graph.set_output(count);
             graph
         };
         let buffer = |id, encoding, length| -> Result<BufferState> {
             let mut graph = DataGraph::new();
             let zeroed = {
-                let mut zeroed = DtnZeroedBuffer::new(encoding)?;
-                zeroed
-                    .length
-                    .connect(graph.add_node(DtnConstant::new(IntegerValue(length))));
+                let zeroed = DtnZeroedBuffer::new(
+                    encoding,
+                    BufferLengthSlot::count(graph.add_node(DtnConstant::new(IntegerValue(length)))),
+                )?;
                 graph.add_node(zeroed)
             };
             graph.set_output(zeroed);

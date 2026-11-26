@@ -162,8 +162,7 @@ pub(super) fn drawn_particles(
                 .connect(member)?;
             // Written up to the count it counts.
             let zeroed = {
-                let mut zeroed = DtnZeroedBuffer::new(*encoding)?;
-                zeroed.length.connect(rows);
+                let zeroed = DtnZeroedBuffer::new(*encoding, BufferLengthSlot::count(rows))?;
                 graph.add_node(zeroed)
             };
             let drawn_column = kernel.binding(&drawn_binding(&id))?;

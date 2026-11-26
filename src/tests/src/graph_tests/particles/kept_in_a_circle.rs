@@ -58,8 +58,7 @@ pub(super) fn kept_in_a_circle(
             let kept = match column {
                 "size" => member,
                 _ => {
-                    let mut zeroed = DtnZeroedBuffer::new(element)?;
-                    zeroed.length.connect(rows);
+                    let zeroed = DtnZeroedBuffer::new(element, BufferLengthSlot::count(rows))?;
                     graph.add_node(zeroed)
                 }
             };

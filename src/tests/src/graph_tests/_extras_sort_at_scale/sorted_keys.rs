@@ -25,8 +25,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(count)
     };
     let zeroed = |graph: &mut DataGraph| -> Result<_> {
-        let mut zeroed = DtnZeroedBuffer::new(Encoding::Integer(IntWidth::U32))?;
-        zeroed.length.connect(count);
+        let zeroed = DtnZeroedBuffer::new(
+            Encoding::Integer(IntWidth::U32),
+            BufferLengthSlot::count(count),
+        )?;
         Ok(graph.add_node(zeroed))
     };
     let keys = {

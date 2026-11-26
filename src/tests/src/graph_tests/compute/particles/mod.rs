@@ -77,10 +77,10 @@ fn draw(
 fn initial_positions() -> Result<DataGraph> {
     let mut graph = DataGraph::new();
     let zeroed = {
-        let mut zeroed = DtnZeroedBuffer::new(Encoding::Vector2(FloatWidth::F32))?;
-        zeroed
-            .length
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(PARTICLE_COUNT))));
+        let zeroed = DtnZeroedBuffer::new(
+            Encoding::Vector2(FloatWidth::F32),
+            BufferLengthSlot::count(graph.add_node(DtnConstant::new(IntegerValue(PARTICLE_COUNT)))),
+        )?;
         graph.add_node(zeroed)
     };
     let grid = {

@@ -196,8 +196,10 @@ impl TypedDataNode for DtnImagePixels {
             pass.input_pin("rows")?.connect(rows)
         };
         let row_counts = {
-            let mut zeroed = DtnZeroedBuffer::new(Encoding::Integer(IntWidth::U32))?;
-            zeroed.length.connect(rows);
+            let zeroed = DtnZeroedBuffer::new(
+                Encoding::Integer(IntWidth::U32),
+                BufferLengthSlot::count(rows),
+            )?;
             let zeroed = graph.add_node(zeroed);
             let mut pass = DtnAllInOneComputePass::new(&count_wgsl(), reads())?;
             pass.label = Some(format!("{label} counted"));
@@ -212,8 +214,7 @@ impl TypedDataNode for DtnImagePixels {
             pass.input_pin("row_counts")?.connect(row_counts)?;
             for (_, encoding, binding) in COLUMNS {
                 // Sized to the capacity; only the first `pixel_count` rows are written.
-                let mut zeroed = DtnZeroedBuffer::new(encoding)?;
-                zeroed.length.connect(capacity);
+                let zeroed = DtnZeroedBuffer::new(encoding, BufferLengthSlot::count(capacity))?;
                 pass.input_pin(binding)?.connect(graph.add_node(zeroed))?;
                 pass.buffer_counted_by(binding, PIXEL_COUNT_BINDING)?;
             }

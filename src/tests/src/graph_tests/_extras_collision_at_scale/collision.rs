@@ -1,7 +1,7 @@
 //! A hundred thousand particles colliding (Particle Collision, a shipped rule), packed so each
 //! touches its neighbours, falling (Gravity) and kept in the image (Bounce in Bounds): every step
 //! integrates them, builds the grid of the constraints on where they land - as large as their
-//! largest size, computed once, since their Table gives their sizes for good - then runs the four
+//! largest extent, computed once, since their Table gives their sizes for good - then runs the four
 //! passes of the constraints Particle Collision asks: what the benchmark times, where
 //! `_extras_grid_at_scale` times a grid read by a force. The image shows them where their Table
 //! puts them.

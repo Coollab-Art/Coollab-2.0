@@ -599,10 +599,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
 
     fn zeroed_buffer(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
-        let mut buffer = DtnZeroedBuffer::new(Encoding::Number(FloatWidth::F32)).unwrap();
-        buffer
-            .length
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
+        let buffer = DtnZeroedBuffer::new(
+            Encoding::Number(FloatWidth::F32),
+            BufferLengthSlot::count(graph.add_node(DtnConstant::new(IntegerValue(4)))),
+        )
+        .unwrap();
         graph.add_node(buffer)
     }
 

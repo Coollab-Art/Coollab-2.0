@@ -516,11 +516,28 @@ impl Lower for DtnUninitializedBuffer {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpUninitializedBuffer {
             element: self.element,
-            length: self.length,
-            like: InputPin::new(codegen.lower_untyped_pin(&self.like)?.from),
+            length: self.length.lower(codegen)?,
         };
         Ok(codegen.add_operation(
             Operation::UninitializedBuffer(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
+    }
+}
+
+impl Lower for DtnZeroedBuffer {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpZeroedBuffer {
+            element: self.element,
+            length: self.length.lower(codegen)?,
+        };
+        Ok(codegen.add_operation(
+            Operation::ZeroedBuffer(operation),
             OpOrigin {
                 label: self.label.clone(),
             },

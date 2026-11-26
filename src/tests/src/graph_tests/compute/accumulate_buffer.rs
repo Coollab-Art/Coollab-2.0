@@ -29,10 +29,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
 /// `VALUE_COUNT` zeroed `f32`s.
 fn zeroed_values(graph: &mut DataGraph) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut values = DtnZeroedBuffer::new(Encoding::Number(FloatWidth::F32))?;
-    values
-        .length
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(VALUE_COUNT))));
+    let values = DtnZeroedBuffer::new(
+        Encoding::Number(FloatWidth::F32),
+        BufferLengthSlot::count(graph.add_node(DtnConstant::new(IntegerValue(VALUE_COUNT)))),
+    )?;
     Ok(graph.add_node(values))
 }
 
