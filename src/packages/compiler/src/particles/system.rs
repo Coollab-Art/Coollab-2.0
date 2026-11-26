@@ -1,6 +1,7 @@
 //! A particle system as a DataNode: its rules and its population, if any, in; its particle
 //! Table out.
 
+use super::ParticleShape;
 use super::drawn::{
     DrawnSources, drawn_columns, drawn_contract, drawn_output_id, drawn_particles, drawn_table,
 };
@@ -15,6 +16,7 @@ use super::pool::{
     pool_outputs,
 };
 use super::roles::{AtBirth, column_playing, role_at_birth};
+use super::shape::{is_shape_member, shape_member, shape_member_contract};
 use super::system_plan::{SourcesTested, copied_columns_of, filter_reads};
 use super::{
     AttributeKey, Composition, Conflict, Dimension, Mode, ParticleFilter, ParticleSystemPlan,
@@ -36,8 +38,8 @@ use slots::prelude::FrequencyValue;
 use slots::{
     Accepts, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, ParticleShape, Produces, ResolvedConversion, Role, SimpleType, SlotId,
-    SlotType, Table, TimeUnit, TypeKind, WireReading,
+    OutputSlotContract, Produces, ResolvedConversion, Role, SimpleType, SlotId, SlotType, Table,
+    TimeUnit, TypeKind, WireReading,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -1141,13 +1143,17 @@ fn output_table(
     }
     columns.sort_by_key(|(role, _)| *role);
     let mut columns: Vec<Member> = columns.into_iter().map(|(_, member)| member).collect();
-    let forwarded = (population.members().iter())
-        .filter(|member| !seeded.iter().any(|(_, id)| *id == member.id));
+    // Its system's shape, never the one a population's Table carries.
+    let forwarded = (population.members().iter()).filter(|member| {
+        !seeded.iter().any(|(_, id)| *id == member.id) && !is_shape_member(member)
+    });
     let (forwarded_columns, table_wide): (Vec<&Member>, Vec<&Member>) =
         forwarded.partition(|member| member.slot_type.column_type().is_some());
     columns.extend(forwarded_columns.into_iter().cloned());
-    Table::new(columns, table_wide.into_iter().cloned().collect())
-        .internal_context("the particle Table")
+    let table_wide = (table_wide.into_iter().cloned())
+        .chain([shape_member()?])
+        .collect();
+    Table::new(columns, table_wide).internal_context("the particle Table")
 }
 
 fn population_member<'a>(population: &'a Table, id: &SlotId) -> Result<&'a Member> {
@@ -1164,6 +1170,9 @@ fn output_contract(
 ) -> Result<OutputSlotContract> {
     let members = (table.members().iter())
         .map(|member| {
+            if is_shape_member(member) {
+                return shape_member_contract();
+            }
             let slot_type = member.slot_type.as_simple().with_internal_context(|| {
                 format!("the particle Table's member `{}` is no column", member.id)
             })?;
@@ -1393,6 +1402,12 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     let particles = {
         let mut bundle = DtnBundle::new(Bundle::clone(parts.output_table));
         for member_type in parts.output_table.members() {
+            if is_shape_member(member_type) {
+                bundle
+                    .input_pin(member_type.id.as_str())?
+                    .connect(graph.add_node(DtnConstant::new(parts.source.shape)))?;
+                continue;
+            }
             let producer = match member_type.role {
                 Some(Role::Element(role))
                     if (parts.attributes.iter()).any(|(attribute, _)| {
@@ -2396,6 +2411,38 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         }
         assert!((table.members().iter()).any(|member| member.id.as_str() == "text"));
         assert_eq!(system.min_rate, Some(FrequencyValue(60.0)));
+    }
+
+    /// The particle Table carries its system's shape, never the one its population's Table
+    /// carries - another system's particle Table - and so does each Table drawn of it.
+    #[test]
+    fn the_particle_table_carries_its_system_s_shape() {
+        let words = words();
+        let columns = (words.members().iter()).cloned().collect();
+        let population = Table::new(columns, vec![shape_member().unwrap()]).unwrap();
+        let system = DtnParticleSystem::new(
+            Dimension::Two,
+            ParticleSources {
+                shape: ParticleShape::Box,
+                rules: vec![instance(1, GRAVITY, "strength", None)],
+                populations: vec![ParticlePopulation {
+                    id: ui_node_path(0, 3),
+                    table: population,
+                }],
+                renderer_filters: vec![ParticleFilter::default()],
+                ..ParticleSources::default()
+            },
+            MinRateFrom::Rules,
+        )
+        .unwrap();
+        let shapes = |table: &Table| {
+            (table.members().iter())
+                .filter(|member| is_shape_member(member))
+                .count()
+        };
+        assert_eq!(shapes(system.output_table()), 1);
+        let (_, drawn) = system.drawn_output(0).unwrap();
+        assert_eq!(shapes(&drawn), 1);
     }
 
     #[test]

@@ -16,6 +16,7 @@ use crate::preview::PreviewTexture;
 use crate::preview_png::{GraphPng, PNG_ENCODING};
 use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
 use compiler::particles::Dimension;
+use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
     shows_only_with_its_particle_scene,
@@ -31,7 +32,7 @@ use scene_format::CallableScenes;
 use slots::prelude::{
     DateValue, EventValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value,
 };
-use slots::{ColorLosses, Encoding, EnumValueBridge, InheritedRole, ParticleShape};
+use slots::{ColorLosses, Encoding, InheritedRole};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -912,8 +913,6 @@ pub(crate) fn role_values(
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
         InheritedRole::TickProgress => Ok(Value::Normalized(Clock::FULLY_ADVANCED_TICK_PROGRESS)),
         InheritedRole::Placement => Ok(Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT))),
-        // Outside any particle scene, which provides its own.
-        InheritedRole::ParticleShape => Ok(ParticleShape::default().to_value()),
     })
 }
 

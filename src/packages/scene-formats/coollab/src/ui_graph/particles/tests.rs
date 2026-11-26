@@ -7,6 +7,7 @@ use crate::ui_graph::{UiGraph, UiNodeIndex};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{BuiltInScene, ParticleRuleText, RuleCall, RuleId, SceneCall, TableUse, UiNodeKind};
 use compiler::data_graph::DataGraph;
+use compiler::particles::ParticleShape;
 use compiler::particles::{
     ColumnOverride, Conflict, Dimension, DtnParticleSystem, drive_toggle_id,
 };
@@ -14,7 +15,7 @@ use glsl_utils::NAGA_STACK_SIZE;
 use runtime::{NodeId, UiNodePath, ValueKey};
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes, SceneId};
 use slots::prelude::{BoolValue, FrequencyValue, Value};
-use slots::{ElementRole, Interface, ParticleShape, Role, SlotId, SlotPath, SlotType, TypeKind};
+use slots::{ElementRole, Interface, Role, SlotId, SlotPath, SlotType, TypeKind};
 use std::sync::Arc;
 use table::{ColumnDeclaration, RowsLocation, TableSource};
 use tasks::{Config, Tasks};

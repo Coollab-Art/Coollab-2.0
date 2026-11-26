@@ -8,13 +8,14 @@
 
 use super::{AssetId, Edit, NodeId, NodeIdMinter, ProjectedPlug, SceneId, UiNode};
 use compiler::particles::Dimension;
+use compiler::particles::ParticleShape;
 use coollab_formats::{AuthoredSceneKind, EntryKind, GraphTemplate, UiNodeKind};
 use coollab_scenes::{CopySource, LibraryEntry, LibraryEntryId};
 use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::{EntryMetadata, FileOnDisk};
 use serde::{Deserialize, Serialize};
-use slots::{Conversion, ParticleShape};
+use slots::Conversion;
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
@@ -70,6 +71,7 @@ pub enum AuthoredSceneSpec {
     Particles {
         #[schemars(with = "crate::command::schema::Dimension")]
         dimension: Dimension,
+        #[schemars(with = "crate::command::schema::ParticleShape")]
         shape: ParticleShape,
     },
 }

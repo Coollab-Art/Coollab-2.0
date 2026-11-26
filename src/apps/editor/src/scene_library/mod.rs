@@ -306,6 +306,7 @@ mod tests {
     use compiler::data_graph::DataGraph;
     use compiler::image::flat_color_image;
     use compiler::ir::{DtnConstantDyn, DtnEmbeddedFile, DtnParseCsv, UpdateRate};
+    use compiler::particles::ParticleShape;
     use compiler::particles::{
         AttributeKey, Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation,
         ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInputKind,
@@ -317,7 +318,7 @@ mod tests {
     use coollab_scenes::{CopySource, SceneCopySource};
     use runtime::{NodeId, UiNodePath};
     use slots::prelude::ColorValue;
-    use slots::{ElementRole, Member, ParticleShape, SlotId, SlotType, Table, TypeKind};
+    use slots::{ElementRole, Member, SlotId, SlotType, Table, TypeKind};
     use std::collections::HashSet;
     use std::sync::Arc;
 

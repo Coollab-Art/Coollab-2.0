@@ -22,6 +22,7 @@ use crate::project::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
+use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
 use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, built_in_scenes};
 use coollab_scenes::{Library, LibraryEntry, LibraryEntryId};
@@ -30,7 +31,7 @@ use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
 use slots::prelude::{FrequencyValue, Value};
-use slots::{EditingSpec, ElementRole, ParticleShape, SlotId, SlotType, TypeKind};
+use slots::{EditingSpec, ElementRole, SlotId, SlotType, TypeKind};
 use std::collections::BTreeSet;
 
 const SPRAY: &str = "spray.clbparticlerule";

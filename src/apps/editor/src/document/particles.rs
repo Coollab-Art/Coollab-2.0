@@ -7,13 +7,13 @@
 
 use super::{Document, Edit, EntryInProject, NodeId, SceneId, input_id};
 use compiler::ir::UpdateRate;
+use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, ParticleFilter, ReflectedRule, drive_toggle_id};
 use coollab_formats::ui_graph::{
     self, ColumnOverride, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff, UiGraph,
     overridden_columns, resolve_particle_conflicts,
 };
 use coollab_formats::{ParticleRules, RuleCall, RuleId, UiNodeKind};
-use slots::ParticleShape;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use std::collections::BTreeSet;
 use std::sync::Arc;

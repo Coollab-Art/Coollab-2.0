@@ -1,7 +1,8 @@
-//! The particle scene: a UiGraph of the graph scene's shape, its
-//! dimension and the shape of its particles. Its Rule UiNodes, each placing a particle rule of the
-//! project, its population ("Particles from Table") and its Table spawners
-//! ("Spawn from Table") make one particle system; every other UiNode is an
+//! The particle scene: a UiGraph of the graph scene's form, its dimension
+//! and its particles' shape (`ParticleShape`). Its Rule UiNodes, each
+//! placing a particle rule of the project, its population ("Particles from
+//! Table") and its Table spawners ("Spawn from Table") make one particle
+//! system; every other UiNode is an
 //! ordinary one, read by the rules, or a renderer, drawing the system's
 //! particles, its Table input implicit. It has no Output UiNode: it outputs
 //! its particle Table - and for a pool, its deaths Table and the event of its
@@ -20,11 +21,12 @@ use crate::ui_graph::{
 };
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
+use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, ReflectedRule};
 use runtime::NodeId;
 use scene_format::{CallableScenes, SceneFormat, SceneId};
+use slots::Interface;
 use slots::prelude::FrequencyValue;
-use slots::{Interface, ParticleShape};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tasks::TaskContext;

@@ -6,6 +6,7 @@ mod order;
 #[cfg(test)]
 mod tests;
 
+use super::ParticleShape;
 use super::{
     CustomAttribute, Derived, Dimension, Field, ParticleFilter, ReflectedRule, SizePart, Stage,
     StageKind, WriteMode, role_encoding,
@@ -13,7 +14,7 @@ use super::{
 use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::UiNodePath;
 use runtime::operations::prelude::StateId;
-use slots::{ElementRole, Encoding, IntWidth, ParticleShape, SlotId};
+use slots::{ElementRole, Encoding, IntWidth, SlotId};
 use std::collections::{BTreeMap, HashSet};
 use strum::IntoEnumIterator;
 use utils::{OptionExt, Result, internal_error, user_error};

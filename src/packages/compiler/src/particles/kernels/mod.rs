@@ -1263,13 +1263,14 @@ fn has_local(attribute: &super::Attribute) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::particles::ParticleShape;
     use crate::particles::system::binding_of;
     use crate::particles::{
         DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, Population,
         ReflectedRule, TableSpawner, neighbors_within_radius, plan_particle_system, reflect_rule,
     };
     use crate::particles::{Derived, ui_node_path};
-    use slots::{DeclaredInput, ParticleShape, declared_input_slots};
+    use slots::{DeclaredInput, declared_input_slots};
     use std::collections::HashSet;
 
     const GRAVITY: &str = r"

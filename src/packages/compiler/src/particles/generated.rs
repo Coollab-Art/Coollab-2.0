@@ -3,6 +3,7 @@
 //! aliases come after it too, apart, since a system's kernel declares them once for all its
 //! rules, with the built-in functions.
 
+use super::ParticleShape;
 use super::shape::shape_declaration_wgsl;
 use super::{Dimension, StageKind};
 use crate::image::uv_of_position_wgsl;
@@ -10,7 +11,7 @@ use runtime::UiNodePath;
 use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{ColorValue, Value};
-use slots::{BoolWidth, Encoding, InputSlot, NormalizedWidth, ParticleShape, Shape, SlotType};
+use slots::{BoolWidth, Encoding, InputSlot, NormalizedWidth, Shape, SlotType};
 use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
 };

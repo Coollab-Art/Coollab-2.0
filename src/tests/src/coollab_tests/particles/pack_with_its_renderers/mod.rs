@@ -10,6 +10,7 @@ use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
+use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, ParticleFilter};
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, include_renderers_id};
 use coollab_formats::{
@@ -21,7 +22,7 @@ use glam::DVec2;
 use runtime::{NodeId, ValueKey};
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{BoolValue, NormalizedValue, NumberValue, Value, Vector2Value};
-use slots::{EditingSpec, ParticleShape, SlotId, SlotPath, SlotType, TypeKind};
+use slots::{EditingSpec, SlotId, SlotPath, SlotType, TypeKind};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

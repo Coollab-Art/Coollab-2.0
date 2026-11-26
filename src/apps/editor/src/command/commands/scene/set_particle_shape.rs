@@ -3,9 +3,10 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Edit, SceneId};
+use compiler::particles::ParticleShape;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::{EnumValueBridge, ParticleShape};
+use slots::EnumValueBridge;
 use utils::Result;
 
 /// The shape the particles of a particle scene have for its physics - a disk
@@ -14,6 +15,7 @@ use utils::Result;
 #[serde(deny_unknown_fields)]
 pub struct SetParticleShape {
     pub scene: SceneId,
+    #[schemars(with = "crate::command::schema::ParticleShape")]
     pub shape: ParticleShape,
 }
 

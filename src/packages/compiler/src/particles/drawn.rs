@@ -4,6 +4,7 @@
 //! (`285-Particle Filters and Several Renderers.md`).
 
 use super::filter::{CONDITION, source_test};
+use super::shape::{shape_member, shape_member_contract, shape_member_of};
 use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_wgsl_type, role_encoding,
 };
@@ -76,7 +77,8 @@ fn column_of(key: &AttributeKey) -> Result<(SlotId, Option<Role>)> {
     }
 }
 
-/// The type of a drawn Table: a column per attribute of `columns`.
+/// The type of a drawn Table: a column per attribute of `columns`, then the shape of the particles
+/// drawn, which a particle Table carries.
 pub(super) fn drawn_table(columns: &[(AttributeKey, Encoding)]) -> Result<Table> {
     let members = (columns.iter())
         .map(|(key, encoding)| {
@@ -88,10 +90,10 @@ pub(super) fn drawn_table(columns: &[(AttributeKey, Encoding)]) -> Result<Table>
             })
         })
         .collect::<Result<_>>()?;
-    Table::new(members, Vec::new()).internal_context("a drawn particle Table")
+    Table::new(members, vec![shape_member()?]).internal_context("a drawn particle Table")
 }
 
-/// The output slot of the drawn Table `id`, of `columns`.
+/// The output slot of the drawn Table `id`, of `columns` (`drawn_table`).
 pub(super) fn drawn_contract(
     id: SlotId,
     columns: &[(AttributeKey, Encoding)],
@@ -109,6 +111,7 @@ pub(super) fn drawn_contract(
                 None => contract,
             })
         })
+        .chain([shape_member_contract()])
         .collect::<Result<Vec<_>>>()?;
     Ok(OutputSlotContract::bundle(
         id,
@@ -178,6 +181,13 @@ pub(super) fn drawn_particles(
                 .input_pin(id.as_str())?
                 .connect(drawn.output_pin_named(kernel.binding(&drawn_binding(&id))?)?)?;
         }
+        // The particle Table's shape, which every Table drawn of it carries.
+        let shape = shape_member_of(table).internal_context("a particle Table with no shape")?;
+        let mut shape_member = DtnBundleMember::new(Bundle::clone(table), &shape.id)?;
+        shape_member.bundle.connect(particles)?;
+        bundle
+            .input_pin(shape.id.as_str())?
+            .connect(graph.add_node(shape_member))?;
         graph.add_node(bundle)
     };
     Ok(bundle.into_output_pin())

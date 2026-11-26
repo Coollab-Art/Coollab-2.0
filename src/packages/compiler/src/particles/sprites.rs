@@ -1,21 +1,25 @@
 //! A minimal sprite renderer: an ellipse or a rectangle per row of any Table, from soft to crisp.
 
 use super::roles::column_playing;
-use super::{Dimension, attribute_wgsl_type, role_default_wgsl, role_encoding};
+use super::shape::shape_member_of;
+use super::{
+    Dimension, DtyParticleShape, ParticleShape, attribute_wgsl_type, role_default_wgsl,
+    role_encoding,
+};
 use crate::data_graph::{DataNode, TypedDataNode};
-use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass, TextureReads, UniformFields};
+use crate::gpu_helpers::{
+    DtnInitialColorAttachment, DtnMeshPass, TextureReads, UniformFields, enum_position_constant,
+    enum_position_constants_wgsl, enum_position_pin,
+};
 use crate::image::ADDED_LIGHT_ENCODING;
 use crate::ir::*;
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, IntoOutputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::table::DtnRowCount;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::prelude::{ColorValue, IntegerValue, NormalizedValue, Value};
-use slots::{
-    Bundle, ElementRole, Encoding, EnumValueBridge, InheritedRole, IntWidth, KindStep,
-    NormalizedWidth, ParticleShape, ResolvedConversion, Role, Table,
-};
+use slots::{Bundle, ElementRole, Encoding, InheritedRole, IntWidth, NormalizedWidth, Role, Table};
 use utils::{Result, user_error};
 
 /// The roles a sprite reads, each from the column playing it, else its default
@@ -27,15 +31,16 @@ const READ_ROLES: [ElementRole; 4] = [
     ElementRole::Size,
 ];
 
-/// Draws each row of a Table as its `shape` says - an ellipse, or an axis-aligned rectangle - soft
-/// or crisp as its `hardness` says, its light added onto transparent in linear light, into a float
-/// image with premultiplied alpha ([`ADDED_LIGHT_ENCODING`]): centred at its `position`, of sides
-/// its `size`, in its `color` times its `opacity`. Between them the image stays transparent, so it
-/// composites over what is below. One instanced quad per row, its vertex stage reading each column
-/// it finds by role from a storage buffer by `instance_index`.
+/// Draws each row of a Table as a [`ParticleShape`] - a disk, stretched into an ellipse when its
+/// sides differ, or an axis-aligned rectangle - soft or crisp as its `hardness` says, its light
+/// added onto transparent in linear light, into a float image with premultiplied alpha
+/// ([`ADDED_LIGHT_ENCODING`]): centred at its `position`, of sides its `size`, in its `color` times
+/// its `opacity`. Between them the image stays transparent, so it composites over what is below.
+/// One instanced quad per row, its vertex stage reading each column it finds by role from a
+/// storage buffer by `instance_index`.
 ///
 /// In 2D, a position's `y` goes up from -1 at the bottom of the image to 1 at its top, and `x`
-/// goes as far as the aspect ratio takes it, so a disc of equal sides stays round at any image
+/// goes as far as the aspect ratio takes it, so a disk of equal sides stays round at any image
 /// size.
 // TODO(Particles) 3D, through a camera pin, once a storage array of `vec3` binds.
 // TODO(Particles) a rectangle turned by its `rotation`, once something writes it.
@@ -50,7 +55,8 @@ pub struct DtnParticleSprites {
     /// 0 fades each shape from its centre to its edge, 1 draws it solid, its edge anti-aliased
     /// over about a pixel.
     pub hardness: InputPin<DtyNormalized>,
-    /// What it draws each row as, playing the particles' shape: its particle scene's by default.
+    /// What it draws each row as, fed by a wire only: unwired, the shape its Table carries - a
+    /// particle Table its system's - else a disk.
     pub particle_shape: InputPin<DtyParticleShape>,
     table: Table,
 }
@@ -81,8 +87,7 @@ impl DtnParticleSprites {
                 .with_role(Role::Inherited(InheritedRole::render_size())),
             hardness: InputPin::new("hardness")
                 .with_default(Value::Normalized(Self::DEFAULT_HARDNESS)),
-            particle_shape: InputPin::new("particle_shape")
-                .with_role(Role::Inherited(InheritedRole::ParticleShape)),
+            particle_shape: InputPin::new("particle_shape"),
             table,
         })
     }
@@ -99,19 +104,20 @@ impl TypedDataNode for DtnParticleSprites {
         let particles = self.particles.require_producer()?;
         let render_size = self.render_size.require_producer()?;
         let hardness = self.hardness.require_producer()?;
-        let shape = {
-            let mut position = DtnConvertTo::<DtyInteger>::new_from(DataType::ENUM);
-            position.conversion =
-                ResolvedConversion::of_kind_step(KindStep::enum_position::<ParticleShape>());
-            position
-                .input
-                .connect(self.particle_shape.require_producer()?)?;
-            graph.add_node(position)
-        };
         let member = |graph: &mut IrGraph, id| -> Result<OutputPin<TypedAtConstruction>> {
             let mut member = DtnBundleMember::new(Bundle::clone(&self.table), id)?;
             member.bundle.connect(particles.clone())?;
             Ok(graph.add_node(member))
+        };
+        let shape_position = {
+            let shape = match (self.particle_shape.producer(), shape_member_of(&self.table)) {
+                (Some(wired), _) => wired.into_output_pin(),
+                (None, Some(carried)) => member(graph, &carried.id)?,
+                (None, None) => graph
+                    .add_node(DtnConstant::new(ParticleShape::default()))
+                    .into_output_pin(),
+            };
+            enum_position_pin::<ParticleShape>(graph, shape)?
         };
         let mut read = Vec::new();
         for role in READ_ROLES {
@@ -159,7 +165,7 @@ impl TypedDataNode for DtnParticleSprites {
             )?;
             pass.input_pin("hardness")?.connect(hardness)?;
             pass.declare_uniform_field("shape", Encoding::Integer(IntWidth::I32), None)?;
-            pass.input_pin("shape")?.connect(shape)?;
+            pass.input_pin("shape")?.connect(shape_position)?;
             for (role, id) in &read {
                 pass.input_pin(role.slot_id().as_str())?
                     .connect(member(graph, id)?)?;
@@ -258,10 +264,6 @@ fn main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
 /// as `fwidth` may be coarse or fine depending on the GPU - so a crisp edge is about a pixel wide
 /// all around, an ellipse's included, where scaling a circle's distance by one side would not be.
 fn fragment_wgsl() -> String {
-    // Numbered as `shape`'s conversion numbers them (`KindStep::enum_position`).
-    let shapes: String = (ParticleShape::labels().iter().enumerate())
-        .map(|(position, label)| format!("const SHAPE_{} = {position}i;\n", label.to_uppercase()))
-        .collect();
     format!(
         r"{shapes}
 /// The coverage of a point `distance` from the centre, in half sides, a pixel spanning
@@ -285,7 +287,7 @@ fn main(
     let half_size = max(half_size_in_pixels, vec2f(1e-6));
     let offset = (pixel.xy - center_in_pixels) / half_size;
     var coverage: f32;
-    if shape == SHAPE_BOX {{
+    if shape == {box_constant} {{
         // Each axis fades on its own, the corners where both do.
         let pixel_width = 1.0 / half_size;
         coverage = coverage_at(abs(offset.x), pixel_width.x, hardness)
@@ -305,7 +307,9 @@ fn main(
     let alpha = color.a * coverage;
     return vec4f(color.rgb * alpha, alpha);
 }}
-"
+",
+        shapes = enum_position_constants_wgsl::<ParticleShape>("SHAPE"),
+        box_constant = enum_position_constant::<ParticleShape>("SHAPE", ParticleShape::Box),
     )
 }
 

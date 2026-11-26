@@ -23,7 +23,9 @@ pub use dtn_fullscreen_pass::*;
 pub use dtn_initial_color_attachment::*;
 pub use dtn_initial_depth_stencil_attachment::*;
 pub use dtn_mesh_pass::*;
-pub(crate) use enum_position::{enum_position_constants_wgsl, enum_position_pin};
+pub(crate) use enum_position::{
+    enum_position_constant, enum_position_constants_wgsl, enum_position_pin,
+};
 pub(crate) use uniform_fields::UniformFields;
 
 pub use crate::shader_interface::TextureReads;

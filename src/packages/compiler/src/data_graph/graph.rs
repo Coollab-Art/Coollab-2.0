@@ -34,9 +34,6 @@ pub struct DataGraph {
     /// first use: they follow the positional ones, whatever order the two
     /// were declared in.
     role_parameters: Vec<InputPin<TypedAtConstruction>>,
-    /// The roles it decides itself for the DataNodes added after (`provide_role`), each with
-    /// what plays it: never a parameter.
-    provided_roles: Vec<(InheritedRole, OutputPin<TypedAtConstruction>)>,
     /// Which of `nodes` read which parameter: a graph nested in another reads
     /// what its parent plugged into the parameter instead.
     parameter_nodes: HashMap<NodeIndex, ParameterRef>,
@@ -83,8 +80,8 @@ impl DataGraph {
     /// is nothing to `?` on until `expand_into`.
     ///
     /// Its pins playing an inherited role, left unplugged, are forwarded: the
-    /// graph's caller fills them, unless the graph provides the role itself
-    /// (`provide_role`). Plug one before adding the DataNode to override it.
+    /// graph's caller fills them. Plug one before adding the DataNode to override
+    /// it.
     pub fn add_node<N>(&mut self, mut node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
     where
         N: TypedDataNode + Clone + 'static,
@@ -313,31 +310,15 @@ impl DataGraph {
             .collect()
     }
 
-    /// Makes `producer` what plays `role` for each DataNode added from now on, whose pin playing
-    /// it is left unplugged: the graph decides that role for what it holds, as the level above
-    /// them, instead of forwarding it to its own caller (a particle scene's shape,
-    /// `InheritedRole::ParticleShape`).
-    pub fn provide_role(&mut self, role: InheritedRole, producer: impl IntoOutputPin) {
-        self.provided_roles
-            .retain(|(provided, _)| *provided != role);
-        self.provided_roles.push((role, producer.into_output_pin()));
-    }
-
     /// Connects each of `node`'s unplugged pins playing an inherited role to
-    /// what the graph provides for it (`provide_role`), else to the graph's
-    /// parameter of that role, declared if need be. A pin whose type is not
-    /// its role's stays unplugged, which codegen reports.
+    /// the graph's parameter of that role, declared if need be. A pin whose
+    /// type is not its role's stays unplugged, which codegen reports.
     fn forward_roles(&mut self, node: &mut dyn InputPinGroup) {
         // TODO(Slots) a callee's `for_outputs` names its own outputs, so a
         // render size for some of them should not be the parent's: the parent
         // should declare its own render size, for the outputs it plugs them
         // into.
-        let forwarded = connect_role_inputs(node, |role| {
-            let provided = (self.provided_roles.iter())
-                .find(|(provided, _)| provided == role)
-                .map(|(_, producer)| producer.clone());
-            Some(provided.unwrap_or_else(|| self.role_parameter(role)))
-        });
+        let forwarded = connect_role_inputs(node, |role| Some(self.role_parameter(role)));
         if let Err(error) = forwarded
             && self.forwarding_error.is_none()
         {

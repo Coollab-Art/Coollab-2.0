@@ -3,7 +3,7 @@ use crate::particles::{
     DeclaredAttribute, Derived, ParticleFilter, ParticleRuleSource, PerDimension, SizePart,
     neighbors_within_radius, radius_inputs, reflect_rule, ui_node_path,
 };
-use slots::{FloatWidth, ParticleShape};
+use slots::FloatWidth;
 
 const SPRAY: &str = r"
 struct SpawnOut { position: Vec, velocity: Vec }

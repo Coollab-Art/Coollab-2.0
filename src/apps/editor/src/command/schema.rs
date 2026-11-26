@@ -64,3 +64,13 @@ pub enum Dimension {
     Two,
     Three,
 }
+
+/// `compiler::particles::ParticleShape`, which serde writes as `"disk"` or
+/// `"box"`.
+#[derive(JsonSchema)]
+#[schemars(rename = "ParticleShape")]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleShape {
+    Disk,
+    Box,
+}

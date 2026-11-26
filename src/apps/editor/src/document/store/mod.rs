@@ -53,6 +53,7 @@ use super::{
     PinAddress, SceneId,
 };
 use compiler::particles::Dimension;
+use compiler::particles::ParticleShape;
 use coollab_scenes::CopySource;
 use egui_noodle::{InPin, InputId, Wire};
 use loro::{
@@ -61,7 +62,7 @@ use loro::{
 use scene_format::EntryMetadata;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use slots::{Conversion, ParticleShape};
+use slots::Conversion;
 use std::collections::{BTreeMap, BTreeSet};
 use tables::{ColumnFields, authored_table};
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};

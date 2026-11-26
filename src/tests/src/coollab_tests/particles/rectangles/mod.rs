@@ -4,7 +4,7 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
-use slots::ParticleShape;
+use compiler::particles::ParticleShape;
 
 pub fn test() -> Result<Project> {
     super::ellipses::project(ParticleShape::Box)

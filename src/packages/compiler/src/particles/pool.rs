@@ -20,6 +20,7 @@ use super::kernels::{
     deaths_copy_wgsl, emit_kernel, gather_kernel, pool_update_kernel, rows_binding, spawn_kernel,
     spawner_births, stored_roles,
 };
+use super::shape::{shape_member, shape_member_contract};
 use super::system::{
     BufferState, PoolTableSpawner, RuleArguments, binding_of, connect_random_seeds,
     connect_update_attributes, rule_argument, seconds, takes_field,
@@ -76,7 +77,7 @@ pub(super) fn pool_output_table(plan: &ParticleSystemPlan, dimension: Dimension)
                 }),
         )
         .collect();
-    Table::new(columns, Vec::new()).internal_context("a pool's particle Table")
+    Table::new(columns, vec![shape_member()?]).internal_context("a pool's particle Table")
 }
 
 /// A pool's deaths Table: the particles that died over a frame's steps, as they died, a column
@@ -117,7 +118,7 @@ pub(super) fn pool_outputs(
 }
 
 /// The particle Table, each column in the encoding its kernels store, the Table spawners' columns
-/// after the roles'.
+/// after the roles', then its system's shape.
 fn particles_output(table: &Table, plan: &ParticleSystemPlan) -> Result<OutputSlot> {
     let mut members = role_contracts(table, plan)?;
     for (id, encoding) in plan.copied_columns() {
@@ -127,6 +128,7 @@ fn particles_output(table: &Table, plan: &ParticleSystemPlan) -> Result<OutputSl
             Produces::Fixed(encoding),
         ));
     }
+    members.push(shape_member_contract()?);
     Ok(OutputSlot::new(OutputSlotContract::bundle(
         SlotId::new("particles")?,
         BundleContract::new(members, true)?,
@@ -774,6 +776,9 @@ fn particle_table_output(
                 .input_pin(id.as_str())?
                 .connect(gather.output_pin_named(column)?)?;
         }
+        particles
+            .input_pin(shape_member()?.id.as_str())?
+            .connect(graph.add_node(DtnConstant::new(parts.source.shape)))?;
         graph.add_node(particles)
     };
     let sources_column = (gathered.iter().zip(&gather_kernel.columns))

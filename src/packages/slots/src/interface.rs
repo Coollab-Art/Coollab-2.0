@@ -118,15 +118,14 @@ impl InputSlot {
     }
 
     /// A scene's input of the inherited `role`, named after it, accepting
-    /// the 64-bit form a driver gives, edited as its role says.
+    /// the 64-bit form a driver gives.
     pub fn of_inherited_role(role: InheritedRole) -> Self {
         let contract = InputSlotContract::new(
             role.slot_id(),
             role.simple_type(),
             Accepts::only(role.driver_encoding()),
         );
-        let editing_spec = role.editing_spec();
-        Self::new(contract.with_role(Role::Inherited(role))).with_editing_spec(editing_spec)
+        Self::new(contract.with_role(Role::Inherited(role)))
     }
 }
 

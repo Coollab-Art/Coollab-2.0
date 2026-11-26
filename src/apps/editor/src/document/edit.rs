@@ -8,13 +8,14 @@ use super::{
     SceneId, UiNodeKind, store,
 };
 use compiler::particles::ParticleFilter;
+use compiler::particles::ParticleShape;
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, Wire};
 use runtime::ColumnId;
 use scene_format::EntryMetadata;
+use slots::Conversion;
 use slots::prelude::Value;
-use slots::{Conversion, ParticleShape};
 use table::{AuthoredTable, Column, Row, RowId, RowsLocation, TableSource};
 use utils::{OptionExt, Result, internal_error};
 

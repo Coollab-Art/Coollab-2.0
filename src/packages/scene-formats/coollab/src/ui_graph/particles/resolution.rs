@@ -259,9 +259,9 @@ mod tests {
         ParticleRuleText, ParticleRules, ParticleScenes, RuleCall, RuleId, TableUse, UiNodeKind,
     };
     use compiler::particles::Dimension;
+    use compiler::particles::ParticleShape;
     use scene_format::CallableScenes;
     use scene_format::SceneId;
-    use slots::ParticleShape;
     use std::sync::Arc;
 
     const SPRAY: RuleId = RuleId::from_raw(1);

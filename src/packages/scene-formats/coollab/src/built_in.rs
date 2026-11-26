@@ -17,7 +17,7 @@
 use compiler::BoundSlots;
 use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use compiler::image::{DtnImagePixels, KeepPixelsBy};
-use compiler::particles::DtnParticleSprites;
+use compiler::particles::{DtnParticleSprites, ParticleShape};
 use compiler::table::{DtnAddColumns, DtnFilterRows, DtnKeepFirstRows, DtnSortRows};
 use scene_format::{EntryMetadata, SceneFormat};
 use serde::{Deserialize, Serialize};
@@ -432,9 +432,10 @@ fn image_pixels_interface() -> Result<Interface> {
 }
 
 /// Any Table, the particles it draws, how crisp each shape is, the size of
-/// its image and the shape it draws them as; the image out: a Renderer.
-/// Inside a particle scene, while no wire feeds its particles, they are its
-/// system's, and while none feeds their shape, it is the scene's.
+/// its image and, fed by a wire only, the shape it draws them as - else the
+/// one their Table carries, a particle Table its system's; the image out: a
+/// Renderer. Inside a particle scene, while no wire feeds its particles,
+/// they are its system's.
 fn particle_sprites_interface() -> Result<Interface> {
     let particles =
         any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::RendererInput));
@@ -447,6 +448,13 @@ fn particle_sprites_interface() -> Result<Interface> {
         Value::Normalized(DtnParticleSprites::DEFAULT_HARDNESS),
         EditingSpec::default(),
     );
+    // No default, so no widget: unwired, it is the particles' own.
+    let shape = InputSlot::new(InputSlotContract::new(
+        SlotId::new("particle_shape")?,
+        SimpleType::single(TypeKind::Enum),
+        Accepts::only(Encoding::Enum),
+    ))
+    .with_editing_spec(ParticleShape::editing_spec());
     let image = OutputSlotContract::new(
         SlotId::new("image")?,
         SimpleType::storing(&DtnParticleSprites::IMAGE_ENCODING, Shape::Image),
@@ -458,7 +466,7 @@ fn particle_sprites_interface() -> Result<Interface> {
             InputSlot::new(particles),
             hardness,
             InputSlot::of_inherited_role(InheritedRole::render_size()),
-            InputSlot::of_inherited_role(InheritedRole::ParticleShape),
+            shape,
         ],
         outputs: vec![OutputSlot::new(image)],
         functions: Vec::new(),
