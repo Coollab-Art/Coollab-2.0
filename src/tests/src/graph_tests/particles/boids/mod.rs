@@ -1,9 +1,9 @@
 //! Boids, a shipped rule (`res/Library`): 400 particles of a Table, spread over the image, each
 //! thrown in a direction of its own (Init Velocity at Random), kept in view by Wrap. Each steers
-//! by its neighbours, read through the system's grid: frame 0 shows them where the Table put
+//! by its neighbors, read through the system's grid: frame 0 shows them where the Table put
 //! them, frame 1 a step later, frame 60 a second later, each having turned toward the way its
-//! neighbours fly. The second run draws the same images: the grid orders every cell's particles
-//! the same on every run, so every sum over neighbours is the same.
+//! neighbors fly. The second run draws the same images: the grid orders every cell's particles
+//! the same on every run, so every sum over neighbors is the same.
 
 use crate::Result;
 use compiler::data_graph::*;
@@ -64,18 +64,7 @@ fn boids() -> Result<Box<dyn ErasedDataNode>> {
             MinRateFrom::Rules,
         )?;
         system.population()?.connect(points)?;
-        for rule in &rules {
-            let inputs = rule.rule.inputs(Dimension::Two).unwrap_or_default();
-            for input in inputs.iter().filter(|input| !input.contract.compile_time) {
-                let value = input
-                    .default
-                    .clone()
-                    .expect("a shipped rule's input has a default");
-                system
-                    .rule_input(&rule.id, &input.contract.id)?
-                    .connect(graph.add_node(DtnConstantDyn::new(value)))?;
-            }
-        }
+        plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
         system
     };
     let particle_table = particles.output_table().clone();
@@ -100,8 +89,8 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     })
 }
 
-/// 400 points on a 20 by 20 grid over the image, each moved off its node by a fixed amount of
-/// its own, with a small radius, and their Table's type.
+/// 400 points on a jittered 20 by 20 lattice over the image, each moved off its lattice point by
+/// a fixed amount of its own, with a small radius, and their Table's type.
 fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |id: &str, kind| -> Result<Member> {
         Ok(Member {

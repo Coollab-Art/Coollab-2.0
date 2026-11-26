@@ -28,14 +28,14 @@ const PARTICLES: usize = 1000;
 const REACH: f32 = 1.0 / 16.0;
 
 pub fn test_in_a_population() -> Result<Box<dyn ErasedDataNode>> {
-    neighbours_found(false)
+    neighbors_found(false)
 }
 
 pub fn test_in_a_pool() -> Result<Box<dyn ErasedDataNode>> {
-    neighbours_found(true)
+    neighbors_found(true)
 }
 
-fn neighbours_found(in_a_pool: bool) -> Result<Box<dyn ErasedDataNode>> {
+fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let table = Table::new(
         vec![
@@ -112,8 +112,10 @@ fn neighbours_found(in_a_pool: bool) -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-/// Counts each particle's neighbours through the grid, and flags whether they are as many as its
-/// `radius` says.
+/// Counts each particle's neighbours through the grid, and flags whether they are as many as the
+/// CPU counted. Both ride on roles, the only fields a Table gives and a readback reads: the CPU's
+/// count arrives in `radius`, the flag leaves in `opacity` - no Table's column feeds a custom
+/// attribute, and none reaches the particle Table yet.
 const COUNTER: &str = r#"```md
 Writes 1 into `opacity` where a particle has as many neighbours within Reach as its `radius` says, 0 where not.
 ```
@@ -154,14 +156,14 @@ fn csv() -> String {
         .collect();
     let mut csv = String::from("position_x,position_y,radius\n");
     for (index, &(x, y)) in positions.iter().enumerate() {
-        let neighbours = (positions.iter().enumerate())
+        let neighbors = (positions.iter().enumerate())
             .filter(|&(other, &(other_x, other_y))| {
                 // In `f32`, as the GPU measures it: exact for these numbers.
                 let offset = (other_x as f32 - x as f32, other_y as f32 - y as f32);
                 other != index && offset.0 * offset.0 + offset.1 * offset.1 < REACH * REACH
             })
             .count();
-        writeln!(csv, "{x},{y},{neighbours}").expect("writing to a String");
+        writeln!(csv, "{x},{y},{neighbors}").expect("writing to a String");
     }
     csv
 }

@@ -54,7 +54,7 @@ graph_tests!(
     },
     kept_in_a_circle,
     kept_in_a_circle_read_back,
-    neighbours_found {
+    neighbors_found {
         test_in_a_population,
         test_in_a_pool
     },

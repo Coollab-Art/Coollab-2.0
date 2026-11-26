@@ -1,7 +1,7 @@
 //! A hundred thousand particles flocking (Boids, a shipped rule), each reading the twenty or so
 //! within its radius through the system's grid, which every step builds anew - its keys, their
 //! sort and its cells - then traverses: what the benchmark times. The image shows them where
-//! their Table puts them, on a jittered grid over the image, each thrown in a direction of its
+//! their Table puts them, on a jittered lattice over the image, each thrown in a direction of its
 //! own.
 
 use crate::Result;
@@ -34,6 +34,10 @@ macro_rules! shipped {
 
 const COLUMNS: u32 = 400;
 const ROWS: u32 = 250;
+/// How far Boids reads a particle's neighbors: about twenty of them, at this density.
+const NEIGHBOR_RADIUS: f64 = 0.02;
+/// How large each particle is drawn, its Table's `radius`.
+const SPRITE_RADIUS: f64 = 0.003;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -70,22 +74,11 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             MinRateFrom::Rules,
         )?;
         system.population()?.connect(points)?;
-        for rule in &rules {
-            let inputs = rule.rule.inputs(Dimension::Two).unwrap_or_default();
-            for input in inputs.iter().filter(|input| !input.contract.compile_time) {
-                let value = match input.contract.id.as_str() {
-                    // About twenty neighbours each, at this density.
-                    "radius" => Value::Number(NumberValue(0.02)),
-                    _ => input
-                        .default
-                        .clone()
-                        .expect("a shipped rule's input has a default"),
-                };
-                system
-                    .rule_input(&rule.id, &input.contract.id)?
-                    .connect(graph.add_node(DtnConstantDyn::new(value)))?;
-            }
-        }
+        let boids = &rules[1];
+        system
+            .rule_input(&boids.id, &SlotId::new("radius")?)?
+            .connect(graph.add_node(DtnConstant::new(NumberValue(NEIGHBOR_RADIUS))))?;
+        plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
         system
     };
     let particle_table = particles.output_table().clone();
@@ -118,8 +111,8 @@ fn column(id: &str, kind: TypeKind) -> Result<Member> {
     })
 }
 
-/// `COLUMNS` by `ROWS` points over the image, each moved off its node by a fixed amount of its
-/// own, with a tiny radius.
+/// `COLUMNS` by `ROWS` points on a jittered lattice over the image, each moved off its lattice
+/// point by a fixed amount of its own, drawn `SPRITE_RADIUS` large.
 fn csv() -> String {
     let mut csv = String::from("position_x,position_y,radius\n");
     for row in 0..ROWS {
@@ -127,7 +120,7 @@ fn csv() -> String {
             let wobble = |seed: u32| f64::from((row * 7 + column * 13 + seed) % 11) * 0.0008;
             let x = -1.78 + 3.56 * f64::from(column) / f64::from(COLUMNS) + wobble(0);
             let y = -1.0 + 2.0 * f64::from(row) / f64::from(ROWS) + wobble(3);
-            writeln!(csv, "{x:.5},{y:.5},0.003").expect("writing to a String");
+            writeln!(csv, "{x:.5},{y:.5},{SPRITE_RADIUS}").expect("writing to a String");
         }
     }
     csv

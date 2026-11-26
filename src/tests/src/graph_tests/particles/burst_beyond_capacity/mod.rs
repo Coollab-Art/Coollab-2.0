@@ -20,7 +20,7 @@ use glam::DVec2;
 use runtime::operations::prelude::{Comparison, DataType};
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{ClockRole, ElementRole, InheritedRole, SlotId, Table};
+use slots::{Bundle, ClockRole, ElementRole, InheritedRole, SlotId, Table};
 use std::collections::HashSet;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -124,10 +124,9 @@ fn sorted_ids_and_ages(
     let mut graph = DataGraph::new();
     let particles = graph.add_parameter_dyn("particles", particles_type);
     let ids_and_ages = {
-        let mut table = DtnBundle::new(slots::Bundle::clone(identified));
+        let mut table = DtnBundle::new(Bundle::clone(identified));
         for column in identified.columns() {
-            let mut member =
-                DtnBundleMember::new(slots::Bundle::clone(particle_table), &column.id)?;
+            let mut member = DtnBundleMember::new(Bundle::clone(particle_table), &column.id)?;
             member.bundle.connect(particles.clone())?;
             table
                 .input_pin(column.id.as_str())?

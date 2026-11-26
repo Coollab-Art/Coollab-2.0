@@ -17,7 +17,8 @@ use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::{
-    BoundTypes, ElementRole, InputSlot, Interface, Member, SlotId, SlotType, Table, TypeKind,
+    BoundTypes, Bundle, ElementRole, InputSlot, Interface, Member, SlotId, SlotType, Table,
+    TypeKind,
 };
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -66,13 +67,13 @@ fn placements() -> Result<Box<dyn ErasedDataNode>> {
         Vec::new(),
     )?;
     let side_by_side = {
-        let mut table = DtnBundle::new(slots::Bundle::clone(&both));
+        let mut table = DtnBundle::new(Bundle::clone(&both));
         for (column, particles, read) in [
             (&element_id.id, &placed[0], &element_id.id),
             (&SlotId::new("first")?, &placed[0], &lifetime.id),
             (&SlotId::new("second")?, &placed[1], &lifetime.id),
         ] {
-            let mut member = DtnBundleMember::new(slots::Bundle::clone(&particle_table), read)?;
+            let mut member = DtnBundleMember::new(Bundle::clone(&particle_table), read)?;
             member.bundle.connect(particles.clone())?;
             table
                 .input_pin(column.as_str())?
