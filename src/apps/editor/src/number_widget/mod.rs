@@ -6,23 +6,22 @@
 //! cursor is hidden while dragging and comes back where it was pressed
 //! (`pointer`). See `299-Number Widget.md`.
 
+mod drag;
 mod ladder;
 mod math;
 mod pointer;
+mod typing;
 
 pub use math::POINTS_PER_CM;
 pub use pointer::install_cursor_guard;
 
+use drag::Drag;
 use egui::emath::Numeric;
-use egui::text::{CCursor, CCursorRange};
-use egui::text_edit::TextEditState;
-use egui::{
-    Context, CursorIcon, Event, Id, Key, Pos2, Rect, Response, Sense, Stroke, TextEdit, Ui, Widget,
-    WidgetInfo, vec2,
-};
-use math::{LogMapping, fill, fill_anchor, near_zero, speed_multiplier, travel_in_position};
+use egui::{CursorIcon, Id, Rect, Response, Sense, Stroke, Ui, Widget, WidgetInfo, vec2};
+use math::{LogMapping, fill, fill_anchor, near_zero, travel_in_position};
 use slots::{Domain, DragSpeed, EditingSpec, ResolvedDomainFit, SoftRange, Step, TypeKind};
-use utils::{Clamped, Error, Result, ResultExt, user_error};
+use typing::Typing;
+use utils::Error;
 
 /// A number dragged or typed. Edits stay inside `domain` (clamped, or
 /// wrapped round a cycle), and a drag inside `range` too, where a typed value
@@ -47,40 +46,6 @@ pub fn gesture_ended(response: &Response) -> bool {
     response.drag_stopped()
         || response.lost_focus()
         || (response.changed() && !response.dragged() && !response.has_focus())
-}
-
-/// A drag in progress, in the widget's memory.
-#[derive(Clone, Copy, Debug)]
-struct Drag {
-    press: Pos2,
-    up_in_points: f64,
-    position: DragPosition,
-    /// The lowest and highest value it reaches.
-    value_bounds: (f64, f64),
-    /// The same, in the position's unit.
-    position_bounds: (f64, f64),
-}
-
-/// Where a drag holds the value, apart from snapping: what travel moves.
-#[derive(Clone, Copy, Debug)]
-enum DragPosition {
-    /// The value itself, unsnapped.
-    Linear(f64),
-    /// A position in decades, which `mapping` turns into a value.
-    Logarithmic { position: f64, mapping: LogMapping },
-}
-
-/// The text being typed, in the widget's memory, and why the last try did
-/// not evaluate.
-#[derive(Clone, Debug, Default)]
-struct Typing {
-    text: String,
-    /// What it started from: left as it is, it commits nothing - neither the
-    /// value rounded as shown, nor the old value over one set meanwhile
-    /// (by an agent).
-    initial_text: String,
-    refused: Option<Error>,
-    focus_requested: bool,
 }
 
 impl<'a, T: Numeric> NumberWidget<'a, T> {
@@ -320,88 +285,6 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
         })
     }
 
-    fn start_drag(&self, ui: &Ui, id: Id, press: Pos2, value: f64) {
-        let position = match self.log_mapping {
-            Some(mapping) => DragPosition::Logarithmic {
-                position: mapping.position_of(value),
-                mapping,
-            },
-            None => DragPosition::Linear(value),
-        };
-        let (low, high) = self.drag_bounds_in_values();
-        let in_position =
-            |value: f64| (self.log_mapping).map_or(value, |mapping| mapping.position_of(value));
-        let drag = Drag {
-            press,
-            up_in_points: 0.0,
-            position,
-            value_bounds: (low, high),
-            position_bounds: (in_position(low), in_position(high)),
-        };
-        ui.data_mut(|data| data.insert_temp(id.with("drag"), drag));
-        pointer::hide(ui.ctx(), id, press);
-    }
-
-    /// The value this frame's travel moves `drag` to; draws the speed's
-    /// ladder beside `field`.
-    fn continue_drag(&self, ui: &Ui, id: Id, field: Rect, mut drag: Drag) -> f64 {
-        let travel = pointer::travel(ui);
-        drag.up_in_points -= f64::from(travel.y);
-        let multiplier = speed_multiplier(drag.up_in_points);
-        let moved = travel_in_position(f64::from(travel.x), self.widget.speed, multiplier);
-        let (low, high) = drag.position_bounds;
-        // The position itself is held at the bounds, so a drag far past one -
-        // or starting past one, a value typed there - turns back at once; a
-        // cycle's, unbounded, wraps instead.
-        let held = |position: f64| position.clamped(low, high);
-        let value = match &mut drag.position {
-            DragPosition::Linear(value) => {
-                *value = self.fitted(held(*value + moved));
-                *value
-            }
-            DragPosition::Logarithmic { position, mapping } => {
-                *position = held(*position + moved);
-                mapping.value_at(*position)
-            }
-        };
-        ui.data_mut(|data| data.insert_temp(id.with("drag"), drag));
-        ladder::show(ui.ctx(), id, field, drag.press, multiplier);
-        self.written_within(value, drag.value_bounds)
-    }
-
-    /// The lowest and highest values a drag reaches: the range it shows;
-    /// unbounded for a cycle.
-    fn drag_bounds_in_values(&self) -> (f64, f64) {
-        if (self.widget.domain).is_some_and(|domain| domain.is_periodic()) {
-            return (f64::NEG_INFINITY, f64::INFINITY);
-        }
-        (
-            self.shown_range.min().unwrap_or(f64::NEG_INFINITY),
-            self.shown_range.max().unwrap_or(f64::INFINITY),
-        )
-    }
-
-    /// `value` as a drag writes it, on the step nearest it inside `(low,
-    /// high)` when there is one: snapping alone could leave the bounds.
-    fn written_within(&self, value: f64, (low, high): (f64, f64)) -> f64 {
-        let written = self.written(value);
-        let Some(step) = self.widget.step else {
-            return written;
-        };
-        let back_inside = if written > high {
-            written - step.size()
-        } else if written < low {
-            written + step.size()
-        } else {
-            return written;
-        };
-        if (low..=high).contains(&back_inside) {
-            back_inside
-        } else {
-            written
-        }
-    }
-
     fn paint(&self, ui: &Ui, response: &Response, value: f64) {
         let visuals = ui.style().interact(response);
         let rect = response.rect;
@@ -464,112 +347,5 @@ impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
             builder.clear_label();
             builder.set_value(self.widget.formatted_with_suffix(value));
         });
-    }
-
-    /// The field being typed into, and the value typed once committed: Enter
-    /// or leaving it commits, Escape cancels; an expression that does not
-    /// evaluate keeps it open on Enter, framed in the error colour, and is
-    /// dropped on leaving.
-    fn typing(
-        &self,
-        ui: &mut Ui,
-        id: Id,
-        rect: Rect,
-        mut typing: Typing,
-    ) -> (Option<f64>, Response) {
-        let typing_id = id.with("typing");
-        let mut response = ui.put(
-            rect,
-            TextEdit::singleline(&mut typing.text)
-                .id(id.with("edit"))
-                .horizontal_align(egui::Align::Center)
-                .background_color(ui.visuals().extreme_bg_color),
-        );
-        if let Some(refused) = &typing.refused {
-            let frame = Stroke::new(1.5, ui.visuals().error_fg_color);
-            ui.painter()
-                .rect_stroke(rect, 2.0, frame, egui::StrokeKind::Outside);
-            response = response.on_hover_ui(|ui| {
-                ui.label(refused.to_string());
-            });
-        }
-        if !typing.focus_requested {
-            response.request_focus();
-            select_all(ui.ctx(), id.with("edit"), &typing.text);
-            typing.focus_requested = true;
-        }
-        let (escaped, entered) = ui.input(|input| {
-            let entered = (input.events.iter()).any(|event| {
-                matches!(
-                    event,
-                    Event::Key {
-                        key: Key::Enter,
-                        pressed: true,
-                        ..
-                    }
-                )
-            });
-            (input.key_pressed(Key::Escape), entered)
-        });
-        if !response.lost_focus() {
-            ui.data_mut(|data| data.insert_temp(typing_id, typing));
-            return (None, response);
-        }
-        ui.data_mut(|data| data.remove::<Typing>(typing_id));
-        if escaped {
-            return (None, response);
-        }
-        match evaluated(&typing.text) {
-            Ok(_) if typing.text == typing.initial_text => (None, response),
-            Ok(typed) => {
-                let typed = self.typed_written(typed);
-                if typed == self.widget.value.to_f64() {
-                    return (None, response);
-                }
-                response.mark_changed();
-                (Some(typed), response)
-            }
-            Err(refused) if entered => {
-                typing.refused = Some(refused);
-                typing.focus_requested = false;
-                ui.data_mut(|data| data.insert_temp(typing_id, typing));
-                (None, response)
-            }
-            Err(_) => (None, response),
-        }
-    }
-}
-
-/// Selects all of `text` in the text edit `edit_id`, so typing replaces it.
-fn select_all(ctx: &Context, edit_id: Id, text: &str) {
-    let mut state = TextEditState::load(ctx, edit_id).unwrap_or_default();
-    let all = CCursorRange::two(CCursor::new(0), CCursor::new(text.chars().count()));
-    state.cursor.set_char_range(Some(all));
-    state.store(ctx, edit_id);
-}
-
-/// `text` as a math expression (`1e3`, `46/3`, `pi*2`, `sqrt(2)`): the
-/// syntax of the Math expression node, read by the same evaluator.
-fn evaluated(text: &str) -> Result<f64> {
-    let value = meval::eval_str(text.trim())
-        .with_context(|| format!("\"{text}\" is no number nor math expression"))?;
-    if !value.is_finite() {
-        return Err(user_error!("\"{text}\" is not a finite number")
-            .fix("type a finite number, or an expression giving one"));
-    }
-    Ok(value)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::evaluated;
-
-    #[test]
-    fn a_typed_expression_is_evaluated() {
-        assert_eq!(evaluated("1e3").unwrap(), 1000.0);
-        assert!((evaluated("46/3").unwrap() - 46.0 / 3.0).abs() < 1e-12);
-        assert!((evaluated(" pi*2 ").unwrap() - std::f64::consts::TAU).abs() < 1e-12);
-        assert!(evaluated("1/0").is_err());
-        assert!(evaluated("two").is_err());
     }
 }
