@@ -65,6 +65,15 @@ pub enum Dimension {
     Three,
 }
 
+/// `coollab_formats::PlacedAs`, which serde writes as `"scene"` or `"pack"`.
+#[derive(JsonSchema)]
+#[schemars(rename = "PlacedAs")]
+#[serde(rename_all = "snake_case")]
+pub enum PlacedAs {
+    Scene,
+    Pack,
+}
+
 /// `coollab_formats::ParticleSceneSettings`.
 #[derive(JsonSchema)]
 #[schemars(rename = "ParticleSceneSettings")]

@@ -21,15 +21,19 @@ use crate::placeable;
 use crate::project::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
+use crate::type_colors::Family;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
-use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, built_in_scenes};
+use coollab_formats::{
+    AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, PlacedAs, built_in_scenes,
+};
 use coollab_scenes::{Library, LibraryEntry, LibraryEntryId};
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
+use slots::Archetype;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{EditingSpec, ElementRole, SlotId, SlotType, TypeKind};
 use std::collections::BTreeSet;
@@ -528,37 +532,45 @@ fn the_inspector_button_triggers_an_event_for_one_step() {
 /// menu does not offer and placing refuses as the user's error. Its spray makes
 /// it load, as only a scene that loads is offered.
 #[test]
-fn a_particle_scene_is_placed_in_another_as_a_pack_but_never_in_one_it_places() {
+fn a_particle_scene_is_placed_in_another_as_a_scene_or_a_pack_but_never_in_one_it_places() {
     let mut editor = TestEditor::new();
     let graph = editor.shown_scene();
     let first = add_particle_scene(&mut editor);
     place_spray(&mut editor, first);
     let second = add_particle_scene(&mut editor);
     place_spray(&mut editor, second);
-    let offered = |editor: &TestEditor, scene: SceneId, into: SceneId| {
-        (placeable::entries(editor.document(), editor.scene_library(), into).iter()).any(|entry| {
-            entry.placing == Placing::Scene(SceneToRun::Scene(scene))
-                && entry.placeable_here.is_ok()
-        })
+    let offered = |editor: &TestEditor, placing: Placing, into: SceneId| {
+        (placeable::entries(editor.document(), editor.scene_library(), into).iter())
+            .any(|entry| entry.placing == placing && entry.placeable_here.is_ok())
     };
-    assert!(offered(&editor, first, graph));
-    assert!(offered(&editor, first, second));
-    let pack = editor.node(AddNode {
-        placing: Placing::Scene(SceneToRun::Scene(first)),
-        scene: second,
-        pos: Pos2::ZERO,
-    });
-    editor.settle();
-    let role = editor
-        .document()
-        .node(pack)
-        .unwrap()
-        .payload
-        .particle_role();
-    assert!(matches!(role, ParticleRole::Pack(())));
-    assert!(!offered(&editor, second, first));
+    let as_scene = |scene| Placing::Scene(SceneToRun::Scene(scene));
+    assert!(offered(&editor, as_scene(first), graph));
+    assert!(!offered(&editor, Placing::Pack(first), graph));
+    assert!(offered(&editor, as_scene(first), second));
+    assert!(offered(&editor, Placing::Pack(first), second));
+    let role_of = |editor: &mut TestEditor, placing: Placing| {
+        let node = editor.node(AddNode {
+            placing,
+            scene: second,
+            pos: Pos2::ZERO,
+        });
+        editor.settle();
+        (editor.document().node(node).unwrap().payload)
+            .particle_role()
+            .clone()
+    };
+    assert!(matches!(
+        role_of(&mut editor, Placing::Pack(first)),
+        ParticleRole::Pack(())
+    ));
+    assert!(matches!(
+        role_of(&mut editor, as_scene(first)),
+        ParticleRole::Ordinary
+    ));
+    assert!(!offered(&editor, as_scene(second), first));
+    assert!(!offered(&editor, Placing::Pack(second), first));
     let placed = editor.run_command(AddNode {
-        placing: Placing::Scene(SceneToRun::Scene(second)),
+        placing: Placing::Pack(second),
         scene: first,
         pos: Pos2::ZERO,
     });
@@ -1100,4 +1112,82 @@ fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId
         .find(|(_, node)| node.payload.scene() == Some(table))
         .map(|(id, _)| id)
         .unwrap()
+}
+
+/// A particle scene placed as a scene is an Image Generator, blue, its image
+/// first; turned into a pack from the Inspector's command, it joins the
+/// system holding it, in the particles' colour. A node graph holds no pack.
+#[test]
+fn a_particle_scene_switches_between_an_image_generator_and_a_pack() {
+    let mut editor = TestEditor::new();
+    let graph = editor.shown_scene();
+    let placed = add_particle_scene(&mut editor);
+    place_spray(&mut editor, placed);
+    let host = add_particle_scene(&mut editor);
+    place_spray(&mut editor, host);
+    let node = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(placed)),
+        scene: host,
+        pos: Pos2::ZERO,
+    });
+    editor.settle();
+    let payload = |editor: &TestEditor| editor.document().node(node).unwrap().payload.clone();
+    let interface = payload(&editor).interface().cloned().unwrap();
+    assert_eq!(interface.archetype(), Some(Archetype::Generator));
+    assert!(interface.outputs[0].contract.slot_type().is_image());
+    assert_eq!(Family::of_node(&payload(&editor)), Family::Images);
+    editor
+        .run_command(graph::SetPlacedAs {
+            node,
+            placed_as: PlacedAs::Pack,
+        })
+        .unwrap();
+    editor.settle();
+    assert!(matches!(
+        payload(&editor).particle_role(),
+        ParticleRole::Pack(())
+    ));
+    assert_eq!(Family::of_node(&payload(&editor)), Family::Particles);
+    let in_the_graph = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(placed)),
+        scene: graph,
+        pos: Pos2::ZERO,
+    });
+    let packed_there = editor.run_command(graph::SetPlacedAs {
+        node: in_the_graph,
+        placed_as: PlacedAs::Pack,
+    });
+    assert!(matches!(
+        packed_there,
+        Ok(CommandCompletion::Unavailable { .. })
+    ));
+}
+
+/// A pack pasted where none may be, a node graph, runs its particle scene
+/// on its own there.
+#[test]
+fn a_pack_pasted_in_a_node_graph_runs_on_its_own() {
+    let mut editor = TestEditor::new();
+    let graph = editor.shown_scene();
+    let packed = add_particle_scene(&mut editor);
+    place_spray(&mut editor, packed);
+    let host = add_particle_scene(&mut editor);
+    let pack = editor.node(AddNode {
+        placing: Placing::Pack(packed),
+        scene: host,
+        pos: Pos2::ZERO,
+    });
+    editor.settle();
+    let text = editor.portable_text([pack].into());
+    editor
+        .run_command(graph::Paste {
+            scene: graph,
+            at: Pos2::ZERO,
+            text,
+        })
+        .unwrap();
+    let pasted = (editor.document().scene_graph(graph).unwrap().nodes())
+        .find_map(|(_, node)| node.payload.kind().as_scene_call().cloned())
+        .unwrap();
+    assert_eq!(pasted.placed_as, PlacedAs::Scene);
 }

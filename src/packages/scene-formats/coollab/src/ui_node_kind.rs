@@ -86,6 +86,21 @@ pub struct SceneCall {
     /// wire into a missing input.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub picks: BTreeMap<SlotId, SceneId>,
+    pub placed_as: PlacedAs,
+}
+
+/// What a UiNode placing a scene makes of it, which the user picks by where
+/// they place it from: a particle scene runs as a scene of its own anywhere,
+/// or joins a particle scene's system as a pack.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlacedAs {
+    /// Run as a scene, its outputs its own: a particle scene steps a system
+    /// of its own, its image an Image Generator's.
+    Scene,
+    /// A particle scene inlined into the system of the particle scene
+    /// holding it, which only one of the same dimension may (`Pack`).
+    Pack,
 }
 
 /// The kinds of scene a user authors as a graph of UiNodes: what decides
@@ -596,11 +611,20 @@ impl ValueDeclaration {
 }
 
 impl SceneCall {
-    /// Placing `scene`, no scene picked yet.
+    /// Running `scene`, no scene picked yet.
     pub fn new(scene: SceneId) -> Self {
         Self {
             scene,
             picks: BTreeMap::new(),
+            placed_as: PlacedAs::Scene,
+        }
+    }
+
+    /// The particle scene `scene` as a pack.
+    pub fn pack(scene: SceneId) -> Self {
+        Self {
+            placed_as: PlacedAs::Pack,
+            ..Self::new(scene)
         }
     }
 }

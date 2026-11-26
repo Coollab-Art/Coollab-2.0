@@ -14,10 +14,10 @@ use super::{Asset, AssetId, AuthoredSceneSpec, Document, EntrySource, SceneId};
 use compiler::particles::ReflectedRule;
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
-    AuthoredSceneKind, GraphScene, ParticleRuleText, ParticleRules, ParticleScene, ParticleScenes,
-    RuleId, UiNodeKind, rule_pins,
+    GraphScene, ParticleRuleText, ParticleRules, ParticleScene, ParticleScenes, RuleId, UiNodeKind,
+    rule_pins,
 };
-use coollab_scenes::{CopySource, EntrySpot, ListedEntry, SceneCopySource, entry_spots};
+use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
 use runtime::TableId;
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes};
 use slots::Interface;
@@ -143,15 +143,8 @@ impl Document {
             };
             let rule = (self.entries.rules.get(&RuleId::of_entry(id)))
                 .and_then(|rule| rule.reflected.as_deref().ok());
-            let listed = match rule {
-                Some(rule) => ListedEntry::ParticleRule(rule),
-                None if scene.authored_kind() == Some(AuthoredSceneKind::Particles) => {
-                    ListedEntry::ParticleScene
-                }
-                None => ListedEntry::Scene,
-            };
             let spots = (self.placed_interface(id))
-                .map(|interface| entry_spots(listed, &interface, &scene.metadata))
+                .map(|interface| entry_spots(rule, &interface, &scene.metadata))
                 .unwrap_or_default();
             self.entries.spots.insert(id, spots);
         }
@@ -862,7 +855,11 @@ mod tests {
             let error = through_its_child.unwrap_err();
             assert_eq!(error.kind(), utils::ErrorKind::User);
             let placements = document.placements();
-            let refused = document.verify_may_place_project_entry(child, parent, &placements);
+            let refused = document.verify_may_place_project_entry(
+                child,
+                &UiNodeKind::Scene(SceneCall::new(parent)),
+                &placements,
+            );
             assert!(refused.is_err());
         }
 

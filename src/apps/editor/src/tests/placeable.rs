@@ -10,7 +10,7 @@ use crate::placeable;
 use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
 use coollab_formats::ui_graph::ParticleHint;
-use coollab_scenes::{EntrySpot, GroupBox, MainTab, ParticleBox, SpotPlace};
+use coollab_scenes::{EntrySpot, GroupBox, MainTab, SecondaryTab, SpotPlace, pack_spot};
 use egui::Pos2;
 use scene_format::EntryMetadata;
 use std::collections::BTreeSet;
@@ -98,10 +98,11 @@ fn a_project_scene_s_categories_move_its_spots() {
     assert!(in_category(&editor, "Mine"));
 }
 
-/// A particle scene is a partial system, never a Table: it gives its
-/// particles' Table, but a user looks for it with the particles.
+/// A particle scene is listed twice: placed as a scene, among the Image
+/// Generators, whose image it gives first; as a pack, with the partial
+/// systems. Never with the Tables, though it gives its particles' Table.
 #[test]
-fn a_particle_scene_is_listed_with_the_partial_systems() {
+fn a_particle_scene_is_listed_as_an_image_generator_and_a_pack() {
     let mut editor = TestEditor::new();
     editor.expect_errors_carrying::<ParticleHint>();
     editor
@@ -114,12 +115,21 @@ fn a_particle_scene_is_listed_with_the_partial_systems() {
     let particles = editor.shown_scene();
     // A spawner, without which it makes nothing and has no interface.
     place(&mut editor, "spray.clbparticlerule", Pos2::ZERO);
+    let entries = placeable::entries(editor.document(), editor.scene_library(), particles);
+    let spots_of = |placing: Placing| {
+        (entries.iter())
+            .find(|entry| entry.placing == placing)
+            .unwrap()
+            .spots
+            .to_vec()
+    };
     assert_eq!(
-        editor.document().entries().spots.get(&particles).unwrap(),
-        &[EntrySpot {
-            main_tab: MainTab::Particles,
-            secondary_tab: None,
-            place: SpotPlace::GroupBox(GroupBox::Particles(ParticleBox::PartialSystems)),
+        spots_of(Placing::Scene(SceneToRun::Scene(particles))),
+        [EntrySpot {
+            main_tab: MainTab::Images,
+            secondary_tab: Some(SecondaryTab::Generators),
+            place: SpotPlace::GroupBox(GroupBox::Other),
         }]
     );
+    assert_eq!(spots_of(Placing::Pack(particles)), [pack_spot()]);
 }

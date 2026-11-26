@@ -17,9 +17,9 @@ use runtime::NodeId;
 use runtime::operations::MAX_RATE_IN_HERTZ;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{
-    Accepts, Bound, Domain, EditingSpec, ElementRole, Encoding, FloatWidth, InheritedRole,
-    InputSlot, InputSlotContract, Interface, OutputContent, OutputSlot, Produces, Shape,
-    SimpleType, SlotId, SlotType, Table, TypeKind,
+    Accepts, ArchetypePart, Bound, Domain, EditingSpec, ElementRole, Encoding, FloatWidth,
+    InheritedRole, InputSlot, InputSlotContract, Interface, OutputContent, OutputSlot, Produces,
+    Role, Shape, SimpleType, SlotId, SlotType, Table, TypeKind,
 };
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -176,8 +176,9 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
 /// order (`input_slots`), then its minimum rate ([`MIN_RATE_INPUT`]),
 /// then the inherited roles its system and the UiNodes its rules, its
 /// population, its Table spawners, its packs and its renderer read; its
-/// particle Table out (and for a pool, its deaths Table and the event of its
-/// finishing), then its renderers' images, added. A user
+/// renderers' images out, added - an Image Generator's output - then its
+/// particle Table (and for a pool, its deaths Table and the event of its
+/// finishing). A user
 /// error on a scene whose system does not plan (rules in conflict, a pool
 /// with no spawner).
 pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> Result<Interface> {
@@ -201,7 +202,7 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
         let interface = default_particle_renderer().interface()?;
         let (_, image) =
             image_output(&interface).internal_context("a renderer outputs no image")?;
-        outputs.push(renamed_image(image)?);
+        outputs.insert(0, renamed_image(image)?);
         (interface.inputs.iter())
             .filter_map(|input| input.contract.role.as_ref()?.inherited().cloned())
             .collect()
@@ -222,7 +223,7 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
             simple.slot_type = SimpleType::storing(&ADDED_LIGHT_ENCODING, Shape::Image);
             simple.produces = Produces::Fixed(ADDED_LIGHT_ENCODING);
         }
-        outputs.push(image);
+        outputs.insert(0, image);
         Vec::new()
     };
     let system_roles: Vec<InheritedRole> = (system.input_pins().iter())
@@ -352,9 +353,12 @@ pub(super) fn image_output(interface: &Interface) -> Option<(usize, &OutputSlot)
         .find(|(_, output)| output.contract.slot_type().is_image())
 }
 
-/// A renderer's image, as the particle scene's output ([`IMAGE_OUTPUT`]).
+/// A renderer's image, as the particle scene's output ([`IMAGE_OUTPUT`]):
+/// the output of an Image Generator, which a particle scene is when placed
+/// as a scene, its first.
 fn renamed_image(image: &OutputSlot) -> Result<OutputSlot> {
     let mut image = image.clone();
     image.contract.id = SlotId::new(IMAGE_OUTPUT)?;
+    image.contract.role = Some(Role::Archetype(ArchetypePart::GeneratorOutput));
     Ok(image)
 }

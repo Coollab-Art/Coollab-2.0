@@ -5,14 +5,14 @@
 //! system; every other UiNode is an
 //! ordinary one, read by the rules, or a renderer, drawing the system's
 //! particles, its Table input implicit. It has no Output UiNode: it outputs
-//! its particle Table - and for a pool, its deaths Table and the event of its
-//! finishing - and its renderers' images, added - with no renderer placed,
-//! the sprite renderer's at its defaults,
-//! which no UiNode places. Every particle scene takes its minimum rate, on
-//! top of the highest its rules ask for (`rules_min_rate`). Placed in another
-//! particle scene, it is a pack, inlined into its host's system (`Pack`). See
-//! `ui_graph/particles/` for its lowering, and
-//! `279-Particle Scene.md`.
+//! its renderers' images, added - with no renderer placed, the sprite
+//! renderer's at its defaults, which no UiNode places - as an Image
+//! Generator does, then its particle Table, and for a pool, its deaths Table
+//! and the event of its finishing. Every particle scene takes its minimum
+//! rate, on top of the highest its rules ask for (`rules_min_rate`). Placed
+//! in a scene, it runs a system of its own; packed in another particle scene
+//! (`PlacedAs::Pack`), it is inlined into its host's system (`Pack`). See
+//! `ui_graph/particles/` for its lowering, and `279-Particle Scene.md`.
 
 use crate::RuleId;
 use crate::ui_graph::{

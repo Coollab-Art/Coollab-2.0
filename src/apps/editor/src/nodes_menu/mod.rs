@@ -904,7 +904,7 @@ fn rule_of(
             // Changes with the document: worked out again only then.
             Some((reflected, egui::Id::new((id, document.revision())).value()))
         }
-        Placing::Intrinsic(_) => None,
+        Placing::Pack(_) | Placing::Intrinsic(_) => None,
     }
 }
 

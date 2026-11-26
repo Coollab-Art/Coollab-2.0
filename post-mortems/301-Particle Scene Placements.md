@@ -1,0 +1,15 @@
+# Particle Scene Placements
+
+*2026 November 26*
+
+A particle scene placed in another particle scene was always a pack, its rules joining its host's system (`295-Particle Packs.md`). The user asked for two behaviours instead: placed from the nodes menu's Images > Generators, a particle scene runs as a scene of its own, its image an Image Generator's and its rules acting on its own particles only; placed from Particles > Partial systems, it is a pack, as before. An Inspector toggle ("Image" / "Pack") switches a placed one, so the mode is visible and changeable without placing it again.
+
+## Alternatives considered
+
+**What the UiNode is decided by: where it sits, vs the user's pick.** With the host deciding (a particle scene in a particle scene is a pack), there is no way to put a self-contained effect, such as a background fountain, inside a particle scene without its rules joining the host's. Picking by the tab placed from makes the intent explicit at placement, and the Inspector shows and changes it afterwards. The cost is one scene with two behaviours in a particle scene, told apart by the node's colour (amber for a pack, blue for an Image Generator), its outputs (a pack has none) and the toggle.
+
+**The pick recorded as a field of the `SceneCall` (`placed_as: PlacedAs { Scene, Pack }`), vs a `UiNodeKind::Pack` of its own.** A pack is still a UiNode placing a scene: the same entry, the same cycle checks, the same updates when its scene changes, the same copies on paste. As a kind of its own, every one of those sites would match `Scene(call) | Pack(call)`. As a field, only what differs reads it: `particle_role`, which makes it a pack, `verify_may_hold`, which refuses a pack outside a particle scene of the same dimension, and what the pins of a UiNode come from (`pins_of`, so switching it re-reads its pins). The invalid states a field admits (a pack in a node graph, a pack of a scene that is no particle scene) are refused by `verify_may_hold`, and a pack pasted where it may not be runs on its own instead (`add_portable_nodes`).
+
+**The nodes menu offering a particle scene as two entries (`Placing::Scene`, `Placing::Pack`), vs one entry whose spots each say how they place it.** Two entries carry their own interface (a scene's pins, a pack's rule-like pins), their own fit to a dragged wire and their own `placeable_here`, which the menu already filters and greys per entry; spots stay pure places. A search lists the particle scene twice, once in each tab, which is what it is: two ways to place it.
+
+**The image output first, playing `GeneratorOutput`, vs the particle Table first.** A particle scene's main output used to be its first, the Table of its particles, which listed it with the Tables and coloured it yellow. The image is what it is placed for in a node graph, so it comes first and plays the Image Generator's part: the menu lists it in Images > Generators and colours it blue, through the same archetype rules as any generator. The lowering matches outputs by id, so the order is free.

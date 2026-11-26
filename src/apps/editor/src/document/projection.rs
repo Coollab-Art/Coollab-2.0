@@ -10,6 +10,7 @@ use super::{
     AuthoredSceneSpec, Changes, Document, EntryInProject, EntrySource, GraphSource, NodeId,
     SceneId, UiNode, UiNodeKind, own_value_input, store,
 };
+use coollab_formats::PlacedAs;
 use egui_noodle::{InPin, Wire};
 #[cfg(test)]
 use scene_format::EntryMetadata;
@@ -530,11 +531,13 @@ enum NodeChange {
     Nothing,
 }
 
-/// What the pins of a UiNode of `kind` come from: the scene it places, or
-/// its own (`UiNodeKind::own_interface`), which a kind whose pins cannot be
-/// drawn lacks.
-fn pins_of(kind: &UiNodeKind) -> (Option<SceneId>, Option<Interface>) {
-    (kind.scene(), kind.own_interface().and_then(Result::ok))
+/// What the pins of a UiNode of `kind` come from: the scene it places and
+/// what it places it as (a pack's pins are a rule's), or its own
+/// (`UiNodeKind::own_interface`), which a kind whose pins cannot be drawn
+/// lacks.
+fn pins_of(kind: &UiNodeKind) -> (Option<(SceneId, PlacedAs)>, Option<Interface>) {
+    let placed = (kind.as_scene_call()).map(|call| (call.scene, call.placed_as));
+    (placed, kind.own_interface().and_then(Result::ok))
 }
 
 impl GraphSource {

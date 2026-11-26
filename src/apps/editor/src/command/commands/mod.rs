@@ -39,7 +39,7 @@ use crate::document::{
     AssetFile, AssetId, AssetPlan, Edit, NewVersion, NodeId, PortableAsset, PortableNodes,
     PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
-use coollab_formats::intrinsic_ui_node_entry;
+use coollab_formats::{PlacedAs, SceneCall, intrinsic_ui_node_entry};
 use coollab_scenes::{LibraryEntryId, MainTab};
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
@@ -161,13 +161,16 @@ pub enum SceneToRun {
     Scene(SceneId),
 }
 
-/// What a UiNode is placed from: a scene it runs, or a UiNode of the scene's
+/// What a UiNode is placed from: a scene it runs, a particle scene of the
+/// project packed into a particle scene's system, or a UiNode of the scene's
 /// own, by its id (`coollab_formats::intrinsic_ui_node_entries`).
-/// Written as a [`SceneToRun`], or `{ "intrinsic": "input.number" }`.
+/// Written as a [`SceneToRun`], `{ "pack": "<scene id>" }`, or
+/// `{ "intrinsic": "input.number" }`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Placing {
     Intrinsic(String),
+    Pack(SceneId),
     #[serde(untagged)]
     Scene(SceneToRun),
 }
@@ -232,6 +235,7 @@ impl Placing {
     fn name(&self) -> String {
         match self {
             Placing::Scene(scene) => scene.name(),
+            Placing::Pack(scene) => format!("a pack of scene {scene}"),
             Placing::Intrinsic(id) => {
                 intrinsic_ui_node_entry(id).map_or_else(|| id.clone(), |entry| entry.name.clone())
             }
@@ -243,6 +247,7 @@ impl Placing {
     fn interface<'a>(&self, ctx: &'a CommandContext) -> Option<Cow<'a, Interface>> {
         match self {
             Placing::Scene(scene) => scene.interface(ctx).map(Cow::Borrowed),
+            Placing::Pack(scene) => ctx.document.pack_pins(*scene).map(Cow::Borrowed),
             Placing::Intrinsic(id) => intrinsic_ui_node_entry(id)?
                 .kind
                 .own_interface()?
@@ -255,6 +260,12 @@ impl Placing {
     fn require(&self, ctx: &CommandContext) -> Availability {
         match self {
             Placing::Scene(scene) => scene.require(ctx),
+            Placing::Pack(scene) => match self.interface(ctx) {
+                Some(_) => Availability::Available,
+                None => Availability::Unavailable {
+                    reason: format!("no particle scene {scene} that loads to pack"),
+                },
+            },
             Placing::Intrinsic(id) => match self.interface(ctx) {
                 Some(_) => Availability::Available,
                 None => Availability::Unavailable {
@@ -322,6 +333,13 @@ fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> R
             }
             let entry = to_run.scene(ctx)?;
             ctx.document.kind_placing(entry)?
+        }
+        Placing::Pack(packed) => {
+            if placing.interface(ctx).is_none() {
+                return Err(user_error!("the particle scene {packed} does not load")
+                    .fix("fix it, then pack it again"));
+            }
+            UiNodeKind::Scene(SceneCall::pack(*packed))
         }
         Placing::Intrinsic(id) => {
             let entry = intrinsic_ui_node_entry(id)
@@ -418,6 +436,17 @@ fn add_portable_nodes(
         match parts {
             ArchetypeParts::Keep => {}
             ArchetypeParts::Strip => kind.clear_archetype_part(),
+        }
+        // A pack copied where none may be (a node graph, a particle scene of
+        // another dimension) runs its particle scene on its own instead.
+        if let UiNodeKind::Scene(call) = &mut kind
+            && call.placed_as == PlacedAs::Pack
+            && ctx
+                .document
+                .verify_may_hold(scene, &UiNodeKind::Scene(call.clone()))
+                .is_err()
+        {
+            call.placed_as = PlacedAs::Scene;
         }
         let kind = ctx.document.with_slot_id_free_in(scene, kind);
         ctx.apply(Edit::AddNode {

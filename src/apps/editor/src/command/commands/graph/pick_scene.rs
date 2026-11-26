@@ -124,7 +124,7 @@ pub fn scenes_fitting(
                 let fit = fit(entry.interface.as_deref()?)?;
                 match entry.placing {
                     Placing::Scene(scene) => Some((fit, entry.name.to_owned(), scene)),
-                    Placing::Intrinsic(_) => None,
+                    Placing::Pack(_) | Placing::Intrinsic(_) => None,
                 }
             })
             .collect();

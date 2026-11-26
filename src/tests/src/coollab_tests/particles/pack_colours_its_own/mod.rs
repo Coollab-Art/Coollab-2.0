@@ -41,7 +41,7 @@ pub fn test() -> Result<Project> {
             ui_node(
                 3,
                 "red fountain",
-                UiNodeKind::Scene(SceneCall::new(FOUNTAIN)),
+                UiNodeKind::Scene(SceneCall::pack(FOUNTAIN)),
             ),
         ],
         connections: Vec::new(),

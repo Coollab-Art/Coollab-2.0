@@ -7,8 +7,8 @@
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, NodeId, SceneId};
 use crate::node_graph::NodesMenuContext;
-use coollab_formats::intrinsic_ui_node_entries;
-use coollab_scenes::{EntrySpot, LibraryEntryId, SceneLibrary, intrinsic_ui_node_spot};
+use coollab_formats::{AuthoredSceneKind, SceneCall, UiNodeKind, intrinsic_ui_node_entries};
+use coollab_scenes::{EntrySpot, LibraryEntryId, SceneLibrary, intrinsic_ui_node_spot, pack_spot};
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::EntryMetadata;
 use slots::{Interface, SlotId};
@@ -44,7 +44,10 @@ impl PlaceableEntry<'_> {
     /// Whether the project holds it as its own: a scene the user made or a
     /// file they brought in, never a library copy.
     pub fn belongs_to_project(&self) -> bool {
-        matches!(self.placing, Placing::Scene(SceneToRun::Scene(_)))
+        matches!(
+            self.placing,
+            Placing::Scene(SceneToRun::Scene(_)) | Placing::Pack(_)
+        )
     }
 
     /// Whether it fits what the menu was opened for, and the pins of it that
@@ -256,18 +259,33 @@ fn project_entries(document: &Document, into: SceneId) -> Vec<PlaceableEntry<'_>
     let authored = document.authored_scenes().map(|(id, scene, _)| (id, scene));
     let brought_in =
         (document.copies_and_tables()).filter(|(_, scene)| scene.is_listed_in_project());
-    authored
-        .chain(brought_in)
-        .map(|(id, scene)| PlaceableEntry {
+    let mut entries = Vec::new();
+    for (id, scene) in authored.chain(brought_in) {
+        let placeable_here =
+            |kind: UiNodeKind| document.verify_may_place_project_entry(into, &kind, &placements);
+        entries.push(PlaceableEntry {
             placing: Placing::Scene(SceneToRun::Scene(id)),
             name: scene.name(),
             interface: document.placed_interface(id),
             metadata: scene.metadata(),
             spots: (document.entries().spots.get(&id))
                 .map_or(Cow::Owned(Vec::new()), |spots| Cow::Borrowed(spots)),
-            placeable_here: document.verify_may_place_project_entry(into, id, &placements),
-        })
-        .collect()
+            placeable_here: document.kind_placing(id).and_then(placeable_here),
+        });
+        // A particle scene runs as a scene of its own, or joins a particle
+        // scene's system as a pack: one entry each, in their own places.
+        if scene.authored_kind() == Some(AuthoredSceneKind::Particles) {
+            entries.push(PlaceableEntry {
+                placing: Placing::Pack(id),
+                name: scene.name(),
+                interface: document.pack_pins(id).cloned().map(Arc::new),
+                metadata: scene.metadata(),
+                spots: Cow::Owned(vec![pack_spot()]),
+                placeable_here: placeable_here(UiNodeKind::Scene(SceneCall::pack(id))),
+            });
+        }
+    }
+    entries
 }
 
 /// The file the entry `placing` places was read from: a library file, or the
@@ -284,7 +302,7 @@ pub fn file_of(document: &Document, library: &SceneLibrary, placing: &Placing) -
             };
             Some(library.root(*folder)?.join(path))
         }
-        Placing::Scene(SceneToRun::Scene(id)) => {
+        Placing::Scene(SceneToRun::Scene(id)) | Placing::Pack(id) => {
             Some(document.scene(*id)?.origin()?.file()?.to_owned())
         }
         Placing::Intrinsic(_) => None,

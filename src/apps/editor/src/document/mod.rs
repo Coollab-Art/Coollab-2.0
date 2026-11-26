@@ -51,7 +51,7 @@ pub use scene::*;
 pub use scene_file::*;
 
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
-use coollab_formats::{AuthoredSceneKind, EntryKind};
+use coollab_formats::{AuthoredSceneKind, EntryKind, PlacedAs};
 #[cfg(test)]
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui_noodle::{Graph, InputId, Node};
@@ -217,6 +217,13 @@ impl Document {
         self.entries.scenes.interface(scene).map(Arc::as_ref)
     }
 
+    /// The pins of a UiNode packing the particle scene `scene`, a rule's;
+    /// `None` when it is no particle scene, or does not load.
+    pub fn pack_pins(&self, scene: SceneId) -> Option<&Interface> {
+        let packed = self.entries.particle_scenes.get(&scene)?;
+        packed.pack_pins().ok().map(Arc::as_ref)
+    }
+
     /// What the project holds and nothing uses, for a cleanup.
     pub fn unused(&self) -> Unused {
         let used_scenes: BTreeSet<SceneId> = self
@@ -380,18 +387,17 @@ impl Document {
         Ok(held.entry_kind().placed_as(entry))
     }
 
-    /// Whether the authored scene `into` may hold a UiNode placing the
-    /// project's entry `entry`, the reason why not otherwise: what
+    /// Whether the authored scene `into` may hold a UiNode of `kind`, placing
+    /// one of the project's entries, the reason why not otherwise: what
     /// `Edit::AddNode` refuses, a cycle of placements included, found in
     /// `placements` ([`Self::placements`], built once for many entries).
     pub fn verify_may_place_project_entry(
         &self,
         into: SceneId,
-        entry: SceneId,
+        kind: &UiNodeKind,
         placements: &Placements,
     ) -> Result<()> {
-        let kind = self.kind_placing(entry)?;
-        self.verify_may_hold(into, &kind)?;
+        self.verify_may_hold(into, kind)?;
         self.verify_places_no_cycle_in(placements, into, &kind.scenes())
     }
 
@@ -412,9 +418,10 @@ impl Document {
     }
 
     /// Errs, as the user's, when the authored scene `scene` may not hold a
-    /// UiNode of `kind`: a rule or a Table of particles outside a particle
-    /// scene, an Output in one. Errs as ours when `kind` calls a rule's entry as a
-    /// scene, or places a scene's as a rule.
+    /// UiNode of `kind`: a rule, a Table of particles or a pack outside a
+    /// particle scene, a pack of another dimension, an Output in one. Errs as
+    /// ours when `kind` calls a rule's entry as a scene, places a scene's as
+    /// a rule, or packs what is no particle scene.
     pub fn verify_may_hold(&self, scene: SceneId, kind: &UiNodeKind) -> Result<()> {
         let Some(scene_kind) = self.scene(scene).and_then(EntryInProject::authored_kind) else {
             return Err(internal_error!(
@@ -433,26 +440,11 @@ impl Document {
                     "placing the entry {entry} as a {placed_as:?}, which it is not"
                 ));
             }
-            // A particle scene placed in another is a pack, inlined into its
-            // host's system, which runs in one dimension.
-            let dimension_of = |entry: &EntryInProject| {
-                entry.particle_settings().map(|settings| settings.dimension)
-            };
-            let into_dimension = self.scene(scene).and_then(dimension_of);
-            let placed_dimension = held.and_then(dimension_of);
-            if let (Some(into), Some(placed)) = (into_dimension, placed_dimension)
-                && into != placed
-            {
-                return Err(user_error!(
-                    "a {} particle scene is not placed in a {} one",
-                    placed.label(),
-                    into.label()
-                )
-                .fix(format!(
-                    "place a {} particle scene, or place it in a node graph",
-                    into.label()
-                )));
-            }
+        }
+        if let UiNodeKind::Scene(call) = kind
+            && call.placed_as == PlacedAs::Pack
+        {
+            self.verify_may_pack(scene, scene_kind, call.scene)?;
         }
         if kind.may_be_placed_in(scene_kind) {
             return Ok(());
@@ -468,6 +460,46 @@ impl Document {
                     .fix("place it in a node graph")
             }
         })
+    }
+
+    /// Errs when the scene `into`, of `into_kind`, may not hold a pack of
+    /// `packed`: a pack is inlined into its host's system, so only a particle
+    /// scene of the same dimension holds one.
+    fn verify_may_pack(
+        &self,
+        into: SceneId,
+        into_kind: AuthoredSceneKind,
+        packed: SceneId,
+    ) -> Result<()> {
+        if into_kind != AuthoredSceneKind::Particles {
+            return Err(
+                user_error!("a node graph holds no pack of a particle scene")
+                    .fix("place the particle scene from the nodes menu's Images tab, as an image"),
+            );
+        }
+        let dimension_of = |entry: SceneId| {
+            (self.scene(entry)?.particle_settings()).map(|settings| settings.dimension)
+        };
+        // A scene gone is no pack's to refuse: the UiNode placing it does not load.
+        if self.scene(packed).is_none() {
+            return Ok(());
+        }
+        let placed = dimension_of(packed)
+            .with_internal_context(|| format!("packing the scene {packed}, no particle scene"))?;
+        if let Some(into) = dimension_of(into)
+            && into != placed
+        {
+            return Err(user_error!(
+                "a {} particle scene is not packed in a {} one",
+                placed.label(),
+                into.label()
+            )
+            .fix(format!(
+                "pack a {} particle scene, or place this one as an image",
+                into.label()
+            )));
+        }
+        Ok(())
     }
 
     /// `kind`, the id of an Input or Output minted again when the graph

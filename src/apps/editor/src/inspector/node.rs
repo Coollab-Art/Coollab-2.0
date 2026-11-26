@@ -1,15 +1,15 @@
 use super::editing_spec::editing_spec_editor;
 use super::hint;
 use super::value_widgets::value_widget;
-use crate::command::commands::graph::{PLAYS_A_PART, scenes_fitting};
+use crate::command::commands::graph::{PLAYS_A_PART, SetPlacedAs, scenes_fitting};
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
 use crate::document::{Document, EntryInProject, NodeId, Origin, UiNode, UiNodeKind, input_id};
 use crate::node_graph::node_toggles;
 use crate::widgets::{self, Enabled};
-use coollab_formats::TableUse;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
+use coollab_formats::{AuthoredSceneKind, PlacedAs, SceneCall, TableUse};
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
 use slots::prelude::{FrequencyValue, Value};
@@ -43,7 +43,8 @@ pub(super) fn show_node(
         filter_editor(ui, document, id, node, commands);
     }
     match node.kind() {
-        UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => {}
+        UiNodeKind::Scene(call) => placed_as_editor(ui, document, id, call, commands),
+        UiNodeKind::Rule(_) => {}
         UiNodeKind::TableOfParticles(table) => {
             hint(
                 ui,
@@ -101,6 +102,37 @@ pub(super) fn show_node(
             ui,
             "Nothing to set: each of its inputs is wired, or takes what only a wire gives.",
         );
+    }
+}
+
+/// For a particle scene placed in a particle scene: whether it runs on its
+/// own, its image out, or joins the system holding it as a pack. Nothing
+/// for any other scene call, which only runs.
+fn placed_as_editor(
+    ui: &mut Ui,
+    document: &Document,
+    id: NodeId,
+    call: &SceneCall,
+    commands: &mut CommandQueue,
+) {
+    let in_particles = (document.scene_of(id))
+        .and_then(|scene| document.scene(scene)?.authored_kind())
+        == Some(AuthoredSceneKind::Particles);
+    if !in_particles || !document.entries().particle_scenes.contains_key(&call.scene) {
+        return;
+    }
+    let mut placed_as = call.placed_as;
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut placed_as, PlacedAs::Scene, "Image")
+            .on_hover_text("Runs as a scene of its own, its rules acting on its particles only: its image is an image generator's.");
+        ui.selectable_value(&mut placed_as, PlacedAs::Pack, "Pack")
+            .on_hover_text("Joins the particle system of this scene, like a rule: its rules and spawners become this scene's.");
+    });
+    if placed_as != call.placed_as {
+        commands.push(SetPlacedAs {
+            node: id,
+            placed_as,
+        });
     }
 }
 

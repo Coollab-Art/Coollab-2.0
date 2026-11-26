@@ -27,8 +27,8 @@ use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use crate::type_colors::Family;
 use compiler::particles::Dimension;
-use coollab_formats::GRAPH_UI_NODE_PIN;
 use coollab_formats::ui_graph::ParticleHint;
+use coollab_formats::{GRAPH_UI_NODE_PIN, SceneCall};
 use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -308,7 +308,7 @@ fn add_pack(editor: &mut TestEditor) -> (NodeId, NodeId, SceneId) {
     let click = place(editor, packed, "click.clbparticlerule");
     let host = add_particle_scene(editor);
     let pack = editor.node(AddNode {
-        placing: Placing::Scene(SceneToRun::Scene(packed)),
+        placing: Placing::Pack(packed),
         scene: host,
         pos: Pos2::ZERO,
     });
@@ -376,7 +376,8 @@ fn enabling_a_pack_holding_a_spawner_turns_the_population_off() {
 }
 
 /// A pack runs in its host's system, of one dimension: a 3D particle scene is
-/// not placed in a 2D one, which the nodes menu greys with why.
+/// not packed in a 2D one, which the nodes menu greys with why - placed as a
+/// scene, it runs a system of its own, which may be of any dimension.
 #[test]
 fn a_particle_scene_of_another_dimension_is_no_pack() {
     let mut editor = TestEditor::new();
@@ -391,16 +392,18 @@ fn a_particle_scene_of_another_dimension_is_no_pack() {
     let three = editor.shown_scene();
     let host = add_particle_scene(&mut editor);
     let refused = editor.run_command(AddNode {
-        placing: Placing::Scene(SceneToRun::Scene(three)),
+        placing: Placing::Pack(three),
         scene: host,
         pos: Pos2::ZERO,
     });
-    assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
+    assert_eq!(refused.unwrap_err().kind(), utils::ErrorKind::User);
     let placements = editor.document().placements();
-    let placeable = editor
-        .document()
-        .verify_may_place_project_entry(host, three, &placements);
-    assert_eq!(placeable.unwrap_err().kind(), utils::ErrorKind::User);
+    let may_place = |kind: UiNodeKind| {
+        (editor.document()).verify_may_place_project_entry(host, &kind, &placements)
+    };
+    let packed = may_place(UiNodeKind::Scene(SceneCall::pack(three)));
+    assert_eq!(packed.unwrap_err().kind(), utils::ErrorKind::User);
+    may_place(UiNodeKind::Scene(SceneCall::new(three))).unwrap();
 }
 
 /// A rule file changed on disk is the most recent change: once its copy

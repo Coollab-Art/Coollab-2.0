@@ -493,7 +493,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
         );
         let resolve =
             |ui_graph: &UiGraph, winners: &[u64]| resolve_in(ui_graph, &scenes, &packs, winners);
-        let packed = || UiNodeKind::Scene(crate::SceneCall::new(PACK));
+        let packed = || UiNodeKind::Scene(crate::SceneCall::pack(PACK));
         assert_eq!(resolve(&graph(vec![packed()]), &[1]), []);
         assert_eq!(
             resolve(&graph(vec![packed(), rule(SPHERE)]), &[2]),
