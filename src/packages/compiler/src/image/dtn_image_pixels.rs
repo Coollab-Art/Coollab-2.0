@@ -1,6 +1,8 @@
 use super::position_of_texel_wgsl;
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
-use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
+use crate::gpu_helpers::{
+    DtnAllInOneComputePass, TextureReads, enum_position_constants_wgsl, enum_position_pin,
+};
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::gpu::texel_conversion::luminance_wgsl;
@@ -8,8 +10,8 @@ use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
     Accepts, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding, EnumValueBridge,
-    FloatWidth, IntWidth, KindStep, Member, OutputSlotContract, Produces, ResolvedConversion, Role,
-    Rounding, Shape, SimpleType, SlotId, SlotType, Table, WireReading, linear_float_image_encoding,
+    FloatWidth, IntWidth, Member, OutputSlotContract, Produces, ResolvedConversion, Role, Rounding,
+    Shape, SimpleType, SlotId, SlotType, Table, WireReading, linear_float_image_encoding,
 };
 use utils::{OptionExt, Result};
 
@@ -180,19 +182,14 @@ impl TypedDataNode for DtnImagePixels {
             "{columns} * {rows}",
             &[("columns", columns), ("rows", rows)],
         )?;
-        let keep_by = {
-            let mut position = DtnConvertTo::<DtyInteger>::new_from(DataType::ENUM);
-            position.conversion =
-                ResolvedConversion::of_kind_step(KindStep::enum_position::<KeepPixelsBy>());
-            position.input.connect(self.keep_by.require_producer()?)?;
-            graph.add_node(position)
-        };
+        let keep_by_position =
+            enum_position_pin::<KeepPixelsBy>(graph, self.keep_by.require_producer()?)?;
         let threshold = self.threshold.require_producer()?;
         let reads = || TextureReads::ByName(vec![("image".to_owned(), Self::image_accepts())]);
         let connect_shared_inputs = |pass: &mut DtnAllInOneComputePass| -> Result<()> {
             pass.invocation_count_x.connect(rows);
             pass.input_pin("image")?.connect(image.clone())?;
-            pass.input_pin("keep_by")?.connect(keep_by)?;
+            pass.input_pin("keep_by")?.connect(keep_by_position)?;
             pass.input_pin("threshold")?.connect(threshold)?;
             pass.input_pin("stride")?.connect(stride)?;
             pass.input_pin("columns")?.connect(columns)?;
@@ -245,10 +242,8 @@ const PIXEL_COUNT_BINDING: &str = "pixel_count";
 // counts of every row above it: O(rows^2). For an image large enough to animate, one invocation
 // per pixel instead, the counts summed by a two-level scan keeping the reading order.
 fn shared_wgsl() -> String {
-    // Numbered as `keep_by`'s conversion numbers them (`KindStep::enum_position`).
-    let options: String = (KeepPixelsBy::labels().iter().enumerate())
-        .map(|(position, label)| format!("const KEEP_BY_{} = {position}i;\n", label.to_uppercase()))
-        .collect();
+    // `KEEP_BY_ALPHA` and the others, numbered as `keep_by`'s conversion numbers them.
+    let options = enum_position_constants_wgsl::<KeepPixelsBy>("KEEP_BY");
     format!(
         r"@group(0) @binding(0) var image: texture_2d<f32>;
 struct Parameters {{
