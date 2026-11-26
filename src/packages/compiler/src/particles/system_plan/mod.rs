@@ -7,7 +7,7 @@ mod order;
 mod tests;
 
 use super::{
-    AtBirth, CustomAttribute, Dimension, Field, ParticleFilter, ReflectedRule, StageKind,
+    AtBirth, CustomAttribute, Dimension, Field, ParticleFilter, ReflectedRule, Stage, StageKind,
     WriteMode, role_at_birth, role_encoding,
 };
 use order::{RuleAccess, order_by_reads_and_writes};
@@ -129,22 +129,9 @@ pub enum Storage {
     Folded,
     /// Written only at birth, read-only in the update kernel.
     ReadOnly,
-    /// Updated in place: each particle reads and writes its own slot alone.
+    /// Updated in place: each particle writes its own slot alone. Its neighbours read it from the
+    /// grid's copy (`ParticleSystemPlan::neighbor_reads`).
     ReadWrite,
-    /// Updated, and read from other particles by the update kernel - a neighbour's, in its
-    /// traversal of the grid: read from the step's buffer and written to a fresh one, so every
-    /// particle reads its neighbours as the step found them.
-    DoubleBuffered,
-}
-
-impl Storage {
-    /// Whether the update writes it.
-    pub fn is_updated(self) -> bool {
-        match self {
-            Storage::ReadWrite | Storage::DoubleBuffered => true,
-            Storage::Folded | Storage::ReadOnly => false,
-        }
-    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -234,6 +221,12 @@ pub struct ParticleSystemPlan {
     /// the births, which the update kernel traverses once for them all. Empty, the system builds
     /// no grid.
     pub neighbor_rules: Vec<UiNodePath>,
+    /// The attributes the traversal reads of a neighbour, folded ones aside: `position`, which
+    /// places it in the grid and measures how far it is, and what the `interact` stages read.
+    /// The grid copies each in its order, which the traversal reads instead of the attribute,
+    /// so the update writes the attribute in place while neighbours read it as the step found
+    /// it.
+    pub neighbor_reads: Vec<AttributeKey>,
 }
 
 impl ParticleSystemPlan {
@@ -414,7 +407,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         || (source.rules.iter())
             .any(|rule| writes(rule).contains(&AttributeKey::Role(ElementRole::Velocity)));
     let dies_of_age = mode == Mode::Pool;
-    let attributes = attributes(source, mode, integrate, !forces.is_empty())?;
+    let (attributes, neighbor_reads) = attributes(source, mode, integrate, !forces.is_empty())?;
     let neighbor_rules = ids_defining(source, StageKind::Interact);
     let places_its_particles = (attributes.iter()).any(|attribute| {
         attribute.key == AttributeKey::Role(ElementRole::Position)
@@ -480,6 +473,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         evolve_compositions: finish(update_compositions(source, StageKind::Evolve)),
         kills: ids_defining(source, StageKind::Kill),
         neighbor_rules,
+        neighbor_reads,
         attributes,
     })
 }
@@ -493,7 +487,7 @@ fn attributes(
     mode: Mode,
     integrate: bool,
     has_forces: bool,
-) -> Result<Vec<Attribute>> {
+) -> Result<(Vec<Attribute>, Vec<AttributeKey>)> {
     let dies_of_age = mode == Mode::Pool;
     let mut born: HashSet<AttributeKey> = HashSet::from([AttributeKey::Role(ElementRole::Id)]);
     let mut updated = HashSet::new();
@@ -513,12 +507,11 @@ fn attributes(
     let mut read_from_neighbors = HashSet::new();
     for rule in &source.rules {
         for stage in &rule.rule.stages {
-            let reads = stage_reads(source, rule, stage.kind)?;
             if stage.kind == StageKind::Interact {
                 read_from_neighbors.insert(AttributeKey::Role(ElementRole::Position));
-                read_from_neighbors.extend(reads.iter().cloned());
+                read_from_neighbors.extend(input_reads(rule, stage));
             }
-            read.extend(reads);
+            read.extend(stage_reads(source, rule, stage.kind)?);
             let written = stage_writes(rule, stage.kind);
             match stage.kind {
                 StageKind::Spawn | StageKind::Init => born.extend(written),
@@ -565,10 +558,9 @@ fn attributes(
     }
     let mut keys: Vec<AttributeKey> = read.into_iter().collect();
     keys.sort();
-    keys.into_iter()
+    let attributes = (keys.into_iter())
         .map(|key| {
             let storage = match (updated.contains(&key), born.contains(&key)) {
-                (true, _) if read_from_neighbors.contains(&key) => Storage::DoubleBuffered,
                 (true, _) => Storage::ReadWrite,
                 (false, true) => Storage::ReadOnly,
                 (false, false) => Storage::Folded,
@@ -581,7 +573,14 @@ fn attributes(
                 storage,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    let neighbor_reads = (attributes.iter())
+        .filter(|attribute| {
+            read_from_neighbors.contains(&attribute.key) && attribute.storage != Storage::Folded
+        })
+        .map(|attribute| attribute.key.clone())
+        .collect();
+    Ok((attributes, neighbor_reads))
 }
 
 fn encoding_of(source: &SystemSource, key: &AttributeKey) -> Option<Encoding> {
@@ -830,19 +829,26 @@ fn stage_reads(
     } else {
         Vec::new()
     };
-    let Some(input) = &stage.input else {
-        return Ok(reads);
-    };
-    reads.extend((input.fields.iter()).flat_map(|field| match field {
-        Field::NormalizedAge => vec![
-            AttributeKey::Role(ElementRole::Age),
-            AttributeKey::Role(ElementRole::Lifetime),
-        ],
-        Field::Role(_) | Field::Force | Field::Custom(_) => {
-            attribute_key(rule, field).into_iter().collect()
-        }
-    }));
+    reads.extend(input_reads(rule, stage));
     Ok(reads)
+}
+
+/// The attributes `stage` of `rule` reads through its input struct.
+fn input_reads(rule: &RuleInstance, stage: &Stage) -> Vec<AttributeKey> {
+    let Some(input) = &stage.input else {
+        return Vec::new();
+    };
+    (input.fields.iter())
+        .flat_map(|field| match field {
+            Field::NormalizedAge => vec![
+                AttributeKey::Role(ElementRole::Age),
+                AttributeKey::Role(ElementRole::Lifetime),
+            ],
+            Field::Role(_) | Field::Force | Field::Custom(_) => {
+                attribute_key(rule, field).into_iter().collect()
+            }
+        })
+        .collect()
 }
 
 /// Where a filter's sources are tested.

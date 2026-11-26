@@ -1086,7 +1086,7 @@ fn attribute_columns(
         };
         let column = match (as_it_is, attribute.storage) {
             (Some((_, id)), _) => AttributeColumn::Population(id.clone()),
-            (None, Storage::ReadWrite | Storage::DoubleBuffered) => {
+            (None, Storage::ReadWrite) => {
                 AttributeColumn::State(attribute.key.state_id("attribute"))
             }
             (None, Storage::ReadOnly | Storage::Folded) => AttributeColumn::Seeded,
@@ -1351,47 +1351,21 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
             for input in &update.bound_inputs {
                 input.connect(&mut pass, rule_argument(&rule_arguments, input)?)?;
             }
-            // One read of each, a state's lent to its write when it writes in place.
-            let mut previous_of = Vec::new();
-            for (key, binding) in &update.attribute_bindings {
-                let previous = attribute_producer(&mut graph, key, 1)?;
-                previous_of.push((key.clone(), previous.clone()));
-                pass.input_pin(binding)?.connect(previous.clone())?;
-                let (attribute, _) = (parts.attributes.iter())
-                    .find(|(attribute, _)| attribute.key == *key)
-                    .with_internal_context(|| format!("{key:?} is not stored"))?;
-                connect_next_buffer(
-                    &mut graph,
-                    &mut pass,
-                    &update,
-                    (key, attribute.encoding),
-                    previous,
-                )?;
-            }
-            if !parts.plan.neighbor_rules.is_empty() {
-                let (_, position) = (previous_of.into_iter())
-                    .find(|(key, _)| *key == AttributeKey::Role(ElementRole::Position))
-                    .internal_context("a grid over particles of no position")?;
-                let cell_size = grid_cell_size(
-                    &mut graph,
-                    parts.source,
-                    &parts.plan.neighbor_rules,
-                    &rule_arguments,
-                    position.clone(),
-                )?;
-                let particles = GridParticles {
-                    position,
-                    alive: Alive::Rows(row_count),
-                };
-                build_grid(&mut graph, parts.source.dimension, cell_size, particles)?
-                    .connect(&mut pass)?;
-            }
+            connect_update_attributes(
+                &mut graph,
+                &mut pass,
+                &update,
+                (parts.source, parts.plan),
+                &rule_arguments,
+                |graph, key| attribute_producer(graph, key, 1),
+                Alive::Rows(row_count),
+            )?;
             graph.add_node(pass)
         };
         for (key, state) in &states {
             state.write(
                 &mut graph,
-                pass.output_pin_named(written_binding_of(&update, key)?)?,
+                pass.output_pin_named(binding_of(&update, key)?)?,
             )?;
         }
     }
@@ -1440,31 +1414,63 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     Ok(graph)
 }
 
-/// The binding of the buffer `kernel` writes `key` to: the next one of a double-buffered
-/// attribute's, its own buffer's otherwise.
-pub(super) fn written_binding_of<'a>(kernel: &'a Kernel, key: &AttributeKey) -> Result<&'a str> {
-    (kernel.next_bindings.iter())
-        .chain(&kernel.attribute_bindings)
+/// The binding of the buffer of `key` in `kernel`.
+pub(super) fn binding_of<'a>(kernel: &'a Kernel, key: &AttributeKey) -> Result<&'a str> {
+    (kernel.attribute_bindings.iter())
         .find(|(bound, _)| bound == key)
         .map(|(_, name)| name.as_str())
         .with_internal_context(|| format!("the kernel binds no buffer of {key:?}"))
 }
 
-/// When `kernel` double-buffers `key`, gives its `pass` the buffer it writes it to: fresh, like
-/// `buffer`, the one it reads it from, of `encoding`s.
-pub(super) fn connect_next_buffer(
+/// Wires each attribute buffer `pass`, dispatching the update `kernel`, binds, read by `read`
+/// once - a second read of a state 1 step ago would stop the state lending its buffer to the
+/// write (`276-State Entry Lending.md`) - and, for a system reading neighbours, the grid of the
+/// particles `alive` gives, built of those reads.
+pub(super) fn connect_update_attributes(
     graph: &mut DataGraph,
     pass: &mut DtnAllInOneComputePass,
     kernel: &Kernel,
-    (key, encoding): (&AttributeKey, Encoding),
-    buffer: OutputPin<TypedAtConstruction>,
+    (source, plan): (&SystemSource, &ParticleSystemPlan),
+    rule_arguments: &RuleArguments,
+    mut read: impl FnMut(&mut DataGraph, &AttributeKey) -> Result<OutputPin<TypedAtConstruction>>,
+    alive: Alive,
 ) -> Result<()> {
-    let Some((_, next)) = (kernel.next_bindings.iter()).find(|(bound, _)| bound == key) else {
+    let mut read_attributes = Vec::new();
+    for (key, binding) in &kernel.attribute_bindings {
+        let buffer = read(graph, key)?;
+        pass.input_pin(binding)?.connect(buffer.clone())?;
+        read_attributes.push((key, buffer));
+    }
+    if plan.neighbor_rules.is_empty() {
         return Ok(());
+    }
+    let neighbor_reads = (plan.neighbor_reads.iter())
+        .map(|key| {
+            let (_, buffer) = (read_attributes.iter())
+                .find(|(read, _)| *read == key)
+                .with_internal_context(|| format!("a neighbour's {key:?}, unread"))?;
+            let encoding = (plan.attributes.iter())
+                .find(|attribute| attribute.key == *key)
+                .map(|attribute| attribute.encoding)
+                .with_internal_context(|| format!("a neighbour's {key:?}, unkept"))?;
+            Ok((key.clone(), encoding, buffer.clone()))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let (_, _, position) = (neighbor_reads.iter())
+        .find(|(key, _, _)| *key == AttributeKey::Role(ElementRole::Position))
+        .internal_context("a grid over particles of no position")?;
+    let cell_size = grid_cell_size(
+        graph,
+        source,
+        &plan.neighbor_rules,
+        rule_arguments,
+        position.clone(),
+    )?;
+    let particles = GridParticles {
+        neighbor_reads,
+        alive,
     };
-    // Every slot of a living particle written: no need to clear it.
-    let next_buffer = DtnUninitializedBuffer::new(encoding, BufferLength::Like, buffer)?;
-    pass.input_pin(next)?.connect(graph.add_node(next_buffer))
+    build_grid(graph, source.dimension, cell_size, particles)?.connect(pass, kernel)
 }
 
 /// The call's argument for each rule's run-time input, by the rule and the input's slot.

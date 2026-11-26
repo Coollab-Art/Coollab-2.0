@@ -636,11 +636,11 @@ struct ForceOut { force: Vec }
 fn force(p: ForceIn, neighbors: Push) -> ForceOut { return ForceOut(neighbors.away - p.velocity); }
 ";
 
-/// What the update reads of other particles and also writes is double-buffered: `position`,
-/// integrated, and `opacity`, faded; `velocity` and `age`, written but read of each particle
-/// alone, are written in place. A system without a neighbour rule double-buffers nothing.
+/// What a neighbour's `interact` reads and `position` are copied by the grid - `position`,
+/// integrated, and `opacity`, faded, both written in place - never what each particle reads of
+/// itself alone, `velocity` and `age`. A system without a neighbour rule copies nothing.
 #[test]
-fn what_neighbours_read_and_the_update_writes_is_double_buffered() {
+fn the_grid_copies_what_the_traversal_reads_of_a_neighbour() {
     let separation = rule_with(SEPARATION, |source| {
         source.inputs = radius_inputs();
         source.needs = neighbors_within_radius();
@@ -652,24 +652,24 @@ fn what_neighbours_read_and_the_update_writes_is_double_buffered() {
     ))
     .unwrap();
     assert_eq!(plan.neighbor_rules, [ui_node_path(0, 1)]);
-    let storage = |role| {
-        (plan.attributes.iter())
-            .find(|attribute| attribute.key == AttributeKey::Role(role))
-            .map(|attribute| attribute.storage)
-    };
+    let neighbor_reads: HashSet<&AttributeKey> = plan.neighbor_reads.iter().collect();
     assert_eq!(
-        storage(ElementRole::Position),
-        Some(Storage::DoubleBuffered)
+        neighbor_reads,
+        HashSet::from([
+            &AttributeKey::Role(ElementRole::Position),
+            &AttributeKey::Role(ElementRole::Opacity)
+        ])
     );
-    assert_eq!(storage(ElementRole::Velocity), Some(Storage::ReadWrite));
-    assert_eq!(storage(ElementRole::Age), Some(Storage::ReadWrite));
-    assert_eq!(storage(ElementRole::Opacity), Some(Storage::DoubleBuffered));
+    assert!(
+        (plan.attributes.iter()).all(|attribute| attribute.storage != Storage::Folded
+            || !neighbor_reads.contains(&attribute.key))
+    );
 
     let gravity = rule(GRAVITY);
     let plan =
         plan_particle_system(&system(vec![instance(1, &gravity)], vec![population(9)])).unwrap();
     assert!(plan.neighbor_rules.is_empty());
-    assert!((plan.attributes.iter()).all(|attribute| attribute.storage != Storage::DoubleBuffered));
+    assert!(plan.neighbor_reads.is_empty());
 }
 
 fn rule(wgsl: &str) -> ReflectedRule {

@@ -3,16 +3,18 @@
 //! has no bounds - its cell as large as the largest of their radii, a live value one pass
 //! computes for every other to read (`grid_cell_size`). The particles are sorted by their cell,
 //! stably - a pool's by their `element_id` too, its slots being in no fixed order - then a pass
-//! marks where each cell's particles start and end in the sorted order, which a kernel traverses
-//! (`Entry::traversal`). The order inside a cell is thus the same on every run, and so is every
+//! marks where each cell's particles start and end in the sorted order, and copies what the
+//! traversal reads of a neighbour in that order, so a cell's particles are read from contiguous
+//! memory, and as the step found them while the update writes them in place. A kernel traverses
+//! it (`Entry::traversal`). The order inside a cell is the same on every run, and so is every
 //! sum over neighbours.
 
 use super::kernels::{
-    ALIVE, BoundInput, parameters_wgsl, role_binding, run_time_inputs, uniform_input,
+    ALIVE, BoundInput, Kernel, parameters_wgsl, role_binding, run_time_inputs, uniform_input,
 };
 use super::system::{RuleArguments, rule_argument};
 use super::system_plan::sorted;
-use super::{Dimension, RuleInstance, SystemSource, attribute_wgsl_type};
+use super::{AttributeKey, Dimension, RuleInstance, SystemSource, attribute_wgsl_type};
 use crate::data_graph::DataGraph;
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use crate::ir::*;
@@ -101,11 +103,22 @@ fn {GRID_CELL_AROUND}(cell: {cell}, around: u32) -> {cell} {{ return cell + {aro
     )
 }
 
-/// What a grid is built from: the particles' positions, and which particles there are.
+/// What a grid is built from: what the traversal reads of a neighbour, and which particles
+/// there are.
 pub(super) struct GridParticles {
-    /// Each slot's position.
-    pub position: OutputPin<TypedAtConstruction>,
+    /// Each attribute of `ParticleSystemPlan::neighbor_reads`, `position` among them, of its
+    /// encoding.
+    pub neighbor_reads: Vec<(AttributeKey, Encoding, OutputPin<TypedAtConstruction>)>,
     pub alive: Alive,
+}
+
+impl GridParticles {
+    fn position(&self) -> Result<&OutputPin<TypedAtConstruction>> {
+        (self.neighbor_reads.iter())
+            .find(|(key, _, _)| *key == AttributeKey::Role(ElementRole::Position))
+            .map(|(_, _, position)| position)
+            .internal_context("a grid over particles of no position")
+    }
 }
 
 /// Which slots hold a particle.
@@ -129,18 +142,20 @@ impl Alive {
     }
 }
 
-/// A grid built, as a kernel traversing it binds it (`GRID_BINDINGS`).
+/// A grid built, as a kernel traversing it binds it (`GRID_BINDINGS`, `Kernel::neighbor_bindings`).
 pub(super) struct Grid {
     pub cell_size: OutputPin<TypedAtConstruction>,
     pub cells: OutputPin<TypedAtConstruction>,
     pub slots: OutputPin<TypedAtConstruction>,
     pub start: OutputPin<TypedAtConstruction>,
     pub end: OutputPin<TypedAtConstruction>,
+    /// The copy, in the grid's order, of each attribute the traversal reads of a neighbour.
+    pub neighbor_reads: Vec<(AttributeKey, OutputPin<TypedAtConstruction>)>,
 }
 
 impl Grid {
-    /// Wires it into `pass`, the pass of a kernel traversing it.
-    pub(super) fn connect(&self, pass: &mut DtnAllInOneComputePass) -> Result<()> {
+    /// Wires it into `pass`, which dispatches `kernel`, a kernel traversing it.
+    pub(super) fn connect(&self, pass: &mut DtnAllInOneComputePass, kernel: &Kernel) -> Result<()> {
         let pins = [
             &self.cell_size,
             &self.cells,
@@ -151,13 +166,19 @@ impl Grid {
         for ((name, _), pin) in GRID_BINDINGS.iter().zip(pins) {
             pass.input_pin(name)?.connect(pin.clone())?;
         }
+        for (key, name) in &kernel.neighbor_bindings {
+            let (_, copy) = (self.neighbor_reads.iter())
+                .find(|(copied, _)| copied == key)
+                .with_internal_context(|| format!("the grid copies no {key:?}"))?;
+            pass.input_pin(name)?.connect(copy.clone())?;
+        }
         Ok(())
     }
 }
 
-/// The grid of `particles` this step, its cells of `cell_size` (`cell_size`): each particle's
-/// cell and slot - and in a pool its `element_id` - sorted by them, then each cell's start and
-/// end marked in its table.
+/// The grid of `particles` this step, its cells of `cell_size` (`grid_cell_size`): each
+/// particle's cell and slot - and in a pool its `element_id` - sorted by them, then each cell's
+/// start and end marked in its table, and what the traversal reads copied in that order.
 pub(super) fn build_grid(
     graph: &mut DataGraph,
     dimension: Dimension,
@@ -188,13 +209,15 @@ pub(super) fn build_grid(
         graph.add_node(sort)
     };
     let cells = sorted.output_pin_named("key_0")?;
-    let (start, end) = mark_cells(graph, &cells, &particles)?;
+    let slots = sorted.output_pin_named("values")?;
+    let (start, end, neighbor_reads) = mark_cells(graph, dimension, &cells, &slots, &particles)?;
     Ok(Grid {
         cell_size,
         cells,
-        slots: sorted.output_pin_named("values")?,
+        slots,
         start,
         end,
+        neighbor_reads,
     })
 }
 
@@ -291,7 +314,7 @@ fn grid_keys(
     cell_size: &OutputPin<TypedAtConstruction>,
     particles: &GridParticles,
 ) -> Result<OutputPins> {
-    let position = &particles.position;
+    let position = particles.position()?;
     let mut keys =
         DtnAllInOneComputePass::new(&keys_wgsl(dimension, &particles.alive)?, TextureReads::NONE)?;
     keys.label = Some("particle grid keys".to_owned());
@@ -363,22 +386,35 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 }
 
 /// The pass marking, in the table, where each cell's particles start and end among the
-/// particles sorted by cell, `cells`.
+/// particles sorted by cell - `cells`, their slots `slots` - and copying in that order what the
+/// traversal reads of a neighbour.
 fn mark_cells(
     graph: &mut DataGraph,
+    dimension: Dimension,
     cells: &OutputPin<TypedAtConstruction>,
+    slots: &OutputPin<TypedAtConstruction>,
     particles: &GridParticles,
-) -> Result<(
-    OutputPin<TypedAtConstruction>,
-    OutputPin<TypedAtConstruction>,
-)> {
-    let mut mark = DtnAllInOneComputePass::new(&mark_wgsl(), TextureReads::NONE)?;
+) -> Result<MarkedCells> {
+    let encodings: Vec<Encoding> = (particles.neighbor_reads.iter())
+        .map(|(_, encoding, _)| *encoding)
+        .collect();
+    let mut mark =
+        DtnAllInOneComputePass::new(&mark_wgsl(dimension, &encodings)?, TextureReads::NONE)?;
     mark.label = Some("particle grid".to_owned());
     let count = particles.alive.count();
     mark.invocation_count_x
         .connect(count.try_typed::<DtyCount>()?);
     mark.input_pin(GRID_COUNT)?.connect(count)?;
     mark.input_pin(GRID_CELLS)?.connect(cells.clone())?;
+    mark.input_pin(GRID_SLOTS)?.connect(slots.clone())?;
+    // Written up to the count: no need to clear them.
+    for (index, (_, encoding, attribute)) in particles.neighbor_reads.iter().enumerate() {
+        mark.input_pin(&neighbor_read(index))?
+            .connect(attribute.clone())?;
+        let copy = DtnUninitializedBuffer::new(*encoding, BufferLength::Like, attribute.clone())?;
+        mark.input_pin(&neighbor_copy(index))?
+            .connect(graph.add_node(copy))?;
+    }
     // An entry no particle's cell hashes to keeps whatever it held: the traversal knows it by
     // its start, past the count or at a particle of another cell - so the table is never
     // cleared.
@@ -386,25 +422,54 @@ fn mark_cells(
         let table = DtnUninitializedBuffer::new(
             U32,
             BufferLength::Elements(1 << GRID_TABLE_BITS),
-            particles.position.clone(),
+            particles.position()?.clone(),
         )?;
         mark.input_pin(name)?.connect(graph.add_node(table))?;
     }
     let mark = graph.add_node(mark);
+    let neighbor_reads = (particles.neighbor_reads.iter().enumerate())
+        .map(|(index, (key, _, _))| {
+            Ok((key.clone(), mark.output_pin_named(&neighbor_copy(index))?))
+        })
+        .collect::<Result<_>>()?;
     Ok((
         mark.output_pin_named(GRID_START)?,
         mark.output_pin_named(GRID_END)?,
+        neighbor_reads,
     ))
 }
 
-/// The WGSL of the pass marking each cell's start and end (`mark_cells`).
-fn mark_wgsl() -> String {
-    format!(
-        r"@group(0) @binding(0) var<storage, read> {GRID_COUNT}: u32;
-@group(0) @binding(1) var<storage, read> {GRID_CELLS}: array<u32>;
-@group(0) @binding(2) var<storage, read_write> {GRID_START}: array<u32>;
-@group(0) @binding(3) var<storage, read_write> {GRID_END}: array<u32>;
+/// The table's start and end of each cell, and the copies in the grid's order (`Grid`).
+type MarkedCells = (
+    OutputPin<TypedAtConstruction>,
+    OutputPin<TypedAtConstruction>,
+    Vec<(AttributeKey, OutputPin<TypedAtConstruction>)>,
+);
 
+/// The WGSL of the pass marking each cell's start and end (`mark_cells`), and copying each
+/// attribute of `encodings` in the grid's order.
+fn mark_wgsl(dimension: Dimension, encodings: &[Encoding]) -> Result<String> {
+    let mut copy_bindings = String::new();
+    let mut copies = String::new();
+    for (index, encoding) in encodings.iter().enumerate() {
+        let (read, copy) = (neighbor_read(index), neighbor_copy(index));
+        let ty = attribute_wgsl_type(*encoding)?;
+        copy_bindings += &format!(
+            "@group(0) @binding({}) var<storage, read> {read}: array<{ty}>;
+@group(0) @binding({}) var<storage, read_write> {copy}: array<{ty}>;
+",
+            5 + 2 * index,
+            6 + 2 * index,
+        );
+        copies += &format!("    {copy}[index] = {read}[slot];\n");
+    }
+    Ok(format!(
+        r"{aliases}@group(0) @binding(0) var<storage, read> {GRID_COUNT}: u32;
+@group(0) @binding(1) var<storage, read> {GRID_CELLS}: array<u32>;
+@group(0) @binding(2) var<storage, read> {GRID_SLOTS}: array<u32>;
+@group(0) @binding(3) var<storage, read_write> {GRID_START}: array<u32>;
+@group(0) @binding(4) var<storage, read_write> {GRID_END}: array<u32>;
+{copy_bindings}
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {{
     let index = id.x;
@@ -412,7 +477,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     let cell = {GRID_CELLS}[index];
     if index == 0u || {GRID_CELLS}[index - 1u] != cell {{ {GRID_START}[cell] = index; }}
     if index + 1u == {GRID_COUNT} || {GRID_CELLS}[index + 1u] != cell {{ {GRID_END}[cell] = index + 1u; }}
-}}
-"
-    )
+    let slot = {GRID_SLOTS}[index];
+{copies}}}
+",
+        aliases = dimension.aliases_wgsl(),
+    ))
+}
+
+/// The mark pass's binding of the `index`th attribute it copies, and of its copy.
+fn neighbor_read(index: usize) -> String {
+    format!("read{index}")
+}
+
+fn neighbor_copy(index: usize) -> String {
+    format!("copy{index}")
 }

@@ -50,9 +50,9 @@ pub struct Kernel {
     pub bound_inputs: Vec<BoundInput>,
     /// The storage buffer of each stored attribute.
     pub attribute_bindings: Vec<(AttributeKey, String)>,
-    /// The fresh buffer the update writes each double-buffered attribute to
-    /// (`Storage::DoubleBuffered`), its `attribute_bindings` read alone.
-    pub next_bindings: Vec<(AttributeKey, String)>,
+    /// The grid's copy, in its order, of each attribute a kernel traversing it reads of a
+    /// neighbour (`ParticleSystemPlan::neighbor_reads`).
+    pub neighbor_bindings: Vec<(AttributeKey, String)>,
     /// The Table's columns a seeding or a spawning kernel reads, each by the attribute it gives
     /// its particles.
     pub column_bindings: Vec<(AttributeKey, String)>,
@@ -323,19 +323,19 @@ fn compose_kernel(
             conditions: &conditions,
             written,
             attribute_bindings: &interface.attribute_bindings,
-            next_bindings: &interface.next_bindings,
+            neighbor_bindings: &interface.neighbor_bindings,
             column_bindings: &interface.column_bindings,
         })
     })?;
     // Named as the shader names them, which a user's id ending in a digit renames.
-    let written_bindings = |bindings: Vec<(AttributeKey, String)>| -> Result<_> {
+    let as_written = |bindings: Vec<(AttributeKey, String)>| -> Result<_> {
         (bindings.into_iter())
             .map(|(key, name)| Ok((key, composed.binding(&name)?.to_owned())))
             .collect::<Result<Vec<_>>>()
     };
-    let attribute_bindings = written_bindings(interface.attribute_bindings)?;
-    let next_bindings = written_bindings(interface.next_bindings)?;
-    let column_bindings = written_bindings(interface.column_bindings)?;
+    let attribute_bindings = as_written(interface.attribute_bindings)?;
+    let neighbor_bindings = as_written(interface.neighbor_bindings)?;
+    let column_bindings = as_written(interface.column_bindings)?;
     let bound_inputs = (interface.bound_inputs.into_iter())
         .map(|input| {
             let name = match input.binding {
@@ -352,7 +352,7 @@ fn compose_kernel(
         wgsl: composed.wgsl,
         bound_inputs,
         attribute_bindings,
-        next_bindings,
+        neighbor_bindings,
         column_bindings,
     })
 }
@@ -440,7 +440,7 @@ fn kernel_interface(
     }
     wgsl += &parameters_wgsl(&fields);
     let mut attribute_bindings = Vec::new();
-    let mut next_bindings = Vec::new();
+    let mut neighbor_bindings = Vec::new();
     let mut column_bindings = Vec::new();
     let mut binding_index = 1u32;
     let mut binding = || {
@@ -459,14 +459,10 @@ fn kernel_interface(
     for attribute in bound {
         let name = attribute_binding(&attribute.key, rules)?;
         // A seeding kernel writes its attribute's first value, a spawning one every attribute's.
-        // An update reads a double-buffered attribute's buffer, and writes it to the next one.
         let access = match (purpose, attribute.storage) {
             (Purpose::Seed { .. } | Purpose::Spawn { .. }, _)
             | (Purpose::Update | Purpose::PoolUpdate { .. }, Storage::ReadWrite) => "read_write",
-            (
-                Purpose::Update | Purpose::PoolUpdate { .. },
-                Storage::Folded | Storage::ReadOnly | Storage::DoubleBuffered,
-            )
+            (Purpose::Update | Purpose::PoolUpdate { .. }, Storage::Folded | Storage::ReadOnly)
             | (Purpose::Emit, _) => "read",
         };
         let ty = attribute_wgsl_type(attribute.encoding)?;
@@ -474,14 +470,6 @@ fn kernel_interface(
             "@group(0) @binding({}) var<storage, {access}> {name}: array<{ty}>;\n",
             binding(),
         );
-        if purpose.is_update() && attribute.storage == Storage::DoubleBuffered {
-            let next = format!("next_{}", local_name(&attribute.key, rules)?);
-            wgsl += &format!(
-                "@group(0) @binding({}) var<storage, read_write> {next}: array<{ty}>;\n",
-                binding(),
-            );
-            next_bindings.push((attribute.key.clone(), next));
-        }
         attribute_bindings.push((attribute.key.clone(), name));
     }
     if traverses_grid {
@@ -490,6 +478,19 @@ fn kernel_interface(
                 "@group(0) @binding({}) var<storage, read> {name}: array<{element}>;\n",
                 binding()
             );
+        }
+        for key in &plan.neighbor_reads {
+            let encoding = (plan.attributes.iter())
+                .find(|attribute| attribute.key == *key)
+                .map(|attribute| attribute.encoding)
+                .with_internal_context(|| format!("a neighbour's {key:?}, unkept"))?;
+            let name = neighbor_binding(key, rules)?;
+            wgsl += &format!(
+                "@group(0) @binding({}) var<storage, read> {name}: array<{}>;\n",
+                binding(),
+                attribute_wgsl_type(encoding)?
+            );
+            neighbor_bindings.push((key.clone(), name));
         }
     }
     if let Purpose::Seed { from_columns, .. } | Purpose::Spawn { from_columns } = purpose {
@@ -534,7 +535,7 @@ fn kernel_interface(
         prelude: wgsl,
         bound_inputs,
         attribute_bindings,
-        next_bindings,
+        neighbor_bindings,
         column_bindings,
     })
 }
@@ -560,21 +561,11 @@ enum Purpose<'a> {
     },
 }
 
-impl Purpose<'_> {
-    /// Whether it updates particles: a fixed population's or a pool's.
-    fn is_update(self) -> bool {
-        match self {
-            Purpose::Update | Purpose::PoolUpdate { .. } => true,
-            Purpose::Spawn { .. } | Purpose::Emit | Purpose::Seed { .. } => false,
-        }
-    }
-}
-
 struct KernelInterface {
     prelude: String,
     bound_inputs: Vec<BoundInput>,
     attribute_bindings: Vec<(AttributeKey, String)>,
-    next_bindings: Vec<(AttributeKey, String)>,
+    neighbor_bindings: Vec<(AttributeKey, String)>,
     column_bindings: Vec<(AttributeKey, String)>,
 }
 
@@ -599,6 +590,12 @@ fn attribute_binding(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<Stri
     Ok(format!("attribute_{}", local_name(key, rules)?))
 }
 
+/// The binding of the grid's copy of `key`, in its order, which a kernel traversing the grid
+/// reads a neighbour's `key` from.
+fn neighbor_binding(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
+    Ok(format!("neighbor_{}", local_name(key, rules)?))
+}
+
 /// [`attribute_binding`] of the role `role`, which names no rule.
 pub(super) fn role_binding(role: ElementRole) -> String {
     format!("attribute_{}", role.slot_id())
@@ -620,7 +617,7 @@ struct Entry<'a> {
     conditions: &'a HashMap<UiNodePath, PartNames>,
     written: &'a WrittenNames<'a>,
     attribute_bindings: &'a [(AttributeKey, String)],
-    next_bindings: &'a [(AttributeKey, String)],
+    neighbor_bindings: &'a [(AttributeKey, String)],
     column_bindings: &'a [(AttributeKey, String)],
 }
 
@@ -639,8 +636,8 @@ impl Entry<'_> {
         let mut body = String::new();
         if !self.plan.neighbor_rules.is_empty() {
             let neighbors = NeighborReads {
-                bindings: self.attribute_bindings,
-                at: "other",
+                bindings: self.neighbor_bindings,
+                at: "sorted",
             };
             body += &self.traversal(&self.plan.neighbor_rules, StageKind::Interact, &neighbors)?;
         }
@@ -726,7 +723,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             let local = local_name(&attribute.key, self.rules)?;
             let value = match attribute.storage {
                 Storage::Folded => self.default_wgsl(attribute)?,
-                Storage::ReadOnly | Storage::ReadWrite | Storage::DoubleBuffered => {
+                Storage::ReadOnly | Storage::ReadWrite => {
                     format!("{}[{at}]", self.binding(&attribute.key)?)
                 }
             };
@@ -758,13 +755,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     fn stores(&self, at: &str) -> Result<String> {
         let mut stores = String::new();
         for attribute in &self.plan.attributes {
-            let binding = match attribute.storage {
-                Storage::ReadWrite => self.binding(&attribute.key)?,
-                Storage::DoubleBuffered => self.next_binding(&attribute.key)?,
-                Storage::Folded | Storage::ReadOnly => continue,
-            };
+            if attribute.storage != Storage::ReadWrite {
+                continue;
+            }
             stores += &format!(
-                "    {binding}[{at}] = {};\n",
+                "    {}[{at}] = {};\n",
+                self.binding(&attribute.key)?,
                 local_name(&attribute.key, self.rules)?
             );
         }
@@ -930,7 +926,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             .with_internal_context(|| format!("a neighbour's {key:?}, unkept"))?;
         match attribute.storage {
             Storage::Folded => self.default_wgsl(attribute),
-            Storage::ReadOnly | Storage::DoubleBuffered => {
+            Storage::ReadOnly | Storage::ReadWrite => {
                 let name = (neighbors.bindings.iter())
                     .find(|(candidate, _)| candidate == key)
                     .map(|(_, name)| name.as_str())
@@ -941,9 +937,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                     neighbors.at
                 ))
             }
-            Storage::ReadWrite => Err(internal_error!(
-                "a neighbour's {key:?} read where the update writes it in place"
-            )),
         }
     }
 
@@ -1169,15 +1162,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             .find(|(candidate, _)| candidate == key)
             .map(|(_, name)| name.as_str())
             .with_internal_context(|| format!("{key:?} has no buffer"))?;
-        self.written.prelude_item(name)
-    }
-
-    /// The written name of the fresh buffer the update writes the double-buffered `key` to.
-    fn next_binding(&self, key: &AttributeKey) -> Result<&str> {
-        let name = (self.next_bindings.iter())
-            .find(|(candidate, _)| candidate == key)
-            .map(|(_, name)| name.as_str())
-            .with_internal_context(|| format!("{key:?} has no next buffer"))?;
         self.written.prelude_item(name)
     }
 
@@ -1767,8 +1751,8 @@ fn force(p: ForceIn, neighbors: Jostle) -> ForceOut { return ForceOut(neighbors.
 ";
 
     /// The update traversing the grid validates in both dimensions - the 27 cells around a
-    /// particle in 3D, which no system runs yet - reading its radius, writing `position` to a
-    /// fresh buffer since neighbours read it, `velocity` in place.
+    /// particle in 3D, which no system runs yet - reading its radius, and the grid's copy of the
+    /// neighbours' `position`, their `opacity` folded.
     #[test]
     fn the_update_traverses_the_grid_in_both_dimensions() {
         let jostle = rule_with(JOSTLE, "radius", |source| {
@@ -1789,9 +1773,10 @@ fn force(p: ForceIn, neighbors: Jostle) -> ForceOut { return ForceOut(neighbors.
             let kernel = update_kernel(&source, &plan).unwrap();
             verify_valid(&kernel);
             assert_eq!(kernel.bound_inputs.len(), 1, "{:?}", kernel.bound_inputs);
-            let next: Vec<&AttributeKey> =
-                kernel.next_bindings.iter().map(|(key, _)| key).collect();
-            assert_eq!(next, [&AttributeKey::Role(ElementRole::Position)]);
+            let neighbor_reads: Vec<&AttributeKey> = (kernel.neighbor_bindings.iter())
+                .map(|(key, _)| key)
+                .collect();
+            assert_eq!(neighbor_reads, [&AttributeKey::Role(ElementRole::Position)]);
         }
     }
 

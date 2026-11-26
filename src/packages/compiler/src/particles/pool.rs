@@ -12,7 +12,7 @@
 //! Table and the Table spawners' presizing, `283-Spawn from Table and Deaths Table.md`.
 
 use super::drawn::{DrawnSources, drawn_columns, drawn_contract, drawn_output_id, drawn_particles};
-use super::grid::{Alive, GridParticles, build_grid, grid_cell_size};
+use super::grid::Alive;
 use super::kernels::{
     ADDED, ALIVE, ALIVE_COUNT, BIRTHS, BIRTHS_PRESIZED, COPIED_COUNT, COUNTERS, DEAD, DEAD_COUNT,
     DEATHS_COUNT, FIRST_SLOT, FRAME_START, GROWN_BY, Kernel, NEXT_ALIVE, NEXT_ALIVE_COUNT,
@@ -21,8 +21,8 @@ use super::kernels::{
     spawner_births, stored_roles,
 };
 use super::system::{
-    BufferState, PoolTableSpawner, RuleArguments, connect_next_buffer, connect_random_seeds,
-    rule_argument, seconds, takes_field, written_binding_of,
+    BufferState, PoolTableSpawner, RuleArguments, binding_of, connect_random_seeds,
+    connect_update_attributes, rule_argument, seconds, takes_field,
 };
 use super::system_plan::sorted;
 use super::{
@@ -566,19 +566,19 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     let update = {
         let kernel = pool_update_kernel(parts.source, parts.plan)?;
         let mut update = kernel_inputs.pass(&kernel, "particle update")?;
-        // The particles alive once born, which the grid holds.
-        let (alive_for_grid, alive_count_for_grid) = (alive.clone(), alive_count.clone());
         update
             .invocation_count_x
             .connect(alive_count.try_typed::<DtyCount>()?);
-        update.input_pin(ALIVE_COUNT)?.connect(alive_count)?;
+        update
+            .input_pin(ALIVE_COUNT)?
+            .connect(alive_count.clone())?;
         // Written up to its count: no need to clear it.
         let next_alive = graph.add_node(DtnUninitializedBuffer::new(
             SLOT,
             BufferLength::Like,
             alive.clone(),
         )?);
-        update.input_pin(ALIVE)?.connect(alive)?;
+        update.input_pin(ALIVE)?.connect(alive.clone())?;
         update.input_pin(NEXT_ALIVE)?.connect(next_alive)?;
         update
             .input_pin(NEXT_ALIVE_COUNT)?
@@ -604,39 +604,25 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
                 update.count_bounded_by(DEATHS_COUNT, &deaths_binding(*role))?;
             }
         }
-        for (key, binding) in &kernel.attribute_bindings {
-            let buffer = attribute(&attributes, key)?;
-            update.input_pin(binding)?.connect(buffer.clone())?;
-            let (encoding, _) = (states.attributes.iter())
-                .find(|(stored, _)| stored == key)
-                .map(|(_, state)| state)
-                .with_internal_context(|| format!("{key:?} has no state"))?;
-            connect_next_buffer(&mut graph, &mut update, &kernel, (key, *encoding), buffer)?;
-        }
-        if !parts.plan.neighbor_rules.is_empty() {
-            let position = attribute(&attributes, &AttributeKey::Role(ElementRole::Position))?;
-            let cell_size = grid_cell_size(
-                &mut graph,
-                parts.source,
-                &parts.plan.neighbor_rules,
-                &rule_arguments,
-                position.clone(),
-            )?;
-            let particles = GridParticles {
-                position,
-                alive: Alive::List {
-                    alive: alive_for_grid,
-                    alive_count: alive_count_for_grid,
-                    element_id: attribute(&attributes, &AttributeKey::Role(ElementRole::Id))?,
-                },
-            };
-            build_grid(&mut graph, parts.source.dimension, cell_size, particles)?
-                .connect(&mut update)?;
-        }
+        // The particles alive once born, which the grid holds.
+        let grid_alive = Alive::List {
+            alive,
+            alive_count,
+            element_id: attribute(&attributes, &AttributeKey::Role(ElementRole::Id))?,
+        };
+        connect_update_attributes(
+            &mut graph,
+            &mut update,
+            &kernel,
+            (parts.source, parts.plan),
+            &rule_arguments,
+            |_, key| attribute(&attributes, key),
+            grid_alive,
+        )?;
         let written = graph.add_node(update);
         for attribute in &parts.plan.attributes {
-            if attribute.storage.is_updated() {
-                let binding = written_binding_of(&kernel, &attribute.key)?;
+            if attribute.storage == Storage::ReadWrite {
+                let binding = binding_of(&kernel, &attribute.key)?;
                 attributes.insert(attribute.key.clone(), written.output_pin_named(binding)?);
             }
         }
@@ -1039,6 +1025,7 @@ mod tests {
             evolve_compositions: BTreeMap::new(),
             kills: Vec::new(),
             neighbor_rules: Vec::new(),
+            neighbor_reads: Vec::new(),
         }
     }
 
