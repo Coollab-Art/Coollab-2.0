@@ -1157,27 +1157,138 @@ fn lending_chain_module() -> Arc<Module> {
 fn a_fresh_buffer_like_an_unchanging_one_is_written_in_place_every_step() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(fresh_copy_module()).unwrap();
-    let mut frame = |runtime: &mut Runtime| {
-        let (counted, ()) = counted(runtime, |runtime| step(runtime, &mut simulation));
-        let outputs = runtime
-            .render::<Await>(&simulation, &roles_at(size()), None)
-            .unwrap()
-            .into_done()
-            .unwrap();
-        let [Data::Option(Some(values))] = &outputs[..] else {
-            panic!("nothing read back: {outputs:?}");
-        };
-        let Data::Buffer(values) = &**values else {
-            panic!("not a buffer read back: {values:?}");
-        };
-        (values.elements::<f32>().unwrap().to_vec(), counted)
-    };
-    let (values, _) = frame(&mut runtime);
+    let (values, _) = stepped_buffer(&mut runtime, &mut simulation);
     assert_eq!(values, [1.0; 4]);
-    let (values, counted) = frame(&mut runtime);
+    let (values, counted) = stepped_buffer(&mut runtime, &mut simulation);
     assert_eq!(values, [2.0; 4]);
     assert_eq!(counted.get(Counter::BufferCopies), 0);
 }
+
+/// One step counted, then the render reading back its one buffer.
+fn stepped_buffer(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+) -> (Vec<f32>, crate::CounterSnapshot) {
+    let (counted, ()) = counted(runtime, |runtime| step(runtime, simulation));
+    let outputs = runtime
+        .render::<Await>(simulation, &roles_at(size()), None)
+        .unwrap()
+        .into_done()
+        .unwrap();
+    let [Data::Option(Some(values))] = &outputs[..] else {
+        panic!("nothing read back: {outputs:?}");
+    };
+    let Data::Buffer(values) = &**values else {
+        panic!("not a buffer read back: {values:?}");
+    };
+    (values.elements::<f32>().unwrap().to_vec(), counted)
+}
+
+/// A pass filling a fresh buffer, then one writing it in place, keyed by a
+/// stored value the first does not read: the first's key moves with every
+/// step, so the store keeping its output would never find it again, and only
+/// make the second copy it every step.
+#[test]
+fn a_pass_filling_a_fresh_buffer_hands_it_to_the_pass_writing_it() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(filled_fresh_module()).unwrap();
+    set_int(&mut simulation, "invocations", VALUE_COUNT);
+    let (values, _) = stepped_buffer(&mut runtime, &mut simulation);
+    assert_eq!(values, [2.0; 4]);
+    let (values, counted) = stepped_buffer(&mut runtime, &mut simulation);
+    assert_eq!(values, [2.0; 4]);
+    assert_eq!(counted.get(Counter::BufferCopies), 0);
+}
+
+/// A fresh buffer (op 7) filled with ones by `ONES_WGSL` (op 8), plus one by
+/// `ADD_ONE_WGSL` over the stored `invocations` of them (op 10), written to a
+/// state (op 11), read back 0 steps ago (op 13).
+fn filled_fresh_module() -> Arc<Module> {
+    const VALUES: StateId = StateId(0);
+    let mut functions = ModuleBuilder::new();
+    let seed = {
+        let mut pool = Pool::default();
+        let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
+        functions
+            .add(FunctionCode {
+                operations: vec![
+                    count_of(length),
+                    Operation::ZeroedBuffer(OpZeroedBuffer {
+                        element: Encoding::Number(FloatWidth::F32),
+                        length: BufferLength::Count(InputPin::new(output_of(0))),
+                    }),
+                ],
+                constants: pool.constants,
+                outputs: vec![FunctionOutput::untyped(output_of(1))],
+                ..FunctionCode::default()
+            })
+            .unwrap()
+    };
+    let mut pool = Pool::default();
+    let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
+    let invocations = stored(&mut pool, "invocations", DataType::INTEGER);
+    let zero = constant(&mut pool, Value::Integer(IntegerValue(0)));
+    let operations = vec![
+        compute_shader(ADD_ONE_WGSL),        // 0
+        layout(vec![storage_buffer(false)]), // 1
+        pipeline(0, 1),                      // 2
+        compute_shader(ONES_WGSL),           // 3
+        layout(vec![storage_buffer(false)]), // 4
+        pipeline(3, 4),                      // 5
+        count_of(value_count),               // 6
+        Operation::UninitializedBuffer(OpUninitializedBuffer {
+            element: Encoding::Number(FloatWidth::F32),
+            length: BufferLength::Count(InputPin::new(output_of(6))),
+        }), // 7
+        add_one_with(output_of(5), output_of(7), output_of(6)), // 8
+        count_of(invocations),               // 9
+        add_one_with(output_of(2), output_of(8), output_of(9)), // 10
+        Operation::StateWrite(OpStateWrite {
+            id: VALUES,
+            next: UntypedInputPin {
+                from: output_of(10),
+            },
+            seed_arguments: Vec::new(),
+        }), // 11
+        Operation::StateRead(OpStateRead {
+            id: VALUES,
+            steps_ago: InputPin::new(zero),
+            seed_arguments: Vec::new(),
+            roles: ForwardedRoles::default(),
+        }), // 12
+        Operation::ReadBack(OpReadBack {
+            data: vec![UntypedInputPin {
+                from: output_of(12),
+            }],
+        }), // 13
+    ];
+    let entry = FunctionCode {
+        operations,
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        outputs: vec![FunctionOutput::untyped(output_of(13))],
+        states: BTreeMap::from([(
+            VALUES,
+            StateDeclaration {
+                data_type: DataType::NUMBER_BUFFER,
+                history_depth: NonZeroUsize::MIN,
+                seed,
+                seeded_together_with: Vec::new(),
+            },
+        )]),
+        ..FunctionCode::default()
+    };
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+const ONES_WGSL: &str = r"
+@group(0) @binding(0) var<storage, read_write> values: array<f32>;
+
+@compute @workgroup_size(1)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    values[id.x] = 1.0;
+}
+";
 
 /// A buffer state of `VALUE_COUNT` zeros read 1 step ago (op 3), plus one by
 /// `PLUS_ONE_INTO_WGSL` into a fresh buffer (op 7) made like a constant one

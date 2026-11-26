@@ -791,6 +791,8 @@ impl FunctionAnalysis {
                 is_root: &is_root,
                 consumers: &consumers,
                 leaves_moving_keys: &leaves_moving_keys(function, &callee_leaves),
+                moves_every_step: &keys_moving_every_step(function),
+                reachable_by_an_output: &every_output_masks[scope_index(PullScope::Render)].decided,
                 read_while_deciding: &read_while_deciding,
                 lends_its_entry: &lends_its_entry,
                 between_lent_entry_and_write: &between_lent_entry_and_write,
@@ -912,6 +914,9 @@ struct OpAnalyses<'a> {
     is_root: &'a [bool],
     consumers: &'a [Vec<OpIndex>],
     leaves_moving_keys: &'a [HashSet<Leaf>],
+    moves_every_step: &'a [bool],
+    /// What a render may decide: the ops some output depends on.
+    reachable_by_an_output: &'a [bool],
     read_while_deciding: &'a [bool],
     lends_its_entry: &'a [bool],
     between_lent_entry_and_write: &'a [bool],
@@ -924,6 +929,11 @@ struct OpAnalyses<'a> {
 /// consumer's (`leaves_moving_keys`), unless it is in a lending chain
 /// (`LendingChain`). Never a fresh allocation's (`KeyKind::Fresh`), which
 /// holds nothing worth keeping.
+///
+/// A key moving with every step (`keys_moving_every_step`) stays valid
+/// within its step alone: only a consumer a render may run re-reads it.
+/// Kept for one running in steps alone, it would never be found again, and
+/// would make that consumer copy it to write it.
 fn publishing_ops(function: &Function, analyses: &OpAnalyses) -> Vec<bool> {
     function
         .code
@@ -944,10 +954,36 @@ fn publishing_ops(function: &Function, analyses: &OpAnalyses) -> Vec<bool> {
                     || (!analyses.between_lent_entry_and_write[index]
                         && analyses.consumers[index].iter().any(|consumer| {
                             let leaves = analyses.leaves_moving_keys;
-                            !leaves[consumer.0].is_subset(&leaves[index])
+                            (!analyses.moves_every_step[index]
+                                || analyses.reachable_by_an_output[consumer.0])
+                                && !leaves[consumer.0].is_subset(&leaves[index])
                         })))
         })
         .collect()
+}
+
+/// Each op whose key moves with every step of its call: a fresh allocation
+/// (`KeyKind::Fresh`, keyed by the steps its call ran), or one chaining the
+/// key of such an op. Not an op keyed by what it gives (`KeyKind::Output`),
+/// nor one making calls, keyed by its callees' outputs: neither chains its
+/// operands' keys.
+fn keys_moving_every_step(function: &Function) -> Vec<bool> {
+    let operations = &function.code.operations;
+    // In index order, so an op's operands are done before it.
+    let mut moves = vec![false; operations.len()];
+    for (index, operation) in operations.iter().enumerate() {
+        moves[index] = match operation.key_kind() {
+            Some(KeyKind::Fresh) => true,
+            Some(
+                KeyKind::Pure
+                | KeyKind::AudioCapture
+                | KeyKind::FileVersion { .. }
+                | KeyKind::TableVersion { .. },
+            ) => (operation.input_operations().iter()).any(|operand| moves[operand.0]),
+            Some(KeyKind::Output) | None => false,
+        };
+    }
+    moves
 }
 
 /// `FunctionAnalysis::lending_chains`: one per read lending its entry.
