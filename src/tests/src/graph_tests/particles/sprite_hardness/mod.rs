@@ -1,12 +1,12 @@
-//! `DtnParticleSprites`'s `hardness`, the root's input each variant gives: at 0 each disc fades
+//! `DtnParticleSprites`'s `hardness`, the root's input each variant gives: at 0 each disk fades
 //! from its centre to its edge, at 1 it is solid up to its edge, anti-aliased over about a pixel.
-//! The discs range from a few pixels to a quarter of the image's height across, so both the
+//! The disks range from a few pixels to a quarter of the image's height across, so both the
 //! smallest and the largest show the difference; the two overlapping ones add up their light.
 
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
-use compiler::particles::DtnParticleSprites;
+use compiler::particles::{DtnParticleSprites, SpriteShape};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::*;
@@ -25,6 +25,9 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let mut sprites = DtnParticleSprites::new(table)?;
         sprites.particles.connect(points)?;
         sprites.hardness.connect(hardness);
+        sprites
+            .shape
+            .connect(graph.add_node(DtnConstant::new(SpriteShape::default())));
         graph.add_node(sprites)
     };
     graph.set_output(sprites);

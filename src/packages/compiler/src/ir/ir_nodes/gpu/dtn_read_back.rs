@@ -21,8 +21,9 @@ pub struct DtnReadBack {
 }
 
 impl DtnReadBack {
-    /// Reads back a `data_type`: a buffer, a Bundle of buffers - a Table
-    /// with no table-wide member - or a count. Our bug otherwise.
+    /// Reads back a `data_type`: a buffer, a Bundle of buffers - a Table,
+    /// its table-wide single values passed as they are - or a count. Our bug
+    /// otherwise.
     pub fn new(data_type: DataType) -> Result<Self> {
         verify_readable(&data_type)?;
         Ok(Self {
@@ -37,7 +38,8 @@ impl DtnReadBack {
     }
 }
 
-/// Errs on a `data_type` of any part but buffers, unless it is a count.
+/// Errs on a `data_type` of any part but buffers and single values, unless it
+/// is a count.
 fn verify_readable(data_type: &DataType) -> Result<()> {
     if *data_type == DataType::COUNT {
         return Ok(());
@@ -47,8 +49,8 @@ fn verify_readable(data_type: &DataType) -> Result<()> {
     })?;
     for leaf in slot_type.leaf_types() {
         match leaf.shape() {
-            Shape::Buffer => {}
-            Shape::Single | Shape::Image | Shape::Volume => {
+            Shape::Buffer | Shape::Single => {}
+            Shape::Image | Shape::Volume => {
                 return Err(internal_error!(
                     "only buffers or a count are read back, not a {data_type}, which holds a {leaf:?}"
                 ));

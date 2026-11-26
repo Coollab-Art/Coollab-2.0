@@ -5,8 +5,8 @@ use runtime::operations::prelude::EnumDataType;
 use serde::{Deserialize, Serialize};
 
 use slots::{
-    Encoding, EnumValueBridge, Member, OutputSlotContract, Produces, SimpleType, SlotId, SlotType,
-    Table, TypeKind,
+    Encoding, EnumValueBridge, Member, OptionId, OutputContent, OutputSlotContract, Produces,
+    SimpleType, SlotId, SlotType, Table, TypeKind,
 };
 use utils::Result;
 
@@ -53,11 +53,16 @@ pub(super) fn shape_member() -> Result<Member> {
 
 /// The output contract of [`shape_member`].
 pub(super) fn shape_member_contract() -> Result<OutputSlotContract> {
-    Ok(OutputSlotContract::new(
+    let mut contract = OutputSlotContract::new(
         SlotId::new(SHAPE_MEMBER)?,
         SimpleType::single(TypeKind::Enum),
         Produces::Fixed(Encoding::Enum),
-    ))
+    );
+    if let OutputContent::Simple(simple) = &mut contract.content {
+        simple.options =
+            OptionId::normalized_distinct(ParticleShape::labels().iter().copied(), &[]);
+    }
+    Ok(contract)
 }
 
 /// `table`'s member holding its particles' shape ([`shape_member`]), if it has one.

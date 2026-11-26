@@ -40,7 +40,7 @@ pub use roles::{
     role_default_wgsl, role_encoding,
 };
 pub use shape::{DtyParticleShape, ParticleShape};
-pub use sprites::DtnParticleSprites;
+pub use sprites::{DtnParticleSprites, DtySpriteShape, SpriteShape};
 pub use system::{
     ColumnOverride, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, ParticleTableSpawner, highest_min_rate,

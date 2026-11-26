@@ -1,6 +1,6 @@
 //! `DtnParticleSprites`' image composited over the test pattern, as a layer is over the one below:
-//! the pattern shows through between the discs, where the sprites' image is transparent. The
-//! opaque disc on the right hides it, white. The two half-opaque discs on the left show it dimmed
+//! the pattern shows through between the disks, where the sprites' image is transparent. The
+//! opaque disk on the right hides it, white. The two half-opaque disks on the left show it dimmed
 //! under their light, and where they overlap their light adds up, brighter, the pattern dimmed
 //! again.
 
@@ -10,7 +10,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment, TextureReads};
 use compiler::image::ADDED_LIGHT_ENCODING;
 use compiler::ir::*;
-use compiler::particles::DtnParticleSprites;
+use compiler::particles::{DtnParticleSprites, SpriteShape};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
@@ -21,13 +21,16 @@ use std::sync::Arc;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let pattern = load_horizontal_pattern(&mut graph);
-    let (discs, table) = discs(&mut graph)?;
+    let (disks, table) = disks(&mut graph)?;
     let sprites = {
         let mut sprites = DtnParticleSprites::new(table)?;
-        sprites.particles.connect(discs)?;
+        sprites.particles.connect(disks)?;
         sprites
             .hardness
             .connect(graph.add_node(DtnConstant::new(DtnParticleSprites::DEFAULT_HARDNESS)));
+        sprites
+            .shape
+            .connect(graph.add_node(DtnConstant::new(SpriteShape::default())));
         graph.add_node(sprites)
     };
     let sprites_over_pattern = over(&mut graph, sprites, pattern)?;
@@ -66,7 +69,7 @@ fn over(
 }
 
 /// `CSV` parsed into a Table, its columns playing the roles they are named after, and its type.
-fn discs(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+fn disks(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |role: ElementRole, kind| -> Result<Member> {
         Ok(Member {
             id: role.slot_id(),

@@ -2,10 +2,7 @@
 
 use super::roles::column_playing;
 use super::shape::shape_member_of;
-use super::{
-    Dimension, DtyParticleShape, ParticleShape, attribute_wgsl_type, role_default_wgsl,
-    role_encoding,
-};
+use super::{Dimension, ParticleShape, attribute_wgsl_type, role_default_wgsl, role_encoding};
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
     DtnInitialColorAttachment, DtnMeshPass, TextureReads, UniformFields, enum_position_constant,
@@ -19,7 +16,10 @@ use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::prelude::{ColorValue, IntegerValue, NormalizedValue, Value};
-use slots::{Bundle, ElementRole, Encoding, InheritedRole, IntWidth, NormalizedWidth, Role, Table};
+use slots::{
+    Bundle, ElementRole, Encoding, EnumValueBridge, InheritedRole, IntWidth, NormalizedWidth, Role,
+    Table,
+};
 use utils::{Result, user_error};
 
 /// The roles a sprite reads, each from the column playing it, else its default
@@ -30,6 +30,16 @@ const READ_ROLES: [ElementRole; 4] = [
     ElementRole::Opacity,
     ElementRole::Size,
 ];
+
+/// What [`DtnParticleSprites`] draws each row as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, EnumValueBridge, EnumDataType)]
+pub enum SpriteShape {
+    /// The shape its Table carries - a particle Table its system's - else a disk.
+    #[default]
+    Particles,
+    Disk,
+    Box,
+}
 
 /// Draws each row of a Table as a [`ParticleShape`] - a disk, stretched into an ellipse when its
 /// sides differ, or an axis-aligned rectangle - soft or crisp as its `hardness` says, its light
@@ -55,9 +65,9 @@ pub struct DtnParticleSprites {
     /// 0 fades each shape from its centre to its edge, 1 draws it solid, its edge anti-aliased
     /// over about a pixel.
     pub hardness: InputPin<DtyNormalized>,
-    /// What it draws each row as, fed by a wire only: unwired, the shape its Table carries - a
-    /// particle Table its system's - else a disk.
-    pub particle_shape: InputPin<DtyParticleShape>,
+    /// What it draws each row as: by default the shape its Table carries - a particle Table its
+    /// system's - else a disk.
+    pub shape: InputPin<DtySpriteShape>,
     table: Table,
 }
 
@@ -87,7 +97,7 @@ impl DtnParticleSprites {
                 .with_role(Role::Inherited(InheritedRole::render_size())),
             hardness: InputPin::new("hardness")
                 .with_default(Value::Normalized(Self::DEFAULT_HARDNESS)),
-            particle_shape: InputPin::new("particle_shape"),
+            shape: InputPin::new("shape"),
             table,
         })
     }
@@ -109,15 +119,16 @@ impl TypedDataNode for DtnParticleSprites {
             member.bundle.connect(particles.clone())?;
             Ok(graph.add_node(member))
         };
-        let shape_position = {
-            let shape = match (self.particle_shape.producer(), shape_member_of(&self.table)) {
-                (Some(wired), _) => wired.into_output_pin(),
-                (None, Some(carried)) => member(graph, &carried.id)?,
-                (None, None) => graph
+        let drawn_shape_position =
+            enum_position_pin::<SpriteShape>(graph, self.shape.require_producer()?)?;
+        let particles_shape_position = {
+            let carried = match shape_member_of(&self.table) {
+                Some(carried) => member(graph, &carried.id)?,
+                None => graph
                     .add_node(DtnConstant::new(ParticleShape::default()))
                     .into_output_pin(),
             };
-            enum_position_pin::<ParticleShape>(graph, shape)?
+            enum_position_pin::<ParticleShape>(graph, carried)?
         };
         let mut read = Vec::new();
         for role in READ_ROLES {
@@ -164,8 +175,13 @@ impl TypedDataNode for DtnParticleSprites {
                 None,
             )?;
             pass.input_pin("hardness")?.connect(hardness)?;
-            pass.declare_uniform_field("shape", Encoding::Integer(IntWidth::I32), None)?;
-            pass.input_pin("shape")?.connect(shape_position)?;
+            for (field, position) in [
+                ("drawn_shape", drawn_shape_position),
+                ("particles_shape", particles_shape_position),
+            ] {
+                pass.declare_uniform_field(field, Encoding::Integer(IntWidth::I32), None)?;
+                pass.input_pin(field)?.connect(position)?;
+            }
             for (role, id) in &read {
                 pass.input_pin(role.slot_id().as_str())?
                     .connect(member(graph, id)?)?;
@@ -200,8 +216,10 @@ const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
 /// where an interpolated corner would not be.
 fn vertex_wgsl(read: &[(ElementRole, slots::SlotId)]) -> Result<String> {
     let mut wgsl = String::from(
-        "struct Parameters { width_in_pixels: f32, height_in_pixels: f32, hardness: f32, shape: i32 }\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n",
+        "struct Parameters { width_in_pixels: f32, height_in_pixels: f32, hardness: f32, drawn_shape: i32, particles_shape: i32 }\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n",
     );
+    wgsl += &enum_position_constants_wgsl::<ParticleShape>("SHAPE");
+    wgsl += &enum_position_constants_wgsl::<SpriteShape>("DRAWN");
     for (binding, (role, _)) in read.iter().enumerate() {
         wgsl += &format!(
             "@group(0) @binding({}) var<storage, read> {}: array<{}>;\n",
@@ -250,10 +268,17 @@ fn main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     sprite.half_size_in_pixels = half_size * pixels_per_unit;
     sprite.color = vec4f(particle_color.rgb, particle_color.a * particle_opacity);
     sprite.hardness = parameters.hardness;
-    sprite.shape = parameters.shape;
+    // The particles' own shape, unless it draws one of its own.
+    sprite.shape = parameters.particles_shape;
+    if parameters.drawn_shape == {drawn_disk} {{ sprite.shape = {disk}; }}
+    if parameters.drawn_shape == {drawn_box} {{ sprite.shape = {box_constant}; }}
     return sprite;
 }}
-"
+",
+        drawn_disk = enum_position_constant("DRAWN", SpriteShape::Disk),
+        drawn_box = enum_position_constant("DRAWN", SpriteShape::Box),
+        disk = enum_position_constant("SHAPE", ParticleShape::Disk),
+        box_constant = enum_position_constant("SHAPE", ParticleShape::Box),
     );
     Ok(wgsl)
 }

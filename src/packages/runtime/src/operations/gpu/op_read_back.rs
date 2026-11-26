@@ -5,7 +5,8 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 
 /// What the GPU computed, on the CPU: buffers - their counted elements, when
-/// the GPU counted them - and counts, as `Integer`s, one output per input,
+/// the GPU counted them - and counts, as `Integer`s, beside the single values
+/// a Table holds for its whole, as they are, one output per input,
 /// each an option, holding nothing before the first readback landed.
 /// Its readbacks are one job, all copied in one submit, so every output is of
 /// one step: a Table's columns read back together keep one length. The job is
@@ -17,7 +18,7 @@ use crate::prelude::*;
 /// `277-GPU Counts and Readback Jobs.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpReadBack {
-    /// Each a buffer or a count.
+    /// Each a buffer, a count or a single value.
     pub data: Vec<UntypedInputPin>,
 }
 
@@ -35,6 +36,7 @@ impl ExecuteJob for OpReadBack {
                     Data::Count(count) => {
                         ReadbackOutput::Count(count.record_readback(&mut ctx.frame_context())?)
                     }
+                    value @ Data::Value(_) => ReadbackOutput::on_the_cpu(value),
                     other => {
                         return Err(internal_error!(
                             "only a buffer or a count is read back, not a {}",

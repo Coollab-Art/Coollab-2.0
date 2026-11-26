@@ -70,6 +70,11 @@ pub(crate) enum ReadbackOutput {
 }
 
 impl ReadbackOutput {
+    /// The output of `data` the CPU already holds - a Table's single value - read as it is.
+    pub(crate) fn on_the_cpu(data: Data) -> Self {
+        ReadbackOutput::Read(landed(data))
+    }
+
     /// Its output, once read.
     fn poll_read(&mut self, context: &mut Context<'_>) -> Poll<Result<()>> {
         let read = match self {

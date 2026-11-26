@@ -43,7 +43,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 ### All changes
 
 - 🟦 A particle's size replaces its radius: the sides of the box it fits in, so particles can be ellipses and rectangles. Init Size gives the size each is born with, as a Table's `size` column does, and Size over Life grows or shrinks it over their life, a multiplier from 1 to 0 by default
-- ✨ A particle scene's particles are disks or boxes - its Shape, in the Inspector when no node is selected - which Sprites draws by default wherever the particles go, a graph receiving them included, an ellipse or a rectangle of each particle's size; a shape wired into Sprites draws them as another
+- ✨ A particle scene's particles are disks or boxes - its Shape, in the Inspector when no node is selected - which Sprites draws by default wherever the particles go, a graph receiving them included, an ellipse or a rectangle of each particle's size; Sprites' own Shape, Particles by default, draws them as a Disk or a Box instead
 - ✨ A new nodes menu: search nodes by name, keyword or category, or browse tabs by what they work on (Images, Text, Math, Events, Tables, Particles, Inputs & Outputs), images sorted into generators, modifiers, renderers, transitions and blends, then by category, particle rules by what they drive. Your project's own scenes sit beside the library's. Dropping a wire shows only the nodes it can connect to, and a search still lists the others, greyed out, with why on hover
 - 🤏 A scene's name, categories, keywords and description are edited in the Inspector when no node is selected; its categories decide where the nodes menu lists it
 - 🐛 A node dropped onto a wire goes in by the pins that take the wire, and not at all when none does
