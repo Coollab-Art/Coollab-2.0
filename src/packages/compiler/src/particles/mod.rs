@@ -85,7 +85,7 @@ pub struct ParticleRuleSource {
 
 /// The most [`ParticleRuleSource::iterations`] a rule may ask: each is a pass over the particles
 /// in every step of a system reading neighbours in its constraints, a pass of its own in the
-/// compiled graph, which this bounds the growth of.
+/// compiled graph, which this bounds the growth of (`300-Particle Constraints and Collision.md`).
 pub const MAX_ITERATIONS: u32 = 16;
 
 /// A structure a rule reads besides its own particle, which its system builds each step and
