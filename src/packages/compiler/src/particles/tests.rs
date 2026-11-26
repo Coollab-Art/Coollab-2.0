@@ -649,10 +649,8 @@ fn force(p: ForceIn, neighbors: Neighborhood) -> ForceOut {
 }
 ";
 
-const RADIUS: &str = r#"{"id": "radius", "type": {"kind": "Number"}, "default": 0.1}"#;
-
-fn neighborly(wgsl: &str, needs: &[&str]) -> Result<ReflectedRule> {
-    let mut source = source(wgsl, &[RADIUS], &[]);
+fn neighbor_rule(wgsl: &str, needs: &[&str]) -> Result<ReflectedRule> {
+    let mut source = source(wgsl, &[RADIUS_INPUT], &[]);
     source.needs = (needs.iter())
         .map(|radius| Need::Neighbors { radius: id(radius) })
         .collect();
@@ -663,7 +661,7 @@ fn neighborly(wgsl: &str, needs: &[&str]) -> Result<ReflectedRule> {
 /// and fields, taken by `force`; the radius it needs is used whatever its stages do with it.
 #[test]
 fn interact_reads_its_input_and_force_takes_its_sum() {
-    let rule = neighborly(NEIGHBORLY, &["radius"]).unwrap();
+    let rule = neighbor_rule(NEIGHBORLY, &["radius"]).unwrap();
     let interact = rule.stage(StageKind::Interact).unwrap();
     assert_eq!(
         interact.input.as_ref().unwrap().fields,
@@ -674,7 +672,7 @@ fn interact_reads_its_input_and_force_takes_its_sum() {
     );
     assert!(interact.output.is_none());
     let neighbors = rule.neighbors.as_ref().unwrap();
-    assert_eq!(neighbors.consumer, StageKind::Force);
+    assert_eq!(neighbors.sum_taker, StageKind::Force);
     assert_eq!(neighbors.sum.fields, ["offset", "count"]);
     let radius = &rule.inputs(Dimension::Two).unwrap()[0];
     assert_eq!(radius.contract.used_when, None);
@@ -686,43 +684,37 @@ fn interact_reads_its_input_and_force_takes_its_sum() {
 /// else, a sum whose field does not add up.
 #[test]
 fn neighbour_rules_that_disagree_with_themselves_are_refused() {
-    assert!(neighborly(NEIGHBORLY, &["radius"]).is_ok());
-    assert!(neighborly(NEIGHBORLY, &[]).is_err());
-    let no_interact = NEIGHBORLY
-        .replace("fn interact(", "fn helper(")
-        .replace(
-            "fn force(p: ForceIn, neighbors: Neighborhood)",
-            "fn force(p: ForceIn)",
-        )
-        .replace("neighbors.offset / max(neighbors.count, 1.0) - ", "");
-    assert!(neighborly(&no_interact, &["radius"]).is_err());
-    assert!(neighborly(NEIGHBORLY, &["speed"]).is_err());
-    assert!(neighborly(NEIGHBORLY, &["radius", "radius"]).is_err());
+    assert!(neighbor_rule(NEIGHBORLY, &["radius"]).is_ok());
+    assert!(neighbor_rule(NEIGHBORLY, &[]).is_err());
     let untaken = NEIGHBORLY
         .replace(
             "fn force(p: ForceIn, neighbors: Neighborhood)",
             "fn force(p: ForceIn)",
         )
         .replace("neighbors.offset / max(neighbors.count, 1.0) - ", "");
-    assert!(neighborly(&untaken, &["radius"]).is_err());
+    assert!(neighbor_rule(&untaken, &["radius"]).is_err());
+    let no_interact = untaken.replace("fn interact(", "fn helper(");
+    assert!(neighbor_rule(&no_interact, &["radius"]).is_err());
+    assert!(neighbor_rule(NEIGHBORLY, &["speed"]).is_err());
+    assert!(neighbor_rule(NEIGHBORLY, &["radius", "radius"]).is_err());
     let twice = format!(
         "{NEIGHBORLY}
 struct ConstrainOut {{ opacity: f32 }}
 fn constrain(p: ForceIn, neighbors: Neighborhood) -> ConstrainOut {{ return ConstrainOut(neighbors.count); }}
 "
     );
-    assert!(neighborly(&twice, &["radius"]).is_err());
+    assert!(neighbor_rule(&twice, &["radius"]).is_err());
     let something_else = NEIGHBORLY
         .replace("neighbors: Neighborhood)", "neighbors: ForceIn)")
         .replace(
             "neighbors.offset / max(neighbors.count, 1.0) - p.velocity",
             "neighbors.velocity",
         );
-    assert!(neighborly(&something_else, &["radius"]).is_err());
+    assert!(neighbor_rule(&something_else, &["radius"]).is_err());
     let unsummable = NEIGHBORLY
         .replace("count: f32 }", "count: f32, near: bool }")
         .replace("p.position, 1.0)", "p.position, 1.0, true)");
-    assert!(neighborly(&unsummable, &["radius"]).is_err());
+    assert!(neighbor_rule(&unsummable, &["radius"]).is_err());
 }
 
 fn custom(id: &str) -> Field {

@@ -5,7 +5,7 @@ use super::drawn::{
     DrawnSources, drawn_columns, drawn_contract, drawn_output_id, drawn_particles, drawn_table,
 };
 use super::filter::is_named_like_a_wgsl_builtin;
-use super::grid::{Alive, GridParticles, build_grid};
+use super::grid::{Alive, GridParticles, build_grid, grid_cell_size};
 use super::kernels::{
     BoundInput, Kernel, PLACEMENT, ROW_COUNT, STEP, population_birth, population_columns,
     rule_input_name, seed_kernel, update_kernel,
@@ -1372,18 +1372,19 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
                 let (_, position) = (previous_of.into_iter())
                     .find(|(key, _)| *key == AttributeKey::Role(ElementRole::Position))
                     .internal_context("a grid over particles of no position")?;
+                let cell_size = grid_cell_size(
+                    &mut graph,
+                    parts.source,
+                    &parts.plan.neighbor_rules,
+                    &rule_arguments,
+                    position.clone(),
+                )?;
                 let particles = GridParticles {
                     position,
                     alive: Alive::Rows(row_count),
                 };
-                build_grid(
-                    &mut graph,
-                    parts.source,
-                    parts.plan,
-                    particles,
-                    &rule_arguments,
-                )?
-                .connect(&mut pass)?;
+                build_grid(&mut graph, parts.source.dimension, cell_size, particles)?
+                    .connect(&mut pass)?;
             }
             graph.add_node(pass)
         };
@@ -1462,12 +1463,8 @@ pub(super) fn connect_next_buffer(
         return Ok(());
     };
     // Every slot of a living particle written: no need to clear it.
-    let fresh = {
-        let mut fresh = DtnUninitializedBuffer::new(encoding, buffer.data_type())?;
-        fresh.like.connect(buffer)?;
-        graph.add_node(fresh)
-    };
-    pass.input_pin(next)?.connect(fresh)
+    let next_buffer = DtnUninitializedBuffer::new(encoding, BufferLength::Like, buffer)?;
+    pass.input_pin(next)?.connect(graph.add_node(next_buffer))
 }
 
 /// The call's argument for each rule's run-time input, by the rule and the input's slot.
@@ -1638,7 +1635,9 @@ impl BufferState {
 mod tests {
     use super::*;
     use crate::particles::ui_node_path;
-    use crate::particles::{ParticleRuleSource, PerDimension, reflect_rule};
+    use crate::particles::{
+        ParticleRuleSource, PerDimension, neighbors_within_radius, radius_inputs, reflect_rule,
+    };
     use crate::test_utils::compile_blocking;
     use runtime::{NodeId, UiNodePath};
     use slots::prelude::NumberValue;
@@ -2413,22 +2412,16 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
 ";
 
     /// A neighbour rule placed by the UiNode `counter`, its radius its one input.
-    fn neighborly(counter: u64) -> ParticleRuleInstance {
-        let declared: Vec<DeclaredInput> = serde_json::from_str(
-            r#"[{"id": "radius", "type": {"kind": "Number"}, "default": 0.1}]"#,
-        )
-        .unwrap();
+    fn neighbor_rule(counter: u64) -> ParticleRuleInstance {
         let rule = reflect_rule(&ParticleRuleSource {
             wgsl: COHESION.to_owned(),
-            inputs: PerDimension::same(declared_input_slots(&declared).unwrap()),
+            inputs: radius_inputs(),
             attributes: Vec::new(),
             multiply: Vec::new(),
             add: Vec::new(),
             hard: false,
             min_rate: None,
-            needs: vec![crate::particles::Need::Neighbors {
-                radius: SlotId::new("radius").unwrap(),
-            }],
+            needs: neighbors_within_radius(),
         })
         .unwrap();
         ParticleRuleInstance {
@@ -2440,7 +2433,7 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
     }
 
     /// The key words of each sort `module` runs.
-    fn sorts_key_words(module: &runtime::operations::Module) -> Vec<usize> {
+    fn key_word_counts_of_sorts(module: &Module) -> Vec<usize> {
         (module.functions())
             .flat_map(|(_, function)| function.code.operations.iter())
             .filter_map(|operation| match operation {
@@ -2454,10 +2447,10 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
     /// the cell alone - its slots are in `element_id` order already - of a pool by the cell then
     /// the `element_id`, its slots in no fixed order. Both compile.
     #[test]
-    fn neighbour_rules_share_one_grid_sorted_by_one_key_word_or_two() {
+    fn neighbor_rules_share_one_grid_sorted_by_one_key_word_or_two() {
         for pool in [false, true] {
             let mut graph = DataGraph::new();
-            let mut rules = vec![neighborly(1), neighborly(2)];
+            let mut rules = vec![neighbor_rule(1), neighbor_rule(2)];
             let mut populations = Vec::new();
             if pool {
                 rules.push(instance(3, SPRAY, "speed", None));
@@ -2500,7 +2493,11 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
             graph.set_output(particles);
             let module = compile_blocking(Box::new(graph)).unwrap();
             let expected = if pool { 2 } else { 1 };
-            assert_eq!(sorts_key_words(&module), [expected], "pool: {pool}");
+            assert_eq!(
+                key_word_counts_of_sorts(&module),
+                [expected],
+                "pool: {pool}"
+            );
         }
     }
 

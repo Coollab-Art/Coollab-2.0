@@ -50,6 +50,10 @@ pub(crate) enum KeyKind {
     /// moving every frame keeps its key while it stays the same
     /// (`294-Declared Image Kinds and the Encoding Join.md`).
     Output,
+    /// `Pure`, plus the op's index in its function: an op whose output its
+    /// readers write in place, which an op of the same configuration and
+    /// inputs must never share (`OpUninitializedBuffer`).
+    Unique,
 }
 
 impl KeyKind {
@@ -57,7 +61,7 @@ impl KeyKind {
     /// the function; `None` when nothing does.
     pub(crate) fn external_leaf(self) -> Option<ExternalLeaf> {
         match self {
-            KeyKind::Pure | KeyKind::Output => None,
+            KeyKind::Pure | KeyKind::Output | KeyKind::Unique => None,
             KeyKind::AudioCapture => Some(ExternalLeaf::AudioCapture),
             KeyKind::FileVersion { .. } => Some(ExternalLeaf::FileVersions),
             KeyKind::TableVersion { .. } => Some(ExternalLeaf::AuthoredTables),
@@ -137,6 +141,7 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
         // What it runs under while it is decided, its outputs keyed by
         // `output_key` once it ran.
         KeyKind::Pure | KeyKind::Output => pure,
+        KeyKind::Unique => Key::of(&(pure, op.0)),
         KeyKind::AudioCapture => Key::of(&(pure, ctx.leaf_key(&ExternalLeaf::AudioCapture)?)),
         // Its own file's version: a change to another file moves nothing.
         KeyKind::FileVersion { path } => {

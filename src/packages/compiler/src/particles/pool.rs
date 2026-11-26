@@ -12,7 +12,7 @@
 //! Table and the Table spawners' presizing, `283-Spawn from Table and Deaths Table.md`.
 
 use super::drawn::{DrawnSources, drawn_columns, drawn_contract, drawn_output_id, drawn_particles};
-use super::grid::{Alive, GridParticles, build_grid};
+use super::grid::{Alive, GridParticles, build_grid, grid_cell_size};
 use super::kernels::{
     ADDED, ALIVE, ALIVE_COUNT, BIRTHS, BIRTHS_PRESIZED, COPIED_COUNT, COUNTERS, DEAD, DEAD_COUNT,
     DEATHS_COUNT, FIRST_SLOT, FRAME_START, GROWN_BY, Kernel, NEXT_ALIVE, NEXT_ALIVE_COUNT,
@@ -573,11 +573,11 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
             .connect(alive_count.try_typed::<DtyCount>()?);
         update.input_pin(ALIVE_COUNT)?.connect(alive_count)?;
         // Written up to its count: no need to clear it.
-        let next_alive = {
-            let mut next_alive = DtnUninitializedBuffer::new(SLOT, alive.data_type())?;
-            next_alive.like.connect(alive.clone())?;
-            graph.add_node(next_alive)
-        };
+        let next_alive = graph.add_node(DtnUninitializedBuffer::new(
+            SLOT,
+            BufferLength::Like,
+            alive.clone(),
+        )?);
         update.input_pin(ALIVE)?.connect(alive)?;
         update.input_pin(NEXT_ALIVE)?.connect(next_alive)?;
         update
@@ -614,22 +614,24 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
             connect_next_buffer(&mut graph, &mut update, &kernel, (key, *encoding), buffer)?;
         }
         if !parts.plan.neighbor_rules.is_empty() {
+            let position = attribute(&attributes, &AttributeKey::Role(ElementRole::Position))?;
+            let cell_size = grid_cell_size(
+                &mut graph,
+                parts.source,
+                &parts.plan.neighbor_rules,
+                &rule_arguments,
+                position.clone(),
+            )?;
             let particles = GridParticles {
-                position: attribute(&attributes, &AttributeKey::Role(ElementRole::Position))?,
+                position,
                 alive: Alive::List {
                     alive: alive_for_grid,
                     alive_count: alive_count_for_grid,
                     element_id: attribute(&attributes, &AttributeKey::Role(ElementRole::Id))?,
                 },
             };
-            build_grid(
-                &mut graph,
-                parts.source,
-                parts.plan,
-                particles,
-                &rule_arguments,
-            )?
-            .connect(&mut update)?;
+            build_grid(&mut graph, parts.source.dimension, cell_size, particles)?
+                .connect(&mut update)?;
         }
         let written = graph.add_node(update);
         for attribute in &parts.plan.attributes {
@@ -756,11 +758,11 @@ fn particle_table_output(
                               column: &str,
                               encoding|
          -> Result<()> {
-            let compact = {
-                let mut compact = DtnUninitializedBuffer::new(encoding, alive.data_type())?;
-                compact.like.connect(alive.clone())?;
-                graph.add_node(compact)
-            };
+            let compact = graph.add_node(DtnUninitializedBuffer::new(
+                encoding,
+                BufferLength::Like,
+                alive.clone(),
+            )?);
             gather.input_pin(column)?.connect(compact)?;
             gather.buffer_counted_by(column, ALIVE_COUNT)
         };
@@ -811,11 +813,11 @@ fn deaths_table_output(
         for (role, (encoding, state)) in &states.deaths {
             let deaths = state.read(graph, 0)?;
             // Written up to the count of the deaths copied, which counts it.
-            let copied = {
-                let mut copied = DtnUninitializedBuffer::new(*encoding, deaths.data_type())?;
-                copied.like.connect(deaths.clone())?;
-                graph.add_node(copied)
-            };
+            let copied = graph.add_node(DtnUninitializedBuffer::new(
+                *encoding,
+                BufferLength::Like,
+                deaths.clone(),
+            )?);
             copy.input_pin(&deaths_binding(*role))?.connect(deaths)?;
             copy.input_pin(&copied_binding(*role))?.connect(copied)?;
             copy.buffer_counted_by(&copied_binding(*role), COPIED_COUNT)?;

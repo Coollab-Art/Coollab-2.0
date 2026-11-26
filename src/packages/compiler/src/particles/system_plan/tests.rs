@@ -1,6 +1,7 @@
 use super::*;
 use crate::particles::{
-    DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, reflect_rule, ui_node_path,
+    DeclaredAttribute, ParticleFilter, ParticleRuleSource, PerDimension, neighbors_within_radius,
+    radius_inputs, reflect_rule, ui_node_path,
 };
 use slots::FloatWidth;
 
@@ -641,14 +642,8 @@ fn force(p: ForceIn, neighbors: Push) -> ForceOut { return ForceOut(neighbors.aw
 #[test]
 fn what_neighbours_read_and_the_update_writes_is_double_buffered() {
     let separation = rule_with(SEPARATION, |source| {
-        let declared: Vec<slots::DeclaredInput> = serde_json::from_str(
-            r#"[{"id": "radius", "type": {"kind": "Number"}, "default": 0.1}]"#,
-        )
-        .unwrap();
-        source.inputs = PerDimension::same(slots::declared_input_slots(&declared).unwrap());
-        source.needs = vec![crate::particles::Need::Neighbors {
-            radius: SlotId::new("radius").unwrap(),
-        }];
+        source.inputs = radius_inputs();
+        source.needs = neighbors_within_radius();
     });
     let fade = rule(FADE);
     let plan = plan_particle_system(&system(

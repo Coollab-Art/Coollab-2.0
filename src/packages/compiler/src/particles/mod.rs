@@ -98,3 +98,25 @@ pub struct DeclaredAttribute {
 pub(crate) fn ui_node_path(site: u64, counter: u64) -> UiNodePath {
     UiNodePath::of_ui_node(NodeId::new(site, counter))
 }
+
+/// A Number input `radius`, as a rule file declares it: the radius of a neighbour rule's
+/// [`neighbors_within_radius`].
+#[cfg(test)]
+pub(crate) const RADIUS_INPUT: &str =
+    r#"{"id": "radius", "type": {"kind": "Number"}, "default": 0.1}"#;
+
+/// The inputs of a rule declaring [`RADIUS_INPUT`] alone.
+#[cfg(test)]
+pub(crate) fn radius_inputs() -> PerDimension<Vec<InputSlot>> {
+    let declared: Vec<slots::DeclaredInput> =
+        serde_json::from_str(&format!("[{RADIUS_INPUT}]")).unwrap();
+    PerDimension::same(slots::declared_input_slots(&declared).unwrap())
+}
+
+/// What a neighbour rule `needs`: its neighbours within its input `radius`.
+#[cfg(test)]
+pub(crate) fn neighbors_within_radius() -> Vec<Need> {
+    vec![Need::Neighbors {
+        radius: SlotId::new("radius").unwrap(),
+    }]
+}

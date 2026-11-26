@@ -122,9 +122,8 @@ fn a_key_of_two_words_sorts_by_the_first_then_the_second() {
     );
 }
 
-/// A word below its capacity sorts in fewer passes to the same order: a
-/// grid's (cell, element id), the cell below the particles' capacity, the
-/// element id - a running birth count - of all its bits.
+/// A word below its capacity sorts in fewer passes to the same order: an
+/// index below the capacity, then a word of all its bits.
 #[test]
 fn words_below_their_capacity_are_sorted_as_a_stable_sort_does() {
     let runtime = Runtime::new_headless().unwrap();
@@ -142,7 +141,8 @@ fn words_below_their_capacity_are_sorted_as_a_stable_sort_does() {
 }
 
 /// A word of keys below its capacity sorts in a pass per 8 bits of that
-/// capacity's next power of two; one of a single key, in none.
+/// capacity's next power of two, one of a single key in none; a word of its
+/// low bits alone, in a pass per 8 of them, whatever the capacity.
 #[test]
 fn a_word_below_its_capacity_sorts_in_a_pass_per_digit_it_uses() {
     for (capacity, passes) in [(0, 0), (1, 0), (2, 1), (256, 1), (257, 2), (1 << 20, 3)] {
@@ -153,6 +153,8 @@ fn a_word_below_its_capacity_sorts_in_a_pass_per_digit_it_uses() {
         );
     }
     assert_eq!(passes_of(KeyBits::All, 1), 4);
+    assert_eq!(passes_of(KeyBits::Low(16), 1 << 20), 2);
+    assert_eq!(passes_of(KeyBits::Low(17), 1), 3);
 }
 
 /// A word only sorted by is not returned: the values and the returned

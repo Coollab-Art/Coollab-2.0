@@ -43,9 +43,11 @@ const WORD_SIZE_IN_BYTES: u64 = size_of::<u32>() as u64;
 pub enum KeyBits {
     All,
     /// Below the next power of two of its buffer's capacity: an index into
-    /// the buffer, a cell of a table of its size. A key past it is
-    /// mis-sorted, silently.
+    /// the buffer. A key past it is mis-sorted, silently.
     BelowCapacity,
+    /// Below `1 << bits`: an index into a table of that length. A key past
+    /// it is mis-sorted, silently.
+    Low(u32),
 }
 
 /// Whether a sort returns a key word, sorted.
@@ -193,17 +195,10 @@ impl Passes {
 fn passes_of(bits: KeyBits, capacity: usize) -> u32 {
     let bits = match bits {
         KeyBits::All => u32::BITS,
-        KeyBits::BelowCapacity => key_table_length(capacity).trailing_zeros(),
+        KeyBits::BelowCapacity => capacity.next_power_of_two().trailing_zeros(),
+        KeyBits::Low(bits) => bits,
     };
     bits.min(u32::BITS).div_ceil(DIGIT_BITS)
-}
-
-/// The length of a table a key word of `KeyBits::BelowCapacity` indexes, in
-/// a buffer of `capacity` elements: the power of two its keys stay below. A
-/// grid's cell table is this long (`BufferLength::KeyTable`), and its cells
-/// sort in as few passes as that many bits need.
-pub fn key_table_length(capacity: usize) -> usize {
-    capacity.next_power_of_two()
 }
 
 /// Which bits of which key word a pass sorts by.
