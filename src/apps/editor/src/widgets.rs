@@ -140,22 +140,26 @@ pub enum TabsDirection {
 }
 
 /// A row or a column of tabs, the one `selected` marked by an accent bar
-/// rather than a button's frame. Clicking one selects it.
+/// rather than a button's frame. Clicking one selects it, a `greyed` one
+/// too: it shows why it holds nothing usable.
 pub fn tabs<T: PartialEq + Copy>(
     ui: &mut Ui,
     selected: &mut T,
     labelled_tabs: &[(T, &str)],
+    greyed: &[T],
     direction: TabsDirection,
 ) {
     const BAR_WIDTH: f32 = 2.0;
     let mut show = |ui: &mut Ui| {
         for (tab, label) in labelled_tabs {
             let is_selected = *selected == *tab;
-            let text = if is_selected {
-                RichText::new(*label).strong()
-            } else {
-                RichText::new(*label)
-            };
+            let mut text = RichText::new(*label);
+            if is_selected {
+                text = text.strong();
+            }
+            if greyed.contains(tab) {
+                text = text.weak();
+            }
             let response = ui.add(egui::Button::selectable(is_selected, text).frame(false));
             if response.clicked() {
                 *selected = *tab;

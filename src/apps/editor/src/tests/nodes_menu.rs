@@ -7,6 +7,7 @@ use crate::document::test_support::image_output;
 use crate::node_graph::NodesMenuContext;
 use crate::placeable::{DanglingWire, WireToFit};
 use crate::test_harness::TestEditor;
+use coollab_formats::AuthoredSceneKind;
 use coollab_scenes::{GroupBox, SpotPlace};
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
@@ -155,5 +156,20 @@ fn the_menu_opens_on_the_wire_s_tab_else_on_the_one_last_clicked() {
     assert!(
         is_shown(&editor, "Number Input"),
         "back on the tab last clicked"
+    );
+}
+
+/// In a node graph the Particles tab stays, greyed: it says rules go in a
+/// particle scene, and creates one.
+#[test]
+fn a_node_graph_s_particles_tab_creates_a_particle_scene() {
+    let mut editor = TestEditor::new();
+    open(&mut editor, NodesMenuContext::Place);
+    super::click_label(&mut editor, "Particles");
+    super::click_label(&mut editor, "Create a 2D particle scene");
+    let shown = editor.shown_scene();
+    assert_eq!(
+        editor.document().scene(shown).unwrap().authored_kind(),
+        Some(AuthoredSceneKind::Particles)
     );
 }

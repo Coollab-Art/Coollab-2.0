@@ -8,6 +8,7 @@ mod search;
 mod tile;
 
 use crate::attribute_icons::{CUSTOM_ATTRIBUTE_ICON, attribute_icon};
+use crate::command::commands::scene::NewScene;
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
 use crate::document::{
@@ -18,7 +19,7 @@ use crate::placeable::{self, DanglingWire, Fits, WireToFit};
 use crate::theme::Theme;
 use crate::type_colors::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
-use compiler::particles::ReflectedRule;
+use compiler::particles::{Dimension, ReflectedRule};
 use coollab_formats::{AuthoredSceneKind, RuleId, intrinsic_ui_node_entry};
 use coollab_scenes::{
     EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab, SpotPlace,
@@ -114,6 +115,8 @@ struct MenuMemory {
     /// The fitting search result Enter places: the top one again as the
     /// query changes.
     selected: usize,
+    /// The main tab clicked since the menu opened, a greyed one included.
+    picked_main_tab: Option<MainTab>,
     /// The main tab the user last clicked, per kind of scene (`None` for a
     /// scene no user authors) - never one the menu opened on by itself, which
     /// may have been the only one there was.
@@ -130,6 +133,7 @@ enum MenuAction {
         input: Option<SlotId>,
     },
     Reveal(Placing),
+    CreateParticleScene(Dimension),
 }
 
 /// The nodes menu, centred on screen and covering most of it. A `Modal`: it
@@ -166,6 +170,7 @@ pub fn show_nodes_menu_modal(
         memory.opened_for = Some((scene, at));
         memory.query.clear();
         memory.selected = 0;
+        memory.picked_main_tab = None;
     }
     let scene_kind = document
         .scene(scene)
@@ -219,6 +224,11 @@ pub fn show_nodes_menu_modal(
         }
         Some(MenuAction::Reveal(placing)) => {
             commands.push(commands::scene::RevealFile { placing });
+        }
+        Some(MenuAction::CreateParticleScene(dimension)) => {
+            commands.push(commands::scene::Add {
+                scene: NewScene::Particles { dimension },
+            });
         }
         None => {}
     }
@@ -328,27 +338,46 @@ impl MenuView<'_> {
         memory: &mut MenuMemory,
         scene_kind: Option<AuthoredSceneKind>,
     ) -> Option<MenuAction> {
+        let is_particles = scene_kind == Some(AuthoredSceneKind::Particles);
+        // The Particles tab is a particle scene's: elsewhere it stays, greyed,
+        // to say where its entries go, and its renderers are in Images.
+        let greyed: Vec<MainTab> = (!is_particles)
+            .then_some(MainTab::Particles)
+            .into_iter()
+            .filter(|tab| {
+                in_tab(&entries.iter().collect::<Vec<_>>(), *tab)
+                    .next()
+                    .is_some()
+            })
+            .collect();
         let fitting: Vec<&MenuEntry> = entries.iter().filter(|entry| entry.fits()).collect();
-        let main_tabs: Vec<MainTab> = (MainTab::iter())
+        let fitting_tabs: Vec<MainTab> = (MainTab::iter())
+            .filter(|tab| !greyed.contains(tab))
             .filter(|tab| in_tab(&fitting, *tab).next().is_some())
             .collect();
-        let Some(&first) = main_tabs.first() else {
+        let Some(&first) = fitting_tabs.first() else {
             ui.weak("Nothing fits here.");
             return None;
         };
-        // The tab of the dragged wire's type, else the one last clicked, else
-        // the particles in a particle scene.
-        let is_particles = scene_kind == Some(AuthoredSceneKind::Particles);
-        let shown = (self.wire_main_tab())
-            .into_iter()
-            .chain(
-                memory
-                    .clicked_main_tab_by_scene_kind
-                    .get(&scene_kind)
-                    .copied(),
-            )
-            .chain(is_particles.then_some(MainTab::Particles))
-            .find(|tab| main_tabs.contains(tab))
+        let main_tabs: Vec<MainTab> = (MainTab::iter())
+            .filter(|tab| fitting_tabs.contains(tab) || greyed.contains(tab))
+            .collect();
+        // The tab picked since it opened, else the dragged wire's type's,
+        // else the one last clicked, else the particles in a particle scene.
+        let shown = (memory.picked_main_tab)
+            .filter(|tab| main_tabs.contains(tab))
+            .or_else(|| {
+                (self.wire_main_tab())
+                    .into_iter()
+                    .chain(
+                        memory
+                            .clicked_main_tab_by_scene_kind
+                            .get(&scene_kind)
+                            .copied(),
+                    )
+                    .chain(is_particles.then_some(MainTab::Particles))
+                    .find(|tab| fitting_tabs.contains(tab))
+            })
             .unwrap_or(first);
         let mut main_tab = shown;
         let mut action = None;
@@ -357,15 +386,29 @@ impl MenuView<'_> {
                 ui.set_width(MAIN_TABS_WIDTH);
                 let labelled: Vec<(MainTab, &str)> =
                     main_tabs.iter().map(|tab| (*tab, tab.label())).collect();
-                tabs(ui, &mut main_tab, &labelled, TabsDirection::Vertical);
+                tabs(
+                    ui,
+                    &mut main_tab,
+                    &labelled,
+                    &greyed,
+                    TabsDirection::Vertical,
+                );
             });
             ui.separator();
             ui.vertical(|ui| {
-                action = self.show_main_tab(ui, &fitting, main_tab, memory);
+                action = if greyed.contains(&main_tab) {
+                    greyed_particles_tab(ui)
+                } else {
+                    self.show_main_tab(ui, &fitting, main_tab, memory)
+                };
             });
         });
         if main_tab != shown {
-            (memory.clicked_main_tab_by_scene_kind).insert(scene_kind, main_tab);
+            memory.picked_main_tab = Some(main_tab);
+            // A greyed tab is a pointer elsewhere, never one to open on again.
+            if !greyed.contains(&main_tab) {
+                (memory.clicked_main_tab_by_scene_kind).insert(scene_kind, main_tab);
+            }
         }
         action
     }
@@ -416,7 +459,7 @@ impl MenuView<'_> {
                     let labelled: Vec<(SecondaryTab, &str)> = (secondary_tabs.iter())
                         .map(|tab| (*tab, tab.label()))
                         .collect();
-                    tabs(ui, selected, &labelled, TabsDirection::Horizontal);
+                    tabs(ui, selected, &labelled, &[], TabsDirection::Horizontal);
                     if Some(*selected) != shown {
                         (memory.clicked_secondary_tab_by_main_tab).insert(main_tab, *selected);
                     }
@@ -766,6 +809,23 @@ enum BoxEvent {
 }
 
 /// The fitting entries listed in `main_tab`, with each of their spots there.
+/// The Particles tab outside a particle scene: where its entries go, and
+/// the particle scene to create for them.
+fn greyed_particles_tab(ui: &mut egui::Ui) -> Option<MenuAction> {
+    ui.label(RichText::new("Particle rules go in a particle scene.").strong());
+    ui.add_space(6.0);
+    let mut action = None;
+    ui.horizontal(|ui| {
+        for dimension in Dimension::iter() {
+            let label = format!("Create a {} particle scene", dimension.label());
+            if ui.button(label).clicked() {
+                action = Some(MenuAction::CreateParticleScene(dimension));
+            }
+        }
+    });
+    action
+}
+
 fn in_tab<'a>(
     entries: &'a [&'a MenuEntry],
     main_tab: MainTab,

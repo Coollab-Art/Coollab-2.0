@@ -50,6 +50,7 @@ pub fn show_feedback_dialog(
                 (FeedbackKind::Feedback, "Feedback"),
                 (FeedbackKind::Bug, "Bug"),
             ],
+            &[],
             TabsDirection::Horizontal,
         );
         ui.separator();
