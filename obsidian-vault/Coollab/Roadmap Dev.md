@@ -282,6 +282,7 @@ And injecting code in shaders, v1 style
 - PR egui: the documentation of "add_visible_ui" says "greyed out and non-interactive
 - PR to naga for all our branches (check if there are existing issue / PR related to this) => code review: apply all good practices, check how it's done elsewhere in the codebase, when linkinh to the spec give a link to the exact part
     > Hi! Here is a PR for naga! I'm starting with small ones but I would really like to get involved into improving the GLSL frontend as I need it for a personal project. So any advice / good practices are welcome as I learn the codebase and get ready to tackle bigger PRs! (I'm creating a VJ app where you can import ISF shaders, so I need to make sure that we support any random glsl shader found on the Internet)
+    - `valid/pointer-argument-into-part-of-variable` touches the validator, not the GLSL frontend: link gfx-rs/wgpu#4540, #6875 and #9969, and expect a debate on gating it by a capability rather than in the WGSL frontend (#7645, `304-Naga Pointer Arguments.md`), and decide whether `wgpu-naga-bridge` sets the capability on the backends that can write it (it maps features, not backends, so the patch leaves it off everywhere)
 - publish our DATE ISF shader on the online ISF browsing site
 
 ##
