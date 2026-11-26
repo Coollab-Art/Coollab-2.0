@@ -710,10 +710,7 @@ fn particle_table_output(
     let alive_count = states.alive_count.read(graph, 0);
     let alive = states.alive.read(graph, 0)?;
     let output_table = pool_output_table(parts.plan, parts.source.dimension)?;
-    let source = (parts.plan.attributes.iter())
-        .find(|attribute| {
-            attribute.key == AttributeKey::Source && attribute.storage != Storage::Folded
-        })
+    let source = (parts.plan.stored(&AttributeKey::Source))
         .map(|attribute| (attribute.key.clone(), attribute.encoding));
     let gathered: Vec<(AttributeKey, Encoding)> = (parts.plan.table_columns().into_iter())
         .map(|(_, attribute)| (attribute.key.clone(), attribute.encoding))

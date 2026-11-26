@@ -121,16 +121,22 @@ fn count_at_rate(rate: f32) -> u32 {{
     )
 }
 
-/// The names the built-in functions declare in `dimension`, their helpers', their globals' and the
-/// shape's constant included, read off them: what no input of a rule may be named.
-pub(super) fn built_in_names(dimension: Dimension) -> Result<Vec<String>> {
-    let wgsl = format!(
+/// What a rule's text is reflected with in `dimension`, after its inputs' functions: the built-in
+/// functions, the dimension's aliases and `PARTICLE_SHAPE_IS_BOX`, of any shape, since a rule only
+/// branches on it.
+pub(super) fn rule_prelude_wgsl(dimension: Dimension) -> String {
+    format!(
         "{}{}{}",
         built_in_functions_wgsl("0.0", dimension),
         dimension.aliases_wgsl(),
         shape_declaration_wgsl(ParticleShape::default())
-    );
-    let module = naga::front::wgsl::parse_str(&wgsl)
+    )
+}
+
+/// The names [`rule_prelude_wgsl`] declares in `dimension` - its functions, their helpers', its
+/// globals and its constants - read off it: what no input of a rule may be named.
+pub(super) fn built_in_names(dimension: Dimension) -> Result<Vec<String>> {
+    let module = naga::front::wgsl::parse_str(&rule_prelude_wgsl(dimension))
         .map_err(|error| internal_error!("the built-in functions do not compile: {error}"))?;
     let functions = (module.functions.iter()).filter_map(|(_, function)| function.name.clone());
     let globals = (module.global_variables.iter()).filter_map(|(_, global)| global.name.clone());

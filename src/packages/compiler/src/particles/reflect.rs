@@ -4,9 +4,8 @@
 //! (`base_size`, `scale`), or one of the rule's custom attributes.
 
 use super::generated::{
-    RANDOM, built_in_functions_wgsl, built_in_names, slot_function_names, slot_functions_wgsl,
+    RANDOM, built_in_names, rule_prelude_wgsl, slot_function_names, slot_functions_wgsl,
 };
-use super::shape::shape_declaration_wgsl;
 use super::taint::{StageReach, slots_reaching_result};
 use super::{
     AttributeKey, DeclaredAttribute, Derived, Dimension, Need, ParticleRuleSource, SizePart,
@@ -19,7 +18,7 @@ use naga::{Block, Function, Handle, Module, Scalar, ScalarKind, Span, Statement,
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
     Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
-    InputSlotContract, Interface, ParticleShape, SimpleType, SlotId, TypeKind,
+    InputSlotContract, Interface, SimpleType, SlotId, TypeKind,
 };
 use std::collections::{HashMap, HashSet};
 use strum::IntoEnumIterator;
@@ -508,13 +507,10 @@ fn reflect_in_dimension(
 ) -> Result<DimensionReflection> {
     verify_input_names(inputs, dimension)?;
     let slot_functions_wgsl = slot_functions_wgsl(inputs)?;
-    // Whatever shape its system has: a rule only branches on it.
     let text = format!(
-        "{}\n{slot_functions_wgsl}{}{}{}",
+        "{}\n{slot_functions_wgsl}{}",
         source.wgsl,
-        built_in_functions_wgsl("0.0", dimension),
-        dimension.aliases_wgsl(),
-        shape_declaration_wgsl(ParticleShape::default())
+        rule_prelude_wgsl(dimension)
     );
     let (module, _) = parse_validated_wgsl(&text, "the rule")?;
     let mut reader = StageReader {

@@ -304,6 +304,13 @@ pub struct ParticleSystemPlan {
 }
 
 impl ParticleSystemPlan {
+    /// Its attribute `key` when it keeps it in a buffer; `None` when it folds it, or keeps no such
+    /// attribute.
+    pub fn stored(&self, key: &AttributeKey) -> Option<&Attribute> {
+        (self.attributes.iter())
+            .find(|attribute| attribute.key == *key && attribute.storage != Storage::Folded)
+    }
+
     /// The particle Table's columns playing a role, in the roles' order, each with the stored
     /// attribute holding it (`AttributeKey::of_table_role`).
     pub fn table_columns(&self) -> Vec<(ElementRole, &Attribute)> {
@@ -498,19 +505,6 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
     let dies_of_age = mode == Mode::Pool;
     let (attributes, neighbor_reads) = attributes(source, mode, integrate, !forces.is_empty())?;
     let neighbor_rules = ids_defining(source, StageKind::Interact);
-    let places_its_particles = (attributes.iter()).any(|attribute| {
-        attribute.key == AttributeKey::Role(ElementRole::Position)
-            && attribute.storage != Storage::Folded
-    });
-    if let Some(rule) = neighbor_rules.first()
-        && !places_its_particles
-    {
-        return Err(user_error!(
-            "a rule reads its neighbours, but every particle stays at the origin"
-        )
-        .fix("give the particles a position: a Table's column, an Init rule, a velocity")
-        .attach(rule.clone()));
-    }
     let advance_age =
         (attributes.iter()).any(|attribute| attribute.key == AttributeKey::Role(ElementRole::Age));
     let kept: HashSet<&AttributeKey> = attributes.iter().map(|attribute| &attribute.key).collect();
@@ -549,7 +543,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         constraints
     };
     let evolving = rules_defining(source, StageKind::Evolve);
-    Ok(ParticleSystemPlan {
+    let plan = ParticleSystemPlan {
         mode,
         births,
         force_compositions: finish(update_compositions(source, StageKind::Force)),
@@ -564,7 +558,19 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         neighbor_rules,
         neighbor_reads,
         attributes,
-    })
+    };
+    if let Some(rule) = plan.neighbor_rules.first()
+        && plan
+            .stored(&AttributeKey::Role(ElementRole::Position))
+            .is_none()
+    {
+        return Err(user_error!(
+            "a rule reads its neighbours, but every particle stays at the origin"
+        )
+        .fix("give the particles a position: a Table's column, an Init rule, a velocity")
+        .attach(rule.clone()));
+    }
+    Ok(plan)
 }
 
 /// The attributes the system keeps, each with how it is stored. An attribute nobody reads is
