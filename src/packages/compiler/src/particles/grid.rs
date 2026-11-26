@@ -8,7 +8,8 @@
 //! traversal reads of a neighbour in that order, so a cell's particles are read from contiguous
 //! memory, and as the step found them while the update writes them in place. A kernel traverses
 //! it (`Entry::traversal`). The order inside a cell is the same on every run, and so is every
-//! sum over neighbours.
+//! sum over neighbours. The choices measured, and the alternatives rejected:
+//! `298-Particle Neighbors.md`.
 
 use super::kernels::{
     ALIVE, BoundInput, Kernel, parameters_wgsl, role_binding, run_time_inputs, uniform_input,
