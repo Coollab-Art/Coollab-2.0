@@ -56,7 +56,11 @@ pub const GRID_HASH: &str = "grid_hash";
 pub const GRID_CELL_AROUND: &str = "grid_cell_around";
 
 /// The bits of the table's length, a power of two, which the cells hash into: the sort sorts
-/// that many bits of each.
+/// that many bits of each. Not rounded down to whole radix digits: 16 bits sort in a pass fewer,
+/// but a hundred thousand particles' cells then collide enough that the traversal, testing every
+/// particle of a colliding cell, measured 25 to 35% slower on the GPU (RTX 2060).
+// TODO(Particles) a table sized by the particles' capacity, once its length reaches the kernels
+// as a value: 17 bits is the one length for a thousand particles and a million.
 const GRID_TABLE_BITS: u32 = 17;
 const GRID_TABLE_LENGTH: u32 = 1 << GRID_TABLE_BITS;
 const U32: Encoding = Encoding::Integer(IntWidth::U32);
