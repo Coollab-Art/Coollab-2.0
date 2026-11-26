@@ -9,9 +9,7 @@
 mod gpu_timing;
 
 pub(crate) use gpu_timing::FrameTimer;
-// A unit test timing a routine's passes outside any pull drives it by hand
-// (`Benchmarking.md`).
-pub(crate) use gpu_timing::GpuTiming;
+use gpu_timing::GpuTiming;
 pub use gpu_timing::PassTimestamps;
 
 use crate::NodeId;

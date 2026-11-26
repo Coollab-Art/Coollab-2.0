@@ -1,19 +1,13 @@
-use runtime::GpuFeatureMissing;
+use crate::{describe_error, is_beyond_the_gpu};
 use utils::{Error, ImageSize};
 
-/// How a failing test shows an error: everything about it - the kind, the
-/// fixes, the cause, the backtrace of a bug - not only its one-line form.
-pub(super) fn describe(error: &Error) -> String {
-    error.details().trim_end().to_owned()
-}
-
-/// A test that failed with `error` - or that this machine cannot run, its GPU lacking a feature
-/// it needs (`GpuFeatureMissing`): skipped, never counted as passed nor failed. Keyed on what
-/// the GPU has, never on where the tests run.
-pub(super) fn failed_with(error: &Error) -> TestOutcome {
-    match error.find::<GpuFeatureMissing>() {
-        Some(missing) => TestOutcome::Skipped(format!("the GPU has no {}", missing.feature)),
-        None => TestOutcome::Failed(describe(error)),
+/// What a test that ended with `error` comes to: skipped when this machine's GPU cannot run
+/// it, failed otherwise.
+pub(super) fn outcome_of_error(error: &Error) -> TestOutcome {
+    if is_beyond_the_gpu(error) {
+        TestOutcome::Skipped(error.to_string())
+    } else {
+        TestOutcome::Failed(describe_error(error))
     }
 }
 

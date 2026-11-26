@@ -1,18 +1,18 @@
 use super::TestRunConfig;
+use super::outcome::outcome_of_error;
 use super::outcome::{PreviewOutcome, TestOutcome, TestResult};
-use super::outcome::{describe, failed_with};
 use super::produced::{
     ComparisonSubject, Produced, compare_with_reference, inline_text, produce_up_to_target_frame,
     save_preview, save_reference,
 };
 use super::soak::{Soaked, run_soak};
 use super::source::{CompiledSource, ReferenceRole, SourceRun};
-use crate::Result;
 use crate::compare_images::DEFAULT_SSIM;
 use crate::reference_files::reference_is_usable;
 use crate::test_definition::{Authored, TestOutput, Variant};
 use crate::test_inputs::TestArguments;
 use crate::{PreviewSize, RunMode};
+use crate::{Result, describe_error};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::Module;
 use runtime::{Counter, CounterSnapshot, Runtime, SetOutcome, Simulation, WriteOrigin};
@@ -52,7 +52,7 @@ pub(super) fn run_single_variant(
     let variant = &test.variants[variant_index];
     let mut results = Vec::new();
 
-    let failed = |frame: Option<u32>, outcome: TestOutcome| TestResult {
+    let frame_result = |frame: Option<u32>, outcome: TestOutcome| TestResult {
         display_name: test.display_name(source, variant_index, frame),
         outcome,
     };
@@ -83,7 +83,7 @@ pub(super) fn run_single_variant(
     let mut simulation = match instantiate(runtime, module, authored) {
         Ok(simulation) => simulation,
         Err(error) => {
-            results.push(failed(None, failed_with(&error)));
+            results.push(frame_result(None, outcome_of_error(&error)));
             return results;
         }
     };
@@ -137,7 +137,7 @@ pub(super) fn run_single_variant(
             TestOutput::Image => match render_size(config, variant, &read_path) {
                 Ok(render_size) => Some(render_size),
                 Err(message) => {
-                    results.push(failed(Some(target_frame), failed_with(&message)));
+                    results.push(frame_result(Some(target_frame), outcome_of_error(&message)));
                     continue;
                 }
             },
@@ -152,7 +152,7 @@ pub(super) fn run_single_variant(
         ) {
             Ok(inputs) => inputs,
             Err(message) => {
-                results.push(failed(Some(target_frame), failed_with(&message)));
+                results.push(frame_result(Some(target_frame), outcome_of_error(&message)));
                 return results;
             }
         };
@@ -174,7 +174,7 @@ pub(super) fn run_single_variant(
                 ) {
                     Ok(inputs) => inputs,
                     Err(message) => {
-                        results.push(failed(Some(target_frame), failed_with(&message)));
+                        results.push(frame_result(Some(target_frame), outcome_of_error(&message)));
                         return results;
                     }
                 }
@@ -191,7 +191,7 @@ pub(super) fn run_single_variant(
         ) {
             Ok(out) => out,
             Err(message) => {
-                results.push(failed(Some(target_frame), failed_with(&message)));
+                results.push(frame_result(Some(target_frame), outcome_of_error(&message)));
                 return results;
             }
         };
@@ -210,7 +210,7 @@ pub(super) fn run_single_variant(
             RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
                 match save_reference(&produced, &write_path, output, config.verbose) {
                     Ok(()) => TestOutcome::ReferenceCreated,
-                    Err(message) => TestOutcome::Failed(describe(&message)),
+                    Err(message) => TestOutcome::Failed(describe_error(&message)),
                 }
             }
             RunMode::Preview(_) => {
@@ -235,7 +235,7 @@ pub(super) fn run_single_variant(
             | (_, None) => outcome,
             (_, Some(expected)) => match verify_counts(expected, &counted) {
                 Ok(()) => outcome,
-                Err(message) => TestOutcome::Failed(describe(&message)),
+                Err(message) => TestOutcome::Failed(describe_error(&message)),
             },
         };
 

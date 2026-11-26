@@ -4,10 +4,10 @@
 use super::Bench;
 use crate::Result;
 use crate::all_tests_to_run::all_tests;
-use crate::describe_error;
 use crate::run_tests::{CompiledSource, advance, compile_source, instantiate};
 use crate::test_definition::{Authored, TestDef, TestOutput, Variant};
 use crate::test_inputs::TestArguments;
+use crate::{describe_error, is_beyond_the_gpu};
 use benchmark::{
     FrameMeasurement, Measurement, MemoryMeasurements, TestMeasurements, sample_until_precise,
 };
@@ -107,17 +107,10 @@ impl Bench {
                     }
                     // A group missing a test, failed or one this GPU cannot run, has no total.
                     Err(error) => {
-                        match error.find::<runtime::GpuFeatureMissing>() {
-                            Some(missing) => println!(
-                                "  {}: {label}: the GPU has no {}",
-                                "SKIPPED".yellow(),
-                                missing.feature
-                            ),
-                            None => println!(
-                                "  {}: {label}: {}",
-                                "FAILED".red(),
-                                describe_error(&error)
-                            ),
+                        if is_beyond_the_gpu(&error) {
+                            println!("  {}: {label}: {error}", "SKIPPED".yellow());
+                        } else {
+                            println!("  {}: {label}: {}", "FAILED".red(), describe_error(&error));
                         }
                         run.failed_groups.insert(identity.group_path.clone());
                     }

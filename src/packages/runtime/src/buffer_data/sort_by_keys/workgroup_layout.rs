@@ -27,17 +27,16 @@ impl WorkgroupLayout {
                 "the GPU {} has no subgroup operations, which sorting on the GPU needs",
                 info.name
             )
-            .fix(fix)
-            .attach(GpuFeatureMissing {
-                feature: "subgroup operations".to_owned(),
-            });
-            return Err(if info.backend == wgpu::Backend::Dx12 {
-                // FXC compiles no subgroup operation: only DXC does, which a
-                // release links.
-                error.fix("a build without DXC: enable `runtime`'s `static-dxc` feature")
-            } else {
-                error
-            });
+            .fix(fix);
+            return Err(
+                if info.backend == wgpu::Backend::Dx12 && !cfg!(feature = "static-dxc") {
+                    // FXC compiles no subgroup operation: only DXC does, which a
+                    // release links - this build lacks it, maybe not the GPU.
+                    error.fix("a build without DXC: enable `runtime`'s `static-dxc` feature")
+                } else {
+                    error.attach(GpuFeatureMissing)
+                },
+            );
         }
         let (min, max) = (info.subgroup_min_size, info.subgroup_max_size);
         // A ballot holds 128 invocations.
@@ -47,9 +46,7 @@ impl WorkgroupLayout {
                 info.name
             )
             .fix(fix)
-            .attach(GpuFeatureMissing {
-                feature: format!("subgroups of a size sorting can rank keys with, not {min} to {max}"),
-            }));
+            .attach(GpuFeatureMissing));
         }
         let size = (SUBGROUPS_PER_WORKGROUP * min)
             .max(max)
@@ -69,7 +66,8 @@ impl WorkgroupLayout {
                 "sorting on the GPU {} takes {shared_bytes} bytes of workgroup memory, past the {limit} it has",
                 info.name
             )
-            .fix(fix));
+            .fix(fix)
+            .attach(GpuFeatureMissing));
         }
         Ok(layout)
     }

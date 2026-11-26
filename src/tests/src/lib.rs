@@ -44,13 +44,17 @@ mod test_kind;
 /// is a bug the suite must never let through quietly.
 pub use utils::{Error, Result};
 
-/// What a failure prints: the one line, or everything (the backtrace too)
-/// for a bug in our own code, since a dev is the one reading.
+/// What a failure prints: everything about the error - its kind, its fixes, its cause, the
+/// backtrace of a bug - not only its one-line form, since a dev is the one reading.
 pub fn describe_error(error: &Error) -> String {
-    match error.kind() {
-        utils::ErrorKind::User | utils::ErrorKind::Unsupported => error.to_string(),
-        utils::ErrorKind::Internal => error.details(),
-    }
+    error.details().trim_end().to_owned()
+}
+
+/// Whether a test that ended with `error` is one this machine's GPU cannot run, lacking a
+/// feature or a limit it needs (`runtime::GpuFeatureMissing`): skipped, counted neither passed
+/// nor failed. Keyed on what the GPU has, never on where the tests run.
+pub(crate) fn is_beyond_the_gpu(error: &Error) -> bool {
+    error.find::<runtime::GpuFeatureMissing>().is_some()
 }
 
 use all_tests_to_run::{all_tests, tests_to_run};

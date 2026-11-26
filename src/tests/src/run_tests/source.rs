@@ -1,4 +1,4 @@
-use super::outcome::failed_with;
+use super::outcome::outcome_of_error;
 use super::outcome::{TestOutcome, TestResult};
 use super::variant::run_single_variant;
 use super::{Machine, TestRunConfig};
@@ -109,7 +109,7 @@ fn run_single_source(
 ) -> Vec<TestResult> {
     let source_name = source.name;
     let label = test.label(source_name.as_deref());
-    let fail_early = |outcome: TestOutcome| -> Vec<TestResult> {
+    let ended_early = |outcome: TestOutcome| -> Vec<TestResult> {
         vec![TestResult {
             display_name: label.clone(),
             outcome,
@@ -122,7 +122,7 @@ fn run_single_source(
     // dump the pre-expansion DataGraph before compilation proceeds.
     let root = match (source.build_root)() {
         Ok(root) => root,
-        Err(message) => return fail_early(failed_with(&message)),
+        Err(message) => return ended_early(outcome_of_error(&message)),
     };
 
     if let Some(depth) = config.graph_dump {
@@ -145,7 +145,7 @@ fn run_single_source(
 
     let compiled = match compile_source(&machine.tasks, test, root.node, &label) {
         Ok(compiled) => compiled,
-        Err(message) => return fail_early(failed_with(&message)),
+        Err(message) => return ended_early(outcome_of_error(&message)),
     };
 
     let source_run = SourceRun {

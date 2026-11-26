@@ -10,13 +10,11 @@ use wgpu::{ExperimentalFeatures, MemoryHints, Trace};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OutOfGpuMemory;
 
-/// Attached to the error of what the GPU cannot run, lacking a feature it
-/// needs - subgroup operations, for the GPU sort: no fix of ours makes it
-/// run there, so the tests app skips a test failing with it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GpuFeatureMissing {
-    pub feature: String,
-}
+/// Attached to the error of what the GPU cannot run, lacking a feature or a
+/// limit it needs, which no build of ours gives it. The error's headline
+/// names what is missing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GpuFeatureMissing;
 
 /// A number that moves each time the device is recreated, so a simulation
 /// built for the old one is refused rather than run against the new.

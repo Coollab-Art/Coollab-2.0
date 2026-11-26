@@ -57,7 +57,7 @@ impl MapState {
 /// A device's timestamp query sets and their readback buffers.
 #[derive(Derivative)]
 #[derivative(Debug)]
-pub(crate) struct GpuTiming {
+pub(super) struct GpuTiming {
     generation: DeviceGeneration,
     period_in_nanoseconds: f64,
     #[derivative(Debug = "ignore")]
@@ -117,7 +117,7 @@ pub(crate) struct GpuTimes {
 impl GpuTiming {
     /// `None` on a device without timestamp queries: profiles have CPU times
     /// only.
-    pub(crate) fn new(gpu: &GpuDevice, store: &CacheStore) -> Result<Option<Self>> {
+    pub(super) fn new(gpu: &GpuDevice, store: &CacheStore) -> Result<Option<Self>> {
         if !gpu
             .device
             .features()
@@ -140,13 +140,13 @@ impl GpuTiming {
         }))
     }
 
-    pub(crate) fn is_for(&self, gpu: &GpuDevice) -> bool {
+    pub(super) fn is_for(&self, gpu: &GpuDevice) -> bool {
         self.generation == gpu.generation
     }
 
     /// A free slot's timer: `None` while every slot's timestamps are still on
     /// their way back, which leaves the pull untimed.
-    pub(crate) fn start(&mut self) -> Option<FrameTimer> {
+    pub(super) fn start(&mut self) -> Option<FrameTimer> {
         let (slot, free) = self
             .slots
             .iter()
@@ -163,7 +163,7 @@ impl GpuTiming {
     /// Starts reading back `timer`'s timestamps, of a pull that timed a
     /// pass, and keeps the query sets it added: call once the frame that
     /// resolved them was submitted.
-    pub(crate) fn read_back(&mut self, timer: FrameTimer, pull_index: u64, kind: PullKind) {
+    pub(super) fn read_back(&mut self, timer: FrameTimer, pull_index: u64, kind: PullKind) {
         let Some(slot) = self.slots.get_mut(timer.slot) else {
             return;
         };
@@ -194,7 +194,7 @@ impl GpuTiming {
 
     /// What the pulls whose timestamps came back took, and the first failure
     /// to read one back. Never waits.
-    pub(crate) fn take_finished(&mut self) -> (Vec<GpuTimes>, Option<Error>) {
+    pub(super) fn take_finished(&mut self) -> (Vec<GpuTimes>, Option<Error>) {
         let period = self.period_in_nanoseconds;
         let mut finished = Vec::new();
         let mut failure = None;
@@ -248,7 +248,8 @@ impl TimestampQueries {
     /// Adds a query set, and buffers big enough for every one.
     fn grow(&mut self, gpu: &GpuDevice, store: &CacheStore) -> Result<()> {
         let query_set = new_query_set(gpu)?;
-        let (resolve_buffer, readback_buffer) = timestamp_buffers(gpu, store, self.query_sets.len() + 1)?;
+        let (resolve_buffer, readback_buffer) =
+            timestamp_buffers(gpu, store, self.query_sets.len() + 1)?;
         self.query_sets.push(query_set);
         self.resolve_buffer = resolve_buffer;
         self.readback_buffer = readback_buffer;

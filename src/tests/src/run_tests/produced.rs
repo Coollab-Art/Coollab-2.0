@@ -1,5 +1,4 @@
 use super::outcome::TestOutcome;
-use super::outcome::describe;
 use super::table_csv::table_csv;
 use crate::compare_images::compare_images;
 use crate::reference_files::remove_reference_of_other_kind;
@@ -322,7 +321,7 @@ pub(super) fn compare_with_reference(
             let comparison = match compare_images(cpu_image, &reference_image.to_rgba8(), min_ssim)
             {
                 Ok(comparison) => comparison,
-                Err(message) => return TestOutcome::Failed(describe(&message)),
+                Err(message) => return TestOutcome::Failed(describe_error(&message)),
             };
             if comparison.passed {
                 return TestOutcome::Passed {
@@ -348,7 +347,7 @@ pub(super) fn compare_with_reference(
     // Copy the reference beside what we produced, so the two can be diffed - and so
     // a failure is findable by browsing `tmp/`.
     if let Err(e) = dump_produced(tmp_files_created) {
-        return TestOutcome::Failed(describe(&e));
+        return TestOutcome::Failed(describe_error(&e));
     }
     let reference_copy_name = format!("{tmp_file_stem}-reference.{}", produced.extension());
     let reference_copy_path = tmp_dir.join(&reference_copy_name);
