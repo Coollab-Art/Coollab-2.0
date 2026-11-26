@@ -9,9 +9,8 @@ use utils::{Result, internal_error};
 /// A column of `element`s on the GPU, as many as `length` says, its content
 /// undefined (`OpUninitializedBuffer`): for a pass writing each element it
 /// uses up to a count, which a zeroed buffer would clear over its whole
-/// capacity for nothing. Given a `like` every step writes, it is a fresh
-/// buffer every step, which its writer holds alone - never shared with
-/// another of the same shape.
+/// capacity for nothing. A fresh buffer every step, which its writer holds
+/// alone, whatever `like` is: `like` only lends it its length.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnUninitializedBuffer {
@@ -23,7 +22,7 @@ pub struct DtnUninitializedBuffer {
 }
 
 impl DtnUninitializedBuffer {
-    /// A column of `length` `element`s, moving with `like`. Errs on an
+    /// A column of `length` `element`s. Errs on an
     /// `element` no buffer stores, or a `like` that is no buffer.
     pub fn new(
         element: Encoding,

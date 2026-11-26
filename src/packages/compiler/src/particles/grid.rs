@@ -294,7 +294,6 @@ fn grid_start(
             ))));
         graph.add_node(table_length)
     });
-    // Buffers moving with what the grid is built of, so they are fresh every step.
     let cell_size = DtnUninitializedBuffer::new(U32, BufferLength::Elements(1), like.clone())?;
     pass.input_pin(GRID_CELL_SIZE)?
         .connect(graph.add_node(cell_size))?;
@@ -562,14 +561,11 @@ fn mark_cells(
     mark.input_pin(GRID_COUNT)?.connect(count)?;
     mark.input_pin(GRID_CELLS)?.connect(cells.clone())?;
     mark.input_pin(GRID_SLOTS)?.connect(slots.clone())?;
-    // Written up to the count: no need to clear them. Each like the positions, which move every
-    // step: like an attribute written only at birth, a copy would be keyed alike from one step to
-    // the next, so kept, and its next write would copy it.
-    let position = particles.position()?;
+    // Written up to the count: no need to clear them.
     for (index, (_, encoding, attribute)) in particles.neighbor_reads.iter().enumerate() {
         mark.input_pin(&neighbor_read(index))?
             .connect(attribute.clone())?;
-        let copy = DtnUninitializedBuffer::new(*encoding, BufferLength::Like, position.clone())?;
+        let copy = DtnUninitializedBuffer::new(*encoding, BufferLength::Like, attribute.clone())?;
         mark.input_pin(&neighbor_copy(index))?
             .connect(graph.add_node(copy))?;
     }

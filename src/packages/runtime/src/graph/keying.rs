@@ -50,10 +50,12 @@ pub(crate) enum KeyKind {
     /// moving every frame keeps its key while it stays the same
     /// (`294-Declared Image Kinds and the Encoding Join.md`).
     Output,
-    /// `Pure`, plus the op's index in its function: an op whose output its
-    /// readers write in place, which an op of the same configuration and
-    /// inputs must never share (`OpUninitializedBuffer`).
-    Unique,
+    /// Its configuration, the op's index in its function and the steps its
+    /// call ran - never its inputs, which only lend it their shape: a fresh
+    /// allocation every step, whatever it is made like, that no other op
+    /// shares and the store never keeps (`publishing_ops`), so the reader
+    /// writing it holds it alone (`OpUninitializedBuffer`).
+    Fresh,
 }
 
 impl KeyKind {
@@ -61,7 +63,8 @@ impl KeyKind {
     /// the function; `None` when nothing does.
     pub(crate) fn external_leaf(self) -> Option<ExternalLeaf> {
         match self {
-            KeyKind::Pure | KeyKind::Output | KeyKind::Unique => None,
+            KeyKind::Pure | KeyKind::Output => None,
+            KeyKind::Fresh => Some(ExternalLeaf::State),
             KeyKind::AudioCapture => Some(ExternalLeaf::AudioCapture),
             KeyKind::FileVersion { .. } => Some(ExternalLeaf::FileVersions),
             KeyKind::TableVersion { .. } => Some(ExternalLeaf::AuthoredTables),
@@ -130,33 +133,34 @@ impl KeyContext<'_> {
     }
 }
 
-/// The key of `op`'s outputs this pull, for an op making no call: a pure
-/// one's, with what its `KeyKind` reads beyond its inputs.
+/// The key of `op`'s outputs this pull, for an op making no call, as its
+/// `KeyKind` says.
 pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -> Result<Key> {
     let kind = operation
         .key_kind()
         .internal_context("an op making calls was keyed as one making none")?;
-    let pure = pure_key(kind_and_configuration_key(op, ctx)?, op, ctx)?;
+    let configuration = kind_and_configuration_key(op, ctx)?;
+    let pure = || pure_key(configuration, op, ctx);
     Ok(match kind {
         // What it runs under while it is decided, its outputs keyed by
         // `output_key` once it ran.
-        KeyKind::Pure | KeyKind::Output => pure,
-        KeyKind::Unique => Key::of(&(pure, op.0)),
-        KeyKind::AudioCapture => Key::of(&(pure, ctx.leaf_key(&ExternalLeaf::AudioCapture)?)),
+        KeyKind::Pure | KeyKind::Output => pure()?,
+        KeyKind::Fresh => Key::of(&(configuration, op.0, ctx.leaf_key(&ExternalLeaf::State)?)),
+        KeyKind::AudioCapture => Key::of(&(pure()?, ctx.leaf_key(&ExternalLeaf::AudioCapture)?)),
         // Its own file's version: a change to another file moves nothing.
         KeyKind::FileVersion { path } => {
             let path = ctx.inputs.resolve(&InputPin::<DtyPath>::new(path))?;
             if path.raw().as_os_str().is_empty() {
                 // No file picked: nothing to read.
-                pure
+                pure()?
             } else {
                 let resolved = ctx.files.resolve(path.raw());
                 let version = ctx.files.version(&resolved);
-                Key::of(&(pure, resolved, version))
+                Key::of(&(pure()?, resolved, version))
             }
         }
         KeyKind::TableVersion { table } => {
-            Key::of(&(pure, ctx.tables.get(table).map(|(version, _)| version)))
+            Key::of(&(pure()?, ctx.tables.get(table).map(|(version, _)| version)))
         }
     })
 }

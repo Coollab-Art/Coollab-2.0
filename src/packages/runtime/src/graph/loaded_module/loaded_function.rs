@@ -922,7 +922,8 @@ struct OpAnalyses<'a> {
 /// there - one read while deciding another op, and one a consumer re-reads
 /// while it stays valid, its key moving with fewer leaves than the
 /// consumer's (`leaves_moving_keys`), unless it is in a lending chain
-/// (`LendingChain`).
+/// (`LendingChain`). Never a fresh allocation's (`KeyKind::Fresh`), which
+/// holds nothing worth keeping.
 fn publishing_ops(function: &Function, analyses: &OpAnalyses) -> Vec<bool> {
     function
         .code
@@ -933,6 +934,7 @@ fn publishing_ops(function: &Function, analyses: &OpAnalyses) -> Vec<bool> {
             analyses.reachable[index]
                 && !operation.is_sink()
                 && !operation.is_callee_output()
+                && !matches!(operation.key_kind(), Some(KeyKind::Fresh))
                 // What it lends is written in place by its reader, which it
                 // is handed over to.
                 && !analyses.lends_its_entry[index]

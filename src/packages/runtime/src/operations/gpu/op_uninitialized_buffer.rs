@@ -4,11 +4,10 @@ use crate::prelude::*;
 /// A buffer on the GPU of `element`s, as many as `length` says, its content
 /// whatever its allocation held: what a pass writing every element it uses,
 /// up to a count, takes instead of a zeroed buffer it would clear over its
-/// whole capacity. Its key chains `like`'s, so it moves with it: given a
-/// buffer every step writes, it is a fresh buffer every step, which nothing
-/// keeps, so its writer holds it alone and writes it in place. Never the
-/// output of another op of the same shape (`KeyKind::Unique`), which two
-/// writers would then share.
+/// whole capacity. A fresh buffer every step, whatever `like` is, which
+/// only lends it its length: nothing keeps it, nor shares it with another
+/// op of the same shape, so its writer holds it alone and writes it in
+/// place (`KeyKind::Fresh`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUninitializedBuffer {
     pub element: Encoding,
@@ -49,7 +48,7 @@ impl OpTraits for OpUninitializedBuffer {
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        keying: Keying::Kind(|_| KeyKind::Unique),
+        keying: Keying::Kind(|_| KeyKind::Fresh),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

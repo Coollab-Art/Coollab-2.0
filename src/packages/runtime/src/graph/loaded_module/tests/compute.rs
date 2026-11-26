@@ -7,7 +7,8 @@ use super::*;
 use crate::operations::{
     BindGroupLayoutDesc, Binding, BindingAccess, BindingLocation, BindingResource,
     OpBindGroupLayout, OpComputePass, OpComputePipeline, OpCountFromInteger, OpGrowBuffer,
-    OpReadBack, OpUninitializedImage, OpZeroedBuffer, uninitialized_image_spec,
+    OpReadBack, OpUninitializedBuffer, OpUninitializedImage, OpZeroedBuffer,
+    uninitialized_image_spec,
 };
 use crate::{Counter, OpOutcome, OpProfiler, OperationKind};
 use std::num::NonZeroUsize;
@@ -1148,3 +1149,131 @@ fn lending_chain_module() -> Arc<Module> {
     );
     Arc::new(functions.finish(entry).unwrap())
 }
+
+/// A fresh buffer made like one that stays the same from step to step, written
+/// by a pass that runs every step: a fresh allocation each step, which the
+/// store never keeps, so the pass writes it in place rather than a copy.
+#[test]
+fn a_fresh_buffer_like_an_unchanging_one_is_written_in_place_every_step() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(fresh_copy_module()).unwrap();
+    let mut frame = |runtime: &mut Runtime| {
+        let (counted, ()) = counted(runtime, |runtime| step(runtime, &mut simulation));
+        let outputs = runtime
+            .render::<Await>(&simulation, &roles_at(size()), None)
+            .unwrap()
+            .into_done()
+            .unwrap();
+        let [Data::Option(Some(values))] = &outputs[..] else {
+            panic!("nothing read back: {outputs:?}");
+        };
+        let Data::Buffer(values) = &**values else {
+            panic!("not a buffer read back: {values:?}");
+        };
+        (values.elements::<f32>().unwrap().to_vec(), counted)
+    };
+    let (values, _) = frame(&mut runtime);
+    assert_eq!(values, [1.0; 4]);
+    let (values, counted) = frame(&mut runtime);
+    assert_eq!(values, [2.0; 4]);
+    assert_eq!(counted.get(Counter::BufferCopies), 0);
+}
+
+/// A buffer state of `VALUE_COUNT` zeros read 1 step ago (op 3), plus one by
+/// `PLUS_ONE_INTO_WGSL` into a fresh buffer (op 7) made like a constant one
+/// (op 5), written (op 8), read back 0 steps ago (op 10).
+fn fresh_copy_module() -> Arc<Module> {
+    const VALUES: StateId = StateId(0);
+    let mut functions = ModuleBuilder::new();
+    let zeroed = {
+        let mut pool = Pool::default();
+        let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
+        functions
+            .add(FunctionCode {
+                operations: vec![
+                    count_of(length),
+                    Operation::ZeroedBuffer(OpZeroedBuffer {
+                        element: Encoding::Number(FloatWidth::F32),
+                        length: InputPin::new(output_of(0)),
+                    }),
+                ],
+                constants: pool.constants,
+                outputs: vec![FunctionOutput::untyped(output_of(1))],
+                ..FunctionCode::default()
+            })
+            .unwrap()
+    };
+    let mut pool = Pool::default();
+    let read = |pool: &mut Pool, steps_ago: i64| {
+        Operation::StateRead(OpStateRead {
+            id: VALUES,
+            steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
+            seed_arguments: Vec::new(),
+            roles: ForwardedRoles::default(),
+        })
+    };
+    let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
+    let operations = vec![
+        compute_shader(PLUS_ONE_INTO_WGSL),                        // 0
+        layout(vec![storage_buffer(true), storage_buffer(false)]), // 1
+        pipeline(0, 1),                                            // 2
+        read(&mut pool, 1),                                        // 3
+        count_of(value_count),                                     // 4
+        Operation::ZeroedBuffer(OpZeroedBuffer {
+            element: Encoding::Number(FloatWidth::F32),
+            length: InputPin::new(output_of(4)),
+        }), // 5
+        Operation::UninitializedBuffer(OpUninitializedBuffer {
+            element: Encoding::Number(FloatWidth::F32),
+            length: BufferLength::Like,
+            like: InputPin::new(output_of(5)),
+        }), // 6
+        Operation::ComputePass(Box::new(OpComputePass {
+            pipeline: InputPin::new(output_of(2)),
+            bindings: vec![
+                values_binding(0, output_of(3), BindingAccess::Read, None, false),
+                values_binding(1, output_of(6), WRITTEN, None, false),
+            ],
+            invocation_count_x: InputPin::new(output_of(4)),
+            invocation_count_y: None,
+            invocation_count_z: None,
+            workgroup_size: [1, 1, 1],
+        })), // 7
+        Operation::StateWrite(OpStateWrite {
+            id: VALUES,
+            next: UntypedInputPin { from: output_of(7) },
+            seed_arguments: Vec::new(),
+        }), // 8
+        read(&mut pool, 0),                                        // 9
+        Operation::ReadBack(OpReadBack {
+            data: vec![UntypedInputPin { from: output_of(9) }],
+        }), // 10
+    ];
+    let entry = FunctionCode {
+        operations,
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        outputs: vec![FunctionOutput::untyped(output_of(10))],
+        states: BTreeMap::from([(
+            VALUES,
+            StateDeclaration {
+                data_type: DataType::NUMBER_BUFFER,
+                history_depth: NonZeroUsize::MIN,
+                seed: zeroed,
+                seeded_together_with: Vec::new(),
+            },
+        )]),
+        ..FunctionCode::default()
+    };
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+const PLUS_ONE_INTO_WGSL: &str = r"
+@group(0) @binding(0) var<storage, read> values: array<f32>;
+@group(0) @binding(1) var<storage, read_write> next: array<f32>;
+
+@compute @workgroup_size(1)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    next[id.x] = values[id.x] + 1.0;
+}
+";
