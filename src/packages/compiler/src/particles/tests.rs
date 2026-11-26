@@ -683,7 +683,7 @@ fn interact_reads_its_input_and_force_takes_its_sum() {
 /// neighbours needed twice, a sum no stage takes, two stages taking it, one taking something
 /// else, a sum whose field does not add up.
 #[test]
-fn neighbour_rules_that_disagree_with_themselves_are_refused() {
+fn neighbor_rules_that_disagree_with_themselves_are_refused() {
     assert!(neighbor_rule(NEIGHBORLY, &["radius"]).is_ok());
     assert!(neighbor_rule(NEIGHBORLY, &[]).is_err());
     let untaken = NEIGHBORLY

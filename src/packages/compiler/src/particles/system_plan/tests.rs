@@ -640,7 +640,7 @@ fn force(p: ForceIn, neighbors: Push) -> ForceOut { return ForceOut(neighbors.aw
 /// integrated, and `opacity`, faded, both written in place - never what each particle reads of
 /// itself alone, `velocity` and `age`. A system without a neighbour rule copies nothing.
 #[test]
-fn the_grid_copies_what_the_traversal_reads_of_a_neighbour() {
+fn the_grid_copies_what_the_traversal_reads_of_a_neighbor() {
     let separation = rule_with(SEPARATION, |source| {
         source.inputs = radius_inputs();
         source.needs = neighbors_within_radius();
