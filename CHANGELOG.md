@@ -33,7 +33,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - **Several scenes per project**, and scenes to share as files.
 - **Your own scenes**: give a scene Inputs and Outputs, then place it in another scene like any effect.
 - **Tables**: make one or import a CSV, edit it together, and work on it with nodes - sort, filter, keep the first rows, join two, or run any node once per row.
-- **Particles**: build particle effects from ready-made rules from the library - sprays, gravity, drag, attractors, vortices, flocks, bouncing or wrapping in a box, colours and sizes changing over a particle's life - or write your own.
+- **Particles**: build particle effects from ready-made rules from the library - sprays, gravity, drag, attractors, vortices, flocks, bouncing or wrapping in a box, colliding into piles, colours and sizes changing over a particle's life - or write your own.
 - **Your work is always saved**: every change is written as you make it, and your project reopens where you left it.
 - **Export images** of your creations.
 - **A first step towards accessibility**: menus and panels work with screen readers (the node canvas doesn't yet).
@@ -42,6 +42,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- 🟦 Particle Collision keeps particles from passing through each other: they pile up like balls, or like crates in a scene of the Box shape
 - 🟦 A particle's size replaces its radius: the sides of the box it fits in, so particles can be ellipses and rectangles. Init Size gives the size each is born with, as a Table's `size` column does, and Size over Life grows or shrinks it over their life, a multiplier from 1 to 0 by default
 - ✨ A particle scene's particles are disks or boxes - its Shape, in the Inspector when no node is selected - which Sprites draws by default wherever the particles go, a graph receiving them included, an ellipse or a rectangle of each particle's size; Sprites' own Shape, Particles by default, draws them as a Disk or a Box instead
 - ✨ A new nodes menu: search nodes by name, keyword or category, or browse tabs by what they work on (Images, Text, Math, Events, Tables, Particles, Inputs & Outputs), images sorted into generators, modifiers, renderers, transitions and blends, then by category, particle rules by what they drive. Your project's own scenes sit beside the library's. Dropping a wire shows only the nodes it can connect to, and a search still lists the others, greyed out, with why on hover
