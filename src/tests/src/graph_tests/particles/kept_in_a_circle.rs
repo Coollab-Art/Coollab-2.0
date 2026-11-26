@@ -3,7 +3,7 @@
 //! counts, drawn as sprites by an indirect draw of that count. Four of the eight points are kept,
 //! the four within 0.6 of the centre. The kept columns are as long as the Table, their slots past
 //! the count at the centre, with the sizes of the Table's last rows: a draw of every slot would
-//! add discs at the centre of the image, where no point is.
+//! add disks at the centre of the image, where no point is.
 
 use crate::Result;
 use compiler::data_graph::*;
@@ -54,7 +54,7 @@ pub(super) fn kept_in_a_circle(
             let member = graph.add_node(member);
             pass.input_pin(column)?.connect(member.clone())?;
             // What the GPU appends into, as long as the Table: zeros, but for the sizes, the
-            // Table's own, so that a slot past the count would be drawn, a disc at the centre.
+            // Table's own, so that a slot past the count would be drawn, a disk at the centre.
             let kept = match column {
                 "size" => member,
                 _ => {

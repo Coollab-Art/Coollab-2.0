@@ -1736,9 +1736,8 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
         let update = pool_update_kernel(&source, &plan).unwrap();
         verify_valid(&update);
         assert!(update.wgsl.contains(DEATHS_COUNT), "{}", update.wgsl);
-        let gathered: Vec<(AttributeKey, slots::Encoding)> = stored_roles(&plan)
-            .into_iter()
-            .map(|(role, encoding)| (AttributeKey::Role(role), encoding))
+        let gathered: Vec<(AttributeKey, slots::Encoding)> = (plan.table_columns().into_iter())
+            .map(|(_, attribute)| (attribute.key.clone(), attribute.encoding))
             .chain([(column, number)])
             .collect();
         let gather = gather_kernel(&gathered, &sorted(&source.rules)).unwrap();

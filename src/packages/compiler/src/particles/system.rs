@@ -2425,7 +2425,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
     #[test]
     fn the_particle_table_carries_its_system_s_shape() {
         let words = words();
-        let columns = (words.members().iter()).cloned().collect();
+        let columns = words.members().to_vec();
         let population = Table::new(columns, vec![shape_member().unwrap()]).unwrap();
         let system = DtnParticleSystem::new(
             Dimension::Two,
