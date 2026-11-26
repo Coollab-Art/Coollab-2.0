@@ -287,7 +287,9 @@ pub struct ParticleSystemPlan {
     /// good - there a lifetime only tells the over-life rules how far into it a particle is
     /// (`274-Particle Rule Files.md`).
     pub dies_of_age: bool,
-    /// Soft ones first, then hard ones, each composing on the previous one's result.
+    /// Soft ones first, then hard ones - those taking their neighbours' sum before the others,
+    /// so a boundary has the last word whatever the order the rules were placed in - each
+    /// composing on the previous one's result.
     pub constraints: Vec<UiNodePath>,
     pub evolve_order: Vec<UiNodePath>,
     pub evolve_compositions: BTreeMap<AttributeKey, Composition>,
@@ -665,13 +667,18 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         let constraining = rules_defining(source, StageKind::Constrain);
         let (hard, soft): (Vec<_>, Vec<_>) =
             constraining.into_iter().partition(|rule| rule.rule.hard);
-        let mut constraints =
-            order_by_reads_and_writes(&accesses(source, &soft, StageKind::Constrain)?)?;
-        constraints.extend(order_by_reads_and_writes(&accesses(
-            source,
-            &hard,
-            StageKind::Constrain,
-        )?)?);
+        let (on_neighbors, boundaries): (Vec<_>, Vec<_>) = hard.into_iter().partition(|rule| {
+            (rule.rule.neighbors.as_ref())
+                .is_some_and(|neighbors| neighbors.sum_taker == StageKind::Constrain)
+        });
+        let mut constraints = Vec::new();
+        for group in [soft, on_neighbors, boundaries] {
+            constraints.extend(order_by_reads_and_writes(&accesses(
+                source,
+                &group,
+                StageKind::Constrain,
+            )?)?);
+        }
         constraints
     };
     let evolving = rules_defining(source, StageKind::Evolve);

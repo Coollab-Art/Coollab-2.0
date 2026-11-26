@@ -543,6 +543,32 @@ fn constrain(p: In) -> Out { return Out(p.position); }
     assert_eq!(plan.constraints, vec![id(2), id(1)]);
 }
 
+/// Particles pushed apart, then kept in bounds: a boundary has the last word, whichever UiNode
+/// was placed first.
+#[test]
+fn hard_constraints_on_neighbors_run_before_the_other_hard_ones() {
+    const BOUND: &str = r"
+struct In { position: Vec }
+struct Out { position: Vec }
+fn constrain(p: In) -> Out { return Out(clamp(p.position, Vec(-1.0), Vec(1.0))); }
+";
+    let bound = rule_with(BOUND, |source| source.hard = true);
+    let collision = rule_with(COLLISION, |source| {
+        source.needs = vec![touching_neighbors()];
+        source.hard = true;
+    });
+    let sized = Population {
+        id: id(9),
+        seeded: vec![AttributeKey::Role(ElementRole::Position)],
+    };
+    let plan = plan_particle_system(&system(
+        vec![instance(1, &bound), instance(2, &collision)],
+        vec![sized],
+    ))
+    .unwrap();
+    assert_eq!(plan.constraints, vec![id(2), id(1)]);
+}
+
 #[test]
 fn constraints_on_one_attribute_compose_in_sequence() {
     const CONSTRAIN: &str = r"
