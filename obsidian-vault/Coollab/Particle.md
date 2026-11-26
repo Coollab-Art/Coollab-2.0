@@ -16,3 +16,4 @@
 - More particle renderers: ribbons, Gaussian splats, and renderers plugging into the 3D renderer overhaul's forward pass (its instanced models drawn from a Table, shared depth buffer and weighted blended OIT are that plan's).
 - Thumbnails for particle rules, in the Nodes Menu.
 - Rotated boxes: a Box-shaped particle draws and collides axis-aligned until something writes `rotation` (separating axis test for the collision).
+- `drive_<role>` toggles are keyed by `ElementRole`, but `base_size` and `scale` are attributes internal to the system, no roles: a rule's writes of either are driven by `size`'s toggle (`Field::driven_by`, `AttributeKey::driven_by`), and a conflict over either is resolved by turning `drive_size` off, so a rule writing both cannot drop one alone. A toggle per writable field, rather than per role?
