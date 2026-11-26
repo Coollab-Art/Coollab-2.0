@@ -6,14 +6,13 @@ This file holds first-time setup steps that you only need once.
 ## Clone with submodules
 
 ```
-git clone --recursive <repo>
-```
-
-If you already cloned without `--recursive`:
-
-```
+git clone <repo>
+cd <repo folder>
+git config submodule.obsidian-vault/Coollab/private-notes.update none
 git submodule update --init --recursive
 ```
+
+The `git config` line skips `private-notes`, a private repo of the maintainers' notes that a contributor has no access to and that the build doesn't need; without it, the submodule update fails on that repo. It is saved in your clone's `.git/config`, so later `git submodule update` runs skip it too. Don't use `git clone --recursive`: it tries to clone that repo before you get the chance to skip it.
 
 ## Dependencies
 
