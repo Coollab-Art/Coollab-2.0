@@ -296,13 +296,12 @@ pub struct ParticleSystemPlan {
     /// By instance id.
     pub kills: Vec<UiNodePath>,
     /// The grid of the rules whose `force` reads their neighbours, built each step after the
-    /// births: they read the state the step starts from, in the one update kernel.
-    pub force_grid: Option<GridPlan>,
-    /// The grid of the rules whose `constrain` reads their neighbours, built each step on the
-    /// positions the integration predicted, as position-based dynamics needs: the update is cut
-    /// after the integration, and the constraints run in kernels of their own
-    /// (`kernels::UpdatePart`). A system with both grids builds two a step.
-    pub constraint_grid: Option<GridPlan>,
+    /// births: they read the state the step starts from, in the one update kernel. And the grid
+    /// of the rules whose `constrain` reads their neighbours, built each step on the positions
+    /// the integration predicted, as position-based dynamics needs: the update is cut after the
+    /// integration, and the constraints run in kernels of their own (`kernels::UpdatePart`). A
+    /// system with both grids builds two a step.
+    pub grids: PerGrid<Option<GridPlan>>,
     /// How many times a step runs the constraints: the most any rule asks, at least once
     /// (`ParticleRuleSource::iterations`).
     pub iterations: NonZeroU32,
@@ -383,17 +382,13 @@ impl<T> PerGrid<T> {
             constraint: transform(self.constraint),
         }
     }
+
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        [&self.force, &self.constraint].into_iter()
+    }
 }
 
 impl ParticleSystemPlan {
-    /// Its grid `kind`, if it builds one.
-    pub fn grid(&self, kind: GridKind) -> Option<&GridPlan> {
-        match kind {
-            GridKind::Force => self.force_grid.as_ref(),
-            GridKind::Constraint => self.constraint_grid.as_ref(),
-        }
-    }
-
     /// Its attribute `key`, however it is stored. An internal error for an attribute it does not
     /// keep.
     pub fn attribute(&self, key: &AttributeKey) -> Result<&Attribute> {
@@ -633,8 +628,10 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
             reads,
         }))
     };
-    let force_grid = grid(GridKind::Force, neighbor_reads.force)?;
-    let constraint_grid = grid(GridKind::Constraint, neighbor_reads.constraint)?;
+    let grids = PerGrid {
+        force: grid(GridKind::Force, neighbor_reads.force)?,
+        constraint: grid(GridKind::Constraint, neighbor_reads.constraint)?,
+    };
     let iterations = (rules_defining(source, StageKind::Constrain).into_iter())
         .filter_map(|rule| rule.rule.iterations)
         .max()
@@ -694,13 +691,12 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         evolve_order: order_by_reads_and_writes(&accesses(source, &evolving, StageKind::Evolve)?)?,
         evolve_compositions: finish(update_compositions(source, StageKind::Evolve)),
         kills: ids_defining(source, StageKind::Kill),
-        force_grid,
-        constraint_grid,
+        grids,
         iterations,
         attributes,
     };
-    let neighbor_rule = (plan.force_grid.iter())
-        .chain(&plan.constraint_grid)
+    let neighbor_rule = (plan.grids.iter())
+        .flatten()
         .find_map(|grid| grid.rules.first());
     if let Some(rule) = neighbor_rule
         && plan

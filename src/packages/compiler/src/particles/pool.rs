@@ -993,7 +993,7 @@ impl StepStates {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::particles::{Attribute, Mode};
+    use crate::particles::{Attribute, Mode, PerGrid};
     use slots::FloatWidth;
     use std::collections::BTreeMap;
     use std::num::NonZeroU32;
@@ -1012,8 +1012,7 @@ mod tests {
             evolve_order: Vec::new(),
             evolve_compositions: BTreeMap::new(),
             kills: Vec::new(),
-            force_grid: None,
-            constraint_grid: None,
+            grids: PerGrid::default(),
             iterations: NonZeroU32::MIN,
         }
     }

@@ -825,7 +825,7 @@ fn the_grid_copies_what_the_traversal_reads_of_a_neighbor() {
         vec![population(9)],
     ))
     .unwrap();
-    let grid = plan.force_grid.as_ref().unwrap();
+    let grid = plan.grids.force.as_ref().unwrap();
     assert_eq!(grid.rules, [ui_node_path(0, 1)]);
     let neighbor_reads: HashSet<&AttributeKey> = grid.reads.iter().collect();
     assert_eq!(
@@ -843,8 +843,7 @@ fn the_grid_copies_what_the_traversal_reads_of_a_neighbor() {
     let gravity = rule(GRAVITY);
     let plan =
         plan_particle_system(&system(vec![instance(1, &gravity)], vec![population(9)])).unwrap();
-    assert!(plan.force_grid.is_none());
-    assert!(plan.constraint_grid.is_none());
+    assert_eq!(plan.grids, PerGrid::default());
 }
 
 /// Collision: each particle pushed out of the neighbours it touches, read where the integration
@@ -885,7 +884,7 @@ fn a_neighbor_constraint_cuts_the_update_after_the_integration() {
     };
     let grids = |rules: Vec<RuleInstance>| {
         let plan = plan_particle_system(&system(rules, vec![sized()])).unwrap();
-        (plan.force_grid, plan.constraint_grid)
+        (plan.grids.force, plan.grids.constraint)
     };
 
     let (force, constraint) = grids(vec![instance(1, &separation)]);

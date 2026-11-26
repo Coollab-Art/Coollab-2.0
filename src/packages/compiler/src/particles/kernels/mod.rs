@@ -214,7 +214,7 @@ impl UpdatePart {
         } else {
             GridKind::Force
         };
-        Some((kind, plan.grid(kind)?))
+        Some((kind, plan.grids.get(kind).as_ref()?))
     }
 }
 
@@ -268,7 +268,7 @@ impl UpdateKernels {
 /// The kernels updating the particles each step: one, or cut after the integration for a system
 /// whose constraints read their neighbours.
 pub fn update_kernels(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<UpdateKernels> {
-    if plan.constraint_grid.is_none() {
+    if plan.grids.constraint.is_none() {
         return Ok(UpdateKernels::Whole(update_kernel(
             source,
             plan,
