@@ -79,6 +79,7 @@ pub enum IrNode {
     UniformBuffer(DtnUniformBuffer),
     MathExpression(DtnMathExpression),
     CompareNumbers(DtnCompareNumbers),
+    EventWhen(DtnEventWhen),
     FloatToText(DtnFloatToText),
     TextTemplate(DtnTextTemplate),
     ParseFont(DtnParseFont),
@@ -181,6 +182,7 @@ macro_rules! with_node {
             IrNode::UniformBuffer($node) => $body,
             IrNode::MathExpression($node) => $body,
             IrNode::CompareNumbers($node) => $body,
+            IrNode::EventWhen($node) => $body,
             IrNode::FloatToText($node) => $body,
             IrNode::TextTemplate($node) => $body,
             IrNode::ParseFont($node) => $body,
@@ -286,6 +288,7 @@ impl IrNode {
             | IrNode::UniformBuffer(_)
             | IrNode::MathExpression(_)
             | IrNode::CompareNumbers(_)
+            | IrNode::EventWhen(_)
             | IrNode::FloatToText(_)
             | IrNode::TextTemplate(_)
             | IrNode::ParseFont(_)

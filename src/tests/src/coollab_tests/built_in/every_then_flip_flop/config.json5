@@ -1,0 +1,7 @@
+[
+  {
+    // Every fires on frames 0, 2 and 4 (a new half second), which the Flip
+    // Flop shown turns into A, B, A: its A fires on frames 0 and 4 only.
+    clock: { timestep: 0.25, frames: [0, 1, 2, 4] },
+  },
+]

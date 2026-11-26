@@ -1,8 +1,10 @@
 //! Scenes defined in Rust, each a DataNode of `compiler` built against what
 //! its placement binds (the table operations - Keep the first rows, Sort,
 //! Filter, Add columns - work on any Table, and so does the sprite renderer,
-//! drawing its rows; Image pixels makes a Table of an image's pixels; a scene
-//! with a function slot, Filter's predicate, calls the scene picked for it):
+//! drawing its rows; Image pixels makes a Table of an image's pixels; Every
+//! and Flip Flop, in `events`, fire events, keeping a state of their own; a
+//! scene with a function slot, Filter's predicate, calls the scene picked for
+//! it):
 //! the *built-in* format. Its source is a scene's id, which a project stores, and
 //! [`built_in_scenes`] is every scene this build defines, which the library
 //! lists. An id this build does not know - a project saved by a newer one -
@@ -13,6 +15,8 @@
 //! and the functions to pick, a predicate among them.
 //!
 //! See `261-Built-In Scenes.md`.
+
+mod events;
 
 use compiler::BoundSlots;
 use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
@@ -174,6 +178,8 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     ADD_COLUMNS,
     IMAGE_PIXELS,
     PARTICLE_SPRITES,
+    events::EVERY,
+    events::FLIP_FLOP,
 ];
 
 #[cfg(any(test, feature = "test-support"))]
@@ -184,6 +190,8 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     ADD_COLUMNS,
     IMAGE_PIXELS,
     PARTICLE_SPRITES,
+    events::EVERY,
+    events::FLIP_FLOP,
     test_scenes::ON_EACH_ROW,
     test_scenes::DOUBLE_X,
     test_scenes::DOUBLE_Z,

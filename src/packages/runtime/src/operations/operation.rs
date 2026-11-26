@@ -63,6 +63,7 @@ pub enum Operation {
     DepthStencilAttachment(OpDepthStencilAttachment),
     MathExpression(OpMathExpression),
     CompareNumbers(OpCompareNumbers),
+    EventWhen(OpEventWhen),
     FloatToText(OpFloatToText),
     TextTemplate(OpTextTemplate),
     ParseFont(OpParseFont),
@@ -142,6 +143,7 @@ macro_rules! for_each_operation {
             Operation::DepthStencilAttachment($op) => $body,
             Operation::MathExpression($op) => $body,
             Operation::CompareNumbers($op) => $body,
+            Operation::EventWhen($op) => $body,
             Operation::FloatToText($op) => $body,
             Operation::TextTemplate($op) => $body,
             Operation::ParseFont($op) => $body,
@@ -226,6 +228,7 @@ impl Operation {
             Operation::DepthStencilAttachment(op) => RunsAs::Inline(op),
             Operation::MathExpression(op) => RunsAs::Inline(op),
             Operation::CompareNumbers(op) => RunsAs::Inline(op),
+            Operation::EventWhen(op) => RunsAs::Inline(op),
             Operation::FloatToText(op) => RunsAs::Inline(op),
             Operation::TextTemplate(op) => RunsAs::Inline(op),
             Operation::ParseString(op) => RunsAs::Inline(op),
@@ -328,6 +331,7 @@ impl Operation {
             | Operation::EmbeddedFile(_)
             | Operation::MathExpression(_)
             | Operation::CompareNumbers(_)
+            | Operation::EventWhen(_)
             | Operation::FloatToText(_)
             | Operation::TextTemplate(_)
             | Operation::ParseFont(_)

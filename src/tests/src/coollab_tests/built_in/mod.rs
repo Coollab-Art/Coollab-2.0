@@ -6,6 +6,7 @@ use crate::coollab_tests;
 
 coollab_tests!(
     add_columns,
+    every_then_flip_flop,
     filter_by_graph_scene,
     image_pixels,
     keep_first_rows,
