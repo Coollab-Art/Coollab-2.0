@@ -450,6 +450,10 @@ pub(super) fn scaled_corner_radius(style: &CanvasStyle, scale: f32) -> CornerRad
 }
 
 fn scale_margin(margin: Margin, scale: f32) -> Margin {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "constant bounds in order, which never panic: this crate depends on no workspace crate, so not on `utils::Clamped`"
+    )]
     let scaled = |side: i8| (side as f32 * scale).round().clamp(0.0, i8::MAX as f32) as i8;
     Margin {
         left: scaled(margin.left),

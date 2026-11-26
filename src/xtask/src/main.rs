@@ -45,7 +45,8 @@ fn main() -> ExitCode {
     }
 
     match cmd.status() {
-        Ok(status) => ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8),
+        // A code that doesn't fit an exit code is a failure, never a 0.
+        Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
         Err(error) => {
             eprintln!("xtask: failed to execute cargo: {error}");
             ExitCode::from(1)

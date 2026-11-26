@@ -6,6 +6,7 @@ use slots::{
     RadianceToColor, ResolvedConversion, Rounding, SlotType, TimeUnit, TypeKind, WireReading,
     bool_as_number, number_as_bool,
 };
+use utils::Clamped;
 use utils::ImageSize;
 
 /// A value converted into a `to`: its alpha removed, its kind converted,
@@ -207,7 +208,7 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
             let linear = [light.r, light.g, light.b];
             let shown = match reading {
                 RadianceToColor::Tonemap => aces_fitted(linear),
-                RadianceToColor::Clamp => linear.map(|channel| channel.clamp(0., 1.)),
+                RadianceToColor::Clamp => linear.map(|channel| channel.clamped(0., 1.)),
             };
             let [r, g, b] = shown.map(|channel| ColorSpace::Srgb.channel_from_linear(channel));
             Some(Value::Color(ColorValue::new(r, g, b, light.a)))
@@ -250,8 +251,9 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
             Value::Size2D(Size2DValue(size)) => {
                 // At least 1: every consumer of an image size allocates. A
                 // float cast saturates at the integer bounds, and NaN becomes 0.
-                let axis =
-                    |length: f64| rounded(length, *rounding).clamp(1., f64::from(u32::MAX)) as u32;
+                let axis = |length: f64| {
+                    rounded(length, *rounding).clamped(1., f64::from(u32::MAX)) as u32
+                };
                 Some(Value::ImageSize(ImageSizeValue(ImageSize::new(
                     axis(size.x),
                     axis(size.y),
@@ -464,7 +466,7 @@ fn aces_fitted(linear: [f32; 3]) -> [f32; 3] {
         let b = channel * (0.983729 * channel + 0.432_951) + 0.238081;
         a / b
     });
-    times(OUTPUT, fitted).map(|channel| channel.clamp(0., 1.))
+    times(OUTPUT, fitted).map(|channel| channel.clamped(0., 1.))
 }
 
 /// What an enum off its list converts to, chosen to miss common valid enum

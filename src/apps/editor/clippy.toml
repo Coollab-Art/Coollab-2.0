@@ -5,6 +5,9 @@
 # rules of `src/clippy.toml`.
 
 disallowed-methods = [
+    { path = "f32::clamp", reason = "it panics on inverted or NaN bounds: use `utils::Clamped::clamped`" },
+    { path = "f64::clamp", reason = "it panics on inverted or NaN bounds: use `utils::Clamped::clamped`" },
+    { path = "core::cmp::Ord::clamp", reason = "it panics on inverted bounds: use `utils::Clamped::clamped`" },
     { path = "runtime::Runtime::to_cpu_image_rgba8", reason = "blocks the UI thread on a GPU readback: await `Runtime::submit_image_readback` in a task" },
     { path = "runtime::PendingReadback::wait_and_read", reason = "blocks the UI thread on a GPU readback: await the `PendingReadback` in a task" },
     { path = "runtime::BufferData::to_cpu", reason = "blocks the UI thread on a GPU readback: await `BufferData::submit_readback` in a task" },

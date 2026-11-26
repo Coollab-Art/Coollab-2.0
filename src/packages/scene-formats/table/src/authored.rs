@@ -14,6 +14,7 @@ use slots::{
 };
 use std::collections::BTreeMap;
 use std::iter;
+use utils::Clamped;
 use utils::{OptionExt, Result};
 
 utils::hex_id!(
@@ -121,7 +122,7 @@ impl Column {
                         .take(count)
                         .map(|(number, initial)| match (number, &range) {
                             (Some(number), Some(range)) => {
-                                format!("{}", number.clamp(*range.start(), *range.end()))
+                                format!("{}", number.clamped(*range.start(), *range.end()))
                             }
                             (Some(number), None) => format!("{number}"),
                             (None, _) => initial.to_owned(),

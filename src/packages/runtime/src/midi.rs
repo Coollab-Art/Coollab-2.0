@@ -7,6 +7,7 @@ use slots::{Domain, EditingSpec, ValueRange};
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use utils::Clamped;
 use utils::{Error, Result};
 use utils::{ResultExt, lock, user_error};
 use web_time::Instant;
@@ -330,7 +331,7 @@ pub fn apply_continuous_value(
     match value {
         Value::Integer(IntegerValue(integer)) => {
             let (min, max) = (range.min.0.round() as i64, range.max.0.round() as i64);
-            *integer = utils::lerp_int(normalized_value, min, max).clamp(min, max);
+            *integer = utils::lerp_int(normalized_value, min, max).clamped(min, max);
         }
         Value::Bool(BoolValue(checked)) => {
             *checked = normalized_value >= 0.5;
@@ -339,7 +340,7 @@ pub fn apply_continuous_value(
             let options = onto.options();
             if !options.is_empty() {
                 let last = options.len() as i64 - 1;
-                let index = utils::lerp_int(normalized_value, 0, last).clamp(0, last) as usize;
+                let index = utils::lerp_int(normalized_value, 0, last).clamped(0, last) as usize;
                 *selected = EnumValue::from_index(index, options)?;
             }
         }

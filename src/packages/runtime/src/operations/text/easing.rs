@@ -1,5 +1,6 @@
 use crate::prelude::*;
 use slots::prelude::{RichChar, RichTextValue, Value};
+use utils::Clamped;
 
 /// The output of a text animation op: `text` with `animate` called on each
 /// of its characters with its eased progress (`staggered_ease_out_cubic`),
@@ -43,7 +44,7 @@ fn staggered_ease_out_cubic(
 ) -> f32 {
     let local_t = time - (char_index as f32) * delay_per_char;
     let progress = if duration > 0.0 {
-        (local_t / duration).clamp(0.0, 1.0)
+        (local_t / duration).clamped(0.0, 1.0)
     } else if local_t >= 0.0 {
         1.0
     } else {

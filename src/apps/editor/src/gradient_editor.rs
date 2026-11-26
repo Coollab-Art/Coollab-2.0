@@ -1,5 +1,6 @@
 use egui::{Color32, Rect, Vec2};
 use slots::prelude::{ColorGradient, ColorStop, ColorValue};
+use utils::Clamped;
 
 const GRADIENT_BAR_HEIGHT: f32 = 30.0;
 const SEGMENT_WIDTH: f32 = 20.0;
@@ -83,7 +84,7 @@ fn draw_stop_markers(
             state.dragging_stop_index = None;
         } else if let Some(pointer_pos) = ui.input(|input| input.pointer.latest_pos()) {
             let new_position =
-                ((pointer_pos.x - bar_rect.left()) / bar_rect.width()).clamp(0.0, 1.0);
+                ((pointer_pos.x - bar_rect.left()) / bar_rect.width()).clamped(0.0, 1.0);
             if let Some(stop) = gradient.stops.get_mut(dragging_index) {
                 stop.position = new_position;
             }
@@ -174,7 +175,7 @@ fn handle_add_stop(
     }) && let Some(pointer_pos) = ui.input(|input| input.pointer.latest_pos())
         && bar_rect.contains(pointer_pos)
     {
-        let position = ((pointer_pos.x - bar_rect.left()) / bar_rect.width()).clamp(0.0, 1.0);
+        let position = ((pointer_pos.x - bar_rect.left()) / bar_rect.width()).clamped(0.0, 1.0);
         gradient.insert_stop(position);
 
         let new_id = state.next_stop_id;
@@ -276,10 +277,10 @@ fn find_closest_marker(
 
 fn color_data_to_color32(color: ColorValue) -> Color32 {
     Color32::from_rgba_unmultiplied(
-        (color.r.clamp(0.0, 1.0) * 255.0) as u8,
-        (color.g.clamp(0.0, 1.0) * 255.0) as u8,
-        (color.b.clamp(0.0, 1.0) * 255.0) as u8,
-        (color.a.clamp(0.0, 1.0) * 255.0) as u8,
+        (color.r.clamped(0.0, 1.0) * 255.0) as u8,
+        (color.g.clamped(0.0, 1.0) * 255.0) as u8,
+        (color.b.clamped(0.0, 1.0) * 255.0) as u8,
+        (color.a.clamped(0.0, 1.0) * 255.0) as u8,
     )
 }
 

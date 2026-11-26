@@ -5,6 +5,7 @@
 //! shape for either.
 
 use serde::{Deserialize, Serialize};
+use utils::Clamped;
 use utils::SeededRandom;
 
 /// The middle of `samples`; the mean of the two middle ones for an even
@@ -133,7 +134,7 @@ pub fn compare(before: &[f64], after: &[f64]) -> Option<Comparison> {
     };
     let (median_before, median_after) = (median(before)?, median(after)?);
     Some(Comparison {
-        p_value: p_value.clamp(0.0, 1.0),
+        p_value: p_value.clamped(0.0, 1.0),
         relative_change: if median_before == 0.0 {
             0.0
         } else {

@@ -3,6 +3,7 @@ use runtime::operations::prelude::{IndexData, MipmapMode, SamplerAddressMode, Sa
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use utils::Clamped;
 use utils::Result;
 use utils::ResultExt;
 
@@ -268,7 +269,7 @@ pub fn parse_model(path: &Path) -> Result<ModelData> {
             if let Some(roughness) = mat.roughness_factor() {
                 pbr_mat.roughness = roughness;
             } else if let Some(shininess) = mat.shininess() {
-                pbr_mat.roughness = (1.0 - (shininess / 1000.0).sqrt()).clamp(0.0, 1.0);
+                pbr_mat.roughness = (1.0 - (shininess / 1000.0).sqrt()).clamped(0.0, 1.0);
             }
 
             if let Some(emissive) = mat.emissive_color() {

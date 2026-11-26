@@ -2,6 +2,7 @@ use crate::number_widget::{NumberWidget, gesture_ended};
 use egui::{Response, RichText, Ui};
 use slots::prelude::*;
 use slots::{ColorSpace, DragSpeed, InputSlot, SoftRange, TypeKind, ValueRange};
+use utils::Clamped;
 
 /// A widget editing `value`, of `slot`, as its editing spec says, what it
 /// holds once edited, and whether the gesture ended (a drag released, a
@@ -58,7 +59,7 @@ fn component_widgets<T: egui::emath::Numeric>(
     let count = components.len().max(1) as f32;
     ui.horizontal(|ui| {
         let gaps = ui.spacing().item_spacing.x * (count - 1.0);
-        let width = ((ui.available_width() - gaps) / count).clamp(48.0, 160.0);
+        let width = ((ui.available_width() - gaps) / count).clamped(48.0, 160.0);
         let mut all: Option<Response> = None;
         for (index, component) in components.iter_mut().enumerate() {
             let widget = NumberWidget::new(component)

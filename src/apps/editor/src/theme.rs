@@ -3,6 +3,7 @@ use egui::style::*;
 use egui::{Color32, FontData, FontDefinitions, FontFamily, Shadow, Stroke};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use utils::Clamped;
 
 /// The editor's look: a user setting (`user_settings.set_theme`).
 #[derive(
@@ -77,7 +78,7 @@ pub fn to_wgpu_color(color: Color32) -> wgpu::Color {
 pub fn adjust_brightness(color: Color32, delta: f32) -> Color32 {
     let oklab = okhsl::srgb_to_oklab(okhsl::Rgb::new(color.r(), color.g(), color.b()));
     let mut hsl = okhsl::oklab_to_okhsl(oklab);
-    hsl.l = (hsl.l + delta).clamp(0.0, 1.0);
+    hsl.l = (hsl.l + delta).clamped(0.0, 1.0);
     let rgb = okhsl::oklab_to_srgb(okhsl::okhsl_to_oklab(hsl));
     Color32::from_rgba_unmultiplied(rgb.r, rgb.g, rgb.b, color.a())
 }

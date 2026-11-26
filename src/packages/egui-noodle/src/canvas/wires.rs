@@ -158,6 +158,10 @@ pub fn round_corners(route: &[Pos2], radius: f32, tolerance: f32) -> Vec<Pos2> {
         let tangent = radius.min(incoming_length / 2.0).min(outgoing_length / 2.0);
         let arc_start = corner - incoming_direction * tangent;
         let arc_end = corner + outgoing_direction * tangent;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "constant bounds in order, which never panic: this crate depends on no workspace crate, so not on `utils::Clamped`"
+        )]
         let half_turn = incoming_direction
             .dot(outgoing_direction)
             .clamp(-1.0, 1.0)
@@ -210,6 +214,10 @@ fn distance_to_segment(a: Pos2, b: Pos2, point: Pos2) -> f32 {
     if length_squared == 0.0 {
         return point.distance(a);
     }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "constant bounds in order, which never panic: this crate depends on no workspace crate, so not on `utils::Clamped`"
+    )]
     let t = ((point - a).dot(ab) / length_squared).clamp(0.0, 1.0);
     point.distance(a + ab * t)
 }

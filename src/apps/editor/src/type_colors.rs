@@ -135,6 +135,7 @@ mod tests {
     use runtime::SceneId;
     use slots::{Shape, SimpleType, TypeKind};
     use strum::IntoEnumIterator;
+    use utils::Clamped;
 
     /// Machado, Oliveira & Fernandes (2009) at severity 1, on linear RGB.
     const PROTAN: [[f64; 3]; 3] = [
@@ -170,7 +171,7 @@ mod tests {
 
     fn seen(color: Color32, vision: &[[f64; 3]; 3]) -> [f64; 3] {
         let rgb = linear_rgb(color);
-        vision.map(|row| (row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]).clamp(0.0, 1.0))
+        vision.map(|row| (row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]).clamped(0.0, 1.0))
     }
 
     fn oklab([r, g, b]: [f64; 3]) -> [f64; 3] {

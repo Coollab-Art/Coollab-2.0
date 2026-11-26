@@ -18,6 +18,7 @@ use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use image::{Rgba, RgbaImage};
 use std::path::Path;
 use std::sync::LazyLock;
+use utils::Clamped;
 
 const WHITE: Rgba<u8> = Rgba([255, 255, 255, 255]);
 const BLACK: Rgba<u8> = Rgba([0, 0, 0, 255]);
@@ -241,7 +242,7 @@ fn draw_gradient_strip(
                 block as f32 / (n.max(2) - 1) as f32
             }
         };
-        fill_rect(img, x + column, y, 1, h, color_at(t.clamp(0.0, 1.0)));
+        fill_rect(img, x + column, y, 1, h, color_at(t.clamped(0.0, 1.0)));
     }
 }
 
@@ -280,7 +281,7 @@ fn draw_aa_ring(img: &mut RgbaImage, cx: f32, cy: f32, radius: f32, half_thickne
             let dx = x as f32 + 0.5 - cx;
             let dy = y as f32 + 0.5 - cy;
             let distance = (dx * dx + dy * dy).sqrt();
-            let coverage = (half_thickness + 0.5 - (distance - radius).abs()).clamp(0.0, 1.0);
+            let coverage = (half_thickness + 0.5 - (distance - radius).abs()).clamped(0.0, 1.0);
             blend_pixel(img, x, y, color, coverage);
         }
     }
@@ -329,7 +330,7 @@ fn blend_pixel(img: &mut RgbaImage, x: i32, y: i32, color: Rgba<u8>, coverage: f
     if coverage <= 0.0 || x < 0 || y < 0 || x as u32 >= img.width() || y as u32 >= img.height() {
         return;
     }
-    let coverage = coverage.clamp(0.0, 1.0);
+    let coverage = coverage.clamped(0.0, 1.0);
     let background = img.get_pixel(x as u32, y as u32).0;
     let foreground = color.0;
     let mut out = [255u8; 4];

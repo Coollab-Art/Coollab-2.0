@@ -2,6 +2,7 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, Narrowing, NormalizedWidth, TimeEncoding};
+use utils::Clamped;
 
 /// One field of a uniform buffer: where its value comes from and the byte
 /// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
@@ -167,7 +168,7 @@ fn write_ubo_bytes(
             // Clamped into the range the field holds, as the compiler narrows
             // an image's overshoot (`ColorRange`).
             let written = match range {
-                ColorRange::InRange => written.map(|channel| channel.clamp(0., 1.)),
+                ColorRange::InRange => written.map(|channel| channel.clamped(0., 1.)),
                 ColorRange::Overshoot => written,
             };
             write_floats(buffer, written.map(f64::from));

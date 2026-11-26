@@ -6,6 +6,9 @@
 # needs no `#[allow]`. See `189-Browser Build Check.md`.
 
 disallowed-methods = [
+    { path = "f32::clamp", reason = "it panics on inverted or NaN bounds: use `utils::Clamped::clamped`" },
+    { path = "f64::clamp", reason = "it panics on inverted or NaN bounds: use `utils::Clamped::clamped`" },
+    { path = "core::cmp::Ord::clamp", reason = "it panics on inverted bounds: use `utils::Clamped::clamped`" },
     { path = "wgpu::CommandEncoder::begin_render_pass", reason = "begin it on the frame, `FrameEncoder::begin_render_pass`, which times it for the op profiler" },
     { path = "wgpu::CommandEncoder::begin_compute_pass", reason = "begin it on the frame, `FrameEncoder::begin_compute_pass`, which times it for the op profiler" },
     { path = "std::fs::read", reason = "a browser has no filesystem" },

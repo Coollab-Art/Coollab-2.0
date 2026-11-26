@@ -1,4 +1,5 @@
 use crate::{ClockRole, InheritedRole, Role};
+use utils::Clamped;
 
 /// What the compiler does where it narrows a value's integer width: the user
 /// never picks it, since encodings are invisible to them.
@@ -36,7 +37,7 @@ impl Narrowing {
             )]
             Narrowing::Fold => (value ^ (value >> 32)) as i32,
             #[expect(clippy::cast_possible_truncation, reason = "clamped into range first")]
-            Narrowing::Clamp => value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+            Narrowing::Clamp => value.clamped(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
         }
     }
 
@@ -55,7 +56,7 @@ impl Narrowing {
                 clippy::cast_sign_loss,
                 reason = "clamped into range first"
             )]
-            Narrowing::Clamp => value.clamp(0, i64::from(u32::MAX)) as u32,
+            Narrowing::Clamp => value.clamped(0, i64::from(u32::MAX)) as u32,
         }
     }
 }

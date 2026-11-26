@@ -1,3 +1,4 @@
+use crate::Clamped;
 use crate::in_milliseconds;
 use std::time::Duration;
 
@@ -145,7 +146,7 @@ impl DurationSummary {
 /// it - the median of 3 is the 2nd. Every quantile of ours takes this rank,
 /// so a p95 means one thing wherever it is shown.
 pub fn quantile_rank(fraction: f64, count: u64) -> u64 {
-    ((fraction.clamp(0.0, 1.0) * count as f64).ceil() as u64).max(1)
+    ((fraction.clamped(0.0, 1.0) * count as f64).ceil() as u64).max(1)
 }
 
 /// The `fraction`-quantile of `sorted`, which is in increasing order, by

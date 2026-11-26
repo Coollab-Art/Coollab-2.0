@@ -14,6 +14,7 @@ use crate::counters::Counter;
 use crate::prelude::*;
 use image::GenericImageView;
 use slots::prelude::Value;
+use utils::Clamped;
 
 /// An image: what identifies its pixels, their encoding, and the one
 /// representation it was made as - pixels on the CPU, or a texture. Its
@@ -116,10 +117,10 @@ impl ImageData {
     // allocating + uploading a full CPU image.
     pub fn flat_color(key: Key, r: f32, g: f32, b: f32, a: f32, size: ImageSize) -> Self {
         let pixel = image::Rgba([
-            (r * 255.).clamp(0., 255.) as u8,
-            (g * 255.).clamp(0., 255.) as u8,
-            (b * 255.).clamp(0., 255.) as u8,
-            (a * 255.).clamp(0., 255.) as u8,
+            (r * 255.).clamped(0., 255.) as u8,
+            (g * 255.).clamped(0., 255.) as u8,
+            (b * 255.).clamped(0., 255.) as u8,
+            (a * 255.).clamped(0., 255.) as u8,
         ]);
         Self::from_cpu(
             key,

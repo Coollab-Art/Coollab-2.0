@@ -8,6 +8,7 @@ use slots::prelude::{EventValue, FrequencyValue, NormalizedValue, TimePointValue
 use slots::{ClockRole, InheritedRole, NANOSECONDS_PER_SECOND};
 use std::num::NonZeroU32;
 use std::time::Duration;
+use utils::Clamped;
 
 /// Calls `function` with its arguments, each read from a pin: a scene placed
 /// in a graph, whose code is a function of the module rather than pasted into
@@ -303,7 +304,7 @@ impl TickRate {
         };
         let last_tick = schedule.next_tick_in_nanoseconds - self.period_in_nanoseconds;
         ((now_in_nanoseconds - last_tick) as f64 / self.period_in_nanoseconds as f64)
-            .clamp(0.0, 1.0)
+            .clamped(0.0, 1.0)
     }
 }
 

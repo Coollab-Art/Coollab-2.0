@@ -1,5 +1,6 @@
 use crate::val_color::ColorValue;
 use serde::{Deserialize, Serialize};
+use utils::Clamped;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ColorStop {
@@ -40,7 +41,7 @@ impl ColorGradient {
 
     /// `position` is clamped to 0.0..=1.0. 0 stops returns black; 1 stop returns that stop's color.
     pub fn interpolate_color_at(&self, position: f32) -> ColorValue {
-        let position = position.clamp(0.0, 1.0);
+        let position = position.clamped(0.0, 1.0);
 
         if self.stops.is_empty() {
             return ColorValue::BLACK;

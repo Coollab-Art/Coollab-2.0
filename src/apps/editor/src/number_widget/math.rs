@@ -2,6 +2,7 @@
 //! value, how fast it goes, where the fill runs.
 
 use slots::{DragSpeed, SoftRange, ValueRange};
+use utils::Clamped;
 
 /// A CSS cm, in points: what a drag speed per cm is measured against.
 pub const POINTS_PER_CM: f64 = 96.0 / 2.54;
@@ -27,7 +28,7 @@ const ZERO_REST_IN_POINTS: f64 = 10.0;
 pub fn speed_multiplier(up_in_points: f64) -> f64 {
     let beyond = up_in_points.signum() * (up_in_points.abs() - SPEED_DEAD_ZONE_IN_POINTS).max(0.0);
     let decades = (beyond / POINTS_PER_SPEED_DECADE)
-        .clamp(-f64::from(SPEED_DECADES), f64::from(SPEED_DECADES));
+        .clamped(-f64::from(SPEED_DECADES), f64::from(SPEED_DECADES));
     10f64.powf(decades)
 }
 
@@ -115,8 +116,8 @@ pub fn fill(value: f64, anchor: f64, range: ValueRange, logarithmic: bool) -> Op
         }
     };
     Some(Fill {
-        from: fraction(anchor).clamp(0.0, 1.0),
-        to: fraction(value).clamp(0.0, 1.0),
+        from: fraction(anchor).clamped(0.0, 1.0),
+        to: fraction(value).clamped(0.0, 1.0),
         past_the_range: value < min || value > max,
     })
 }
