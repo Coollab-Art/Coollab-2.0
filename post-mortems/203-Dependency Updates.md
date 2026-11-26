@@ -10,7 +10,7 @@ Nothing kept the dependencies current: there was no dependabot or renovate, no w
 
 **Rebase the fork's patch branches onto the new release, vs. merging upstream into the fork.** The request was "merge latest upstream into them". For wgpu that fails twice:
 
-- The `glsl-in/*` branches are kept as one commit each on top of a release tag, ready to be sent upstream as PRs (`42-Naga GLSL Fixes Upstreamed.md`). Merging upstream into them would break that.
+- The ~~`glsl-in/*` branches~~ patch branches (`glsl-in/*`, and `valid/*` since `304-Naga Pointer Arguments.md`) are kept as one commit each on top of a release tag, ready to be sent upstream as PRs (`42-Naga GLSL Fixes Upstreamed.md`). Merging upstream into them would break that.
 - The fork must sit on the same release as the crates.io `wgpu` we build (`guidelines/glsl.md`). Upstream's trunk is not a release.
 
 So the command rebases each branch onto the release tag of the `wgpu` version being taken, and rebuilds `trunk` as that tag plus one merge per branch. assimp follows the same scheme on `upstream/master`, because assimp releases rarely and our current base is already master.

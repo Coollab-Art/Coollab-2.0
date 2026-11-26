@@ -53,10 +53,10 @@ A bump that brings in a new crate goes through the dependency rules of `guidelin
 
 The user has authorized creating commits in the fork submodules and pushing to the `Coollab-Art` forks (never to the main repo, where the bumped submodule pointer is left for the user to stage). Push with `--force-with-lease` only.
 
-**wgpu** (`origin` = Coollab-Art/wgpu, `upstream` = gfx-rs/wgpu). Our patches are the `glsl-in/*` (GLSL frontend) and `valid/*` (validator) branches, one commit each on top of a release tag, kept ready to be sent upstream as PRs (`42-Naga GLSL Fixes Upstreamed.md`) - so rebase, never merge upstream into them:
+**wgpu** (`origin` = Coollab-Art/wgpu, `upstream` = gfx-rs/wgpu). Our patches are the `glsl-in/*` (GLSL frontend) and `valid/*` (validator) branches, one commit each on top of a release tag, kept ready to be sent upstream as PRs (each recorded in its post-mortem: `42-Naga GLSL Fixes Upstreamed.md`, `304-Naga Pointer Arguments.md`, ...) - so rebase, never merge upstream into them:
 
 1. The target tag is exactly the crates.io `wgpu` version chosen in step 3.
-2. `git rebase --onto <new tag> <old tag> <branch>` for each patch branch. Drop a branch whose change upstream now has (`git cherry`, or the upstream changelog), and remove its mentions in post-mortem 42 and the vault.
+2. `git rebase --onto <new tag> <old tag> <branch>` for each patch branch. Drop a branch whose change upstream now has (`git cherry`, or the upstream changelog), and remove its mentions in its post-mortem and the vault.
 3. Rebuild `trunk`: `git checkout -B trunk <new tag>`, then `git merge --no-ff <branch>` for each remaining patch branch.
 4. `RUST_MIN_STACK=33554432 cargo test -p naga` from `src-external/wgpu` (the stack size is for an unrelated upstream test that overflows on Windows debug, `guidelines/glsl.md`).
 5. Push the branches and `trunk`.

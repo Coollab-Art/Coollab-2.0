@@ -40,7 +40,7 @@ The error handler setup is extracted into `setup_device_error_handlers()` to avo
 
 ## Why not add more naga validation at the compiler level?
 
-We considered adding extra naga checks before creating `RtnRenderPassDesc`. However, `glsl_to_naga_module()` already validates with `ValidationFlags::all()` and `Capabilities::all()`. The shaders that crash are ones that pass naga validation but fail at the GPU driver level (driver bugs, unsupported SPIR-V patterns). Naga can't catch these.
+We considered adding extra naga checks before creating `RtnRenderPassDesc`. However, `glsl_to_naga_module()` already validates with `ValidationFlags::all()` and ~~`Capabilities::all()`~~ every capability but one (`304-Naga Pointer Arguments.md`). The shaders that crash are ones that pass naga validation but fail at the GPU driver level (driver bugs, unsupported SPIR-V patterns). ~~Naga can't catch these.~~ Naga can't catch those - but it can catch IR that wgpu's naga itself panics on, which `304-Naga Pointer Arguments.md` now refuses in our validator.
 
 ## Alternatives considered for device recovery
 
