@@ -10,19 +10,17 @@ use super::EditorState;
 use super::GpuLane;
 use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
-use crate::document::{EntryInProject, NodeId, SceneId, table_id};
+use crate::document::{NodeId, SceneId, TranslatedParticleScene, table_id};
 use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::{GraphPng, PNG_ENCODING};
 use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
-use compiler::particles::Dimension;
-use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
     shows_only_with_its_particle_scene,
 };
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
-use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleScenes};
+use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
 use runtime::DeviceLost;
 use runtime::{
     Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation, Runtime, RuntimeHandle,
@@ -93,8 +91,7 @@ enum PreviewedPart {
     UiNode(UiNodeIndex),
     /// A particle scene, whole: its renderers' images, added.
     ParticleScene {
-        dimension: Dimension,
-        shape: ParticleShape,
+        settings: ParticleSceneSettings,
         rules: ParticleRules,
         packs: ParticleScenes,
     },
@@ -170,8 +167,7 @@ impl Task for PreviewCompile {
                     build_preview_graph(&self.ui_graph, *index, &self.callable_scenes)?
                 }
                 PreviewedPart::ParticleScene {
-                    dimension,
-                    shape,
+                    settings,
                     rules,
                     packs,
                 } => build_particle_preview_graph(ParticleSceneParts {
@@ -179,8 +175,7 @@ impl Task for PreviewCompile {
                     scenes: &self.callable_scenes,
                     rules,
                     packs,
-                    dimension: *dimension,
-                    shape: *shape,
+                    settings: *settings,
                 })?,
             }
         };
@@ -276,35 +271,32 @@ impl EditorState {
     /// Start compiling the particle scene `scene`, shown whole; nothing for
     /// one that makes no particles yet.
     fn start_particle_scene_compile(&mut self, scene: SceneId) {
-        let ui_graph = match self.document.to_ui_graph(scene) {
-            Ok(built) => built,
+        let translated = match self.document.translated_particle_scene(scene) {
+            Ok(Some(translated)) => translated,
+            Ok(None) => {
+                let error = internal_error!("previewing scene {scene}, which is no particle scene");
+                return self.fail_to_start_compile(error, None);
+            }
             Err(error) => return self.fail_to_start_compile(error, None),
         };
+        let TranslatedParticleScene {
+            ui_graph,
+            rules,
+            settings,
+        } = translated;
         let roles = (ui_graph.nodes.iter())
             .filter_map(|node| self.document.node(node.id))
             .map(|node| node.payload.particle_role());
         if makes_no_particles(roles) {
             return self.show_empty_preview();
         }
-        let shown = self.document.scene(scene);
-        let (Some(dimension), Some(shape)) = (
-            shown.and_then(EntryInProject::dimension),
-            shown.and_then(EntryInProject::particle_shape),
-        ) else {
-            let error = internal_error!("previewing scene {scene}, which is no particle scene");
-            return self.fail_to_start_compile(error, None);
-        };
         let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id).collect();
-        let entries = self.document.entries();
-        let rules =
-            entries.particle_rules(ui_graph.nodes.iter().filter_map(|node| node.kind.rule()));
-        let packs = entries
+        let packs = (self.document.entries())
             .particle_scenes_among(ui_graph.nodes.iter().flat_map(|node| node.kind.scenes()));
         let started = self.tasks.spawn(PreviewCompile {
             ui_graph,
             previewed: PreviewedPart::ParticleScene {
-                dimension,
-                shape,
+                settings,
                 rules,
                 packs,
             },

@@ -65,6 +65,14 @@ pub enum Dimension {
     Three,
 }
 
+/// `coollab_formats::ParticleSceneSettings`.
+#[derive(JsonSchema)]
+#[schemars(rename = "ParticleSceneSettings")]
+pub struct ParticleSceneSettings {
+    pub dimension: Dimension,
+    pub shape: ParticleShape,
+}
+
 /// `compiler::particles::ParticleShape`, which serde writes as `"disk"` or
 /// `"box"`.
 #[derive(JsonSchema)]

@@ -3,20 +3,18 @@
 //! files and finds it by - its categories, suggested from the entries sharing
 //! its spots in the menu, and its keywords - and its description.
 
+use super::value_widgets::typed_enum_dropdown;
 use crate::command::CommandQueue;
 use crate::command::commands::scene;
 use crate::document::{Document, EntryInProject, SceneId};
 use crate::placeable;
 use crate::widgets::{Lines, cached, chips_field, text_field_committed_on_blur};
-use compiler::particles::Dimension;
-use compiler::particles::ParticleShape;
+use coollab_formats::ParticleSceneSettings;
 use coollab_scenes::{EntrySpot, GroupBox, SceneLibrary, SpotPlace};
 use egui::Ui;
 use scene_format::EntryMetadata;
-use slots::EnumValueBridge;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use strum::IntoEnumIterator;
 
 pub fn show_scene(
     ui: &mut Ui,
@@ -30,8 +28,8 @@ pub fn show_scene(
     };
     ui.heading("Scene");
     name_field(ui, shown, id, commands);
-    if let (Some(dimension), Some(shape)) = (shown.dimension(), shown.particle_shape()) {
-        particle_fields(ui, dimension, shape, id, commands);
+    if let Some(settings) = shown.particle_settings() {
+        particle_fields(ui, settings, id, commands);
     }
     let metadata = shown.metadata();
     let set_metadata = |metadata: EntryMetadata| scene::SetMetadata {
@@ -103,30 +101,19 @@ fn name_field(ui: &mut Ui, shown: &EntryInProject, id: SceneId, commands: &mut C
 /// the shape of its particles.
 fn particle_fields(
     ui: &mut Ui,
-    dimension: Dimension,
-    shape: ParticleShape,
+    settings: ParticleSceneSettings,
     id: SceneId,
     commands: &mut CommandQueue,
 ) {
-    ui.label(format!("Dimension: {}", dimension.label()));
+    ui.label(format!("Dimension: {}", settings.dimension.label()));
     ui.horizontal(|ui| {
         ui.label("Shape").on_hover_text(
-            "What its particles are for its physics, which its renderers draw by default: the ellipse or the rectangle of sides their size",
+            "What its particles are for its physics, which Sprites draws by default: a Disk, stretched into an ellipse when their sides differ, or a Box, the rectangle of sides their size",
         );
-        egui::ComboBox::from_id_salt(("particle_shape", id))
-            .selected_text(shape.label())
-            .show_ui(ui, |ui| {
-                for option in ParticleShape::iter() {
-                    if ui.selectable_label(option == shape, option.label()).clicked()
-                        && option != shape
-                    {
-                        commands.push(scene::SetParticleShape {
-                            scene: id,
-                            shape: option,
-                        });
-                    }
-                }
-            });
+        let dropdown_id = ui.id().with(("particle_shape", id));
+        if let Some(shape) = typed_enum_dropdown(ui, dropdown_id, settings.shape) {
+            commands.push(scene::SetParticleShape { scene: id, shape });
+        }
     });
 }
 

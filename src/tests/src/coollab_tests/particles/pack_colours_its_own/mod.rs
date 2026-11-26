@@ -10,6 +10,7 @@ use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, ParticleFilter};
+use coollab_formats::ParticleSceneSettings;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene,
@@ -115,8 +116,10 @@ fn scenes(host: UiGraph, fountain: UiGraph) -> Result<CallableScenes> {
     let mut scenes = CallableScenes::new();
     let fountain = Arc::new(ParticleScene::new(
         fountain,
-        Dimension::Two,
-        ParticleShape::Disk,
+        ParticleSceneSettings {
+            dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
+        },
         scenes.clone(),
         rules.clone(),
         ParticleScenes::new(),
@@ -130,8 +133,10 @@ fn scenes(host: UiGraph, fountain: UiGraph) -> Result<CallableScenes> {
     let packs = ParticleScenes::from([(FOUNTAIN, fountain)]);
     let host = ParticleScene::new(
         host,
-        Dimension::Two,
-        ParticleShape::Disk,
+        ParticleSceneSettings {
+            dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
+        },
         scenes.clone(),
         rules,
         packs,

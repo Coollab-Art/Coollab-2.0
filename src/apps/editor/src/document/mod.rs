@@ -43,6 +43,7 @@ pub use copy::AssetPlan;
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId, new_scene_id};
+pub(crate) use particles::TranslatedParticleScene;
 pub use particles::{ParticleChanges, PlacingRule, imagined_node};
 pub use person::{Person, session_name};
 pub use plugging::{ProjectedPlug, WirePlug};
@@ -434,8 +435,11 @@ impl Document {
             }
             // A particle scene placed in another is a pack, inlined into its
             // host's system, which runs in one dimension.
-            let into_dimension = self.scene(scene).and_then(EntryInProject::dimension);
-            let placed_dimension = held.and_then(EntryInProject::dimension);
+            let dimension_of = |entry: &EntryInProject| {
+                entry.particle_settings().map(|settings| settings.dimension)
+            };
+            let into_dimension = self.scene(scene).and_then(dimension_of);
+            let placed_dimension = held.and_then(dimension_of);
             if let (Some(into), Some(placed)) = (into_dimension, placed_dimension)
                 && into != placed
             {

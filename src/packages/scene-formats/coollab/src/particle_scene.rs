@@ -21,10 +21,10 @@ use crate::ui_graph::{
 };
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
-use compiler::particles::ParticleShape;
-use compiler::particles::{Dimension, ReflectedRule};
+use compiler::particles::{Dimension, ParticleShape, ReflectedRule};
 use runtime::NodeId;
 use scene_format::{CallableScenes, SceneFormat, SceneId};
+use serde::{Deserialize, Serialize};
 use slots::Interface;
 use slots::prelude::FrequencyValue;
 use std::collections::BTreeMap;
@@ -42,6 +42,14 @@ pub type ParticleRules = BTreeMap<RuleId, Result<Arc<ReflectedRule>>>;
 /// UiNode an error.
 pub type ParticleScenes = BTreeMap<SceneId, Arc<ParticleScene>>;
 
+/// What a particle scene is besides its graph: the space its particles live in, which it keeps
+/// from when it was made, and the shape they have for the physics.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct ParticleSceneSettings {
+    pub dimension: Dimension,
+    pub shape: ParticleShape,
+}
+
 /// A particle scene, the scenes its UiNodes run, the rules they place and
 /// the particle scenes among those scenes, as they were when it was derived:
 /// whoever derives it derives it again when one of those changes. Not a
@@ -49,8 +57,7 @@ pub type ParticleScenes = BTreeMap<SceneId, Arc<ParticleScene>>;
 #[derive(Debug, Clone)]
 pub struct ParticleScene {
     graph: UiGraph,
-    dimension: Dimension,
-    shape: ParticleShape,
+    settings: ParticleSceneSettings,
     scenes: CallableScenes,
     rules: ParticleRules,
     packs: ParticleScenes,
@@ -73,8 +80,7 @@ pub struct ParticleScene {
 impl ParticleScene {
     pub fn new(
         graph: UiGraph,
-        dimension: Dimension,
-        shape: ParticleShape,
+        settings: ParticleSceneSettings,
         scenes: CallableScenes,
         rules: ParticleRules,
         packs: ParticleScenes,
@@ -84,8 +90,7 @@ impl ParticleScene {
             scenes: &scenes,
             rules: &rules,
             packs: &packs,
-            dimension,
-            shape,
+            settings,
         };
         let system = ParticleSystemUiNodes::of(parts);
         let interface = particle_scene_interface(&system);
@@ -97,8 +102,7 @@ impl ParticleScene {
         let sources = particle_sources(parts);
         Self {
             graph,
-            dimension,
-            shape,
+            settings,
             scenes,
             rules,
             packs,
@@ -156,8 +160,7 @@ impl ParticleScene {
             scenes: &self.scenes,
             rules: &self.rules,
             packs: &self.packs,
-            dimension: self.dimension,
-            shape: self.shape,
+            settings: self.settings,
         }
     }
 }

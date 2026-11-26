@@ -5,7 +5,7 @@ use crate::command::commands::graph::{PLAYS_A_PART, scenes_fitting};
 use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button_with;
-use crate::document::{Document, NodeId, Origin, UiNode, UiNodeKind, input_id};
+use crate::document::{Document, EntryInProject, NodeId, Origin, UiNode, UiNodeKind, input_id};
 use crate::node_graph::node_toggles;
 use crate::widgets::{self, Enabled};
 use coollab_formats::TableUse;
@@ -125,12 +125,7 @@ fn value_grid(
     let mut shown = 0;
     let wired = document.wired_inputs(id);
     let rules_min_rate = (node.scene())
-        .filter(|scene| {
-            document
-                .scene(*scene)
-                .and_then(|scene| scene.dimension())
-                .is_some()
-        })
+        .filter(|scene| (document.scene(*scene)).is_some_and(EntryInProject::is_particle_scene))
         .map(|scene| document.particle_rules_min_rate(scene));
     egui::Grid::new(("inspector_values", id))
         .num_columns(2)

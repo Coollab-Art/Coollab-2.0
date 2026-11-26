@@ -5,7 +5,7 @@ use crate::command::{
 use crate::document::{AuthoredSceneSpec, Edit, graph_scene_edits, new_scene_id};
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
-use coollab_formats::{AuthoredSceneKind, GraphTemplate};
+use coollab_formats::{AuthoredSceneKind, GraphTemplate, ParticleSceneSettings};
 use scene_format::EntryMetadata;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -65,10 +65,10 @@ impl Command for Add {
             NewScene::Particles { dimension } => vec![Edit::AddScene {
                 id,
                 name,
-                spec: AuthoredSceneSpec::Particles {
+                spec: AuthoredSceneSpec::Particles(ParticleSceneSettings {
                     dimension,
                     shape: ParticleShape::default(),
-                },
+                }),
                 metadata: EntryMetadata::default(),
             }],
         };

@@ -435,12 +435,11 @@ impl Edit {
                 store::set_follows_origin(loro, scene, follows)?;
             }
             Edit::SetParticleShape { scene, shape } => {
-                (verify_scene(scene, "shaping the particles of")?.particle_shape())
-                    .with_internal_context(|| {
-                        format!(
-                            "shaping the particles of scene {scene}, which is no particle scene"
-                        )
-                    })?;
+                if !verify_scene(scene, "shaping the particles of")?.is_particle_scene() {
+                    return Err(internal_error!(
+                        "shaping the particles of scene {scene}, which is no particle scene"
+                    ));
+                }
                 store::set_particle_shape(loro, scene, shape)?;
             }
             Edit::AddNode {

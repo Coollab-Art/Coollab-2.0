@@ -299,15 +299,15 @@ impl<'a> ParticleSystemUiNodes<'a> {
         scene: &'a ParticleScene,
     ) -> Option<usize> {
         let inner = scene.parts();
-        if inner.dimension != parts.dimension {
+        if inner.settings.dimension != parts.settings.dimension {
             let error = user_error!(
                 "it places a {} particle scene in a {} one",
-                inner.dimension.label(),
-                parts.dimension.label()
+                inner.settings.dimension.label(),
+                parts.settings.dimension.label()
             )
             .fix(format!(
                 "delete it: only a {} particle scene joins this one",
-                parts.dimension.label()
+                parts.settings.dimension.label()
             ));
             self.errors.push(at_node(node)(error));
             return None;
@@ -437,7 +437,8 @@ impl<'a> ParticleSystemUiNodes<'a> {
         let parts = self.parts;
         // A Table whose column does not hold its role copies none: the system refuses it, with
         // the Table's own error, which a filter naming one of its columns would only hide.
-        let Ok(columns) = DtnParticleSystem::copied_columns(parts.dimension, &self.sources())
+        let Ok(columns) =
+            DtnParticleSystem::copied_columns(parts.settings.dimension, &self.sources())
         else {
             return;
         };
@@ -446,7 +447,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
             let Some(filter) = member.filter() else {
                 return true;
             };
-            match filter.verify(&columns, parts.dimension) {
+            match filter.verify(&columns, parts.settings.dimension) {
                 Ok(()) => true,
                 Err(error) => {
                     errors.push(at_member(parts.ui_graph, member)(error));
@@ -494,7 +495,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// What makes its system's particles, and steps them.
     pub fn sources(&self) -> ParticleSources {
         let mut sources = ParticleSources {
-            shape: self.parts.shape,
+            shape: self.parts.settings.shape,
             ..ParticleSources::default()
         };
         for member in &self.members {
@@ -648,7 +649,7 @@ fn rule_instance(
         })?
         .clone()
         .map_err(at_node(node))?;
-    let undriven = undriven_roles(rule_inputs(&rule, node, parts.dimension)?, node);
+    let undriven = undriven_roles(rule_inputs(&rule, node, parts.settings.dimension)?, node);
     Ok(ParticleRuleInstance {
         id,
         undriven,

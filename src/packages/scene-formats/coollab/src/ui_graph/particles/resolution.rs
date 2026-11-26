@@ -90,17 +90,18 @@ impl ParticleSystemUiNodes<'_> {
     /// [`overridden_columns`], of its scene.
     pub(crate) fn overridden_columns(&self) -> Vec<ColumnOverride<NodeId>> {
         let sources = self.sources();
-        (DtnParticleSystem::overridden_columns(self.parts.dimension, &sources).unwrap_or_default())
-            .into_iter()
-            .map(|overridden| overridden.map_ids(UiNodePath::outermost))
-            .filter(|overridden| overridden.ui_node != overridden.rule)
-            .collect()
+        (DtnParticleSystem::overridden_columns(self.parts.settings.dimension, &sources)
+            .unwrap_or_default())
+        .into_iter()
+        .map(|overridden| overridden.map_ids(UiNodePath::outermost))
+        .filter(|overridden| overridden.ui_node != overridden.rule)
+        .collect()
     }
 
     /// The hints about its system as it plans; none while it does not plan, which its compile
     /// reports.
     pub(crate) fn hints(&self) -> Vec<ParticleHint> {
-        particle_hints(self.parts.dimension, self.sources())
+        particle_hints(self.parts.settings.dimension, self.sources())
     }
 }
 
@@ -195,10 +196,11 @@ fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
 /// read as the pack: one within a pack is its own scene's to resolve.
 fn conflicts_of(parts: ParticleSceneParts) -> Vec<Conflict<NodeId>> {
     let system_nodes = ParticleSystemUiNodes::of(parts);
-    (DtnParticleSystem::conflicts(parts.dimension, &system_nodes.sources()).unwrap_or_default())
-        .iter()
-        .filter_map(|conflict| system_nodes.conflict_as_ui_nodes(conflict))
-        .collect()
+    (DtnParticleSystem::conflicts(parts.settings.dimension, &system_nodes.sources())
+        .unwrap_or_default())
+    .iter()
+    .filter_map(|conflict| system_nodes.conflict_as_ui_nodes(conflict))
+    .collect()
 }
 
 /// What turning off resolves `conflict`, `winners` winning; `None` when
@@ -254,6 +256,7 @@ fn kept(candidates: &[NodeId], winners: &BTreeSet<NodeId>) -> Option<NodeId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ParticleSceneSettings;
     use crate::ui_graph::tests::{PACK, with_pack};
     use crate::{
         ParticleRuleText, ParticleRules, ParticleScenes, RuleCall, RuleId, TableUse, UiNodeKind,
@@ -380,8 +383,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
             scenes,
             rules: &rules(),
             packs,
-            dimension: Dimension::Two,
-            shape: ParticleShape::Disk,
+            settings: disks(),
         };
         resolve_particle_conflicts(parts, &winners)
     }
@@ -392,10 +394,17 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
             scenes: &CallableScenes::new(),
             rules: &rules(),
             packs: &ParticleScenes::new(),
-            dimension: Dimension::Two,
-            shape: ParticleShape::Disk,
+            settings: disks(),
         })
         .hints()
+    }
+
+    /// A 2D particle scene's settings, its particles disks.
+    fn disks() -> ParticleSceneSettings {
+        ParticleSceneSettings {
+            dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
+        }
     }
 
     fn drive_off(node: u64, role: ElementRole) -> TurnOff {

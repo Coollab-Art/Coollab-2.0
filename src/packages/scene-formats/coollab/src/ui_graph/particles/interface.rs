@@ -36,7 +36,7 @@ pub(crate) fn pack_pins(system_nodes: &ParticleSystemUiNodes) -> Result<Interfac
         let toggle = drive_toggle_id(role);
         system_nodes.rules().any(|instance| {
             !instance.undriven.contains(&role)
-                && (instance.rule.inputs(parts.dimension))
+                && (instance.rule.inputs(parts.settings.dimension))
                     .is_some_and(|inputs| inputs.iter().any(|input| input.contract.id == toggle))
         })
     };
@@ -72,15 +72,16 @@ pub(super) fn particle_system(
 ) -> Result<DtnParticleSystem> {
     let sources = system_nodes.sources();
     let located = |error| system_nodes.located(error);
-    let conflicts = DtnParticleSystem::conflicts(parts.dimension, &sources).map_err(located)?;
+    let conflicts =
+        DtnParticleSystem::conflicts(parts.settings.dimension, &sources).map_err(located)?;
     if let Some(conflict) = conflicts.first() {
         return Err(match system_nodes.conflict_as_ui_nodes(conflict) {
             Some(between) => conflict_error(parts.ui_graph, &between),
             None => conflict_within_a_pack(parts.ui_graph, conflict),
         });
     }
-    let mut system =
-        DtnParticleSystem::new(parts.dimension, sources, MinRateFrom::Input).map_err(located)?;
+    let mut system = DtnParticleSystem::new(parts.settings.dimension, sources, MinRateFrom::Input)
+        .map_err(located)?;
     system.label = Some(PARTICLES_OUTPUT.to_owned());
     Ok(system)
 }
@@ -255,7 +256,7 @@ fn rules_roles(system_nodes: &ParticleSystemUiNodes) -> Result<Vec<InheritedRole
             continue;
         };
         let node = node_at(parts.ui_graph, index)?;
-        let inputs = rule_inputs(&instance.rule, node, parts.dimension)?;
+        let inputs = rule_inputs(&instance.rule, node, parts.settings.dimension)?;
         let unwired_image = inputs.iter().any(|input| {
             input.contract.slot_type().is_image()
                 && !is_wired(parts.ui_graph, index, &input.contract.id)

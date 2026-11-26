@@ -54,6 +54,7 @@ use super::{
 };
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
+use coollab_formats::ParticleSceneSettings;
 use coollab_scenes::CopySource;
 use egui_noodle::{InPin, InputId, Wire};
 use loro::{
@@ -198,7 +199,7 @@ pub(super) fn insert_scene(
     let scene = new_scene(doc, id, name, metadata)?;
     match kind {
         AuthoredSceneSpec::Graph => scene.insert(KIND, GRAPH),
-        AuthoredSceneSpec::Particles { dimension, shape } => {
+        AuthoredSceneSpec::Particles(ParticleSceneSettings { dimension, shape }) => {
             let dimension = to_loro(&dimension)?;
             let shape = to_loro(&shape)?;
             scene
@@ -484,8 +485,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 shape,
             } => EntrySource::Particles {
                 graph: stored_graph(order, nodes, wires)?,
-                dimension,
-                shape,
+                settings: ParticleSceneSettings { dimension, shape },
             },
             SourceFields::File { source } => EntrySource::Copy(source),
             SourceFields::Table {

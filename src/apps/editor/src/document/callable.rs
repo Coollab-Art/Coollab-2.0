@@ -388,15 +388,8 @@ impl Document {
             Some(EntrySource::Graph(source)) => (AuthoredSceneSpec::Graph, source),
             Some(EntrySource::Particles {
                 graph: source,
-                dimension,
-                shape,
-            }) => (
-                AuthoredSceneSpec::Particles {
-                    dimension: *dimension,
-                    shape: *shape,
-                },
-                source,
-            ),
+                settings,
+            }) => (AuthoredSceneSpec::Particles(*settings), source),
             Some(EntrySource::Copy(_) | EntrySource::AuthoredTable(_)) | None => {
                 return Err(internal_error!("scene {graph} is not a graph"));
             }
@@ -507,13 +500,11 @@ impl Document {
                 let source = GraphScene::new(ui_graph, scenes);
                 (CallableScene::from_source(id, name, hashes, source), None)
             }
-            EntrySource::Particles {
-                dimension, shape, ..
-            } => {
+            EntrySource::Particles { settings, .. } => {
                 let rules = self.entries.particle_rules(places);
                 let packs = self.entries.particle_scenes_among(runs);
                 let source = Arc::new(ParticleScene::new(
-                    ui_graph, *dimension, *shape, scenes, rules, packs,
+                    ui_graph, *settings, scenes, rules, packs,
                 ));
                 let scene = CallableScene::from_shared_source(id, name, hashes, source.clone());
                 (scene, Some(source))

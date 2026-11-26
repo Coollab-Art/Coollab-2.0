@@ -29,10 +29,8 @@ pub use role::{
 pub(crate) use system_ui_nodes::ParticleSystemUiNodes;
 
 use crate::UiNodeKind;
-use crate::particle_scene::{ParticleRules, ParticleScene, ParticleScenes};
+use crate::particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 use crate::ui_graph::{UiGraph, UiNode};
-use compiler::particles::Dimension;
-use compiler::particles::ParticleShape;
 use scene_format::CallableScenes;
 use slots::SlotId;
 use utils::Error;
@@ -67,10 +65,9 @@ pub struct ParticleSceneParts<'a> {
     pub rules: &'a ParticleRules,
     /// The particle scenes its UiNodes place, each a pack.
     pub packs: &'a ParticleScenes,
-    pub dimension: Dimension,
-    /// Its system's: what its rules read as `PARTICLE_SHAPE_IS_BOX`, and what its particle
-    /// Table carries for its renderers to draw. A pack's own is its host's.
-    pub shape: ParticleShape,
+    /// A pack's shape is its host's: its rules read it as `PARTICLE_SHAPE_IS_BOX`, and the particle
+    /// Table carries it for its renderers to draw.
+    pub settings: ParticleSceneSettings,
 }
 
 impl<'a> ParticleSceneParts<'a> {

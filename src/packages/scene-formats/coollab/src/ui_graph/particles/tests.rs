@@ -1,6 +1,6 @@
 use super::*;
 use crate::built_in_scenes;
-use crate::particle_scene::{ParticleRules, ParticleScene, ParticleScenes};
+use crate::particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 use crate::ui_graph::UiConnection;
 use crate::ui_graph::tests::{PACK, with_pack, with_pack_of};
 use crate::ui_graph::{UiGraph, UiNodeIndex};
@@ -107,6 +107,14 @@ fn scene_interface(parts: ParticleSceneParts) -> Result<Interface> {
     particle_scene_interface(&ParticleSystemUiNodes::of(parts))
 }
 
+/// A 2D particle scene's settings, its particles disks.
+fn disks() -> ParticleSceneSettings {
+    ParticleSceneSettings {
+        dimension: Dimension::Two,
+        shape: ParticleShape::Disk,
+    }
+}
+
 /// A 2D particle scene of disks of `ui_graph`, placing `scenes`, `rules` and the particle scenes
 /// `packs`.
 fn parts<'a>(
@@ -120,8 +128,7 @@ fn parts<'a>(
         scenes,
         rules,
         packs,
-        dimension: Dimension::Two,
-        shape: ParticleShape::Disk,
+        settings: disks(),
     }
 }
 
@@ -534,8 +541,7 @@ fn a_pack_placing_its_host_is_refused() {
     let mut scenes = scenes();
     let host = Arc::new(ParticleScene::new(
         graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })]),
-        Dimension::Two,
-        ParticleShape::Disk,
+        disks(),
         scenes.clone(),
         rules.clone(),
         ParticleScenes::new(),
@@ -549,8 +555,7 @@ fn a_pack_placing_its_host_is_refused() {
     ));
     let pack = Arc::new(ParticleScene::new(
         UiGraph::of_kinds(PACK, vec![UiNodeKind::Scene(SceneCall::new(SCENE))]),
-        Dimension::Two,
-        ParticleShape::Disk,
+        disks(),
         scenes.clone(),
         rules.clone(),
         ParticleScenes::from([(SCENE, host)]),

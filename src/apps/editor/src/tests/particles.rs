@@ -98,8 +98,9 @@ fn the_particles_shape_recompiles_and_holds_across_a_restart() {
     place_spray(&mut editor, particles);
     let shape = |editor: &TestEditor| {
         (editor.document().scene(particles))
-            .and_then(|scene| scene.particle_shape())
+            .and_then(|scene| scene.particle_settings())
             .unwrap()
+            .shape
     };
     let key = |editor: &TestEditor| editor.document().compiled_scene_key(particles).unwrap();
     assert_eq!(shape(&editor), ParticleShape::Disk);

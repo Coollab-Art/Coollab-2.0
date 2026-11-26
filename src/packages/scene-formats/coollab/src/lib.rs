@@ -30,7 +30,7 @@ pub use graph_template::GraphTemplate;
 pub use particle_rule::{
     ParticleRuleFile, ParticleRuleText, RuleId, read_particle_rule, rule_pins,
 };
-pub use particle_scene::{ParticleRules, ParticleScene, ParticleScenes};
+pub use particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 pub use ui_node_kind::{
     AuthoredSceneKind, EntryKind, GRAPH_UI_NODE_PIN, InheritedInputDeclaration, InputDeclaration,
     IntrinsicUiNodeEntry, OutputDeclaration, RuleCall, SceneCall, ShownKind,

@@ -162,6 +162,20 @@ pub(super) fn color_button_gesture(
     (response, (was_open && released) || (was_open && !is_open))
 }
 
+/// [`enum_dropdown`] of a Rust enum's options at `current`, keyed by `id`:
+/// the option picked, if one was.
+pub(super) fn typed_enum_dropdown<E: EnumValueBridge>(
+    ui: &mut Ui,
+    id: egui::Id,
+    current: E,
+) -> Option<E> {
+    let Value::Enum(mut selected) = current.to_value() else {
+        return None;
+    };
+    let picked = enum_dropdown(ui, id, &mut selected, &E::dropdown_options());
+    picked.then(|| E::resolve(&selected).ok()).flatten()
+}
+
 /// A dropdown of `options`, keyed by `id`, picking one into `selected`:
 /// whether one was picked.
 fn enum_dropdown(

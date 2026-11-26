@@ -381,7 +381,7 @@ fn connect_rule_inputs(
         .internal_context("a rule placed in its system is gone")?;
     let mut warnings = Vec::new();
     for (path, wire) in scene.wires_into(graph, member.index)? {
-        let input = (rule_inputs(reflected, node, member.parts.dimension)?.iter())
+        let input = (rule_inputs(reflected, node, member.parts.settings.dimension)?.iter())
             .find(|input| input.contract.id == path.slot && path.member.is_root())
             .ok_or_else(|| {
                 user_error!("it has no input '{path}' a wire plugs into").fix(

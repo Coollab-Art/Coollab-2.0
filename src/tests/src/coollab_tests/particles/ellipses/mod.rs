@@ -2,8 +2,7 @@
 //! its `position` and `size` columns playing their roles), each of a size whose sides differ but
 //! one, and no renderer placed: the default sprites draw each as the ellipse its size bounds -
 //! wide, tall, a round one, a thin one, one a few pixels across - their edges crisp all around,
-//! where an ellipse's distance scaled by one side would blur its narrow ends. `rectangles` is the
-//! same Table in a scene of boxes.
+//! where an ellipse's distance scaled by one side would blur its narrow ends.
 
 use crate::Result;
 use crate::coollab_tests::Project;
@@ -13,8 +12,8 @@ use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleScenes, SceneCall,
-    TableUse, UiNodeKind,
+    GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleSceneSettings,
+    ParticleScenes, SceneCall, TableUse, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
@@ -27,13 +26,8 @@ const ROOT: SceneId = SceneId::from_raw(0);
 const PARTICLES: SceneId = SceneId::from_raw(1);
 const SIZES: SceneId = SceneId::from_raw(2);
 
+/// The Table's particles in a particle scene of disks, placed in a graph scene showing its image.
 pub fn test() -> Result<Project> {
-    project(ParticleShape::Disk)
-}
-
-/// The Table's particles in a particle scene of `shape`, placed in a graph scene showing its
-/// image.
-pub fn project(shape: ParticleShape) -> Result<Project> {
     let particles = UiGraph {
         scene: PARTICLES,
         nodes: vec![
@@ -62,14 +56,14 @@ pub fn project(shape: ParticleShape) -> Result<Project> {
     Ok(Project {
         graph: root,
         shown: UiNodeIndex(1),
-        scenes: scenes(particles, shape)?,
+        scenes: scenes(particles)?,
         authored: Authored::default(),
     })
 }
 
 /// The Table beside the test, as a project copies it from the library, and the particle scene of
-/// `shape` using it.
-fn scenes(particles: UiGraph, shape: ParticleShape) -> Result<CallableScenes> {
+/// disks using it.
+fn scenes(particles: UiGraph) -> Result<CallableScenes> {
     let mut scenes = CallableScenes::new();
     let sizes = SceneCopySource::read(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -79,8 +73,10 @@ fn scenes(particles: UiGraph, shape: ParticleShape) -> Result<CallableScenes> {
     scenes.insert_keeping_compiles(CallableScene::from_source(SIZES, "sizes", hashes, sizes));
     let particles = ParticleScene::new(
         particles,
-        Dimension::Two,
-        shape,
+        ParticleSceneSettings {
+            dimension: Dimension::Two,
+            shape: ParticleShape::Disk,
+        },
         scenes.clone(),
         ParticleRules::new(),
         ParticleScenes::new(),
