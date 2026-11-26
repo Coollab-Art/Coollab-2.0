@@ -4,7 +4,8 @@ use crate::{
     InputContent, InputSlotContract, OptionId, OutputContent, OutputSlotContract, Produces, Role,
     Signature, SimpleType, SlotId, SlotPath,
 };
-use utils::{Result, ResultExt, user_error};
+use std::borrow::Cow;
+use utils::{Result, ResultExt, to_title_case, user_error};
 
 /// An input as its author declares it: what binds the compiled code, what
 /// it receives with nothing set, and what only the UI reads.
@@ -112,9 +113,13 @@ impl InputSlot {
         }
     }
 
-    /// Falls back to the id.
-    pub fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or(self.contract.id.as_str())
+    /// What the user reads it as: its declared label, else its id written as
+    /// words (`input_image` reads `Input Image`).
+    pub fn label(&self) -> Cow<'_, str> {
+        match &self.label {
+            Some(label) => Cow::Borrowed(label),
+            None => Cow::Owned(to_title_case(self.contract.id.as_str())),
+        }
     }
 
     /// A scene's input of the inherited `role`, named after it, accepting
@@ -138,9 +143,13 @@ impl OutputSlot {
         }
     }
 
-    /// Falls back to the id.
-    pub fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or(self.contract.id.as_str())
+    /// What the user reads it as: its declared label, else its id written as
+    /// words (`input_image` reads `Input Image`).
+    pub fn label(&self) -> Cow<'_, str> {
+        match &self.label {
+            Some(label) => Cow::Borrowed(label),
+            None => Cow::Owned(to_title_case(self.contract.id.as_str())),
+        }
     }
 }
 

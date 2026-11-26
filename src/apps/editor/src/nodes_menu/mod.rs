@@ -276,7 +276,7 @@ fn menu_entries(
             search_keys: search::search_keys(entry.name, entry.metadata, &entry.spots),
             input_labels: (entry.interface.iter())
                 .flat_map(|interface| interface.inputs.iter())
-                .map(|input| (input.contract.id.clone(), input.label().to_owned()))
+                .map(|input| (input.contract.id.clone(), input.label().into_owned()))
                 .collect(),
             name: entry.name.to_owned(),
             description: entry.metadata.description.clone(),

@@ -24,28 +24,18 @@ use slots::{
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
-/// The pins of a pack placing the particle scene `parts`: those of a rule - the scene's inputs,
-/// one `drive_<role>` toggle per role its enabled rules drive, its packs' included (off turns
-/// that role off on every one of them), and [`INCLUDE_RENDERERS`]. No output: its particles are
+/// The pins of a pack placing the particle scene of `system_nodes`: those of a rule - the
+/// scene's inputs, one `drive_<role>` toggle per role of `driven_roles` (its [`driven_roles`]; off
+/// turns that role off on every rule driving it), and [`INCLUDE_RENDERERS`]. No output: its particles are
 /// its host's. Its minimum rate is not one: the host's applies.
-pub(crate) fn pack_pins(system_nodes: &ParticleSystemUiNodes) -> Result<Interface> {
-    let parts = system_nodes.parts;
-    let mut inputs = input_slots(parts.ui_graph)?;
-    let drives = |role: ElementRole| {
-        let toggle = drive_toggle_id(role);
-        system_nodes.rules().any(|instance| {
-            !instance.undriven.contains(&role)
-                && (instance.rule.inputs(parts.settings.dimension))
-                    .is_some_and(|inputs| inputs.iter().any(|input| input.contract.id == toggle))
-        })
-    };
-    inputs.extend(
-        ElementRole::iter()
-            .filter(|role| drives(*role))
-            .map(drive_toggle),
-    );
+pub(crate) fn pack_pins(
+    system_nodes: &ParticleSystemUiNodes,
+    driven_roles: &[ElementRole],
+) -> Result<Interface> {
+    let mut inputs = input_slots(system_nodes.parts.ui_graph)?;
+    inputs.extend(driven_roles.iter().copied().map(drive_toggle));
     let mut include_renderers =
-        compile_time_toggle(include_renderers_id(), "Include renderers".to_owned());
+        compile_time_toggle(include_renderers_id(), "Include Renderers".to_owned());
     include_renderers.description = Some(
         "Whether the renderers of the particle scene it places draw here too. Its own default renderer never does: with no renderer placed here nor brought by a pack, this scene draws with its own."
             .to_owned(),
@@ -60,6 +50,21 @@ pub(crate) fn pack_pins(system_nodes: &ParticleSystemUiNodes) -> Result<Interfac
         .verify()
         .fix("rename the scene's Input named like one of its toggles")?;
     Ok(interface)
+}
+
+/// The roles the system of `system_nodes` drives: those its enabled rules drive, its packs'
+/// included, each left on by its `drive_<role>` toggle.
+pub(crate) fn driven_roles(system_nodes: &ParticleSystemUiNodes) -> Vec<ElementRole> {
+    let dimension = system_nodes.parts.settings.dimension;
+    let drives = |role: ElementRole| {
+        let toggle = drive_toggle_id(role);
+        system_nodes.rules().any(|instance| {
+            !instance.undriven.contains(&role)
+                && (instance.rule.inputs(dimension))
+                    .is_some_and(|inputs| inputs.iter().any(|input| input.contract.id == toggle))
+        })
+    };
+    ElementRole::iter().filter(|role| drives(*role)).collect()
 }
 
 /// Its system, of `system_nodes` (verified), unwired. A user error on rules
@@ -318,7 +323,7 @@ fn min_rate_slot() -> Result<InputSlot> {
     let editing_spec = EditingSpec::of_soft_range(0.0, 240.0);
     let mut slot =
         InputSlot::new(contract).with_default(Value::Frequency(FrequencyValue(0.0)), editing_spec);
-    slot.label = Some("Minimum rate".to_owned());
+    slot.label = Some("Minimum Rate".to_owned());
     slot.description = Some(
         "How often its particles step at least, besides what its rules ask for: each frame steps them as many times as it takes. 0 asks for nothing more than the rules."
             .to_owned(),

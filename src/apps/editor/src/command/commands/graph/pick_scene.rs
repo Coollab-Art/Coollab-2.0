@@ -8,7 +8,7 @@ use crate::placeable;
 use coollab_scenes::SceneLibrary;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::{FunctionSlot, Interface, SlotId};
+use slots::{FunctionFit, FunctionSlot, Interface, SlotId};
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// Pick the scene a node calls for one of its function slots, from the
@@ -73,7 +73,7 @@ impl Command for PickScene {
             .with_context(|| format!("{} does not fit \"{}\"", self.scene.name(), self.slot))
             .fix("pick one of the scenes its dropdown lists")
         {
-            Ok(()) => Availability::Available,
+            Ok(_) => Availability::Available,
             Err(error) => Availability::from(&error),
         }
     }
@@ -92,7 +92,8 @@ impl StaticRisk for PickScene {
 }
 
 /// The scenes `slot`, a function slot of the UiNode `id`, may be given,
-/// each by its name, sorted by it: what the nodes menu offers for the
+/// each by its name, those fitting it closest first, then by name
+/// ([`FunctionFit`]): what the nodes menu offers for the
 /// UiNode's scene (`placeable::entries`) that fits it - a library entry at
 /// its current version, never an older copy. Fit at the types the UiNode is
 /// bound to now: a Table not wired yet lets any scene reading single values
@@ -109,18 +110,26 @@ pub fn scenes_fitting(
     let Some(into) = document.scene_of(id) else {
         return Vec::new();
     };
-    let fits = |interface: &Interface| {
-        slot.constraint
+    let fit = |interface: &Interface| {
+        (slot.constraint)
             .verify_fit(interface, node.payload.bound_types())
-            .is_ok()
+            .ok()
     };
-    placeable::entries(document, library, into)
-        .into_iter()
-        .filter(|entry| entry.placeable_here.is_ok())
-        .filter(|entry| entry.interface.as_deref().is_some_and(fits))
-        .filter_map(|entry| match entry.placing {
-            Placing::Scene(scene) => Some((entry.name.to_owned(), scene)),
-            Placing::Intrinsic(_) => None,
-        })
+    // Sorted by name already: a stable sort keeps it within each fit.
+    let mut fitting: Vec<(FunctionFit, String, SceneToRun)> =
+        placeable::entries(document, library, into)
+            .into_iter()
+            .filter(|entry| entry.placeable_here.is_ok())
+            .filter_map(|entry| {
+                let fit = fit(entry.interface.as_deref()?)?;
+                match entry.placing {
+                    Placing::Scene(scene) => Some((fit, entry.name.to_owned(), scene)),
+                    Placing::Intrinsic(_) => None,
+                }
+            })
+            .collect();
+    fitting.sort_by_key(|(fit, _, _)| *fit);
+    (fitting.into_iter())
+        .map(|(_, name, scene)| (name, scene))
         .collect()
 }

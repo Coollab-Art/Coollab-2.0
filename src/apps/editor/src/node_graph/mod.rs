@@ -33,6 +33,7 @@ use egui_noodle::{
     keyboard_is_free,
 };
 use slots::{QuickFix, Side, SlotId, SlotPath, SlotType};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use style::v1_style;
@@ -783,7 +784,9 @@ pub fn output_ui_nodes(graph: &Graph<UiNode, NodeId>) -> Vec<OutputUiNode> {
             })
         })
         .collect();
-    sort_in_interface_order(&mut outputs, |output| (&output.label, &output.id));
+    sort_in_interface_order(&mut outputs, |output| {
+        (Cow::Borrowed(&output.label), &output.id)
+    });
     outputs
 }
 

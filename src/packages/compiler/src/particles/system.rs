@@ -1229,7 +1229,7 @@ fn rule_slots(
             let mut slot = input.clone();
             // Labelled as the rule labels it, never by its id among the system's inputs: the value
             // it reads is the rule UiNode's input.
-            slot.label = Some(input.label().to_owned());
+            slot.label = Some(input.label().into_owned());
             slot.contract.id = rule_slot_id(index, &input.contract.id)?;
             // Its condition names the rule's toggles, which are compiled in, not inputs.
             slot.contract.used_when = None;

@@ -356,6 +356,19 @@ impl UiNode {
             .collect()
     }
 
+    /// The roles the system of the particle scene it places drives, for a
+    /// UiNode placing one where it runs as a whole system (in a graph scene):
+    /// set inside that scene, not here. None for any other UiNode, or a
+    /// particle scene that does not load.
+    pub fn roles_driven_inside<'a>(&self, entries: &'a DerivedEntries) -> &'a [ElementRole] {
+        let ParticleRole::Ordinary = self.particle_role else {
+            return &[];
+        };
+        (self.scene())
+            .and_then(|scene| entries.particle_scenes.get(&scene))
+            .map_or(&[], |particles| particles.driven_roles())
+    }
+
     /// The value set on `pin`, when it is of the type the pin takes now -
     /// inside its domain or not.
     pub fn pin_value_as_set<'a>(&'a self, pin: &InputSlot) -> Option<&'a Value> {
@@ -507,7 +520,7 @@ impl UiNode {
                     .type_of(&contract.id)
                     .cloned()
                     .unwrap_or_else(|| contract.slot_type());
-                (&contract.id, slot.label(), slot_type)
+                (&contract.id, slot.label().into_owned(), slot_type)
             });
         let mut pins = self.pins_of(Side::Input, slots, |path| input_id(&path.to_string()));
         let implicit =
@@ -519,7 +532,8 @@ impl UiNode {
                 id: input_id(contract.id.as_str()),
                 path: SlotPath::of_slot(contract.id.clone()),
                 slot_type: contract.slot_type(),
-                label: role.map_or_else(|| slot.label().to_owned(), |role| role.label().to_owned()),
+                label: role
+                    .map_or_else(|| slot.label().into_owned(), |role| role.label().to_owned()),
                 kind: PinKind::Inherited,
             }
         }));
@@ -543,7 +557,11 @@ impl UiNode {
             .scene_outputs()
             .zip(&self.placement.output_types)
             .filter_map(|(slot, slot_type)| {
-                Some((&slot.contract.id, slot.label(), slot_type.clone()?))
+                Some((
+                    &slot.contract.id,
+                    slot.label().into_owned(),
+                    slot_type.clone()?,
+                ))
             });
         self.pins_of(Side::Output, slots, |path| output_id(&path.to_string()))
     }
@@ -570,7 +588,7 @@ impl UiNode {
     fn pins_of<'a, Id>(
         &self,
         side: Side,
-        slots: impl Iterator<Item = (&'a SlotId, &'a str, SlotType)>,
+        slots: impl Iterator<Item = (&'a SlotId, String, SlotType)>,
         id_of: impl Fn(&SlotPath) -> Id + Copy,
     ) -> Vec<Pin<Id>> {
         let mut pins = Vec::new();
@@ -580,7 +598,7 @@ impl UiNode {
                     side,
                     path: SlotPath::of_slot(id.clone()),
                 },
-                label.to_owned(),
+                label,
                 slot_type,
                 id_of,
                 &mut pins,

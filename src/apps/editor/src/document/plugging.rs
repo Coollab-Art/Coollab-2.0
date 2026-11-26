@@ -164,7 +164,7 @@ impl Document {
             from_interface.output_contract_at(&output.path),
         );
         let path = SlotPath::of_slot(input.contract.id.clone());
-        (interface.plug_into(&path, input.label(), from_end, |_| None)).into()
+        (interface.plug_into(&path, &input.label(), from_end, |_| None)).into()
     }
 
     /// What wiring an output of a UiNode not placed yet, declared as

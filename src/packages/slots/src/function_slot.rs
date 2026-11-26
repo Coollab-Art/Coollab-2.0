@@ -8,7 +8,8 @@
 //! same slot. See `262-Function Slots.md`.
 
 use crate::{Archetype, BoundTypes, Interface, Member, SimpleType, SlotId, SlotType};
-use utils::{Result, ResultExt, unsupported_error, user_error};
+use std::borrow::Cow;
+use utils::{Result, ResultExt, to_title_case, unsupported_error, user_error};
 
 /// An input taking a function, which a scene picked for it is
 /// ([`FunctionConstraint::verify_fit`]).
@@ -36,6 +37,15 @@ pub enum FunctionConstraint {
     Archetype(Archetype),
 }
 
+/// How closely a scene fitting a [`FunctionConstraint`] fits it, closest
+/// first: a list of the scenes fitting a slot puts those giving what it asks
+/// for before those giving a subkind of it (a Bool where a number is asked).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum FunctionFit {
+    Exact,
+    Subkind,
+}
+
 impl FunctionSlot {
     pub fn new(id: SlotId, constraint: FunctionConstraint) -> Self {
         Self {
@@ -46,20 +56,28 @@ impl FunctionSlot {
         }
     }
 
-    /// Falls back to the id.
-    pub fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or(self.id.as_str())
+    /// What the user reads it as: its declared label, else its id written as
+    /// words (`input_image` reads `Input Image`).
+    pub fn label(&self) -> Cow<'_, str> {
+        match &self.label {
+            Some(label) => Cow::Borrowed(label),
+            None => Cow::Owned(to_title_case(self.id.as_str())),
+        }
     }
 }
 
 impl FunctionConstraint {
-    /// Errs, as the user's, when `candidate`, the interface of a scene picked
-    /// for a slot of this constraint, does not fit it, at a placement binding
-    /// the slot's scene `bound_types`. A Table not bound yet leaves its row
-    /// unknown: any input taking one value may read one of its members.
-    /// Inputs playing an inherited role are no row's: their caller fills
-    /// them.
-    pub fn verify_fit(&self, candidate: &Interface, bound_types: &BoundTypes) -> Result<()> {
+    /// How closely `candidate`, the interface of a scene picked for a slot
+    /// of this constraint, fits it, at a placement binding the slot's scene
+    /// `bound_types`; errs, as the user's, when it does not. A Table not
+    /// bound yet leaves its row unknown: any input taking one value may read
+    /// one of its members. Inputs playing an inherited role are no row's:
+    /// their caller fills them.
+    pub fn verify_fit(
+        &self,
+        candidate: &Interface,
+        bound_types: &BoundTypes,
+    ) -> Result<FunctionFit> {
         if candidate.is_generic() {
             return Err(unsupported_error!(
                 "a picked scene taking any type, as a generic input does"
@@ -74,12 +92,13 @@ impl FunctionConstraint {
         }
         match self {
             FunctionConstraint::OnRow { table, gives } => {
-                verify_gives(candidate, gives)?;
-                candidate.verify_reads_rows(bound_types.type_of(table))
+                let fit = verify_gives(candidate, gives)?;
+                candidate.verify_reads_rows(bound_types.type_of(table))?;
+                Ok(fit)
             }
             FunctionConstraint::Archetype(archetype) => {
                 if candidate.archetype() == Some(*archetype) {
-                    Ok(())
+                    Ok(FunctionFit::Exact)
                 } else {
                     Err(user_error!("it is no {archetype:?}").fix(format!(
                         "pick a scene playing every part of a {archetype:?}"
@@ -91,8 +110,9 @@ impl FunctionConstraint {
 }
 
 /// `candidate` gives exactly `gives`, in order, each a subtype of the one
-/// wanted.
-fn verify_gives(candidate: &Interface, gives: &[SimpleType]) -> Result<()> {
+/// wanted: exactly it, or a subkind of it for one at least.
+fn verify_gives(candidate: &Interface, gives: &[SimpleType]) -> Result<FunctionFit> {
+    let mut fit = FunctionFit::Exact;
     if candidate.outputs.len() != gives.len() {
         return Err(user_error!(
             "it gives {} outputs, where {} are wanted",
@@ -109,8 +129,11 @@ fn verify_gives(candidate: &Interface, gives: &[SimpleType]) -> Result<()> {
                 output.contract.id
             ));
         }
+        if given != wanted {
+            fit = FunctionFit::Subkind;
+        }
     }
-    Ok(())
+    Ok(fit)
 }
 
 /// `member` reads one value of each row of `row`, a Table, or, while `row`
@@ -277,6 +300,24 @@ mod tests {
         let mut text = predicate(&[]);
         text.inputs.push(input("size", TypeKind::Text));
         assert!(on_row().verify_fit(&text, &bound_types).is_err());
+    }
+
+    /// A function giving a Bool where a number is asked fits, behind one
+    /// giving a number.
+    #[test]
+    fn a_function_giving_a_subkind_fits_less_closely() {
+        let bound_types = bound_to_sizes_and_weights();
+        let gives_a_number = FunctionConstraint::OnRow {
+            table: id("table"),
+            gives: vec![SimpleType::single(TypeKind::Number)],
+        };
+        let mut number = predicate(&["size"]);
+        number.outputs = vec![output("doubled", SimpleType::single(TypeKind::Number))];
+        let fit =
+            |candidate: &Interface| gives_a_number.verify_fit(candidate, &bound_types).unwrap();
+        assert_eq!(fit(&number), FunctionFit::Exact);
+        assert_eq!(fit(&predicate(&["size"])), FunctionFit::Subkind);
+        assert!(FunctionFit::Exact < FunctionFit::Subkind);
     }
 
     #[test]

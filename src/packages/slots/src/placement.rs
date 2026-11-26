@@ -133,7 +133,7 @@ impl Interface {
                 continue;
             };
             if !contract.takes_a_wire() {
-                return Err(refused_wire_into_value_only(input.label()));
+                return Err(refused_wire_into_value_only(&input.label()));
             }
             let member = contract.as_member(contract.bound_type(&bound_types)?);
             let source = wired

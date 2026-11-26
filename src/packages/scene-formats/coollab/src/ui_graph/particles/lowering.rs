@@ -389,7 +389,7 @@ fn connect_rule_inputs(
                 )
             })?;
         if !input.contract.takes_a_wire() {
-            return Err(refused_wire_into_value_only(input.label()).fix("remove the wire"));
+            return Err(refused_wire_into_value_only(&input.label()).fix("remove the wire"));
         }
         let slot_type = input.contract.slot_type();
         let target = Target {

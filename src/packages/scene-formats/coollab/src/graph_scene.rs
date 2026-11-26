@@ -13,6 +13,7 @@ use slots::{
     InheritedRole, InputSlot, InputSlotContract, Interface, OutputSlot, Shape, SimpleType, SlotId,
     SlotPath, SlotType, TypeKind,
 };
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use tasks::TaskContext;
 use utils::{Error, Result, ResultExt};
@@ -231,7 +232,7 @@ fn outputs_of(ui_graph: &UiGraph) -> Vec<UiNodeIndex> {
 /// Sorts the inputs or the outputs of a graph, each `(label, id)` as
 /// `key_of` reads it, as its interface lists them: by label, then by id,
 /// since two may share a label.
-pub fn sort_in_interface_order<T>(items: &mut [T], key_of: impl Fn(&T) -> (&str, &SlotId)) {
+pub fn sort_in_interface_order<T>(items: &mut [T], key_of: impl Fn(&T) -> (Cow<'_, str>, &SlotId)) {
     items.sort_by(|a, b| key_of(a).cmp(&key_of(b)));
 }
 

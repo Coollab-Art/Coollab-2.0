@@ -103,6 +103,30 @@ fn is_word_char(b: u8) -> bool {
 /// Anything but an ASCII letter or digit is a separator, so `Größe` gives
 /// `gr_e`; a text with no letter or digit gives `""`.
 pub fn to_snake_case(text: &str) -> String {
+    (words(text).iter())
+        .map(|word| word.to_ascii_lowercase())
+        .collect::<Vec<_>>()
+        .join("_")
+}
+
+/// `text`'s words, each starting with a capital, joined by spaces, as a user
+/// reads a name: `input_image`, `inputImage` and `URLPath` give `Input Image`,
+/// `Input Image` and `URL Path`. Its words are [`to_snake_case`]'s, their
+/// letters kept as they are past the first.
+pub fn to_title_case(text: &str) -> String {
+    (words(text).iter())
+        .map(|word| {
+            let mut characters = word.chars();
+            characters.next().map_or_else(String::new, |first| {
+                first.to_ascii_uppercase().to_string() + characters.as_str()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `text`'s words, as [`to_snake_case`] splits them, their letters as they are.
+fn words(text: &str) -> Vec<String> {
     let characters: Vec<char> = text.chars().collect();
     let mut words: Vec<String> = Vec::new();
     let mut current = String::new();
@@ -125,19 +149,29 @@ pub fn to_snake_case(text: &str) -> String {
             if starts_a_word && !current.is_empty() {
                 words.push(std::mem::take(&mut current));
             }
-            current.push(character.to_ascii_lowercase());
+            current.push(character);
         }
         previous = Some(character);
     }
     if !current.is_empty() {
         words.push(current);
     }
-    words.join("_")
+    words
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn to_title_case_capitalises_each_word_and_keeps_acronyms() {
+        assert_eq!(to_title_case("input_image"), "Input Image");
+        assert_eq!(to_title_case("inputImage"), "Input Image");
+        assert_eq!(to_title_case("URLPath"), "URL Path");
+        assert_eq!(to_title_case("drive-color"), "Drive Color");
+        assert_eq!(to_title_case("Minimum rate"), "Minimum Rate");
+        assert_eq!(to_title_case("_"), "");
+    }
 
     #[test]
     fn to_snake_case_splits_words_at_case_changes_and_separators() {
