@@ -34,7 +34,7 @@ macro_rules! shipped {
 
 const COLUMNS: u32 = 400;
 const ROWS: u32 = 250;
-/// How far Boids reads a particle's neighbors: about twenty of them, at this density.
+/// How far Boids reads a particle's neighbours: about twenty of them, at this density.
 const NEIGHBOR_RADIUS: f64 = 0.02;
 /// How large each particle is drawn, its Table's `size` on each side.
 const SPRITE_SIZE: f64 = 0.006;

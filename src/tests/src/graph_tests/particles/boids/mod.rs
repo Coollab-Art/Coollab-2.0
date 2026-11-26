@@ -1,9 +1,9 @@
 //! Boids, a shipped rule (`res/Library`): 400 particles of a Table, spread over the image, each
 //! thrown in a direction of its own (Init Velocity at Random), kept in view by Wrap. Each steers
-//! by its neighbors, read through the system's grid: frame 0 shows them where the Table put
+//! by its neighbours, read through the system's grid: frame 0 shows them where the Table put
 //! them, frame 1 a step later, frame 60 a second later, each having turned toward the way its
-//! neighbors fly. The second run draws the same images: the grid orders every cell's particles
-//! the same on every run, so every sum over neighbors is the same.
+//! neighbours fly. The second run draws the same images: the grid orders every cell's particles
+//! the same on every run, so every sum over neighbours is the same.
 
 use crate::Result;
 use compiler::data_graph::*;
