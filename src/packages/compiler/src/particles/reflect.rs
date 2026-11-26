@@ -12,7 +12,7 @@ use super::{
     ParticleShape, SizePart, attribute_encoding_of, attribute_wgsl_type, force_encoding,
     role_encoding,
 };
-use crate::wgsl_composer::parse_validated_wgsl;
+use crate::validated_wgsl::parse_validated_wgsl;
 use naga::common::wgsl::TypeContext;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::{Block, Function, Handle, Module, Scalar, ScalarKind, Span, Statement, Type, TypeInner};

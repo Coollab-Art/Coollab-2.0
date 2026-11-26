@@ -84,6 +84,7 @@ mod roles;
 #[cfg(test)]
 mod test_utils;
 mod uniform_field;
+mod validated_wgsl;
 mod wgsl_composer;
 
 pub mod data_graph;

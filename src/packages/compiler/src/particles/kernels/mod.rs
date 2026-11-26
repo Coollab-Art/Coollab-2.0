@@ -2427,11 +2427,8 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
     }
 
     fn verify_valid_wgsl(wgsl: &str) {
-        let module =
-            naga::front::wgsl::parse_str(wgsl).unwrap_or_else(|error| panic!("{error}\n{wgsl}"));
-        glsl_utils::validator()
-            .validate(&module)
-            .unwrap_or_else(|error| panic!("{error:?}\n{wgsl}"));
+        crate::validated_wgsl::parse_validated_wgsl(wgsl, "the kernel")
+            .unwrap_or_else(|error| panic!("{error}\n{wgsl}"));
     }
 
     fn rule(wgsl: &str, input: &str) -> ReflectedRule {

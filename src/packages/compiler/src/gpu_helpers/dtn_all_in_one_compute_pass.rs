@@ -5,14 +5,13 @@ use crate::pin::*;
 use crate::shader_interface::{
     ShaderInterface, TextureReads, WrittenBindingKind, reflect_compute_workgroup_size,
 };
-use crate::wgsl_composer::parse_validated_wgsl;
+use crate::validated_wgsl::parse_wgsl_we_wrote;
 use runtime::encoding_of_format;
 use runtime::operations::prelude::{
     BindingAccess, DataType, DtyCount, DtyImageSize, ShaderStage, WriteMode,
 };
 use runtime::operations::wgpu;
-use utils::OptionExt;
-use utils::{Result, internal_error};
+use utils::{OptionExt, Result, internal_error};
 
 /// A whole compute dispatch from just a compute shader, as a composite DataNode: a
 /// blackbox with named, typed pins that appends its IrNodes into the caller's
@@ -100,7 +99,7 @@ impl DtnAllInOneComputePass {
     /// no single `@compute` entry point. `texture_reads` says what each
     /// texture it samples reads, and errs when one is undeclared.
     pub fn new(compute_wgsl: &str, texture_reads: TextureReads) -> Result<Self> {
-        let (module, _) = parse_validated_wgsl(compute_wgsl, "the compute shader")?;
+        let module = parse_wgsl_we_wrote(compute_wgsl, "the compute shader")?;
         let workgroup_size = reflect_compute_workgroup_size(&module)?;
         let (interface, inputs) = ShaderInterface::reflect(
             &[(&module, wgpu::ShaderStages::COMPUTE)],

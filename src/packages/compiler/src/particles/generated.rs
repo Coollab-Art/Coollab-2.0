@@ -7,14 +7,13 @@ use super::ParticleShape;
 use super::shape::shape_declaration_wgsl;
 use super::{Dimension, StageKind};
 use crate::image::uv_of_position_wgsl;
+use crate::validated_wgsl::parse_wgsl_we_wrote;
 use runtime::UiNodePath;
 use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{ColorValue, Value};
 use slots::{BoolWidth, Encoding, InputSlot, NormalizedWidth, Shape, SlotType};
-use utils::{
-    OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
-};
+use utils::{OptionExt, Result, ResultExt, stable_hash, unsupported_error, user_error};
 
 /// The built-in every random draw of rule code goes through, itself or through another built-in
 /// or a helper: a stage calling it draws from its random stream.
@@ -175,8 +174,7 @@ pub(super) fn rule_prelude_wgsl(dimension: Dimension, shape: Option<ParticleShap
 /// globals and its constants - read off it: what no input of a rule may be named.
 pub(super) fn built_in_names(dimension: Dimension) -> Result<Vec<String>> {
     let prelude = rule_prelude_wgsl(dimension, Some(ParticleShape::default()));
-    let module = naga::front::wgsl::parse_str(&prelude)
-        .map_err(|error| internal_error!("the built-in functions do not compile: {error}"))?;
+    let module = parse_wgsl_we_wrote(&prelude, "the built-in functions")?;
     let functions = (module.functions.iter()).filter_map(|(_, function)| function.name.clone());
     let globals = (module.global_variables.iter()).filter_map(|(_, global)| global.name.clone());
     let constants = (module.constants.iter()).filter_map(|(_, constant)| constant.name.clone());

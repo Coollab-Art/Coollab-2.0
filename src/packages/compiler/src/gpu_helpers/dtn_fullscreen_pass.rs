@@ -4,14 +4,13 @@ use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_outputs};
-use crate::wgsl_composer::parse_validated_wgsl;
+use crate::validated_wgsl::parse_wgsl_we_wrote;
 use runtime::operations::prelude::{DataType, DtyColorAttachment, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::IntegerValue;
 use slots::{SimpleType, SlotType};
 use std::sync::LazyLock;
-use utils::internal_error;
-use utils::{Error, Result};
+use utils::{Error, Result, internal_error};
 
 /// The vertex stage every `DtnFullscreenPass` pairs its fragment with. Draws one
 /// oversized bufferless triangle covering the viewport, handing the fragment
@@ -39,10 +38,8 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 /// [`FULLSCREEN_VERTEX_WGSL`] parsed once for the process rather than once per
 /// pass - the source is a constant, so every parse would produce the same module
 /// (`naga::Module` is `Sync`, so one can be shared).
-static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> = LazyLock::new(|| {
-    parse_validated_wgsl(FULLSCREEN_VERTEX_WGSL, "the fullscreen vertex shader")
-        .map(|(module, _)| module)
-});
+static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> =
+    LazyLock::new(|| parse_wgsl_we_wrote(FULLSCREEN_VERTEX_WGSL, "the fullscreen vertex shader"));
 
 /// A whole fullscreen pass from just a fragment shader, as a composite DataNode: a
 /// blackbox with named, typed pins that appends its IrNodes into the caller's
@@ -105,7 +102,7 @@ impl DtnFullscreenPass {
         color_format: wgpu::TextureFormat,
         texture_reads: TextureReads,
     ) -> Result<Self> {
-        let (fragment_module, _) = parse_validated_wgsl(fragment_wgsl, "the fragment shader")?;
+        let fragment_module = parse_wgsl_we_wrote(fragment_wgsl, "the fragment shader")?;
         verify_writes_a_single_color_output(&fragment_module)?;
         let vertex_module = FULLSCREEN_VERTEX_MODULE.as_ref().map_err(Error::clone)?;
         let (interface, inputs) = ShaderInterface::reflect(

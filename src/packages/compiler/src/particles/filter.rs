@@ -3,7 +3,7 @@
 use super::dimension::ALIASES;
 use super::system_plan::source_hash;
 use super::{AttributeKey, Dimension, attribute_wgsl_type, role_encoding};
-use crate::wgsl_composer::parse_validated_wgsl;
+use crate::validated_wgsl::parse_validated_wgsl;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIERS, RESERVED};
 use naga::valid::FunctionInfo;
 use naga::{Expression, Function, Handle, Module, Statement};

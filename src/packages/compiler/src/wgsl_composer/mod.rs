@@ -8,13 +8,13 @@ mod import;
 #[cfg(test)]
 mod tests;
 
-use glsl_utils::{naga_module_to_wgsl, validator};
+use crate::validated_wgsl::parse_validated_wgsl;
+use glsl_utils::naga_module_to_wgsl;
 use import::{Item, PreludeItems, import_part};
 use naga::compact::{KeepUnused, compact};
 use naga::front::wgsl::parse_str;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::proc::{CaseInsensitiveKeywordSet, NameKey, Namer};
-use naga::valid::ModuleInfo;
 use naga::{FastHashMap, Module, TypeInner};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -268,19 +268,6 @@ fn names_written(module: &Module) -> FastHashMap<NameKey, String> {
         &mut names,
     );
     names
-}
-
-/// `source` parsed and validated: its errors are user errors, naga's report showing `source`'s
-/// lines. The gate every WGSL module passes before reaching wgpu, whose own naga would panic on
-/// some of what [`validator`] refuses.
-pub(crate) fn parse_validated_wgsl(source: &str, what: &str) -> Result<(Module, ModuleInfo)> {
-    let does_not_compile = |report: String| user_error!("{what} does not compile:\n{report}");
-    let module =
-        parse_str(source).map_err(|error| does_not_compile(error.emit_to_string(source)))?;
-    let info = validator()
-        .validate(&module)
-        .map_err(|error| does_not_compile(error.emit_to_string(source)))?;
-    Ok((module, info))
 }
 
 fn verify_declares_no_interface(part: &Module, prelude_items: &PreludeItems) -> Result<()> {

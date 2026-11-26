@@ -1,9 +1,9 @@
 /*{
-    "DESCRIPTION": "",
+    "DESCRIPTION": "Array elements passed to out parameters, which once crashed the Vulkan backend // ",
     "CREDIT": "javelfraise",
     "ISFVSN": "2",
     "CATEGORIES": [
-        "Generator"
+        "Filter"
     ],
     "INPUTS": [
         { 

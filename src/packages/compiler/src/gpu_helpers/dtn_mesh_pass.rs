@@ -3,7 +3,7 @@ use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ColorOutputs, ShaderInterface, TextureReads, VertexAttributes};
-use crate::wgsl_composer::parse_validated_wgsl;
+use crate::validated_wgsl::parse_wgsl_we_wrote;
 use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyCount, DtyDepthStencilAttachment, DtyIndexBuffer, DtyInteger,
     DtyVertexBuffer, IndexData, ShaderStage, WithDataType,
@@ -113,8 +113,8 @@ impl DtnMeshPass {
         fragment_wgsl: &str,
         texture_reads: TextureReads,
     ) -> Result<Self> {
-        let (vertex_module, _) = parse_validated_wgsl(vertex_wgsl, "the vertex shader")?;
-        let (fragment_module, _) = parse_validated_wgsl(fragment_wgsl, "the fragment shader")?;
+        let vertex_module = parse_wgsl_we_wrote(vertex_wgsl, "the vertex shader")?;
+        let fragment_module = parse_wgsl_we_wrote(fragment_wgsl, "the fragment shader")?;
         let (interface, inputs) = ShaderInterface::reflect(
             &[
                 (&vertex_module, wgpu::ShaderStages::VERTEX),
