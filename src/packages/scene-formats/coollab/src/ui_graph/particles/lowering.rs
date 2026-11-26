@@ -206,38 +206,38 @@ fn lower_scenes<'a>(
 ) -> Result<(LoweredScenes<'a>, Vec<Error>)> {
     let compiled = system_nodes.parts.ui_graph;
     let (lowered, mut warnings) =
-        lower_scene(system_nodes, system_nodes.parts, &[], graph, inputs)?;
+        lower_scene(system_nodes, system_nodes.parts, Vec::new(), graph, inputs)?;
     let mut scenes = LoweredScenes::from([(Vec::new(), lowered)]);
     for pack in &system_nodes.packs {
         let located = at_pack(compiled, pack);
-        let host = lowered_scene(&scenes, pack.host_path())?;
+        let host = lowered_scene(&scenes, pack.id.enclosing())?;
         let (parameters, warned) = pack_parameters(pack, host, graph).map_err(&located)?;
         warnings.extend(warned.into_iter().map(&located));
         let (lowered, warned) = lower_scene(
             system_nodes,
             pack.scene.parts(),
-            &pack.path,
+            pack.id.ui_nodes(),
             graph,
             InputsFrom::Parameters(parameters),
         )
         .map_err(&located)?;
         warnings.extend(warned.into_iter().map(&located));
-        scenes.insert(pack.path.clone(), lowered);
+        scenes.insert(pack.id.ui_nodes(), lowered);
     }
     Ok((scenes, warnings))
 }
 
-/// The UiNodes of `parts`, inlined by the pack UiNodes `path`, that the system of `system_nodes`
-/// reads into `graph`, its Input UiNodes giving what `inputs` says: the scene lowered, and their
-/// warnings.
+/// The UiNodes of `parts`, inlined by the pack UiNodes `enclosing`, that the system of
+/// `system_nodes` reads into `graph`, its Input UiNodes giving what `inputs` says: the scene
+/// lowered, and their warnings.
 fn lower_scene<'a>(
     system_nodes: &ParticleSystemUiNodes,
     parts: ParticleSceneParts<'a>,
-    path: &'a [NodeId],
+    enclosing: Vec<NodeId>,
     graph: &mut DataGraph,
     inputs: InputsFrom,
 ) -> Result<(SceneLowering<'a>, Vec<Error>)> {
-    let read: HashSet<UiNodeIndex> = system_nodes.ui_nodes_read(path).into_iter().collect();
+    let read: HashSet<UiNodeIndex> = (system_nodes.ui_nodes_read(&enclosing).into_iter()).collect();
     let wanted: Vec<UiNodeIndex> = (parts.ui_graph.connections.iter())
         .filter(|wire| read.contains(&wire.to))
         .map(|wire| wire.from)
@@ -248,7 +248,7 @@ fn lower_scene<'a>(
         parts.ui_graph,
         parts.scenes,
         AuthoredSceneKind::Particles,
-        path,
+        enclosing,
         inputs,
     );
     let warnings = lowering.lower(graph, &wanted)?;

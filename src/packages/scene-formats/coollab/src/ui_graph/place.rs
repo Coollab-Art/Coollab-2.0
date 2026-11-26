@@ -27,9 +27,9 @@ pub(super) struct SceneLowering<'a> {
     pub(super) ui_graph: &'a UiGraph,
     pub(super) scenes: &'a CallableScenes,
     kind: AuthoredSceneKind,
-    /// The pack UiNodes inlining it into the scene compiled, the outermost first; none for the
-    /// scene compiled itself.
-    packs: &'a [NodeId],
+    /// The pack UiNodes inlining it into the scene compiled, the outermost first, which enclose
+    /// each of its UiNodes ([`UiNodePath::enclosing`]); none for the scene compiled itself.
+    enclosing: Vec<NodeId>,
     inputs: InputsFrom,
     producers: HashMap<UiNodeIndex, OutputPins>,
 }
@@ -42,21 +42,21 @@ pub(super) struct ImplicitInput<'a> {
 }
 
 impl<'a> SceneLowering<'a> {
-    /// `ui_graph`, a scene of `kind` inlined by the pack UiNodes `packs` (none for the scene
+    /// `ui_graph`, a scene of `kind` inlined by the pack UiNodes `enclosing` (none for the scene
     /// compiled), its UiNodes placing the scenes of `scenes` and its Input UiNodes giving what
     /// `inputs` says, none of them placed yet.
     pub(super) fn new(
         ui_graph: &'a UiGraph,
         scenes: &'a CallableScenes,
         kind: AuthoredSceneKind,
-        packs: &'a [NodeId],
+        enclosing: Vec<NodeId>,
         inputs: InputsFrom,
     ) -> Self {
         Self {
             ui_graph,
             scenes,
             kind,
-            packs,
+            enclosing,
             inputs,
             producers: HashMap::new(),
         }
@@ -288,7 +288,7 @@ impl<'a> SceneLowering<'a> {
             .update_rate
             .map(|rate| graph.add_node(DtnConstant::new(rate.clone())));
         let (mut node, mut warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
-        node.call_site = Some(UiNodePath::inside(self.packs, ui_node.id));
+        node.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
         if let Some(implicit) = implicit {
             node.input_pin(implicit.id.as_str())?
                 .connect(implicit.producer)?;

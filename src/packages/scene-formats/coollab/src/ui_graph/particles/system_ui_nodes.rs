@@ -67,8 +67,8 @@ pub(crate) struct Renderer {
 
 /// A particle scene placed in another, its *host*: a `UiNodeKind::Scene` call inlined rather
 /// than called, behaving like one rule. Its rules, populations, Table spawners and - while its
-/// "include renderers" toggle is on - its renderers join its host's system, their ids starting
-/// with its `path`, its own implicit renderer never; each of its toggles turned off turns off
+/// "include renderers" toggle is on - its renderers join its host's system, their ids enclosed
+/// by its `id`'s UiNodes, its own implicit renderer never; each of its toggles turned off turns off
 /// that role on every rule of it. Its rules and renderers reach the particles of its own sources
 /// only - an Init rule joining their births alone - or with no source of its own, every particle
 /// of its host; its filter applies to all of them on top of that, and of their own. The host's
@@ -77,8 +77,8 @@ pub(crate) struct Pack<'a> {
     /// The scene placing it, and its UiNode there.
     pub host: ParticleSceneParts<'a>,
     pub ui_node: UiNodeIndex,
-    /// The pack UiNodes leading to its scene, its own last: what its members' ids start with.
-    pub path: Vec<NodeId>,
+    /// Its UiNode, enclosed by the pack UiNodes leading to its host's scene.
+    pub id: UiNodePath,
     pub scene: &'a ParticleScene,
     /// Its pins (`ParticleScene::pack_pins`).
     pub pins: &'a Interface,
@@ -156,13 +156,6 @@ impl Member<'_> {
             }
             None => false,
         }
-    }
-}
-
-impl Pack<'_> {
-    /// The pack UiNodes leading to its host's scene.
-    pub fn host_path(&self) -> &[NodeId] {
-        self.path.split_last().map_or(&[], |(_, host)| host)
     }
 }
 
@@ -329,12 +322,12 @@ impl<'a> ParticleSystemUiNodes<'a> {
         };
         let (first_member, first_pack, first_error) =
             (self.members.len(), self.packs.len(), self.errors.len());
-        let mut pack_path = path.to_vec();
-        pack_path.push(node.id);
+        let id = UiNodePath::inside(path, node.id);
+        let pack_path = id.ui_nodes();
         self.packs.push(Pack {
             host: parts,
             ui_node: index,
-            path: pack_path.clone(),
+            id,
             scene,
             pins,
             sources: Vec::new(),
@@ -405,7 +398,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
             let sources = (filter.sources.iter())
                 .flat_map(|source| {
                     let pack = (packs_of_scene.iter())
-                        .find(|pack| pack.host_path() == path && pack.path.last() == Some(source));
+                        .find(|pack| pack.id.enclosing() == path && pack.id.own() == *source);
                     match pack {
                         // A pack of no source keeps its own id, which no particle's source is.
                         Some(pack) if !pack.sources.is_empty() => pack.sources.clone(),
@@ -424,7 +417,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
         // The last first: leaving out a pack's members moves those of the packs after it.
         for (pack, first_member, filter) in packs.into_iter().rev() {
             let filter = read(&self.packs, &filter);
-            let Some(pack_path) = self.packs.get(pack).map(|pack| pack.path.clone()) else {
+            let Some(pack_path) = self.packs.get(pack).map(|pack| pack.id.ui_nodes()) else {
                 continue;
             };
             self.narrow_members_from(first_member, &pack_path, &filter);
@@ -553,7 +546,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
             .map(|member| member.index)
             .chain(
                 (self.packs.iter())
-                    .filter(|pack| pack.host_path() == path)
+                    .filter(|pack| pack.id.enclosing() == path)
                     .map(|pack| pack.ui_node),
             )
             .collect()
@@ -594,7 +587,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
 /// What adds `pack`'s UiNode to an error, and the outermost pack inlining it into the scene
 /// `compiled`.
 pub(super) fn at_pack<'n>(compiled: &'n UiGraph, pack: &'n Pack) -> impl Fn(Error) -> Error + 'n {
-    at_ui_node_in(compiled, pack.host, pack.ui_node, pack.host_path())
+    at_ui_node_in(compiled, pack.host, pack.ui_node, pack.id.enclosing())
 }
 
 /// What adds `member`'s UiNode to an error, and the outermost pack inlining it into the scene

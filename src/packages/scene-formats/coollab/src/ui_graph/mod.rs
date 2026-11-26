@@ -300,7 +300,7 @@ pub fn build_scene_graph(
         ui_graph,
         scenes,
         AuthoredSceneKind::Graph,
-        &[],
+        Vec::new(),
         InputsFrom::Parameters(parameters),
     );
     let warnings = lowering.lower(&mut graph, &wanted)?;
@@ -380,7 +380,7 @@ pub fn build_preview_graph(
         ui_graph,
         scenes,
         AuthoredSceneKind::Graph,
-        &[],
+        Vec::new(),
         InputsFrom::Defaults,
     );
     let warnings = lowering.lower(&mut graph, &[previewed])?;

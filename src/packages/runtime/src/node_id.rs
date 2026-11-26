@@ -67,6 +67,14 @@ impl UiNodePath {
         &self.enclosing
     }
 
+    /// Its UiNodes, the outermost first, [`Self::own`] last: what encloses a UiNode of the scene
+    /// `own` places.
+    pub fn ui_nodes(&self) -> Vec<NodeId> {
+        let mut ui_nodes = self.enclosing.clone();
+        ui_nodes.push(self.own);
+        ui_nodes
+    }
+
     /// A hash of its text, stable across runs and versions (`utils::stable_hash`): what a value
     /// telling it apart on the GPU derives from.
     pub fn stable_hash(&self) -> u64 {
