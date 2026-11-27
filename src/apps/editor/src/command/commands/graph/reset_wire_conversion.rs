@@ -39,9 +39,7 @@ impl Command for ResetWireConversion {
         };
         match ctx.document.wire_conversion(wire.to) {
             Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: "the wire's conversion is already its default".to_owned(),
-            },
+            None => Availability::unavailable("the wire's conversion is already its default"),
         }
     }
 

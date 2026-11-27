@@ -55,11 +55,9 @@ pub fn with_chords<'a>(ui: &Ui, button: Button<'a>, command_id: &str) -> Button<
 
 fn enabled(availability: Option<&Availability>) -> Enabled {
     match availability {
-        Some(Availability::Unavailable { reason } | Availability::NothingToDo { reason }) => {
-            Enabled::No {
-                why: reason.clone(),
-            }
-        }
+        Some(Availability::Unavailable { reason, .. }) => Enabled::No {
+            why: reason.clone(),
+        },
         Some(Availability::Available) | None => Enabled::Yes,
     }
 }

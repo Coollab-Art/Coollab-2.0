@@ -64,10 +64,7 @@ impl Command for ImportDialog {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        super::require_window(ctx).and_then(|| match self.place_at {
-            Some(place_at) => require_scene(ctx, place_at.scene),
-            None => Availability::Available,
-        })
+        super::require_window(ctx).and_then(|| require_place_at(ctx, self.place_at))
     }
 
     fn display_name(&self) -> String {

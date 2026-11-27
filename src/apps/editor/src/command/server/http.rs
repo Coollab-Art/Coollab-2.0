@@ -1,6 +1,6 @@
 use super::mcp::McpServer;
 use super::{CommandRunner, PROGRESS_INTERVAL, task_event};
-use crate::command::{CommandCompletion, CommandOutput, registry::CommandCall};
+use crate::command::{CommandCompletion, CommandOutput, Refusal, registry::CommandCall};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Request, State};
@@ -99,8 +99,7 @@ enum CommandAnswer {
     Unavailable {
         reason: String,
     },
-    /// Not run for having nothing to act on: an empty undo stack, an empty
-    /// selection.
+    /// See [`Refusal::NothingToDo`].
     NothingToDo {
         reason: String,
     },
@@ -142,8 +141,10 @@ async fn command(State(state): State<AppState>, body: Bytes) -> Response {
             Ok(result) => CommandAnswer::Done { result },
             Err(error) => failed(error),
         },
-        Ok(CommandCompletion::Unavailable { reason }) => CommandAnswer::Unavailable { reason },
-        Ok(CommandCompletion::NothingToDo { reason }) => CommandAnswer::NothingToDo { reason },
+        Ok(CommandCompletion::Unavailable { reason, refusal }) => match refusal {
+            Refusal::Blocked => CommandAnswer::Unavailable { reason },
+            Refusal::NothingToDo => CommandAnswer::NothingToDo { reason },
+        },
         Err(error) => failed(error),
     };
     axum::Json(answer).into_response()

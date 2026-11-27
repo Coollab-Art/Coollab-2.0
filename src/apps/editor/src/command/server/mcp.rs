@@ -11,7 +11,7 @@
 //! See `186-Editor Server on rmcp.md`.
 
 use super::{CommandRunner, PROGRESS_INTERVAL};
-use crate::command::{CommandCompletion, CommandOutput, Risk, registry};
+use crate::command::{CommandCompletion, CommandOutput, Refusal, Risk, registry};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock,
     CreateTaskResult, GetTaskParams, GetTaskResult, Implementation, ListToolsResult,
@@ -220,12 +220,13 @@ fn tools() -> impl Iterator<Item = Tool> {
 fn completion_result(completion: utils::Result<CommandCompletion>) -> CallToolResult {
     match completion {
         Ok(CommandCompletion::Done(output)) => output_result(Ok(output)),
-        Ok(CommandCompletion::Unavailable { reason }) => {
-            error_result(format!("Cannot run right now: {reason}"))
-        }
-        Ok(CommandCompletion::NothingToDo { reason }) => {
-            error_result(format!("Nothing to do: {reason}"))
-        }
+        Ok(CommandCompletion::Unavailable { reason, refusal }) => match refusal {
+            Refusal::Blocked => error_result(format!("Cannot run right now: {reason}")),
+            // A routine answer, like an empty search: not a failure to act on.
+            Refusal::NothingToDo => CallToolResult::success(vec![ContentBlock::text(format!(
+                "Nothing to do: {reason}"
+            ))]),
+        },
         Ok(CommandCompletion::Pending(_)) => error_result(describe_error(&utils::internal_error!(
             "a pending answer was answered as if it were done"
         ))),
@@ -481,12 +482,27 @@ mod tests {
     async fn an_unavailable_command_is_a_tool_error_not_a_protocol_error() {
         let client = connect(false, |_| {
             Answer::Now(Ok(CommandCompletion::Unavailable {
-                reason: "nothing to undo".to_owned(),
+                reason: "the project is still opening".to_owned(),
+                refusal: Refusal::Blocked,
             }))
         })
         .await;
         let result = completed(call(&client, "history.undo").await);
         assert_eq!(result.is_error, Some(true));
+    }
+
+    /// Nothing to act on is a routine answer, which the model still reads.
+    #[tokio::test]
+    async fn nothing_to_do_is_a_result_not_a_tool_error() {
+        let client = connect(false, |_| {
+            Answer::Now(Ok(CommandCompletion::Unavailable {
+                reason: "nothing to undo".to_owned(),
+                refusal: Refusal::NothingToDo,
+            }))
+        })
+        .await;
+        let result = completed(call(&client, "history.undo").await);
+        assert_ne!(result.is_error, Some(true));
     }
 
     #[tokio::test]

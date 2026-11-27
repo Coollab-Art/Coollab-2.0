@@ -37,9 +37,7 @@ impl Command for CaptureFrames {
             return Availability::from(&error);
         }
         if !ctx.preview.has_simulation() {
-            return Availability::Unavailable {
-                reason: "nothing to capture: the graph has not compiled yet".to_owned(),
-            };
+            return Availability::unavailable("nothing to capture: the graph has not compiled yet");
         }
         Availability::Available
     }

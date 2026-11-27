@@ -88,7 +88,23 @@ pub(in crate::command) fn place_node(
         Some(WireToFit::Dangling(dangling)) => {
             add_node_completing_wire(ctx, placing, place_at.at, dangling, None)
         }
-        Some(WireToFit::Between(wire)) => add_node_into_wire(ctx, placing, wire, place_at.at, None),
+        PlaceAt::IntoWire { wire, center } => add_node_into_wire(ctx, placing, wire, center, None),
+    }
+}
+
+/// What `place_at` names, when there is one, is still there: its scene, or
+/// its wire.
+pub(in crate::command) fn require_place_at(
+    ctx: &CommandContext,
+    place_at: Option<PlaceAt>,
+) -> Availability {
+    match place_at {
+        None => Availability::Available,
+        Some(PlaceAt::Free { scene, .. }) => require_scene(ctx, scene),
+        Some(PlaceAt::CompletingWire { dangling, .. }) => {
+            require_nodes(ctx, [dangling.node()].iter())
+        }
+        Some(PlaceAt::IntoWire { wire, .. }) => require_wire(ctx, wire),
     }
 }
 
@@ -138,15 +154,13 @@ fn available_wire(
     wire: Option<Wire<NodeId>>,
 ) -> Result<Wire<NodeId>, Availability> {
     let Some(wire) = wire_or_selected(ctx, wire) else {
-        return Err(Availability::Unavailable {
-            reason: "no wire is selected - click a wire, or pass `wire`".to_owned(),
-        });
+        return Err(Availability::unavailable(
+            "no wire is selected - click a wire, or pass `wire`",
+        ));
     };
     match require_wire(ctx, wire) {
         Availability::Available => Ok(wire),
-        unavailable @ (Availability::Unavailable { .. } | Availability::NothingToDo { .. }) => {
-            Err(unavailable)
-        }
+        unavailable @ Availability::Unavailable { .. } => Err(unavailable),
     }
 }
 
@@ -243,9 +257,7 @@ fn require_some_unlocked<'a>(
         any_present |= ctx.document.contains(*node);
     }
     if any_present {
-        Availability::Unavailable {
-            reason: format!("these nodes are each {PLAYS_A_PART}"),
-        }
+        Availability::unavailable(format!("these nodes are each {PLAYS_A_PART}"))
     } else {
         Availability::Available
     }
@@ -260,9 +272,7 @@ fn require_none_locked<'a>(
     let locked = (nodes.into_iter())
         .find(|node| ctx.document.contains(**node) && !is_removable(ctx.document, **node));
     match locked {
-        Some(node) => Availability::Unavailable {
-            reason: format!("node {node} is {PLAYS_A_PART}"),
-        },
+        Some(node) => Availability::unavailable(format!("node {node} is {PLAYS_A_PART}")),
         None => Availability::Available,
     }
 }
@@ -270,12 +280,12 @@ fn require_none_locked<'a>(
 /// Available while any of the UiNodes `nodes` is still in the document:
 /// copying, cutting or duplicating what is left is still what was meant.
 fn require_some_nodes(ctx: &CommandContext, nodes: &BTreeSet<NodeId>) -> Availability {
-    if nodes.iter().any(|node| ctx.document.contains(*node)) {
+    if nodes.is_empty() {
+        Availability::nothing_to_do("no node is selected - select one first")
+    } else if nodes.iter().any(|node| ctx.document.contains(*node)) {
         Availability::Available
     } else {
-        Availability::NothingToDo {
-            reason: "no node is selected - select one first".to_owned(),
-        }
+        require_nodes(ctx, nodes)
     }
 }
 
@@ -291,17 +301,13 @@ fn require_bundle_pin(
         return require_nodes(ctx, [&node]);
     };
     match placed.payload.pin_type_at(side, pin) {
-        None => Availability::Unavailable {
-            reason: format!(
-                "node {node} draws no {side} pin \"{pin}\" - split the Bundle holding it first"
-            ),
-        },
+        None => Availability::unavailable(format!(
+            "node {node} draws no {side} pin \"{pin}\" - split the Bundle holding it first"
+        )),
         Some(slot_type) if !matches!(slot_type, SlotType::Bundle { .. }) => {
-            Availability::Unavailable {
-                reason: format!(
-                    "pin \"{pin}\" is a {slot_type}, not a Bundle: only a Bundle has members"
-                ),
-            }
+            Availability::unavailable(format!(
+                "pin \"{pin}\" is a {slot_type}, not a Bundle: only a Bundle has members"
+            ))
         }
         Some(_) => Availability::Available,
     }
@@ -316,9 +322,7 @@ fn require_wire(ctx: &CommandContext, wire: Wire<NodeId>) -> Availability {
     {
         Availability::Available
     } else {
-        Availability::Unavailable {
-            reason: "that wire is no longer in the graph".to_owned(),
-        }
+        Availability::unavailable("that wire is no longer in the graph")
     }
 }
 
@@ -344,9 +348,9 @@ pub(in crate::command) fn available_node<'a>(
     node: Option<NodeId>,
 ) -> Result<(NodeId, &'a UiNodeKind), Availability> {
     let Some(id) = node_or_selected(ctx, node) else {
-        return Err(Availability::Unavailable {
-            reason: "no node is selected - click a node, or pass `node`".to_owned(),
-        });
+        return Err(Availability::unavailable(
+            "no node is selected - click a node, or pass `node`",
+        ));
     };
     match ctx.document.node(id) {
         Some(node) => Ok((id, node.payload.kind())),
@@ -384,13 +388,11 @@ pub(in crate::command) fn available_editing_spec<'a>(
     node: NodeId,
 ) -> Result<(NodeId, &'a EditingSpec), Availability> {
     let (id, kind) = available_node(ctx, Some(node))?;
-    kind.editing_spec()
-        .map(|spec| (id, spec))
-        .ok_or_else(|| Availability::Unavailable {
-            reason: format!(
-                "node {id} holds no value: only a Value node, or an Input node of a value, does"
-            ),
-        })
+    kind.editing_spec().map(|spec| (id, spec)).ok_or_else(|| {
+        Availability::unavailable(format!(
+            "node {id} holds no value: only a Value node, or an Input node of a value, does"
+        ))
+    })
 }
 
 /// Sets the kind of the UiNode `node` to what `edit` makes of it: what a

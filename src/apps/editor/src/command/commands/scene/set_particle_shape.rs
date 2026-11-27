@@ -31,12 +31,10 @@ impl Command for SetParticleShape {
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match ctx.document.scene(self.scene) {
             None => super::require_scene(ctx, self.scene),
-            Some(scene) if !scene.is_particle_scene() => Availability::Unavailable {
-                reason: format!(
-                    "scene {} is no particle scene: only a particle scene's particles have a shape",
-                    self.scene
-                ),
-            },
+            Some(scene) if !scene.is_particle_scene() => Availability::unavailable(format!(
+                "scene {} is no particle scene: only a particle scene's particles have a shape",
+                self.scene
+            )),
             Some(_) => Availability::Available,
         }
     }

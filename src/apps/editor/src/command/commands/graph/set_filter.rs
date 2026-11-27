@@ -46,12 +46,10 @@ impl Command for SetFilter {
             return super::require_nodes(ctx, [&self.node]);
         }
         if !ctx.document.takes_a_filter(self.node) {
-            return Availability::Unavailable {
-                reason: format!(
-                    "node {} is neither a rule, a renderer nor a pack of a particle scene, or is a spawner, which has no particle to test yet: select a rule that spawns nothing, a renderer or a pack, of a particle scene",
-                    self.node
-                ),
-            };
+            return Availability::unavailable(format!(
+                "node {} is neither a rule, a renderer nor a pack of a particle scene, or is a spawner, which has no particle to test yet: select a rule that spawns nothing, a renderer or a pack, of a particle scene",
+                self.node
+            ));
         }
         Availability::Available
     }

@@ -36,8 +36,7 @@ impl Command for Batch {
                         "a batch step answered later, which no step may"
                     ));
                 }
-                CommandCompletion::Unavailable { reason }
-                | CommandCompletion::NothingToDo { reason } => {
+                CommandCompletion::Unavailable { reason, .. } => {
                     return Err(user_error!(
                         "the batch stopped because a step could not run: {reason}"
                     ));

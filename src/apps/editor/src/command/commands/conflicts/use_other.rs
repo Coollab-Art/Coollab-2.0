@@ -39,9 +39,7 @@ impl Command for UseOther {
             .and_then(|conflicts| conflicts.get(&self.id))
             .is_some_and(|conflict| conflict.use_other.is_none())
         {
-            return Availability::Unavailable {
-                reason: "this change can only be kept".to_owned(),
-            };
+            return Availability::unavailable("this change can only be kept");
         }
         require_unsettled(ctx, self.id)
     }

@@ -24,10 +24,8 @@ pub(in crate::command) fn preview_availability(ctx: &CommandContext) -> Availabi
     if ctx.preview.has_preview() {
         Availability::Available
     } else {
-        Availability::Unavailable {
-            reason:
-                "nothing has been rendered yet - add an Output node to the scene, or preview a node with `preview.show_node`"
-                    .to_owned(),
-        }
+        Availability::unavailable(
+            "nothing has been rendered yet - add an Output node to the scene, or preview a node with `preview.show_node`",
+        )
     }
 }

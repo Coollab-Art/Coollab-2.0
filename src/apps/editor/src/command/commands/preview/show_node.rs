@@ -45,9 +45,9 @@ impl Command for ShowNode {
         if gives_something {
             Availability::Available
         } else {
-            Availability::Unavailable {
-                reason: format!("node {id} gives nothing to preview: it has no output"),
-            }
+            Availability::unavailable(format!(
+                "node {id} gives nothing to preview: it has no output"
+            ))
         }
     }
 

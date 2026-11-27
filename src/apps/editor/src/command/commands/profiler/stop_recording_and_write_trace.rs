@@ -35,12 +35,12 @@ impl Command for StopRecordingAndWriteTrace {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match &ctx.scope_recordings.command_recording {
-            None => Availability::Unavailable {
-                reason: "no recording under way: start one with `profiler.start_recording { with_trace: true }`".to_owned(),
-            },
-            Some(recording) if recording.trace() == Trace::Skip => Availability::Unavailable {
-                reason: "this recording keeps no trace: start the next one `with_trace`, or end this one with `profiler.stop_recording`".to_owned(),
-            },
+            None => Availability::unavailable(
+                "no recording under way: start one with `profiler.start_recording { with_trace: true }`",
+            ),
+            Some(recording) if recording.trace() == Trace::Skip => Availability::unavailable(
+                "this recording keeps no trace: start the next one `with_trace`, or end this one with `profiler.stop_recording`",
+            ),
             Some(_) => Availability::Available,
         }
     }

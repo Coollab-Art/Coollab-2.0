@@ -43,9 +43,7 @@ impl Command for ExportDialog {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         if ctx.node_graph.shown_scene(ctx.document).is_none() {
-            return Availability::Unavailable {
-                reason: "the project has no scene yet".to_owned(),
-            };
+            return Availability::unavailable("the project has no scene yet");
         }
         crate::command::commands::project::require_window(ctx)
     }

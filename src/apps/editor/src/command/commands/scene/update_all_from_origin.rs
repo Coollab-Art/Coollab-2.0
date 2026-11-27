@@ -24,9 +24,7 @@ impl Command for UpdateAllFromOrigin {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         if ctx.origins.updates.is_empty() {
-            Availability::Unavailable {
-                reason: "every scene is the newest version of what it came from".to_owned(),
-            }
+            Availability::unavailable("every scene is the newest version of what it came from")
         } else {
             Availability::Available
         }

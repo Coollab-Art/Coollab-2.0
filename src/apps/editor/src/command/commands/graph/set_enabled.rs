@@ -34,14 +34,12 @@ impl Command for SetEnabled {
             return super::require_nodes(ctx, [&self.node]);
         };
         if !node.payload.may_be_disabled() {
-            return Availability::Unavailable {
-                reason: format!(
-                    "node {} is neither a rule, '{}', '{}' nor a particle scene packed in another: only those can be disabled for now",
-                    self.node,
-                    TableUse::Population.name(),
-                    TableUse::Spawner.name(),
-                ),
-            };
+            return Availability::unavailable(format!(
+                "node {} is neither a rule, '{}', '{}' nor a particle scene packed in another: only those can be disabled for now",
+                self.node,
+                TableUse::Population.name(),
+                TableUse::Spawner.name(),
+            ));
         }
         Availability::Available
     }

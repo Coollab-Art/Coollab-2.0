@@ -75,28 +75,25 @@ impl Command for SetPinValue {
             return super::require_nodes(ctx, [&self.node]);
         };
         let Some(pin) = node.payload.scene_input(input_id(self.pin.as_str())) else {
-            return Availability::Unavailable {
-                reason: format!("node {} has no pin named \"{}\"", self.node, self.pin),
-            };
+            return Availability::unavailable(format!(
+                "node {} has no pin named \"{}\"",
+                self.node, self.pin
+            ));
         };
         if pin.default.is_none() {
-            return Availability::Unavailable {
-                reason: format!(
-                    "pin \"{}\" takes a {}, which only a wire can provide",
-                    self.pin,
-                    pin.contract.slot_type()
-                ),
-            };
+            return Availability::unavailable(format!(
+                "pin \"{}\" takes a {}, which only a wire can provide",
+                self.pin,
+                pin.contract.slot_type()
+            ));
         }
         match &self.value {
-            Some(value) if !pin_takes(pin, value) => Availability::Unavailable {
-                reason: format!(
-                    "pin \"{}\" takes a {}, not a {}",
-                    self.pin,
-                    pin.contract.slot_type(),
-                    DataType::of_value(value)
-                ),
-            },
+            Some(value) if !pin_takes(pin, value) => Availability::unavailable(format!(
+                "pin \"{}\" takes a {}, not a {}",
+                self.pin,
+                pin.contract.slot_type(),
+                DataType::of_value(value)
+            )),
             _ => Availability::Available,
         }
     }

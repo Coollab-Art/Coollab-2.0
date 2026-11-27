@@ -36,8 +36,6 @@ fn require_unsettled(ctx: &CommandContext, id: u64) -> Availability {
     if unsettled(ctx).is_some_and(|conflicts| conflicts.contains_key(&id)) {
         Availability::Available
     } else {
-        Availability::Unavailable {
-            reason: format!("conflict {id} is settled already"),
-        }
+        Availability::unavailable(format!("conflict {id} is settled already"))
     }
 }

@@ -47,9 +47,7 @@ impl Command for SetLabel {
             Err(unavailable) => return unavailable,
         };
         if self.label.trim().is_empty() {
-            return Availability::Unavailable {
-                reason: "a label cannot be empty".to_owned(),
-            };
+            return Availability::unavailable("a label cannot be empty");
         }
         match kind {
             UiNodeKind::Input(_) | UiNodeKind::Output(_) | UiNodeKind::Value(_) => {
@@ -58,11 +56,9 @@ impl Command for SetLabel {
             UiNodeKind::Scene(_)
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_) => Availability::Unavailable {
-                reason: format!(
-                    "node {id} has no label of its own: only Input, Output and Value nodes do"
-                ),
-            },
+            | UiNodeKind::TableOfParticles(_) => Availability::unavailable(format!(
+                "node {id} has no label of its own: only Input, Output and Value nodes do"
+            )),
         }
     }
 

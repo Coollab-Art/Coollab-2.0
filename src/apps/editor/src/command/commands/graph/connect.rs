@@ -50,9 +50,7 @@ impl Command for Connect {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         if self.from.node == self.to.node {
-            return Availability::Unavailable {
-                reason: "a node cannot be wired into itself".to_owned(),
-            };
+            return Availability::unavailable("a node cannot be wired into itself");
         }
         if let unavailable @ Availability::Unavailable { .. } =
             require_nodes(ctx, [&self.from.node, &self.to.node])
@@ -67,12 +65,10 @@ impl Command for Connect {
                 Availability::Available
             }
             (WirePlug::Allowed(_) | WirePlug::RowsRead | WirePlug::Unknown, Some(_)) => {
-                Availability::Unavailable {
-                    reason: "that wire plugs as it is - leave `quick_fix` out".to_owned(),
-                }
+                Availability::unavailable("that wire plugs as it is - leave `quick_fix` out")
             }
-            (WirePlug::Refused { error, fixes }, None) => Availability::Unavailable {
-                reason: match fixes.as_slice() {
+            (WirePlug::Refused { error, fixes }, None) => {
+                Availability::unavailable(match fixes.as_slice() {
                     [] => format!(
                         "{} - {}",
                         error.headline(),
@@ -90,24 +86,23 @@ impl Command for Connect {
                             .collect::<Vec<_>>()
                             .join(", ")
                     ),
-                },
-            },
+                })
+            }
             (WirePlug::Refused { error, fixes }, Some(quick_fix))
                 if !fixes.contains(&quick_fix) =>
             {
-                Availability::Unavailable {
-                    reason: format!(
-                        "{}, and {} does not bridge it",
-                        error.headline(),
-                        quick_fix.label()
-                    ),
-                }
+                Availability::unavailable(format!(
+                    "{}, and {} does not bridge it",
+                    error.headline(),
+                    quick_fix.label()
+                ))
             }
             (WirePlug::Refused { .. }, Some(quick_fix)) => match scene_for_quick_fix(quick_fix) {
                 Some(_) => Availability::Available,
-                None => Availability::Unavailable {
-                    reason: format!("{} is not in this version yet", quick_fix.label()),
-                },
+                None => Availability::unavailable(format!(
+                    "{} is not in this version yet",
+                    quick_fix.label()
+                )),
             },
         }
     }

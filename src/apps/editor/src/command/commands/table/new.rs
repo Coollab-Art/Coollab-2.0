@@ -76,10 +76,7 @@ impl Command for New {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match self.place_at {
-            Some(place_at) => require_scene(ctx, place_at.scene),
-            None => Availability::Available,
-        }
+        require_place_at(ctx, self.place_at)
     }
 
     fn display_name(&self) -> String {

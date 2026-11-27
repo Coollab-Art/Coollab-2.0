@@ -83,9 +83,7 @@ impl Command for Focus {
             FocusTarget::Selection => "nothing is selected",
             FocusTarget::Nodes(_) => "no node was named",
         };
-        Availability::Unavailable {
-            reason: reason.to_owned(),
-        }
+        Availability::unavailable(reason)
     }
 
     fn display_name(&self) -> String {

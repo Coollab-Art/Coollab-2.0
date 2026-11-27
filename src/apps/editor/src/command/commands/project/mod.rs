@@ -43,9 +43,7 @@ fn switch_project(ctx: &CommandContext, switch: Switch) -> Result<CommandComplet
 fn require_open_project(ctx: &CommandContext) -> Availability {
     match ctx.projects.current {
         Some(_) => Availability::Available,
-        None => Availability::Unavailable {
-            reason: "no project is open yet".to_owned(),
-        },
+        None => Availability::unavailable("no project is open yet"),
     }
 }
 
@@ -54,9 +52,7 @@ fn require_open_project(ctx: &CommandContext) -> Availability {
 pub(in crate::command) fn require_window(ctx: &CommandContext) -> Availability {
     match ctx.dialog_parent {
         Some(_) => Availability::Available,
-        None => Availability::Unavailable {
-            reason: "there is no window to show the file picker in".to_owned(),
-        },
+        None => Availability::unavailable("there is no window to show the file picker in"),
     }
 }
 

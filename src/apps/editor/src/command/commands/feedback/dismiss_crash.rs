@@ -34,9 +34,7 @@ impl Command for DismissCrash {
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match ctx.log.and_then(|log| log.unanswered_crash.as_ref()) {
             Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: "no crash is waiting to be reported".to_owned(),
-            },
+            None => Availability::unavailable("no crash is waiting to be reported"),
         }
     }
 

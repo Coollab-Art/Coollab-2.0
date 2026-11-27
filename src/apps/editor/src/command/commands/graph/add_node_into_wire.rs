@@ -53,7 +53,12 @@ impl Command for AddNodeIntoWire {
                 return Availability::Available;
             };
             require_placeable_in(&self.placing, ctx, scene).and_then(|| {
-                Availability::from(&pins(ctx, &self.placing, self.wire, self.input.as_ref()))
+                Availability::from(&pins_to_wire(
+                    ctx,
+                    &self.placing,
+                    self.wire,
+                    self.input.as_ref(),
+                ))
             })
         })
     }

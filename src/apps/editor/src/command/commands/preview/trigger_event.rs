@@ -46,31 +46,29 @@ impl Command for TriggerEvent {
             return require_nodes(ctx, [&self.node]);
         };
         let Some(pin) = node.payload.scene_input(input_id(self.pin.as_str())) else {
-            return Availability::Unavailable {
-                reason: format!("node {} has no pin named \"{}\"", self.node, self.pin),
-            };
+            return Availability::unavailable(format!(
+                "node {} has no pin named \"{}\"",
+                self.node, self.pin
+            ));
         };
         let slot_type = pin.contract.slot_type();
         if !slot_type.is_event() {
-            return Availability::Unavailable {
-                reason: format!("pin \"{}\" takes a {slot_type}, not an Event", self.pin),
-            };
+            return Availability::unavailable(format!(
+                "pin \"{}\" takes a {slot_type}, not an Event",
+                self.pin
+            ));
         }
         if !ctx.document.is_input_used(self.node, pin) {
-            return Availability::Unavailable {
-                reason: format!(
-                    "pin \"{}\" of node {} is unused: what it changes is not driven. Turn on the toggle driving it to use it",
-                    self.pin, self.node
-                ),
-            };
+            return Availability::unavailable(format!(
+                "pin \"{}\" of node {} is unused: what it changes is not driven. Turn on the toggle driving it to use it",
+                self.pin, self.node
+            ));
         }
         if !(self.key(ctx.document)).is_some_and(|key| ctx.preview.reads_value(&key)) {
-            return Availability::Unavailable {
-                reason: format!(
-                    "the preview does not read pin \"{}\" of node {}: preview a scene running it, with nothing wired into the pin",
-                    self.pin, self.node
-                ),
-            };
+            return Availability::unavailable(format!(
+                "the preview does not read pin \"{}\" of node {}: preview a scene running it, with nothing wired into the pin",
+                self.pin, self.node
+            ));
         }
         Availability::Available
     }

@@ -45,12 +45,10 @@ impl Command for AddRow {
         let scene = scene_or_shown(ctx, self.scene);
         match scene.and_then(|scene| Ok((scene, table_of(ctx.document, scene)?))) {
             Ok((_, table)) if at <= table.rows.len() => Availability::Available,
-            Ok((scene, table)) => Availability::Unavailable {
-                reason: format!(
-                    "table {scene} has {count} rows: add one at {count} at most",
-                    count = table.rows.len()
-                ),
-            },
+            Ok((scene, table)) => Availability::unavailable(format!(
+                "table {scene} has {count} rows: add one at {count} at most",
+                count = table.rows.len()
+            )),
             Err(error) => Availability::from(&error),
         }
     }

@@ -37,9 +37,9 @@ impl Command for Delete {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         if self.nodes.is_empty() && self.wires.is_empty() {
-            return Availability::NothingToDo {
-                reason: "nothing is selected - select a node or a wire first".to_owned(),
-            };
+            return Availability::nothing_to_do(
+                "nothing is selected - select a node or a wire first",
+            );
         }
         super::require_none_locked(ctx, &self.nodes)
     }

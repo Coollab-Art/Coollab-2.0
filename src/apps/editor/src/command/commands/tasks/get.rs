@@ -32,9 +32,7 @@ impl Command for Get {
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match ctx.tasks.info(TaskId(self.id)) {
             Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: no_such_task(self.id),
-            },
+            None => Availability::unavailable(no_such_task(self.id)),
         }
     }
 

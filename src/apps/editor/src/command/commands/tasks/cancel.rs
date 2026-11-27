@@ -27,12 +27,10 @@ impl Command for Cancel {
         if let Some(info) = ctx.tasks.info(TaskId(self.id))
             && let UserCancel::Refused { why } = info.user_cancel
         {
-            return Availability::Unavailable {
-                reason: format!(
-                    "task #{} ({}) cannot be cancelled. {why}. It stops when the editor quits.",
-                    self.id, info.name
-                ),
-            };
+            return Availability::unavailable(format!(
+                "task #{} ({}) cannot be cancelled. {why}. It stops when the editor quits.",
+                self.id, info.name
+            ));
         }
         require_live(ctx, self.id)
     }

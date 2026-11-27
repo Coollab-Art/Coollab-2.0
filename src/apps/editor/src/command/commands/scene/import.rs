@@ -40,9 +40,7 @@ impl Command for Import {
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match project_folder(ctx) {
             Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: "no project is open yet".to_owned(),
-            },
+            None => Availability::unavailable("no project is open yet"),
         }
     }
 

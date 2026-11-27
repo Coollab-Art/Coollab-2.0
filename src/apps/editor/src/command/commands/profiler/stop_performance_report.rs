@@ -39,9 +39,9 @@ impl Command for StopPerformanceReport {
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match ctx.scope_recordings.performance_recording {
             Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: "no performance report is recording: start one with `profiler.start_performance_report`".to_owned(),
-            },
+            None => Availability::unavailable(
+                "no performance report is recording: start one with `profiler.start_performance_report`",
+            ),
         }
     }
 

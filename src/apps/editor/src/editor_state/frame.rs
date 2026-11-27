@@ -7,7 +7,7 @@ use super::graph::{Compiling, RuntimePreview, node_of};
 use crate::cleanup_prompt::show_cleanup_prompt;
 use crate::command::server::Server;
 use crate::command::{
-    CommandCompletion, CommandContext, CommandQueue, PaletteRow, commands, keymap,
+    CommandCompletion, CommandContext, CommandQueue, PaletteRow, Refusal, commands, keymap,
 };
 use crate::command_button::command_button;
 use crate::conflicts_window::show_conflicts_window;
@@ -578,11 +578,11 @@ impl EditorState {
                 Ok(CommandCompletion::Done(_)) => {}
                 // Kept for its error, which nobody else would read.
                 Ok(CommandCompletion::Pending(handle)) => ui_answers.push(handle),
-                Ok(CommandCompletion::Unavailable { reason }) => {
-                    ctx.toasts.notice(format!("Not run: {reason}"));
-                }
-                // What whoever pressed the shortcut expected: no toast.
-                Ok(CommandCompletion::NothingToDo { .. }) => {}
+                Ok(CommandCompletion::Unavailable { reason, refusal }) => match refusal {
+                    Refusal::Blocked => ctx.toasts.notice(format!("Not run: {reason}")),
+                    // An empty undo stack: the user expects no feedback.
+                    Refusal::NothingToDo => {}
+                },
                 Err(error) => ctx.errors.report(error, None),
             }
         }

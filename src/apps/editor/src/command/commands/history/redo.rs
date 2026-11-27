@@ -21,9 +21,7 @@ impl Command for Redo {
         if ctx.can_redo() {
             Availability::Available
         } else {
-            Availability::NothingToDo {
-                reason: "nothing to redo".to_owned(),
-            }
+            Availability::nothing_to_do("nothing to redo")
         }
     }
 

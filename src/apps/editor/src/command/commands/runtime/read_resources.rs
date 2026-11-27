@@ -26,9 +26,9 @@ impl Command for ReadResources {
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match ctx.resource_monitor.latest() {
             Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: "no sample yet: the first is taken in the editor's first frame".to_owned(),
-            },
+            None => Availability::unavailable(
+                "no sample yet: the first is taken in the editor's first frame",
+            ),
         }
     }
 

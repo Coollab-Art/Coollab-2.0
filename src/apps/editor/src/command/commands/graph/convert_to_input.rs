@@ -27,9 +27,7 @@ impl Command for ConvertToInput {
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match available_node(ctx, self.node) {
             Ok((_, UiNodeKind::Value(_))) => Availability::Available,
-            Ok((id, _)) => Availability::Unavailable {
-                reason: format!("node {id} is not a Value node"),
-            },
+            Ok((id, _)) => Availability::unavailable(format!("node {id} is not a Value node")),
             Err(unavailable) => unavailable,
         }
     }

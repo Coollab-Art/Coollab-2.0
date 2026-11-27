@@ -49,13 +49,13 @@ impl Command for AddNodeCompletingWire {
         let Some(scene) = ctx.document.scene_of(self.dangling.node()) else {
             return super::require_nodes(ctx, [self.dangling.node()].iter());
         };
-        if let unavailable @ Availability::Unavailable { .. } =
-            require_placeable_in(&self.placing, ctx, scene)
-        {
-            return unavailable;
-        }
-        super::require_nodes(ctx, [self.dangling.node()].iter()).and_then(|| {
-            Availability::from(&pin(ctx, &self.placing, self.dangling, self.input.as_ref()))
+        require_placeable_in(&self.placing, ctx, scene).and_then(|| {
+            Availability::from(&pin_to_wire(
+                ctx,
+                &self.placing,
+                self.dangling,
+                self.input.as_ref(),
+            ))
         })
     }
 

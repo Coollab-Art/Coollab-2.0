@@ -46,9 +46,9 @@ fn report_parts(ctx: &CommandContext, draft: Draft) -> Result<ReportParts> {
 /// session's needs the crash.
 fn draft_availability(ctx: &CommandContext, draft: &Draft) -> Availability {
     if draft.message.trim().is_empty() && draft.about.is_none() && !draft.crashed_session {
-        return Availability::Unavailable {
-            reason: "the message is empty: say what happened, or what you would like".to_owned(),
-        };
+        return Availability::unavailable(
+            "the message is empty: say what happened, or what you would like",
+        );
     }
     if draft.crashed_session
         && ctx
@@ -56,9 +56,7 @@ fn draft_availability(ctx: &CommandContext, draft: &Draft) -> Availability {
             .and_then(|log| log.unanswered_crash.as_ref())
             .is_none()
     {
-        return Availability::Unavailable {
-            reason: "no crashed session is waiting to be reported".to_owned(),
-        };
+        return Availability::unavailable("no crashed session is waiting to be reported");
     }
     Availability::Available
 }

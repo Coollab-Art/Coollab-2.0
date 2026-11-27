@@ -42,9 +42,7 @@ impl Command for SetPlacedAs {
             Err(unavailable) => return unavailable,
         };
         let UiNodeKind::Scene(call) = kind else {
-            return Availability::Unavailable {
-                reason: format!("node {} places no scene", self.node),
-            };
+            return Availability::unavailable(format!("node {} places no scene", self.node));
         };
         let placed = UiNodeKind::Scene(SceneCall {
             placed_as: self.placed_as,
@@ -55,9 +53,7 @@ impl Command for SetPlacedAs {
         {
             Some(Ok(())) => Availability::Available,
             Some(Err(error)) => Availability::from(&error),
-            None => Availability::Unavailable {
-                reason: format!("node {} is in no scene", self.node),
-            },
+            None => Availability::unavailable(format!("node {} is in no scene", self.node)),
         }
     }
 

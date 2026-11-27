@@ -57,12 +57,10 @@ impl Command for PickScene {
             .function_slots()
             .find(|slot| slot.id.as_str() == self.slot)
         else {
-            return Availability::Unavailable {
-                reason: format!(
-                    "node {} has no function slot \"{}\" to pick a scene for",
-                    self.node, self.slot
-                ),
-            };
+            return Availability::unavailable(format!(
+                "node {} has no function slot \"{}\" to pick a scene for",
+                self.node, self.slot
+            ));
         };
         let Some(interface) = self.scene.interface(ctx) else {
             return self.scene.require(ctx);

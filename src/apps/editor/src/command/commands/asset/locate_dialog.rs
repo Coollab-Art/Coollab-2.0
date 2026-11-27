@@ -35,9 +35,10 @@ impl Command for LocateDialog {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         if ctx.document.asset(self.asset).is_none() {
-            return Availability::Unavailable {
-                reason: format!("asset {} is no longer in the project", self.asset),
-            };
+            return Availability::unavailable(format!(
+                "asset {} is no longer in the project",
+                self.asset
+            ));
         }
         crate::command::commands::project::require_window(ctx)
     }

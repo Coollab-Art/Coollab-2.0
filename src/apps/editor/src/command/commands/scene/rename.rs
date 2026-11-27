@@ -26,9 +26,7 @@ impl Command for Rename {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         if self.name.trim().is_empty() {
-            return Availability::Unavailable {
-                reason: "a scene needs a name".to_owned(),
-            };
+            return Availability::unavailable("a scene needs a name");
         }
         super::require_scene(ctx, self.scene)
     }

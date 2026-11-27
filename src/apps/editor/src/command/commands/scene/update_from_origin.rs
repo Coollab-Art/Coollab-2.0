@@ -28,12 +28,10 @@ impl Command for UpdateFromOrigin {
         if ctx.origins.updates.contains_key(&self.scene) {
             Availability::Available
         } else {
-            Availability::Unavailable {
-                reason: format!(
-                    "scene {} is the newest version of what it came from",
-                    self.scene
-                ),
-            }
+            Availability::unavailable(format!(
+                "scene {} is the newest version of what it came from",
+                self.scene
+            ))
         }
     }
 

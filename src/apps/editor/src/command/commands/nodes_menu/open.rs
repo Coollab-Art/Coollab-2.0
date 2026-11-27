@@ -58,9 +58,7 @@ impl Command for Open {
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match ctx.node_graph.shown_scene(ctx.document) {
             Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: "the project has no scene yet".to_owned(),
-            },
+            None => Availability::unavailable("the project has no scene yet"),
         }
     }
 

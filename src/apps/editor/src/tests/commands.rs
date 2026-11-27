@@ -2,8 +2,8 @@
 //! it back.
 
 use super::{generator_into_post, node_pos, nodes, place, previewed_ui_node, undo, wires};
-use crate::command::commands::{canvas, graph, preview, tasks};
-use crate::command::{CommandCompletion, CommandOutput};
+use crate::command::commands::{canvas, graph, history, preview, tasks};
+use crate::command::{CommandCompletion, CommandOutput, Refusal};
 use crate::document::test_support::{entry_id, image_output, wire};
 use crate::document::{input_id, output_id};
 use crate::placeable::DanglingWire;
@@ -171,4 +171,23 @@ fn an_unavailable_command_is_refused_with_a_reason() {
     });
     assert!(matches!(outcome, Ok(CommandCompletion::Unavailable { .. })));
     assert!(wires(&editor).is_empty());
+}
+
+/// Nothing to act on is its own kind of refusal, which the editor keeps
+/// silent; an agent still gets the reason.
+#[test]
+fn undo_and_an_empty_duplicate_have_nothing_to_do() {
+    let mut editor = TestEditor::new();
+    for outcome in [
+        editor.run_command(history::Undo),
+        editor.run_command(graph::Duplicate::default()),
+    ] {
+        assert!(matches!(
+            outcome,
+            Ok(CommandCompletion::Unavailable {
+                refusal: Refusal::NothingToDo,
+                ..
+            })
+        ));
+    }
 }

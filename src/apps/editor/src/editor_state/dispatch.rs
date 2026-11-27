@@ -3,7 +3,7 @@
 //! gesture for a coalescing command) and an event for `GET /events`.
 
 use crate::command::server::{Server, ServerRequest};
-use crate::command::{self, Command, CommandCompletion, CommandContext, registry};
+use crate::command::{self, Command, CommandCompletion, CommandContext, Refusal, registry};
 use crate::logging::CommandLog;
 use utils::Result;
 use web_time::Instant;
@@ -42,13 +42,7 @@ pub(super) fn execute_and_publish(
         Some(gesture) => command_log.gesture(gesture, &name, origin, now),
         None => {
             let detail = match (&outcome, task) {
-                (
-                    Ok(
-                        CommandCompletion::Unavailable { reason }
-                        | CommandCompletion::NothingToDo { reason },
-                    ),
-                    _,
-                ) => format!(": {reason}"),
+                (Ok(CommandCompletion::Unavailable { reason, .. }), _) => format!(": {reason}"),
                 (Err(error), _) => format!(": {error}"),
                 (_, Some(task)) => format!(" (task #{task})"),
                 _ => String::new(),
@@ -69,13 +63,16 @@ pub(super) fn execute_and_publish(
     outcome
 }
 
-/// How a command's run ended, in a word.
+/// How a command's run ended, in a word: the `status` of `GET /events` and of
+/// the log line, spelled as `POST /command`'s.
 fn status_word(outcome: &Result<CommandCompletion>) -> &'static str {
     match outcome {
         Ok(CommandCompletion::Done(_)) => "done",
         Ok(CommandCompletion::Pending(_)) => "pending",
-        Ok(CommandCompletion::Unavailable { .. }) => "unavailable",
-        Ok(CommandCompletion::NothingToDo { .. }) => "nothing_to_do",
+        Ok(CommandCompletion::Unavailable { refusal, .. }) => match refusal {
+            Refusal::Blocked => "unavailable",
+            Refusal::NothingToDo => "nothing_to_do",
+        },
         Err(_) => "error",
     }
 }

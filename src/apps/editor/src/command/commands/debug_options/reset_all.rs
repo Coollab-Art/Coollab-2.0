@@ -21,9 +21,7 @@ impl Command for ResetAll {
         if all_options().any(|option| option.is_on()) {
             Availability::Available
         } else {
-            Availability::Unavailable {
-                reason: "no debug option is on".to_owned(),
-            }
+            Availability::nothing_to_do("no debug option is on")
         }
     }
 

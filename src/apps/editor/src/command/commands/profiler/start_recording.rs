@@ -30,10 +30,9 @@ impl Command for StartRecording {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match ctx.scope_recordings.command_recording {
-            Some(_) => Availability::Unavailable {
-                reason: "a recording is under way: end it with `profiler.stop_recording` first"
-                    .to_owned(),
-            },
+            Some(_) => Availability::unavailable(
+                "a recording is under way: end it with `profiler.stop_recording` first",
+            ),
             None => Availability::Available,
         }
     }

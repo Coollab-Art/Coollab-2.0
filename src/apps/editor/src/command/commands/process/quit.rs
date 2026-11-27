@@ -58,9 +58,7 @@ impl StaticRisk for Quit {
 
 pub(super) fn already_quitting(ctx: &CommandContext) -> Availability {
     if ctx.quit.is_finishing() {
-        Availability::Unavailable {
-            reason: "the editor is already quitting".to_owned(),
-        }
+        Availability::unavailable("the editor is already quitting")
     } else {
         Availability::Available
     }

@@ -28,12 +28,11 @@ use tasks::TaskId;
 fn require_live(ctx: &CommandContext, id: u64) -> Availability {
     match ctx.tasks.info(TaskId(id)) {
         Some(info) if !info.state.is_terminal() => Availability::Available,
-        Some(info) => Availability::Unavailable {
-            reason: format!("task #{id} has already finished ({:?})", info.state),
-        },
-        None => Availability::Unavailable {
-            reason: no_such_task(id),
-        },
+        Some(info) => Availability::unavailable(format!(
+            "task #{id} has already finished ({:?})",
+            info.state
+        )),
+        None => Availability::unavailable(no_such_task(id)),
     }
 }
 

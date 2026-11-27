@@ -30,9 +30,9 @@ use utils::{OptionExt, Result, ResultExt};
 fn require_recording(ctx: &CommandContext) -> Availability {
     match ctx.scope_recordings.command_recording {
         Some(_) => Availability::Available,
-        None => Availability::Unavailable {
-            reason: "no recording under way: start one with `profiler.start_recording`".to_owned(),
-        },
+        None => Availability::unavailable(
+            "no recording under way: start one with `profiler.start_recording`",
+        ),
     }
 }
 

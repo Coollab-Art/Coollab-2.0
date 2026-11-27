@@ -26,14 +26,19 @@ fn a_does_nothing_while_typing() {
     assert!(!is_shown(&editor, A_NODE_IN_THE_MENU));
 }
 
-/// Undo and Redo with nothing to step through do nothing, without a toast
-/// saying so.
 #[test]
 fn undo_and_redo_with_nothing_to_do_are_silent() {
     let mut editor = TestEditor::new();
     editor.ui().key_press_modifiers(Modifiers::COMMAND, Key::Z);
     editor.ui().key_press_modifiers(Modifiers::COMMAND, Key::Y);
     editor.settle();
+    // The chords did reach the commands, which refused.
+    assert_eq!(
+        editor.log().matches("nothing_to_do").count(),
+        2,
+        "{}",
+        editor.log()
+    );
     assert!(editor.notices().is_empty(), "{:?}", editor.notices());
 }
 

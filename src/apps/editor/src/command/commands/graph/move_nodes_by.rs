@@ -45,9 +45,7 @@ impl Command for MoveNodesBy {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         if self.nodes.is_empty() {
-            return Availability::Unavailable {
-                reason: "no node is selected - click one first".to_owned(),
-            };
+            return Availability::nothing_to_do("no node is selected - click one first");
         }
         require_nodes(ctx, self.nodes.iter())
     }

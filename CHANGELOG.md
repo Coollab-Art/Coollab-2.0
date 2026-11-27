@@ -42,6 +42,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- 🤏 Undo and Redo with nothing left to undo or redo, and Delete and Duplicate with nothing selected, quietly do nothing instead of popping up a message
 - 🟦 Particle Collision keeps particles from passing through each other: they pile up like balls, or like crates in a scene of the Box shape
 - 🟦 A particle's size replaces its radius: the sides of the box it fits in, so particles can be ellipses and rectangles. Init Size gives the size each is born with, as a Table's `size` column does, and Size over Life grows or shrinks it over their life, a multiplier from 1 to 0 by default
 - ✨ A particle scene's particles are disks or boxes - its Shape, in the Inspector when no node is selected - which Sprites draws by default wherever the particles go, a graph receiving them included, an ellipse or a rectangle of each particle's size; Sprites' own Shape, Particles by default, draws them as a Disk or a Box instead

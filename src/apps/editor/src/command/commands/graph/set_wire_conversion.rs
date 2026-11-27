@@ -52,13 +52,11 @@ impl Command for SetWireConversion {
             Some(WirePlug::Allowed(offer)) if offer.admits(&self.conversion) => {
                 Availability::Available
             }
-            Some(WirePlug::Allowed(_)) => Availability::Unavailable {
-                reason: "the wire does not offer that conversion: only the parts its two types need, its kind read between those two kinds, and a wrap or a remap only into a range with both ends".to_owned(),
-            },
+            Some(WirePlug::Allowed(_)) => Availability::unavailable(
+                "the wire does not offer that conversion: only the parts its two types need, its kind read between those two kinds, and a wrap or a remap only into a range with both ends",
+            ),
             Some(WirePlug::RowsRead | WirePlug::Refused { .. } | WirePlug::Unknown) | None => {
-                Availability::Unavailable {
-                    reason: "that wire converts nothing there is a choice about".to_owned(),
-                }
+                Availability::unavailable("that wire converts nothing there is a choice about")
             }
         }
     }

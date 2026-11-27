@@ -29,18 +29,16 @@ impl Command for ConvertToLocalValue {
         // `to_local_value` decides; the arms after the first only say why not.
         match available_node(ctx, self.node) {
             Ok((_, kind)) if kind.to_local_value().is_some() => Availability::Available,
-            Ok((id, kind)) if kind.is_locked() => Availability::Unavailable {
-                reason: format!("node {id} is {PLAYS_A_PART}"),
-            },
-            Ok((_, UiNodeKind::Input(input))) => Availability::Unavailable {
-                reason: format!(
-                    "the input '{}' takes a {}, which only a wire gives: it has no value to keep",
-                    input.label, input.slot_type
-                ),
-            },
-            Ok((id, _)) => Availability::Unavailable {
-                reason: format!("node {id} is not an Input node of its scene"),
-            },
+            Ok((id, kind)) if kind.is_locked() => {
+                Availability::unavailable(format!("node {id} is {PLAYS_A_PART}"))
+            }
+            Ok((_, UiNodeKind::Input(input))) => Availability::unavailable(format!(
+                "the input '{}' takes a {}, which only a wire gives: it has no value to keep",
+                input.label, input.slot_type
+            )),
+            Ok((id, _)) => {
+                Availability::unavailable(format!("node {id} is not an Input node of its scene"))
+            }
             Err(unavailable) => unavailable,
         }
     }

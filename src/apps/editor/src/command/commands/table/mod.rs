@@ -137,9 +137,9 @@ fn require_csv_table(ctx: &CommandContext, scene: Option<SceneId>) -> Availabili
         .scene(scene)
         .is_some_and(|scene| scene.table().is_some())
     {
-        return Availability::Unavailable {
-            reason: format!("the rows of table {scene} are editable already"),
-        };
+        return Availability::unavailable(format!(
+            "the rows of table {scene} are editable already"
+        ));
     }
     Availability::from(&csv_table_of(ctx.document, scene))
 }
@@ -158,16 +158,14 @@ fn require_row(ctx: &CommandContext, scene: SceneId, row: usize) -> Availability
 /// with alpha `alpha`, which only a colour has.
 fn require_column_type(kind: TypeKind, alpha: Option<ColumnAlpha>) -> Availability {
     if !COLUMN_KINDS.contains(&kind) {
-        return Availability::Unavailable {
-            reason: format!(
-                "a column cannot be declared as {kind:?}: declare it as one of {COLUMN_KINDS:?}"
-            ),
-        };
+        return Availability::unavailable(format!(
+            "a column cannot be declared as {kind:?}: declare it as one of {COLUMN_KINDS:?}"
+        ));
     }
     if alpha.is_some() && ColumnAlpha::for_kind(kind, alpha).is_none() {
-        return Availability::Unavailable {
-            reason: format!("a column of {kind:?} has no alpha: leave `alpha` out"),
-        };
+        return Availability::unavailable(format!(
+            "a column of {kind:?} has no alpha: leave `alpha` out"
+        ));
     }
     Availability::from(&column_type(kind, alpha).column_encoding())
 }

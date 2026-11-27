@@ -44,12 +44,10 @@ impl Command for Select {
             .iter()
             .find(|wire| ctx.document.projected_plug(**wire).is_none())
         {
-            Some(wire) => Availability::Unavailable {
-                reason: format!(
-                    "no wire goes from node {} into node {} that way",
-                    wire.from.node, wire.to.node
-                ),
-            },
+            Some(wire) => Availability::unavailable(format!(
+                "no wire goes from node {} into node {} that way",
+                wire.from.node, wire.to.node
+            )),
             None => Availability::Available,
         }
     }

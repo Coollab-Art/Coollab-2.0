@@ -224,15 +224,23 @@ pub enum Availability {
     Available,
     Unavailable {
         /// What to do about it, not just what is wrong - "No node is
-        /// selected: click one first", not "nothing selected".
+        /// selected: click one first", not "nothing selected". A
+        /// [`Refusal::NothingToDo`]'s may only say what is missing: "nothing
+        /// to undo".
         reason: String,
+        refusal: Refusal,
     },
-    /// Unavailable because there is nothing for it to act on: an empty undo
-    /// stack, an empty selection. A user pressing its shortcut expects nothing
-    /// to happen, so the editor stays silent; an agent still reads the reason.
-    NothingToDo {
-        reason: String,
-    },
+}
+
+/// Whether the user who ran an unavailable command is told why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Something stands in the way: the editor toasts the reason.
+    Blocked,
+    /// There is nothing for it to act on: an empty undo stack, an empty
+    /// selection. A user pressing its shortcut expects nothing to happen, so
+    /// the editor stays silent; an agent still reads the reason.
+    NothingToDo,
 }
 
 /// Why a command cannot run now: what is wrong, then what to do about it,
@@ -244,7 +252,7 @@ impl From<&Error> for Availability {
             reason.push_str(" - ");
             reason.push_str(fix);
         }
-        Availability::Unavailable { reason }
+        Availability::unavailable(reason)
     }
 }
 
@@ -259,14 +267,26 @@ impl<T> From<&Result<T>> for Availability {
 }
 
 impl Availability {
+    pub fn unavailable(reason: impl Into<String>) -> Self {
+        Availability::Unavailable {
+            reason: reason.into(),
+            refusal: Refusal::Blocked,
+        }
+    }
+
+    pub fn nothing_to_do(reason: impl Into<String>) -> Self {
+        Availability::Unavailable {
+            reason: reason.into(),
+            refusal: Refusal::NothingToDo,
+        }
+    }
+
     /// `then`'s answer when this one is available, else this one: the first
     /// reason a command cannot run.
     pub fn and_then(self, then: impl FnOnce() -> Availability) -> Availability {
         match self {
             Availability::Available => then(),
-            unavailable @ (Availability::Unavailable { .. } | Availability::NothingToDo { .. }) => {
-                unavailable
-            }
+            unavailable @ Availability::Unavailable { .. } => unavailable,
         }
     }
 }
@@ -286,10 +306,7 @@ pub enum CommandCompletion {
     /// Refused, with a reason the user or an agent can act on.
     Unavailable {
         reason: String,
-    },
-    /// Refused for having nothing to act on: see [`Availability::NothingToDo`].
-    NothingToDo {
-        reason: String,
+        refusal: Refusal,
     },
 }
 
@@ -615,8 +632,9 @@ impl<'a> CommandContext<'a> {
     ) -> Result<CommandCompletion> {
         match command.availability(self) {
             Availability::Available => command.execute(self),
-            Availability::Unavailable { reason } => Ok(CommandCompletion::Unavailable { reason }),
-            Availability::NothingToDo { reason } => Ok(CommandCompletion::NothingToDo { reason }),
+            Availability::Unavailable { reason, refusal } => {
+                Ok(CommandCompletion::Unavailable { reason, refusal })
+            }
         }
     }
 
@@ -738,6 +756,7 @@ pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<Co
     if ctx.projects.current.is_none() && command.risk() == Risk::Undoable {
         return Ok(CommandCompletion::Unavailable {
             reason: "the project is still opening".to_owned(),
+            refusal: Refusal::Blocked,
         });
     }
     let coalesce = command.coalesce();

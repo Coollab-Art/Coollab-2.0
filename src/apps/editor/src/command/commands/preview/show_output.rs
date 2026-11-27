@@ -39,9 +39,9 @@ impl Command for ShowOutput {
         if outputs.iter().any(|shown| shown.id.as_str() == output) {
             Availability::Available
         } else {
-            Availability::Unavailable {
-                reason: format!("the scene shown has no Output node declaring '{output}'"),
-            }
+            Availability::unavailable(format!(
+                "the scene shown has no Output node declaring '{output}'"
+            ))
         }
     }
 

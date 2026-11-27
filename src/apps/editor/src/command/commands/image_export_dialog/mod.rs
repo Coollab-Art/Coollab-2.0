@@ -22,19 +22,17 @@ use utils::Result;
 fn availability(ctx: &CommandContext, replace_command_id: Option<&str>) -> Availability {
     let path = &ctx.image_export_dialog.settings.path;
     if path.as_os_str().is_empty() {
-        return Availability::Unavailable {
-            reason: "no path to export to - choose one in File > Export image..., or set it with `image_export_dialog.set`".to_owned(),
-        };
+        return Availability::unavailable(
+            "no path to export to - choose one in File > Export image..., or set it with `image_export_dialog.set`",
+        );
     }
     if let Some(replace_command_id) = replace_command_id
         && ctx.image_export_dialog.path_exists() == Some(true)
     {
-        return Availability::Unavailable {
-            reason: format!(
-                "'{}' already exists - use `{replace_command_id}` to replace it, or choose another path",
-                path.display()
-            ),
-        };
+        return Availability::unavailable(format!(
+            "'{}' already exists - use `{replace_command_id}` to replace it, or choose another path",
+            path.display()
+        ));
     }
     preview_availability(ctx)
 }
@@ -57,7 +55,6 @@ fn run(ctx: &mut CommandContext, export: Box<dyn Command>) -> Result<CommandComp
             ctx.image_export_dialog.close();
             CommandCompletion::Done(output)
         }
-        unavailable @ (CommandCompletion::Unavailable { .. }
-        | CommandCompletion::NothingToDo { .. }) => unavailable,
+        unavailable @ CommandCompletion::Unavailable { .. } => unavailable,
     })
 }

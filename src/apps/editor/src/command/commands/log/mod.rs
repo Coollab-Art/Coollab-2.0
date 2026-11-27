@@ -15,9 +15,7 @@ use utils::{OptionExt, Result};
 fn require_log(ctx: &CommandContext) -> Availability {
     match ctx.log {
         Some(_) => Availability::Available,
-        None => Availability::Unavailable {
-            reason: "this editor writes no log file (a test, or a browser)".to_owned(),
-        },
+        None => Availability::unavailable("this editor writes no log file (a test, or a browser)"),
     }
 }
 

@@ -109,9 +109,9 @@ fn require_nodes<'a>(
         .into_iter()
         .find(|node| !ctx.document.contains(**node))
     {
-        Some(missing) => Availability::Unavailable {
-            reason: format!("node {missing} is no longer in the graph"),
-        },
+        Some(missing) => {
+            Availability::unavailable(format!("node {missing} is no longer in the graph"))
+        }
         None => Availability::Available,
     }
 }
@@ -125,9 +125,9 @@ fn require_assets<'a>(
         .into_iter()
         .find(|asset| ctx.document.asset(**asset).is_none())
     {
-        Some(missing) => Availability::Unavailable {
-            reason: format!("asset {missing} is no longer in the project"),
-        },
+        Some(missing) => {
+            Availability::unavailable(format!("asset {missing} is no longer in the project"))
+        }
         None => Availability::Available,
     }
 }
@@ -145,9 +145,7 @@ fn require_scene(ctx: &CommandContext, scene: SceneId) -> Availability {
     if ctx.document.contains_scene(scene) {
         Availability::Available
     } else {
-        Availability::Unavailable {
-            reason: format!("scene {scene} is no longer in the project"),
-        }
+        Availability::unavailable(format!("scene {scene} is no longer in the project"))
     }
 }
 
@@ -214,9 +212,9 @@ impl SceneToRun {
         }
         match self {
             SceneToRun::Library(entry) => missing_library_entry(entry),
-            SceneToRun::Scene(scene) => Availability::Unavailable {
-                reason: format!("scene {scene} is no longer in the project"),
-            },
+            SceneToRun::Scene(scene) => {
+                Availability::unavailable(format!("scene {scene} is no longer in the project"))
+            }
         }
     }
 
@@ -268,12 +266,10 @@ impl Placing {
             },
             Placing::Intrinsic(id) => match self.interface(ctx) {
                 Some(_) => Availability::Available,
-                None => Availability::Unavailable {
-                    reason: format!(
-                        "no node intrinsic to a scene has the id {id} - the nodes menu's {} tab lists them",
-                        MainTab::InputsAndOutputs.label()
-                    ),
-                },
+                None => Availability::unavailable(format!(
+                    "no node intrinsic to a scene has the id {id} - the nodes menu's {} tab lists them",
+                    MainTab::InputsAndOutputs.label()
+                )),
             },
         }
     }
@@ -316,9 +312,9 @@ fn pack_not_loading(scene: SceneId) -> Error {
 
 /// What every command that names a library entry answers when it is not there.
 fn missing_library_entry(entry_id: &LibraryEntryId) -> Availability {
-    Availability::Unavailable {
-        reason: format!("no library file {entry_id} - check it exists in a library folder"),
-    }
+    Availability::unavailable(format!(
+        "no library file {entry_id} - check it exists in a library folder"
+    ))
 }
 
 /// The project's copy of the library entry at `entry_id`, copied now unless

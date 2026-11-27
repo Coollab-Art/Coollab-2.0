@@ -34,14 +34,10 @@ impl Command for CopyIn {
             .asset(self.asset)
             .is_some_and(|asset| matches!(asset.file, AssetFile::Linked { .. }));
         if !is_linked {
-            return Availability::Unavailable {
-                reason: format!("asset {} is not a linked file", self.asset),
-            };
+            return Availability::unavailable(format!("asset {} is not a linked file", self.asset));
         }
         if ctx.origins.missing.contains(&self.asset) {
-            return Availability::Unavailable {
-                reason: "the file is missing on this computer too".to_owned(),
-            };
+            return Availability::unavailable("the file is missing on this computer too");
         }
         require_assets(ctx, [&self.asset])
     }

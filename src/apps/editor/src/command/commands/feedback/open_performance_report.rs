@@ -36,10 +36,9 @@ impl Command for OpenPerformanceReport {
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match ctx.feedback.performance_bundle {
             Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: "no performance report recorded: Help > Record a performance report"
-                    .to_owned(),
-            },
+            None => Availability::unavailable(
+                "no performance report recorded: Help > Record a performance report",
+            ),
         }
     }
 

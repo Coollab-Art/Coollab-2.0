@@ -49,18 +49,16 @@ impl Command for CleanUp {
             .iter()
             .find(|scene| !ctx.document.contains_scene(**scene))
         {
-            return Availability::Unavailable {
-                reason: format!("scene {scene} is no longer in the project"),
-            };
+            return Availability::unavailable(format!("scene {scene} is no longer in the project"));
         }
         match self
             .assets
             .iter()
             .find(|asset| ctx.document.asset(**asset).is_none())
         {
-            Some(asset) => Availability::Unavailable {
-                reason: format!("asset {asset} is no longer in the project"),
-            },
+            Some(asset) => {
+                Availability::unavailable(format!("asset {asset} is no longer in the project"))
+            }
             None => Availability::Available,
         }
     }

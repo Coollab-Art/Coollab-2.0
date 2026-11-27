@@ -24,9 +24,7 @@ impl Command for StartPerformanceReport {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match ctx.scope_recordings.performance_recording {
-            Some(_) => Availability::Unavailable {
-                reason: "a performance report is already recording".to_owned(),
-            },
+            Some(_) => Availability::unavailable("a performance report is already recording"),
             None => Availability::Available,
         }
     }

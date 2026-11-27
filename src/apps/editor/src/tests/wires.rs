@@ -247,7 +247,7 @@ fn connecting_an_image_into_a_number_is_refused_with_its_fixes() {
             quick_fix: None,
         })
         .unwrap();
-    let CommandCompletion::Unavailable { reason } = answer else {
+    let CommandCompletion::Unavailable { reason, .. } = answer else {
         panic!("connected a refused wire");
     };
     assert!(reason.contains("sample_image"));

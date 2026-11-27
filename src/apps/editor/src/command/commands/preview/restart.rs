@@ -22,10 +22,9 @@ impl Command for Restart {
         if ctx.preview.has_simulation() {
             Availability::Available
         } else {
-            Availability::Unavailable {
-                reason: "nothing is compiled yet: the preview restarts once its graph compiles"
-                    .to_owned(),
-            }
+            Availability::unavailable(
+                "nothing is compiled yet: the preview restarts once its graph compiles",
+            )
         }
     }
 
