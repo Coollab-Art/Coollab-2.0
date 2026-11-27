@@ -33,7 +33,7 @@ compiler = {path = "../packages/compiler"}
 # function applied per row.
 coollab-formats = {path = "../packages/scene-formats/coollab", features = ["test-support"]}
 coollab-scenes = {path = "../packages/coollab-scenes"}
-glsl-utils = {path = "../packages/glsl-utils"}
+shader-utils = {path = "../packages/shader-utils"}
 isf = {path = "../packages/scene-formats/isf"}
 runtime = {path = "../packages/runtime"}
 scene-format = {path = "../packages/scene-format"}

@@ -330,7 +330,7 @@ fn sample_it(t: texture_2d<f32>, s: sampler, uv: vec2f) -> vec4f {
 
     #[test]
     fn a_glsl_texture_call_samples_automatically() {
-        let module = glsl_utils::glsl_to_naga_module(
+        let module = shader_utils::glsl_to_naga_module(
             r"#version 450
 layout(set = 0, binding = 0) uniform texture2D t_a;
 layout(set = 0, binding = 1) uniform sampler s_a;

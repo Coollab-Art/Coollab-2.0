@@ -9,13 +9,13 @@ mod import;
 mod tests;
 
 use crate::parse_wgsl::parse_validated_wgsl;
-use glsl_utils::naga_module_to_wgsl;
 use import::{Item, PreludeItems, import_part};
 use naga::compact::{KeepUnused, compact};
 use naga::front::wgsl::parse_str;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::proc::{CaseInsensitiveKeywordSet, NameKey, Namer};
 use naga::{FastHashMap, Module, TypeInner};
+use shader_utils::naga_module_to_wgsl;
 use std::collections::HashMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 

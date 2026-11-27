@@ -689,7 +689,7 @@ void main() { gl_FragColor = vec4(1.0); }
     /// Workers with the stack naga needs, as the app has.
     fn compile_tasks() -> tasks::Tasks {
         tasks::Tasks::new(tasks::Config {
-            worker_stack_size: Some(glsl_utils::NAGA_STACK_SIZE),
+            worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
             ..tasks::Config::default()
         })
         .unwrap()

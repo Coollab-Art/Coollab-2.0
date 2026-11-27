@@ -13,7 +13,7 @@ members = [
   "packages/coollab-scenes",
   "packages/editor-session",
   "packages/egui-noodle",
-  "packages/glsl-utils",
+  "packages/shader-utils",
   "packages/machine-info",
   "packages/persistence",
   "packages/profiler",

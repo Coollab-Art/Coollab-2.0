@@ -19,7 +19,7 @@ On-demand deep-dive for the `tasks` package and everything that runs through it.
 - **Whether to report a task's failure is read from how it ended, `TaskHandle::try_end`, never from `is_cancelled`.** `TaskEnd::Cancelled` means the task's own owner no longer wanted it (dropped handle, superseded, quit, force cancel): stay quiet. `TaskEnd::Failed` is reported, and its error may still be `is_cancelled` - work the task awaited (a child, a slice) was cancelled under it while its owner still wanted the result, which is a failure the owner must hear about, worded as such. `is_cancelled` on a `Failed` error therefore answers "why", not "should I stay quiet".
 - **A GPU readback inside a task is awaited (`PendingImageReadback`, `PendingBufferReadback`), never waited for.** The blocking `wait_and_read`s, `Runtime::to_cpu_image_rgba8` and `BufferData::to_cpu` are for callers outside any lane (the `tests` app); the editor's `clippy.toml` forbids them all.
 - **A caller outside any lane runs async work with `Tasks::run_and_wait`** (a unit test, the `tests` app), which blocks until the task ends. Never from a lane: the worker it blocks is one fewer to run the work.
-- **The workers' stack is the app's to set, `Config::worker_stack_size`**: an app whose tasks compile GLSL (a scene compile, any test running one) sets `glsl_utils::NAGA_STACK_SIZE` (`guidelines/glsl.md`).
+- **The workers' stack is the app's to set, `Config::worker_stack_size`**: an app whose tasks compile GLSL (a scene compile, any test running one) sets `shader_utils::NAGA_STACK_SIZE` (`guidelines/glsl.md`).
 
 ## Testing the scheduler
 

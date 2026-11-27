@@ -635,8 +635,8 @@ mod tests {
         use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration};
         use egui::Pos2;
         use egui_noodle::{InPin, OutPin, Wire};
-        use glsl_utils::NAGA_STACK_SIZE;
         use scene_format::EntryMetadata;
+        use shader_utils::NAGA_STACK_SIZE;
         use slots::prelude::{NumberValue, Value};
         use slots::{EditingSpec, SlotId, SlotType, TypeKind};
         use tasks::{Config, Tasks};

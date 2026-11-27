@@ -25,7 +25,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CRATES = [
     "runtime",
     "compiler",
-    "glsl-utils",
+    "shader-utils",
     "scene-format",
     "isf",
     "shadertoy",

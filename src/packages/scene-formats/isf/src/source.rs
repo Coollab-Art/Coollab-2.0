@@ -203,9 +203,9 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glsl_utils::NAGA_STACK_SIZE;
     use runtime::operations::Module;
     use runtime::operations::prelude::Operation;
+    use shader_utils::NAGA_STACK_SIZE;
     use tasks::{Config, Tasks};
 
     #[test]

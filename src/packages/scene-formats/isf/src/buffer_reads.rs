@@ -91,7 +91,7 @@ fn add_calls_reached(function: &Function, block: &Block, calls: &mut Vec<Handle<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glsl_utils::glsl_to_naga_module;
+    use shader_utils::glsl_to_naga_module;
 
     const SHADER: &str = r"
 layout(set = 0, binding = 0) uniform texture2D first;

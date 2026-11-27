@@ -26,7 +26,7 @@ use tasks::TaskContext;
 use utils::Result;
 
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment, TextureReads};
-use glsl_utils::{
+use shader_utils::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
     naga_module_to_wgsl, unshadowed_variables_read,
 };

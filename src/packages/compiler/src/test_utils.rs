@@ -17,7 +17,7 @@ use utils::{Error, Result};
 /// these.
 static TASKS: LazyLock<Tasks> = LazyLock::new(|| {
     Tasks::new(Config {
-        worker_stack_size: Some(glsl_utils::NAGA_STACK_SIZE),
+        worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
         ..Config::default()
     })
     .unwrap()

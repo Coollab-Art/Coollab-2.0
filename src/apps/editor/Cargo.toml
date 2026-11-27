@@ -46,7 +46,7 @@ tempfile = {workspace = true, optional = true}
 compiler = {path = "../../packages/compiler"}
 coollab-formats = {path = "../../packages/scene-formats/coollab"}
 coollab-scenes = {path = "../../packages/coollab-scenes"}
-glsl-utils = {path = "../../packages/glsl-utils"}
+shader-utils = {path = "../../packages/shader-utils"}
 image-file = {path = "../../packages/scene-formats/image-file"}
 isf = {path = "../../packages/scene-formats/isf"}
 table = {path = "../../packages/scene-formats/table"}

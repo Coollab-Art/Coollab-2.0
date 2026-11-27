@@ -1,11 +1,13 @@
-//! ISF-specific AST transforms (generic glsl compat lives in `glsl_utils::apply_foreign_glsl_fixes`).
+//! ISF-specific AST transforms (generic glsl compat lives in `shader_utils::apply_foreign_glsl_fixes`).
 
 use super::compile::{
     norm_pixel_function_name, pixel_function_name, sample_function_name, sampler_binding_name,
     size_field_name, texture_binding_name,
 };
-use glsl_utils::ast::{self, Host as _, HostMut as _, Visit, Visitor, VisitorMut, ast as glsl_ast};
-use glsl_utils::{InitializerScope, rewrite_unshadowed_variables};
+use shader_utils::ast::{
+    self, Host as _, HostMut as _, Visit, Visitor, VisitorMut, ast as glsl_ast,
+};
+use shader_utils::{InitializerScope, rewrite_unshadowed_variables};
 use utils::Result;
 use utils::user_error;
 
@@ -540,7 +542,7 @@ mod tests {
     }
 
     // `sampler_alias`, at the ISF level. The scope rules themselves are covered generically in
-    // `glsl_utils::scoped_rewrite`; these cover what only ISF can show - the `IMG_*` interaction and
+    // `shader_utils::scoped_rewrite`; these cover what only ISF can show - the `IMG_*` interaction and
     // the binding spelling.
 
     /// The case no by-name heuristic can pass: `img` is a local in one function and a genuine

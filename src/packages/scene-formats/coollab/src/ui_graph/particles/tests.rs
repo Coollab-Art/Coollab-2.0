@@ -11,9 +11,9 @@ use compiler::particles::ParticleShape;
 use compiler::particles::{
     ColumnOverride, Conflict, Dimension, DtnParticleSystem, drive_toggle_id,
 };
-use glsl_utils::NAGA_STACK_SIZE;
 use runtime::{NodeId, UiNodePath, ValueKey};
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes, SceneId};
+use shader_utils::NAGA_STACK_SIZE;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{ElementRole, Interface, Role, SlotId, SlotPath, SlotType, TypeKind};
 use std::sync::Arc;

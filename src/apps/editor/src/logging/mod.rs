@@ -278,7 +278,7 @@ const OUR_TARGETS: &[&str] = &[
     "isf",
     "image_file",
     "table",
-    "glsl_utils",
+    "shader_utils",
     "egui_noodle",
     "editor_session",
     "machine_info",

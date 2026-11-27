@@ -1,7 +1,7 @@
-use glsl_utils::validator;
 use naga::Module;
 use naga::front::wgsl::parse_str;
 use naga::valid::{CallError, EntryPointError, FunctionError, ModuleInfo, ValidationError};
+use shader_utils::validator;
 use utils::{Result, internal_error, user_error};
 
 /// WGSL a user wrote, parsed and validated where it enters, naga's report showing `source`'s

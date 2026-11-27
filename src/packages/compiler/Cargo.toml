@@ -11,7 +11,7 @@ runtime = {path = "../runtime"}
 tasks = {path = "../tasks"}
 utils = {path = "../utils"}
 slots = {path = "../slots"}
-glsl-utils = {path = "../glsl-utils"}
+shader-utils = {path = "../shader-utils"}
 # External
 derivative = {workspace = true}
 glam = {workspace = true}

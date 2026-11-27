@@ -1,6 +1,6 @@
 [package]
 edition = "2024"
-name = "glsl-utils"
+name = "shader-utils"
 license = "BSL-1.0"
 publish = false
 

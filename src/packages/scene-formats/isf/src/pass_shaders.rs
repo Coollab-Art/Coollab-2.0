@@ -1,5 +1,5 @@
 use super::shader_code::BuiltShaderCode;
-use glsl_utils::{GLSL_VERSION, glsl_to_naga_module};
+use shader_utils::{GLSL_VERSION, glsl_to_naga_module};
 use std::sync::Arc;
 use tasks::TaskContext;
 use utils::Result;

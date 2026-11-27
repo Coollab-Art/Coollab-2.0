@@ -1241,13 +1241,13 @@ dependencies = [
  "asset-importer-sys",
  "derivative",
  "glam",
- "glsl-utils",
  "ir_derive",
  "naga 30.0.1",
  "pastey 0.2.3",
  "runtime",
  "serde",
  "serde_json",
+ "shader-utils",
  "slots",
  "strum",
  "tasks",
@@ -1335,7 +1335,6 @@ name = "coollab-formats"
 version = "0.0.0"
 dependencies = [
  "compiler",
- "glsl-utils",
  "image-file",
  "isf",
  "json5",
@@ -1344,6 +1343,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "shader-utils",
  "slots",
  "strum",
  "table",
@@ -1926,7 +1926,6 @@ dependencies = [
  "egui_kittest",
  "flate2",
  "getrandom 0.4.3",
- "glsl-utils",
  "harfrust 0.12.0",
  "image",
  "image-file",
@@ -1950,6 +1949,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "shader-utils",
  "skrifa 0.44.0",
  "slots",
  "strum",
@@ -2956,17 +2956,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "glsl-utils"
-version = "0.0.0"
-dependencies = [
- "glsl-lang",
- "naga 30.0.1",
- "runtime",
- "slots",
- "utils",
-]
-
-[[package]]
 name = "glutin"
 version = "0.32.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3590,13 +3579,13 @@ name = "isf"
 version = "0.0.0"
 dependencies = [
  "compiler",
- "glsl-utils",
  "naga 30.0.1",
  "runtime",
  "scene-format",
  "schemars",
  "serde",
  "serde_json",
+ "shader-utils",
  "slots",
  "tasks",
  "tempfile",
@@ -6780,13 +6769,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "shader-utils"
+version = "0.0.0"
+dependencies = [
+ "glsl-lang",
+ "naga 30.0.1",
+ "runtime",
+ "slots",
+ "utils",
+]
+
+[[package]]
 name = "shadertoy"
 version = "0.0.0"
 dependencies = [
  "compiler",
- "glsl-utils",
  "naga 30.0.1",
  "runtime",
+ "shader-utils",
  "slots",
  "tasks",
  "utils",
@@ -7339,7 +7339,6 @@ dependencies = [
  "coollab-scenes",
  "dhat",
  "glam",
- "glsl-utils",
  "image",
  "image-compare",
  "indicatif",
@@ -7352,6 +7351,7 @@ dependencies = [
  "scene-format",
  "serde",
  "serde_json",
+ "shader-utils",
  "shadertoy",
  "slots",
  "strum",

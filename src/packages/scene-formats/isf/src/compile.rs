@@ -17,13 +17,13 @@ use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::pin::*;
 use compiler::{GlslUniformBlock, RoleProducers};
-use glsl_utils::{
-    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, has_varying_declarations,
-    unshadowed_variables_read,
-};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use scene_format::FileOnDisk;
+use shader_utils::{
+    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, has_varying_declarations,
+    unshadowed_variables_read,
+};
 use slots::prelude::ColorValue;
 use slots::{Accepts, InheritedRole};
 use std::collections::{BTreeMap, HashMap, HashSet};

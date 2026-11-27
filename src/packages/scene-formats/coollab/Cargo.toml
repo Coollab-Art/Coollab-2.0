@@ -24,7 +24,7 @@ serde_json = {workspace = true}
 strum = {workspace = true}
 
 [dev-dependencies]
-glsl-utils = {path = "../../glsl-utils"}
+shader-utils = {path = "../../shader-utils"}
 image-file = {path = "../image-file"}
 isf = {path = "../isf"}
 table = {path = "../table"}

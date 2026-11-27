@@ -324,7 +324,7 @@ impl EditorState {
 
         // A scene's compile runs naga's GLSL frontend on the workers.
         let config = tasks::Config {
-            worker_stack_size: Some(glsl_utils::NAGA_STACK_SIZE),
+            worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
             ..tasks::Config::default()
         };
         let tasks = match clock {

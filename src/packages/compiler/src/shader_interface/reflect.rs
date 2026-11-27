@@ -681,7 +681,7 @@ fn reflect_global(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glsl_utils::glsl_to_naga_module;
+    use shader_utils::glsl_to_naga_module;
 
     fn parse(stage: naga::ShaderStage, code: &str) -> naga::Module {
         glsl_to_naga_module(code, stage, naga::FastHashMap::default())

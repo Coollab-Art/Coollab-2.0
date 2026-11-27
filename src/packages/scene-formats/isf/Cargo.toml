@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 # Internal
 compiler = {path = "../../compiler"}
-glsl-utils = {path = "../../glsl-utils"}
+shader-utils = {path = "../../shader-utils"}
 runtime = {path = "../../runtime"}
 scene-format = {path = "../../scene-format"}
 tasks = {path = "../../tasks"}

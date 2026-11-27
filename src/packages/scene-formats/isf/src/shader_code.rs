@@ -4,7 +4,7 @@ use super::compile::{
 };
 use super::glsl_transforms::{apply_image_passes, rename_vertex_main};
 use super::pass_nodes::SHARED_UBO_NAME;
-use glsl_utils::ast;
+use shader_utils::ast;
 use std::collections::HashMap;
 use utils::Result;
 

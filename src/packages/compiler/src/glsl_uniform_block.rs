@@ -139,7 +139,7 @@ impl GlslUniformBlock {
 
     /// A field for each of `builtins`, named as the format names it, that
     /// is among the `variables_read` by the shader
-    /// (`glsl_utils::unshadowed_variables_read`): only those, since a field
+    /// (`shader_utils::unshadowed_variables_read`): only those, since a field
     /// fed by the time re-renders the shader every frame. `roles` plays the
     /// roles they read (`builtin_roles_read`).
     pub fn add_builtins(
