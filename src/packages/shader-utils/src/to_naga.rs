@@ -61,7 +61,8 @@ pub fn naga_module_to_wgsl(module: &naga::Module) -> Result<String> {
 pub fn validator() -> Validator {
     Validator::new(
         ValidationFlags::all(),
-        // TODO(Compiler) maybe not all capabilities, but just the ones we set in our device?
+        // All of them, whatever the device: wgpu checks each module against the device's
+        // features at the runtime boundary, as an error, and the compiler knows no device.
         Capabilities::all() - Capabilities::POINTER_ARGUMENT_INTO_PART_OF_VARIABLE,
     )
 }
