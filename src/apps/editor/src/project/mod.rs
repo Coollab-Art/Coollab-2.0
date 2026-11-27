@@ -19,7 +19,7 @@ pub use asset_files::{BringInAssetFiles, files_to_bring_in};
 pub use folder::{
     MANIFEST, Manifest, Opened, ProjectFolderFiles, Snapshot, new_project_files, session,
 };
-pub use import::{ImportMode, Imported, ImportedContent, PlaceAt};
+pub use import::{ImportMode, Imported, ImportedContent};
 #[cfg(not(target_arch = "wasm32"))]
 pub use import::{find_candidates, import, large};
 pub use origins::{

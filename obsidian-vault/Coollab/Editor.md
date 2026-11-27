@@ -36,7 +36,7 @@ Design each first-pass decision so these stay possible. Each links to where the 
 - Each ISF, from a curated builtin selection - the basic post-processes, noise generators, some transitions. Avoid all-in-one ISFs that already are a complete scene.
 - The generic 3D-model import node ([[Assimp]]), created automatically when a model is dragged and dropped.
 - The 3D renderer choice as its own node (PBR deferred, wireframe - see [[3D Renderer]]), and the orbit camera ([[Camera 3D Variable]]).
-- Useful IR nodes: load image, and the image utilities (resize, image size, flat color, side-by-side).
+- Useful IR nodes: the image utilities (resize, image size, flat color, side-by-side).
 - [[Feedback]] / frame history.
 - Math expression.
 - Graph Input - how a scene receives its `inputImage`, a transition's `progress`, and its exposed parameters. See [[Pure Node Inputs]].

@@ -1,10 +1,11 @@
-use crate::command::commands::{Placing, placed_kind, require_placeable_in, require_scene};
+use crate::command::commands::{Placing, require_placeable_in, require_scene};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, SceneId};
+use crate::document::SceneId;
+use crate::placeable::PlaceAt;
 use egui::Pos2;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -24,14 +25,11 @@ pub struct AddNode {
 
 impl Command for AddNode {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let id = ctx.node_ids.mint();
-        let kind = placed_kind(ctx, &self.placing, self.scene)?;
-        ctx.apply(Edit::AddNode {
-            id,
+        let place_at = PlaceAt::Free {
             scene: self.scene,
-            kind,
-            pos: self.pos,
-        })?;
+            top_left: self.pos,
+        };
+        let id = super::place_node(ctx, &self.placing, place_at)?;
         // What the user just made is what they want to set in the Inspector.
         ctx.node_graph.select_only(id);
         Ok(CommandOutput::Node(id).into())

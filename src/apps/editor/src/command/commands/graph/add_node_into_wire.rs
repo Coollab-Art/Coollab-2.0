@@ -86,7 +86,7 @@ pub(in crate::command) fn add_node_into_wire(
     center: Pos2,
     input: Option<&SlotId>,
 ) -> Result<NodeId> {
-    let (input, output) = pins(ctx, placing, wire, input)?;
+    let (input, output) = pins_to_wire(ctx, placing, wire, input)?;
     let scene = ctx
         .document
         .scene_of(wire.to.node)
@@ -151,7 +151,7 @@ pub(in crate::command) fn add_node_into_wire(
 
 /// The input and the output of a UiNode of `placing` to wire; why it can't
 /// sit on `wire` otherwise.
-fn pins(
+fn pins_to_wire(
     ctx: &CommandContext,
     placing: &Placing,
     wire: Wire<NodeId>,

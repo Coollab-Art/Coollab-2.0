@@ -18,7 +18,7 @@ use crate::document::{NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id}
 use crate::errors::StatusKey;
 use crate::node_graph::NodesMenuContext;
 use crate::placeable;
-use crate::project::PlaceAt;
+use crate::placeable::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use crate::type_colors::Family;
@@ -300,10 +300,9 @@ fn drop_spray_file(editor: &mut TestEditor, scene: SceneId) {
         .run_command(project::Import {
             paths: vec![path],
             large_files: None,
-            place_at: Some(PlaceAt {
+            place_at: Some(PlaceAt::Free {
                 scene,
-                at: Pos2::ZERO,
-                wire: None,
+                top_left: Pos2::ZERO,
             }),
         })
         .unwrap();
@@ -1075,10 +1074,9 @@ fn table_into_a_population(editor: &mut TestEditor, particles: SceneId) {
 fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId {
     let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
         .run_command(table::New {
-            place_at: Some(PlaceAt {
+            place_at: Some(PlaceAt::Free {
                 scene: particles,
-                at: Pos2::ZERO,
-                wire: None,
+                top_left: Pos2::ZERO,
             }),
         })
         .unwrap()

@@ -52,11 +52,10 @@ pub use set_placed_as::{SetPlacedAs, placed_as_label};
 pub use set_wire_conversion::SetWireConversion;
 pub use split_pin::SplitPin;
 
-use super::{Placing, placed_kind, require_nodes};
+use super::{Placing, placed_kind, require_nodes, require_scene};
 use crate::command::{Availability, CommandContext};
 use crate::document::{Document, Edit, NodeId, SceneId, UiNodeKind};
-use crate::placeable::WireToFit;
-use crate::project::PlaceAt;
+use crate::placeable::PlaceAt;
 use add_node_completing_wire::add_node_completing_wire;
 use add_node_into_wire::add_node_into_wire;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
@@ -65,28 +64,28 @@ use slots::{Side, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use utils::OptionExt;
 
-/// Places a UiNode of `placing` as `place_at` says - wired to its wire as
-/// `AddNodeCompletingWire` or `AddNodeIntoWire` would, through the first
-/// input accepting it - and answers its id.
+/// Places a UiNode of `placing` as `place_at` says, wired as
+/// `AddNodeCompletingWire` or `AddNodeIntoWire` would with no input chosen,
+/// and returns its id.
 pub(in crate::command) fn place_node(
     ctx: &mut CommandContext,
     placing: &Placing,
     place_at: PlaceAt,
 ) -> utils::Result<NodeId> {
-    match place_at.wire {
-        None => {
+    match place_at {
+        PlaceAt::Free { scene, top_left } => {
             let id = ctx.node_ids.mint();
-            let kind = placed_kind(ctx, placing, place_at.scene)?;
+            let kind = placed_kind(ctx, placing, scene)?;
             ctx.apply(Edit::AddNode {
                 id,
-                scene: place_at.scene,
+                scene,
                 kind,
-                pos: place_at.at,
+                pos: top_left,
             })?;
             Ok(id)
         }
-        Some(WireToFit::Dangling(dangling)) => {
-            add_node_completing_wire(ctx, placing, place_at.at, dangling, None)
+        PlaceAt::CompletingWire { dangling, top_left } => {
+            add_node_completing_wire(ctx, placing, top_left, dangling, None)
         }
         PlaceAt::IntoWire { wire, center } => add_node_into_wire(ctx, placing, wire, center, None),
     }

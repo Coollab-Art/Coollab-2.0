@@ -8,7 +8,7 @@ use crate::command::commands::{preview, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::input;
 use crate::document::{NodeId, SceneId, output_id};
-use crate::project::PlaceAt;
+use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::{PointerButton, Pos2};
 use egui_noodle::OutPin;
@@ -21,10 +21,9 @@ fn table_node(editor: &mut TestEditor) -> NodeId {
     let scene = editor.shown_scene();
     let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
         .run_command(table::New {
-            place_at: Some(PlaceAt {
+            place_at: Some(PlaceAt::Free {
                 scene,
-                at: Pos2::ZERO,
-                wire: None,
+                top_left: Pos2::ZERO,
             }),
         })
         .unwrap()

@@ -67,13 +67,8 @@ impl FileFormat for ImageSource<FileOnDisk> {
 
 impl SceneFormat for ImageSource<FileOnDisk> {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        // Its kind is its format's; its encoding is known only once it is
-        // read.
         Ok((
-            Interface::image_generator(
-                pixels_of_format(&self.image.path).image_type(),
-                Produces::AtRuntime,
-            )?,
+            image_interface(pixels_of_format(&self.image.path))?,
             Vec::new(),
         ))
     }
@@ -97,6 +92,12 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         graph.set_output(image);
         Ok((graph, Vec::new()))
     }
+}
+
+/// The interface of an image file's scene holding `pixels`: no input, an
+/// image of them out, of an encoding known only once the file is read.
+pub fn image_interface(pixels: FilePixels) -> Result<Interface> {
+    Interface::image_generator(pixels.image_type(), Produces::AtRuntime)
 }
 
 /// What an image file of `path`'s format holds, without reading it:

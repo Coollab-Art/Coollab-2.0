@@ -144,7 +144,7 @@ impl Document {
             let rule = (self.entries.rules.get(&RuleId::of_entry(id)))
                 .and_then(|rule| rule.reflected.as_deref().ok());
             let spots = (self.placed_interface(id))
-                .map(|interface| entry_spots(rule, &interface, &scene.metadata))
+                .map(|interface| entry_spots(rule, interface, &scene.metadata))
                 .unwrap_or_default();
             self.entries.spots.insert(id, spots);
         }
@@ -152,10 +152,10 @@ impl Document {
 
     /// The pins of a UiNode placing the project's entry `id`: a scene's
     /// interface, a rule's pins in the first dimension it compiles in.
-    pub fn placed_interface(&self, id: SceneId) -> Option<Arc<Interface>> {
+    pub fn placed_interface(&self, id: SceneId) -> Option<&Arc<Interface>> {
         match self.entries.rules.get(&RuleId::of_entry(id)) {
-            Some(rule) => rule.interface.clone(),
-            None => self.entries.scenes.interface(id).cloned(),
+            Some(rule) => rule.interface.as_ref(),
+            None => self.entries.scenes.interface(id),
         }
     }
 }

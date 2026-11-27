@@ -48,7 +48,7 @@ pub(super) fn show_search_results(
     }
     memory.selected = memory.selected.min(last);
     if enter && let Some(result) = fitting.get(memory.selected) {
-        return Some(place(&entries[result.entry]));
+        return Some(entries[result.entry].action(None));
     }
     let mut action = None;
     egui::ScrollArea::vertical()
@@ -81,7 +81,7 @@ pub(super) fn show_search_results(
                 if result.fits {
                     view.show_hover(&row, entry, &result.other_paths);
                     if row.clicked() {
-                        action = Some(place(entry));
+                        action = Some(entry.action(None));
                     }
                 }
             }
@@ -119,13 +119,6 @@ fn ranked_results(query: &str, entries: &[MenuEntry]) -> Vec<SearchResult> {
             }
         })
         .collect()
-}
-
-fn place(entry: &MenuEntry) -> MenuAction {
-    MenuAction::Pick {
-        pick: entry.pick.clone(),
-        input: None,
-    }
 }
 
 /// What a search finds an entry by, each with its weight: its name, its

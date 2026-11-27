@@ -22,8 +22,9 @@ use crate::document::{
     Document, EntryInProject, NodeId, Pin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
 };
 use crate::errors::{Errors, take_highlighted_nodes};
+use crate::placeable::PlaceAt;
 use crate::placeable::{DanglingWire, WireToFit};
-use crate::project::{Origins, PlaceAt};
+use crate::project::Origins;
 use crate::theme::Theme;
 use crate::widgets::{self, Enabled};
 use coollab_formats::sort_in_interface_order;
@@ -665,10 +666,9 @@ impl NodeGraphState {
             commands.push(commands::project::Import {
                 paths: files,
                 large_files: None,
-                place_at: at.map(|at| PlaceAt {
+                place_at: at.map(|at| PlaceAt::Free {
                     scene,
-                    at,
-                    wire: None,
+                    top_left: at,
                 }),
             });
         }

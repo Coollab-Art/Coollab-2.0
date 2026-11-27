@@ -4,8 +4,8 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
+use crate::placeable::PlaceAt;
 use crate::project::ImportMode;
-use crate::project::PlaceAt;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -16,7 +16,9 @@ use utils::Result;
 /// folders named after its own. A file is copied into the project's
 /// `assets`, except one bigger than the user's limit
 /// (`import_ask_above_in_megabytes`): that one follows `large_files`, and
-/// without it the user is asked. With `place_at`, a node is placed for each.
+/// without it the user is asked. With `place_at`, a node is placed for each:
+/// the first as `place_at` says - wired, when it names a wire - the others
+/// beside it.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Import {

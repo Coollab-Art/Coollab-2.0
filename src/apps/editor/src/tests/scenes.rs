@@ -5,6 +5,7 @@ use super::{connect, place, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::{project, scene};
 use crate::document::SceneId;
+use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use scene_format::EntryMetadata;
@@ -179,10 +180,9 @@ fn an_exported_scene_carries_its_files() {
         .run_command(project::Import {
             paths: vec![image],
             large_files: None,
-            place_at: Some(crate::project::PlaceAt {
+            place_at: Some(PlaceAt::Free {
                 scene,
-                at: Pos2::ZERO,
-                wire: None,
+                top_left: Pos2::ZERO,
             }),
         })
         .unwrap();

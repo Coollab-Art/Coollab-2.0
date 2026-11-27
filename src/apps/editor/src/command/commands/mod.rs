@@ -48,6 +48,7 @@ use slots::Interface;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 /// Every command the palette offers: the ones that take no arguments, since
@@ -194,14 +195,15 @@ impl SceneToRun {
         }
     }
 
-    /// The interface of the scene; `None` when it is gone, or does not load.
+    /// The pins of a UiNode placing it - a particle rule's included; `None`
+    /// when it is gone, or does not load.
     fn interface<'a>(&self, ctx: &'a CommandContext) -> Option<&'a Interface> {
         match self {
             SceneToRun::Library(entry) => ctx
                 .library
                 .find(entry)
                 .map(|entry| entry.interface().as_ref()),
-            SceneToRun::Scene(scene) => ctx.document.interface(*scene),
+            SceneToRun::Scene(scene) => ctx.document.placed_interface(*scene).map(Arc::as_ref),
         }
     }
 

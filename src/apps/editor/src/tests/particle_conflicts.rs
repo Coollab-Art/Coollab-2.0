@@ -22,7 +22,7 @@ use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
 use crate::node_graph::NodesMenuContext;
 use crate::placeable::DanglingWire;
-use crate::project::PlaceAt;
+use crate::placeable::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use crate::type_colors::Family;
@@ -662,10 +662,9 @@ fn a_rule_file_dropped_on_the_canvas_turns_off_what_conflicts() {
         .run_command(project::Import {
             paths: vec![path],
             large_files: None,
-            place_at: Some(PlaceAt {
+            place_at: Some(PlaceAt::Free {
                 scene: particles,
-                at: Pos2::ZERO,
-                wire: None,
+                top_left: Pos2::ZERO,
             }),
         })
         .unwrap();
@@ -706,10 +705,9 @@ fn a_rule_completing_a_wire_turns_off_what_conflicts() {
 fn positioned_table_into_a_population(editor: &mut TestEditor, particles: SceneId) -> NodeId {
     let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
         .run_command(table::New {
-            place_at: Some(PlaceAt {
+            place_at: Some(PlaceAt::Free {
                 scene: particles,
-                at: Pos2::ZERO,
-                wire: None,
+                top_left: Pos2::ZERO,
             }),
         })
         .unwrap()

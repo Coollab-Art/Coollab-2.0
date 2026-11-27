@@ -1,19 +1,19 @@
 use super::new_id;
-use crate::command::commands::graph::place_node;
-use crate::command::commands::{Placing, SceneToRun, require_scene};
+use crate::command::commands::graph::{place_node, require_place_at};
+use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
 use crate::document::{Edit, new_scene_id};
-use crate::project::PlaceAt;
+use crate::placeable::PlaceAt;
 use runtime::ColumnId;
 use scene_format::EntryMetadata;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::TypeKind;
 use table::{AuthoredTable, Column, Row, RowId};
-use utils::Result;
+use utils::{OptionExt, Result};
 
 /// The rows a new table starts with, a cell per column, `x` then `y`.
 const NEW_TABLE_ROWS: [[&str; 2]; 3] = [["0", "0"], ["0.5", "0.25"], ["1", "1"]];
@@ -67,8 +67,11 @@ impl Command for New {
         })?;
         let mut node = None;
         if let Some(place_at) = self.place_at {
+            let placed_in = (place_at.scene(ctx.document)).internal_context(
+                "placing a new table where nothing is, which availability refuses",
+            )?;
             let id = place_node(ctx, &Placing::Scene(SceneToRun::Scene(scene)), place_at)?;
-            ctx.node_graph.show_scene(place_at.scene);
+            ctx.node_graph.show_scene(placed_in);
             ctx.node_graph.select_only(id);
             node = Some(id);
         }

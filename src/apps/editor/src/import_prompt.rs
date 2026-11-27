@@ -14,7 +14,7 @@ pub struct LargeImport {
     pub paths: Vec<PathBuf>,
     /// Those bigger than the limit, what the question is about.
     pub large: Vec<PathBuf>,
-    pub place_at: Option<crate::project::PlaceAt>,
+    pub place_at: Option<crate::placeable::PlaceAt>,
 }
 
 pub fn show_large_import_prompt(

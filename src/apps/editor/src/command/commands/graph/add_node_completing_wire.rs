@@ -83,7 +83,7 @@ pub(in crate::command) fn add_node_completing_wire(
 ) -> Result<NodeId> {
     let scene = (ctx.document.scene_of(dangling.node()))
         .internal_context("completing a wire from no node of any scene")?;
-    let pin = pin(ctx, placing, dangling, input)?;
+    let pin = pin_to_wire(ctx, placing, dangling, input)?;
     let id = ctx.node_ids.mint();
     let kind = placed_kind(ctx, placing, scene)?;
     ctx.apply(Edit::AddNode {
@@ -117,7 +117,7 @@ pub(in crate::command) fn add_node_completing_wire(
 /// The pin of a UiNode of `placing` to wire: the input fed, for a wire
 /// dropped from an output, the output feeding, for one dropped from an
 /// input; why it can't complete the wire otherwise.
-fn pin(
+fn pin_to_wire(
     ctx: &CommandContext,
     placing: &Placing,
     dangling: DanglingWire,

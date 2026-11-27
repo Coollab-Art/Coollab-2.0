@@ -1,14 +1,16 @@
-//! The nodes menu: every entry a UiNode can be placed from (`placeable`), by
-//! main tab, secondary tab and group box, or ranked by a search. Picking one
-//! issues the command the menu was opened for; the menu itself changes
-//! nothing. See `Nodes Menu, Categories.md` and `291-Nodes Menu.md`.
+//! The nodes menu: every entry a UiNode can be placed from (`placeable`),
+//! plus one importing image files, listed by main tab, secondary tab and
+//! group box, or ranked by a search. Picking an entry issues the command
+//! placing it as the menu was opened for - the import's opens the file picker
+//! first; the menu itself changes nothing. See `Nodes Menu, Categories.md`
+//! and `291-Nodes Menu.md`.
 
 mod masonry;
 mod search;
 mod tile;
 
 use crate::attribute_icons::{CUSTOM_ATTRIBUTE_ICON, attribute_icon};
-use crate::command::commands::project::OfferedFiles;
+use crate::command::commands::project::FileFilter;
 use crate::command::commands::scene::NewScene;
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
@@ -16,26 +18,25 @@ use crate::document::{
     AuthoredSceneSpec, Document, EntryInProject, PlacingRule, SceneId, UiNode, imagined_node,
 };
 use crate::node_graph::{GraphContent, NodesMenuContext, NodesMenuRequest, canvas_style};
-use crate::placeable::{self, DanglingWire, Fits, WireToFit};
-use crate::project::PlaceAt;
+use crate::placeable::{self, DanglingWire, Fits, PlaceAt, WireToFit};
 use crate::theme::Theme;
 use crate::type_colors::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::{Dimension, ReflectedRule};
 use coollab_formats::{AuthoredSceneKind, EntryKind, RuleId, intrinsic_ui_node_entry};
 use coollab_scenes::{
-    EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab, SpotPlace,
-    TypeColumn, scene_spots,
+    EntrySpot, Format, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab,
+    SpotPlace, TypeColumn, scene_spots,
 };
 use egui::{Color32, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use egui_noodle::{CanvasStyle, Wire, show_node};
 use egui_phosphor::regular as icons;
+use image_file::image_interface;
 use masonry::masonry;
-use runtime::operations::image_file_extensions;
+use runtime::operations::prelude::FilePixels;
 use scene_format::EntryMetadata;
 use slots::{ElementRole, SlotId};
-use slots::{Interface, Produces, SimpleType};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
@@ -55,9 +56,13 @@ const BOX_FOOTER_HEIGHT: f32 = 22.0;
 const COLLAPSED_ROWS: f32 = 1.5;
 const MAIN_TABS_WIDTH: f32 = 140.0;
 
+/// The name of the entry importing image files.
+pub(crate) const IMPORT_IMAGE_FILES: &str = "Import Image File (png, jpeg, ...)";
+
 /// What picking an entry does.
 #[derive(Clone, PartialEq)]
 enum Pick {
+    /// Places a UiNode of it, as the menu was opened for.
     Place(Placing),
     /// Opens the file picker on images, and places a UiNode of each imported.
     ImportImageFiles,
@@ -108,6 +113,18 @@ impl MenuEntry {
             Vec::new()
         }
     }
+
+    /// What picking it does, through `input` when one was chosen among
+    /// [`Self::pin_choices`].
+    fn action(&self, input: Option<SlotId>) -> MenuAction {
+        match &self.pick {
+            Pick::Place(placing) => MenuAction::Place {
+                placing: placing.clone(),
+                input,
+            },
+            Pick::ImportImageFiles => MenuAction::ImportImageFiles,
+        }
+    }
 }
 
 /// What the menu's entries were worked out for.
@@ -143,7 +160,11 @@ struct MenuMemory {
 
 /// What the user did in the menu.
 enum MenuAction {
-    Pick { pick: Pick, input: Option<SlotId> },
+    Place {
+        placing: Placing,
+        input: Option<SlotId>,
+    },
+    ImportImageFiles,
     Reveal(Placing),
     CreateParticleScene(Dimension),
 }
@@ -231,23 +252,12 @@ pub fn show_nodes_menu_modal(
     }
     *request = None;
     match action {
-        Some(MenuAction::Pick {
-            pick: Pick::Place(placing),
-            input,
-        }) => {
+        Some(MenuAction::Place { placing, input }) => {
             push_placing(commands, context, scene, at, placing, input);
         }
-        // A generator: no input to choose.
-        Some(MenuAction::Pick {
-            pick: Pick::ImportImageFiles,
-            input: _,
-        }) => commands.push(commands::project::ImportDialog {
-            offers: OfferedFiles::Images,
-            place_at: Some(PlaceAt {
-                scene,
-                at,
-                wire: context.wire(),
-            }),
+        Some(MenuAction::ImportImageFiles) => commands.push(commands::project::ImportDialog {
+            filter: FileFilter::Images,
+            place_at: Some(PlaceAt::of_menu(context, scene, at)),
         }),
         Some(MenuAction::Reveal(placing)) => {
             commands.push(commands::scene::RevealFile { placing });
@@ -270,28 +280,26 @@ fn push_placing(
     placing: Placing,
     input: Option<SlotId>,
 ) {
-    match context {
-        NodesMenuContext::Place => commands.push(commands::graph::AddNode {
+    match PlaceAt::of_menu(context, scene, at) {
+        PlaceAt::Free { scene, top_left } => commands.push(commands::graph::AddNode {
             placing,
             scene,
-            pos: at,
+            pos: top_left,
         }),
-        NodesMenuContext::Wire(WireToFit::Dangling(dangling)) => {
+        PlaceAt::CompletingWire { dangling, top_left } => {
             commands.push(commands::graph::AddNodeCompletingWire {
                 placing,
-                pos: at,
+                pos: top_left,
                 dangling,
                 input,
             })
         }
-        NodesMenuContext::Wire(WireToFit::Between(wire)) => {
-            commands.push(commands::graph::AddNodeIntoWire {
-                placing,
-                wire,
-                center: at,
-                input,
-            })
-        }
+        PlaceAt::IntoWire { wire, center } => commands.push(commands::graph::AddNodeIntoWire {
+            placing,
+            wire,
+            center,
+            input,
+        }),
     }
 }
 
@@ -321,19 +329,14 @@ fn menu_entries(
             pick: Pick::Place(entry.placing),
         })
         .collect();
-    // Where `placeable::entries` would have sorted it.
-    let import = import_image_files_entry(document, into, context);
-    let position = entries
-        .binary_search_by_key(&import.name.to_lowercase(), |entry| {
-            entry.name.to_lowercase()
-        })
-        .unwrap_or_else(|position| position);
-    entries.insert(position, import);
+    entries.push(import_image_files_entry(document, into, context));
+    entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
     entries
 }
 
-/// Imports image files into the project, a UiNode placed for each: listed
-/// where the image files the project holds are, found by their extensions.
+/// The entry importing image files, a UiNode placed for each: listed where
+/// the image scenes are, found by every extension imported as an image. See
+/// `291-Nodes Menu.md`.
 fn import_image_files_entry(
     document: &Document,
     into: SceneId,
@@ -341,7 +344,7 @@ fn import_image_files_entry(
 ) -> MenuEntry {
     let metadata = EntryMetadata {
         categories: BTreeSet::new(),
-        keywords: (image_file_extensions().into_iter())
+        keywords: (Format::Image.extensions().into_iter())
             .chain(["picture", "photo", "load"])
             .map(str::to_owned)
             .collect(),
@@ -349,25 +352,26 @@ fn import_image_files_entry(
             "Pick image files to bring into the project, a node placed for each.".to_owned(),
         ),
     };
-    // The pins of a PNG's scene: an EXR's give radiance instead, which lists
-    // it in the same spots, and which the wire is checked against once the
-    // file is picked.
-    let interface = Interface::image_generator(SimpleType::COLOR_IMAGE, Produces::AtRuntime);
+    // A PNG's pins, to list the entry and fit the wire: an EXR's give
+    // radiance instead, listed in the same spots and fitting wherever a
+    // colour does, tonemapped on the wire.
+    let interface = image_interface(FilePixels::Color);
     let spots = (interface.as_ref())
         .map(|interface| scene_spots(interface, &metadata))
         .unwrap_or_default();
-    let name = "Import Image File (png, jpeg, ...)";
     let fit = document
         .verify_may_place_entry_of_kind(into, EntryKind::Scene)
-        .and_then(|()| match context.wire() {
+        // Pins that don't load refuse it everywhere: they are all it places.
+        .and_then(|()| interface.as_ref().map_err(Clone::clone))
+        .and_then(|interface| match context.wire() {
             None => Ok(Fits::default()),
-            Some(wire) => placeable::fit(document, interface.as_ref().map_err(Clone::clone)?, wire),
+            Some(wire) => placeable::fit(document, interface, wire),
         });
     MenuEntry {
         pick: Pick::ImportImageFiles,
-        name: name.to_owned(),
+        name: IMPORT_IMAGE_FILES.to_owned(),
         description: metadata.description.clone(),
-        search_keys: search::search_keys(name, &metadata, &spots),
+        search_keys: search::search_keys(IMPORT_IMAGE_FILES, &metadata, &spots),
         spots,
         fit,
         belongs_to_project: false,
@@ -794,10 +798,7 @@ impl MenuView<'_> {
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &entry.name));
         self.show_hover(&response, entry, &[]);
-        response.clicked().then(|| MenuAction::Pick {
-            pick: entry.pick.clone(),
-            input: None,
-        })
+        response.clicked().then(|| entry.action(None))
     }
 
     /// `entry`'s tile with its hover; what was done on it.

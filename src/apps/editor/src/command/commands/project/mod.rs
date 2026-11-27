@@ -18,7 +18,7 @@ pub use add_imported::AddImported;
 pub use clean_up::CleanUp;
 pub use cleanup_dialog::CleanupDialog;
 pub use import::Import;
-pub use import_dialog::{ImportDialog, OfferedFiles};
+pub use import_dialog::{FileFilter, ImportDialog};
 pub use import_folder_dialog::ImportFolderDialog;
 pub use new::New;
 pub use open::Open;

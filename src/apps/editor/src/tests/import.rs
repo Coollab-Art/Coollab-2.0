@@ -9,7 +9,7 @@ use crate::command::commands::{project, scene, user_settings};
 use crate::document::test_support::input;
 use crate::document::{ASSETS_FOLDER, AssetFile, NodeId, SceneId, UiNodeKind};
 use crate::errors::StatusKey;
-use crate::placeable::{DanglingWire, WireToFit};
+use crate::placeable::{DanglingWire, PlaceAt};
 use crate::project::ImportMode;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -130,10 +130,9 @@ fn a_changed_linked_file_shows_without_a_recompile() {
         .run_command(project::Import {
             paths: vec![path.clone()],
             large_files: Some(ImportMode::Link),
-            place_at: Some(crate::project::PlaceAt {
+            place_at: Some(PlaceAt::Free {
                 scene,
-                at: Pos2::ZERO,
-                wire: None,
+                top_left: Pos2::ZERO,
             }),
         })
         .unwrap();
@@ -207,10 +206,9 @@ fn a_dropped_file_is_placed_where_it_lands() {
         .run_command(project::Import {
             paths: vec![path],
             large_files: None,
-            place_at: Some(crate::project::PlaceAt {
+            place_at: Some(PlaceAt::Free {
                 scene,
-                at: Pos2::new(100.0, 50.0),
-                wire: None,
+                top_left: Pos2::new(100.0, 50.0),
             }),
         })
         .unwrap();
@@ -247,17 +245,16 @@ fn an_image_imported_for_a_dangling_wire_feeds_its_input() {
             .run_command(project::Import {
                 paths: vec![path.clone()],
                 large_files: None,
-                place_at: Some(crate::project::PlaceAt {
-                    scene: editor.shown_scene(),
-                    at: Pos2::new(-200.0, 0.0),
-                    wire: Some(WireToFit::Dangling(DanglingWire::ToInput(to))),
+                place_at: Some(PlaceAt::CompletingWire {
+                    dangling: DanglingWire::ToInput(to),
+                    top_left: Pos2::new(-200.0, 0.0),
                 }),
             })
             .unwrap();
         editor.settle();
-        let fed = (super::wires(&editor).into_iter()).find(|wire| wire.to == to);
+        let fed_from = editor.shown_graph().sources_of(to).next();
         assert!(
-            fed.is_some_and(|wire| wire.from.node != post),
+            fed_from.is_some_and(|from| from.node != post),
             "{} feeds the input",
             path.display()
         );
@@ -289,10 +286,9 @@ fn import_and_place(editor: &mut TestEditor, path: &Path) -> NodeId {
         .run_command(project::Import {
             paths: vec![path.to_owned()],
             large_files: None,
-            place_at: Some(crate::project::PlaceAt {
+            place_at: Some(PlaceAt::Free {
                 scene,
-                at: Pos2::ZERO,
-                wire: None,
+                top_left: Pos2::ZERO,
             }),
         })
         .unwrap();

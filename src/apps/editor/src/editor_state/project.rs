@@ -9,8 +9,9 @@ use crate::document::{AssetId, DerivedEntries, Document, Edit, graph_scene_edits
 use crate::document::{AuthoredSceneSpec, SceneId};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
+use crate::placeable::PlaceAt;
 use crate::project::{
-    FolderState, Opened, Origins, PlaceAt, Project, SavingAs, Session, UnsavedChanges, session,
+    FolderState, Opened, Origins, Project, SavingAs, Session, UnsavedChanges, session,
 };
 #[cfg(test)]
 use scene_format::EntryMetadata;

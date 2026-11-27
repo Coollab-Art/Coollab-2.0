@@ -9,6 +9,7 @@ use crate::document::{Document, NodeId, SceneId};
 use crate::node_graph::NodesMenuContext;
 use coollab_formats::{AuthoredSceneKind, UiNodeKind, intrinsic_ui_node_entries};
 use coollab_scenes::{EntrySpot, LibraryEntryId, SceneLibrary, intrinsic_ui_node_spot, pack_spot};
+use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::EntryMetadata;
 use slots::{Interface, SlotId};
@@ -63,6 +64,64 @@ impl PlaceableEntry<'_> {
             .as_deref()
             .with_context(|| format!("the pins of {} do not load", self.name))?;
         fit(document, interface, wire)
+    }
+}
+
+/// Where a new UiNode goes, and the wire it is wired to.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaceAt {
+    /// Unwired, in `scene`.
+    Free {
+        scene: SceneId,
+        /// Graph space.
+        #[schemars(with = "crate::command::schema::Xy")]
+        top_left: Pos2,
+    },
+    /// On the loose end of `dangling`, wired to it (`graph.add_node_completing_wire`).
+    CompletingWire {
+        dangling: DanglingWire,
+        /// Graph space.
+        #[schemars(with = "crate::command::schema::Xy")]
+        top_left: Pos2,
+    },
+    /// In the middle of `wire`, the UiNodes on either side sliding apart
+    /// (`graph.add_node_into_wire`).
+    IntoWire {
+        #[schemars(with = "crate::command::schema::Wire")]
+        wire: Wire<NodeId>,
+        /// Graph space: the `+` clicked on the wire.
+        #[schemars(with = "crate::command::schema::Xy")]
+        center: Pos2,
+    },
+}
+
+impl PlaceAt {
+    /// Where an entry picked from the nodes menu opened for `context` at
+    /// `at`, in `scene`, goes.
+    pub fn of_menu(context: NodesMenuContext, scene: SceneId, at: Pos2) -> Self {
+        match context {
+            NodesMenuContext::Place => PlaceAt::Free {
+                scene,
+                top_left: at,
+            },
+            NodesMenuContext::Wire(WireToFit::Dangling(dangling)) => PlaceAt::CompletingWire {
+                dangling,
+                top_left: at,
+            },
+            NodesMenuContext::Wire(WireToFit::Between(wire)) => {
+                PlaceAt::IntoWire { wire, center: at }
+            }
+        }
+    }
+
+    /// The scene the UiNode goes in; `None` when what it names is gone.
+    pub fn scene(&self, document: &Document) -> Option<SceneId> {
+        match self {
+            PlaceAt::Free { scene, .. } => document.contains_scene(*scene).then_some(*scene),
+            PlaceAt::CompletingWire { dangling, .. } => document.scene_of(dangling.node()),
+            PlaceAt::IntoWire { wire, .. } => document.scene_of(wire.to.node),
+        }
     }
 }
 
@@ -270,7 +329,7 @@ fn project_entries(document: &Document, into: SceneId) -> Vec<PlaceableEntry<'_>
         entries.push(PlaceableEntry {
             placing: Placing::Scene(SceneToRun::Scene(id)),
             name: scene.name(),
-            interface: document.placed_interface(id),
+            interface: document.placed_interface(id).cloned(),
             metadata: scene.metadata(),
             spots: (document.entries().spots.get(&id))
                 .map_or(Cow::Owned(Vec::new()), |spots| Cow::Borrowed(spots)),

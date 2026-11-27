@@ -63,16 +63,12 @@ pub fn show(ui: &mut egui::Ui, entry: &MenuEntry) -> (egui::Response, Option<Men
             }
         });
     }
-    let place = |input| MenuAction::Pick {
-        pick: entry.pick.clone(),
-        input,
-    };
     let action = if reveal && let Pick::Place(placing) = &entry.pick {
         Some(MenuAction::Reveal(placing.clone()))
     } else if picked_input.is_some() {
-        Some(place(picked_input))
+        Some(entry.action(picked_input))
     } else {
-        response.clicked().then(|| place(None))
+        response.clicked().then(|| entry.action(None))
     };
     (response, action)
 }

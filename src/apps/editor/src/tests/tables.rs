@@ -10,7 +10,7 @@ use crate::command::commands::{canvas, preview, project, table};
 use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::input;
 use crate::document::{NodeId, SceneId, output_id};
-use crate::project::PlaceAt;
+use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use ::table::{AuthoredTable, ColumnAlpha, CsvCells};
 use coollab_formats::built_in_scenes;
@@ -27,10 +27,9 @@ pub(super) fn new_table(editor: &mut TestEditor) -> SceneId {
     let scene = editor.shown_scene();
     let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
         .run_command(table::New {
-            place_at: Some(PlaceAt {
+            place_at: Some(PlaceAt::Free {
                 scene,
-                at: Pos2::ZERO,
-                wire: None,
+                top_left: Pos2::ZERO,
             }),
         })
         .unwrap()
@@ -396,10 +395,9 @@ fn a_table_is_exported_as_a_csv() {
 fn components_merge_into_one_column_read_from_the_file_or_the_document() {
     const CSV: &str = "name,position x,position y\nstar,1,2.5\nmoon,-3,4\n";
     let mut editor = TestEditor::new();
-    let place_at = PlaceAt {
+    let place_at = PlaceAt::Free {
         scene: editor.shown_scene(),
-        at: Pos2::ZERO,
-        wire: None,
+        top_left: Pos2::ZERO,
     };
     let scene = import_csv_placed(&mut editor, CSV, Some(place_at));
     let placed = node_placing(&editor, scene);
@@ -543,10 +541,9 @@ fn argument_less_commands_act_on_the_shown_table() {
 #[test]
 fn the_shown_imported_table_is_made_editable_without_arguments() {
     let mut editor = TestEditor::new();
-    let place_at = PlaceAt {
+    let place_at = PlaceAt::Free {
         scene: editor.shown_scene(),
-        at: Pos2::ZERO,
-        wire: None,
+        top_left: Pos2::ZERO,
     };
     let scene = import_csv_placed(&mut editor, "word,weight\nstar,3\n", Some(place_at));
     assert!(matches!(
@@ -711,10 +708,9 @@ fn a_built_in_scene_keeps_the_first_rows_of_a_table() {
 #[test]
 fn sort_is_bound_to_each_table_it_is_placed_on() {
     let mut editor = TestEditor::new();
-    let place_at = PlaceAt {
+    let place_at = PlaceAt::Free {
         scene: editor.shown_scene(),
-        at: Pos2::new(0.0, 300.0),
-        wire: None,
+        top_left: Pos2::new(0.0, 300.0),
     };
     let words = import_csv_placed(
         &mut editor,

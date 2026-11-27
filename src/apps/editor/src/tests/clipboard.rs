@@ -5,6 +5,7 @@ use super::{connect, nodes, place, selection, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::{graph, project};
 use crate::document::NodeId;
+use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use egui_noodle::Wire;
@@ -191,10 +192,9 @@ fn an_image_pasted_into_another_project_brings_its_file() {
         .run_command(project::Import {
             paths: vec![path.clone()],
             large_files: None,
-            place_at: Some(crate::project::PlaceAt {
+            place_at: Some(PlaceAt::Free {
                 scene,
-                at: Pos2::ZERO,
-                wire: None,
+                top_left: Pos2::ZERO,
             }),
         })
         .unwrap();

@@ -1,25 +1,27 @@
-use crate::command::commands::graph::place_node;
-use crate::command::commands::{Placing, SceneToRun, add_copy, require_scene};
+use crate::command::commands::graph::{place_node, require_place_at};
+use crate::command::commands::{Placing, SceneToRun, add_copy};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
 use crate::document::{Edit, NewVersion, PortableScene, SceneId};
-use crate::project::{Imported, ImportedContent, PlaceAt};
+use crate::placeable::PlaceAt;
+use crate::project::{Imported, ImportedContent};
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui_noodle::Selection;
 use image_file::ImageSource;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::Result;
+use utils::{OptionExt, Result};
 
 /// Between the UiNodes of the scenes `place_at` places, side by side.
 const SPACING: f32 = 250.0;
 
 /// Add the scenes `project.import` made of the user's files, with the assets
 /// they need, under their folders - one undo step - and, with `place_at`, a node
-/// for each. A file the project already stores is shared. Answers with the
-/// new scenes' ids.
+/// for each: the first as `place_at` says, the others beside it, unwired. A
+/// file the project already stores is shared. Answers with the new scenes'
+/// ids.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddImported {
@@ -34,18 +36,24 @@ impl Command for AddImported {
         for imported in self.scenes {
             added.push(add(ctx, imported)?);
         }
-        if let Some(place_at) = self.place_at {
-            let mut nodes = Vec::new();
-            for (index, scene) in added.iter().enumerate() {
-                let placing = Placing::Scene(SceneToRun::Scene(*scene));
-                let place_at = PlaceAt {
-                    at: place_at.at + egui::vec2(index as f32 * SPACING, 0.0),
-                    wire: place_at.wire.filter(|_| index == 0),
-                    ..place_at
-                };
-                nodes.push(place_node(ctx, &placing, place_at)?);
+        if let Some(place_at) = self.place_at
+            && let Some((first, others)) = added.split_first()
+        {
+            let placing = |scene: SceneId| Placing::Scene(SceneToRun::Scene(scene));
+            let scene = (place_at.scene(ctx.document)).internal_context(
+                "placing imported scenes where nothing is, which availability refuses",
+            )?;
+            let first = place_node(ctx, &placing(*first), place_at)?;
+            // Where it went, which a wire it went into decides.
+            let first_pos = (ctx.document.node(first).map(|node| node.pos))
+                .internal_context("an imported scene's node is gone once placed")?;
+            let mut nodes = vec![first];
+            for (index, other) in others.iter().enumerate() {
+                let top_left = first_pos + egui::vec2((index + 1) as f32 * SPACING, 0.0);
+                let beside = PlaceAt::Free { scene, top_left };
+                nodes.push(place_node(ctx, &placing(*other), beside)?);
             }
-            ctx.node_graph.show_scene(place_at.scene);
+            ctx.node_graph.show_scene(scene);
             ctx.node_graph.set_selection(Selection::of_nodes(nodes));
         }
         Ok(CommandOutput::Json(serde_json::json!({ "scenes": added })).into())

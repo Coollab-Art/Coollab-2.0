@@ -3,8 +3,9 @@
 
 use super::{is_shown, nodes, open_nodes_menu as open, place, set_sidecar as describe};
 use crate::command::commands::scene;
-use crate::document::test_support::image_output;
+use crate::document::test_support::{image_output, input};
 use crate::node_graph::NodesMenuContext;
+use crate::nodes_menu::IMPORT_IMAGE_FILES;
 use crate::placeable::{DanglingWire, WireToFit};
 use crate::test_harness::TestEditor;
 use coollab_formats::AuthoredSceneKind;
@@ -56,7 +57,30 @@ fn a_search_by_an_image_extension_finds_the_import_of_image_files() {
     let mut editor = TestEditor::new();
     open(&mut editor, NodesMenuContext::Place);
     search(&mut editor, "exr");
-    assert!(is_shown(&editor, "Import Image File (png, jpeg, ...)"));
+    assert!(is_shown(&editor, IMPORT_IMAGE_FILES));
+}
+
+/// An imported image can feed a wire dragged out of an image input, but
+/// takes none: the import is offered for the first wire, not the second.
+#[test]
+fn the_import_of_image_files_is_offered_for_a_wire_an_image_can_feed() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
+    let into_post = NodesMenuContext::Wire(WireToFit::Dangling(DanglingWire::ToInput(input(
+        post,
+        "input_image",
+    ))));
+    open(&mut editor, into_post);
+    assert!(is_shown(&editor, IMPORT_IMAGE_FILES));
+    editor.ui().key_press(Key::Escape);
+    editor.settle();
+    let out_of_generator = NodesMenuContext::Wire(WireToFit::Dangling(DanglingWire::FromOutput(
+        image_output(generator),
+    )));
+    open(&mut editor, out_of_generator);
+    assert!(!is_shown(&editor, IMPORT_IMAGE_FILES));
 }
 
 /// Sprites is listed in three places, but once in a search.

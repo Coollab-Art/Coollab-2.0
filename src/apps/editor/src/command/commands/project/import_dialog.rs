@@ -1,10 +1,10 @@
-use crate::command::commands::require_scene;
+use crate::command::commands::graph::require_place_at;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
-use crate::project::PlaceAt;
+use crate::placeable::PlaceAt;
 #[cfg(not(target_arch = "wasm32"))]
-use runtime::operations::image_file_extensions;
+use coollab_scenes::Format;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -13,9 +13,8 @@ use utils::Result;
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImportDialog {
-    /// The files the picker offers.
     #[serde(default)]
-    pub offers: OfferedFiles,
+    pub filter: FileFilter,
     /// Where to place a node for each imported scene; none placed without it.
     #[serde(default)]
     pub place_at: Option<PlaceAt>,
@@ -23,21 +22,21 @@ pub struct ImportDialog {
 
 /// The files the picker offers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
-pub enum OfferedFiles {
+pub enum FileFilter {
     /// Every file: what it cannot import, it skips.
     #[default]
     Any,
-    /// Only the image files Coollab decodes.
+    /// Only the files it imports as images.
     Images,
 }
 
 impl Command for ImportDialog {
     #[cfg(not(target_arch = "wasm32"))]
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let dialog = match self.offers {
-            OfferedFiles::Any => rfd::AsyncFileDialog::new(),
-            OfferedFiles::Images => {
-                rfd::AsyncFileDialog::new().add_filter("Images", &image_file_extensions())
+        let dialog = match self.filter {
+            FileFilter::Any => rfd::AsyncFileDialog::new(),
+            FileFilter::Images => {
+                rfd::AsyncFileDialog::new().add_filter("Images", &Format::Image.extensions())
             }
         };
         let place_at = self.place_at;
@@ -68,9 +67,9 @@ impl Command for ImportDialog {
     }
 
     fn display_name(&self) -> String {
-        match self.offers {
-            OfferedFiles::Any => "Import files...".to_owned(),
-            OfferedFiles::Images => "Import image files...".to_owned(),
+        match self.filter {
+            FileFilter::Any => "Import files...".to_owned(),
+            FileFilter::Images => "Import image files...".to_owned(),
         }
     }
 
