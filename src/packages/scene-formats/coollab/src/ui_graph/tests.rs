@@ -1819,6 +1819,34 @@ mod scenes_of_numbers {
             );
         }
 
+        /// A graph's image input takes an image in the encoding it arrives
+        /// in: an 8-bit PNG enters as it is, not converted to a float.
+        #[test]
+        fn a_graph_s_image_input_takes_an_8_bit_image_as_it_arrives() {
+            let passing_through = UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![image_input(), image_output()],
+                connections: vec![from_input(0, 1, GRAPH_UI_NODE_PIN)],
+            };
+            let scenes = with_scene(image_scenes(), CHILD_ID, passing_through);
+            let interface = scenes.interface(CHILD_ID).unwrap();
+            let bound_types = interface
+                .bind(|_| Some(SlotType::Simple(slots::SimpleType::image(TypeKind::Color))))
+                .unwrap();
+            let accepts = interface.inputs[0]
+                .contract
+                .bound_leaf_accepts(&bound_types)
+                .unwrap();
+            let png = slots::Encoding::color(
+                slots::ColorSpace::Srgb,
+                slots::AlphaEncoding::Straight,
+                slots::ColorStorage::U8,
+            )
+            .unwrap();
+            let listed = accepts[0].1.listed(&TypeKind::Color).unwrap();
+            assert!(listed.contains(&png), "{listed:?}");
+        }
+
         /// A wire from the image Input at `from` into the image input of
         /// the ISF at `to`.
         fn from_input_into(from: usize, to: usize) -> UiConnection {
