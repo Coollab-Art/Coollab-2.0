@@ -8,8 +8,7 @@
 
 use super::open_nodes_menu;
 use crate::command::commands::graph::{
-    AddNode, AddNodeCompletingWire, Connect, Delete, MoveNodes, Paste, SetEnabled, SetFilter,
-    SetLabel, SetPinValue,
+    AddNode, Connect, Delete, MoveNodes, Paste, SetEnabled, SetFilter, SetLabel, SetPinValue,
 };
 use crate::command::commands::scene::NewScene;
 use crate::command::commands::{Placing, SceneToRun};
@@ -20,7 +19,6 @@ use crate::document::test_support::{
 };
 use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
-use crate::node_graph::NodesMenuContext;
 use crate::placeable::DanglingWire;
 use crate::placeable::PlaceAt;
 use crate::scene_library::LibraryFileChange;
@@ -53,8 +51,11 @@ fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
 fn place(editor: &mut TestEditor, scene: SceneId, file: &str) -> NodeId {
     let node = editor.node(AddNode {
         placing: entry_id(file).into(),
-        scene,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor.settle();
     node
@@ -63,8 +64,11 @@ fn place(editor: &mut TestEditor, scene: SceneId, file: &str) -> NodeId {
 fn place_population(editor: &mut TestEditor, scene: SceneId) -> NodeId {
     let node = editor.node(AddNode {
         placing: Placing::Intrinsic("particles.from_table".to_owned()),
-        scene,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor.settle();
     node
@@ -309,8 +313,11 @@ fn add_pack(editor: &mut TestEditor) -> (NodeId, NodeId, SceneId) {
     let host = add_particle_scene(editor);
     let pack = editor.node(AddNode {
         placing: Placing::Pack(packed),
-        scene: host,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: host,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor.settle();
     (pack, click, host)
@@ -393,8 +400,11 @@ fn a_particle_scene_of_another_dimension_is_no_pack() {
     let host = add_particle_scene(&mut editor);
     let refused = editor.run_command(AddNode {
         placing: Placing::Pack(three),
-        scene: host,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: host,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
     let placements = editor.document().placements();
@@ -574,7 +584,7 @@ fn hovering_a_rule_in_the_nodes_menu_shows_its_doc_and_what_it_turns_off() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     place_population(&mut editor, particles);
-    open_nodes_menu(&mut editor, NodesMenuContext::Place);
+    open_nodes_menu(&mut editor, None);
     // A tooltip shows at once, the pointer moving or not.
     (editor.ui().ctx).all_styles_mut(|style| {
         style.interaction.tooltip_delay = 0.0;
@@ -683,16 +693,21 @@ fn a_rule_completing_a_wire_turns_off_what_conflicts() {
     let click = place(&mut editor, particles, "click.clbparticlerule");
     let value = editor.node(AddNode {
         placing: Placing::Intrinsic("value.number".to_owned()),
-        scene: particles,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
-    editor.node(AddNodeCompletingWire {
+    editor.node(AddNode {
         placing: entry_id("sphere.clbparticlerule").into(),
-        pos: Pos2::new(300.0, 0.0),
-        dangling: DanglingWire::FromOutput(OutPin {
-            node: value,
-            output: output_id(GRAPH_UI_NODE_PIN),
-        }),
+        place_at: PlaceAt::CompletingWire {
+            dangling: DanglingWire::FromOutput(OutPin {
+                node: value,
+                output: output_id(GRAPH_UI_NODE_PIN),
+            }),
+            top_left: Pos2::new(300.0, 0.0),
+        },
         input: None,
     });
     editor.settle();
@@ -870,8 +885,11 @@ fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_th
     let gravity = place(&mut editor, particles, "gravity.clbparticlerule");
     let strength = editor.node(AddNode {
         placing: Placing::Intrinsic("value.number".to_owned()),
-        scene: particles,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor
         .run_command(Connect {
@@ -973,8 +991,11 @@ fn a_particle_scene_in_a_graph_scene_shows_what_its_system_drives_read_only() {
     editor.run_command(scene::Show { scene: graph }).unwrap();
     let system = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(particles)),
-        scene: graph,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: graph,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor.settle();
     let driven = |editor: &TestEditor| {

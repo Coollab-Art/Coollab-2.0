@@ -11,6 +11,7 @@ use crate::command::commands::graph::{AddNode, Connect, PickScene, scenes_fittin
 use crate::command::commands::{preview, scene};
 use crate::document::test_support::input;
 use crate::document::{NodeId, SceneId, output_id};
+use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use coollab_formats::built_in_scenes;
 use coollab_scenes::LibraryEntryId;
@@ -39,8 +40,11 @@ fn placed(editor: &mut TestEditor, id: &str, wired: bool) -> (NodeId, Option<Sce
     let table = wired.then(|| new_table(editor));
     let on_each_row = editor.node(AddNode {
         placing: built_in(id).into(),
-        scene: editor.shown_scene(),
-        pos: Pos2::new(300.0, 0.0),
+        place_at: PlaceAt::Free {
+            scene: editor.shown_scene(),
+            top_left: Pos2::new(300.0, 0.0),
+        },
+        input: None,
     });
     editor.settle();
     // Previewed once placed: nothing is wired into it, nor picked for it.

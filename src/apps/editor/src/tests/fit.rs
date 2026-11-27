@@ -4,14 +4,11 @@
 use super::{connect, nodes, place, reload_library_file, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::Placing;
-use crate::command::commands::graph::{
-    AddNode, AddNodeCompletingWire, AddNodeIntoWire, MoveNodeIntoWire,
-};
+use crate::command::commands::graph::{AddNode, MoveNodeIntoWire};
 use crate::document::test_support::{entry_id, image_output};
 use crate::document::{NodeId, input_id, output_id};
-use crate::node_graph::NodesMenuContext;
 use crate::placeable::{self, Fits};
-use crate::placeable::{DanglingWire, WireToFit};
+use crate::placeable::{DanglingWire, PlaceAt, WireToFit};
 use crate::test_harness::TestEditor;
 use coollab_formats::{GRAPH_UI_NODE_PIN, built_in_scenes};
 use coollab_scenes::LibraryEntryId;
@@ -28,8 +25,8 @@ const TRANSITION: &str = r#"/*{ "INPUTS": [
 ] }*/
 void main() { gl_FragColor = mix(IMG_NORM_PIXEL(startImage, isf_FragNormCoord), IMG_NORM_PIXEL(endImage, isf_FragNormCoord), progress); }"#;
 
-/// How the library entry `name` fits `context`, in the shown scene.
-fn fit_of(editor: &TestEditor, name: &str, context: NodesMenuContext) -> Result<Fits> {
+/// How the library entry `name` fits `wire`, in the shown scene.
+fn fit_of(editor: &TestEditor, name: &str, wire: Option<WireToFit>) -> Result<Fits> {
     let entries = placeable::entries(
         editor.document(),
         editor.scene_library(),
@@ -40,7 +37,7 @@ fn fit_of(editor: &TestEditor, name: &str, context: NodesMenuContext) -> Result<
         .iter()
         .find(|entry| entry.placing == placing)
         .unwrap();
-    entry.fit(editor.document(), context)
+    entry.fit(editor.document(), wire)
 }
 
 fn built_in(id: &str) -> LibraryEntryId {
@@ -56,9 +53,9 @@ fn an_image_output_s_wire_fits_modifiers_and_transitions_not_generators() {
     editor.add_blank_graph_scene();
     reload_library_file(&mut editor, "transition.fs", TRANSITION);
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
-    let dragged = NodesMenuContext::Wire(WireToFit::Dangling(DanglingWire::FromOutput(
-        image_output(generator),
-    )));
+    let dragged = Some(WireToFit::Dangling(DanglingWire::FromOutput(image_output(
+        generator,
+    ))));
     assert!(fit_of(&editor, "post.fs", dragged).is_ok());
     let transition = fit_of(&editor, "transition.fs", dragged).unwrap();
     assert_eq!(transition.inputs.len(), 2, "From and To both accept it");
@@ -72,10 +69,12 @@ fn completing_on_a_transition_s_to_connects_to() {
     editor.add_blank_graph_scene();
     reload_library_file(&mut editor, "transition.fs", TRANSITION);
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
-    let transition = editor.node(AddNodeCompletingWire {
+    let transition = editor.node(AddNode {
         placing: entry_id("transition.fs").into(),
-        pos: Pos2::new(300.0, 0.0),
-        dangling: DanglingWire::FromOutput(image_output(generator)),
+        place_at: PlaceAt::CompletingWire {
+            dangling: DanglingWire::FromOutput(image_output(generator)),
+            top_left: Pos2::new(300.0, 0.0),
+        },
         input: Some(SlotId::new("end_image").unwrap()),
     });
     let into: Vec<InPin<NodeId>> = wires(&editor).into_iter().map(|wire| wire.to).collect();
@@ -93,7 +92,7 @@ fn an_input_s_wire_fits_generators_of_its_type() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
-    let dragged = NodesMenuContext::Wire(WireToFit::Dangling(DanglingWire::ToInput(InPin {
+    let dragged = Some(WireToFit::Dangling(DanglingWire::ToInput(InPin {
         node: post,
         input: input_id("input_image"),
     })));
@@ -108,16 +107,21 @@ fn a_number_wire_into_an_entry_with_no_archetype_connects_its_first_number_input
     let scene = editor.add_blank_graph_scene();
     let value = editor.node(AddNode {
         placing: Placing::Intrinsic("value.number".to_owned()),
-        scene,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
-    let compare = editor.node(AddNodeCompletingWire {
+    let compare = editor.node(AddNode {
         placing: built_in("test.x_greater_than_y").into(),
-        pos: Pos2::new(300.0, 0.0),
-        dangling: DanglingWire::FromOutput(OutPin {
-            node: value,
-            output: output_id(GRAPH_UI_NODE_PIN),
-        }),
+        place_at: PlaceAt::CompletingWire {
+            dangling: DanglingWire::FromOutput(OutPin {
+                node: value,
+                output: output_id(GRAPH_UI_NODE_PIN),
+            }),
+            top_left: Pos2::new(300.0, 0.0),
+        },
         input: None,
     });
     let into: Vec<InPin<NodeId>> = wires(&editor).into_iter().map(|wire| wire.to).collect();
@@ -140,10 +144,12 @@ fn inserting_a_modifier_into_a_wire_uses_its_main_pins() {
     let post = place(&mut editor, "post.fs", Pos2::new(600.0, 0.0));
     connect(&mut editor, generator, post, "input_image");
     let wire = *wires(&editor).iter().next().unwrap();
-    let inserted = editor.node(AddNodeIntoWire {
+    let inserted = editor.node(AddNode {
         placing: entry_id("post.fs").into(),
-        wire,
-        center: Pos2::new(300.0, 0.0),
+        place_at: PlaceAt::IntoWire {
+            wire,
+            center: Pos2::new(300.0, 0.0),
+        },
         input: None,
     });
     assert_eq!(nodes(&editor).len(), 3);
@@ -174,10 +180,12 @@ fn completing_a_wire_dropped_from_an_input_wires_the_main_output() {
         node: post,
         input: input_id("input_image"),
     };
-    let generator = editor.node(AddNodeCompletingWire {
+    let generator = editor.node(AddNode {
         placing: entry_id("generator.fs").into(),
-        pos: Pos2::ZERO,
-        dangling: DanglingWire::ToInput(input),
+        place_at: PlaceAt::CompletingWire {
+            dangling: DanglingWire::ToInput(input),
+            top_left: Pos2::ZERO,
+        },
         input: None,
     });
     let expected = Wire {
@@ -198,10 +206,12 @@ fn completing_a_wire_an_entry_does_not_take_is_refused() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
-    let completing = |placing: &str, input: Option<&str>| AddNodeCompletingWire {
+    let completing = |placing: &str, input: Option<&str>| AddNode {
         placing: entry_id(placing).into(),
-        pos: Pos2::new(300.0, 0.0),
-        dangling: DanglingWire::FromOutput(image_output(generator)),
+        place_at: PlaceAt::CompletingWire {
+            dangling: DanglingWire::FromOutput(image_output(generator)),
+            top_left: Pos2::new(300.0, 0.0),
+        },
         input: input.map(|input| SlotId::new(input).unwrap()),
     };
     for refused in [
@@ -226,8 +236,11 @@ fn moving_a_node_into_a_wire_it_does_not_take_is_refused() {
     let wire = *wires(&editor).iter().next().unwrap();
     let compare = editor.node(AddNode {
         placing: built_in("test.x_greater_than_y").into(),
-        scene,
-        pos: Pos2::new(300.0, 300.0),
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::new(300.0, 300.0),
+        },
+        input: None,
     });
     let completion = editor
         .run_command(MoveNodeIntoWire {

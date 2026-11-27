@@ -12,6 +12,7 @@ use crate::document::{
     NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
     own_value_input,
 };
+use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use crate::type_colors::Family;
 use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, VALUE_INPUT, built_in_scenes};
@@ -64,8 +65,11 @@ fn doubling_scene(editor: &mut TestEditor) -> SceneId {
     let twice = add_intrinsic(editor, scene, "output.number", Pos2::new(400.0, 0.0));
     let double = editor.node(AddNode {
         placing: built_in("test.double_x").into(),
-        scene,
-        pos: Pos2::new(200.0, 0.0),
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::new(200.0, 0.0),
+        },
+        input: None,
     });
     for (from, to) in [
         (
@@ -120,8 +124,11 @@ fn a_graph_scene_runs_inside_another_with_the_value_set_on_its_input() {
     editor.run_command(scene::Show { scene: parent }).unwrap();
     let placed = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(doubling)),
-        scene: parent,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: parent,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor
         .run_command(preview::ShowNode { node: Some(placed) })
@@ -146,8 +153,11 @@ fn a_graph_scene_is_not_placed_in_itself() {
     let placed = editor
         .run_command(AddNode {
             placing: Placing::Scene(SceneToRun::Scene(doubling)),
-            scene: doubling,
-            pos: Pos2::ZERO,
+            place_at: PlaceAt::Free {
+                scene: doubling,
+                top_left: Pos2::ZERO,
+            },
+            input: None,
         })
         .unwrap();
     assert!(matches!(placed, CommandCompletion::Unavailable { .. }));
@@ -250,8 +260,11 @@ fn doubled_value(editor: &mut TestEditor) -> (NodeId, NodeId) {
     set_number(editor, value, 1.5);
     let double = editor.node(AddNode {
         placing: built_in("test.double_x").into(),
-        scene,
-        pos: Pos2::new(200.0, 0.0),
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::new(200.0, 0.0),
+        },
+        input: None,
     });
     let output = add_intrinsic(editor, scene, "output.number", Pos2::new(400.0, 0.0));
     wire_from_own(editor, value, double, "x");
@@ -291,8 +304,11 @@ fn editing_the_default_of_the_shown_scene_s_input_does_not_recompile() {
     set_number(&mut editor, x, 1.0);
     let double = editor.node(AddNode {
         placing: built_in("test.double_x").into(),
-        scene,
-        pos: Pos2::new(200.0, 0.0),
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::new(200.0, 0.0),
+        },
+        input: None,
     });
     let output = add_intrinsic(&mut editor, scene, "output.number", Pos2::new(400.0, 0.0));
     wire_from_own(&mut editor, x, double, "x");
@@ -317,8 +333,11 @@ fn editing_a_soft_range_does_not_recompile() {
     editor.run_command(scene::Show { scene: parent }).unwrap();
     let placed = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(doubling)),
-        scene: parent,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: parent,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     let value = add_intrinsic(&mut editor, parent, "value.number", Pos2::new(0.0, 200.0));
     wire_from_own(&mut editor, value, placed, "number");
@@ -379,8 +398,11 @@ fn a_placed_scene_keeps_the_default_it_was_placed_with() {
     editor.run_command(scene::Show { scene: parent }).unwrap();
     let placed = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(doubling)),
-        scene: parent,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: parent,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     let set_on_placed = |editor: &TestEditor| {
         editor
@@ -510,8 +532,11 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
     editor.run_command(scene::Show { scene: parent }).unwrap();
     let placed = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(clock)),
-        scene: parent,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: parent,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     let pins: Vec<bool> = editor
         .document()
@@ -555,8 +580,11 @@ fn an_unused_input_shows_its_hint() {
 
     let double = editor.node(AddNode {
         placing: built_in("test.double_x").into(),
-        scene,
-        pos: Pos2::new(200.0, 0.0),
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::new(200.0, 0.0),
+        },
+        input: None,
     });
     wire_from_own(&mut editor, input, double, "x");
     editor.settle();
@@ -643,15 +671,21 @@ fn a_ui_node_takes_the_family_of_what_it_gives() {
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     let double = editor.node(AddNode {
         placing: built_in("test.double_x").into(),
-        scene,
-        pos: Pos2::new(200.0, 0.0),
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::new(200.0, 0.0),
+        },
+        input: None,
     });
     let number = add_intrinsic(&mut editor, scene, "input.number", Pos2::new(0.0, 200.0));
     let output = add_intrinsic(&mut editor, scene, "output.image", Pos2::new(400.0, 0.0));
     let sort = editor.node(AddNode {
         placing: built_in("table.sort").into(),
-        scene,
-        pos: Pos2::new(200.0, 200.0),
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::new(200.0, 200.0),
+        },
+        input: None,
     });
     assert_eq!(family(&editor, sort), Family::Unbound);
     assert_eq!(family(&editor, generator), Family::Images);

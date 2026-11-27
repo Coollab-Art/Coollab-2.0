@@ -16,7 +16,6 @@ use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
 use crate::document::{NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
-use crate::node_graph::NodesMenuContext;
 use crate::placeable;
 use crate::placeable::PlaceAt;
 use crate::scene_library::LibraryFileChange;
@@ -56,8 +55,11 @@ fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
 fn place_spray(editor: &mut TestEditor, scene: SceneId) -> NodeId {
     let spray = editor.node(AddNode {
         placing: entry_id(SPRAY).into(),
-        scene,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor.settle();
     spray
@@ -144,7 +146,7 @@ fn a_placed_rule_is_named_without_its_extension() {
 #[test]
 fn the_nodes_menu_offers_rules_only_in_a_particle_scene() {
     let mut editor = TestEditor::new();
-    let open = |editor: &mut TestEditor| open_nodes_menu(editor, NodesMenuContext::Place);
+    let open = |editor: &mut TestEditor| open_nodes_menu(editor, None);
     open(&mut editor);
     assert!(is_shown(&editor, "generator"));
     assert!(!is_shown(&editor, "spray"));
@@ -166,7 +168,7 @@ fn the_nodes_menu_offers_the_shipped_rules_in_a_particle_scene() {
         .collect();
     assert!(names.len() >= 20, "{names:?}");
     add_particle_scene(&mut editor);
-    open_nodes_menu(&mut editor, NodesMenuContext::Place);
+    open_nodes_menu(&mut editor, None);
     for name in &names {
         assert!(is_shown(&editor, name), "{name}");
     }
@@ -187,8 +189,11 @@ fn never_die_and_init_lifetime_turn_each_other_off() {
     let particles = add_particle_scene(&mut editor);
     editor.node(AddNode {
         placing: named("Spawn at Rate").into(),
-        scene: particles,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     for (placed, placing) in [
         ("Init Lifetime", "Never Die"),
@@ -196,8 +201,11 @@ fn never_die_and_init_lifetime_turn_each_other_off() {
     ] {
         let node = editor.node(AddNode {
             placing: named(placed).into(),
-            scene: particles,
-            pos: Pos2::ZERO,
+            place_at: PlaceAt::Free {
+                scene: particles,
+                top_left: Pos2::ZERO,
+            },
+            input: None,
         });
         editor.settle();
         let rule = (editor.scene_library().find(&named(placing)))
@@ -251,8 +259,11 @@ fn a_node_graph_refuses_a_rule() {
     let graph = editor.shown_scene();
     let placed = editor.run_command(AddNode {
         placing: entry_id(SPRAY).into(),
-        scene: graph,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: graph,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     assert!(matches!(placed, Ok(CommandCompletion::Unavailable { .. })));
     assert!(editor.shown_graph().nodes().next().is_none());
@@ -363,13 +374,19 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
         .unwrap();
     let sprites = editor.node(AddNode {
         placing: LibraryEntryId::built_in(sprites_scene).into(),
-        scene: particles,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     let number = editor.node(AddNode {
         placing: Placing::Intrinsic("input.number".to_owned()),
-        scene: particles,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
 
     let pins = editor
@@ -416,8 +433,11 @@ fn a_wire_into_a_renderer_s_particles_input_is_accepted() {
         .unwrap();
     let sprites = editor.node(AddNode {
         placing: LibraryEntryId::built_in(sprites_scene).into(),
-        scene: particles,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     let table = new_table_of_positions(&mut editor, particles);
     let wire = graph::Connect {
@@ -458,8 +478,11 @@ fn a_pool_exports_and_renders() {
         .unwrap();
     let sprites = editor.node(AddNode {
         placing: LibraryEntryId::built_in(sprites_scene).into(),
-        scene: particles,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor
         .run_command(preview::ShowNode {
@@ -500,8 +523,11 @@ fn the_inspector_button_triggers_an_event_for_one_step() {
     let particles = add_particle_scene(&mut editor);
     let burst = editor.node(AddNode {
         placing: spawn_burst.into(),
-        scene: particles,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor.settle();
     let is_lit = |editor: &mut TestEditor| {
@@ -551,8 +577,11 @@ fn a_particle_scene_is_placed_in_another_as_a_scene_or_a_pack_but_never_in_one_i
     let role_of = |editor: &mut TestEditor, placing: Placing| {
         let node = editor.node(AddNode {
             placing,
-            scene: second,
-            pos: Pos2::ZERO,
+            place_at: PlaceAt::Free {
+                scene: second,
+                top_left: Pos2::ZERO,
+            },
+            input: None,
         });
         editor.settle();
         (editor.document().node(node).unwrap().payload)
@@ -571,8 +600,11 @@ fn a_particle_scene_is_placed_in_another_as_a_scene_or_a_pack_but_never_in_one_i
     assert!(!offered(&editor, Placing::Pack(second), first));
     let placed = editor.run_command(AddNode {
         placing: Placing::Pack(second),
-        scene: first,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: first,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     assert!(matches!(placed, Ok(CommandCompletion::Unavailable { .. })));
 }
@@ -738,8 +770,11 @@ fn place_particles_previewed(
     editor.run_command(scene::Show { scene: graph }).unwrap();
     let placed = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(particles)),
-        scene: graph,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: graph,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor
         .run_command(preview::ShowNode { node: Some(placed) })
@@ -781,15 +816,21 @@ fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
         .unwrap();
     editor.node(AddNode {
         placing: LibraryEntryId::built_in(sprites_scene).into(),
-        scene: particles,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     let inner = editor.add_blank_graph_scene();
     let placed = place_particles_previewed(&mut editor, inner, particles);
     let output = editor.node(AddNode {
         placing: Placing::Intrinsic("output.image".to_owned()),
-        scene: inner,
-        pos: Pos2::new(400.0, 0.0),
+        place_at: PlaceAt::Free {
+            scene: inner,
+            top_left: Pos2::new(400.0, 0.0),
+        },
+        input: None,
     });
     editor
         .run_command(graph::Connect {
@@ -807,8 +848,11 @@ fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
     editor.run_command(scene::Show { scene: shown }).unwrap();
     let outer = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(inner)),
-        scene: shown,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: shown,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor
         .run_command(preview::ShowNode { node: Some(outer) })
@@ -865,8 +909,11 @@ fn a_particle_scene_wired_to_a_graph_output_renders() {
                 let spray = place_spray(&mut editor, particles);
                 let speed = editor.node(AddNode {
                     placing: Placing::Intrinsic("input.number".to_owned()),
-                    scene: particles,
-                    pos: Pos2::ZERO,
+                    place_at: PlaceAt::Free {
+                        scene: particles,
+                        top_left: Pos2::ZERO,
+                    },
+                    input: None,
                 });
                 editor
                     .run_command(graph::Connect {
@@ -892,8 +939,11 @@ fn a_particle_scene_wired_to_a_graph_output_renders() {
             editor.run_command(scene::Show { scene: shown }).unwrap();
             let outer = editor.node(AddNode {
                 placing: Placing::Scene(SceneToRun::Scene(graph)),
-                scene: shown,
-                pos: Pos2::ZERO,
+                place_at: PlaceAt::Free {
+                    scene: shown,
+                    top_left: Pos2::ZERO,
+                },
+                input: None,
             });
             editor
                 .run_command(preview::ShowNode { node: Some(outer) })
@@ -940,14 +990,20 @@ fn a_particle_scene_with_no_renderer_draws_its_particles_as_sprites() {
     editor.run_command(scene::Show { scene: graph }).unwrap();
     let placed = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(particles)),
-        scene: graph,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: graph,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     let sprites = place_sprites(&mut editor, graph);
     let output = editor.node(AddNode {
         placing: Placing::Intrinsic("output.image".to_owned()),
-        scene: graph,
-        pos: Pos2::new(400.0, 0.0),
+        place_at: PlaceAt::Free {
+            scene: graph,
+            top_left: Pos2::new(400.0, 0.0),
+        },
+        input: None,
     });
     for (from, from_output, to, to_input) in [
         (placed, "particles", sprites, "particles"),
@@ -989,8 +1045,11 @@ fn place_sprites(editor: &mut TestEditor, scene: SceneId) -> NodeId {
         .unwrap();
     editor.node(AddNode {
         placing: LibraryEntryId::built_in(sprites).into(),
-        scene,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     })
 }
 
@@ -1018,13 +1077,19 @@ fn graph_scene_showing(editor: &mut TestEditor, particles: SceneId) -> SceneId {
     editor.run_command(scene::Show { scene: graph }).unwrap();
     let placed = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(particles)),
-        scene: graph,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: graph,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     let output = editor.node(AddNode {
         placing: Placing::Intrinsic("output.image".to_owned()),
-        scene: graph,
-        pos: Pos2::new(400.0, 0.0),
+        place_at: PlaceAt::Free {
+            scene: graph,
+            top_left: Pos2::new(400.0, 0.0),
+        },
+        input: None,
     });
     editor
         .run_command(graph::Connect {
@@ -1048,8 +1113,11 @@ fn table_into_a_population(editor: &mut TestEditor, particles: SceneId) {
     let table_node = new_table_of_positions(editor, particles);
     let population = editor.node(AddNode {
         placing: Placing::Intrinsic("particles.from_table".to_owned()),
-        scene: particles,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: particles,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor
         .run_command(graph::Connect {
@@ -1127,8 +1195,11 @@ fn a_particle_scene_switches_between_an_image_generator_and_a_pack() {
     place_spray(&mut editor, host);
     let node = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(placed)),
-        scene: host,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: host,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor.settle();
     let payload = |editor: &TestEditor| editor.document().node(node).unwrap().payload.clone();
@@ -1150,8 +1221,11 @@ fn a_particle_scene_switches_between_an_image_generator_and_a_pack() {
     assert_eq!(Family::of_node(&payload(&editor)), Family::Particles);
     let in_the_graph = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(placed)),
-        scene: graph,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: graph,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     let packed_there = editor.run_command(graph::SetPlacedAs {
         node: in_the_graph,
@@ -1174,8 +1248,11 @@ fn a_pack_pasted_in_a_node_graph_runs_on_its_own() {
     let host = add_particle_scene(&mut editor);
     let pack = editor.node(AddNode {
         placing: Placing::Pack(packed),
-        scene: host,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: host,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor.settle();
     let text = editor.portable_text([pack].into());

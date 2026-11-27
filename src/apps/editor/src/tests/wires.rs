@@ -12,6 +12,7 @@ use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{AddNode, Connect, ResetWireConversion, SetWireConversion};
 use crate::document::test_support::{image_output, input};
 use crate::document::{NodeId, WirePlug, input_id, output_id};
+use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use coollab_formats::{GRAPH_UI_NODE_PIN, built_in_scenes};
 use coollab_scenes::LibraryEntryId;
@@ -40,8 +41,11 @@ fn place_built_in(editor: &mut TestEditor, id: &str, pos: Pos2) -> NodeId {
     let in_scene = editor.shown_scene();
     let node = editor.node(AddNode {
         placing: LibraryEntryId::built_in(scene).into(),
-        scene: in_scene,
-        pos,
+        place_at: PlaceAt::Free {
+            scene: in_scene,
+            top_left: pos,
+        },
+        input: None,
     });
     take_user_errors(editor, "previewed once placed, with nothing wired into it");
     node

@@ -607,8 +607,11 @@ fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> No
         .unwrap();
     let placed = editor.node(AddNode {
         placing: LibraryEntryId::built_in(scene).into(),
-        scene: editor.shown_scene(),
-        pos,
+        place_at: PlaceAt::Free {
+            scene: editor.shown_scene(),
+            top_left: pos,
+        },
+        input: None,
     });
     let table_output = editor.document().interface(table).unwrap().outputs[0]
         .contract

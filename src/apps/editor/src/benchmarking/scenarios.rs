@@ -9,6 +9,7 @@ use crate::debug_options::all_options;
 use crate::document::NodeId;
 use crate::document::test_support::{entry_id, image_output, input};
 use crate::frame_times::UiFroze;
+use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use benchmark::ScenarioMeasurements;
 use egui::{Event, Key, Modifiers, MouseWheelUnit, Pos2, Vec2};
@@ -116,8 +117,11 @@ fn set_pin_value_until_shown(sampler: &Sampler) -> Result<ScenarioMeasurements> 
     let scene = editor.shown_scene();
     let node = editor.node(AddNode {
         placing: entry_id("float_then_image.fs").into(),
-        scene,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor.settle();
     let amount = SlotId::new("amount")?;
@@ -227,8 +231,11 @@ fn large_graph() -> TestEditor {
     let place = |editor: &mut TestEditor, name: &str, pos: Pos2| {
         editor.node(AddNode {
             placing: entry_id(name).into(),
-            scene,
-            pos,
+            place_at: PlaceAt::Free {
+                scene,
+                top_left: pos,
+            },
+            input: None,
         })
     };
     let generator = place(&mut editor, "generator.fs", Pos2::new(-300.0, 0.0));

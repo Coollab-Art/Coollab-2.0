@@ -6,7 +6,6 @@
 
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, NodeId, SceneId};
-use crate::node_graph::NodesMenuContext;
 use coollab_formats::{AuthoredSceneKind, UiNodeKind, intrinsic_ui_node_entries};
 use coollab_scenes::{EntrySpot, LibraryEntryId, SceneLibrary, intrinsic_ui_node_spot, pack_spot};
 use egui::Pos2;
@@ -51,12 +50,12 @@ impl PlaceableEntry<'_> {
         )
     }
 
-    /// Whether it fits what the menu was opened for, and the pins of it that
-    /// would be wired ([`fit`]); why not otherwise, its scene refusing it
-    /// first.
-    pub fn fit(&self, document: &Document, context: NodesMenuContext) -> Result<Fits> {
+    /// Whether it may be placed - wired to `wire`, when there is one - and
+    /// the pins of it that would be wired ([`fit`]); why not otherwise, its
+    /// scene refusing it first.
+    pub fn fit(&self, document: &Document, wire: Option<WireToFit>) -> Result<Fits> {
         self.placeable_here.clone()?;
-        let Some(wire) = context.wire() else {
+        let Some(wire) = wire else {
             return Ok(Fits::default());
         };
         let interface = self
@@ -68,7 +67,9 @@ impl PlaceableEntry<'_> {
 }
 
 /// Where a new UiNode goes, and the wire it is wired to.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaceAt {
     /// Unwired, in `scene`.
@@ -78,15 +79,14 @@ pub enum PlaceAt {
         #[schemars(with = "crate::command::schema::Xy")]
         top_left: Pos2,
     },
-    /// On the loose end of `dangling`, wired to it (`graph.add_node_completing_wire`).
+    /// On the loose end of `dangling`, wired to it.
     CompletingWire {
         dangling: DanglingWire,
         /// Graph space.
         #[schemars(with = "crate::command::schema::Xy")]
         top_left: Pos2,
     },
-    /// In the middle of `wire`, the UiNodes on either side sliding apart
-    /// (`graph.add_node_into_wire`).
+    /// In the middle of `wire`, the UiNodes on either side sliding apart.
     IntoWire {
         #[schemars(with = "crate::command::schema::Wire")]
         wire: Wire<NodeId>,
@@ -97,21 +97,27 @@ pub enum PlaceAt {
 }
 
 impl PlaceAt {
-    /// Where an entry picked from the nodes menu opened for `context` at
-    /// `at`, in `scene`, goes.
-    pub fn of_menu(context: NodesMenuContext, scene: SceneId, at: Pos2) -> Self {
-        match context {
-            NodesMenuContext::Place => PlaceAt::Free {
+    /// At `at`, wired to `wire` when there is one, else free in `scene`.
+    pub fn new(scene: SceneId, at: Pos2, wire: Option<WireToFit>) -> Self {
+        match wire {
+            None => PlaceAt::Free {
                 scene,
                 top_left: at,
             },
-            NodesMenuContext::Wire(WireToFit::Dangling(dangling)) => PlaceAt::CompletingWire {
+            Some(WireToFit::Dangling(dangling)) => PlaceAt::CompletingWire {
                 dangling,
                 top_left: at,
             },
-            NodesMenuContext::Wire(WireToFit::Between(wire)) => {
-                PlaceAt::IntoWire { wire, center: at }
-            }
+            Some(WireToFit::Between(wire)) => PlaceAt::IntoWire { wire, center: at },
+        }
+    }
+
+    /// The wire the UiNode is wired to; `None` placed free.
+    pub fn wire(&self) -> Option<WireToFit> {
+        match self {
+            PlaceAt::Free { .. } => None,
+            PlaceAt::CompletingWire { dangling, .. } => Some(WireToFit::Dangling(*dangling)),
+            PlaceAt::IntoWire { wire, .. } => Some(WireToFit::Between(*wire)),
         }
     }
 

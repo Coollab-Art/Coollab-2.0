@@ -8,6 +8,7 @@ use crate::command::commands;
 use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::NodeId;
 use crate::document::test_support::{GENERATOR, entry_id, image_output, input, wire};
+use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::{Key, Modifiers, Pos2};
 use egui_noodle::Wire;
@@ -20,8 +21,11 @@ fn add(editor: &mut TestEditor, name: &str) -> NodeId {
 fn add_command(editor: &TestEditor, name: &str) -> Box<dyn Command> {
     Box::new(commands::graph::AddNode {
         placing: entry_id(name).into(),
-        scene: editor.shown_scene(),
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: editor.shown_scene(),
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     })
 }
 
@@ -148,8 +152,11 @@ fn an_undo_shows_the_scene_it_edited_not_one_placing_it() {
         .unwrap();
     editor.node(commands::graph::AddNode {
         placing: commands::Placing::Scene(commands::SceneToRun::Scene(child)),
-        scene: parent,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene: parent,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     add_intrinsic(&mut editor, child, "input.number", Pos2::ZERO);
     editor
@@ -189,10 +196,12 @@ fn inserting_a_node_into_a_wire_undoes_in_one_step() {
     connect(&mut editor, a, c, "input_image");
     let before = (nodes(&editor), wires(&editor));
 
-    let b = editor.node(commands::graph::AddNodeIntoWire {
+    let b = editor.node(commands::graph::AddNode {
         placing: entry_id("float_then_image.fs").into(),
-        wire: wire(a, c, "input_image"),
-        center: Pos2::new(100.0, 0.0),
+        place_at: PlaceAt::IntoWire {
+            wire: wire(a, c, "input_image"),
+            center: Pos2::new(100.0, 0.0),
+        },
         input: None,
     });
     assert_eq!(

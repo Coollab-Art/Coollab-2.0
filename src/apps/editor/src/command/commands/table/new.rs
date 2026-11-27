@@ -1,5 +1,5 @@
 use super::new_id;
-use crate::command::commands::graph::{place_node, require_place_at};
+use crate::command::commands::graph::{add_node, require_place_at};
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -70,7 +70,12 @@ impl Command for New {
             let placed_in = (place_at.scene(ctx.document)).internal_context(
                 "placing a new table where nothing is, which availability refuses",
             )?;
-            let id = place_node(ctx, &Placing::Scene(SceneToRun::Scene(scene)), place_at)?;
+            let id = add_node(
+                ctx,
+                &Placing::Scene(SceneToRun::Scene(scene)),
+                place_at,
+                None,
+            )?;
             ctx.node_graph.show_scene(placed_in);
             ctx.node_graph.select_only(id);
             node = Some(id);

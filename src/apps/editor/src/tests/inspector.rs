@@ -7,6 +7,7 @@ use crate::command::commands::graph::{AddNode, SetEditingSpec, SetPinValue};
 use crate::command::commands::{Placing, canvas, preview};
 use crate::document::{NodeId, input_id};
 use crate::number_widget::POINTS_PER_CM;
+use crate::placeable::PlaceAt;
 use crate::test_harness::{TestEditor, primary_button};
 use coollab_formats::VALUE_INPUT;
 use egui::accesskit::{Action, ActionData, ActionRequest, Role};
@@ -21,8 +22,11 @@ fn place_value(editor: &mut TestEditor, id: &str) -> NodeId {
     let scene = editor.shown_scene();
     let node = editor.node(AddNode {
         placing: Placing::Intrinsic(id.to_owned()),
-        scene,
-        pos: Pos2::ZERO,
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
     });
     editor
         .run_command(preview::ShowNode { node: Some(node) })

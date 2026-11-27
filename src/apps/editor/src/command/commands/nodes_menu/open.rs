@@ -3,36 +3,29 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
+use crate::node_graph::NodesMenuRequest;
+use crate::placeable::{PlaceAt, WireToFit};
 use egui::Pos2;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{OptionExt, Result};
 
 /// Open the nodes menu. Its own command because opening it is its own user
-/// action - what the picked node then does is `context`'s business, and is a
-/// separate command the menu issues (`AddNode`, `AddNodeCompletingWire`,
-/// `AddNodeIntoWire`). Touches only view state, so it is not undoable,
+/// action - placing the picked node is a separate command the menu issues
+/// (`graph.add_node`). Touches only view state, so it is not undoable,
 /// which falls out of it producing no edits.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Default, Deserialize, JsonSchema)]
 pub struct Open {
-    /// What the picked node should do.
-    pub context: NodesMenuContext,
-    /// Graph space: where the picked node goes. `None` - a key or the
-    /// palette has no position - puts it under the pointer if the pointer is
-    /// over the canvas, and at the centre of the view otherwise.
+    /// The wire the picked node is wired to; placed unwired without one.
+    #[serde(default)]
+    pub wire: Option<WireToFit>,
+    /// Graph space: where the picked node goes - its top-left corner, its
+    /// centre when it goes into a wire. `None` - a key or the palette has
+    /// no position - puts it under the pointer if the pointer is over the
+    /// canvas, and at the centre of the view otherwise.
     #[schemars(with = "Option<schema::Xy>")]
+    #[serde(default)]
     pub at: Option<Pos2>,
-}
-
-/// To place a UiNode, wherever the pointer is: what a key binding issues.
-impl Default for Open {
-    fn default() -> Self {
-        Self {
-            context: NodesMenuContext::Place,
-            at: None,
-        }
-    }
 }
 
 impl Command for Open {
@@ -41,16 +34,15 @@ impl Command for Open {
             .node_graph
             .shown_scene(ctx.document)
             .internal_context("opening the nodes menu with no scene, which availability refuses")?;
+        let at = self.at.unwrap_or_else(|| {
+            let canvas = &ctx.node_graph.canvas;
+            canvas
+                .hovered()
+                .pos
+                .unwrap_or_else(|| canvas.layout().viewport.center())
+        });
         *ctx.nodes_menu_request = Some(NodesMenuRequest {
-            context: self.context,
-            scene,
-            at: self.at.unwrap_or_else(|| {
-                let canvas = &ctx.node_graph.canvas;
-                canvas
-                    .hovered()
-                    .pos
-                    .unwrap_or_else(|| canvas.layout().viewport.center())
-            }),
+            place_at: PlaceAt::new(scene, at, self.wire),
         });
         Ok(CommandOutput::Nothing.into())
     }

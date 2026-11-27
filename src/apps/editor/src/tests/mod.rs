@@ -44,7 +44,7 @@ use crate::command::commands::graph::{AddNode, Connect};
 use crate::command::commands::preview::ShowNode;
 use crate::document::test_support::{entry_id, image_output, input, isf_entry};
 use crate::document::{NodeId, SceneId};
-use crate::node_graph::NodesMenuContext;
+use crate::placeable::{PlaceAt, WireToFit};
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use egui::{Modifiers, PointerButton, Pos2};
@@ -59,8 +59,11 @@ fn place(editor: &mut TestEditor, name: &str, pos: Pos2) -> NodeId {
     let scene = editor.shown_scene();
     let node = editor.node(AddNode {
         placing: entry_id(name).into(),
-        scene,
-        pos,
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: pos,
+        },
+        input: None,
     });
     preview(editor, node);
     node
@@ -198,14 +201,17 @@ fn is_shown(editor: &TestEditor, label: &str) -> bool {
 fn add_intrinsic(editor: &mut TestEditor, scene: SceneId, id: &str, pos: Pos2) -> NodeId {
     editor.node(AddNode {
         placing: Placing::Intrinsic(id.to_owned()),
-        scene,
-        pos,
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: pos,
+        },
+        input: None,
     })
 }
 
-fn open_nodes_menu(editor: &mut TestEditor, context: NodesMenuContext) {
+fn open_nodes_menu(editor: &mut TestEditor, wire: Option<WireToFit>) {
     editor
-        .run_command(crate::command::commands::nodes_menu::Open { context, at: None })
+        .run_command(crate::command::commands::nodes_menu::Open { wire, at: None })
         .unwrap();
     editor.settle();
 }

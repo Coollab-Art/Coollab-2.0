@@ -28,7 +28,7 @@ use crate::project::Origins;
 use crate::theme::Theme;
 use crate::widgets::{self, Enabled};
 use coollab_formats::sort_in_interface_order;
-use egui::{Key, Modifiers, Pos2, Stroke, Ui, Vec2};
+use egui::{Key, Modifiers, Stroke, Ui, Vec2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Selection,
     keyboard_is_free,
@@ -292,13 +292,13 @@ impl NodeGraphState {
             match event {
                 CanvasEvent::ContextMenuRequested { pos } => {
                     commands.push(commands::nodes_menu::Open {
-                        context: NodesMenuContext::Place,
+                        wire: None,
                         at: Some(pos),
                     });
                 }
                 CanvasEvent::WireDropped { from, pos } => {
                     commands.push(commands::nodes_menu::Open {
-                        context: NodesMenuContext::Wire(WireToFit::Dangling(match from {
+                        wire: Some(WireToFit::Dangling(match from {
                             AnyPin::Out(pin) => DanglingWire::FromOutput(pin),
                             AnyPin::In(pin) => DanglingWire::ToInput(pin),
                         })),
@@ -307,7 +307,7 @@ impl NodeGraphState {
                 }
                 CanvasEvent::WireInsertRequested { wire, pos } => {
                     commands.push(commands::nodes_menu::Open {
-                        context: NodesMenuContext::Wire(WireToFit::Between(wire)),
+                        wire: Some(WireToFit::Between(wire)),
                         at: Some(pos),
                     });
                 }
@@ -648,8 +648,11 @@ impl NodeGraphState {
         {
             commands.push(commands::graph::AddNode {
                 placing: (*placing).clone(),
-                scene,
-                pos: at,
+                place_at: PlaceAt::Free {
+                    scene,
+                    top_left: at,
+                },
+                input: None,
             });
         }
         let files: Vec<PathBuf> = ui.input(|input| {
@@ -799,31 +802,8 @@ fn single<T: Ord>(set: &BTreeSet<T>) -> Option<&T> {
     if set.len() == 1 { set.first() } else { None }
 }
 
-/// The nodes menu is open, and this is what the UiNode the user picks will do.
+/// The nodes menu is open, and this is where the UiNode the user picks goes.
 #[derive(Clone, Copy)]
 pub struct NodesMenuRequest {
-    pub context: NodesMenuContext,
-    /// Where a placed UiNode goes.
-    pub scene: SceneId,
-    /// Graph space: where the picked UiNode goes.
-    pub at: Pos2,
-}
-
-/// What a UiNode picked from the menu does once placed.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema)]
-pub enum NodesMenuContext {
-    /// Just placed - a right-click on empty canvas, or the palette.
-    Place,
-    /// Wired as the wire the menu was opened from asks.
-    Wire(WireToFit),
-}
-
-impl NodesMenuContext {
-    /// The wire an entry is offered for; `None` for one just placed.
-    pub fn wire(&self) -> Option<WireToFit> {
-        match self {
-            NodesMenuContext::Place => None,
-            NodesMenuContext::Wire(wire) => Some(*wire),
-        }
-    }
+    pub place_at: PlaceAt,
 }

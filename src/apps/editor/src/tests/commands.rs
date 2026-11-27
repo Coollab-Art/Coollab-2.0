@@ -6,7 +6,7 @@ use crate::command::commands::{canvas, graph, history, preview, tasks};
 use crate::command::{CommandCompletion, CommandOutput, Refusal};
 use crate::document::test_support::{entry_id, image_output, wire};
 use crate::document::{input_id, output_id};
-use crate::placeable::DanglingWire;
+use crate::placeable::{DanglingWire, PlaceAt};
 use crate::test_harness::TestEditor;
 use egui::{Pos2, Vec2};
 use std::collections::BTreeSet;
@@ -47,10 +47,12 @@ fn a_node_added_on_a_dangling_wire_is_wired_to_it() {
     editor.add_blank_graph_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
 
-    let added = editor.node(graph::AddNodeCompletingWire {
+    let added = editor.node(graph::AddNode {
         placing: entry_id("post.fs").into(),
-        pos: Pos2::new(300.0, 0.0),
-        dangling: DanglingWire::FromOutput(image_output(generator)),
+        place_at: PlaceAt::CompletingWire {
+            dangling: DanglingWire::FromOutput(image_output(generator)),
+            top_left: Pos2::new(300.0, 0.0),
+        },
         input: None,
     });
 

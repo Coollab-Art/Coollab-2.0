@@ -4,7 +4,6 @@
 use super::{is_shown, nodes, open_nodes_menu as open, place, set_sidecar as describe};
 use crate::command::commands::scene;
 use crate::document::test_support::{image_output, input};
-use crate::node_graph::NodesMenuContext;
 use crate::nodes_menu::IMPORT_IMAGE_FILES;
 use crate::placeable::{DanglingWire, WireToFit};
 use crate::test_harness::TestEditor;
@@ -40,12 +39,12 @@ fn a_search_finds_an_entry_by_category_and_by_keyword() {
             ..EntryMetadata::default()
         },
     );
-    open(&mut editor, NodesMenuContext::Place);
+    open(&mut editor, None);
     search(&mut editor, "glowing");
     assert!(is_shown(&editor, "generator"));
     editor.ui().key_press(Key::Escape);
     editor.settle();
-    open(&mut editor, NodesMenuContext::Place);
+    open(&mut editor, None);
     search(&mut editor, "+");
     assert!(is_shown(&editor, "post"));
 }
@@ -55,7 +54,7 @@ fn a_search_finds_an_entry_by_category_and_by_keyword() {
 #[test]
 fn a_search_by_an_image_extension_finds_the_import_of_image_files() {
     let mut editor = TestEditor::new();
-    open(&mut editor, NodesMenuContext::Place);
+    open(&mut editor, None);
     search(&mut editor, "exr");
     assert!(is_shown(&editor, IMPORT_IMAGE_FILES));
 }
@@ -68,7 +67,7 @@ fn the_import_of_image_files_is_offered_for_a_wire_an_image_can_feed() {
     editor.add_blank_graph_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
-    let into_post = NodesMenuContext::Wire(WireToFit::Dangling(DanglingWire::ToInput(input(
+    let into_post = Some(WireToFit::Dangling(DanglingWire::ToInput(input(
         post,
         "input_image",
     ))));
@@ -76,9 +75,9 @@ fn the_import_of_image_files_is_offered_for_a_wire_an_image_can_feed() {
     assert!(is_shown(&editor, IMPORT_IMAGE_FILES));
     editor.ui().key_press(Key::Escape);
     editor.settle();
-    let out_of_generator = NodesMenuContext::Wire(WireToFit::Dangling(DanglingWire::FromOutput(
-        image_output(generator),
-    )));
+    let out_of_generator = Some(WireToFit::Dangling(DanglingWire::FromOutput(image_output(
+        generator,
+    ))));
     open(&mut editor, out_of_generator);
     assert!(!is_shown(&editor, IMPORT_IMAGE_FILES));
 }
@@ -87,7 +86,7 @@ fn the_import_of_image_files_is_offered_for_a_wire_an_image_can_feed() {
 #[test]
 fn an_entry_in_several_places_is_listed_once_in_a_search() {
     let mut editor = TestEditor::new();
-    open(&mut editor, NodesMenuContext::Place);
+    open(&mut editor, None);
     search(&mut editor, "sprites");
     assert_eq!(editor.ui().query_all_by_label("Sprites").count(), 1);
 }
@@ -99,9 +98,9 @@ fn a_dropped_image_wire_hides_generators_and_greys_them_in_a_search() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
-    let dragged = NodesMenuContext::Wire(WireToFit::Dangling(DanglingWire::FromOutput(
-        image_output(generator),
-    )));
+    let dragged = Some(WireToFit::Dangling(DanglingWire::FromOutput(image_output(
+        generator,
+    ))));
     // What the canvas labels so, besides the menu.
     let on_the_canvas = editor.ui().query_all_by_label("generator").count();
     let listed =
@@ -120,7 +119,7 @@ fn a_dropped_image_wire_hides_generators_and_greys_them_in_a_search() {
 fn picking_from_a_search_places_the_entry() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
-    open(&mut editor, NodesMenuContext::Place);
+    open(&mut editor, None);
     search(&mut editor, "post");
     editor.ui().key_press(Key::Enter);
     editor.settle();
@@ -161,7 +160,7 @@ fn editing_a_scene_s_categories_moves_it_in_the_menu() {
 fn the_inputs_and_outputs_tab_places_the_ui_node_it_draws() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
-    open(&mut editor, NodesMenuContext::Place);
+    open(&mut editor, None);
     super::click_label(&mut editor, "Inputs & Outputs");
     assert!(is_shown(&editor, "Number Input"));
     super::click_label(&mut editor, "Number Input");
@@ -175,18 +174,18 @@ fn the_menu_opens_on_the_wire_s_tab_else_on_the_one_last_clicked() {
     let mut editor = TestEditor::new();
     editor.add_blank_graph_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
-    open(&mut editor, NodesMenuContext::Place);
+    open(&mut editor, None);
     super::click_label(&mut editor, "Inputs & Outputs");
     editor.ui().key_press(Key::Escape);
     editor.settle();
-    let dragged = NodesMenuContext::Wire(WireToFit::Dangling(DanglingWire::FromOutput(
-        image_output(generator),
-    )));
+    let dragged = Some(WireToFit::Dangling(DanglingWire::FromOutput(image_output(
+        generator,
+    ))));
     open(&mut editor, dragged);
     assert!(is_shown(&editor, "post"), "an image wire opens on Images");
     editor.ui().key_press(Key::Escape);
     editor.settle();
-    open(&mut editor, NodesMenuContext::Place);
+    open(&mut editor, None);
     assert!(
         is_shown(&editor, "Number Input"),
         "back on the tab last clicked"
@@ -198,7 +197,7 @@ fn the_menu_opens_on_the_wire_s_tab_else_on_the_one_last_clicked() {
 #[test]
 fn a_node_graph_s_particles_tab_creates_a_particle_scene() {
     let mut editor = TestEditor::new();
-    open(&mut editor, NodesMenuContext::Place);
+    open(&mut editor, None);
     super::click_label(&mut editor, "Particles");
     super::click_label(&mut editor, "Create a 2D particle scene");
     let shown = editor.shown_scene();

@@ -1,4 +1,4 @@
-use crate::command::commands::graph::{place_node, require_place_at};
+use crate::command::commands::graph::{add_node, require_place_at};
 use crate::command::commands::{Placing, SceneToRun, add_copy};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -43,7 +43,7 @@ impl Command for AddImported {
             let scene = (place_at.scene(ctx.document)).internal_context(
                 "placing imported scenes where nothing is, which availability refuses",
             )?;
-            let first = place_node(ctx, &placing(*first), place_at)?;
+            let first = add_node(ctx, &placing(*first), place_at, None)?;
             // Where it went, which a wire it went into decides.
             let first_pos = (ctx.document.node(first).map(|node| node.pos))
                 .internal_context("an imported scene's node is gone once placed")?;
@@ -51,7 +51,7 @@ impl Command for AddImported {
             for (index, other) in others.iter().enumerate() {
                 let top_left = first_pos + egui::vec2((index + 1) as f32 * SPACING, 0.0);
                 let beside = PlaceAt::Free { scene, top_left };
-                nodes.push(place_node(ctx, &placing(*other), beside)?);
+                nodes.push(add_node(ctx, &placing(*other), beside, None)?);
             }
             ctx.node_graph.show_scene(scene);
             ctx.node_graph.set_selection(Selection::of_nodes(nodes));

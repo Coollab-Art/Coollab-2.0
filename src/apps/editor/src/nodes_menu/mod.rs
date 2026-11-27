@@ -17,7 +17,7 @@ use crate::command::{CommandQueue, commands};
 use crate::document::{
     AuthoredSceneSpec, Document, EntryInProject, PlacingRule, SceneId, UiNode, imagined_node,
 };
-use crate::node_graph::{GraphContent, NodesMenuContext, NodesMenuRequest, canvas_style};
+use crate::node_graph::{GraphContent, NodesMenuRequest, canvas_style};
 use crate::placeable::{self, DanglingWire, Fits, PlaceAt, WireToFit};
 use crate::theme::Theme;
 use crate::type_colors::Family;
@@ -133,14 +133,14 @@ struct EntriesKey {
     document: u64,
     library: u64,
     into: SceneId,
-    context: NodesMenuContext,
+    wire: Option<WireToFit>,
 }
 
 /// What the menu remembers for the session, in egui's memory.
 #[derive(Clone, Default)]
 struct MenuMemory {
     /// What the menu was last opened for: opening it anew clears the search.
-    opened_for: Option<(SceneId, egui::Pos2)>,
+    opened_for: Option<PlaceAt>,
     query: String,
     /// The fitting search result Enter places: the top one again as the
     /// query changes.
@@ -179,28 +179,34 @@ pub fn show_nodes_menu_modal(
     commands: &mut CommandQueue,
     theme: Theme,
 ) {
-    let Some(NodesMenuRequest { context, scene, at }) = *request else {
+    let Some(NodesMenuRequest { place_at }) = *request else {
         return;
     };
+    // The wire it was opened for went away, a peer deleting its UiNode.
+    let Some(scene) = place_at.scene(document) else {
+        *request = None;
+        return;
+    };
+    let wire = place_at.wire();
     let entries_key = EntriesKey {
         document: document.revision(),
         library: scene_library.revision(),
         into: scene,
-        context,
+        wire,
     };
     let entries = cached(
         ctx,
         egui::Id::new("nodes_menu_entries"),
         entries_key.clone(),
-        || Arc::new(menu_entries(document, scene_library, scene, context)),
+        || Arc::new(menu_entries(document, scene_library, scene, wire)),
     );
     let memory_id = egui::Id::new("nodes_menu_memory");
     let mut memory: MenuMemory = ctx
         .data(|data| data.get_temp(memory_id))
         .unwrap_or_default();
-    let just_opened = memory.opened_for != Some((scene, at));
+    let just_opened = memory.opened_for != Some(place_at);
     if just_opened {
-        memory.opened_for = Some((scene, at));
+        memory.opened_for = Some(place_at);
         memory.query.clear();
         memory.selected = 0;
         memory.main_tab = None;
@@ -252,12 +258,14 @@ pub fn show_nodes_menu_modal(
     }
     *request = None;
     match action {
-        Some(MenuAction::Place { placing, input }) => {
-            push_placing(commands, context, scene, at, placing, input);
-        }
+        Some(MenuAction::Place { placing, input }) => commands.push(commands::graph::AddNode {
+            placing,
+            place_at,
+            input,
+        }),
         Some(MenuAction::ImportImageFiles) => commands.push(commands::project::ImportDialog {
             filter: FileFilter::Images,
-            place_at: Some(PlaceAt::of_menu(context, scene, at)),
+            place_at: Some(place_at),
         }),
         Some(MenuAction::Reveal(placing)) => {
             commands.push(commands::scene::RevealFile { placing });
@@ -271,51 +279,19 @@ pub fn show_nodes_menu_modal(
     }
 }
 
-/// The command placing `placing` for what the menu was opened for.
-fn push_placing(
-    commands: &mut CommandQueue,
-    context: NodesMenuContext,
-    scene: SceneId,
-    at: egui::Pos2,
-    placing: Placing,
-    input: Option<SlotId>,
-) {
-    match PlaceAt::of_menu(context, scene, at) {
-        PlaceAt::Free { scene, top_left } => commands.push(commands::graph::AddNode {
-            placing,
-            scene,
-            pos: top_left,
-        }),
-        PlaceAt::CompletingWire { dangling, top_left } => {
-            commands.push(commands::graph::AddNodeCompletingWire {
-                placing,
-                pos: top_left,
-                dangling,
-                input,
-            })
-        }
-        PlaceAt::IntoWire { wire, center } => commands.push(commands::graph::AddNodeIntoWire {
-            placing,
-            wire,
-            center,
-            input,
-        }),
-    }
-}
-
 /// The menu's entries, worked out once per [`EntriesKey`], never per frame.
 fn menu_entries(
     document: &Document,
     library: &SceneLibrary,
     into: SceneId,
-    context: NodesMenuContext,
+    wire: Option<WireToFit>,
 ) -> Vec<MenuEntry> {
     let placed_in = document.scene(into).and_then(EntryInProject::authored_spec);
     let mut entries: Vec<MenuEntry> = placeable::entries(document, library, into)
         .into_iter()
         .map(|entry| MenuEntry {
             as_placed: intrinsic_as_placed(document, &entry.placing, placed_in),
-            fit: entry.fit(document, context),
+            fit: entry.fit(document, wire),
             belongs_to_project: entry.belongs_to_project(),
             has_file: placeable::file_of(document, library, &entry.placing).is_some(),
             search_keys: search::search_keys(entry.name, entry.metadata, &entry.spots),
@@ -329,7 +305,7 @@ fn menu_entries(
             pick: Pick::Place(entry.placing),
         })
         .collect();
-    entries.push(import_image_files_entry(document, into, context));
+    entries.push(import_image_files_entry(document, into, wire));
     entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
     entries
 }
@@ -340,7 +316,7 @@ fn menu_entries(
 fn import_image_files_entry(
     document: &Document,
     into: SceneId,
-    context: NodesMenuContext,
+    wire: Option<WireToFit>,
 ) -> MenuEntry {
     let metadata = EntryMetadata {
         categories: BTreeSet::new(),
@@ -363,7 +339,7 @@ fn import_image_files_entry(
         .verify_may_place_entry_of_kind(into, EntryKind::Scene)
         // Pins that don't load refuse it everywhere: they are all it places.
         .and_then(|()| interface.as_ref().map_err(Clone::clone))
-        .and_then(|interface| match context.wire() {
+        .and_then(|interface| match wire {
             None => Ok(Fits::default()),
             Some(wire) => placeable::fit(document, interface, wire),
         });
@@ -498,10 +474,7 @@ impl MenuView<'_> {
 
     /// The main tab of the type of the wire the menu was opened for.
     fn wire_main_tab(&self) -> Option<MainTab> {
-        let NodesMenuContext::Wire(wire) = self.entries_key.context else {
-            return None;
-        };
-        let wire_type = match wire {
+        let wire_type = match self.entries_key.wire? {
             WireToFit::Dangling(DanglingWire::FromOutput(from))
             | WireToFit::Between(Wire { from, .. }) => self.document.output_type(from)?,
             WireToFit::Dangling(DanglingWire::ToInput(to)) => self.document.input_type(to)?,
