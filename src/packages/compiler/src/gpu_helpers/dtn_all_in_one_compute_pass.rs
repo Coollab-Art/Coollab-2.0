@@ -97,7 +97,8 @@ impl DtnAllInOneComputePass {
     /// buffer as a `Buffer` of what its array holds), and each binding the shader writes an
     /// output named after it. Errs on a duplicate input name or a shader with
     /// no single `@compute` entry point. `texture_reads` says what each
-    /// texture it samples reads, and errs when one is undeclared.
+    /// texture it samples reads, and errs when one is undeclared. The WGSL is
+    /// ours: a user's goes through `parse_validated_wgsl` first.
     pub fn new(compute_wgsl: &str, texture_reads: TextureReads) -> Result<Self> {
         let module = parse_wgsl_we_wrote(compute_wgsl, "the compute shader")?;
         let workgroup_size = reflect_compute_workgroup_size(&module)?;

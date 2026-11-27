@@ -255,9 +255,10 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<DataGraph>
         )
     };
 
-    // TODO(Shadertoy) switch the shader code from WGSL to ShaderSource::Naga (or keep
-    // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
-    // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
+    // TODO(Shadertoy) avoid the WGSL roundtrip once our naga fork matches wgpu's naga
+    // version: hand the runtime the GLSL, for its `create_shader_module` to lower
+    // and check, which keeps a source wgpu can show in errors and graphics debuggers
+    // (a `ShaderSource::Naga` module has none).
     let fragment_wgsl = task
         .cpu(move || {
             let fragment_module = glsl_to_naga_module(

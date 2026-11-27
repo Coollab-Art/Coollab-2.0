@@ -16,19 +16,16 @@ pub struct OpShaderModule {
 impl Execute for OpShaderModule {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let label = ctx.op_label()?;
-        match self.language {
-            ShaderLanguage::Wgsl => {}
-            // TODO(Shader) Wire Vulkan-GLSL: compile GLSL -> naga -> ShaderSource
-            // once the naga fork is bumped to match wgpu's naga (the frontend's
-            // `glsl` module would move into the runtime). `stage` feeds that path.
-            // See `101-MakeShader and MakeRenderPipeline Nodes.md`.
-            ShaderLanguage::VulkanGlsl => {
-                return Err(unsupported_error!("Vulkan-GLSL shaders").fix("write it in WGSL"));
-            }
-        }
+        // TODO(Shader) Wire Vulkan-GLSL: compile GLSL -> naga -> ShaderSource
+        // once the naga fork is bumped to match wgpu's naga (the frontend's
+        // `glsl` module would move into the runtime). `stage` feeds that path.
+        // See `101-MakeShader and MakeRenderPipeline Nodes.md`.
+        let ShaderLanguage::Wgsl = self.language else {
+            return Err(unsupported_error!("Vulkan-GLSL shaders").fix("write it in WGSL"));
+        };
 
-        // `catch_errors` surfaces wgpu's async errors, which `create_shader_module` alone would
-        // not (see `27-Wgpu Error Handling.md`).
+        // `catch_errors` surfaces wgpu's validation errors, which wgpu reports asynchronously
+        // rather than through a `Result` (see `27-Wgpu Error Handling.md`).
         let gpu = ctx.shared.gpu;
         let module = gpu.catch_errors("compile shader", || {
             create_shader_module(&gpu.device, label, &self.code)

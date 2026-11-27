@@ -1,5 +1,6 @@
 //! Thin wrapper around naga's GLSL frontend: parse + validate -> `naga::Module`,
-//! and the inverse `naga::Module` -> WGSL string for handoff to the runtime.
+//! and the inverse `naga::Module` -> WGSL string for handoff to the runtime;
+//! and the validator they and a user's WGSL go through.
 
 use naga::front::glsl;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
@@ -54,15 +55,17 @@ pub fn naga_module_to_wgsl(module: &naga::Module) -> Result<String> {
     Ok(wgsl)
 }
 
-/// The validator every shader we build goes through. Without
+/// The validator for shader code a user wrote, GLSL or WGSL. Without
 /// `POINTER_ARGUMENT_INTO_PART_OF_VARIABLE`: wgpu's SPIR-V backend panics on
-/// such an argument (`&array[0]` passed to a function), ending the app on
-/// Vulkan, so we refuse it here as an error (`304-Naga Pointer Arguments.md`).
+/// such an argument (`&array[0]` passed to a function), so it is refused where
+/// the user's code enters, with its spans; the runtime's `create_shader_module`
+/// refuses it again in every module (`304-Naga Pointer Arguments.md`).
 pub fn validator() -> Validator {
     Validator::new(
         ValidationFlags::all(),
-        // All of them, whatever the device: wgpu checks each module against the device's
-        // features at the runtime boundary, as an error, and the compiler knows no device.
+        // Every capability but that one, whatever the device: wgpu checks each module against
+        // the device's features at the runtime boundary, as an error, and the compiler knows no
+        // device.
         Capabilities::all() - Capabilities::POINTER_ARGUMENT_INTO_PART_OF_VARIABLE,
     )
 }

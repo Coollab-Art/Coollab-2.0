@@ -2,65 +2,79 @@
 //! WGSL its validator accepts, ending the app on Vulkan, so each module is parsed here with that
 //! naga and refused first (`304-Naga Pointer Arguments.md`).
 
-use utils::{Result, internal_error};
+use utils::Result;
+#[cfg(not(target_arch = "wasm32"))]
+use utils::{ResultExt, user_error};
 
-/// `wgsl` as a shader module, or an error where wgpu's naga would panic on it. Our WGSL only
-/// reaches here, a user's having been validated where it entered, so a refusal is a bug.
+/// `wgsl` as a shader module, or an error where wgpu's naga would panic on it. Every module
+/// reaching here is ours, or holds a user's code the compiler already validated, so a refusal is a
+/// bug.
 pub fn create_shader_module(
     device: &wgpu::Device,
     label: &str,
     wgsl: &str,
 ) -> Result<wgpu::ShaderModule> {
-    #[cfg(not(target_arch = "wasm32"))]
-    let source = {
-        let module = wgpu::naga::front::wgsl::parse_str(wgsl).map_err(|error| {
-            internal_error!("{label} does not compile:\n{}", error.emit_to_string(wgsl))
-        })?;
-        if let Some(function) = pointer_argument_into_part_of_variable(&module) {
-            return Err(internal_error!(
-                "{label} passes a pointer into part of a variable to a function, in `{function}`, which crashes the Vulkan backend"
-            ));
-        }
-        // Parsed once: wgpu takes the module rather than parsing the text again.
-        wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module))
-    };
     // A browser's WebGPU compiles WGSL itself, refusing such a pointer as an error.
-    #[cfg(target_arch = "wasm32")]
-    let source = wgpu::ShaderSource::Wgsl(wgsl.into());
+    #[cfg(not(target_arch = "wasm32"))]
+    verify_wgpu_naga_can_compile(wgsl).with_internal_context(|| format!("compiling {label}"))?;
 
     #[expect(
         clippy::disallowed_methods,
         reason = "the one place a shader module is created"
     )]
+    // The text, not the module the check parsed: wgpu keeps it for its errors' source spans and,
+    // in debug builds, for a graphics debugger's source-level view, and parses it against the
+    // device's features.
     Ok(device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
-        source,
+        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
     }))
+}
+
+/// Errs on WGSL wgpu's naga would panic on, or fails to parse. Public for the compiler's test
+/// keeping its own validator refusing the same (`shader_utils::validator`).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn verify_wgpu_naga_can_compile(wgsl: &str) -> Result<()> {
+    let module = wgpu::naga::front::wgsl::parse_str(wgsl).map_err(|error| {
+        user_error!(
+            "the shader does not compile:\n{}",
+            error.emit_to_string(wgsl)
+        )
+    })?;
+    match function_passing_pointer_into_part_of_variable(&module) {
+        Some(function) => Err(user_error!(
+            "`{function}` passes a pointer into part of a variable to a function, which crashes the Vulkan backend"
+        )),
+        None => Ok(()),
+    }
 }
 
 /// The name of a function of `module` passing a function a pointer into part of a variable (an
 /// array element, a struct member, a vector component) rather than to a whole variable, if any.
 #[cfg(not(target_arch = "wasm32"))]
-fn pointer_argument_into_part_of_variable(module: &wgpu::naga::Module) -> Option<String> {
-    (module.functions.iter().map(|(_, function)| function))
-        .chain(
-            module
-                .entry_points
-                .iter()
-                .map(|entry_point| &entry_point.function),
-        )
-        .find(|function| block_passes_part_of_variable(module, function, &function.body))
-        .map(|function| function.name.clone().unwrap_or_default())
+fn function_passing_pointer_into_part_of_variable(module: &wgpu::naga::Module) -> Option<&str> {
+    let functions = module.functions.iter().map(|(_, function)| {
+        let name = function.name.as_deref().unwrap_or("an unnamed function");
+        (name, function)
+    });
+    let entry_points = (module.entry_points.iter())
+        .map(|entry_point| (entry_point.name.as_str(), &entry_point.function));
+    functions
+        .chain(entry_points)
+        .find(|(_, function)| {
+            block_passes_pointer_into_part_of_variable(module, function, &function.body)
+        })
+        .map(|(name, _)| name)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn block_passes_part_of_variable(
+fn block_passes_pointer_into_part_of_variable(
     module: &wgpu::naga::Module,
     function: &wgpu::naga::Function,
     block: &wgpu::naga::Block,
 ) -> bool {
     use wgpu::naga::{Expression, Statement, TypeInner};
-    let in_block = |block| block_passes_part_of_variable(module, function, block);
+    let in_block = |block| block_passes_pointer_into_part_of_variable(module, function, block);
     block.iter().any(|statement| match statement {
         Statement::Call {
             function: callee,
@@ -87,17 +101,37 @@ fn block_passes_part_of_variable(
         Statement::Loop {
             body, continuing, ..
         } => in_block(body) || in_block(continuing),
-        _ => false,
+        // Listed rather than `_`, though naga's enum is foreign: a statement holding a block, added
+        // by a wgpu upgrade, must fail to compile here instead of hiding calls from the check.
+        Statement::Emit(_)
+        | Statement::Break
+        | Statement::Continue
+        | Statement::Return { .. }
+        | Statement::Kill
+        | Statement::ControlBarrier(_)
+        | Statement::MemoryBarrier(_)
+        | Statement::Store { .. }
+        | Statement::ImageStore { .. }
+        | Statement::Atomic { .. }
+        | Statement::ImageAtomic { .. }
+        | Statement::WorkGroupUniformLoad { .. }
+        | Statement::RayQuery { .. }
+        | Statement::RayPipelineFunction(_)
+        | Statement::SubgroupBallot { .. }
+        | Statement::SubgroupGather { .. }
+        | Statement::SubgroupCollectiveOperation { .. }
+        | Statement::CooperativeStore { .. } => false,
     })
 }
 
 #[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
 mod tests {
     use super::*;
 
-    fn passes_part_of_variable(wgsl: &str) -> bool {
+    fn passes_pointer_into_part_of_variable(wgsl: &str) -> bool {
         let module = wgpu::naga::front::wgsl::parse_str(wgsl).unwrap();
-        pointer_argument_into_part_of_variable(&module).is_some()
+        function_passing_pointer_into_part_of_variable(&module).is_some()
     }
 
     #[test]
@@ -108,7 +142,7 @@ mod tests {
             "if true { loop { write(&values[1]); break; } }",
             "let p = &values[2]; write(p);",
         ] {
-            assert!(passes_part_of_variable(&format!(
+            assert!(passes_pointer_into_part_of_variable(&format!(
                 "
 struct S {{ member: f32 }}
 fn write(p: ptr<function, f32>) {{ *p = 1.0; }}
@@ -125,7 +159,7 @@ fn main() {{
 
     #[test]
     fn a_pointer_to_a_whole_variable_passes() {
-        assert!(!passes_part_of_variable(
+        assert!(!passes_pointer_into_part_of_variable(
             "
 var<private> global: f32;
 fn write(p: ptr<function, f32>) { *p = 1.0; }

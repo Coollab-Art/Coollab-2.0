@@ -4,9 +4,9 @@ use naga::valid::{CallError, EntryPointError, FunctionError, ModuleInfo, Validat
 use shader_utils::validator;
 use utils::{Result, internal_error, user_error};
 
-/// WGSL a user wrote, parsed and validated where it enters, naga's report showing `source`'s
-/// lines: its errors are user errors, with a fix for what [`validator`] refuses so that wgpu's
-/// own naga does not panic on it (`304-Naga Pointer Arguments.md`).
+/// WGSL a user wrote, parsed and validated where it enters. Its errors are user errors whose
+/// report quotes `source`'s lines, and what [`validator`] refuses because wgpu's own naga would
+/// panic on it gets a fix (`304-Naga Pointer Arguments.md`).
 pub(crate) fn parse_validated_wgsl(source: &str, what: &str) -> Result<(Module, ModuleInfo)> {
     let does_not_compile = |report: String| user_error!("{what} does not compile:\n{report}");
     let module =
@@ -25,8 +25,9 @@ pub(crate) fn parse_validated_wgsl(source: &str, what: &str) -> Result<(Module, 
 }
 
 /// WGSL our own code wrote - a built-in shader, a kernel we composed, a module we lowered from
-/// validated GLSL - parsed to be read, where a failure is a bug. Not validated: what reaches wgpu
-/// is checked by the runtime's `create_shader_module`, and wgpu validates it.
+/// validated GLSL - parsed for reflection (its bindings, its entry points), where a failure is a
+/// bug. Not validated: what reaches wgpu is checked by the runtime's `create_shader_module`, and
+/// wgpu validates it. A user's WGSL goes through [`parse_validated_wgsl`] first.
 pub(crate) fn parse_wgsl_we_wrote(source: &str, what: &str) -> Result<Module> {
     parse_str(source).map_err(|error| {
         internal_error!(
@@ -74,5 +75,47 @@ fn main() {
         )
         .unwrap_err();
         assert!(!error.fixes().is_empty());
+    }
+
+    /// The rule is written twice - in our naga fork's validator, refusing a user's code where it
+    /// enters, and in the runtime, over wgpu's naga, refusing every module - so the two must agree.
+    #[test]
+    fn our_validator_and_the_runtime_check_refuse_the_same_calls() {
+        for (call, crashes) in [
+            ("write(&values[0]);", true),
+            ("write(&s.member);", true),
+            ("let p = &values[2]; write(p);", true),
+            ("if true { loop { write(&values[1]); break; } }", true),
+            ("write(&local);", false),
+            ("forward(&local);", false),
+            ("write_private(&global);", false),
+        ] {
+            let wgsl = format!(
+                "
+struct S {{ member: f32 }}
+var<private> global: f32;
+fn write(p: ptr<function, f32>) {{ *p = 1.0; }}
+fn write_private(p: ptr<private, f32>) {{ *p = 1.0; }}
+fn forward(p: ptr<function, f32>) {{ write(p); }}
+@compute @workgroup_size(1)
+fn main() {{
+    var values: array<f32, 4>;
+    var s: S;
+    var local: f32;
+    {call}
+}}
+"
+            );
+            assert_eq!(
+                parse_validated_wgsl(&wgsl, "the shader").is_err(),
+                crashes,
+                "{call}"
+            );
+            assert_eq!(
+                runtime::gpu::shader_module::verify_wgpu_naga_can_compile(&wgsl).is_err(),
+                crashes,
+                "{call}"
+            );
+        }
     }
 }

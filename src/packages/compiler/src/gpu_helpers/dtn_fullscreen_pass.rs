@@ -96,7 +96,8 @@ impl DtnFullscreenPass {
     /// type). Errs on a duplicate input name (e.g. a UBO field shadowing a
     /// binding), which would make `input_pin` lookups ambiguous, or on a shader
     /// that doesn't write exactly one color output. `texture_reads` says what
-    /// each texture it samples reads, and errs when one is undeclared.
+    /// each texture it samples reads, and errs when one is undeclared. The WGSL
+    /// is ours: a user's goes through `parse_validated_wgsl` first.
     pub fn new(
         fragment_wgsl: &str,
         color_format: wgpu::TextureFormat,

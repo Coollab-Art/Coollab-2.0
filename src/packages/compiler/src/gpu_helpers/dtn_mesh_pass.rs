@@ -104,7 +104,8 @@ impl DtnMeshPass {
     /// either shader doesn't compile, if the vertex stage declares an input this
     /// can't feed from a float buffer, or if two shader entries flatten to the
     /// same pin name. `texture_reads` says what each texture the shaders
-    /// sample reads, and errs when one is undeclared.
+    /// sample reads, and errs when one is undeclared. The WGSL is ours: a
+    /// user's goes through `parse_validated_wgsl` first.
     ///
     /// Reflection happens here, so a renderer drawing many meshes configures one
     /// pass and `clone`s it per draw rather than calling `new` in the loop.
