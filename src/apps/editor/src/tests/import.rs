@@ -226,35 +226,42 @@ fn a_dropped_file_is_placed_where_it_lands() {
     assert_eq!(placed.1.pos, Pos2::new(100.0, 50.0));
 }
 
-/// Imported from the nodes menu opened on a wire dragged out of an input, an
-/// image lands on its loose end, feeding that input.
+/// Imported from the nodes menu opened on a wire dragged out of a colour
+/// input, an image lands on its loose end, feeding that input - an EXR's
+/// radiance too, tonemapped on the wire.
 #[test]
 fn an_image_imported_for_a_dangling_wire_feeds_its_input() {
-    let mut editor = TestEditor::new();
-    editor.add_blank_graph_scene();
-    let post = super::place(&mut editor, "post.fs", Pos2::ZERO);
     let picked = tempfile::tempdir().unwrap();
-    let path = picked.path().join("sunset.png");
-    red_png(&path);
-    let to = input(post, "input_image");
-    editor
-        .run_command(project::Import {
-            paths: vec![path],
-            large_files: None,
-            place_at: Some(crate::project::PlaceAt {
-                scene: editor.shown_scene(),
-                at: Pos2::new(-200.0, 0.0),
-                wire: Some(WireToFit::Dangling(DanglingWire::ToInput(to))),
-            }),
-        })
+    let png = picked.path().join("sunset.png");
+    red_png(&png);
+    let exr = picked.path().join("sky.exr");
+    image::Rgba32FImage::from_pixel(2, 2, image::Rgba([4.0, 2.0, 1.0, 1.0]))
+        .save(&exr)
         .unwrap();
-    editor.settle();
-    let fed_from = (super::wires(&editor).into_iter())
-        .find(|wire| wire.to == to)
-        .unwrap()
-        .from
-        .node;
-    assert_ne!(fed_from, post);
+    for path in [png, exr] {
+        let mut editor = TestEditor::new();
+        editor.add_blank_graph_scene();
+        let post = super::place(&mut editor, "post.fs", Pos2::ZERO);
+        let to = input(post, "input_image");
+        editor
+            .run_command(project::Import {
+                paths: vec![path.clone()],
+                large_files: None,
+                place_at: Some(crate::project::PlaceAt {
+                    scene: editor.shown_scene(),
+                    at: Pos2::new(-200.0, 0.0),
+                    wire: Some(WireToFit::Dangling(DanglingWire::ToInput(to))),
+                }),
+            })
+            .unwrap();
+        editor.settle();
+        let fed = (super::wires(&editor).into_iter()).find(|wire| wire.to == to);
+        assert!(
+            fed.is_some_and(|wire| wire.from.node != post),
+            "{} feeds the input",
+            path.display()
+        );
+    }
 }
 
 #[test]
