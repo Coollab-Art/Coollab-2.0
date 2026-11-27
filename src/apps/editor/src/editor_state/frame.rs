@@ -581,6 +581,8 @@ impl EditorState {
                 Ok(CommandCompletion::Unavailable { reason }) => {
                     ctx.toasts.notice(format!("Not run: {reason}"));
                 }
+                // What whoever pressed the shortcut expected: no toast.
+                Ok(CommandCompletion::NothingToDo { .. }) => {}
                 Err(error) => ctx.errors.report(error, None),
             }
         }

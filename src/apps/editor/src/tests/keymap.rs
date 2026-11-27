@@ -26,6 +26,17 @@ fn a_does_nothing_while_typing() {
     assert!(!is_shown(&editor, A_NODE_IN_THE_MENU));
 }
 
+/// Undo and Redo with nothing to step through do nothing, without a toast
+/// saying so.
+#[test]
+fn undo_and_redo_with_nothing_to_do_are_silent() {
+    let mut editor = TestEditor::new();
+    editor.ui().key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    editor.ui().key_press_modifiers(Modifiers::COMMAND, Key::Y);
+    editor.settle();
+    assert!(editor.notices().is_empty(), "{:?}", editor.notices());
+}
+
 /// How the palette is reached, so it works from a text field too.
 #[test]
 fn the_palette_opens_while_typing() {

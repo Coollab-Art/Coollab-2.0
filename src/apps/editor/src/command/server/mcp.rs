@@ -220,9 +220,9 @@ fn tools() -> impl Iterator<Item = Tool> {
 fn completion_result(completion: utils::Result<CommandCompletion>) -> CallToolResult {
     match completion {
         Ok(CommandCompletion::Done(output)) => output_result(Ok(output)),
-        Ok(CommandCompletion::Unavailable { reason }) => {
-            error_result(format!("Cannot run right now: {reason}"))
-        }
+        Ok(
+            CommandCompletion::Unavailable { reason } | CommandCompletion::NothingToDo { reason },
+        ) => error_result(format!("Cannot run right now: {reason}")),
         Ok(CommandCompletion::Pending(_)) => error_result(describe_error(&utils::internal_error!(
             "a pending answer was answered as if it were done"
         ))),

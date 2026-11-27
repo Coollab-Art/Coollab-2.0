@@ -57,6 +57,7 @@ fn run(ctx: &mut CommandContext, export: Box<dyn Command>) -> Result<CommandComp
             ctx.image_export_dialog.close();
             CommandCompletion::Done(output)
         }
-        unavailable @ CommandCompletion::Unavailable { .. } => unavailable,
+        unavailable @ (CommandCompletion::Unavailable { .. }
+        | CommandCompletion::NothingToDo { .. }) => unavailable,
     })
 }

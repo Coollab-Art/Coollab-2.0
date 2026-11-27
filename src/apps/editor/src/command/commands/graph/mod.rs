@@ -144,7 +144,9 @@ fn available_wire(
     };
     match require_wire(ctx, wire) {
         Availability::Available => Ok(wire),
-        unavailable @ Availability::Unavailable { .. } => Err(unavailable),
+        unavailable @ (Availability::Unavailable { .. } | Availability::NothingToDo { .. }) => {
+            Err(unavailable)
+        }
     }
 }
 
@@ -271,7 +273,7 @@ fn require_some_nodes(ctx: &CommandContext, nodes: &BTreeSet<NodeId>) -> Availab
     if nodes.iter().any(|node| ctx.document.contains(*node)) {
         Availability::Available
     } else {
-        Availability::Unavailable {
+        Availability::NothingToDo {
             reason: "no node is selected - select one first".to_owned(),
         }
     }

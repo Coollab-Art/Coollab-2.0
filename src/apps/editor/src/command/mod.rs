@@ -227,6 +227,12 @@ pub enum Availability {
         /// selected: click one first", not "nothing selected".
         reason: String,
     },
+    /// Unavailable because there is nothing for it to act on: an empty undo
+    /// stack, an empty selection. A user pressing its shortcut expects nothing
+    /// to happen, so the editor stays silent; an agent still reads the reason.
+    NothingToDo {
+        reason: String,
+    },
 }
 
 /// Why a command cannot run now: what is wrong, then what to do about it,
@@ -258,7 +264,9 @@ impl Availability {
     pub fn and_then(self, then: impl FnOnce() -> Availability) -> Availability {
         match self {
             Availability::Available => then(),
-            unavailable @ Availability::Unavailable { .. } => unavailable,
+            unavailable @ (Availability::Unavailable { .. } | Availability::NothingToDo { .. }) => {
+                unavailable
+            }
         }
     }
 }
@@ -277,6 +285,10 @@ pub enum CommandCompletion {
     Pending(TaskHandle<CommandOutput>),
     /// Refused, with a reason the user or an agent can act on.
     Unavailable {
+        reason: String,
+    },
+    /// Refused for having nothing to act on: see [`Availability::NothingToDo`].
+    NothingToDo {
         reason: String,
     },
 }
@@ -601,10 +613,11 @@ impl<'a> CommandContext<'a> {
         &mut self,
         command: Box<dyn Command>,
     ) -> Result<CommandCompletion> {
-        if let Availability::Unavailable { reason } = command.availability(self) {
-            return Ok(CommandCompletion::Unavailable { reason });
+        match command.availability(self) {
+            Availability::Available => command.execute(self),
+            Availability::Unavailable { reason } => Ok(CommandCompletion::Unavailable { reason }),
+            Availability::NothingToDo { reason } => Ok(CommandCompletion::NothingToDo { reason }),
         }
-        command.execute(self)
     }
 
     /// The window as this frame paints it, which does not exist yet: answered

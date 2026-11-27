@@ -137,7 +137,9 @@ async fn command(State(state): State<AppState>, body: Bytes) -> Response {
             Ok(result) => CommandAnswer::Done { result },
             Err(error) => failed(error),
         },
-        Ok(CommandCompletion::Unavailable { reason }) => CommandAnswer::Unavailable { reason },
+        Ok(
+            CommandCompletion::Unavailable { reason } | CommandCompletion::NothingToDo { reason },
+        ) => CommandAnswer::Unavailable { reason },
         Err(error) => failed(error),
     };
     axum::Json(answer).into_response()

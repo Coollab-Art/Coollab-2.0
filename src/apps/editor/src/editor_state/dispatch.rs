@@ -42,7 +42,13 @@ pub(super) fn execute_and_publish(
         Some(gesture) => command_log.gesture(gesture, &name, origin, now),
         None => {
             let detail = match (&outcome, task) {
-                (Ok(CommandCompletion::Unavailable { reason }), _) => format!(": {reason}"),
+                (
+                    Ok(
+                        CommandCompletion::Unavailable { reason }
+                        | CommandCompletion::NothingToDo { reason },
+                    ),
+                    _,
+                ) => format!(": {reason}"),
                 (Err(error), _) => format!(": {error}"),
                 (_, Some(task)) => format!(" (task #{task})"),
                 _ => String::new(),
@@ -69,6 +75,7 @@ fn status_word(outcome: &Result<CommandCompletion>) -> &'static str {
         Ok(CommandCompletion::Done(_)) => "done",
         Ok(CommandCompletion::Pending(_)) => "pending",
         Ok(CommandCompletion::Unavailable { .. }) => "unavailable",
+        Ok(CommandCompletion::NothingToDo { .. }) => "nothing to do",
         Err(_) => "error",
     }
 }

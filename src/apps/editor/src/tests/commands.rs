@@ -163,11 +163,6 @@ fn a_command_spelled_as_json_runs_like_the_typed_one() {
 #[test]
 fn an_unavailable_command_is_refused_with_a_reason() {
     let mut editor = TestEditor::new();
-    let outcome = editor
-        .run_command(crate::command::commands::history::Undo)
-        .unwrap();
-    assert!(matches!(outcome, CommandCompletion::Unavailable { .. }));
-
     let a = place(&mut editor, "generator.fs", Pos2::ZERO);
     let outcome = editor.run_command(graph::Connect {
         from: image_output(a),

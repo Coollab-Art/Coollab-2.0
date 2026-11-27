@@ -89,7 +89,8 @@ impl Palette {
                                     picked = Some(index);
                                 }
                             }
-                            Availability::Unavailable { reason } => {
+                            Availability::Unavailable { reason }
+                            | Availability::NothingToDo { reason } => {
                                 widgets::add_enabled(
                                     ui,
                                     Enabled::No {

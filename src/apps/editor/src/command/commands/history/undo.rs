@@ -22,7 +22,7 @@ impl Command for Undo {
         if ctx.can_undo() {
             Availability::Available
         } else {
-            Availability::Unavailable {
+            Availability::NothingToDo {
                 reason: "nothing to undo".to_owned(),
             }
         }
