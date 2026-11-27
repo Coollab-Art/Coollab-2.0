@@ -75,7 +75,7 @@ fn status_word(outcome: &Result<CommandCompletion>) -> &'static str {
         Ok(CommandCompletion::Done(_)) => "done",
         Ok(CommandCompletion::Pending(_)) => "pending",
         Ok(CommandCompletion::Unavailable { .. }) => "unavailable",
-        Ok(CommandCompletion::NothingToDo { .. }) => "nothing to do",
+        Ok(CommandCompletion::NothingToDo { .. }) => "nothing_to_do",
         Err(_) => "error",
     }
 }

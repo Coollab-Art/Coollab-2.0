@@ -99,6 +99,11 @@ enum CommandAnswer {
     Unavailable {
         reason: String,
     },
+    /// Not run for having nothing to act on: an empty undo stack, an empty
+    /// selection.
+    NothingToDo {
+        reason: String,
+    },
     Error {
         error: String,
         /// `user`, `internal` (a bug on our side) or `unsupported`.
@@ -137,9 +142,8 @@ async fn command(State(state): State<AppState>, body: Bytes) -> Response {
             Ok(result) => CommandAnswer::Done { result },
             Err(error) => failed(error),
         },
-        Ok(
-            CommandCompletion::Unavailable { reason } | CommandCompletion::NothingToDo { reason },
-        ) => CommandAnswer::Unavailable { reason },
+        Ok(CommandCompletion::Unavailable { reason }) => CommandAnswer::Unavailable { reason },
+        Ok(CommandCompletion::NothingToDo { reason }) => CommandAnswer::NothingToDo { reason },
         Err(error) => failed(error),
     };
     axum::Json(answer).into_response()
