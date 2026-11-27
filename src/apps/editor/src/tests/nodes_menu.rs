@@ -49,6 +49,16 @@ fn a_search_finds_an_entry_by_category_and_by_keyword() {
     assert!(is_shown(&editor, "post"));
 }
 
+/// Importing an image file is found by the extensions of the files it
+/// imports.
+#[test]
+fn a_search_by_an_image_extension_finds_the_import_of_image_files() {
+    let mut editor = TestEditor::new();
+    open(&mut editor, NodesMenuContext::Place);
+    search(&mut editor, "exr");
+    assert!(is_shown(&editor, "Import Image file (png, jpeg, ...)"));
+}
+
 /// Sprites is listed in three places, but once in a search.
 #[test]
 fn an_entry_in_several_places_is_listed_once_in_a_search() {

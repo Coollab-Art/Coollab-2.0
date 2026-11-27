@@ -122,8 +122,8 @@ fn ranked_results(query: &str, entries: &[MenuEntry]) -> Vec<SearchResult> {
 }
 
 fn place(entry: &MenuEntry) -> MenuAction {
-    MenuAction::Place {
-        placing: entry.placing.clone(),
+    MenuAction::Pick {
+        pick: entry.pick.clone(),
         input: None,
     }
 }

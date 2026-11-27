@@ -2,7 +2,7 @@
 //! one widget, so no part of it takes the click for itself and it says what
 //! it is to AccessKit.
 
-use super::{MenuAction, MenuEntry};
+use super::{MenuAction, MenuEntry, Pick};
 use utils::stable_hash;
 
 pub const TILE_WIDTH: f32 = 120.0;
@@ -63,12 +63,12 @@ pub fn show(ui: &mut egui::Ui, entry: &MenuEntry) -> (egui::Response, Option<Men
             }
         });
     }
-    let place = |input| MenuAction::Place {
-        placing: entry.placing.clone(),
+    let place = |input| MenuAction::Pick {
+        pick: entry.pick.clone(),
         input,
     };
-    let action = if reveal {
-        Some(MenuAction::Reveal(entry.placing.clone()))
+    let action = if reveal && let Pick::Place(placing) = &entry.pick {
+        Some(MenuAction::Reveal(placing.clone()))
     } else if picked_input.is_some() {
         Some(place(picked_input))
     } else {

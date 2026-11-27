@@ -8,6 +8,7 @@ mod search;
 mod tile;
 
 use crate::attribute_icons::{CUSTOM_ATTRIBUTE_ICON, attribute_icon};
+use crate::command::commands::project::OfferedFiles;
 use crate::command::commands::scene::NewScene;
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
@@ -16,26 +17,30 @@ use crate::document::{
 };
 use crate::node_graph::{GraphContent, NodesMenuContext, NodesMenuRequest, canvas_style};
 use crate::placeable::{self, DanglingWire, Fits, WireToFit};
+use crate::project::PlaceAt;
 use crate::theme::Theme;
 use crate::type_colors::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::{Dimension, ReflectedRule};
-use coollab_formats::{AuthoredSceneKind, RuleId, intrinsic_ui_node_entry};
+use coollab_formats::{AuthoredSceneKind, EntryKind, RuleId, intrinsic_ui_node_entry};
 use coollab_scenes::{
     EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab, SpotPlace,
-    TypeColumn,
+    TypeColumn, scene_spots,
 };
 use egui::{Color32, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use egui_noodle::{CanvasStyle, Wire, show_node};
 use egui_phosphor::regular as icons;
 use masonry::masonry;
+use runtime::operations::image_file_extensions;
+use scene_format::EntryMetadata;
 use slots::{ElementRole, SlotId};
+use slots::{Interface, Produces, SimpleType};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
 use tile::{TILE_HEIGHT, TILE_WIDTH};
-use utils::Result;
+use utils::{Result, user_error};
 
 /// How much of the screen the menu covers.
 const SCREEN_FRACTION: f32 = 0.95;
@@ -50,11 +55,19 @@ const BOX_FOOTER_HEIGHT: f32 = 22.0;
 const COLLAPSED_ROWS: f32 = 1.5;
 const MAIN_TABS_WIDTH: f32 = 140.0;
 
+/// What picking an entry does.
+#[derive(Clone, PartialEq)]
+enum Pick {
+    Place(Placing),
+    /// Opens the file picker on images, and places a UiNode of each imported.
+    ImportImageFiles,
+}
+
 /// An entry as the menu shows it, owned so the menu keeps it between
 /// frames.
 #[derive(Clone)]
 struct MenuEntry {
-    placing: Placing,
+    pick: Pick,
     name: String,
     /// Markdown.
     description: Option<String>,
@@ -130,10 +143,7 @@ struct MenuMemory {
 
 /// What the user did in the menu.
 enum MenuAction {
-    Place {
-        placing: Placing,
-        input: Option<SlotId>,
-    },
+    Pick { pick: Pick, input: Option<SlotId> },
     Reveal(Placing),
     CreateParticleScene(Dimension),
 }
@@ -221,9 +231,20 @@ pub fn show_nodes_menu_modal(
     }
     *request = None;
     match action {
-        Some(MenuAction::Place { placing, input }) => {
+        Some(MenuAction::Pick {
+            pick: Pick::Place(placing),
+            input,
+        }) => {
             push_placing(commands, context, scene, at, placing, input);
         }
+        // Fits nothing but the Place context (`import_image_files_entry`).
+        Some(MenuAction::Pick {
+            pick: Pick::ImportImageFiles,
+            input: _,
+        }) => commands.push(commands::project::ImportDialog {
+            offers: OfferedFiles::Images,
+            place_at: Some(PlaceAt { scene, at }),
+        }),
         Some(MenuAction::Reveal(placing)) => {
             commands.push(commands::scene::RevealFile { placing });
         }
@@ -278,7 +299,7 @@ fn menu_entries(
     context: NodesMenuContext,
 ) -> Vec<MenuEntry> {
     let placed_in = document.scene(into).and_then(EntryInProject::authored_spec);
-    placeable::entries(document, library, into)
+    let mut entries: Vec<MenuEntry> = placeable::entries(document, library, into)
         .into_iter()
         .map(|entry| MenuEntry {
             as_placed: intrinsic_as_placed(document, &entry.placing, placed_in),
@@ -293,9 +314,65 @@ fn menu_entries(
             name: entry.name.to_owned(),
             description: entry.metadata.description.clone(),
             spots: entry.spots.into_owned(),
-            placing: entry.placing,
+            pick: Pick::Place(entry.placing),
         })
-        .collect()
+        .collect();
+    // Where `placeable::entries` would have sorted it.
+    let import = import_image_files_entry(document, into, context);
+    let position = entries
+        .binary_search_by_key(&import.name.to_lowercase(), |entry| {
+            entry.name.to_lowercase()
+        })
+        .unwrap_or_else(|position| position);
+    entries.insert(position, import);
+    entries
+}
+
+/// Imports image files into the project, a UiNode placed for each: listed
+/// where the image files the project holds are, found by their extensions.
+fn import_image_files_entry(
+    document: &Document,
+    into: SceneId,
+    context: NodesMenuContext,
+) -> MenuEntry {
+    let metadata = EntryMetadata {
+        categories: BTreeSet::new(),
+        keywords: (image_file_extensions().into_iter())
+            .chain(["picture", "photo", "load"])
+            .map(str::to_owned)
+            .collect(),
+        description: Some(
+            "Pick image files to bring into the project, a node placed for each.".to_owned(),
+        ),
+    };
+    // The pins of a PNG's scene: an EXR's give radiance instead, which lists
+    // it in the same spots.
+    let spots = Interface::image_generator(SimpleType::COLOR_IMAGE, Produces::AtRuntime)
+        .map(|interface| scene_spots(&interface, &metadata))
+        .unwrap_or_default();
+    let name = "Import Image file (png, jpeg, ...)";
+    // TODO(Nodes Menu) complete or split the wire the menu was opened for
+    // with the imported image, as placing an entry does: `project.import`
+    // only places its UiNodes.
+    let fit = document
+        .verify_may_place_entry_of_kind(into, EntryKind::Scene)
+        .and_then(|()| match context {
+            NodesMenuContext::Place => Ok(Fits::default()),
+            NodesMenuContext::Wire(_) => Err(user_error!("an imported image is not wired in yet")
+                .fix("import it from the menu opened on empty space, then wire it")),
+        });
+    MenuEntry {
+        pick: Pick::ImportImageFiles,
+        name: name.to_owned(),
+        description: metadata.description.clone(),
+        search_keys: search::search_keys(name, &metadata, &spots),
+        spots,
+        fit,
+        belongs_to_project: false,
+        has_file: false,
+        input_labels: BTreeMap::new(),
+        as_placed: None,
+    }
 }
 
 /// The UiNode intrinsic to a scene `placing` places, as placed in a scene
@@ -480,7 +557,7 @@ impl MenuView<'_> {
             if spot.secondary_tab == secondary_tab {
                 let listed = boxes.entry(group_box).or_default();
                 // Once per box, though it may have several spots there.
-                if !listed.iter().any(|known| known.placing == entry.placing) {
+                if !listed.iter().any(|known| known.pick == entry.pick) {
                     listed.push(entry);
                 }
             }
@@ -715,8 +792,8 @@ impl MenuView<'_> {
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &entry.name));
         self.show_hover(&response, entry, &[]);
-        response.clicked().then(|| MenuAction::Place {
-            placing: entry.placing.clone(),
+        response.clicked().then(|| MenuAction::Pick {
+            pick: entry.pick.clone(),
             input: None,
         })
     }
@@ -735,7 +812,10 @@ impl MenuView<'_> {
         if !response.hovered() {
             return;
         }
-        let rule = rule_of(self.library, self.document, &entry.placing);
+        let rule = match &entry.pick {
+            Pick::Place(placing) => rule_of(self.library, self.document, placing),
+            Pick::ImportImageFiles => None,
+        };
         let has_something = entry.description.is_some()
             || !other_paths.is_empty()
             || rule.is_some()
