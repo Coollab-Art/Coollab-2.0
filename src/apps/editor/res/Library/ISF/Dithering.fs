@@ -23,6 +23,17 @@
             "TYPE": "long"
         },
         {
+            "NAME": "mode",
+            "LABEL":"Color Mode",
+            "VALUES": [0, 1],
+            "LABELS": [
+                "Greyscale",
+                "Color"
+            ],
+            "DEFAULT": 0,
+            "TYPE": "long"
+        },
+        {
             "NAME": "offset",
             "LABEL":"Offset",
             "TYPE": "float",
@@ -51,7 +62,7 @@
             "TYPE": "float",
             "DEFAULT": 100,
             "MIN": 0,
-            "MAX": 200
+            "MAX": 500
         },
         {
             "NAME": "steps",
@@ -155,10 +166,18 @@ void main() {
   noise= voronoi.z;
   
   }
-
-  float lum = dot(color.rbg,vec3(0.2,0.7,0.07));
   float value_steps= floor(steps);
   noise = noise-0.5;
-  float dither = floor(lum*value_steps+0.5+offset+amount*noise)/value_steps;
-  gl_FragColor = vec4(vec3(dither), 1.0);
+  if(mode == 0){
+    float lum = dot(color.rbg,vec3(0.2,0.7,0.07));
+    
+    float dither = floor(lum*value_steps+0.5+offset+amount*noise)/value_steps;
+    color.rgb =  vec3(dither);
+  }
+  if(mode == 1){
+    noise = noise-0.5;
+    color.rgb = floor(color.rgb*value_steps+0.5+offset+amount*noise)/value_steps;
+  }
+  
+  gl_FragColor = vec4(color.rgb, 1.0);
 }

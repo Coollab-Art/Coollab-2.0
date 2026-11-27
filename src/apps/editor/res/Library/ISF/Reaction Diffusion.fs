@@ -201,7 +201,7 @@ void main() {
             vec2 uv = isf_FragNormCoord;
             vec2 aspect = vec2(RENDERSIZE.x / RENDERSIZE.y, 1.0);
             uv = (uv - 0.5) * aspect + 0.5;
-            float circle = step(0.2,length(fract(uv*3.)-0.5));
+            float circle = step(0.2,length(fract(uv*10.)-0.5));
             color =vec4(1.,circle,1.,1.); 
 
         }
@@ -211,7 +211,7 @@ void main() {
     }
     else {
 
-    float B = IMG_PIXEL(lastData, gl_FragCoord.xy).y;
+    float B = IMG_PIXEL(lastData, gl_FragCoord.xy).y*2.;
     gl_FragColor = vec4(vec3(B), 1.);
     
     }

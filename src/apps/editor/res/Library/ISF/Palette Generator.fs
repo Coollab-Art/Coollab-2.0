@@ -37,6 +37,13 @@
             "DEFAULT": 1,
             "MIN": 0,
             "MAX": 10
+        },
+        {
+            "NAME": "Offset",
+            "TYPE": "float",
+            "DEFAULT": 1,
+            "MIN": 0,
+            "MAX": 1
         }
     ]
   
@@ -49,7 +56,7 @@ void main() {
   vec4 color = IMG_NORM_PIXEL(inputImage, uv);
   float lum = dot(color.rbg,vec3(0.2,0.7,0.07));
 
-  color.rgb = (0.5+0.5*cos(lum*Scale*2.*PI+vec3(A,B,C)));
+  color.rgb = (0.5+0.5*cos((lum*Scale+Offset)*2.*PI+vec3(A,B,C)));
 
   gl_FragColor = vec4(color.rgb, 1.0);
 }
