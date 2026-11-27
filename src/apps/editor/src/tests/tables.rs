@@ -30,6 +30,7 @@ pub(super) fn new_table(editor: &mut TestEditor) -> SceneId {
             place_at: Some(PlaceAt {
                 scene,
                 at: Pos2::ZERO,
+                wire: None,
             }),
         })
         .unwrap()
@@ -398,6 +399,7 @@ fn components_merge_into_one_column_read_from_the_file_or_the_document() {
     let place_at = PlaceAt {
         scene: editor.shown_scene(),
         at: Pos2::ZERO,
+        wire: None,
     };
     let scene = import_csv_placed(&mut editor, CSV, Some(place_at));
     let placed = node_placing(&editor, scene);
@@ -544,6 +546,7 @@ fn the_shown_imported_table_is_made_editable_without_arguments() {
     let place_at = PlaceAt {
         scene: editor.shown_scene(),
         at: Pos2::ZERO,
+        wire: None,
     };
     let scene = import_csv_placed(&mut editor, "word,weight\nstar,3\n", Some(place_at));
     assert!(matches!(
@@ -711,6 +714,7 @@ fn sort_is_bound_to_each_table_it_is_placed_on() {
     let place_at = PlaceAt {
         scene: editor.shown_scene(),
         at: Pos2::new(0.0, 300.0),
+        wire: None,
     };
     let words = import_csv_placed(
         &mut editor,

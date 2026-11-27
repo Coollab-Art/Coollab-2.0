@@ -194,6 +194,7 @@ fn an_image_pasted_into_another_project_brings_its_file() {
             place_at: Some(crate::project::PlaceAt {
                 scene,
                 at: Pos2::ZERO,
+                wire: None,
             }),
         })
         .unwrap();

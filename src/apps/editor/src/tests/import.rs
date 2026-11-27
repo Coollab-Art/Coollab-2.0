@@ -6,8 +6,10 @@
 use super::library_copies::render;
 use super::undo;
 use crate::command::commands::{project, scene, user_settings};
+use crate::document::test_support::input;
 use crate::document::{ASSETS_FOLDER, AssetFile, NodeId, SceneId, UiNodeKind};
 use crate::errors::StatusKey;
+use crate::placeable::{DanglingWire, WireToFit};
 use crate::project::ImportMode;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -131,6 +133,7 @@ fn a_changed_linked_file_shows_without_a_recompile() {
             place_at: Some(crate::project::PlaceAt {
                 scene,
                 at: Pos2::ZERO,
+                wire: None,
             }),
         })
         .unwrap();
@@ -207,6 +210,7 @@ fn a_dropped_file_is_placed_where_it_lands() {
             place_at: Some(crate::project::PlaceAt {
                 scene,
                 at: Pos2::new(100.0, 50.0),
+                wire: None,
             }),
         })
         .unwrap();
@@ -220,6 +224,37 @@ fn a_dropped_file_is_placed_where_it_lands() {
         })
         .unwrap();
     assert_eq!(placed.1.pos, Pos2::new(100.0, 50.0));
+}
+
+/// Imported from the nodes menu opened on a wire dragged out of an input, an
+/// image lands on its loose end, feeding that input.
+#[test]
+fn an_image_imported_for_a_dangling_wire_feeds_its_input() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let post = super::place(&mut editor, "post.fs", Pos2::ZERO);
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("sunset.png");
+    red_png(&path);
+    let to = input(post, "input_image");
+    editor
+        .run_command(project::Import {
+            paths: vec![path],
+            large_files: None,
+            place_at: Some(crate::project::PlaceAt {
+                scene: editor.shown_scene(),
+                at: Pos2::new(-200.0, 0.0),
+                wire: Some(WireToFit::Dangling(DanglingWire::ToInput(to))),
+            }),
+        })
+        .unwrap();
+    editor.settle();
+    let fed_from = (super::wires(&editor).into_iter())
+        .find(|wire| wire.to == to)
+        .unwrap()
+        .from
+        .node;
+    assert_ne!(fed_from, post);
 }
 
 #[test]
@@ -250,6 +285,7 @@ fn import_and_place(editor: &mut TestEditor, path: &Path) -> NodeId {
             place_at: Some(crate::project::PlaceAt {
                 scene,
                 at: Pos2::ZERO,
+                wire: None,
             }),
         })
         .unwrap();

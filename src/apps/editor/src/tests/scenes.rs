@@ -182,6 +182,7 @@ fn an_exported_scene_carries_its_files() {
             place_at: Some(crate::project::PlaceAt {
                 scene,
                 at: Pos2::ZERO,
+                wire: None,
             }),
         })
         .unwrap();

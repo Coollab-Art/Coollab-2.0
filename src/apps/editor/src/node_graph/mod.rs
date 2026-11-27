@@ -665,7 +665,11 @@ impl NodeGraphState {
             commands.push(commands::project::Import {
                 paths: files,
                 large_files: None,
-                place_at: at.map(|at| PlaceAt { scene, at }),
+                place_at: at.map(|at| PlaceAt {
+                    scene,
+                    at,
+                    wire: None,
+                }),
             });
         }
     }

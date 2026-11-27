@@ -56,7 +56,7 @@ fn a_search_by_an_image_extension_finds_the_import_of_image_files() {
     let mut editor = TestEditor::new();
     open(&mut editor, NodesMenuContext::Place);
     search(&mut editor, "exr");
-    assert!(is_shown(&editor, "Import Image file (png, jpeg, ...)"));
+    assert!(is_shown(&editor, "Import Image File (png, jpeg, ...)"));
 }
 
 /// Sprites is listed in three places, but once in a search.

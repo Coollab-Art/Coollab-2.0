@@ -24,6 +24,7 @@ fn table_node(editor: &mut TestEditor) -> NodeId {
             place_at: Some(PlaceAt {
                 scene,
                 at: Pos2::ZERO,
+                wire: None,
             }),
         })
         .unwrap()

@@ -1,4 +1,5 @@
-use crate::command::commands::{add_copy, require_scene};
+use crate::command::commands::graph::place_node;
+use crate::command::commands::{Placing, SceneToRun, add_copy, require_scene};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -36,14 +37,13 @@ impl Command for AddImported {
         if let Some(place_at) = self.place_at {
             let mut nodes = Vec::new();
             for (index, scene) in added.iter().enumerate() {
-                let id = ctx.node_ids.mint();
-                ctx.apply(Edit::AddNode {
-                    id,
-                    scene: place_at.scene,
-                    kind: ctx.document.kind_placing(*scene)?,
-                    pos: place_at.at + egui::vec2(index as f32 * SPACING, 0.0),
-                })?;
-                nodes.push(id);
+                let placing = Placing::Scene(SceneToRun::Scene(*scene));
+                let place_at = PlaceAt {
+                    at: place_at.at + egui::vec2(index as f32 * SPACING, 0.0),
+                    wire: place_at.wire.filter(|_| index == 0),
+                    ..place_at
+                };
+                nodes.push(place_node(ctx, &placing, place_at)?);
             }
             ctx.node_graph.show_scene(place_at.scene);
             ctx.node_graph.set_selection(Selection::of_nodes(nodes));

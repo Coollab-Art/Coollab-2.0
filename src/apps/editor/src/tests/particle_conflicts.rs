@@ -665,6 +665,7 @@ fn a_rule_file_dropped_on_the_canvas_turns_off_what_conflicts() {
             place_at: Some(PlaceAt {
                 scene: particles,
                 at: Pos2::ZERO,
+                wire: None,
             }),
         })
         .unwrap();
@@ -708,6 +709,7 @@ fn positioned_table_into_a_population(editor: &mut TestEditor, particles: SceneI
             place_at: Some(PlaceAt {
                 scene: particles,
                 at: Pos2::ZERO,
+                wire: None,
             }),
         })
         .unwrap()

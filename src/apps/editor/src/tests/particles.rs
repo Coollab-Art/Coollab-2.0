@@ -303,6 +303,7 @@ fn drop_spray_file(editor: &mut TestEditor, scene: SceneId) {
             place_at: Some(PlaceAt {
                 scene,
                 at: Pos2::ZERO,
+                wire: None,
             }),
         })
         .unwrap();
@@ -1077,6 +1078,7 @@ fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId
             place_at: Some(PlaceAt {
                 scene: particles,
                 at: Pos2::ZERO,
+                wire: None,
             }),
         })
         .unwrap()

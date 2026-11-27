@@ -6,6 +6,7 @@
 
 use crate::command::schema;
 use crate::document::{Asset, AssetFile, AssetId, SceneId};
+use crate::placeable::WireToFit;
 use coollab_scenes::{CopySource, Format};
 use egui::Pos2;
 use scene_format::{EntryMetadata, FileFormat, FileOnDisk, metadata_of_file, read_sidecar_of};
@@ -28,15 +29,20 @@ pub enum ImportMode {
     Link,
 }
 
-/// Where the UiNodes of imported scenes go: dropped files land where they were
-/// dropped.
+/// Where the UiNodes of new scenes go: dropped files land where they were
+/// dropped, a scene picked from the nodes menu on the wire it was opened for.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlaceAt {
     pub scene: SceneId,
-    /// Graph space: the first UiNode's position.
+    /// Graph space: the first UiNode's top-left corner - its centre when it
+    /// goes into a wire, as `graph.add_node_into_wire`'s.
     #[schemars(with = "schema::Xy")]
     pub at: Pos2,
+    /// The wire the first UiNode is wired to, as the nodes menu does; the
+    /// others are placed beside it, unwired.
+    #[serde(default)]
+    pub wire: Option<WireToFit>,
 }
 
 /// A scene made from a file, filed under `folder`.

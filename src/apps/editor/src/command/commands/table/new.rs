@@ -1,10 +1,11 @@
 use super::new_id;
-use crate::command::commands::require_scene;
+use crate::command::commands::graph::place_node;
+use crate::command::commands::{Placing, SceneToRun, require_scene};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, SceneCall, UiNodeKind, new_scene_id};
+use crate::document::{Edit, new_scene_id};
 use crate::project::PlaceAt;
 use runtime::ColumnId;
 use scene_format::EntryMetadata;
@@ -66,13 +67,7 @@ impl Command for New {
         })?;
         let mut node = None;
         if let Some(place_at) = self.place_at {
-            let id = ctx.node_ids.mint();
-            ctx.apply(Edit::AddNode {
-                id,
-                scene: place_at.scene,
-                kind: UiNodeKind::Scene(SceneCall::new(scene)),
-                pos: place_at.at,
-            })?;
+            let id = place_node(ctx, &Placing::Scene(SceneToRun::Scene(scene)), place_at)?;
             ctx.node_graph.show_scene(place_at.scene);
             ctx.node_graph.select_only(id);
             node = Some(id);

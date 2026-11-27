@@ -67,7 +67,9 @@ impl PlaceableEntry<'_> {
 }
 
 /// A wire an entry not placed yet is offered for.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 pub enum WireToFit {
     /// Dropped in empty space: the entry lands on its loose end.
     Dangling(DanglingWire),
@@ -76,7 +78,9 @@ pub enum WireToFit {
 }
 
 /// A wire dropped in empty space, waiting for a UiNode to land on its loose end.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 pub enum DanglingWire {
     /// Dragged from an output pin: it feeds one of the new UiNode's main
     /// inputs.

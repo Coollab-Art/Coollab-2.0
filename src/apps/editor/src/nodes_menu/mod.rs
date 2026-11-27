@@ -40,7 +40,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use strum::IntoEnumIterator;
 use tile::{TILE_HEIGHT, TILE_WIDTH};
-use utils::{Result, user_error};
+use utils::Result;
 
 /// How much of the screen the menu covers.
 const SCREEN_FRACTION: f32 = 0.95;
@@ -237,13 +237,17 @@ pub fn show_nodes_menu_modal(
         }) => {
             push_placing(commands, context, scene, at, placing, input);
         }
-        // Fits nothing but the Place context (`import_image_files_entry`).
+        // A generator: no input to choose.
         Some(MenuAction::Pick {
             pick: Pick::ImportImageFiles,
             input: _,
         }) => commands.push(commands::project::ImportDialog {
             offers: OfferedFiles::Images,
-            place_at: Some(PlaceAt { scene, at }),
+            place_at: Some(PlaceAt {
+                scene,
+                at,
+                wire: context.wire(),
+            }),
         }),
         Some(MenuAction::Reveal(placing)) => {
             commands.push(commands::scene::RevealFile { placing });
@@ -346,20 +350,18 @@ fn import_image_files_entry(
         ),
     };
     // The pins of a PNG's scene: an EXR's give radiance instead, which lists
-    // it in the same spots.
-    let spots = Interface::image_generator(SimpleType::COLOR_IMAGE, Produces::AtRuntime)
-        .map(|interface| scene_spots(&interface, &metadata))
+    // it in the same spots, and which the wire is checked against once the
+    // file is picked.
+    let interface = Interface::image_generator(SimpleType::COLOR_IMAGE, Produces::AtRuntime);
+    let spots = (interface.as_ref())
+        .map(|interface| scene_spots(interface, &metadata))
         .unwrap_or_default();
-    let name = "Import Image file (png, jpeg, ...)";
-    // TODO(Nodes Menu) complete or split the wire the menu was opened for
-    // with the imported image, as placing an entry does: `project.import`
-    // only places its UiNodes.
+    let name = "Import Image File (png, jpeg, ...)";
     let fit = document
         .verify_may_place_entry_of_kind(into, EntryKind::Scene)
-        .and_then(|()| match context {
-            NodesMenuContext::Place => Ok(Fits::default()),
-            NodesMenuContext::Wire(_) => Err(user_error!("an imported image is not wired in yet")
-                .fix("import it from the menu opened on empty space, then wire it")),
+        .and_then(|()| match context.wire() {
+            None => Ok(Fits::default()),
+            Some(wire) => placeable::fit(document, interface.as_ref().map_err(Clone::clone)?, wire),
         });
     MenuEntry {
         pick: Pick::ImportImageFiles,
