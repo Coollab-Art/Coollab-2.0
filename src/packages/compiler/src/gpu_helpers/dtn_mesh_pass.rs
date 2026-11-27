@@ -1,9 +1,9 @@
 use super::UniformFields;
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
+use crate::parse_wgsl::parse_wgsl_we_wrote;
 use crate::pin::*;
 use crate::shader_interface::{ColorOutputs, ShaderInterface, TextureReads, VertexAttributes};
-use crate::validated_wgsl::parse_wgsl_we_wrote;
 use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyCount, DtyDepthStencilAttachment, DtyIndexBuffer, DtyInteger,
     DtyVertexBuffer, IndexData, ShaderStage, WithDataType,

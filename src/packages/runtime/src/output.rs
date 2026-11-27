@@ -78,7 +78,7 @@ impl WindowOutput {
                 .gpu
                 .catch_errors("create the window output's blitter", || {
                     TextureBlitter::new(&ctx.gpu.device, swapchain_format)
-                })?,
+                })??,
             blit_params: ctx.gpu.catch_errors(
                 "create the window output's blit parameters",
                 || {

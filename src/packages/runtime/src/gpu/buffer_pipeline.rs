@@ -1,6 +1,7 @@
 //! Compute pipelines over buffers alone, bound in order in group 0.
 
 use crate::gpu::dispatch::Dispatch;
+use crate::gpu::shader_module::create_shader_module;
 use crate::prelude::*;
 
 /// How a pipeline of buffers binds one of them.
@@ -83,10 +84,7 @@ impl BufferPipeline {
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(wgsl.into()),
-            });
+            let module = create_shader_module(device, label, &wgsl)?;
             let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
@@ -95,12 +93,12 @@ impl BufferPipeline {
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 cache: None,
             });
-            Self {
+            Ok(Self {
                 label,
                 pipeline,
                 layout,
-            }
-        })
+            })
+        })?
     }
 
     /// The bind group of `buffers`, one per binding, in order. Not scoped:

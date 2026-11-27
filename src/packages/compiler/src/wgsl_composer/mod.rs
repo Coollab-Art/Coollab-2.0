@@ -8,7 +8,7 @@ mod import;
 #[cfg(test)]
 mod tests;
 
-use crate::validated_wgsl::parse_validated_wgsl;
+use crate::parse_wgsl::parse_validated_wgsl;
 use glsl_utils::naga_module_to_wgsl;
 use import::{Item, PreludeItems, import_part};
 use naga::compact::{KeepUnused, compact};

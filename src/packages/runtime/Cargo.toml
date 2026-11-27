@@ -32,7 +32,7 @@ strum = {workspace = true, features = ["derive"]}
 sys-locale = {workspace = true}
 tracing = {workspace = true}
 web-time = {workspace = true}# `std::time::Instant` panics in a browser
-# TODO(Runtime) Nothing passes a `ShaderSource::Naga` yet: drop `naga-ir`, or keep it for the ISF and Shadertoy TODOs that would?
+# `naga-ir`: `create_shader_module` parses each module with wgpu's naga and hands it over as `ShaderSource::Naga`.
 wgpu = {workspace = true, features = ["naga-ir", "counters"]}
 wmidi = {workspace = true}
 # nokhwa = {workspace = true, features = ["input-native"]}

@@ -2,12 +2,11 @@ use glsl_utils::validator;
 use naga::Module;
 use naga::front::wgsl::parse_str;
 use naga::valid::{CallError, EntryPointError, FunctionError, ModuleInfo, ValidationError};
-use utils::{Result, ResultExt, user_error};
+use utils::{Result, internal_error, user_error};
 
-/// `source` parsed and validated, naga's report showing `source`'s lines: the check a WGSL module
-/// passes before reaching wgpu, whose own naga would panic on some of what [`validator`] refuses
-/// (`304-Naga Pointer Arguments.md`). Its errors are user errors; [`parse_wgsl_we_wrote`] is the
-/// one for WGSL of our own.
+/// WGSL a user wrote, parsed and validated where it enters, naga's report showing `source`'s
+/// lines: its errors are user errors, with a fix for what [`validator`] refuses so that wgpu's
+/// own naga does not panic on it (`304-Naga Pointer Arguments.md`).
 pub(crate) fn parse_validated_wgsl(source: &str, what: &str) -> Result<(Module, ModuleInfo)> {
     let does_not_compile = |report: String| user_error!("{what} does not compile:\n{report}");
     let module =
@@ -25,13 +24,16 @@ pub(crate) fn parse_validated_wgsl(source: &str, what: &str) -> Result<(Module, 
     Ok((module, info))
 }
 
-/// [`parse_validated_wgsl`] for WGSL our own code wrote - a built-in shader, a kernel we composed,
-/// a module we lowered from validated GLSL - where a failure is a bug. WGSL a user wrote is
-/// validated where it enters, with [`parse_validated_wgsl`].
+/// WGSL our own code wrote - a built-in shader, a kernel we composed, a module we lowered from
+/// validated GLSL - parsed to be read, where a failure is a bug. Not validated: what reaches wgpu
+/// is checked by the runtime's `create_shader_module`, and wgpu validates it.
 pub(crate) fn parse_wgsl_we_wrote(source: &str, what: &str) -> Result<Module> {
-    parse_validated_wgsl(source, what)
-        .map(|(module, _)| module)
-        .internal_context("a shader we wrote does not compile")
+    parse_str(source).map_err(|error| {
+        internal_error!(
+            "{what}, which we wrote, does not compile:\n{}",
+            error.emit_to_string(source)
+        )
+    })
 }
 
 fn is_pointer_argument_into_part_of_variable(error: &ValidationError) -> bool {

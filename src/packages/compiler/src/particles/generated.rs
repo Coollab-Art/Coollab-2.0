@@ -7,7 +7,7 @@ use super::ParticleShape;
 use super::shape::shape_declaration_wgsl;
 use super::{Dimension, StageKind};
 use crate::image::uv_of_position_wgsl;
-use crate::validated_wgsl::parse_wgsl_we_wrote;
+use crate::parse_wgsl::parse_wgsl_we_wrote;
 use runtime::UiNodePath;
 use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::texel_conversion::luminance_wgsl;

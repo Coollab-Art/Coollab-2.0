@@ -79,12 +79,12 @@ mod convert;
 mod encodings;
 mod glsl_uniform_block;
 mod load_file;
+mod parse_wgsl;
 mod plug_inputs;
 mod roles;
 #[cfg(test)]
 mod test_utils;
 mod uniform_field;
-mod validated_wgsl;
 mod wgsl_composer;
 
 pub mod data_graph;

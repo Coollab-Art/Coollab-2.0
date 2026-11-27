@@ -1,3 +1,4 @@
+use crate::gpu::shader_module::create_shader_module;
 use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
     ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, KindStep,
@@ -550,11 +551,12 @@ pub(crate) fn texel_conversion_shader(
     device: &wgpu::Device,
     label: &str,
     source: &str,
-) -> wgpu::ShaderModule {
-    device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl((source.to_owned() + &texel_conversion_wgsl()).into()),
-    })
+) -> Result<wgpu::ShaderModule> {
+    create_shader_module(
+        device,
+        label,
+        &(source.to_owned() + &texel_conversion_wgsl()),
+    )
 }
 
 /// `texel_conversion.wgsl`, preceded by the constants naming each of

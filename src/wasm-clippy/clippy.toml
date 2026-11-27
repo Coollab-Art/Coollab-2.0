@@ -45,6 +45,7 @@ disallowed-methods = [
     { path = "wgpu::wgt::PollType::wait_indefinitely", reason = "a browser cannot wait on the GPU: gate the waiting function behind cfg(not(target_arch = \"wasm32\"))" },
     # Repeated from `src/clippy.toml`, so an `#[expect]` for them holds on both targets.
     { path = "wgpu::Device::create_texture", reason = "get a texture from `CacheStore::acquire_texture` (`FrameContext::acquire_texture`)" },
+    { path = "wgpu::Device::create_shader_module", reason = "create it through `runtime::gpu::shader_module::create_shader_module`, which refuses the WGSL wgpu's naga panics on (`304-Naga Pointer Arguments.md`)" },
     { path = "wgpu::Device::create_buffer", reason = "get a buffer from `FrameContext::upload_buffer` or `CacheStore::acquire_buffer`" },
     { path = "wgpu::util::DeviceExt::create_buffer_init", reason = "upload through `FrameContext::upload_buffer`; this one panics after a device loss" },
     { path = "wgpu::Queue::write_buffer", reason = "record the upload in the frame: `FrameEncoder::write_buffer`" },

@@ -1,11 +1,11 @@
 use super::UniformFields;
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
+use crate::parse_wgsl::parse_wgsl_we_wrote;
 use crate::pin::*;
 use crate::shader_interface::{
     ShaderInterface, TextureReads, WrittenBindingKind, reflect_compute_workgroup_size,
 };
-use crate::validated_wgsl::parse_wgsl_we_wrote;
 use runtime::encoding_of_format;
 use runtime::operations::prelude::{
     BindingAccess, DataType, DtyCount, DtyImageSize, ShaderStage, WriteMode,

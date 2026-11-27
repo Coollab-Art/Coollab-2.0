@@ -2427,7 +2427,7 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
     }
 
     fn verify_valid_wgsl(wgsl: &str) {
-        crate::validated_wgsl::parse_validated_wgsl(wgsl, "the kernel")
+        crate::parse_wgsl::parse_validated_wgsl(wgsl, "the kernel")
             .unwrap_or_else(|error| panic!("{error}\n{wgsl}"));
     }
 

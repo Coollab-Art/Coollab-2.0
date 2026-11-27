@@ -2,9 +2,9 @@ use super::UniformFields;
 use crate::GlslUniformBlock;
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
+use crate::parse_wgsl::parse_wgsl_we_wrote;
 use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_outputs};
-use crate::validated_wgsl::parse_wgsl_we_wrote;
 use runtime::operations::prelude::{DataType, DtyColorAttachment, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::IntegerValue;
@@ -319,27 +319,6 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
                 ("s_diffuse", DataType::SAMPLER),
             ]
         );
-    }
-
-    /// wgpu's SPIR-V backend panics on a pointer into part of a variable
-    /// passed to a function, so the pass refuses it before it reaches wgpu.
-    #[test]
-    fn a_pointer_argument_into_part_of_a_variable_errs() {
-        let pass = DtnFullscreenPass::new(
-            r"
-fn write(p: ptr<function, f32>) { *p = 1.0; }
-
-@fragment
-fn main() -> @location(0) vec4f {
-    var values: array<f32, 4>;
-    write(&values[0]);
-    return vec4f(values[0]);
-}
-",
-            wgpu::TextureFormat::Rgba8Unorm,
-            TextureReads::NONE,
-        );
-        assert!(pass.is_err());
     }
 
     #[test]

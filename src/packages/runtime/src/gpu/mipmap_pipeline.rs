@@ -2,7 +2,7 @@ use crate::gpu::bilinear_filter::bilinear_filter_wgsl;
 use crate::gpu::cache_store::PooledTexture;
 use crate::gpu::texel_conversion::{TexelConversion, texel_conversion_shader};
 use crate::prelude::FrameEncoder;
-use utils::ImageSize;
+use utils::{ImageSize, Result};
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, Device, FragmentState,
@@ -32,7 +32,7 @@ pub struct MipmapShader {
 }
 
 impl MipmapShader {
-    pub fn new(device: &Device) -> Self {
+    pub fn new(device: &Device) -> Result<Self> {
         let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("MipmapPipeline::bind_group_layout"),
             entries: &[BindGroupLayoutEntry {
@@ -62,12 +62,12 @@ impl MipmapShader {
             "{}fn filtered_source(uv: vec2<f32>) -> vec4<f32> {{\n{filtered_source}    return filtered;\n}}\n",
             include_str!("mipmap.wgsl")
         );
-        let shader = texel_conversion_shader(device, "mipmap.wgsl", &source);
-        Self {
+        let shader = texel_conversion_shader(device, "mipmap.wgsl", &source)?;
+        Ok(Self {
             bind_group_layout,
             pipeline_layout,
             shader,
-        }
+        })
     }
 }
 

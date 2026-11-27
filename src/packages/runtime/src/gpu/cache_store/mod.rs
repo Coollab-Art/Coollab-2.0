@@ -321,7 +321,7 @@ impl CacheStore {
         self.memo(Key::of(&format), || {
             gpu.catch_errors("create the texture blitter", || {
                 TextureBlitter::new(&gpu.device, format)
-            })
+            })?
         })
     }
 
@@ -338,7 +338,7 @@ impl CacheStore {
         let shared = self.memo(Key::of(&()), || {
             gpu.catch_errors("create the mipmap shader", || {
                 MipmapShader::new(&gpu.device)
-            })
+            })?
         })?;
         self.memo(Key::of(&(format, conversion)), || {
             gpu.catch_errors("create the mipmap pipeline", || {

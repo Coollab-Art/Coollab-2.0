@@ -5,7 +5,7 @@
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
 use crate::gpu::bilinear_filter::bilinear_filter_wgsl;
 use crate::gpu::texel_conversion::{TexelConversion, TexelParams, texel_conversion_shader};
-use utils::{ImageSize, Rect};
+use utils::{ImageSize, Rect, Result};
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, ColorTargetState, ColorWrites,
@@ -87,7 +87,7 @@ pub struct TextureBlitter {
 impl TextureBlitter {
     /// A blitter writing to `format`, which the destination must have, with
     /// the `RENDER_ATTACHMENT` usage.
-    pub fn new(device: &Device, format: TextureFormat) -> Self {
+    pub fn new(device: &Device, format: TextureFormat) -> Result<Self> {
         let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("TextureBlitter::bind_group_layout"),
             entries: &[
@@ -129,7 +129,7 @@ impl TextureBlitter {
             "{}fn sample_bilinear_at_level(uv: vec2<f32>, level: i32) -> vec4<f32> {{\n{filtered}    return filtered;\n}}\n",
             include_str!("blit.wgsl")
         );
-        let shader = texel_conversion_shader(device, "blit.wgsl", &source);
+        let shader = texel_conversion_shader(device, "blit.wgsl", &source)?;
 
         let make_pipeline = |entry_point: &str| {
             device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -167,10 +167,10 @@ impl TextureBlitter {
             })
         };
 
-        TextureBlitter {
+        Ok(TextureBlitter {
             pipeline: make_pipeline("fs_main"),
             bind_group_layout,
-        }
+        })
     }
 
     /// The attachment a blit into `destination` renders to: its caller begins
