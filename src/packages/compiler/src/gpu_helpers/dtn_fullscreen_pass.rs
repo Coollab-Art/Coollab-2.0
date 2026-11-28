@@ -1,4 +1,4 @@
-use super::UniformFields;
+use super::{ColorTarget, UniformFields};
 use crate::GlslUniformBlock;
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
@@ -63,11 +63,13 @@ static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> =
 #[data_node(no_default)]
 pub struct DtnFullscreenPass {
     pub label: Option<String>,
-    /// The pipeline's color target format - must match the connected
-    /// attachment's image format, which is why `new` requires it: the caller
-    /// decides both together, and this DataNode can't validate the match itself.
-    color_format: wgpu::TextureFormat,
-    /// What it outputs, an image of what `color_format` stores.
+    /// The pipeline's color target format, or the pin giving it - must match
+    /// the connected attachment's image format, which is why `new` requires
+    /// it: the caller decides both together (`ColorTarget`), and this DataNode
+    /// can't validate the match itself.
+    #[data_node(pin_group)]
+    color_target: FixedOrFromPinSlot<wgpu::TextureFormat>,
+    /// What it outputs, an image of what its target stores.
     image_type: SimpleType,
     /// How the fragment's output combines with what the attachment already
     /// holds. `None` replaces it - the usual case, and what a cleared
@@ -100,9 +102,10 @@ impl DtnFullscreenPass {
     /// is ours: a user's goes through `parse_validated_wgsl` first.
     pub fn new(
         fragment_wgsl: &str,
-        color_format: wgpu::TextureFormat,
+        color_target: impl Into<ColorTarget>,
         texture_reads: TextureReads,
     ) -> Result<Self> {
+        let color_target = color_target.into();
         let fragment_module = parse_wgsl_we_wrote(fragment_wgsl, "the fragment shader")?;
         verify_writes_a_single_color_output(&fragment_module)?;
         let vertex_module = FULLSCREEN_VERTEX_MODULE.as_ref().map_err(Error::clone)?;
@@ -117,8 +120,15 @@ impl DtnFullscreenPass {
 
         Ok(dtn_fullscreen_pass_with_pins!({
             label: None,
-            color_format,
-            image_type: image_type_of_format(color_format)?,
+            image_type: color_target.image_type()?,
+            color_target: match color_target {
+                ColorTarget::Format(format) => FixedOrFromPinSlot::Fixed { value: format },
+                ColorTarget::FromPin { encoding, .. } => {
+                    let mut pin = InputPin::new("color_target_encoding");
+                    pin.connect(encoding);
+                    FixedOrFromPinSlot::FromPin { encoding: pin }
+                }
+            },
             blend: None,
             inputs,
             fragment_wgsl: fragment_wgsl.to_owned(),
@@ -144,9 +154,15 @@ impl DtnFullscreenPass {
     }
 
     /// Declares that its target holds `Radiance`: its output an image of it.
-    /// Errs on a `color_format` that can't hold `Radiance`.
+    /// Errs on a format that can't hold `Radiance`, or one known only at
+    /// runtime, whose image type its `ColorTarget` gives.
     pub fn declare_radiance_target(&mut self) -> Result<()> {
-        self.image_type = radiance_image_type_of_format(self.color_format)?;
+        let FixedOrFromPinSlot::Fixed { value: format } = &self.color_target else {
+            return Err(internal_error!(
+                "a target encoded from a pin has the image type its `ColorTarget` gives"
+            ));
+        };
+        self.image_type = radiance_image_type_of_format(*format)?;
         Ok(())
     }
 
@@ -190,11 +206,18 @@ impl TypedDataNode for DtnFullscreenPass {
 
         let pipeline = {
             let mut pipeline = DtnRenderPipeline::new();
-            pipeline.add_color_target(wgpu::ColorTargetState {
-                format: self.color_format,
-                blend: self.blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            });
+            match &self.color_target {
+                FixedOrFromPinSlot::Fixed { value: format } => {
+                    pipeline.add_color_target(wgpu::ColorTargetState {
+                        format: *format,
+                        blend: self.blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    });
+                }
+                FixedOrFromPinSlot::FromPin { encoding } => {
+                    pipeline.add_color_target_from_pin(encoding.require_producer()?, self.blend);
+                }
+            }
             pipeline
                 .vertex_shader
                 .connect(graph.add_node(DtnShaderModule::wgsl(
@@ -227,7 +250,7 @@ impl TypedDataNode for DtnFullscreenPass {
 }
 
 /// This DataNode renders into exactly one image: it has a single required
-/// `color_attachment` pin, one `color_format`, no depth pin at all, and one
+/// `color_attachment` pin, one colour target, no depth pin at all, and one
 /// `"color"` output. So a shader writing a different number of color outputs
 /// cannot be represented, and saying so here beats a wgpu validation failure at
 /// draw time. Multiple targets, and depth-only passes, are `DtnMeshPass`'s job.

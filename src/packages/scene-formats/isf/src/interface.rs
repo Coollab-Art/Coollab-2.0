@@ -7,39 +7,15 @@ use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
 use runtime::encoding_of_format;
+use shader_utils::foreign_image_accepts;
 use slots::prelude::ColorValue;
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth,
-    ColorAccepts, ColorParts, ColorSpace, Encoding, FloatWidth, InheritedRole, InputSlot,
-    InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part, Produces,
-    RadianceToColor, Role, Shape, SimpleType, SlotId,
+    Accepts, Archetype, ArchetypePart, BoolWidth, Encoding, FloatWidth, InheritedRole, InputSlot,
+    InputSlotContract, Interface, OutputSlot, OutputSlotContract, Produces, Role, Shape,
+    SimpleType, SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
-
-/// What an image input accepts: what a shader reads raw from its texture, as
-/// VVISF-GL uploads it, sRGB with straight alpha, at any width, an overshoot
-/// kept in a float one (a FLOAT feedback buffer). Each is sampled as it
-/// arrives, none converted to another's width: the passes render in their
-/// join (`PassTarget::JoinOfImageInputs`).
-pub(super) fn image_accepts() -> Accepts {
-    Accepts::Color(ColorAccepts {
-        color: Some(ColorParts {
-            spaces: Part::List(vec![ColorSpace::Srgb]),
-            alphas: Part::List(vec![AlphaEncoding::Straight]),
-            widths: Part::List(vec![
-                NormalizedWidth::U8,
-                NormalizedWidth::U16,
-                NormalizedWidth::F16,
-                NormalizedWidth::F32,
-            ]),
-            range: AcceptedRange::Overshoot,
-        }),
-        radiance: None,
-        alpha_removal: AlphaRemoval::default(),
-        radiance_to_color: RadianceToColor::default(),
-    })
-}
 
 /// One slot per ISF input but the audio ones, in INPUTS order, then one per
 /// role its code reads (`roles_read`, from the `variables_read` by its
@@ -156,7 +132,7 @@ fn input_slot(
         isf::InputType::Image {} => InputSlot::new(InputSlotContract::new(
             id,
             SimpleType::COLOR_IMAGE,
-            image_accepts(),
+            foreign_image_accepts(),
         )),
         input_type => {
             let encoding = value_encoding(input_type)?;

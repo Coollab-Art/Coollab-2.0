@@ -1,13 +1,12 @@
 //! ISF-specific AST transforms (generic glsl compat lives in `shader_utils::apply_foreign_glsl_fixes`).
 
 use super::compile::{
-    norm_pixel_function_name, pixel_function_name, sample_function_name, sampler_binding_name,
-    size_field_name, texture_binding_name,
+    norm_pixel_function_name, pixel_function_name, sample_function_name, size_field_name,
 };
 use shader_utils::ast::{
     self, Host as _, HostMut as _, Visit, Visitor, VisitorMut, ast as glsl_ast,
 };
-use shader_utils::{InitializerScope, rewrite_unshadowed_variables};
+use shader_utils::{InitializerScope, alias_images_as_samplers};
 use utils::Result;
 use utils::user_error;
 
@@ -142,30 +141,15 @@ fn expand_img_rect(name: &str, image_names: &[String]) -> Option<glsl_ast::Expr>
 
 /// Lets an image be passed as a `sampler2D` value to user-defined functions (e.g.
 /// `tex3D(iChannel0, ...)`). Runs after `expand_image_calls`, so the bare image-name references
-/// left are the ones no `IMG_*` macro consumed. See `41-Sampler Alias and Inline Y-Flip.md`.
-///
-/// A local, parameter or global that happens to share an image's name keeps its own meaning -
-/// real ISF shaders reuse a `PASSES` target name as a local. See
-/// `167-Sampler Alias Scope Resolution.md`.
+/// left are the ones no `IMG_*` macro consumed. Real ISF shaders reuse a `PASSES` target name as
+/// a local, which keeps its own meaning.
 fn sampler_alias(translation_unit: &mut ast::TranslationUnit, image_names: &[String]) {
-    if image_names.is_empty() {
-        return;
-    }
     // `ExcludesDeclaredNames` because `vec4 lastRow = IMG_PIXEL(lastRow, ...)` must read the
     // image in its own initializer: the macro pasted that name in before GLSL scoping applied.
-    rewrite_unshadowed_variables(
+    alias_images_as_samplers(
         translation_unit,
+        image_names,
         InitializerScope::ExcludesDeclaredNames,
-        |name| {
-            let image = image_names.iter().find(|image| image.as_str() == name)?;
-            Some(ast::function_call(
-                "sampler2D",
-                vec![
-                    ast::variable(&texture_binding_name(image)),
-                    ast::variable(&sampler_binding_name(image)),
-                ],
-            ))
-        },
     );
 }
 

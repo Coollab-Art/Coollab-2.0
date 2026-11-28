@@ -38,14 +38,10 @@ pub(super) const SHARED_BIND_GROUP: u32 = 0;
 pub(super) const PER_PASS_BIND_GROUP: u32 = 1;
 
 // The per-image GLSL names this codegen authors - the single source of the
-// convention. The resource tables (`pass_nodes`) and the macro expansion
-// (`glsl_transforms`) must produce these exact identifiers.
-pub(super) fn texture_binding_name(image: &str) -> String {
-    format!("{image}CoollabTexture")
-}
-pub(super) fn sampler_binding_name(image: &str) -> String {
-    format!("{image}CoollabSampler")
-}
+// convention, beside the texture and sampler bindings' names every foreign
+// shader shares (`shader_utils::texture_binding_name`). The resource tables
+// (`pass_nodes`) and the macro expansion (`glsl_transforms`) must produce
+// these exact identifiers.
 pub(super) fn size_field_name(image: &str) -> String {
     format!("{image}CoollabSize")
 }

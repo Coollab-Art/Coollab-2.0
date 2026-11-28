@@ -2,7 +2,7 @@
 //! the declarations of the shared UBO and the ShaderCodeBuilder.
 
 use super::compile::{SHARED_BIND_GROUP, SharedImageEntry};
-use super::interface::{image_accepts, value_encoding};
+use super::interface::value_encoding;
 use super::parse as isf;
 use super::shader_code::{AudioRange, ShaderCodeBuilder};
 use compiler::data_graph::DataGraph;
@@ -12,6 +12,7 @@ use compiler::pin::*;
 use compiler::table::DtnForEachColumn;
 use compiler::{BuiltinUniform, GlslUniformBlock};
 use scene_format::FileOnDisk;
+use shader_utils::foreign_image_accepts;
 use shader_utils::logical_override;
 use slots::prelude::*;
 use slots::{Accepts, ChannelRole, EditingSpec, Encoding, FloatWidth, IntWidth, SoftRange};
@@ -66,7 +67,7 @@ pub(super) fn add_isf_image_inputs(
             shared_image_entries.push(SharedImageEntry {
                 name: input.NAME.clone(),
                 producer: producer.clone(),
-                accepts: image_accepts(),
+                accepts: foreign_image_accepts(),
             });
             code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP);
             producers.push(producer);
@@ -176,7 +177,7 @@ fn add_image_node(
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: image,
-        accepts: image_accepts(),
+        accepts: foreign_image_accepts(),
     });
 
     code_builder.add_texture_2d(name, SHARED_BIND_GROUP);

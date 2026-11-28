@@ -6,6 +6,7 @@
 //! separates this folder from `ir/ir_nodes/` (and why it sits outside `ir/` -
 //! see `145-Compiler Crate Merge.md`).
 
+mod color_target;
 mod dtn_all_in_one_compute_pass;
 mod dtn_constant_sampler;
 mod dtn_depth_to_image;
@@ -16,6 +17,7 @@ mod dtn_mesh_pass;
 mod enum_position;
 mod uniform_fields;
 
+pub use color_target::*;
 pub use dtn_all_in_one_compute_pass::*;
 pub use dtn_constant_sampler::*;
 pub use dtn_depth_to_image::*;

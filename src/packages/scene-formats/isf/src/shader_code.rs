@@ -1,10 +1,10 @@
 use super::compile::{
     SHARED_BIND_GROUP, norm_pixel_function_name, pixel_function_name, sample_function_name,
-    sampler_binding_name, size_field_name, texture_binding_name,
+    size_field_name,
 };
 use super::glsl_transforms::{apply_image_passes, rename_vertex_main};
 use super::pass_nodes::SHARED_UBO_NAME;
-use shader_utils::ast;
+use shader_utils::{ast, sampler_binding_name, texture_2d_declarations, texture_binding_name};
 use std::collections::HashMap;
 use utils::Result;
 
@@ -102,11 +102,8 @@ impl ShaderCodeBuilder {
 
         // The texture's pixel size (`size_field_name`) is not declared here: it
         // is a field of the shared UBO emitted in `build`.
-        self.texture_declarations += &format!(
-            r"
-layout(set = {group_index}, binding = {binding_texture}) uniform texture2D {texture_name};
-layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {sampler_name};"
-        );
+        self.texture_declarations +=
+            &texture_2d_declarations(name, group_index, binding_texture, binding_sampler);
         self.image_names.push(name.to_owned());
 
         // The single point where every ISF image sampling goes through, so the

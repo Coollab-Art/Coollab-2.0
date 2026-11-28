@@ -1,6 +1,7 @@
 //! Shader plumbing shared by the compiler and the shader scene formats (ISF,
 //! Shadertoy): GLSL parsed to an AST, its compat fixes and its lowering to a
-//! `naga::Module`, and the validator for shader code a user wrote, GLSL or
+//! `naga::Module`, how a foreign shader reads the images its host binds, and
+//! the validator for shader code a user wrote, GLSL or
 //! WGSL. Anything in this crate is safe to use on GLSL from any source. The exception is
 //! [`apply_foreign_glsl_fixes`] in `foreign_glsl_fixes`: it applies leniency
 //! that we deliberately only enable for shaders we don't author (ISF imports,
@@ -12,12 +13,14 @@
 pub mod ast;
 mod ast_helpers;
 mod foreign_glsl_fixes;
+mod foreign_images;
 mod logical_override;
 mod scoped_rewrite;
 mod to_naga;
 
 pub use ast_helpers::*;
 pub use foreign_glsl_fixes::*;
+pub use foreign_images::*;
 pub use logical_override::*;
 pub use scoped_rewrite::*;
 pub use to_naga::*;

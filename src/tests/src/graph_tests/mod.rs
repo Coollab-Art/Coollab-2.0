@@ -19,6 +19,7 @@ mod failing;
 mod math;
 mod particles;
 mod renderer_3d;
+mod shadertoy;
 mod switcher;
 mod table;
 mod text;
@@ -53,6 +54,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
     all.extend(math::tests());
     all.extend(particles::tests());
     all.extend(renderer_3d::tests());
+    all.extend(shadertoy::tests());
     all.extend(switcher::tests());
     all.extend(table::tests());
     all.extend(text::tests());
