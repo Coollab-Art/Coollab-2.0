@@ -197,11 +197,11 @@ impl BufferData {
         }
     }
 
-    /// Its elements, read as `T`. Reading them in another encoding than
-    /// they are stored in is our bug: the slot type says which kind
-    /// arrives, and its producer which encoding.
+    /// Its elements, read as `T`, in its `encoding`. Reading them as another
+    /// type than they are laid out as is our bug: the slot type says which
+    /// kind arrives, and its producer which encoding.
     pub fn elements<T: BufferElement>(&self) -> Result<&[T]> {
-        if T::ENCODING != self.encoding {
+        if !is_laid_out_as::<T>(&self.encoding) {
             return Err(internal_error!(
                 "a buffer of {:?} is read as {:?}",
                 self.encoding,
@@ -684,7 +684,7 @@ mod tests {
     use crate::Runtime;
     use crate::graph::in_frame;
     use crate::operations::BoundResource;
-    use slots::IntWidth;
+    use slots::{AngleUnit, IntWidth};
 
     /// The first elements are the first, of every kind of content, and a
     /// count past the end keeps them all.
@@ -905,6 +905,123 @@ mod tests {
             bound_and_read_back::<i32>(&integers, Encoding::Integer(IntWidth::I32)),
             [3, -4]
         );
+    }
+
+    fn linear_f32(alpha: AlphaEncoding) -> Encoding {
+        Encoding::Color {
+            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
+            space: ColorSpace::LinearSrgb,
+            alpha,
+        }
+    }
+
+    fn assert_close(actual: &[f32], expected: &[f32]) {
+        assert_eq!(actual.len(), expected.len(), "{actual:?}");
+        for (actual, expected) in actual.iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-3, "{actual} != {expected}");
+        }
+    }
+
+    /// A Table's sRGB colours reach a shader reading linear ones decoded,
+    /// and premultiplied where it reads them so.
+    #[test]
+    fn a_colour_column_is_uploaded_in_the_space_and_alpha_its_shader_declares() {
+        let colors =
+            BufferData::from_cpu(Key::of(&0u8), vec![StraightSrgbF64([0.5, 1.0, 0.0, 0.5])]);
+        let straight =
+            bound_and_read_back::<[f32; 4]>(&colors, linear_f32(AlphaEncoding::Straight));
+        assert_close(&straight[0], &[0.214, 1.0, 0.0, 0.5]);
+        let premultiplied =
+            bound_and_read_back::<[f32; 4]>(&colors, linear_f32(AlphaEncoding::Premultiplied));
+        assert_close(&premultiplied[0], &[0.107, 0.5, 0.0, 0.5]);
+    }
+
+    /// A colour without alpha gains one of 1.
+    #[test]
+    fn an_opaque_colour_column_gains_an_alpha_of_one() {
+        let colors = BufferData::from_cpu(Key::of(&0u8), vec![OpaqueSrgbF64([0.5, 0.5, 0.5])]);
+        let read = bound_and_read_back::<[f32; 4]>(&colors, linear_f32(AlphaEncoding::Straight));
+        assert_close(&read[0], &[0.214, 0.214, 0.214, 1.0]);
+    }
+
+    fn angles(width: FloatWidth, unit: AngleUnit) -> Encoding {
+        Encoding::Angle { width, unit }
+    }
+
+    #[test]
+    fn an_angle_column_is_uploaded_in_the_unit_its_shader_declares() {
+        let degrees = BufferData::from_cpu_bytes(
+            Key::of(&0u8),
+            angles(FloatWidth::F64, AngleUnit::Degrees),
+            bytemuck::cast_slice(&[180f64, -90.]),
+        )
+        .unwrap();
+        let radians =
+            bound_and_read_back::<f32>(&degrees, angles(FloatWidth::F32, AngleUnit::Radians));
+        assert_close(
+            &radians,
+            &[std::f32::consts::PI, -std::f32::consts::FRAC_PI_2],
+        );
+    }
+
+    /// A buffer made on the GPU is converted there as the CPU converts one:
+    /// a colour's space and alpha, an angle's unit.
+    #[test]
+    fn a_gpu_column_converts_colours_and_angles_as_the_cpu_does() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let srgb = Encoding::Color {
+            storage: ColorStorage::float(FloatWidth::F32, ColorRange::InRange),
+            space: ColorSpace::Srgb,
+            alpha: AlphaEncoding::Straight,
+        };
+        let converted_on_the_gpu = |pull, column: BufferData, to: Encoding| {
+            in_frame(&runtime, &store, pull, |ctx| {
+                let from = column.encoding();
+                column
+                    .into_writable(Key::of(&(1u8, from)), from, ctx)
+                    .unwrap()
+                    .into_writable(Key::of(&(2u8, to)), to, ctx)
+                    .unwrap()
+                    .to_cpu(ctx)
+                    .unwrap()
+            })
+        };
+        let colors = BufferData::from_cpu_bytes(
+            Key::of(&0u8),
+            srgb,
+            bytemuck::cast_slice(&[0.5f32, 1.0, 0.0, 0.5]),
+        )
+        .unwrap();
+        let premultiplied = linear_f32(AlphaEncoding::Premultiplied);
+        let on_the_gpu = converted_on_the_gpu(1, colors.clone(), premultiplied);
+        let on_the_cpu = bound_and_read_back::<[f32; 4]>(&colors, premultiplied);
+        assert_close(
+            &on_the_gpu.elements::<[f32; 4]>().unwrap()[0],
+            &on_the_cpu[0],
+        );
+        assert_close(&on_the_cpu[0], &[0.107, 0.5, 0.0, 0.5]);
+        let degrees = BufferData::from_cpu_bytes(
+            Key::of(&3u8),
+            angles(FloatWidth::F32, AngleUnit::Degrees),
+            bytemuck::cast_slice(&[90f32]),
+        )
+        .unwrap();
+        let turns = converted_on_the_gpu(2, degrees, angles(FloatWidth::F32, AngleUnit::Turns));
+        assert_close(turns.elements::<f32>().unwrap(), &[0.25]);
+    }
+
+    /// A colour is never bound as plain numbers: that takes a reading the
+    /// compiler inserts, not an upload.
+    #[test]
+    fn a_column_bound_as_another_kind_is_refused() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let colors =
+            BufferData::from_cpu(Key::of(&0u8), vec![StraightSrgbF64([0.5, 1.0, 0.0, 0.5])]);
+        in_frame(&runtime, &store, 1, |ctx| {
+            assert!(colors.to_gpu_buffer(VECTOR4, ctx).is_err());
+        });
     }
 
     /// An empty column, on the CPU or made on the GPU, is bound over the room

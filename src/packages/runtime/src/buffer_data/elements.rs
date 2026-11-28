@@ -3,9 +3,11 @@ use super::conversion::{self, Component};
 use crate::prelude::*;
 use slots::{BoolWidth, IntWidth};
 
-/// A Rust type a buffer's elements are stored as, and the encoding it
-/// stands for: one type per encoding, so reading by type is reading by
-/// encoding.
+/// A Rust type a buffer's elements are laid out as, and the encoding a
+/// buffer of it is made in (`BufferData::from_cpu`). Encodings differing
+/// only in what their numbers mean - a colour's space, an angle's unit -
+/// share a type (`with_element_type`), so reading by type checks the
+/// layout, and the buffer says the encoding.
 pub trait BufferElement: bytemuck::Pod + Send + Sync {
     const ENCODING: Encoding;
 }
@@ -93,6 +95,47 @@ macro_rules! with_element_type {
             }
             Encoding::IntVector4(IntWidth::U32) => {
                 type $element = [u32; 4];
+                $body
+            }
+            // A colour in 32-bit floats with its alpha, in any space: a
+            // shader's `vec4<f32>`.
+            Encoding::Color {
+                storage:
+                    ColorStorage::Float {
+                        width: FloatWidth::F32,
+                        ..
+                    },
+                alpha: AlphaEncoding::Straight | AlphaEncoding::Premultiplied,
+                ..
+            }
+            | Encoding::Radiance {
+                width: FloatWidth::F32,
+                alpha: AlphaEncoding::Straight | AlphaEncoding::Premultiplied,
+                ..
+            } => {
+                type $element = [f32; 4];
+                $body
+            }
+            Encoding::Angle {
+                width: FloatWidth::F32,
+                ..
+            }
+            | Encoding::Rotation2D {
+                width: FloatWidth::F32,
+                ..
+            } => {
+                type $element = f32;
+                $body
+            }
+            Encoding::Angle {
+                width: FloatWidth::F64,
+                ..
+            }
+            | Encoding::Rotation2D {
+                width: FloatWidth::F64,
+                ..
+            } => {
+                type $element = f64;
                 $body
             }
             // TODO(Slots) a 3-component vector is laid out in 16 bytes in a
@@ -258,10 +301,19 @@ pub(super) fn converted_elements(
         from,
         |Source| with_element_type!(
             to,
-            |Target| conversion::converted::<Source, Target>(elements),
+            |Target| conversion::converted::<Source, Target>(from, elements, to),
             Err(unstored(to))
         ),
         Err(unstored(from))
+    )
+}
+
+/// Whether elements stored as `encoding` are laid out as `T`.
+pub(super) fn is_laid_out_as<T: BufferElement>(encoding: &Encoding) -> bool {
+    with_element_type!(
+        encoding,
+        |Element| std::any::TypeId::of::<Element>() == std::any::TypeId::of::<T>(),
+        false
     )
 }
 

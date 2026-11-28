@@ -58,7 +58,7 @@ pub enum ColorSpace {
 }
 
 impl ColorSpace {
-    /// A channel of this space in linear light, as `texel_conversion.wgsl`
+    /// A channel of this space in linear light, as `encoding_conversion.wgsl`
     /// decodes it.
     pub fn channel_to_linear(self, channel: f32) -> f32 {
         match self {
@@ -69,7 +69,7 @@ impl ColorSpace {
     }
 
     /// A channel in linear light encoded in this space, as
-    /// `texel_conversion.wgsl` encodes it.
+    /// `encoding_conversion.wgsl` encodes it.
     pub fn channel_from_linear(self, linear: f32) -> f32 {
         match self {
             ColorSpace::Srgb if linear <= 0.0031308 => linear * 12.92,

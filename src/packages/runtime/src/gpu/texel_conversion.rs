@@ -1,10 +1,12 @@
 use crate::gpu::shader_module::create_shader_module;
+use crate::operations::aces_fitted;
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
+    Affine, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop, ColorLosses, ColorRange, ColorSpace,
     ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, KindStep,
     NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
     RadianceUnit, ResolvedDomainFit, ResolvedReading, Rounding, TypeKind, WireReading,
 };
+use utils::Clamped;
 use utils::{Result, internal_error, unsupported_error};
 
 /// What a blit, or a mip level's generation, does to texels: `per_texel`
@@ -129,6 +131,41 @@ impl TexelConversion {
             reading: self.reading.flags(),
             _padding: [0; 3],
         }
+    }
+
+    /// `texel` converted on the CPU as a copy's shader converts it, nothing
+    /// filtered between its two sets of steps: one value, a buffer's
+    /// element. Unsupported with a reading, which only an image's
+    /// conversion has.
+    pub fn applied_to(&self, texel: [f32; 4]) -> Result<[f32; 4]> {
+        self.verify_no_reading()?;
+        let backdrop = self.backdrop.in_linear_light();
+        Ok(self
+            .after_filtering
+            .applied_to(self.per_texel.applied_to(texel, backdrop), backdrop))
+    }
+
+    /// The WGSL converting the `vec4<f32>` `texel` as [`Self::applied_to`]
+    /// does, calling the functions of [`encoding_conversion_wgsl`] its steps
+    /// take, and nothing for a conversion taking none: for a value whose
+    /// conversion is known when its shader is written.
+    pub fn wgsl_applied_to(&self, texel: &str) -> Result<String> {
+        self.verify_no_reading()?;
+        let [red, green, blue] = self.backdrop.in_linear_light();
+        let backdrop = format!("vec3<f32>({red:?}, {green:?}, {blue:?})");
+        Ok(self
+            .after_filtering
+            .wgsl_applied_to(&self.per_texel.wgsl_applied_to(texel, &backdrop), &backdrop))
+    }
+
+    fn verify_no_reading(&self) -> Result<()> {
+        if self.reading != TexelReading::default() {
+            return Err(unsupported_error!(
+                "reading a value as {:?} outside an image's conversion",
+                self.reading
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -509,41 +546,212 @@ impl TexelSteps {
         })
     }
 
-    /// Each step, by the name the shaders know its flag by, the flag being
-    /// the bit at its index.
-    fn steps(self) -> [(&'static str, bool); 15] {
-        let unpremultiplies = |how| self.unpremultiply == Some(how);
-        [
-            ("UNPREMULTIPLY", unpremultiplies(Unpremultiply::Plainly)),
-            (
-                "UNPREMULTIPLY_RAISING_ALPHA_INTO_RANGE",
-                unpremultiplies(Unpremultiply::RaisingAlphaIntoRange),
-            ),
-            (
-                "UNPREMULTIPLY_RAISING_ALPHA_NEAR_ZERO",
-                unpremultiplies(Unpremultiply::RaisingAlphaNearZero),
-            ),
-            ("DECODE_SRGB", self.decode_srgb),
-            ("UNMAP_DIRECTION", self.unmap_direction),
-            ("NORMALIZE", self.normalize),
-            ("ENCODE_SRGB", self.encode_srgb),
-            ("MAP_DIRECTION", self.map_direction),
-            ("PREMULTIPLY", self.premultiply),
-            ("MAKE_OPAQUE", self.make_opaque),
-            ("COMPOSITE", self.composite),
-            ("FROM_NITS", self.from_nits),
-            ("TO_NITS", self.to_nits),
-            ("CLAMP_INTO_RANGE", self.clamp_into_range),
-            ("TONEMAP", self.tonemap),
-        ]
+    /// The steps it takes, in the order a texel goes through them.
+    fn taken(self) -> impl Iterator<Item = TexelStep> {
+        TexelStep::IN_ORDER
+            .into_iter()
+            .filter(move |step| step.is_in(&self))
     }
 
+    /// Each step's flag, the bit at its index in [`TexelStep::IN_ORDER`].
     fn flags(self) -> u32 {
-        self.steps()
+        TexelStep::IN_ORDER
             .iter()
             .enumerate()
-            .fold(0, |flags, (bit, (_, on))| flags | u32::from(*on) << bit)
+            .fold(0, |flags, (bit, step)| {
+                flags | u32::from(step.is_in(&self)) << bit
+            })
     }
+
+    /// `texel` taken through its steps on the CPU, as the shaders do,
+    /// composited over `backdrop` in linear light.
+    fn applied_to(self, texel: [f32; 4], backdrop: [f32; 3]) -> [f32; 4] {
+        self.taken()
+            .fold(texel, |texel, step| step.applied_to(texel, backdrop))
+    }
+
+    /// The WGSL taking the `vec4<f32>` `texel` through its steps, composited
+    /// over the `vec3<f32>` `backdrop`.
+    fn wgsl_applied_to(self, texel: &str, backdrop: &str) -> String {
+        self.taken().fold(texel.to_owned(), |texel, step| {
+            step.wgsl_applied_to(&texel, backdrop)
+        })
+    }
+}
+
+/// One of [`TexelSteps`]' steps, each applied by its function of
+/// `encoding_conversion.wgsl` - which `texel_conversion.wgsl` calls by its
+/// flag - and on the CPU by [`TexelStep::applied_to`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TexelStep {
+    Unpremultiply(Unpremultiply),
+    Composite,
+    MakeOpaque,
+    DecodeSrgb,
+    UnmapDirection,
+    Normalize,
+    FromNits,
+    Tonemap,
+    ToNits,
+    ClampIntoRange,
+    EncodeSrgb,
+    MapDirection,
+    Premultiply,
+}
+
+impl TexelStep {
+    /// In the order a texel goes through them, a filtered texel read
+    /// (`TexelReading`) between `Tonemap` and `ToNits`.
+    const IN_ORDER: [TexelStep; 15] = [
+        TexelStep::Unpremultiply(Unpremultiply::Plainly),
+        TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaIntoRange),
+        TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaNearZero),
+        TexelStep::Composite,
+        TexelStep::MakeOpaque,
+        TexelStep::DecodeSrgb,
+        TexelStep::UnmapDirection,
+        TexelStep::Normalize,
+        TexelStep::FromNits,
+        TexelStep::Tonemap,
+        TexelStep::ToNits,
+        TexelStep::ClampIntoRange,
+        TexelStep::EncodeSrgb,
+        TexelStep::MapDirection,
+        TexelStep::Premultiply,
+    ];
+
+    /// The name the shaders know its flag by.
+    fn flag_name(self) -> &'static str {
+        match self {
+            TexelStep::Unpremultiply(Unpremultiply::Plainly) => "UNPREMULTIPLY",
+            TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaIntoRange) => {
+                "UNPREMULTIPLY_RAISING_ALPHA_INTO_RANGE"
+            }
+            TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaNearZero) => {
+                "UNPREMULTIPLY_RAISING_ALPHA_NEAR_ZERO"
+            }
+            TexelStep::Composite => "COMPOSITE",
+            TexelStep::MakeOpaque => "MAKE_OPAQUE",
+            TexelStep::DecodeSrgb => "DECODE_SRGB",
+            TexelStep::UnmapDirection => "UNMAP_DIRECTION",
+            TexelStep::Normalize => "NORMALIZE",
+            TexelStep::FromNits => "FROM_NITS",
+            TexelStep::Tonemap => "TONEMAP",
+            TexelStep::ToNits => "TO_NITS",
+            TexelStep::ClampIntoRange => "CLAMP_INTO_RANGE",
+            TexelStep::EncodeSrgb => "ENCODE_SRGB",
+            TexelStep::MapDirection => "MAP_DIRECTION",
+            TexelStep::Premultiply => "PREMULTIPLY",
+        }
+    }
+
+    fn is_in(self, steps: &TexelSteps) -> bool {
+        match self {
+            TexelStep::Unpremultiply(how) => steps.unpremultiply == Some(how),
+            TexelStep::Composite => steps.composite,
+            TexelStep::MakeOpaque => steps.make_opaque,
+            TexelStep::DecodeSrgb => steps.decode_srgb,
+            TexelStep::UnmapDirection => steps.unmap_direction,
+            TexelStep::Normalize => steps.normalize,
+            TexelStep::FromNits => steps.from_nits,
+            TexelStep::Tonemap => steps.tonemap,
+            TexelStep::ToNits => steps.to_nits,
+            TexelStep::ClampIntoRange => steps.clamp_into_range,
+            TexelStep::EncodeSrgb => steps.encode_srgb,
+            TexelStep::MapDirection => steps.map_direction,
+            TexelStep::Premultiply => steps.premultiply,
+        }
+    }
+
+    /// The call of its function of `encoding_conversion.wgsl` on the
+    /// `vec4<f32>` `texel`, composited over the `vec3<f32>` `backdrop`.
+    fn wgsl_applied_to(self, texel: &str, backdrop: &str) -> String {
+        match self {
+            TexelStep::Unpremultiply(Unpremultiply::Plainly) => {
+                format!("texel_unpremultiplied({texel})")
+            }
+            TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaIntoRange) => {
+                format!("texel_unpremultiplied_raising_alpha({texel}, 1.0)")
+            }
+            TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaNearZero) => format!(
+                "texel_unpremultiplied_raising_alpha({texel}, MAX_UNBOUNDED_STRAIGHT_CHANNEL)"
+            ),
+            TexelStep::Composite => format!("texel_composited({texel}, {backdrop})"),
+            TexelStep::MakeOpaque => format!("texel_made_opaque({texel})"),
+            TexelStep::DecodeSrgb => format!("texel_decoded_from_srgb({texel})"),
+            TexelStep::UnmapDirection => format!("texel_direction_unmapped({texel})"),
+            TexelStep::Normalize => format!("texel_direction_normalized({texel})"),
+            TexelStep::FromNits => format!("texel_from_nits({texel})"),
+            TexelStep::Tonemap => format!("texel_tonemapped({texel})"),
+            TexelStep::ToNits => format!("texel_to_nits({texel})"),
+            TexelStep::ClampIntoRange => format!("texel_clamped_into_range({texel})"),
+            TexelStep::EncodeSrgb => format!("texel_encoded_to_srgb({texel})"),
+            TexelStep::MapDirection => format!("texel_direction_mapped({texel})"),
+            TexelStep::Premultiply => format!("texel_premultiplied({texel})"),
+        }
+    }
+
+    /// What its function of `encoding_conversion.wgsl` does, on the CPU.
+    fn applied_to(self, texel: [f32; 4], backdrop: [f32; 3]) -> [f32; 4] {
+        let [red, green, blue, alpha] = texel;
+        let with_rgb = |[red, green, blue]: [f32; 3]| [red, green, blue, alpha];
+        let rgb = [red, green, blue];
+        match self {
+            TexelStep::Unpremultiply(Unpremultiply::Plainly) => {
+                with_rgb(rgb.map(|channel| channel / alpha.max(1e-6)))
+            }
+            TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaIntoRange) => {
+                unpremultiplied_raising_alpha(texel, 1.)
+            }
+            TexelStep::Unpremultiply(Unpremultiply::RaisingAlphaNearZero) => {
+                unpremultiplied_raising_alpha(texel, MAX_UNBOUNDED_STRAIGHT_CHANNEL)
+            }
+            TexelStep::Composite => {
+                let [behind_red, behind_green, behind_blue] = backdrop;
+                let over = |channel: f32, behind: f32| channel + behind * (1. - alpha);
+                [
+                    over(red, behind_red),
+                    over(green, behind_green),
+                    over(blue, behind_blue),
+                    alpha,
+                ]
+            }
+            TexelStep::MakeOpaque => [red, green, blue, 1.],
+            TexelStep::DecodeSrgb => {
+                with_rgb(rgb.map(|channel| ColorSpace::Srgb.channel_to_linear(channel)))
+            }
+            TexelStep::UnmapDirection => with_rgb(rgb.map(|component| component * 2. - 1.)),
+            TexelStep::Normalize => {
+                let length = rgb
+                    .iter()
+                    .map(|component| component * component)
+                    .sum::<f32>();
+                // A zero vector stays zero, as in the shader.
+                let length = length.sqrt().max(1e-20);
+                with_rgb(rgb.map(|component| component / length))
+            }
+            TexelStep::FromNits => with_rgb(rgb.map(|channel| channel / REFERENCE_WHITE_IN_NITS)),
+            TexelStep::Tonemap => with_rgb(aces_fitted(rgb)),
+            TexelStep::ToNits => with_rgb(rgb.map(|channel| channel * REFERENCE_WHITE_IN_NITS)),
+            TexelStep::ClampIntoRange => with_rgb(rgb.map(|channel| channel.clamped(0., 1.))),
+            TexelStep::EncodeSrgb => {
+                with_rgb(rgb.map(|channel| ColorSpace::Srgb.channel_from_linear(channel)))
+            }
+            TexelStep::MapDirection => with_rgb(rgb.map(|component| component * 0.5 + 0.5)),
+            TexelStep::Premultiply => with_rgb(rgb.map(|channel| channel * alpha)),
+        }
+    }
+}
+
+/// `encoding_conversion.wgsl`'s `texel_unpremultiplied_raising_alpha`.
+fn unpremultiplied_raising_alpha(texel: [f32; 4], max_channel: f32) -> [f32; 4] {
+    let [red, green, blue, alpha] = texel;
+    let brightest = red.max(green).max(blue);
+    let alpha = alpha.max(brightest / max_channel).min(1.);
+    if alpha <= 0. {
+        return [0.; 4];
+    }
+    [red / alpha, green / alpha, blue / alpha, alpha]
 }
 
 /// A shader module of `source`, `texel_conversion.wgsl` appended.
@@ -560,9 +768,9 @@ pub(crate) fn texel_conversion_shader(
 }
 
 /// `texel_conversion.wgsl`, preceded by the constants naming each of
-/// `TexelSteps`' and `TexelReading`'s flags, which it reads: written once, by
-/// [`TexelSteps::flags`] and `TexelReading::flags`, and by the other
-/// constants it reads.
+/// `TexelSteps`' and `TexelReading`'s flags, which it reads - written once,
+/// by [`TexelSteps::flags`] and `TexelReading::flags` - and by the functions
+/// it calls.
 fn texel_conversion_wgsl() -> String {
     let constants = |names: &mut dyn Iterator<Item = &str>| -> String {
         names
@@ -570,14 +778,61 @@ fn texel_conversion_wgsl() -> String {
             .map(|(bit, name)| format!("const {name}: u32 = {}u;\n", 1u32 << bit))
             .collect()
     };
-    constants(&mut TexelSteps::default().steps().iter().map(|(name, _)| *name))
+    constants(&mut TexelStep::IN_ORDER.iter().map(|step| step.flag_name()))
         + &constants(&mut READING_FLAGS.into_iter())
-        + &format!("const REFERENCE_WHITE_IN_NITS: f32 = {REFERENCE_WHITE_IN_NITS:?};\n")
+        + &encoding_conversion_wgsl()
+        + &luminance_wgsl()
+        + include_str!("texel_conversion.wgsl")
+}
+
+/// The WGSL functions converting a value between two encodings of its kind,
+/// one per step: `encoding_conversion.wgsl`'s, which an image's conversion
+/// and [`TexelConversion::wgsl_applied_to`] call, and an angle's between
+/// units, which [`wgsl_angle_converted`] calls.
+pub fn encoding_conversion_wgsl() -> String {
+    format!("const REFERENCE_WHITE_IN_NITS: f32 = {REFERENCE_WHITE_IN_NITS:?};\n")
         + &format!(
             "const MAX_UNBOUNDED_STRAIGHT_CHANNEL: f32 = {MAX_UNBOUNDED_STRAIGHT_CHANNEL:?};\n"
         )
-        + &luminance_wgsl()
-        + include_str!("texel_conversion.wgsl")
+        + include_str!("encoding_conversion.wgsl")
+        + &angle_conversion_wgsl()
+}
+
+/// The WGSL converting the `f32` `angle` from `from` into `to`, calling the
+/// function of [`encoding_conversion_wgsl`] that does: nothing in one unit.
+pub fn wgsl_angle_converted(angle: &str, from: AngleUnit, to: AngleUnit) -> String {
+    if from == to {
+        return angle.to_owned();
+    }
+    format!("{}({angle})", angle_conversion_function(from, to))
+}
+
+const ANGLE_UNITS: [AngleUnit; 3] = [AngleUnit::Radians, AngleUnit::Degrees, AngleUnit::Turns];
+
+/// `angle_<to>_from_<from>(angle: f32) -> f32` between every two units, by
+/// the factor [`AngleUnit::converted`] multiplies by on the CPU.
+fn angle_conversion_wgsl() -> String {
+    ANGLE_UNITS
+        .into_iter()
+        .flat_map(|from| ANGLE_UNITS.into_iter().map(move |to| (from, to)))
+        .filter(|(from, to)| from != to)
+        .map(|(from, to)| {
+            format!(
+                "fn {}(angle: f32) -> f32 {{ return angle * {:?}; }}\n",
+                angle_conversion_function(from, to),
+                from.converted(1., to) as f32
+            )
+        })
+        .collect()
+}
+
+fn angle_conversion_function(from: AngleUnit, to: AngleUnit) -> String {
+    let name = |unit| match unit {
+        AngleUnit::Radians => "radians",
+        AngleUnit::Degrees => "degrees",
+        AngleUnit::Turns => "turns",
+    };
+    format!("angle_{}_from_{}", name(to), name(from))
 }
 
 /// The WGSL function `luminance(rgb: vec3<f32>) -> f32`, the luminance of a linear colour
@@ -595,21 +850,54 @@ mod tests {
     use slots::{CoordinateSpace, NormalizedWidth};
 
     /// The shader applies every step the Rust sets, under the name of the
-    /// constant written for its flag.
+    /// constant written for its flag, in the order the Rust applies them,
+    /// each by the call the Rust writes for a value converted outside an
+    /// image.
     #[test]
-    fn the_shader_reads_every_step_s_flag() {
+    fn the_shader_applies_every_step_as_the_rust_does() {
         let shader = include_str!("texel_conversion.wgsl");
-        let steps = TexelSteps::default().steps().map(|(name, _)| name);
-        for name in steps.iter().chain(&READING_FLAGS) {
+        let mut previous = 0;
+        for step in TexelStep::IN_ORDER {
+            let name = step.flag_name();
+            let position = shader
+                .find(&format!("(steps & {name})"))
+                .unwrap_or_else(|| panic!("texel_conversion.wgsl applies no step {name}"));
+            assert!(position > previous, "{name} applied out of its order");
+            previous = position;
+            let call = step.wgsl_applied_to("texel", "params.backdrop.rgb");
+            assert!(
+                shader[position..].contains(&format!("texel = {call};")),
+                "{name} is not applied by {call}"
+            );
+        }
+        for name in READING_FLAGS {
             assert!(
                 shader.contains(&format!("(steps & {name})")),
                 "texel_conversion.wgsl applies no step {name}"
             );
         }
         assert!(
-            steps.len() <= 16,
+            TexelStep::IN_ORDER.len() <= 16,
             "a step's flag is one of the low sixteen bits"
         );
+    }
+
+    /// Every conversion between two angle units calls a function the WGSL
+    /// defines.
+    #[test]
+    fn every_angle_conversion_is_defined() {
+        let wgsl = encoding_conversion_wgsl();
+        for from in ANGLE_UNITS {
+            for to in ANGLE_UNITS {
+                let converted = wgsl_angle_converted("angle", from, to);
+                if from == to {
+                    assert_eq!(converted, "angle");
+                    continue;
+                }
+                let function = converted.trim_end_matches("(angle)");
+                assert!(wgsl.contains(&format!("fn {function}(")), "{converted}");
+            }
+        }
     }
 
     fn directions(storage: DirectionStorage, space: CoordinateSpace) -> Encoding {

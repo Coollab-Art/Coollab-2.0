@@ -167,6 +167,21 @@ pub enum AngleUnit {
     Turns,
 }
 
+impl AngleUnit {
+    /// `angle`, in this unit, in `to`.
+    pub fn converted(self, angle: f64, to: AngleUnit) -> f64 {
+        angle * to.per_turn() / self.per_turn()
+    }
+
+    fn per_turn(self) -> f64 {
+        match self {
+            AngleUnit::Radians => std::f64::consts::TAU,
+            AngleUnit::Degrees => 360.,
+            AngleUnit::Turns => 1.,
+        }
+    }
+}
+
 // TODO(Slots) the length units the DataNodes need (a fraction of the render size's height, as shaders measure?) are settled when the DataNodes' pins carry slot contracts.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum LengthUnit {

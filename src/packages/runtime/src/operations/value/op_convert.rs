@@ -448,9 +448,9 @@ fn in_unit(seconds: f64, unit: TimeUnit) -> f64 {
 }
 
 /// ACES fitted (Stephen Hill's fit of the RRT and ODT, BakingLab), from
-/// linear light to linear light in [0, 1]. `texel_conversion.wgsl`'s
+/// linear light to linear light in [0, 1]. `encoding_conversion.wgsl`'s
 /// `aces_fitted` is the same, per pixel.
-fn aces_fitted(linear: [f32; 3]) -> [f32; 3] {
+pub(crate) fn aces_fitted(linear: [f32; 3]) -> [f32; 3] {
     const INPUT: [[f32; 3]; 3] = [
         [0.59719, 0.35458, 0.04823],
         [0.07600, 0.90834, 0.01566],
