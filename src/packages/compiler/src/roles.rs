@@ -7,12 +7,19 @@ use crate::pin::{
     InputPin, InputPinGroup, IntoOutputPin, OutputPin, StaticPinKind, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, WithDataType};
-use slots::{InheritedRole, Role};
+use slots::{Accepts, InheritedRole, Role};
 use utils::{OptionExt, Result};
 
 /// A pin playing `role`, named and typed after it.
 pub fn role_input(role: &InheritedRole) -> InputPin<TypedAtConstruction> {
-    InputPin::new_typed(role.slot_id().as_str(), DataType::Slot(role.slot_type()))
+    // A clock's time and duration are values, in the nanoseconds a value
+    // holds.
+    let slot_type = role.slot_type();
+    let accepts = slot_type
+        .single_kind()
+        .map_or(Accepts::any(), |kind| Accepts::held_by_value(*kind));
+    InputPin::new_typed(role.slot_id().as_str(), DataType::Slot(slot_type))
+        .with_part_accepts(accepts)
         .with_role(Role::Inherited(role.clone()))
 }
 

@@ -34,10 +34,12 @@ impl DtnBundleMember {
             .clone();
         Ok(Self {
             label: None,
+            // It hands its member on as it arrives.
             bundle: InputPin::new_typed(
                 "bundle",
                 DataType::Slot(SlotType::Bundle { bundle, optional }),
-            ),
+            )
+            .with_part_accepts(slots::Accepts::any()),
             member,
         })
     }

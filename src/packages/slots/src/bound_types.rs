@@ -594,7 +594,7 @@ mod tests {
             radiance: None,
             ..match srgb_any_width() {
                 Accepts::Color(colors) => colors,
-                Accepts::List(_) => unreachable!(),
+                Accepts::Any | Accepts::List(_) => unreachable!(),
             }
         });
         assert!(

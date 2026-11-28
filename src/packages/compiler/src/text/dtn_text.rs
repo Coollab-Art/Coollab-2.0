@@ -38,6 +38,7 @@ pub struct DtnText {
     /// A font file to load. Empty uses the default font, the embedded Roboto.
     pub font_path: InputPin<DtyPath>,
     pub font_size: InputPin<DtyNumber>,
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Color))]
     pub color: InputPin<DtyColor>,
     pub line_height_multiplier: InputPin<DtyNumber>,
     pub letter_spacing: InputPin<DtyNumber>,

@@ -30,7 +30,9 @@ impl DtnKeepFirstElements {
         }
         Ok(Self {
             label: None,
-            buffer: InputPin::new_typed("buffer", buffer_type),
+            // Kept as it is.
+            buffer: InputPin::new_typed("buffer", buffer_type)
+                .with_part_accepts(slots::Accepts::any()),
             count: InputPin::new("count"),
         })
     }

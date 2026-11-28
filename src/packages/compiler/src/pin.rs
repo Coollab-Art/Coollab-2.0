@@ -20,8 +20,8 @@
 use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{
-    DataType, DtyAnyImage, DtyColorImage, DtyCount, DtyInteger, DtyNumberImage, DtyRadianceImage,
-    PinKind, WithDataType,
+    DataType, DeclaredAtConstruction, DeclaresEncoding, DtyAnyImage, DtyColorImage, DtyCount,
+    DtyInteger, DtyNumberImage, DtyRadianceImage, PinKind, WidthOnly, WithDataType,
 };
 use slots::prelude::Value;
 use slots::{
@@ -62,6 +62,7 @@ pub struct TypedAtConstruction;
 
 impl PinKind for TypedAtConstruction {
     type Stored = DataType;
+    type Declaration = DeclaredAtConstruction;
     fn data_type_of(stored: &DataType) -> DataType {
         stored.clone()
     }
@@ -368,10 +369,12 @@ pub struct InputPin<K: PinKind> {
     pub role: Option<Role>,
     /// The encodings each of its simple parts accepts, best first, by its
     /// path (`SlotType::leaves`): the pin itself, at the root, unless it is a
-    /// Bundle. The compiler converts what arrives in another; a part listed
-    /// nowhere takes whatever arrives. A texture a pass samples always lists
-    /// what its pass declares (`TextureReads`).
-    // TODO(Slots) every other image input declares it too.
+    /// Bundle. The compiler converts what arrives in another. Every part of
+    /// a kind with an encoding choice (`TypeKind::has_encoding_choice`) is
+    /// listed, `Accepts::any()` where it takes whatever arrives: a static
+    /// pin cannot be built without it (`new_accepting`), a runtime-typed one
+    /// is checked when compiling (`verify_declared_encodings`). A part of
+    /// another kind listed nowhere takes what arrives.
     pub accepts: Vec<(MemberPath, Accepts)>,
     stored: K::Stored,
 }
@@ -425,6 +428,17 @@ impl<K: PinKind> InputPin<K> {
         self
     }
 
+    /// Each of its parts of a kind with an encoding choice accepting
+    /// `accepts`: a Bundle passing them through (a Table's rows kept,
+    /// sorted, filtered) takes `Accepts::any()`.
+    pub fn with_part_accepts(mut self, accepts: Accepts) -> Self {
+        self.accepts = parts_with_encoding_choice(&self.data_type())
+            .into_iter()
+            .map(|path| (path, accepts.clone()))
+            .collect();
+        self
+    }
+
     /// Whether the pin plays the inherited `role`.
     pub fn plays(&self, role: &InheritedRole) -> bool {
         // TODO(Slots) once a scene has several outputs, a render-size role
@@ -449,12 +463,40 @@ impl<K: PinKind> InputPin<K> {
     }
 }
 
-impl<K: StaticPinKind> InputPin<K> {
+impl<K: StaticPinKind + PinKind<Declaration = WidthOnly>> InputPin<K> {
     /// A fresh unplugged statically-typed pin, carrying its kind's default
     /// (`PinKind::editable_default`); call `.connect()` to wire it.
     /// Codegen errors if it is left unplugged. Operations build their pins (and
     /// own their names) in a `new()` constructor; see `89-Operation Pin Constructors.md`.
+    /// Only for a kind whose encoding is its width: a pin of another declares
+    /// what it accepts (`new_accepting`).
+    ///
+    /// ```compile_fail
+    /// use compiler::pin::InputPin;
+    /// use runtime::operations::prelude::DtyColor;
+    /// let _ = InputPin::<DtyColor>::new("color");
+    /// ```
     pub fn new(name: impl Into<String>) -> Self {
+        Self::unplugged(name, Vec::new())
+    }
+}
+
+impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding>> InputPin<K> {
+    /// `new`, for a kind whose encoding has a choice beyond its width
+    /// (`TypeKind::has_encoding_choice`): a simple pin accepting `accepts`.
+    pub fn new_accepting(name: impl Into<String>, accepts: Accepts) -> Self {
+        Self::unplugged(name, vec![(MemberPath::root(), accepts)])
+    }
+}
+
+impl<K: StaticPinKind> InputPin<K> {
+    /// `new` for a pin generic over its kind, which may have an encoding
+    /// choice: each of its parts of such a kind accepting `accepts`.
+    pub fn new_accepting_parts(name: impl Into<String>, accepts: Accepts) -> Self {
+        Self::unplugged(name, Vec::new()).with_part_accepts(accepts)
+    }
+
+    fn unplugged(name: impl Into<String>, accepts: Vec<(MemberPath, Accepts)>) -> Self {
         let (default, editing_spec) = K::editable_default(&()).unzip();
         Self {
             from: None,
@@ -464,7 +506,7 @@ impl<K: StaticPinKind> InputPin<K> {
             default,
             editing_spec: editing_spec.unwrap_or_default(),
             role: None,
-            accepts: Vec::new(),
+            accepts,
             stored: (),
         }
     }
@@ -505,6 +547,9 @@ impl InputPin<TypedAtConstruction> {
 
     /// A fresh unplugged pin whose data type is fixed here, at creation, carrying
     /// that type's default; wire it with `connect` (checked at connect time).
+    /// A part of a kind with an encoding choice declares what it accepts
+    /// (`with_accepts`, `with_part_accepts`), which compiling checks
+    /// (`verify_declared_encodings`).
     pub fn new_typed(name: impl Into<String>, data_type: DataType) -> Self {
         let (default, editing_spec) = data_type.editable_default().unzip();
         Self {
@@ -531,10 +576,15 @@ impl InputPin<TypedAtConstruction> {
 
     /// A pin typed by (and connected to) its producer - for pin lists that
     /// mirror whatever producers they are given (bind-group entries), where the
-    /// pin has no independent expected type to check against.
-    pub fn new_connected(name: impl Into<String>, producer: impl IntoOutputPin) -> Self {
+    /// pin has no independent expected type to check against - each of its
+    /// parts of a kind with an encoding choice accepting `accepts`.
+    pub fn new_connected(
+        name: impl Into<String>,
+        producer: impl IntoOutputPin,
+        accepts: Accepts,
+    ) -> Self {
         let producer = producer.into_output_pin();
-        let mut pin = Self::new_typed(name, producer.data_type());
+        let mut pin = Self::new_typed(name, producer.data_type()).with_part_accepts(accepts);
         pin.from = Some(producer.address);
         pin
     }
@@ -551,13 +601,31 @@ fn unplugged(pin_name: &str) -> Error {
 /// A fresh pin named `name`, wired to `producer`. Returns the pin plus the
 /// connect result (`()` for a static producer, `Result<()>` for a
 /// runtime-typed one - see `ConnectInto`).
-pub fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
-    name: impl Into<String>,
-    producer: P,
-) -> (InputPin<K>, P::Output) {
+pub fn connected_pin<K, P>(name: impl Into<String>, producer: P) -> (InputPin<K>, P::Output)
+where
+    K: StaticPinKind + PinKind<Declaration = WidthOnly>,
+    P: ConnectInto<K>,
+{
     let mut pin = InputPin::new(name);
     let result = pin.connect(producer);
     (pin, result)
+}
+
+/// The paths of the parts of `data_type` of a kind with an encoding choice
+/// (`TypeKind::has_encoding_choice`), which a pin of it declares what it
+/// accepts and an output what it produces of: an image of any kind, which
+/// may be a colour, is one.
+pub fn parts_with_encoding_choice(data_type: &DataType) -> Vec<MemberPath> {
+    match data_type {
+        DataType::Slot(slot_type) => slot_type
+            .leaves()
+            .into_iter()
+            .filter(|(_, simple)| simple.kind().has_encoding_choice())
+            .map(|(path, _)| path)
+            .collect(),
+        DataType::AnyImage { .. } => vec![MemberPath::root()],
+        DataType::Plumbing { .. } => Vec::new(),
+    }
 }
 
 /// Input pins, whatever holds them:
@@ -852,6 +920,27 @@ impl OutputPinSpec {
 
     pub fn with_produces(self, produces: Vec<(MemberPath, Produces)>) -> Self {
         Self { produces, ..self }
+    }
+
+    /// Each of its parts of a kind with an encoding choice that declares
+    /// nothing yet produced as `produces` says of its type.
+    pub fn with_part_produces(mut self, produces: impl Fn(&SimpleType) -> Produces) -> Self {
+        let Some(slot_type) = self.data_type.as_slot() else {
+            return self;
+        };
+        for (path, part) in slot_type.leaves() {
+            let declared = self.produces.iter().any(|(at, _)| *at == path);
+            if part.kind().has_encoding_choice() && !declared {
+                self.produces.push((path, produces(&part)));
+            }
+        }
+        self
+    }
+
+    /// Each of its parts a CPU value, in the encoding a value holds it in
+    /// (`Produces::held_by_value`).
+    pub fn holding_values(self) -> Self {
+        self.with_part_produces(|part| Produces::held_by_value(*part.kind()))
     }
 }
 

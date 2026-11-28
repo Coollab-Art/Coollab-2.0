@@ -36,6 +36,7 @@ pub struct DtnRenderText {
     pub layout: InputPin<DtyTextLayout>,
     pub glyph_info: InputPin<DtyGlyphInfoMap>,
     /// The atlas bitmap, sampled per glyph.
+    #[data_node(accepts = Accepts::only(COLOR_ENCODING))]
     pub atlas: InputPin<DtyColorImage>,
     #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,

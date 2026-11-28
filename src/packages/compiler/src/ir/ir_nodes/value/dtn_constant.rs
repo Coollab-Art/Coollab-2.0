@@ -34,7 +34,7 @@ where
 {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", V::DataType::data_type())]
+        vec![OutputPinSpec::new("output", V::DataType::data_type()).holding_values()]
     }
 }
 
@@ -62,7 +62,7 @@ impl DtnConstantDyn {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type())]
+        vec![OutputPinSpec::new("output", self.data_type()).holding_values()]
     }
 }
 

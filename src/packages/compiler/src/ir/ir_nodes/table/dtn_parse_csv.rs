@@ -28,7 +28,13 @@ impl DtnParseCsv {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type())]
+        // TODO(Slots) 13d a colour column produces the encoding it is parsed
+        // into (`SimpleType::column_encoding`), once a Table's readers declare
+        // theirs.
+        vec![
+            OutputPinSpec::new("output", self.data_type())
+                .with_part_produces(|_| slots::Produces::AtRuntime),
+        ]
     }
 
     /// What `csv_header` writes the header of.

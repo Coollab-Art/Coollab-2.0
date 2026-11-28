@@ -31,7 +31,8 @@ impl DtnFlatImage {
                     &encoding,
                     Shape::Single,
                 ))),
-            ),
+            )
+            .with_part_accepts(slots::Accepts::held_by_value(encoding.kind())),
             size: InputPin::new("size"),
             encoding,
         })

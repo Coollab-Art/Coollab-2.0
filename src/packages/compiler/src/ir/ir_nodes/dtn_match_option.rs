@@ -30,7 +30,9 @@ impl DtnMatchOption {
         some: Box<dyn ErasedDataNode>,
         none: Box<dyn ErasedDataNode>,
     ) -> Self {
-        let option = InputPin::new_typed("option", inner.clone().optional());
+        // Its value is handed to its case as it arrives.
+        let option = InputPin::new_typed("option", inner.clone().optional())
+            .with_part_accepts(slots::Accepts::any());
         let (some, none) = branches(inner, output.clone(), some, none);
         Self {
             label: None,
@@ -52,7 +54,11 @@ impl DtnMatchOption {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.output.clone())]
+        // Whichever case ran.
+        vec![
+            OutputPinSpec::new("output", self.output.clone())
+                .with_part_produces(|_| slots::Produces::AtRuntime),
+        ]
     }
 }
 

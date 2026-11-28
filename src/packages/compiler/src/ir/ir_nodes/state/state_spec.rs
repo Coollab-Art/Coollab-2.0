@@ -92,7 +92,12 @@ impl<T: WithDataType> StateSpec<T> {
             .iter()
             .enumerate()
             .map(|(index, argument)| {
-                InputPin::new_connected(format!("seed_argument_{index}"), argument.clone())
+                // Only its key is read.
+                InputPin::new_connected(
+                    format!("seed_argument_{index}"),
+                    argument.clone(),
+                    slots::Accepts::any(),
+                )
             })
             .collect()
     }

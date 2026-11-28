@@ -5,10 +5,13 @@ use crate::{
 use serde::{Deserialize, Serialize};
 
 /// What an input accepts, best first: the compiler converts what arrives in
-/// another encoding to the first one. There is no "any": a new encoding is
-/// accepted only where a slot lists it.
+/// another encoding to the first one. A new encoding is accepted only where
+/// a slot lists it, or by a reader declaring it takes any (`Accepts::any`).
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Accepts {
+    /// Whatever arrives, as it is: a reader whose work holds in every
+    /// encoding (a resize, a mipmap, a conversion, a join, an attachment).
+    Any,
     /// One of these: a short list of whole encodings, a colour's included.
     List(Vec<Encoding>),
     /// A colour, part by part: of each kind it reads, every combination of
@@ -265,6 +268,15 @@ pub enum Produces {
     Join(Vec<SlotId>),
 }
 
+impl Produces {
+    /// What a CPU value of `kind` is produced in (`Encoding::held_by_value`):
+    /// known only at runtime for a kind whose values have no such encoding
+    /// yet.
+    pub fn held_by_value(kind: TypeKind) -> Self {
+        Encoding::held_by_value(kind).map_or(Produces::AtRuntime, Produces::Fixed)
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct ColorProduces {
     pub space: Produced<ColorSpace>,
@@ -298,11 +310,23 @@ impl Accepts {
         Accepts::List(vec![encoding])
     }
 
+    /// Whatever arrives, as it is (`Accepts::Any`).
+    pub fn any() -> Self {
+        Accepts::Any
+    }
+
+    /// The encoding a CPU value of `kind` is held in (`Encoding::held_by_value`):
+    /// what a CPU op reading a value accepts, as nothing else can arrive.
+    /// Any for a kind whose values have no such encoding yet.
+    pub fn held_by_value(kind: TypeKind) -> Self {
+        Encoding::held_by_value(kind).map_or(Accepts::Any, Accepts::only)
+    }
+
     /// How a colour with alpha loses it when converted to an accepted one
     /// without: a list's always composites over black.
     pub fn alpha_removal(&self) -> AlphaRemoval {
         match self {
-            Accepts::List(_) => AlphaRemoval::default(),
+            Accepts::Any | Accepts::List(_) => AlphaRemoval::default(),
             Accepts::Color(colors) => colors.alpha_removal,
         }
     }
@@ -311,16 +335,17 @@ impl Accepts {
     /// tonemapped.
     pub fn radiance_to_color(&self) -> RadianceToColor {
         match self {
-            Accepts::List(_) => RadianceToColor::default(),
+            Accepts::Any | Accepts::List(_) => RadianceToColor::default(),
             Accepts::Color(colors) => colors.radiance_to_color,
         }
     }
 
     /// The encodings it accepts for `kind`, best first, none for a kind it
     /// reads none of; `None` when a part is another input's, known only at
-    /// runtime.
+    /// runtime, or when it takes any.
     pub fn listed(&self, kind: &TypeKind) -> Option<Vec<Encoding>> {
         let colors = match self {
+            Accepts::Any => return None,
             Accepts::List(list) => return Some(list.clone()),
             Accepts::Color(colors) => colors,
         };
@@ -348,13 +373,16 @@ impl Accepts {
                     }),
                 ..
             }) => *why,
-            Accepts::Color(_) | Accepts::List(_) => ClampReason::Storage,
+            Accepts::Any | Accepts::Color(_) | Accepts::List(_) => ClampReason::Storage,
         })
     }
 
     /// What a value of `kind` arriving `incoming` - `None` when known only at
     /// runtime - needs.
     pub fn conversion(&self, kind: &TypeKind, incoming: Option<&Encoding>) -> EncodingConversion {
+        if *self == Accepts::Any {
+            return EncodingConversion::Accepted;
+        }
         let (Some(listed), Some(incoming)) = (self.listed(kind), incoming) else {
             return EncodingConversion::AtRuntime;
         };
@@ -596,6 +624,18 @@ mod tests {
             Accepts::only(Encoding::SRGB_U8_STRAIGHT).clamp_reason(&TypeKind::Color),
             Some(ClampReason::Storage)
         );
+    }
+
+    /// A reader taking any encoding converts nothing, known or not.
+    #[test]
+    fn a_reader_of_any_encoding_converts_nothing() {
+        let srgb_u8 = color(ColorSpace::Srgb, AlphaEncoding::Straight, ColorStorage::U8);
+        for incoming in [Some(&srgb_u8), None] {
+            assert_eq!(
+                Accepts::any().conversion(&TypeKind::Color, incoming),
+                EncodingConversion::Accepted
+            );
+        }
     }
 
     /// What is known only at runtime, arriving or accepted, is checked then.

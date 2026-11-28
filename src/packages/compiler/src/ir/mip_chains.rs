@@ -10,8 +10,8 @@ use crate::ir::{
 };
 use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress};
 use runtime::operations::prelude::{ClampedReading, MipmapMode};
-use slots::ColorLosses;
 use slots::prelude::{EnumValueBridge, ImageEncodingValue, Value};
+use slots::{Accepts, ColorLosses};
 use utils::{Error, OptionExt, Result, internal_error};
 
 /// Gives one `DtnMipmapped` to each image that some pass reads above level
@@ -99,7 +99,8 @@ struct TextureRead {
 }
 
 /// How `slot`'s pass reads what it binds there; `None` for a binding
-/// declaring nothing it accepts (no sampled texture), or unplugged.
+/// declaring nothing it accepts, or any encoding (no sampled texture: what
+/// it samples declares its `TextureReads`), or unplugged.
 fn texture_read(
     graph: &IrGraph,
     known: &mut ProducedEncodings,
@@ -108,6 +109,9 @@ fn texture_read(
     let (Some(image), Some(accepts)) = (slot.resource.from, slot.resource.root_accepts()) else {
         return Ok(None);
     };
+    if *accepts == Accepts::Any {
+        return Ok(None);
+    }
     let data_type = output_spec(&graph.nodes, image)?.data_type;
     let produced_kind = data_type
         .as_slot()

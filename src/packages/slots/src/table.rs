@@ -1,11 +1,7 @@
-use crate::prelude::{ColorValue, RadianceValue};
 use crate::slot_type::MemberMatch;
-use crate::{
-    BoolWidth, Bundle, CoordinateSpace, DirectionStorage, ElementRole, Encoding, FloatWidth,
-    IntWidth, Member, NormalizedWidth, Role, SimpleType, SlotType, TimeEncoding, TypeKind,
-};
+use crate::{Bundle, ElementRole, Encoding, Member, Role, SimpleType, SlotType, TypeKind};
 use std::ops::Deref;
-use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
+use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
 /// A Bundle known to be a Table: its columns, buffers sharing one length,
 /// and members applying to the whole Table, single values (a sample rate).
@@ -178,32 +174,33 @@ impl SimpleType {
     }
 
     /// The 64-bit form the CPU holds one value of this type in, its shape
-    /// aside. Errs on a type with none yet.
-    // TODO(Slots) every kind, once each has the form its values are held in
-    // (a unit, a space).
+    /// aside (`Encoding::held_by_value`). Errs on a type not supported here
+    /// yet.
+    // TODO(Slots) every kind `Encoding::held_by_value` holds, once what asks
+    // this (a Table's column, a CSV) supports it.
     pub fn value_encoding(&self) -> Result<Encoding> {
-        let encoding = match self.kind() {
-            TypeKind::Color => return Ok(ColorValue::ENCODING),
-            TypeKind::Radiance => return Ok(RadianceValue::ENCODING),
-            TypeKind::Normalized => Encoding::Normalized(NormalizedWidth::F64),
-            TypeKind::TimePoint => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
-            TypeKind::Duration => Encoding::Duration(TimeEncoding::NanosecondsI64),
-            TypeKind::Date => Encoding::Date,
-            TypeKind::Number => Encoding::Number(FloatWidth::F64),
-            TypeKind::Integer => Encoding::Integer(IntWidth::I64),
-            TypeKind::Text => Encoding::Text,
-            TypeKind::Enum => Encoding::Enum,
-            TypeKind::Bool => Encoding::Bool(BoolWidth::Native),
-            TypeKind::Event => Encoding::Event(BoolWidth::Native),
-            TypeKind::Vector2 => Encoding::Vector2(FloatWidth::F64),
-            TypeKind::Vector3 => Encoding::Vector3(FloatWidth::F64),
-            TypeKind::Vector4 => Encoding::Vector4(FloatWidth::F64),
-            TypeKind::Direction2D => Encoding::Direction2D(FloatWidth::F64),
-            // A value set on an input is in the scene's frame.
-            TypeKind::Direction3D => Encoding::Direction3D {
-                storage: DirectionStorage::Float(FloatWidth::F64),
-                space: CoordinateSpace::World,
-            },
+        let kind = *self.kind();
+        let held = || {
+            Encoding::held_by_value(kind)
+                .with_internal_context(|| format!("a value of {kind:?} holds no encoding"))
+        };
+        let encoding = match kind {
+            TypeKind::Color | TypeKind::Radiance => return held(),
+            TypeKind::Normalized
+            | TypeKind::TimePoint
+            | TypeKind::Duration
+            | TypeKind::Date
+            | TypeKind::Number
+            | TypeKind::Integer
+            | TypeKind::Text
+            | TypeKind::Enum
+            | TypeKind::Bool
+            | TypeKind::Event
+            | TypeKind::Vector2
+            | TypeKind::Vector3
+            | TypeKind::Vector4
+            | TypeKind::Direction2D
+            | TypeKind::Direction3D => held()?,
             kind => return Err(unsupported_error!("a single value of {kind:?}")),
         };
         if self.wrappers().with_alpha {

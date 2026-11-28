@@ -6,7 +6,7 @@ use compiler::pin::{ConnectInto, InputPin, InputPinGroup, OutputPin, OutputPinSp
 use compiler::{BoundSlots, Callee, RoleProducers, connect_role_inputs};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize};
 use scene_format::SceneFormat;
-use slots::{BoundTypes, InheritedRole};
+use slots::{Accepts, BoundTypes, InheritedRole};
 use std::collections::BTreeMap;
 use utils::{Error, Result};
 
@@ -30,7 +30,9 @@ impl DtnSideBySide {
     /// Returns the pin's connect result: `()` for a statically-typed image
     /// producer, `Result<()>` for a runtime-typed one.
     pub fn add_image<P: ConnectInto<DtyColorImage>>(&mut self, producer: P) -> P::Output {
-        let mut pin = InputPin::new(format!("image_{}", self.images.len()));
+        // The ISF it calls declares what it reads.
+        let mut pin =
+            InputPin::new_accepting(format!("image_{}", self.images.len()), Accepts::any());
         let result = producer.connect_into(&mut pin);
         self.images.push(pin);
         result

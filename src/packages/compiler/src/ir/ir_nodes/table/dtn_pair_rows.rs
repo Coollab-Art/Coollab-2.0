@@ -37,7 +37,9 @@ impl DtnPairRows {
         let (pins, table_types) = tables
             .into_iter()
             .map(|(name, table)| {
-                let pin = InputPin::new_typed(&name, DataType::Slot(table.slot_type()));
+                // Only its keys are read, which hold no encoding choice.
+                let pin = InputPin::new_typed(&name, DataType::Slot(table.slot_type()))
+                    .with_part_accepts(slots::Accepts::any());
                 (pin, table)
             })
             .unzip();

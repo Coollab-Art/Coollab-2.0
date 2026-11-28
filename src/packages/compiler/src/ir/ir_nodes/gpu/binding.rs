@@ -1,6 +1,6 @@
 use crate::pin::{InputPin, IntoOutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::Encoding;
+use slots::{Accepts, Encoding};
 use std::collections::BTreeSet;
 
 /// One resource a pass binds. The pin takes any producer; codegen checks its
@@ -94,7 +94,10 @@ pub(crate) fn binding_slot(
 ) -> BindingSlot {
     let name = name.into();
     BindingSlot {
-        resource: InputPin::new_connected(format!("binding.{name}"), producer),
+        // What a pass samples accepts what its builder declares
+        // (`TextureReads`); what it writes, it writes in whatever encoding
+        // the resource holds.
+        resource: InputPin::new_connected(format!("binding.{name}"), producer, Accepts::any()),
         name,
         location,
         access,

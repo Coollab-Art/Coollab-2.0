@@ -88,6 +88,9 @@ pub(super) fn pending_conversion_of(
     let (Some(accepts), Some(from)) = (pin.root_accepts(), pin.from()) else {
         return Ok(None);
     };
+    if *accepts == Accepts::Any {
+        return Ok(None);
+    }
     let conversion = match pin.data_type() {
         // An image of the kind it declares: no pin reads any image but one
         // being fed one.
@@ -291,6 +294,7 @@ pub(crate) fn image_conversion(
     }
     let held_kind = produced.map_or(*produced_kind, Encoding::kind);
     let kind = match accepts {
+        Accepts::Any => return Ok(None),
         Accepts::List(listed) => listed.first().map_or(*produced_kind, Encoding::kind),
         Accepts::Color(colors) if held_kind.is_color() => colors.reads_as(held_kind),
         Accepts::Color(_) => TypeKind::Color,

@@ -12,6 +12,7 @@ pub struct DtnAnimateTextFall {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,
     #[data_node(inherited_role = InheritedRole::Clock(ClockRole::CurrentTime))]
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::TimePoint))]
     pub current_time: InputPin<DtyTimePoint>,
     /// How long each character's fall lasts, in seconds.
     pub duration: InputPin<DtyNumber>,

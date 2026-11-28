@@ -1,7 +1,10 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
-use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, Narrowing, NormalizedWidth, TimeEncoding};
+use slots::{
+    AngleUnit, BoolWidth, CoordinateSpace, DirectionStorage, Encoding, FloatWidth, IntWidth,
+    Narrowing, NormalizedWidth, TimeEncoding,
+};
 use utils::Clamped;
 
 /// One field of a uniform buffer: where its value comes from and the byte
@@ -152,6 +155,37 @@ fn write_ubo_bytes(
         (Encoding::Duration(TimeEncoding::Seconds(F32)), ValueRef::Duration(duration)) => {
             write_floats(buffer, [duration.in_seconds_f64()]);
         }
+        (Encoding::Angle { width: F32, unit }, ValueRef::Angle(angle)) => {
+            write_floats(buffer, [AngleUnit::Radians.converted(angle.0, *unit)]);
+        }
+        (Encoding::Rotation2D { width: F32, unit }, ValueRef::Rotation2D(rotation)) => {
+            write_floats(buffer, [AngleUnit::Radians.converted(rotation.0, *unit)]);
+        }
+        (Encoding::Direction2D(F32), ValueRef::Direction2D(direction)) => {
+            write_floats(buffer, direction.0.to_array());
+        }
+        // A value set on an input is in the scene's frame
+        // (`Encoding::held_by_value`).
+        (
+            Encoding::Direction3D {
+                storage: DirectionStorage::Float(F32),
+                space: CoordinateSpace::World,
+            },
+            ValueRef::Direction3D(direction),
+        ) => write_floats(buffer, direction.0.to_array()),
+        // TODO(Slots) a position in the unit its field declares, once the
+        // length units are designed.
+        (Encoding::Position2D { width: F32, .. }, ValueRef::Position2D(position)) => {
+            write_floats(buffer, position.0.to_array());
+        }
+        (
+            Encoding::Position3D {
+                width: F32,
+                space: CoordinateSpace::World,
+                ..
+            },
+            ValueRef::Position3D(position),
+        ) => write_floats(buffer, position.0.to_array()),
         (Encoding::Integer(width), ValueRef::Integer(value)) => {
             return write_ints(buffer, [value.0], *width, narrowing);
         }
@@ -369,6 +403,33 @@ mod tests {
     }
 
     /// A colour is written as the 4 floats it holds.
+    /// An angle value, held in radians, reaches its field in the unit the
+    /// field declares; a rotation too.
+    #[test]
+    fn an_angle_is_written_in_its_fields_unit() {
+        let float_of = |value: &Value, encoding| {
+            let bytes = bytes_of(value, encoding).unwrap();
+            f32::from_ne_bytes(bytes.try_into().unwrap())
+        };
+        let angle_in = |unit| Encoding::Angle {
+            width: FloatWidth::F32,
+            unit,
+        };
+        let half_turn = Value::Angle(AngleValue(std::f64::consts::PI));
+        assert_eq!(
+            float_of(&half_turn, angle_in(AngleUnit::Radians)),
+            std::f32::consts::PI
+        );
+        assert_eq!(float_of(&half_turn, angle_in(AngleUnit::Degrees)), 180.);
+        assert_eq!(float_of(&half_turn, angle_in(AngleUnit::Turns)), 0.5);
+        let rotation = Value::Rotation2D(Rotation2DValue(std::f64::consts::PI));
+        let degrees = Encoding::Rotation2D {
+            width: FloatWidth::F32,
+            unit: AngleUnit::Degrees,
+        };
+        assert_eq!(float_of(&rotation, degrees), 180.);
+    }
+
     #[test]
     fn a_colour_fills_a_vec4() {
         let color = Value::Color(ColorValue::new(0.25, 0.5, 0.75, 1.));

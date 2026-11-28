@@ -1,6 +1,7 @@
+use crate::pin::{InputPin, TypedAtConstruction};
 use crate::uniform_field::{authoring_data_type_of, glsl_type_of, value_type_of};
 use runtime::operations::prelude::{DataType, is_convertible};
-use slots::{Encoding, Role, SlotType, TypeKind};
+use slots::{Accepts, Encoding, Role, SlotType, TypeKind};
 use utils::{OptionExt, Result, internal_error};
 
 /// The std140 byte layout of a uniform buffer, reflected off the consuming
@@ -39,6 +40,14 @@ impl UboField {
     /// The type of the value its pin takes.
     pub(crate) fn value_type(&self) -> DataType {
         value_type_of(self.value_kind, self.encoding)
+    }
+
+    /// A fresh pin of the value it takes: a CPU value, in the encoding a
+    /// value holds, which the uniform write converts into its own
+    /// (`write_ubo_bytes`).
+    pub(crate) fn value_pin(&self) -> InputPin<TypedAtConstruction> {
+        InputPin::new_typed(self.name.clone(), self.value_type())
+            .with_part_accepts(Accepts::held_by_value(self.value_kind))
     }
 }
 

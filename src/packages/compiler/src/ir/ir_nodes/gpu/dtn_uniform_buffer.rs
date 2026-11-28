@@ -1,5 +1,5 @@
 use crate::data_graph::DataNode;
-use crate::ir::{UboLayout, impl_ir_node};
+use crate::ir::{UboField, UboLayout, impl_ir_node};
 use crate::pin::{InputPin, InputPinGroup, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use utils::{OptionExt, Result};
@@ -34,11 +34,7 @@ impl DtnUniformBuffer {
     /// the *layout* (not its future producer), so wiring type-checks against
     /// the shader's declared uniforms.
     pub fn new(layout: UboLayout) -> Self {
-        let pins = layout
-            .fields
-            .iter()
-            .map(|field| InputPin::new_typed(field.name.clone(), field.value_type()))
-            .collect();
+        let pins = layout.fields.iter().map(UboField::value_pin).collect();
         Self {
             label: None,
             layout,
@@ -87,7 +83,7 @@ impl DtnUniformBuffer {
             .get_mut(index)
             .internal_context("a uniform field out of its buffer")?;
         field.value_kind = field.encoding.kind();
-        let mut pin = InputPin::new_typed(field.name.clone(), field.value_type());
+        let mut pin = field.value_pin();
         pin.connect(converted)?;
         let replaced = self
             .uniforms

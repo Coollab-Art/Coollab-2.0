@@ -24,7 +24,9 @@ impl DtnSortOrder {
     pub fn new(table: Table) -> Self {
         Self {
             label: None,
-            table: InputPin::new_typed("table", DataType::Slot(table.slot_type())),
+            // Only its key column is read, which holds no encoding choice.
+            table: InputPin::new_typed("table", DataType::Slot(table.slot_type()))
+                .with_part_accepts(slots::Accepts::any()),
             key: InputPin::new("key"),
             descending: InputPin::new("descending"),
             table_type: table,

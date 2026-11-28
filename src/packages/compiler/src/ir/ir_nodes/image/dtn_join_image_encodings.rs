@@ -1,6 +1,6 @@
 use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
-use crate::pin::{ConnectInto, InputPin, connected_pin};
+use crate::pin::{ConnectInto, InputPin};
 use runtime::operations::prelude::*;
 
 /// The join of its `Color` images' encodings (`slots::Encoding::join`),
@@ -22,7 +22,12 @@ impl DtnJoinImageEncodings {
 
     /// Joins `image`'s encoding too (pin named `image_N`, N its position).
     pub fn add_image<P: ConnectInto<DtyColorImage>>(&mut self, image: P) -> P::Output {
-        let (pin, result) = connected_pin(format!("image_{}", self.images.len()), image);
+        // It joins the encodings that arrive, whichever they are.
+        let mut pin = InputPin::new_accepting(
+            format!("image_{}", self.images.len()),
+            slots::Accepts::any(),
+        );
+        let result = pin.connect(image);
         self.images.push(pin);
         result
     }

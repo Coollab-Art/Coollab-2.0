@@ -381,6 +381,67 @@ impl Encoding {
     }
 }
 
+impl Encoding {
+    /// The form a CPU `Value` of `kind` holds its value in, 64-bit where it
+    /// is a number: there is one per kind, a `Value` carrying no encoding at
+    /// runtime. `None` for a length, whose unit is not designed yet, and for
+    /// a depth, whose `f64` no `DepthWidth` names.
+    pub fn held_by_value(kind: TypeKind) -> Option<Encoding> {
+        use crate::prelude::{ColorValue, RadianceValue};
+        Some(match kind {
+            TypeKind::Number => Encoding::Number(FloatWidth::F64),
+            TypeKind::Integer => Encoding::Integer(IntWidth::I64),
+            TypeKind::Normalized => Encoding::Normalized(NormalizedWidth::F64),
+            TypeKind::SignedNormalized => Encoding::SignedNormalized(SignedNormalizedWidth::F64),
+            TypeKind::Bool => Encoding::Bool(BoolWidth::Native),
+            TypeKind::Text => Encoding::Text,
+            TypeKind::RichText => Encoding::RichText,
+            TypeKind::Path => Encoding::Path,
+            TypeKind::Enum => Encoding::Enum,
+            TypeKind::Event => Encoding::Event(BoolWidth::Native),
+            TypeKind::Color => ColorValue::ENCODING,
+            TypeKind::Radiance => RadianceValue::ENCODING,
+            TypeKind::Angle => Encoding::Angle {
+                width: FloatWidth::F64,
+                unit: AngleUnit::Radians,
+            },
+            TypeKind::Rotation2D => Encoding::Rotation2D {
+                width: FloatWidth::F64,
+                unit: AngleUnit::Radians,
+            },
+            // TODO(Slots) the unit a length value holds, once the length
+            // units are designed (`LengthUnit`).
+            TypeKind::Length
+            | TypeKind::Position2D
+            | TypeKind::Position3D
+            | TypeKind::Displacement2D
+            | TypeKind::Size2D => return None,
+            TypeKind::Direction2D => Encoding::Direction2D(FloatWidth::F64),
+            // A value set on an input is in the scene's frame.
+            TypeKind::Direction3D => Encoding::Direction3D {
+                storage: DirectionStorage::Float(FloatWidth::F64),
+                space: CoordinateSpace::World,
+            },
+            TypeKind::Frequency => Encoding::Frequency(FloatWidth::F64),
+            TypeKind::ImageSize => Encoding::ImageSize(IntWidth::U32),
+            TypeKind::ImageEncoding => Encoding::ImageEncoding,
+            TypeKind::TimePoint => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
+            TypeKind::Duration => Encoding::Duration(TimeEncoding::NanosecondsI64),
+            TypeKind::Date => Encoding::Date,
+            TypeKind::Depth => return None,
+            TypeKind::RelativeDepth => Encoding::RelativeDepth(FloatWidth::F64),
+            TypeKind::Vector2 => Encoding::Vector2(FloatWidth::F64),
+            TypeKind::Vector3 => Encoding::Vector3(FloatWidth::F64),
+            TypeKind::Vector4 => Encoding::Vector4(FloatWidth::F64),
+            TypeKind::IntVector2 => Encoding::IntVector2(IntWidth::I64),
+            TypeKind::IntVector3 => Encoding::IntVector3(IntWidth::I64),
+            TypeKind::IntVector4 => Encoding::IntVector4(IntWidth::I64),
+            TypeKind::Matrix3 => Encoding::Matrix3(FloatWidth::F64),
+            TypeKind::Matrix4 => Encoding::Matrix4(FloatWidth::F64),
+        })
+    }
+}
+
 impl FloatWidth {
     /// The same width, as a value in [0, 1] would be stored.
     pub fn as_normalized(self) -> NormalizedWidth {
@@ -407,6 +468,18 @@ mod tests {
             alpha: AlphaEncoding::Straight,
         };
         assert!(!light.stores(&TypeKind::Color));
+    }
+
+    /// A value's encoding stores its own kind, so a CPU value pin accepting
+    /// it (`Accepts::held_by_value`) reads what arrives as it is.
+    #[test]
+    fn a_value_holds_an_encoding_of_its_own_kind() {
+        use strum::IntoEnumIterator;
+        for kind in TypeKind::iter() {
+            if let Some(encoding) = Encoding::held_by_value(kind) {
+                assert!(encoding.stores(&kind), "{kind:?} held as {encoding:?}");
+            }
+        }
     }
 
     /// A direction mapped into 8 bits and one stored as floats in the same

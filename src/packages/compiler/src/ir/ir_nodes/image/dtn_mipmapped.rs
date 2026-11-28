@@ -19,6 +19,8 @@ use slots::{ColorLosses, Encoding, Produces, SimpleType, SlotType};
 #[data_node(no_default)]
 pub struct DtnMipmapped {
     pub label: Option<String>,
+    /// Converted into its target as its chain is built.
+    #[data_node(accepts = ::slots::Accepts::any())]
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
     /// What else its readers accept: an image already in one of them keeps

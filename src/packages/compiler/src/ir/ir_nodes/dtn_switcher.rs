@@ -239,7 +239,11 @@ impl TypedDataNode for DtnSwitcher {
 impl DtnSwitcher {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type())]
+        // The scene it shows, or the transition between two.
+        vec![
+            OutputPinSpec::new("output", self.data_type())
+                .with_part_produces(|_| slots::Produces::AtRuntime),
+        ]
     }
 }
 

@@ -1,6 +1,6 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPinSpec, OutputPins, TypedAtConstruction, same_as_pin};
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
 use slots::Encoding;
@@ -28,7 +28,9 @@ impl DtnGrowBuffer {
         buffer_element_size_in_bytes(&element)?;
         Ok(Self {
             label: None,
-            buffer: InputPin::new_typed("buffer", DataType::column_of(element.kind())),
+            // Copied as it is into the grown one.
+            buffer: InputPin::new_typed("buffer", DataType::column_of(element.kind()))
+                .with_part_accepts(slots::Accepts::any()),
             capacity: InputPin::new("capacity"),
         })
     }
@@ -37,7 +39,8 @@ impl DtnGrowBuffer {
     // In `OpGrowBuffer`'s output order.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
-            OutputPinSpec::new("output", self.buffer.data_type()),
+            OutputPinSpec::new("output", self.buffer.data_type())
+                .with_part_produces(|_| same_as_pin(&self.buffer.name)),
             OutputPinSpec::new("previous_capacity", DataType::INTEGER),
             OutputPinSpec::new("grown_by", DataType::INTEGER),
         ]

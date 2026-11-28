@@ -12,6 +12,7 @@ pub struct DtnMarkdownToRichText {
     pub text: InputPin<DtyText>,
     pub font_size: InputPin<DtyNumber>,
     pub font_unit: InputPin<DtyFontUnit>,
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Color))]
     pub color: InputPin<DtyColor>,
 }
 

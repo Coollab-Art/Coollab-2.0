@@ -16,6 +16,8 @@ use runtime::operations::prelude::*;
 #[data_node(no_default)]
 pub struct DtnStateWrite<T: WithDataType + StaticPinKind> {
     pub state: StateSpec<T>,
+    /// Held as it arrives, whatever its encoding.
+    #[data_node(accepts_parts = slots::Accepts::any())]
     pub next: InputPin<T>,
     /// Wired to the state's seed arguments, whose key stamps what it writes
     /// (`StateSpec::with_seed_arguments`).

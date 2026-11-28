@@ -593,6 +593,7 @@ mod tests {
     #[test]
     fn pins_nested_in_vec_elements_enumerate() {
         use runtime::operations::prelude::DtyAnyImage;
+        use slots::Accepts;
 
         #[derive(Debug, Clone)]
         struct Slot {
@@ -614,11 +615,11 @@ mod tests {
             slots: vec![
                 Slot {
                     _group: 0,
-                    pin: InputPin::new("first"),
+                    pin: InputPin::new_accepting("first", Accepts::any()),
                 },
                 Slot {
                     _group: 2,
-                    pin: InputPin::new("second"),
+                    pin: InputPin::new_accepting("second", Accepts::any()),
                 },
             ],
         };

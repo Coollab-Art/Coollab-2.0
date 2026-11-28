@@ -153,7 +153,7 @@ impl ShaderInterface {
                 if data_type == DataType::UNIFORM_BUFFER {
                     let ubo_layout = reflect_ubo_layout_across_stages(stages, &entry.name)?;
                     for field in &ubo_layout.fields {
-                        inputs.push(InputPin::new_typed(field.name.clone(), field.value_type()));
+                        inputs.push(field.value_pin());
                     }
                     ubos.push(UboBinding {
                         group_index,
@@ -228,7 +228,8 @@ impl ShaderInterface {
                 "the field '{name}' is declared after its pin was plugged"
             ));
         }
-        *pin = InputPin::new_typed(name, value_type_of(value_kind, encoding));
+        *pin = InputPin::new_typed(name, value_type_of(value_kind, encoding))
+            .with_part_accepts(slots::Accepts::held_by_value(value_kind));
         Ok(())
     }
 

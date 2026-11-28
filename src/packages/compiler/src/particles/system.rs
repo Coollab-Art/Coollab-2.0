@@ -604,10 +604,13 @@ impl DtnParticleSystem {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         (self.interface.outputs.iter())
             .map(|output| {
+                // TODO(Slots) 13d each attribute produces its storage
+                // encoding.
                 OutputPinSpec::new(
                     output.contract.id.as_str(),
                     DataType::Slot(output.contract.slot_type()),
                 )
+                .with_part_produces(|_| slots::Produces::AtRuntime)
             })
             .collect()
     }

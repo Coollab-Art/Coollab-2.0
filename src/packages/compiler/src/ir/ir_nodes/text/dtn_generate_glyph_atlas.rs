@@ -26,6 +26,8 @@ impl DtnGenerateGlyphAtlas {
 /// texture and any image DataNode can inspect it.
 #[derive(StaticOutputs)]
 pub struct GlyphAtlasOutputs {
+    /// sRGB in 8 bits, its glyphs' coverage premultiplied.
+    #[output(produces = slots::Produces::Fixed(slots::Encoding::SRGB_U8_PREMULTIPLIED))]
     pub image: OutputPin<DtyColorImage>,
     pub glyph_info: OutputPin<DtyGlyphInfoMap>,
 }

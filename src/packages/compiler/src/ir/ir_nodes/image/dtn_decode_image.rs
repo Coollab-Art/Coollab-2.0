@@ -2,7 +2,7 @@ use crate::data_graph::{DataNode, DynOutputNode};
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use slots::SlotType;
+use slots::{Produces, SlotType};
 
 /// Decodes an encoded image (PNG, JPEG, ...) from raw bytes. Pair it with
 /// `DtnLoadFile` to read from disk, or `DtnEmbeddedFile` for bytes baked into
@@ -30,4 +30,11 @@ impl DynOutputNode for DtnDecodeImage {
     }
 }
 
-impl_ir_node!(DtnDecodeImage => typed, DecodeImage);
+impl DtnDecodeImage {
+    /// Known from the file alone.
+    fn produces(&self) -> Produces {
+        Produces::AtRuntime
+    }
+}
+
+impl_ir_node!(DtnDecodeImage => typed, DecodeImage, produces Self::produces);

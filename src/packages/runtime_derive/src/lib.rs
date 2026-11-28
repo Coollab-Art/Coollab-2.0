@@ -36,6 +36,7 @@ pub fn derive_enum_data_type(input: TokenStream) -> TokenStream {
 
         impl ::runtime::operations::prelude::PinKind for #marker {
             type Stored = ();
+            type Declaration = ::runtime::operations::prelude::WidthOnly;
             fn data_type_of(_: &()) -> ::runtime::operations::prelude::DataType {
                 ::runtime::operations::prelude::DataType::ENUM
             }

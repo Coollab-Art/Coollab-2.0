@@ -61,7 +61,35 @@ pub trait PinKind {
     /// default (`DataType::default_value`), non-value kinds (Image, Buffer,
     /// ...) `None`. See `133-ISF Inputs as Boundary Ports.md`.
     fn editable_default(stored: &Self::Stored) -> Option<(Value, EditingSpec)>;
+    /// Whether a pin of this kind declares the encoding it accepts or
+    /// produces: `DeclaresEncoding` for a kind whose encoding has a choice
+    /// beyond its width (`TypeKind::has_encoding_choice`), its image's
+    /// included, `WidthOnly` for the others, `DeclaredAtConstruction` when
+    /// the data type is a runtime fact. What lets a static pin of such a
+    /// kind not be built without its declaration.
+    type Declaration: EncodingDeclaration;
 }
+
+/// What a pin of a `PinKind` declares of its encoding (`PinKind::Declaration`).
+pub trait EncodingDeclaration {}
+
+/// A kind whose encoding is only its width, which a reader takes as it
+/// arrives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WidthOnly;
+impl EncodingDeclaration for WidthOnly {}
+
+/// A kind whose encoding has a choice beyond its width: a pin of it
+/// declares the encoding it accepts or produces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DeclaresEncoding;
+impl EncodingDeclaration for DeclaresEncoding {}
+
+/// A data type known only once the pin is built, whose declaration is
+/// checked when compiling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DeclaredAtConstruction;
+impl EncodingDeclaration for DeclaredAtConstruction {}
 
 /// `WithDataType` + `PinKind` for one static `Dty*` marker. Per marker, not a
 /// blanket `impl<T: WithDataType> PinKind for T`, which would coherence-conflict
@@ -71,12 +99,53 @@ macro_rules! impl_static_pin_kind {
         impl WithDataType for [<Dty $marker>] { fn data_type() -> DataType { DataType::[<$marker:snake:upper>] } }
         impl PinKind for [<Dty $marker>] {
             type Stored = ();
+            type Declaration = declaration_of!($marker);
             fn data_type_of(_: &()) -> DataType { DataType::[<$marker:snake:upper>] }
             fn editable_default(_: &()) -> Option<(Value, EditingSpec)> {
                 DataType::[<$marker:snake:upper>].editable_default()
             }
         }
     )* } };
+}
+
+/// What a pin of a static marker declares of its encoding
+/// (`PinKind::Declaration`): the kinds `TypeKind::has_encoding_choice`
+/// names, and their images. Checked against it per value kind by
+/// `every_value_marker_declares_as_its_kind_says`.
+macro_rules! declaration_of {
+    (Color) => {
+        DeclaresEncoding
+    };
+    (Radiance) => {
+        DeclaresEncoding
+    };
+    (Angle) => {
+        DeclaresEncoding
+    };
+    (Rotation2D) => {
+        DeclaresEncoding
+    };
+    (TimePoint) => {
+        DeclaresEncoding
+    };
+    (Duration) => {
+        DeclaresEncoding
+    };
+    (Direction3D) => {
+        DeclaresEncoding
+    };
+    (Position3D) => {
+        DeclaresEncoding
+    };
+    (ColorImage) => {
+        DeclaresEncoding
+    };
+    (RadianceImage) => {
+        DeclaresEncoding
+    };
+    ($other:ident) => {
+        WidthOnly
+    };
 }
 
 /// The `DataType` of one value kind: a slot of that kind, a colour's with
@@ -418,6 +487,8 @@ impl_data_pin_type! {
 /// nothing outputs one of no kind.
 impl PinKind for DtyAnyImage {
     type Stored = ();
+    /// It may be fed a colour.
+    type Declaration = DeclaresEncoding;
     fn data_type_of(_: &()) -> DataType {
         DataType::ANY_IMAGE
     }
@@ -437,8 +508,9 @@ impl<Inner: WithDataType> WithDataType for DtyOption<Inner> {
     }
 }
 
-impl<Inner: WithDataType> PinKind for DtyOption<Inner> {
+impl<Inner: WithDataType + PinKind> PinKind for DtyOption<Inner> {
     type Stored = ();
+    type Declaration = Inner::Declaration;
     fn data_type_of(_: &()) -> DataType {
         Self::data_type()
     }
@@ -473,8 +545,9 @@ impl<Element: ValueKind> WithDataType for DtyBuffer<Element> {
     }
 }
 
-impl<Element: ValueKind> PinKind for DtyBuffer<Element> {
+impl<Element: ValueKind + PinKind> PinKind for DtyBuffer<Element> {
     type Stored = ();
+    type Declaration = Element::Declaration;
     fn data_type_of(_: &()) -> DataType {
         Self::data_type()
     }
@@ -538,6 +611,24 @@ impl fmt::Display for DataType {
 mod tests {
     use super::*;
     use slots::{Bundle, Member, SlotId};
+    use std::any::TypeId;
+
+    /// A value kind's marker declares its encoding exactly where its kind
+    /// has a choice beyond its width, which `declaration_of!` lists by hand.
+    #[test]
+    fn every_value_marker_declares_as_its_kind_says() {
+        macro_rules! verify_each {
+            ($($variant:ident => $value:ty;)*) => { pastey::paste! { $(
+                assert_eq!(
+                    TypeId::of::<<[<Dty $variant>] as PinKind>::Declaration>()
+                        == TypeId::of::<DeclaresEncoding>(),
+                    TypeKind::$variant.has_encoding_choice(),
+                    stringify!($variant)
+                );
+            )* } };
+        }
+        slots::for_each_value_variant!(verify_each);
+    }
 
     /// A Table's columns share one length; a Bundle of loose buffers makes
     /// no such promise, so it does not plug where a Table is asked.

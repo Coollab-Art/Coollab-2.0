@@ -9,8 +9,8 @@
 
 use runtime::operations::prelude::DataType;
 use slots::{
-    BoolWidth, ColorStorage, Encoding, FloatWidth, IntWidth, NormalizedWidth, Shape, SimpleType,
-    SlotType, TimeEncoding, TypeKind,
+    BoolWidth, ColorStorage, DirectionStorage, Encoding, FloatWidth, IntWidth, NormalizedWidth,
+    Shape, SimpleType, SlotType, TimeEncoding, TypeKind,
 };
 use utils::{Result, unsupported_error};
 
@@ -23,13 +23,22 @@ pub(crate) fn glsl_type_of(encoding: Encoding) -> Result<&'static str> {
         | Encoding::Normalized(NormalizedWidth::F32)
         | Encoding::Frequency(F32)
         | Encoding::TimePoint(TimeEncoding::Seconds(F32))
-        | Encoding::Duration(TimeEncoding::Seconds(F32)) => "float",
+        | Encoding::Duration(TimeEncoding::Seconds(F32))
+        | Encoding::Angle { width: F32, .. }
+        | Encoding::Rotation2D { width: F32, .. } => "float",
         Encoding::Integer(I32) => "int",
         Encoding::Integer(U32)
         | Encoding::Bool(BoolWidth::U32)
         | Encoding::Event(BoolWidth::U32) => "uint",
-        Encoding::Vector2(F32) => "vec2",
-        Encoding::Vector3(F32) => "vec3",
+        Encoding::Vector2(F32)
+        | Encoding::Direction2D(F32)
+        | Encoding::Position2D { width: F32, .. } => "vec2",
+        Encoding::Vector3(F32)
+        | Encoding::Direction3D {
+            storage: DirectionStorage::Float(F32),
+            ..
+        }
+        | Encoding::Position3D { width: F32, .. } => "vec3",
         Encoding::Vector4(F32)
         | Encoding::Radiance { width: F32, .. }
         | Encoding::Color {
@@ -84,6 +93,27 @@ mod tests {
             authoring_data_type_of(Encoding::Bool(BoolWidth::U32)),
             DataType::Slot(SlotType::single(TypeKind::Bool))
         );
+    }
+
+    /// An angle in any unit is a `float`, a direction a vector, but a
+    /// direction mapped into [0, 1] only an image stores.
+    #[test]
+    fn a_unit_or_a_frame_is_no_part_of_the_glsl_type() {
+        use slots::{AngleUnit, CoordinateSpace};
+        let angle = Encoding::Angle {
+            width: FloatWidth::F32,
+            unit: AngleUnit::Degrees,
+        };
+        assert_eq!(glsl_type_of(angle).ok(), Some("float"));
+        let direction = |storage| Encoding::Direction3D {
+            storage,
+            space: CoordinateSpace::Tangent,
+        };
+        assert_eq!(
+            glsl_type_of(direction(DirectionStorage::Float(FloatWidth::F32))).ok(),
+            Some("vec3")
+        );
+        assert!(glsl_type_of(direction(DirectionStorage::Mapped(NormalizedWidth::U8))).is_err());
     }
 
     #[test]

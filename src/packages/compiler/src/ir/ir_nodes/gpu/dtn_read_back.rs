@@ -1,6 +1,6 @@
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::Shape;
 use utils::{Result, internal_error};
@@ -28,13 +28,17 @@ impl DtnReadBack {
         verify_readable(&data_type)?;
         Ok(Self {
             label: None,
-            data: InputPin::new_typed("data", data_type),
+            // Read back as it is.
+            data: InputPin::new_typed("data", data_type).with_part_accepts(slots::Accepts::any()),
         })
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type())]
+        vec![
+            OutputPinSpec::new("output", self.data_type())
+                .with_part_produces(|_| same_as_pin(&self.data.name)),
+        ]
     }
 }
 

@@ -10,8 +10,11 @@ use slots::Produces;
 #[data_node(op = OpColorAttachment)]
 pub struct DtnColorAttachment {
     pub label: Option<String>,
+    /// Rendered into in whatever encoding it holds.
+    #[data_node(accepts = ::slots::Accepts::any())]
     pub image: InputPin<DtyAnyImage>,
     /// Absent, the pass loads/preserves the incoming image instead of clearing.
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Color))]
     pub(crate) clear_color: Option<InputPin<DtyColor>>,
 }
 

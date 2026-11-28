@@ -28,7 +28,9 @@ impl DtnElementCount {
         }
         Ok(Self {
             label: None,
-            buffer: InputPin::new_typed("buffer", buffer_type),
+            // Only its length is read.
+            buffer: InputPin::new_typed("buffer", buffer_type)
+                .with_part_accepts(slots::Accepts::any()),
         })
     }
 

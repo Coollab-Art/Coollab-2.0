@@ -18,7 +18,8 @@ impl DtnImageSize {
     pub fn new(producer: impl IntoOutputPin) -> Self {
         Self {
             label: None,
-            image: InputPin::new_connected("image", producer),
+            // Only its size is read.
+            image: InputPin::new_connected("image", producer, slots::Accepts::any()),
         }
     }
 }

@@ -133,6 +133,7 @@ impl Signature {
     /// that exist, and stores an alpha exactly for a type with one.
     fn verify_accepts(&self, input: &SimpleInput, kind: &TypeKind) -> Result<()> {
         let colors = match &input.accepts {
+            Accepts::Any => return Ok(()),
             Accepts::List(list) => {
                 verify_encodings(kind, list)?;
                 verify_unsigned(list, input.domain.as_ref())?;

@@ -1,7 +1,7 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::ir_nodes::gpu::BindingSlot;
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPinSpec, OutputPins};
+use crate::pin::{InputPin, OutputPinSpec, OutputPins, same_as_pin};
 use runtime::operations::prelude::*;
 use utils::{Result, internal_error};
 
@@ -64,7 +64,11 @@ impl DtnComputePass {
         self.bindings
             .iter()
             .filter(|slot| slot.access.is_write())
-            .map(|slot| OutputPinSpec::new(slot.name.clone(), slot.resource.data_type()))
+            // Each written resource is the one bound, written into.
+            .map(|slot| {
+                OutputPinSpec::new(slot.name.clone(), slot.resource.data_type())
+                    .with_part_produces(|_| same_as_pin(&slot.resource.name))
+            })
             .collect()
     }
 }

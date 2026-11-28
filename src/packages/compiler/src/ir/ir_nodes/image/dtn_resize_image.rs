@@ -18,6 +18,7 @@ use utils::Result;
 #[data_node(no_default)]
 pub struct DtnResizeImage {
     pub label: Option<String>,
+    #[data_node(accepts = linear_premultiplied_light())]
     pub image: InputPin<DtyAnyImage>,
     pub placement: InputPin<DtyResizePlacement>,
     pub filter: InputPin<DtyInterpolationFilter>,
@@ -35,23 +36,27 @@ impl DtnResizeImage {
             label: None,
             image_type: image_type_of(&image)?,
         });
-        node.image = node.image.with_accepts(Accepts::Color(ColorAccepts {
-            color: Some(ColorParts {
-                spaces: Part::List(vec![ColorSpace::LinearSrgb]),
-                alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
-                widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
-                range: AcceptedRange::Overshoot,
-            }),
-            radiance: Some(RadianceParts {
-                alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
-                widths: Part::List(vec![FloatWidth::F16, FloatWidth::F32]),
-            }),
-            alpha_removal: AlphaRemoval::default(),
-            radiance_to_color: RadianceToColor::default(),
-        }));
         node.image.connect(image)?;
         Ok(node)
     }
+}
+
+/// What it filters: linear, premultiplied light, in floats.
+fn linear_premultiplied_light() -> Accepts {
+    Accepts::Color(ColorAccepts {
+        color: Some(ColorParts {
+            spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+            alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
+            widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
+            range: AcceptedRange::Overshoot,
+        }),
+        radiance: Some(RadianceParts {
+            alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
+            widths: Part::List(vec![FloatWidth::F16, FloatWidth::F32]),
+        }),
+        alpha_removal: AlphaRemoval::default(),
+        radiance_to_color: RadianceToColor::default(),
+    })
 }
 
 impl DtnResizeImage {

@@ -27,7 +27,9 @@ impl DtnBundle {
             .iter()
             .map(|member| {
                 let slot_type = member.slot_type.clone().optional_if(optional);
-                let mut pin = InputPin::new_typed(member.id.as_str(), DataType::Slot(slot_type));
+                // It gathers its members as they arrive.
+                let mut pin = InputPin::new_typed(member.id.as_str(), DataType::Slot(slot_type))
+                    .with_part_accepts(slots::Accepts::any());
                 pin.role = member.role.clone();
                 pin
             })

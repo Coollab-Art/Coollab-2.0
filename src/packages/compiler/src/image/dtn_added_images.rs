@@ -15,7 +15,9 @@ use utils::Result;
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnAddedImages {
     pub label: Option<String>,
+    #[data_node(accepts = Accepts::only(ADDED_LIGHT_ENCODING))]
     pub a: InputPin<DtyColorImage>,
+    #[data_node(accepts = Accepts::only(ADDED_LIGHT_ENCODING))]
     pub b: InputPin<DtyColorImage>,
 }
 

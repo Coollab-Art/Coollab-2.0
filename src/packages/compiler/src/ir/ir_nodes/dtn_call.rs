@@ -6,8 +6,12 @@ use crate::pin::{
     TypedAtConstruction,
 };
 use runtime::UiNodePath;
-use runtime::operations::prelude::{DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint};
-use slots::{BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
+use runtime::operations::prelude::{
+    DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint, ValueKind,
+};
+use slots::{
+    Accepts, BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role,
+};
 use std::num::NonZeroU32;
 use utils::{Result, internal_error};
 
@@ -176,10 +180,15 @@ fn rate_pin(producer: Option<OutputPin<DtyFrequency>>) -> InputPin<DtyFrequency>
     pin
 }
 
-/// The pin of the caller's clock playing `role`, named after it.
-fn clock_pin<T: StaticPinKind>(role: ClockRole) -> InputPin<T> {
+/// The pin of the caller's clock playing `role`, named after it: a value,
+/// a time or a duration in the nanoseconds a value holds.
+fn clock_pin<T: StaticPinKind + ValueKind>(role: ClockRole) -> InputPin<T> {
     let role = InheritedRole::Clock(role);
-    InputPin::new(own_pin_name(role.slot_id().as_str())).with_role(Role::Inherited(role))
+    InputPin::new_accepting_parts(
+        own_pin_name(role.slot_id().as_str()),
+        Accepts::held_by_value(T::KIND),
+    )
+    .with_role(Role::Inherited(role))
 }
 
 /// The name of a call's own pin, `update_rate.<field>`: a slot id - which an

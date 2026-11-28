@@ -13,6 +13,7 @@ use slots::{Encoding, Produces};
 #[data_node(op = OpFlatColorImage)]
 pub struct DtnFlatColorImage {
     pub label: Option<String>,
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Color))]
     pub color: InputPin<DtyColor>,
     pub size: InputPin<DtyImageSize>,
 }

@@ -25,10 +25,7 @@ impl DtnStoredReadDyn {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new(
-            "output",
-            self.read.declaration.data_type.clone(),
-        )]
+        vec![OutputPinSpec::new("output", self.read.declaration.data_type.clone()).holding_values()]
     }
 }
 

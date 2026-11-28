@@ -81,8 +81,11 @@ impl DtnForEachRow {
                         row_source: None,
                     };
                 };
+                // TODO(Slots) each row read as its argument accepts
+                // (`argument.accepts`), converted from its column's encoding.
                 let mut pin =
-                    InputPin::new_typed(&argument.name, DataType::Slot(read.wired.clone()));
+                    InputPin::new_typed(&argument.name, DataType::Slot(read.wired.clone()))
+                        .with_part_accepts(slots::Accepts::any());
                 pin.label = argument.label.clone();
                 pin.description = argument.description.clone();
                 RowArgumentPin {

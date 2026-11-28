@@ -44,6 +44,11 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   own or wants a non-default value;
 /// - a pin field marked `#[data_node(inherited_role = <InheritedRole expression>)]`
 ///   plays that role in both, which its graph forwards (`DataGraph::add_node`);
+/// - a pin field of a kind whose encoding has a choice beyond its width (a
+///   colour, an image, a time) is built by `InputPin::new_accepting` with its
+///   `#[data_node(accepts = <Accepts expression>)]`, which it cannot be built
+///   without: `InputPin::new` refuses such a kind. A pin generic over its kind
+///   takes `#[data_node(accepts_parts = ..)]` (`InputPin::new_accepting_parts`);
 /// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
 ///   a struct literal, plus `None` for every optional pin, for exactly those
 ///   hand-written constructors: `dtn_fft_with_pins!({ label: None, output_bin_count })`;
@@ -245,27 +250,47 @@ fn with_pins_initializers(pin_fields: &[(&syn::Field, PinShape)]) -> Vec<proc_ma
 /// the role its `inherited_role` attribute gives, if any.
 fn plain_pin_initializer(field: &syn::Field) -> proc_macro2::TokenStream {
     let ident = &field.ident;
-    let pin = quote! { ::compiler::pin::InputPin::new(stringify!(#ident)) };
-    match inherited_role(&field.attrs) {
+    let pin = match fresh_pin(field) {
+        Ok(pin) => pin,
+        Err(error) => return error.to_compile_error(),
+    };
+    match data_node_value(&field.attrs, "inherited_role") {
         Ok(Some(role)) => quote! { #ident: #pin.with_role(::slots::Role::Inherited(#role)) },
         Ok(None) => quote! { #ident: #pin },
         Err(error) => error.to_compile_error(),
     }
 }
 
-/// The expression of a `#[data_node(inherited_role = ..)]` attribute, if present.
-fn inherited_role(attrs: &[syn::Attribute]) -> syn::Result<Option<syn::Expr>> {
+/// A fresh pin of `field`, named from its identifier, accepting what its
+/// `accepts` or `accepts_parts` attribute says, if any.
+fn fresh_pin(field: &syn::Field) -> syn::Result<proc_macro2::TokenStream> {
+    let ident = &field.ident;
+    if let Some(accepts) = data_node_value(&field.attrs, "accepts_parts")? {
+        return Ok(
+            quote! { ::compiler::pin::InputPin::new_accepting_parts(stringify!(#ident), #accepts) },
+        );
+    }
+    Ok(match data_node_value(&field.attrs, "accepts")? {
+        Some(accepts) => {
+            quote! { ::compiler::pin::InputPin::new_accepting(stringify!(#ident), #accepts) }
+        }
+        None => quote! { ::compiler::pin::InputPin::new(stringify!(#ident)) },
+    })
+}
+
+/// The expression of a `#[data_node(<name> = ..)]` attribute, if present.
+fn data_node_value(attrs: &[syn::Attribute], name: &str) -> syn::Result<Option<syn::Expr>> {
     let mut found = None;
     for attr in attrs {
         if !attr.path().is_ident("data_node") {
             continue;
         }
         attr.parse_nested_meta(|meta| {
-            if meta.path.is_ident("inherited_role") {
+            if meta.path.is_ident(name) {
                 found = Some(meta.value()?.parse()?);
             } else if meta.input.peek(syn::Token![=]) {
                 // Another flag's value (`pin_in = ".."`): skip it.
-                let _: syn::Lit = meta.value()?.parse()?;
+                let _: syn::Expr = meta.value()?.parse()?;
             }
             Ok(())
         })?;
@@ -324,6 +349,10 @@ fn optional_pin_setters(
                 return None;
             }
             let inner = optional_pin_inner_type(&field.ty)?;
+            let pin = match fresh_pin(field) {
+                Ok(pin) => pin,
+                Err(error) => return Some(error.to_compile_error()),
+            };
             let setter = format_ident!("set_{}", ident);
             let doc = format!(
                 "Adds the `{ident}` pin, wired to `producer`. While it is absent the \
@@ -335,8 +364,8 @@ fn optional_pin_setters(
                     &mut self,
                     producer: P,
                 ) -> P::Output {
-                    let (pin, result) =
-                        ::compiler::pin::connected_pin(stringify!(#ident), producer);
+                    let mut pin = #pin;
+                    let result = pin.connect(producer);
                     self.#ident = ::core::option::Option::Some(pin);
                     result
                 }
@@ -491,12 +520,14 @@ fn label_is_optional(fields: &Punctuated<syn::Field, syn::token::Comma>) -> Opti
 /// `OutputPin<Dty*>` (anything implementing `StaticOutputPin`).
 ///
 /// Field naming matches `DataNode`'s input pins: the pin's name *is* the field
-/// identifier, so the two can never drift. Reach these through
+/// identifier, so the two can never drift. A field of a kind whose encoding has
+/// a choice declares what it produces with `#[output(produces = <Produces
+/// expression>)]`. Reach these through
 /// `impl_ir_node!`'s multi-output form for an atomic DataNode; a composite with a
 /// fixed output set derives this and builds the struct itself in `expand_into`.
 ///
 /// See `142-Typed Multi-Output Nodes.md`.
-#[proc_macro_derive(StaticOutputs)]
+#[proc_macro_derive(StaticOutputs, attributes(output))]
 pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let name = &input.ident;
@@ -525,11 +556,19 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
     for (output, field) in fields.named.iter().enumerate() {
         let ident = &field.ident;
         let ty = &field.ty;
+        let produces = match output_produces(&field.attrs) {
+            Ok(Some(produces)) => {
+                quote! { .with_produces(::std::vec![(::slots::MemberPath::root(), #produces)]) }
+            }
+            Ok(None) => quote! {},
+            Err(error) => return error.to_compile_error().into(),
+        };
         descriptors.push(quote! {
             ::compiler::pin::OutputPinSpec::new(
                 stringify!(#ident),
                 <#ty as ::compiler::pin::StaticOutputPin>::data_type(),
             )
+            #produces
         });
         addressed_fields.push(quote! {
             #ident: <#ty as ::compiler::pin::StaticOutputPin>::at(
@@ -575,6 +614,25 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
         }
     }
     .into()
+}
+
+/// The expression of a field's `#[output(produces = ..)]` attribute, if present.
+fn output_produces(attrs: &[syn::Attribute]) -> syn::Result<Option<syn::Expr>> {
+    let mut found = None;
+    for attr in attrs {
+        if !attr.path().is_ident("output") {
+            continue;
+        }
+        attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("produces") {
+                found = Some(meta.value()?.parse()?);
+                Ok(())
+            } else {
+                Err(meta.error("expected `produces = ..`"))
+            }
+        })?;
+    }
+    Ok(found)
 }
 
 /// Implements `InputPinGroup` for an enum: each variant's pins are its

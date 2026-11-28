@@ -280,9 +280,11 @@ mod tests {
             let mut graph = DataGraph::new();
             graph.add_parameter::<DtyColorImage>("image");
             let constant = graph.add_node(crate::ir::DtnConstant::new(NumberValue(1.0)));
-            graph
-                .parameters
-                .push(InputPin::new_connected("wired", constant));
+            graph.parameters.push(InputPin::new_connected(
+                "wired",
+                constant,
+                slots::Accepts::any(),
+            ));
             graph
         };
 

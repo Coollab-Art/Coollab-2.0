@@ -38,7 +38,12 @@ impl DtnUninitializedBuffer {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type())]
+        vec![
+            OutputPinSpec::new("output", self.data_type()).with_produces(vec![(
+                slots::MemberPath::root(),
+                slots::Produces::Fixed(self.element),
+            )]),
+        ]
     }
 }
 
@@ -65,7 +70,9 @@ impl BufferLengthSlot {
                 "a buffer sized like a {like_type}, not a buffer"
             ));
         }
-        let mut pin = InputPin::new_typed("like", like_type);
+        // Only its length is read.
+        let mut pin =
+            InputPin::new_typed("like", like_type).with_part_accepts(slots::Accepts::any());
         pin.connect(like)?;
         Ok(Self::Like { like: pin })
     }

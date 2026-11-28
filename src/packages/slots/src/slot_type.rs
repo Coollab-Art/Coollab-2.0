@@ -1077,6 +1077,55 @@ impl TypeKind {
         matches!(self, TypeKind::Color | TypeKind::Radiance)
     }
 
+    /// Whether its encoding has a choice beyond its width (a colour's space,
+    /// an angle's unit, a direction's frame): what every reader of it
+    /// declares it accepts and every producer of it what it produces. A
+    /// shader's type says only its width.
+    pub fn has_encoding_choice(&self) -> bool {
+        match self {
+            TypeKind::Color
+            | TypeKind::Radiance
+            | TypeKind::Angle
+            | TypeKind::Rotation2D
+            | TypeKind::TimePoint
+            | TypeKind::Duration
+            | TypeKind::Direction3D
+            | TypeKind::Position3D => true,
+            // TODO(Slots) a length's unit is a choice too, declared once the
+            // length units are designed: `LengthUnit` is only
+            // `Pixels | Meters`, which a particle's position is in neither.
+            TypeKind::Length
+            | TypeKind::Position2D
+            | TypeKind::Displacement2D
+            | TypeKind::Size2D => false,
+            TypeKind::Number
+            | TypeKind::Integer
+            | TypeKind::Normalized
+            | TypeKind::SignedNormalized
+            | TypeKind::Bool
+            | TypeKind::Text
+            | TypeKind::RichText
+            | TypeKind::Path
+            | TypeKind::Enum
+            | TypeKind::Event
+            | TypeKind::Direction2D
+            | TypeKind::Frequency
+            | TypeKind::ImageSize
+            | TypeKind::ImageEncoding
+            | TypeKind::Date
+            | TypeKind::Depth
+            | TypeKind::RelativeDepth
+            | TypeKind::Vector2
+            | TypeKind::Vector3
+            | TypeKind::Vector4
+            | TypeKind::IntVector2
+            | TypeKind::IntVector3
+            | TypeKind::IntVector4
+            | TypeKind::Matrix3
+            | TypeKind::Matrix4 => false,
+        }
+    }
+
     /// `self` is `other`, or reaches it through the direct subkind relations
     /// ([`superkinds`]).
     pub fn is_subkind_of(&self, other: &TypeKind) -> bool {

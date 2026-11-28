@@ -47,7 +47,11 @@ impl<T: WithDataType> DtnStateRead<T> {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", T::data_type())]
+        // What was written into it, its seed or a step's.
+        vec![
+            OutputPinSpec::new("output", T::data_type())
+                .with_part_produces(|_| slots::Produces::AtRuntime),
+        ]
     }
 }
 
@@ -83,6 +87,10 @@ pub struct DtnStateReadDyn {
 impl DtnStateReadDyn {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.state.data_type.clone())]
+        // What was written into it, its seed or a step's.
+        vec![
+            OutputPinSpec::new("output", self.state.data_type.clone())
+                .with_part_produces(|_| slots::Produces::AtRuntime),
+        ]
     }
 }

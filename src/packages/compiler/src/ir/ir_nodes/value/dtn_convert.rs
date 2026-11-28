@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::{KindStep, ResolvedConversion, SlotType};
+use slots::{Accepts, KindStep, ResolvedConversion, SlotType};
 use std::marker::PhantomData;
 use utils::{OptionExt, Result};
 
@@ -20,7 +20,7 @@ pub struct ConvertNode {
 impl ConvertNode {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.to.clone())]
+        vec![OutputPinSpec::new("output", self.to.clone()).holding_values()]
     }
 }
 
@@ -67,7 +67,8 @@ impl<To: WithDataType> DtnConvertTo<To> {
     pub fn new_from(from: DataType) -> Self {
         let step = implicit_kind_step(&from, &To::data_type());
         Self {
-            input: InputPin::new_typed("input", from),
+            // It converts whatever arrives.
+            input: InputPin::new_typed("input", from).with_part_accepts(Accepts::any()),
             conversion: ResolvedConversion::of_kind_step(step),
             to: PhantomData,
         }
@@ -79,7 +80,7 @@ impl<To: WithDataType> DtnConvertTo<To> {
 impl<To: WithDataType> DtnConvertTo<To> {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", To::data_type())]
+        vec![OutputPinSpec::new("output", To::data_type()).holding_values()]
     }
 }
 

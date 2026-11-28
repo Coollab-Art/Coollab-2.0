@@ -37,10 +37,11 @@ pub(crate) use conversions::{
 pub(crate) use produced::{ProducedEncodings, produced_encoding};
 
 use crate::convert::convert_implicitly;
+use crate::data_graph::DataNode;
 use crate::ir::{DtnCountFromInteger, IrGraph, IrNode, output_spec, place_mip_chains};
 use crate::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction,
-    is_integer_into_count, is_subtype_conversion,
+    is_integer_into_count, is_subtype_conversion, parts_with_encoding_choice,
 };
 use crate::uniform_field::authoring_data_type_of;
 use conversions::{
@@ -49,6 +50,7 @@ use conversions::{
 };
 use rebundle::rebundle_per_member;
 use runtime::operations::prelude::{DataType, DtyInteger};
+use slots::MemberPath;
 use std::collections::HashMap;
 use std::hash::Hash;
 use utils::{Error, OptionExt, Result, internal_error};
@@ -56,12 +58,72 @@ use utils::{Error, OptionExt, Result, internal_error};
 /// The pass the module's `//!` describes, on `graph`: what it did that
 /// degrades the result, as warnings.
 pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<Vec<Error>> {
+    verify_declared_encodings(graph)?;
     let mut value_conversions = SharedConversions::default();
     convert_subtypes(graph, &mut value_conversions)?;
     let mut warnings = place_mip_chains(graph)?;
     warnings.extend(convert_encodings(graph)?);
     convert_uniform_fields(graph, &mut value_conversions)?;
     Ok(warnings)
+}
+
+/// Every part of a kind with an encoding choice (`TypeKind::has_encoding_choice`)
+/// of every IrNode's inputs declares what it accepts, and of its outputs what
+/// they produce (`Accepts::any()`, `Produces::AtRuntime` where that is what
+/// it means): a static pin cannot be built without it, this catches a pin
+/// typed at runtime. Our bug otherwise.
+fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
+    for node in &graph.nodes {
+        // Its variant, for an IrNode no label names.
+        let named = || match node.label() {
+            Some(label) => format!("'{label}'"),
+            None => format!("{node:?}")
+                .chars()
+                .take_while(|character| character.is_alphanumeric())
+                .collect(),
+        };
+        let part = |path: &MemberPath| {
+            if path.is_root() {
+                String::new()
+            } else {
+                format!(", at `{path}`")
+            }
+        };
+        for pin in node.input_pins() {
+            for path in parts_with_encoding_choice(&pin.data_type()) {
+                if !pin.accepts().iter().any(|(declared, _)| *declared == path) {
+                    return Err(internal_error!(
+                        "the input `{}` of {} declares no encoding it accepts{}",
+                        pin.name(),
+                        named(),
+                        part(&path)
+                    ));
+                }
+            }
+        }
+        // What a Bundle's parts produce is followed to what fills them
+        // (`produced_encoding`).
+        if matches!(node, IrNode::Bundle(_) | IrNode::BundleMember(_)) {
+            continue;
+        }
+        for output in node.output_pin_specs() {
+            for path in parts_with_encoding_choice(&output.data_type) {
+                if !output
+                    .produces
+                    .iter()
+                    .any(|(declared, _)| *declared == path)
+                {
+                    return Err(internal_error!(
+                        "the output `{}` of {} declares no encoding it produces{}",
+                        output.name,
+                        named(),
+                        part(&path)
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The conversions inserted so far, by what each converts: one per
