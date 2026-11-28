@@ -13,7 +13,6 @@ use compiler::table::DtnSortRows;
 use runtime::operations::prelude::DataType;
 use slots::Table;
 use slots::prelude::*;
-use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -60,14 +59,5 @@ fn sorted_by_id(table: &Table, table_type: DataType) -> Result<DataGraph> {
 
 /// A `table` of no row.
 fn empty(table: &Table) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
-    let mut parse = DtnParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(
-            b"position_x,position_y,size_x,size_y,element_id".to_vec(),
-        ))));
-    let empty = graph.add_node(parse);
-    graph.set_output(empty);
-    Ok(graph)
+    super::no_rows(table)
 }

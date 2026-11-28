@@ -1,7 +1,6 @@
 //! A particle system as a DataNode: its rules and its population, if any, in; its particle
 //! Table out.
 
-use super::ParticleShape;
 use super::drawn::{
     DrawnSources, drawn_columns, drawn_contract, drawn_output_id, drawn_particles, drawn_table,
 };
@@ -23,6 +22,7 @@ use super::{
     ParticleSystemPlan, PerGrid, Population, ReflectedRule, RuleInstance, SpawnSource, Storage,
     SystemSource, TableSpawner, Writer, find_conflicts, plan_particle_system,
 };
+use super::{ParticleShape, RuleInputKind};
 use crate::Callee;
 use crate::connect_role_inputs;
 use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
@@ -604,13 +604,14 @@ impl DtnParticleSystem {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         (self.interface.outputs.iter())
             .map(|output| {
-                // TODO(Slots) 13d each attribute produces its storage
-                // encoding.
-                OutputPinSpec::new(
+                // Each column in the encoding its contract says: an attribute's storage, a
+                // column forwarded from a Table known at runtime only.
+                let mut spec = OutputPinSpec::new(
                     output.contract.id.as_str(),
                     DataType::Slot(output.contract.slot_type()),
-                )
-                .with_part_produces(|_| slots::Produces::AtRuntime)
+                );
+                spec.produces = output.contract.leaf_produces();
+                spec.with_part_produces(|_| slots::Produces::AtRuntime)
             })
             .collect()
     }
@@ -748,7 +749,7 @@ fn argument_pin(slot: &InputSlot) -> InputPin<TypedAtConstruction> {
 fn table_roles(table: &Table, dimension: Dimension) -> Result<Vec<(ElementRole, SlotId)>> {
     let mut roles = Vec::new();
     for role in ElementRole::iter() {
-        if let Some(column) = column_playing(table, role, dimension)? {
+        if let Some((column, _)) = column_playing(table, role, dimension)? {
             roles.push((role, column.id.clone()));
         }
     }
@@ -1136,7 +1137,7 @@ fn output_table(
             AttributeColumn::Population(id) => population_member(population, id)?.clone(),
             AttributeColumn::Seeded | AttributeColumn::State(_) => Member {
                 id: role.slot_id(),
-                slot_type: SlotType::column_of(super::role_encoding(role, dimension).kind()),
+                slot_type: SlotType::column_holding(&super::role_encoding(role, dimension)),
                 role: Some(Role::Element(role)),
             },
         };
@@ -1235,6 +1236,13 @@ fn rule_slots(
             slot.contract.id = rule_slot_id(index, &input.contract.id)?;
             // Its condition names the rule's toggles, which are compiled in, not inputs.
             slot.contract.used_when = None;
+            // A value reaches the call as a value holds it, which the uniform write converts into
+            // what the rule's code reads (`parameter_stored_as`); an image is converted on its way.
+            if RuleInputKind::of(input) == RuleInputKind::Value
+                && let Some(simple) = slot.contract.simple_mut()
+            {
+                simple.accepts = Accepts::held_by_value(*simple.slot_type.kind());
+            }
             slots.push((slot, (rule.id.clone(), input.contract.id.clone())));
         }
     }
@@ -1514,8 +1522,7 @@ pub(super) fn add_update(
             }
         };
         for (key, binding) in &kernel.attribute_bindings {
-            pass.input_pin(binding)?
-                .connect(attribute_buffer(attributes, key)?)?;
+            kernel.connect_array(&mut pass, binding, attribute_buffer(attributes, key)?)?;
         }
         let grid = match part.grid(plan) {
             Some((kind, traversed)) => {
@@ -1674,7 +1681,7 @@ fn seed_graph(
         let mut pass = kernel.population_pass("particle seed", row_count)?;
         pass.input_pin(binding)?.connect(zeroed)?;
         for (_, name) in &kernel.column_bindings {
-            pass.input_pin(name)?.connect(parameter(name)?)?;
+            kernel.connect_array(&mut pass, name, parameter(name)?)?;
         }
         for input in &kernel.bound_inputs {
             input.connect(&mut pass, parameter(&input.name)?)?;
@@ -1695,6 +1702,10 @@ pub(super) enum BufferState {
     Integer(StateSpec<DtyBuffer<DtyInteger>>),
     Vector2(StateSpec<DtyBuffer<DtyVector2>>),
     Vector4(StateSpec<DtyBuffer<DtyVector4>>),
+    Color(StateSpec<DtyBuffer<DtyColor>>),
+    Normalized(StateSpec<DtyBuffer<DtyNormalized>>),
+    Duration(StateSpec<DtyBuffer<DtyDuration>>),
+    Rotation2D(StateSpec<DtyBuffer<DtyRotation2D>>),
 }
 
 impl BufferState {
@@ -1728,6 +1739,22 @@ impl BufferState {
                 StateSpec::with_seed_arguments(id, depth, seed, arguments)
                     .seeded_together_with(together),
             ),
+            TypeKind::Color => Self::Color(
+                StateSpec::with_seed_arguments(id, depth, seed, arguments)
+                    .seeded_together_with(together),
+            ),
+            TypeKind::Normalized => Self::Normalized(
+                StateSpec::with_seed_arguments(id, depth, seed, arguments)
+                    .seeded_together_with(together),
+            ),
+            TypeKind::Duration => Self::Duration(
+                StateSpec::with_seed_arguments(id, depth, seed, arguments)
+                    .seeded_together_with(together),
+            ),
+            TypeKind::Rotation2D => Self::Rotation2D(
+                StateSpec::with_seed_arguments(id, depth, seed, arguments)
+                    .seeded_together_with(together),
+            ),
             // TODO(Particles) a 3D system's `vec3` attributes: a storage array of them is padded,
             // which no buffer stores (`reflect_storage_element`).
             kind => {
@@ -1745,6 +1772,10 @@ impl BufferState {
             Self::Integer(spec) => spec.id,
             Self::Vector2(spec) => spec.id,
             Self::Vector4(spec) => spec.id,
+            Self::Color(spec) => spec.id,
+            Self::Normalized(spec) => spec.id,
+            Self::Duration(spec) => spec.id,
+            Self::Rotation2D(spec) => spec.id,
         }
     }
 
@@ -1758,6 +1789,10 @@ impl BufferState {
             Self::Integer(spec) => spec.read(graph, steps_ago).into_output_pin(),
             Self::Vector2(spec) => spec.read(graph, steps_ago).into_output_pin(),
             Self::Vector4(spec) => spec.read(graph, steps_ago).into_output_pin(),
+            Self::Color(spec) => spec.read(graph, steps_ago).into_output_pin(),
+            Self::Normalized(spec) => spec.read(graph, steps_ago).into_output_pin(),
+            Self::Duration(spec) => spec.read(graph, steps_ago).into_output_pin(),
+            Self::Rotation2D(spec) => spec.read(graph, steps_ago).into_output_pin(),
         })
     }
 
@@ -1771,6 +1806,10 @@ impl BufferState {
             Self::Integer(spec) => spec.write(graph, next.try_typed()?),
             Self::Vector2(spec) => spec.write(graph, next.try_typed()?),
             Self::Vector4(spec) => spec.write(graph, next.try_typed()?),
+            Self::Color(spec) => spec.write(graph, next.try_typed()?),
+            Self::Normalized(spec) => spec.write(graph, next.try_typed()?),
+            Self::Duration(spec) => spec.write(graph, next.try_typed()?),
+            Self::Rotation2D(spec) => spec.write(graph, next.try_typed()?),
         }
         Ok(())
     }
@@ -1842,6 +1881,60 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
         );
     }
 
+    const DARKEN: &str = r"
+struct EvolveIn { color: vec4<f32>, opacity: f32 }
+struct EvolveOut { color: vec4<f32> }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.color * amount() * p.opacity); }
+";
+
+    /// A Table's colours play `color` as the colours they are, and its numbers `opacity`: the
+    /// system compiles, each column bound converted into what its kernels read - its colours
+    /// decoded into linear light - and its particle Table's colours drawn as sprites.
+    #[test]
+    fn a_colour_column_plays_the_colour_role_and_a_number_one_the_opacity() {
+        let table = Table::new(
+            vec![
+                column("position", TypeKind::Vector2, Some(ElementRole::Position)),
+                column("tint", TypeKind::Color, Some(ElementRole::Color)),
+                column("alpha", TypeKind::Number, Some(ElementRole::Opacity)),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let mut graph = DataGraph::new();
+        let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
+        let mut system = DtnParticleSystem::new(
+            Dimension::Two,
+            ParticleSources {
+                rules: vec![instance(1, DARKEN, "amount", None)],
+                populations: vec![ParticlePopulation {
+                    id: ui_node_path(0, 3),
+                    table,
+                }],
+                ..ParticleSources::default()
+            },
+            MinRateFrom::Rules,
+        )
+        .unwrap();
+        system.population().unwrap().connect(population).unwrap();
+        system
+            .rule_input(&ui_node_path(0, 1), &SlotId::new("amount").unwrap())
+            .unwrap()
+            .connect(graph.add_node(DtnConstant::new(NumberValue(0.5))))
+            .unwrap();
+        let output_table = system.output_table().clone();
+        let particles = graph
+            .add_node(system)
+            .output_pin_named("particles")
+            .unwrap();
+        let mut sprites = crate::particles::DtnParticleSprites::new(output_table).unwrap();
+        sprites.particles.connect(particles).unwrap();
+        crate::plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites).unwrap();
+        let image = graph.add_node(sprites);
+        graph.set_output(image);
+        compile_blocking(Box::new(graph)).unwrap();
+    }
+
     const COLOR_FROM_IMAGE: &str = r"
 struct EvolveIn { position: Vec }
 struct EvolveOut { color: vec4<f32> }
@@ -1857,7 +1950,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(
         let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
         let image = graph.add_parameter_dyn("image", DataType::COLOR_IMAGE);
         let declared: Vec<DeclaredInput> = serde_json::from_str(
-            r#"[{"id": "image", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}}]"#,
+            r#"[{"id": "image", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}]"#,
         )
         .unwrap();
         let rule = ParticleRuleInstance {
@@ -1866,7 +1959,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(
                 reflect_rule(&ParticleRuleSource {
                     wgsl: COLOR_FROM_IMAGE.to_owned(),
                     inputs: PerDimension::same(declared_input_slots(&declared).unwrap()),
-                    attributes: Vec::new(),
+                    attributes: crate::particles::declared_roles_of(COLOR_FROM_IMAGE),
                     multiply: Vec::new(),
                     add: Vec::new(),
                     hard: false,
@@ -2820,7 +2913,7 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
         let rule = reflect_rule(&ParticleRuleSource {
             wgsl: wgsl.to_owned(),
             inputs: PerDimension::same(declared_input_slots(&declared).unwrap()),
-            attributes: Vec::new(),
+            attributes: crate::particles::declared_roles_of(wgsl),
             multiply: Vec::new(),
             add: Vec::new(),
             hard: false,

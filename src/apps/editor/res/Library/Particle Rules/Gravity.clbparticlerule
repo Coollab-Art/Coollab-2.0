@@ -9,7 +9,7 @@ Pulls every particle in one direction, by the same force whatever its size: down
 {
     inputs: [
         {id: "strength", label: "Strength", type: {kind: "Number"}, default: 1},
-        {id: "direction", label: "Direction", type: {kind: "Direction"}, default: [0, -1]},
+        {id: "direction", label: "Direction", type: {kind: "Direction"}, default: [0, -1], space: "World"},
     ],
 }
 ```

@@ -489,8 +489,14 @@ mod tests {
     }
 
     /// A rule of its WGSL `stages` alone.
+    /// A rule of `stages`, declaring the colour linear and straight when they name it.
     fn rule_of(stages: &str) -> String {
-        format!("```json5\n{{}}\n```\n\n```wgsl\n{stages}\n```\n")
+        let declaration = if stages.contains("color: ") {
+            r#"{ attributes: [{id: "color", space: "LinearSrgb", alpha: "Straight"}] }"#
+        } else {
+            "{}"
+        };
+        format!("```json5\n{declaration}\n```\n\n```wgsl\n{stages}\n```\n")
     }
 
     fn built_in(id: &str) -> LibraryEntry {
@@ -557,7 +563,7 @@ void main() { gl_FragColor = vec4(1.0); }"#;
     fn a_rule_writing_colour_size_and_an_attribute_of_its_own_is_in_each_box() {
         let rule = r#"
 ```json5
-{ attributes: [{id: "heat"}] }
+{ attributes: [{id: "heat"}, {id: "color", space: "LinearSrgb", alpha: "Straight"}] }
 ```
 
 ```wgsl

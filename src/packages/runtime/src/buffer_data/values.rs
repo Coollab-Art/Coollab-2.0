@@ -5,10 +5,10 @@
 use super::{BoolByte, BufferData, BufferElement, OpaqueSrgbF64, StraightSrgbF64, TextColumn};
 use crate::prelude::*;
 use slots::prelude::{
-    BoolValue, ColorValue, IntegerValue, NumberValue, TextValue, Value, Vector2Value, Vector3Value,
-    Vector4Value,
+    AngleValue, BoolValue, ColorValue, DurationValue, IntegerValue, NormalizedValue, NumberValue,
+    Rotation2DValue, TextValue, Value, Vector2Value, Vector3Value, Vector4Value,
 };
-use slots::{BoolWidth, IntWidth};
+use slots::{AngleUnit, BoolWidth, IntWidth, TimeEncoding};
 
 impl BufferData {
     /// Its element at `index`, as the value a single slot of its kind holds.
@@ -62,6 +62,42 @@ impl BufferData {
             Encoding::SRGB_F64_STRAIGHT => {
                 let StraightSrgbF64(rgba) = self.at(index)?;
                 srgb(rgba)
+            }
+            // A particle's attributes, read back: each as the value of its kind holds it.
+            Encoding::Normalized(NormalizedWidth::F32) => {
+                Value::Normalized(NormalizedValue(self.at::<f32>(index)?.into()))
+            }
+            Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)) => Value::Duration(
+                DurationValue::from_seconds_f64(self.at::<f32>(index)?.into()),
+            ),
+            Encoding::Angle {
+                width: FloatWidth::F32,
+                unit,
+            } => Value::Angle(AngleValue(
+                unit.converted(self.at::<f32>(index)?.into(), AngleUnit::Radians),
+            )),
+            Encoding::Rotation2D {
+                width: FloatWidth::F32,
+                unit,
+            } => Value::Rotation2D(Rotation2DValue(
+                unit.converted(self.at::<f32>(index)?.into(), AngleUnit::Radians),
+            )),
+            Encoding::Color {
+                storage:
+                    ColorStorage::Float {
+                        width: FloatWidth::F32,
+                        ..
+                    },
+                alpha: AlphaEncoding::Straight | AlphaEncoding::Premultiplied,
+                ..
+            } => {
+                let [r, g, b, a] = TexelConversion::between(
+                    &self.encoding,
+                    &ColorValue::ENCODING,
+                    ColorLosses::default(),
+                )?
+                .applied_to(self.at::<[f32; 4]>(index)?)?;
+                Value::Color(ColorValue::new(r, g, b, a))
             }
             encoding => {
                 return Err(unsupported_error!(

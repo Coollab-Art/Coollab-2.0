@@ -10,9 +10,10 @@ use super::taint::{StageReach, slots_reaching_result};
 use super::{
     AttributeKey, DeclaredAttribute, Derived, Dimension, MAX_ITERATIONS, Need, ParticleRuleSource,
     ParticleShape, SizePart, attribute_encoding_of, attribute_wgsl_type, force_encoding,
-    role_encoding,
+    role_encoding, role_view,
 };
 use crate::parse_wgsl::parse_validated_wgsl;
+use crate::shader_interface::shader_layout_of;
 use naga::common::wgsl::TypeContext;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::{Block, Function, Handle, Module, Scalar, ScalarKind, Span, Statement, Type, TypeInner};
@@ -26,7 +27,9 @@ use slots::{
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
-use utils::{OptionExt, Result, ResultExt, first_duplicate, internal_error, user_error};
+use utils::{
+    OptionExt, Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error,
+};
 
 /// The field a rule's `force` stage writes its push into.
 const FORCE_FIELD: &str = "force";
@@ -238,6 +241,8 @@ pub struct ReflectedRule {
     /// input following the dimension.
     pub interfaces: Vec<(Dimension, Vec<InputSlot>)>,
     pub attributes: Vec<CustomAttribute>,
+    /// The roles it declares the encoding it reads and writes them in (`role_view`).
+    pub declared_roles: Vec<DeclaredAttribute>,
     /// The attributes it multiplies or adds to rather than sets.
     pub write_modes: HashMap<Field, WriteMode>,
     /// Its `constrain` must hold at the end of a step, so runs after the soft ones.
@@ -296,6 +301,11 @@ impl ReflectedRule {
         self.stages.iter().any(|stage| stage.draws_random)
     }
 
+    /// The encoding it reads and writes `role` in, in `dimension` (`role_view`).
+    pub fn role_view(&self, role: ElementRole, dimension: Dimension) -> Result<Encoding> {
+        role_view(role, dimension, &self.declared_roles)
+    }
+
     pub fn write_mode(&self, field: &Field) -> WriteMode {
         self.write_modes
             .get(field)
@@ -324,11 +334,29 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
     let stages = first.stages.clone();
     let neighbors = first.neighbors.clone();
     let names_shape = first.names_shape;
-    let attributes = source
-        .attributes
-        .iter()
+    let attributes = (source.attributes.iter())
+        .filter(|declaration| declaration.role().is_none())
         .map(|declaration| custom_attribute(declaration, &supported))
         .collect::<Result<_>>()?;
+    let declared_roles: Vec<DeclaredAttribute> = (source.attributes.iter())
+        .filter(|declaration| declaration.role().is_some())
+        .cloned()
+        .collect();
+    let names = |role: ElementRole| {
+        (stages.iter())
+            .flat_map(|stage| stage.input.iter().chain(&stage.output))
+            .any(|fields| fields.fields.contains(&Field::Role(role)))
+    };
+    if let Some(unnamed) = (declared_roles.iter())
+        .filter_map(DeclaredAttribute::role)
+        .find(|role| !names(*role))
+    {
+        return Err(user_error!(
+            "the rule declares the attribute `{}`, which no stage reads or writes",
+            unnamed.slot_id()
+        )
+        .fix("remove it from its `attributes`"));
+    }
     let interfaces = (supported.iter())
         .map(|(dimension, reflection, inputs)| {
             let interface = Interface {
@@ -395,6 +423,7 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         stages,
         interfaces,
         attributes,
+        declared_roles,
         write_modes,
         hard: source.hard,
         min_rate: source.min_rate.clone(),
@@ -453,6 +482,21 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
     }
     for attribute in &source.attributes {
         let id = attribute.id.as_str();
+        if attribute.role().is_some() {
+            if attribute.public {
+                return Err(user_error!("the role `{id}` is declared `public`")
+                    .fix("remove `public`: a role is a column of the particle Table already"));
+            }
+            continue;
+        }
+        // TODO(Particles) a custom attribute of a kind with an encoding choice (a colour, an
+        // angle), once a declaration names its kind: its WGSL type alone says none.
+        if attribute.declares_an_encoding() {
+            return Err(unsupported_error!(
+                "the custom attribute `{id}` declares an encoding: a custom attribute holds numbers"
+            )
+            .fix("remove its `space`, `alpha` and `unit`"));
+        }
         if Field::built_in_named(id).is_some() {
             return Err(
                 user_error!("the attribute `{id}` is named like a built-in field").fix(
@@ -1050,7 +1094,7 @@ impl StageReader<'_> {
         let found = attribute_encoding_of(inner);
         let found_wgsl = || self.module.types.type_to_string(ty);
         let verify_type = |expected: Encoding| -> Result<()> {
-            if found == Some(expected) {
+            if found.is_some() && found == shader_layout_of(&expected) {
                 Ok(())
             } else {
                 Err(user_error!("it is a `{}`", found_wgsl())
@@ -1065,6 +1109,7 @@ impl StageReader<'_> {
                             .fix("read it only: it identifies the particle for its whole life"));
                     }
                     verify_type(role_encoding(*role, self.dimension))?;
+                    role_view(*role, self.dimension, self.attributes)?;
                 }
                 Field::Force => {
                     if (kind, side) != (StageKind::Force, Side::Output) {

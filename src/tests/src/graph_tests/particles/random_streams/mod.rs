@@ -113,16 +113,7 @@ fn draws(particle_table: &Table, particles_type: DataType, drawn: &Table) -> Res
 /// `table` with no row, which stands in until the readback lands: never in a test, which awaits
 /// it.
 fn empty(table: Table) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
-    let header: Vec<&str> = (table.columns()).map(|column| column.id.as_str()).collect();
-    let bytes = Arc::new(header.join(",").into_bytes());
-    let mut parse = DtnParseCsv::new(table)?;
-    parse
-        .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(bytes)));
-    let empty = graph.add_node(parse);
-    graph.set_output(empty);
-    Ok(graph)
+    super::no_rows(&table)
 }
 
 /// The rule drawing at birth and at each step, placed by the UiNode `counter`, the roles
@@ -141,7 +132,7 @@ Draws a number at birth into `lifetime` and `rotation`, and one each step into `
 ```
 
 ```json5
-{}
+{attributes: [{id: 'rotation', unit: 'Radians'}]}
 ```
 
 ```wgsl

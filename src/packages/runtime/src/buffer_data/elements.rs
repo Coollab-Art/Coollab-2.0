@@ -1,7 +1,7 @@
 use super::BufferData;
 use super::conversion::{self, Component};
 use crate::prelude::*;
-use slots::{BoolWidth, IntWidth};
+use slots::{BoolWidth, IntWidth, TimeEncoding};
 
 /// A Rust type a buffer's elements are laid out as, and the encoding a
 /// buffer of it is made in (`BufferData::from_cpu`). Encodings differing
@@ -123,7 +123,10 @@ macro_rules! with_element_type {
             | Encoding::Rotation2D {
                 width: FloatWidth::F32,
                 ..
-            } => {
+            }
+            // A particle's opacity, its age: a shader's `f32`.
+            | Encoding::Normalized(NormalizedWidth::F32)
+            | Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)) => {
                 type $element = f32;
                 $body
             }

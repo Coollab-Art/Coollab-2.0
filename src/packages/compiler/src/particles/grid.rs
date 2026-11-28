@@ -11,7 +11,7 @@
 //! cell is the same on every run, and so is every sum over neighbours. The choices measured, and
 //! the alternatives rejected: `298-Particle Neighbors.md`.
 
-use super::bindings::{Access, Bindings};
+use super::bindings::{Access, Bindings, declare_elements};
 use super::generated::sides_wgsl;
 use super::kernels::{
     ALIVE, BoundInput, Kernel, parameters_wgsl, role_binding, run_time_inputs, uniform_input,
@@ -643,12 +643,15 @@ fn mark_cells(
     mark.input_pin(GRID_SLOTS)?.connect(slots.clone())?;
     // Written up to the count: no need to clear them.
     for (index, (_, encoding, attribute)) in particles.neighbor_reads.iter().enumerate() {
-        mark.input_pin(&neighbor_read(index))?
-            .connect(attribute.clone())?;
+        let (read, copied) = (neighbor_read(index), neighbor_copy(index));
+        declare_elements(
+            &mut mark,
+            [(read.as_str(), *encoding), (copied.as_str(), *encoding)],
+        )?;
+        mark.input_pin(&read)?.connect(attribute.clone())?;
         let copy =
             DtnUninitializedBuffer::new(*encoding, BufferLengthSlot::like(attribute.clone())?)?;
-        mark.input_pin(&neighbor_copy(index))?
-            .connect(graph.add_node(copy))?;
+        mark.input_pin(&copied)?.connect(graph.add_node(copy))?;
     }
     mark.input_pin(GRID_RANGES)?.connect(ranges)?;
     let mark = graph.add_node(mark);

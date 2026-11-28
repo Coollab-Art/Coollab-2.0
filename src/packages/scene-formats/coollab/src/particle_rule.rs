@@ -5,8 +5,17 @@
 //!
 //! An input's type may name a kind without its dimension - `"Direction"`, `"Vector"` - which
 //! each dimension reads as its own kind ([`kind_in_dimension`]), its default written as a 2D or a
-//! 3D value: a 2D one gets a z of 0 in 3D, a 3D one loses its z in 2D. `"Position"` and
+//! 3D value: a 2D one gets a z of 0 in 3D, a 3D one loses its z in 2D; a `"Direction"` declares
+//! the `space` a 3D one is read in (`"World"`), which a 2D one ignores. `"Position"` and
 //! `"Displacement"` are refused: no input holds one yet.
+//!
+//! What a WGSL type cannot say, a rule declares: the encoding its code reads each input of a kind
+//! with a choice in (`slots::DeclaredEncoding`: a colour's `space` and `alpha`, an angle's
+//! `unit`), and in its `attributes`, the encoding it reads and writes each such role in -
+//! `{id: "color", space: "LinearSrgb", alpha: "Straight"}`, `{id: "rotation", unit: "Radians"}`,
+//! which its system converts from and into the role's storage around each call
+//! (`compiler::particles::role_view`). Either is required: an undeclared one is refused, naming
+//! it.
 
 use compiler::particles::{
     DeclaredAttribute, Dimension, Need, ParticleRuleSource, PerDimension, ReflectedRule,
@@ -184,6 +193,12 @@ fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_
     if let Some(slot_kind) = input.pointer_mut("/type/kind") {
         *slot_kind = serde_json::to_value(kind).internal_context("naming a kind")?;
     }
+    // A 3D direction's frame, which a 2D one has not.
+    if !kind.has_encoding_choice()
+        && let Some(declaration) = input.as_object_mut()
+    {
+        declaration.remove("space");
+    }
     if let Some(serde_json::Value::Array(components)) = input.pointer_mut("/default") {
         if !matches!(components.len(), 2 | 3) {
             return Err(
@@ -235,6 +250,8 @@ struct RuleDeclaration {
     /// Each a [`DeclaredInput`] once its dimension is resolved ([`resolved_in`]).
     #[serde(default)]
     inputs: Vec<serde_json::Value>,
+    /// Its custom attributes, and the encoding it reads and writes each role of a kind with a
+    /// choice in (`DeclaredAttribute`).
     #[serde(default)]
     attributes: Vec<DeclaredAttribute>,
     /// The attributes its writes multiply rather than set.
@@ -321,7 +338,7 @@ fn force(p: ForceIn) -> ForceOut {
         let text = WANDER.replace(
             r#"{id: "strength", type: {kind: "Number"}, default: 0.5},"#,
             r#"{id: "strength", type: {kind: "Number"}, default: 0.5},
-        {id: "toward", type: {kind: "Direction"}, default: [0, -1]},"#,
+        {id: "toward", type: {kind: "Direction"}, default: [0, -1], space: "World"},"#,
         );
         let rule = reflect_rule(&read_particle_rule(&text).unwrap().source).unwrap();
         let toward = |dimension| rule.inputs(dimension).unwrap()[1].clone();
@@ -344,6 +361,60 @@ fn force(p: ForceIn) -> ForceOut {
                 .len()
         };
         assert_eq!((components(&flat), components(&deep)), (2, 3));
+    }
+
+    const TINT: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "tint", type: {kind: "Color", with_alpha: true}, default: {r: 1, g: 0.5, b: 0, a: 1}, space: "LinearSrgb", alpha: "Straight"},
+    ],
+    attributes: [{id: "color", space: "LinearSrgb", alpha: "Straight"}],
+}
+```
+
+```wgsl
+struct InitOut { color: vec4<f32> }
+fn init() -> InitOut { return InitOut(tint()); }
+```
+"#;
+
+    /// A colour, an input or the role, declares the space and alpha its code reads it in: an
+    /// undeclared one is refused, naming it.
+    #[test]
+    fn a_colour_declares_its_encoding() {
+        assert!(ParticleRuleText::reflect(&text(TINT)).is_ok());
+        let undeclared_role = TINT.replace(
+            r#"attributes: [{id: "color", space: "LinearSrgb", alpha: "Straight"}],"#,
+            "",
+        );
+        let error = text(&undeclared_role).reflect().unwrap_err().to_string();
+        assert!(error.contains("`color`"), "{error}");
+        let undeclared_input = TINT.replace(r#", space: "LinearSrgb", alpha: "Straight"},"#, "},");
+        let error = read_particle_rule(&undeclared_input)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("`tint`"), "{error}");
+    }
+
+    /// A direction's frame is a 3D one's: a 2D rule reads the direction alone.
+    #[test]
+    fn a_direction_declares_its_frame_for_3d() {
+        let toward = serde_json::json!(
+            {"id": "toward", "type": {"kind": "Direction"}, "default": [0, -1], "space": "World"}
+        );
+        assert!(inputs_in(std::slice::from_ref(&toward), Dimension::Two).is_ok());
+        assert!(inputs_in(&[toward], Dimension::Three).is_ok());
+        let unframed = serde_json::json!(
+            {"id": "toward", "type": {"kind": "Direction"}, "default": [0, -1]}
+        );
+        assert!(inputs_in(&[unframed], Dimension::Three).is_err());
+    }
+
+    fn text(text: &str) -> ParticleRuleText {
+        ParticleRuleText {
+            text: text.to_owned(),
+        }
     }
 
     #[test]

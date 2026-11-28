@@ -151,16 +151,7 @@ fn sorted_ids_and_ages(
 
 /// `table` with no row: a CSV of its header alone.
 fn empty(table: Table) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
-    let header: Vec<&str> = (table.columns()).map(|column| column.id.as_str()).collect();
-    let bytes = Arc::new(header.join(",").into_bytes());
-    let mut parse = DtnParseCsv::new(table)?;
-    parse
-        .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(bytes)));
-    let empty = graph.add_node(parse);
-    graph.set_output(empty);
-    Ok(graph)
+    super::no_rows(&table)
 }
 
 /// The rule file `text`, placed by the UiNode `counter`.

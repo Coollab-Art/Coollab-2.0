@@ -10,6 +10,7 @@ use super::BindGroupLayouts;
 use super::bind_group_layout::BindGroupLayout;
 use super::{
     TextureReads, is_sampled_texture, reflect_bind_group_layouts, reflect_ubo_layout_of_binding,
+    shader_layout_of,
 };
 use crate::data_graph::GraphBuilder;
 use crate::ir::{
@@ -109,7 +110,9 @@ pub(crate) fn data_type_of_binding(
             ty: wgpu::BufferBindingType::Storage { .. },
             ..
         } => match storage.internal_context("a storage buffer binding declares no content")? {
-            StorageContent::Elements(element) => Ok(DataType::column_of(element.kind())),
+            StorageContent::Elements(element) => {
+                Ok(DataType::Slot(SlotType::column_holding(&element)))
+            }
             StorageContent::Count => Ok(DataType::COUNT),
         },
         wgpu::BindingType::Texture {
@@ -230,6 +233,56 @@ impl ShaderInterface {
         }
         *pin = InputPin::new_typed(name, value_type_of(value_kind, encoding))
             .with_part_accepts(slots::Accepts::held_by_value(value_kind));
+        Ok(())
+    }
+
+    /// Declares that the storage array `name` holds elements of `element`, which its type alone
+    /// cannot say (a colour in a `vec4<f32>`, in its space and alpha): a buffer in another
+    /// encoding of its kind is bound converted into it (`BufferData::to_gpu_buffer`), and its pin
+    /// of `inputs`, not plugged yet, takes a column of type `column`, of its kind. Errs when the
+    /// array's type does not hold `element`.
+    pub(crate) fn declare_storage_element(
+        &mut self,
+        inputs: &mut [InputPin<TypedAtConstruction>],
+        name: &str,
+        element: Encoding,
+        column: SlotType,
+    ) -> Result<()> {
+        let entry = (self.bind_group_layouts.iter_mut())
+            .flat_map(|layout| layout.entries.iter_mut())
+            .find(|entry| entry.name == name)
+            .with_internal_context(|| format!("the shader has no binding '{name}'"))?;
+        let Some(StorageContent::Elements(declared)) = entry.storage else {
+            return Err(internal_error!("'{name}' is no storage array"));
+        };
+        // Declared again, its type is still what it was reflected as.
+        let reflected = shader_layout_of(&declared);
+        if shader_layout_of(&element) != reflected {
+            return Err(internal_error!(
+                "the storage array '{name}' of {reflected:?} is declared to hold {element:?}"
+            ));
+        }
+        if column.column_type().map(|column| *column.kind()) != Some(element.kind()) {
+            return Err(internal_error!(
+                "the storage array '{name}' of {element:?} takes a {column}"
+            ));
+        }
+        entry.storage = Some(StorageContent::Elements(element));
+        let data_type = DataType::Slot(column);
+        let pin = (inputs.iter_mut())
+            .find(|pin| pin.name == name)
+            .with_internal_context(|| format!("no pin of the binding '{name}'"))?;
+        if pin.from.is_some() {
+            return Err(internal_error!(
+                "the binding '{name}' is declared after its pin was plugged"
+            ));
+        }
+        *pin = InputPin::new_typed(name, data_type.clone());
+        if let Some(written) =
+            (self.written_bindings.iter_mut()).find(|written| written.name == name)
+        {
+            written.data_type = data_type;
+        }
         Ok(())
     }
 

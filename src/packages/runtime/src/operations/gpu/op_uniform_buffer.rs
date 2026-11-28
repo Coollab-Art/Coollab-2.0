@@ -197,8 +197,17 @@ fn write_ubo_bytes(
             ValueRef::Color(color),
         ) => {
             let written =
-                channels_as_field_holds(color.channels(), encoding, &ColorValue::ENCODING)
-                    .ok_or_else(mismatch)?;
+                match channels_as_field_holds(color.channels(), encoding, &ColorValue::ENCODING) {
+                    Some(written) => written,
+                    // In another space or alpha: converted as an image's
+                    // texels are, so a value and an image read alike.
+                    None => TexelConversion::between(
+                        &ColorValue::ENCODING,
+                        encoding,
+                        ColorLosses::default(),
+                    )?
+                    .applied_to(color.channels())?,
+                };
             // Clamped into the range the field holds, as the compiler narrows
             // an image's overshoot (`ColorRange`).
             let written = match range {
@@ -441,6 +450,40 @@ mod tests {
             .map(|chunk| f32::from_ne_bytes(*chunk))
             .collect();
         assert_eq!(floats, vec![0.25, 0.5, 0.75, 1.]);
+    }
+
+    /// A field in linear light holds an sRGB value decoded, premultiplied
+    /// where it declares so.
+    #[test]
+    fn a_colour_is_written_in_its_fields_space_and_alpha() {
+        let color = Value::Color(ColorValue::new(0.5, 1., 0., 0.5));
+        let linear = |alpha| Encoding::Color {
+            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
+            space: ColorSpace::LinearSrgb,
+            alpha,
+        };
+        let floats = |encoding| -> Vec<f32> {
+            bytes_of(&color, encoding)
+                .unwrap()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|chunk| f32::from_ne_bytes(*chunk))
+                .collect()
+        };
+        let close = |actual: Vec<f32>, expected: [f32; 4]| {
+            for (actual, expected) in actual.iter().zip(expected) {
+                assert!((actual - expected).abs() < 1e-3, "{actual} != {expected}");
+            }
+        };
+        close(
+            floats(linear(AlphaEncoding::Straight)),
+            [0.214, 1., 0., 0.5],
+        );
+        close(
+            floats(linear(AlphaEncoding::Premultiplied)),
+            [0.107, 0.5, 0., 0.5],
+        );
     }
 
     /// A field without alpha holds the colour as it shows over black, its

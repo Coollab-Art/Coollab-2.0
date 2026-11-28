@@ -2,9 +2,9 @@
 
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
-    Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Condition, Domain, EditingSpec,
-    Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, OptionId, Shape, SimpleType,
-    SlotId, TypeKind,
+    Accepts, AlphaEncoding, AngleUnit, ColorRange, ColorSpace, ColorStorage, Condition,
+    CoordinateSpace, DirectionStorage, Domain, EditingSpec, Encoding, FloatWidth, InputSlot,
+    InputSlotContract, Interface, OptionId, Shape, SimpleType, SlotId, TimeEncoding, TypeKind,
 };
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
@@ -40,6 +40,137 @@ pub struct DeclaredInput {
     /// kind derives it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub used_when: Option<Condition>,
+    /// The space its code reads a colour or a 3D direction in ([`DeclaredEncoding`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<DeclaredSpace>,
+    /// The alpha its code reads a colour with alpha in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alpha: Option<AlphaEncoding>,
+    /// The unit its code reads an angle or a 2D rotation in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<AngleUnit>,
+}
+
+/// A space a file declares its code reads a value in: a colour's, or a 3D direction's frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum DeclaredSpace {
+    Color(ColorSpace),
+    Coordinate(CoordinateSpace),
+}
+
+/// The parts of an encoding beyond its width a file declares its code reads a value in: what a
+/// WGSL type cannot say. Required for a kind whose encoding has that choice
+/// (`TypeKind::has_encoding_choice`), refused for any other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeclaredEncoding {
+    pub space: Option<DeclaredSpace>,
+    pub alpha: Option<AlphaEncoding>,
+    pub unit: Option<AngleUnit>,
+}
+
+impl DeclaredEncoding {
+    /// The 32-bit encoding a shader reads a value of `slot_type` in, as declared: a colour in its
+    /// `space` (overshooting), with its `alpha` when it has one; an angle or a 2D rotation in its
+    /// `unit`; a 3D direction in its `space`; a time or a duration in seconds, its one encoding in
+    /// a shader. `None` for a kind with no choice, which its WGSL type says. A user error naming
+    /// the key missing, or one its kind has no use for.
+    pub fn shader_encoding(&self, slot_type: &SimpleType) -> Result<Option<Encoding>> {
+        let kind = *slot_type.kind();
+        let DeclaredEncoding { space, alpha, unit } = *self;
+        let refuse = |key: &str, present: bool| -> Result<()> {
+            if present {
+                return Err(
+                    user_error!("it declares a `{key}`, which a {} has not", kind.label())
+                        .fix(format!("remove `{key}`")),
+                );
+            }
+            Ok(())
+        };
+        Ok(Some(match kind {
+            TypeKind::Color => {
+                refuse("unit", unit.is_some())?;
+                let Some(DeclaredSpace::Color(space)) = space else {
+                    return Err(user_error!(
+                        "it declares no colour `space`, the one its code reads the colour in"
+                    )
+                    .fix(r#"add `space: "LinearSrgb"` to read it in linear light, where colours blend and add up, or `space: "Srgb"` to read it as a picker shows it"#));
+                };
+                let alpha = match (slot_type.wrappers().with_alpha, alpha) {
+                    (
+                        true,
+                        Some(alpha @ (AlphaEncoding::Straight | AlphaEncoding::Premultiplied)),
+                    ) => alpha,
+                    (true, Some(AlphaEncoding::Opaque) | None) => {
+                        return Err(user_error!(
+                            "it declares no `alpha`, the one its code reads the colour's in"
+                        )
+                        .fix(r#"add `alpha: "Straight"` to read the colour as it is, its alpha beside it, or `alpha: "Premultiplied"` to read it multiplied by its alpha"#));
+                    }
+                    (false, alpha) => {
+                        refuse("alpha", alpha.is_some())?;
+                        AlphaEncoding::Opaque
+                    }
+                };
+                Encoding::Color {
+                    storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
+                    space,
+                    alpha,
+                }
+            }
+            TypeKind::Angle | TypeKind::Rotation2D => {
+                refuse("space", space.is_some())?;
+                refuse("alpha", alpha.is_some())?;
+                let unit = unit.ok_or_else(|| {
+                    user_error!("it declares no `unit`, the one its code reads the angle in").fix(
+                        r#"add `unit: "Radians"`, what WGSL's `sin` and `cos` take, or `unit: "Degrees"`, or `unit: "Turns"`"#,
+                    )
+                })?;
+                let width = FloatWidth::F32;
+                match kind {
+                    TypeKind::Angle => Encoding::Angle { width, unit },
+                    _ => Encoding::Rotation2D { width, unit },
+                }
+            }
+            TypeKind::Direction3D => {
+                refuse("alpha", alpha.is_some())?;
+                refuse("unit", unit.is_some())?;
+                let Some(DeclaredSpace::Coordinate(space)) = space else {
+                    return Err(user_error!(
+                        "it declares no `space`, the frame its code reads the direction in"
+                    )
+                    .fix(r#"add `space: "World"`, the scene's"#));
+                };
+                Encoding::Direction3D {
+                    storage: DirectionStorage::Float(FloatWidth::F32),
+                    space,
+                }
+            }
+            // Seconds in a 32-bit float: a shader holds a time no other way.
+            TypeKind::TimePoint | TypeKind::Duration => {
+                refuse("space", space.is_some())?;
+                refuse("alpha", alpha.is_some())?;
+                refuse("unit", unit.is_some())?;
+                let seconds = TimeEncoding::Seconds(FloatWidth::F32);
+                match kind {
+                    TypeKind::TimePoint => Encoding::TimePoint(seconds),
+                    _ => Encoding::Duration(seconds),
+                }
+            }
+            TypeKind::Radiance | TypeKind::Position3D => {
+                return Err(unsupported_error!(
+                    "a declared {} read by a shader",
+                    kind.label()
+                ));
+            }
+            _ => {
+                refuse("space", space.is_some())?;
+                refuse("alpha", alpha.is_some())?;
+                refuse("unit", unit.is_some())?;
+                return Ok(None);
+            }
+        }))
+    }
 }
 
 /// The inputs `declared` declares, in order, verified as an interface's are (unique ids, options
@@ -77,10 +208,20 @@ impl DeclaredInput {
             Shape::Image => return self.image_slot(),
             shape => return Err(unsupported_error!("a declared input of shape {shape:?}")),
         }
+        // What its code reads it as, where its kind has a choice, which the uniform write converts
+        // a value into (`write_ubo_bytes`); else what a value holds.
+        let accepted = match self.declared_encoding().shader_encoding(&self.slot_type)? {
+            Some(declared) => declared,
+            None if self.slot_type.kind() == &TypeKind::Frequency => {
+                Encoding::held_by_value(TypeKind::Frequency)
+                    .internal_context("a Frequency value holds no encoding")?
+            }
+            None => self.slot_type.value_encoding()?,
+        };
         let mut contract = InputSlotContract::new(
             self.id.clone(),
             self.slot_type.clone(),
-            Accepts::only(self.slot_type.value_encoding()?),
+            Accepts::only(accepted),
         );
         if let Some(simple) = contract.simple_mut() {
             simple.domain = self.domain;
@@ -144,21 +285,28 @@ impl DeclaredInput {
             )
             .fix("remove them: an image is wired in, never typed"));
         }
-        let alpha = if self.slot_type.wrappers().with_alpha {
-            AlphaEncoding::Straight
-        } else {
-            AlphaEncoding::Opaque
-        };
+        // TODO(Particles) accepted in every storage a sampled texture holds in its declared space
+        // and alpha, rather than converted into 32-bit floats.
+        let declared = (self.declared_encoding().shader_encoding(&self.slot_type)?)
+            .internal_context("a colour declares no encoding")?;
         let mut contract = InputSlotContract::new(
             self.id.clone(),
             self.slot_type.clone(),
-            Accepts::only(linear_float_image_encoding(alpha)),
+            Accepts::only(declared),
         );
         contract.used_when = self.used_when.clone();
         let mut slot = InputSlot::new(contract);
         slot.label = self.label.clone();
         slot.description = self.description.clone();
         Ok(slot)
+    }
+
+    fn declared_encoding(&self) -> DeclaredEncoding {
+        DeclaredEncoding {
+            space: self.space,
+            alpha: self.alpha,
+            unit: self.unit,
+        }
     }
 
     fn default_value(&self, kind: TypeKind) -> Result<Value> {
@@ -344,8 +492,9 @@ mod tests {
     fn an_image_has_straight_alpha_with_alpha_and_none_without() {
         let declared = read(
             r#"[
-                {"id": "picture", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}},
-                {"id": "opaque", "type": {"kind": "Color", "shape": "Image"}}
+                {"id": "picture", "type": {"kind": "Color", "shape": "Image", "with_alpha": true},
+                 "space": "LinearSrgb", "alpha": "Straight"},
+                {"id": "opaque", "type": {"kind": "Color", "shape": "Image"}, "space": "LinearSrgb"}
             ]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
@@ -453,9 +602,73 @@ mod tests {
     #[test]
     fn an_image_with_a_default_is_refused() {
         let declared = read(
-            r#"[{"id": "picture", "type": {"kind": "Color", "shape": "Image"}, "default": 1}]"#,
+            r#"[{"id": "picture", "type": {"kind": "Color", "shape": "Image"}, "space": "Srgb", "default": 1}]"#,
         );
         assert!(declared_input_slots(&declared).is_err());
+    }
+
+    fn accepted(slot: &InputSlot) -> Encoding {
+        let simple = slot.contract.simple().unwrap();
+        let kind = simple.slot_type.kind();
+        simple.accepts.listed(kind).unwrap()[0]
+    }
+
+    /// Its code reads a colour in the space and alpha it declares, whatever a value holds.
+    #[test]
+    fn a_colour_is_read_in_its_declared_space_and_alpha() {
+        let declared = read(
+            r#"[{"id": "tint", "type": {"kind": "Color", "with_alpha": true}, "space": "LinearSrgb", "alpha": "Premultiplied"}]"#,
+        );
+        let slots = declared_input_slots(&declared).unwrap();
+        assert_eq!(
+            accepted(&slots[0]),
+            Encoding::Color {
+                storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
+                space: ColorSpace::LinearSrgb,
+                alpha: AlphaEncoding::Premultiplied,
+            }
+        );
+    }
+
+    #[test]
+    fn a_colour_or_an_angle_declaring_no_encoding_is_refused() {
+        for undeclared in [
+            r#"[{"id": "tint", "type": {"kind": "Color", "with_alpha": true}}]"#,
+            r#"[{"id": "tint", "type": {"kind": "Color", "with_alpha": true}, "space": "Srgb"}]"#,
+            r#"[{"id": "turn", "type": {"kind": "Angle"}}]"#,
+            r#"[{"id": "picture", "type": {"kind": "Color", "shape": "Image"}}]"#,
+        ] {
+            assert!(
+                declared_input_slots(&read(undeclared)).is_err(),
+                "{undeclared}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_part_its_kind_has_not_is_refused() {
+        for misplaced in [
+            r#"[{"id": "gain", "type": {"kind": "Number"}, "unit": "Degrees"}]"#,
+            r#"[{"id": "tint", "type": {"kind": "Color"}, "space": "Srgb", "alpha": "Straight"}]"#,
+            r#"[{"id": "turn", "type": {"kind": "Angle"}, "unit": "Turns", "space": "Srgb"}]"#,
+        ] {
+            assert!(
+                declared_input_slots(&read(misplaced)).is_err(),
+                "{misplaced}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_angle_is_read_in_its_declared_unit() {
+        let declared = read(r#"[{"id": "turn", "type": {"kind": "Angle"}, "unit": "Degrees"}]"#);
+        assert_eq!(
+            accepted(&declared_input_slots(&declared).unwrap()[0]),
+            Encoding::Angle {
+                width: FloatWidth::F32,
+                unit: AngleUnit::Degrees
+            }
+        );
     }
 
     fn read(json: &str) -> Vec<DeclaredInput> {

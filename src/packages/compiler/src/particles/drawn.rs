@@ -3,7 +3,7 @@
 //! as a sprite and as a glow), and a renderer stays a scene drawing a Table, knowing no index list
 //! (`285-Particle Filters and Several Renderers.md`).
 
-use super::bindings::{Access, Bindings};
+use super::bindings::{Access, Bindings, connect_array, declare_elements};
 use super::filter::{CONDITION, source_test};
 use super::shape::{shape_member, shape_member_contract, shape_member_of};
 use super::{
@@ -17,8 +17,8 @@ use crate::table::DtnRowCount;
 use crate::wgsl_composer::{ComposedShader, WgslComposer};
 use slots::prelude::IntegerValue;
 use slots::{
-    Bundle, BundleContract, Encoding, Member, OutputSlotContract, Produces, Role, Shape,
-    SimpleType, SlotId, SlotType, Table,
+    Bundle, BundleContract, Encoding, Member, OutputSlotContract, Produces, Role, SimpleType,
+    SlotId, SlotType, Table,
 };
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
@@ -86,7 +86,7 @@ pub(super) fn drawn_table(columns: &[(AttributeKey, Encoding)]) -> Result<Table>
             let (id, role) = column_of(key)?;
             Ok(Member {
                 id,
-                slot_type: SlotType::column_of(encoding.kind()),
+                slot_type: SlotType::column_holding(encoding),
                 role,
             })
         })
@@ -104,7 +104,7 @@ pub(super) fn drawn_contract(
             let (id, role) = column_of(key)?;
             let contract = OutputSlotContract::column(
                 id,
-                SimpleType::shaped(encoding.kind(), Shape::Buffer),
+                SimpleType::column_holding(encoding),
                 Produces::Fixed(*encoding),
             );
             Ok(match role {
@@ -159,14 +159,15 @@ pub(super) fn drawn_particles(
                 member.bundle.connect(particles.clone())?;
                 graph.add_node(member)
             };
-            pass.input_pin(kernel.binding(&particles_binding(&id))?)?
-                .connect(member)?;
+            let particles_column = kernel.binding(&particles_binding(&id))?;
+            let drawn_column = kernel.binding(&drawn_binding(&id))?;
+            declare_elements(&mut pass, [(drawn_column, *encoding)])?;
+            connect_array(&mut pass, particles_column, *encoding, member)?;
             // Written up to the count it counts.
             let zeroed = {
                 let zeroed = DtnZeroedBuffer::new(*encoding, BufferLengthSlot::count(rows))?;
                 graph.add_node(zeroed)
             };
-            let drawn_column = kernel.binding(&drawn_binding(&id))?;
             pass.input_pin(drawn_column)?.connect(zeroed)?;
             pass.buffer_counted_by(drawn_column, kernel.binding(DRAWN_COUNT)?)?;
         }

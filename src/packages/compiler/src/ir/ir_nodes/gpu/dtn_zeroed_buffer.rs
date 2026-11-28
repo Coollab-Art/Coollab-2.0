@@ -4,7 +4,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
-use slots::{Encoding, MemberPath, Produces};
+use slots::{Encoding, MemberPath, Produces, SlotType};
 use utils::Result;
 
 /// A column of zeros on the GPU, as many as `length` says, each stored as
@@ -42,7 +42,7 @@ impl DtnZeroedBuffer {
 
 impl DynOutputNode for DtnZeroedBuffer {
     fn data_type(&self) -> DataType {
-        DataType::column_of(self.element.kind())
+        DataType::Slot(SlotType::column_holding(&self.element))
     }
 }
 

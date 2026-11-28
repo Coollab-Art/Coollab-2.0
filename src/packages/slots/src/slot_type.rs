@@ -151,6 +151,11 @@ impl SlotType {
         SlotType::Simple(SimpleType::shaped(kind, Shape::Buffer))
     }
 
+    /// A column of values stored as `element`: of its kind, with alpha where it has one.
+    pub fn column_holding(element: &Encoding) -> Self {
+        SlotType::Simple(SimpleType::column_holding(element))
+    }
+
     pub fn bundle(bundle: impl Into<Bundle>) -> Self {
         SlotType::Bundle {
             bundle: bundle.into(),
@@ -786,6 +791,16 @@ impl SimpleType {
             AlphaEncoding::Premultiplied
         } else {
             AlphaEncoding::Opaque
+        }
+    }
+
+    /// A column of values stored as `element`: of its kind, with alpha where it has one.
+    pub fn column_holding(element: &Encoding) -> Self {
+        let column = SimpleType::shaped(element.kind(), Shape::Buffer);
+        if element.has_alpha() {
+            column.with_alpha()
+        } else {
+            column
         }
     }
 

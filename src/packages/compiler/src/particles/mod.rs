@@ -39,7 +39,7 @@ pub use reflect::{
 };
 pub use roles::{
     AtBirth, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_at_birth,
-    role_default_wgsl, role_encoding,
+    role_default_wgsl, role_encoding, role_view,
 };
 pub use shape::{DtyParticleShape, ParticleShape};
 pub use sprites::{DtnParticleSprites, DtySpriteShape, SpriteShape};
@@ -59,7 +59,9 @@ use crate::pin::OutputPin;
 use runtime::operations::prelude::DtyCount;
 use serde::Deserialize;
 use slots::prelude::{FrequencyValue, IntegerValue};
-use slots::{InputSlot, SlotId};
+use slots::{
+    AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredSpace, ElementRole, InputSlot, SlotId,
+};
 use std::num::NonZeroU32;
 
 /// A particle rule as its format read it.
@@ -103,14 +105,59 @@ pub enum Need {
     Neighbors { reach: NeighborReach },
 }
 
-/// A custom attribute as its rule declares it: its type is that of the fields naming it.
+/// An attribute as its rule declares it: one of its own, a custom attribute, whose type is that of
+/// the fields naming it; or a role it reads or writes whose encoding has a choice beyond what its
+/// WGSL type says, in the encoding its code reads and writes it - `color` in a space and an alpha,
+/// a 2D `rotation` in a unit - which its system converts from and into the role's storage
+/// (`role_encoding`) around each call of it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeclaredAttribute {
     pub id: SlotId,
-    /// Also a column of the system's output Table, `<instance>.<id>`.
+    /// Also a column of the system's output Table, `<instance>.<id>`. A custom attribute's only.
     #[serde(default)]
     pub public: bool,
+    #[serde(default)]
+    pub space: Option<DeclaredSpace>,
+    #[serde(default)]
+    pub alpha: Option<AlphaEncoding>,
+    #[serde(default)]
+    pub unit: Option<AngleUnit>,
+}
+
+impl DeclaredAttribute {
+    /// A custom attribute of `id`, declaring no encoding: of a kind with no choice.
+    pub fn custom(id: SlotId, public: bool) -> Self {
+        Self {
+            id,
+            public,
+            space: None,
+            alpha: None,
+            unit: None,
+        }
+    }
+
+    /// The role it declares the encoding of; `None` for a custom attribute.
+    pub fn role(&self) -> Option<ElementRole> {
+        match Field::built_in_named(self.id.as_str()) {
+            Some(Field::Role(role)) => Some(role),
+            Some(Field::Force | Field::Derived(_) | Field::SizePart(_) | Field::Custom(_))
+            | None => None,
+        }
+    }
+
+    pub fn declared_encoding(&self) -> DeclaredEncoding {
+        DeclaredEncoding {
+            space: self.space,
+            alpha: self.alpha,
+            unit: self.unit,
+        }
+    }
+
+    /// Whether it declares an encoding.
+    pub fn declares_an_encoding(&self) -> bool {
+        self.declared_encoding() != DeclaredEncoding::default()
+    }
 }
 
 /// A count of `value`, for a pin taking a count Data rather than an integer (a pass's binding):
@@ -157,4 +204,27 @@ pub(crate) fn neighbors_within_radius() -> Vec<Need> {
     vec![Need::Neighbors {
         reach: NeighborReach::Radius(SlotId::new("radius").unwrap()),
     }]
+}
+
+/// The roles a test rule of `wgsl` reads or writes in an encoding it must declare, declared in
+/// their storage's: `color` linear and straight, a 2D `rotation` in radians, when a field names
+/// them.
+#[cfg(test)]
+pub(crate) fn declared_roles_of(wgsl: &str) -> Vec<DeclaredAttribute> {
+    let names = |field: &str| wgsl.contains(&format!("{field}: "));
+    let mut declared = Vec::new();
+    if names("color") {
+        declared.push(DeclaredAttribute {
+            space: Some(DeclaredSpace::Color(slots::ColorSpace::LinearSrgb)),
+            alpha: Some(AlphaEncoding::Straight),
+            ..DeclaredAttribute::custom(ElementRole::Color.slot_id(), false)
+        });
+    }
+    if names("rotation") {
+        declared.push(DeclaredAttribute {
+            unit: Some(AngleUnit::Radians),
+            ..DeclaredAttribute::custom(ElementRole::Rotation.slot_id(), false)
+        });
+    }
+    declared
 }

@@ -11,6 +11,7 @@
 //! accumulator its frame's first step empties. See `278-Particle Pool.md`, and for the deaths
 //! Table and the Table spawners' presizing, `283-Spawn from Table and Deaths Table.md`.
 
+use super::bindings::declare_elements;
 use super::drawn::{DrawnSources, drawn_columns, drawn_contract, drawn_output_id, drawn_particles};
 use super::grid::Alive;
 use super::kernels::{
@@ -72,7 +73,7 @@ pub(super) fn pool_output_table(plan: &ParticleSystemPlan, dimension: Dimension)
                 .into_iter()
                 .map(|(id, encoding)| Member {
                     id,
-                    slot_type: SlotType::column_of(encoding.kind()),
+                    slot_type: SlotType::column_holding(&encoding),
                     role: None,
                 }),
         )
@@ -90,7 +91,7 @@ fn role_columns(plan: &ParticleSystemPlan, dimension: Dimension) -> Vec<Member> 
     (stored_roles(plan).into_iter())
         .map(|(role, _)| Member {
             id: role.slot_id(),
-            slot_type: SlotType::column_of(super::role_encoding(role, dimension).kind()),
+            slot_type: SlotType::column_holding(&super::role_encoding(role, dimension)),
             role: Some(Role::Element(role)),
         })
         .collect()
@@ -124,7 +125,7 @@ fn particles_output(table: &Table, plan: &ParticleSystemPlan) -> Result<OutputSl
     for (id, encoding) in plan.copied_columns() {
         members.push(OutputSlotContract::column(
             id,
-            SimpleType::shaped(encoding.kind(), Shape::Buffer),
+            SimpleType::column_holding(&encoding),
             Produces::Fixed(encoding),
         ));
     }
@@ -536,7 +537,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
                             .with_internal_context(|| format!("a Table's column giving {key:?}"))?
                     };
                     let column = table_column(&mut graph, spawner, table.clone(), id)?;
-                    spawn.input_pin(binding)?.connect(column)?;
+                    kernel.connect_array(&mut spawn, binding, column)?;
                 }
             }
             spawn
@@ -615,9 +616,10 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
                     // step's emit kernel resets the count in place. Only the deaths Table's copies
                     // are counted; here the count is only bounded by the buffers' length.
                     for (role, buffer) in &deaths {
-                        update
-                            .input_pin(&deaths_binding(*role))?
-                            .connect(buffer.clone())?;
+                        let name = deaths_binding(*role);
+                        let encoding = super::role_encoding(*role, parts.source.dimension);
+                        declare_elements(&mut update, [(name.as_str(), encoding)])?;
+                        update.input_pin(&name)?.connect(buffer.clone())?;
                     }
                     if let Some((role, _)) = deaths.first() {
                         update.count_bounded_by(DEATHS_COUNT, &deaths_binding(*role))?;
@@ -758,6 +760,13 @@ fn particle_table_output(
         for ((key, encoding), (_, attribute, column)) in gathered.iter().zip(&gather_kernel.columns)
         {
             let read = state_of(key)?.read(graph, 0)?;
+            declare_elements(
+                &mut gather,
+                [
+                    (attribute.as_str(), *encoding),
+                    (column.as_str(), *encoding),
+                ],
+            )?;
             compact_column(graph, &mut gather, column, *encoding)?;
             gather.input_pin(attribute)?.connect(read)?;
         }
@@ -807,8 +816,16 @@ fn deaths_table_output(
                 *encoding,
                 BufferLengthSlot::like(deaths.clone())?,
             )?);
-            copy.input_pin(&deaths_binding(*role))?.connect(deaths)?;
-            copy.input_pin(&copied_binding(*role))?.connect(copied)?;
+            let (death, copied_column) = (deaths_binding(*role), copied_binding(*role));
+            declare_elements(
+                &mut copy,
+                [
+                    (death.as_str(), *encoding),
+                    (copied_column.as_str(), *encoding),
+                ],
+            )?;
+            copy.input_pin(&death)?.connect(deaths)?;
+            copy.input_pin(&copied_column)?.connect(copied)?;
             copy.buffer_counted_by(&copied_binding(*role), COPIED_COUNT)?;
         }
         graph.add_node(copy)

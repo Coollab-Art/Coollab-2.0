@@ -11,7 +11,7 @@ Tip: with Drag, particles gather on the bright lines and stay there instead of o
 ```json5
 {
     inputs: [
-        {id: "image", label: "Image", type: {kind: "Color", shape: "Image", with_alpha: true}},
+        {id: "image", label: "Image", type: {kind: "Color", shape: "Image", with_alpha: true}, space: "LinearSrgb", alpha: "Straight"},
         {id: "strength", label: "Strength", type: {kind: "Number"}, default: 1},
         {id: "reach", label: "Reach", type: {kind: "Number"}, default: 0.05, domain: {min: {Exclusive: 0}, max: "Unbounded"}},
     ],

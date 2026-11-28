@@ -364,6 +364,10 @@ pub fn argument_pin(
     pin.description = slot.description.clone();
     pin.role = slot.contract.role.clone();
     pin.accepts = slot.contract.bound_leaf_accepts(bound_types)?;
+    // A generic Bundle's members its contract does not list take what arrives, as it arrives.
+    if slot.contract.generic {
+        pin = pin.with_part_accepts(Accepts::any());
+    }
     if let Some(default) = &slot.default {
         pin.default = Some(default.clone());
         pin.editing_spec = slot.editing_spec.clone();

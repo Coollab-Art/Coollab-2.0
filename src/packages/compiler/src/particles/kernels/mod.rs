@@ -3,7 +3,7 @@
 //! one storage buffer per stored attribute, one part per rule instance, and an entry point running
 //! one particle per invocation.
 
-use super::bindings::{Access, Bindings};
+use super::bindings::{Access, Bindings, connect_array, declare_elements};
 use super::filter::{CONDITION, source_test};
 use super::generated::{
     RandomSeed, RuleInputKind, built_in_functions_wgsl, parameter_stored_as, parameter_wgsl_type,
@@ -24,8 +24,11 @@ use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::{PartNames, WgslComposer, WrittenNames};
 use runtime::UiNodePath;
+use runtime::gpu::texel_conversion::{
+    TexelConversion, encoding_conversion_wgsl, wgsl_angle_converted,
+};
 use runtime::operations::prelude::DtyCount;
-use slots::{Accepts, ElementRole, Encoding, InputSlot, SlotId};
+use slots::{Accepts, ColorLosses, ElementRole, Encoding, InputSlot, SlotId};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
@@ -64,6 +67,9 @@ pub struct Kernel {
     /// The Table's columns a seeding or a spawning kernel reads, each by the attribute it gives
     /// its particles.
     pub column_bindings: Vec<(AttributeKey, String)>,
+    /// The encoding of each of its attributes' arrays - stored, a neighbour's, its next copy -
+    /// which a pass dispatching it declares (`declare_elements`).
+    pub elements: Vec<(String, Encoding)>,
 }
 
 /// What a kernel binds of the input `slot` of the rule placed by `rule`: a field of the
@@ -121,7 +127,26 @@ impl Kernel {
         let mut pass = DtnAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads))
             .with_internal_context(|| format!("the {label} kernel:\n{}", self.wgsl))?;
         pass.label = Some(label.to_owned());
+        declare_elements(
+            &mut pass,
+            (self.elements.iter()).map(|(name, element)| (name.as_str(), *element)),
+        )?;
         Ok(pass)
+    }
+
+    /// Connects its storage array `name` on `pass` to the column `buffer`, in the encoding it
+    /// declares the array holds (`elements`) - or as numbers, for a column of them playing a role
+    /// a number stands for (`connect_array`).
+    pub fn connect_array(
+        &self,
+        pass: &mut DtnAllInOneComputePass,
+        name: &str,
+        buffer: OutputPin<TypedAtConstruction>,
+    ) -> Result<()> {
+        match (self.elements.iter()).find(|(candidate, _)| candidate == name) {
+            Some((_, element)) => connect_array(pass, name, *element, buffer),
+            None => pass.input_pin(name)?.connect(buffer),
+        }
     }
 
     /// [`Self::unwired_pass`] of a kernel stepping or seeding a fixed population's particles, one
@@ -506,6 +531,15 @@ fn compose_kernel(
     let neighbor_bindings = as_written(interface.neighbor_bindings)?;
     let next_neighbor_bindings = as_written(interface.next_neighbor_bindings)?;
     let column_bindings = as_written(interface.column_bindings)?;
+    let elements =
+        (attribute_bindings.iter())
+            .chain(&neighbor_bindings)
+            .chain(&next_neighbor_bindings)
+            .map(|(key, name)| Ok((name.clone(), plan.attribute(key)?.encoding)))
+            .chain((column_bindings.iter()).map(|(key, name)| {
+                Ok((name.clone(), column_encoding(key, plan, source.dimension)?))
+            }))
+            .collect::<Result<_>>()?;
     let bound_inputs = (interface.bound_inputs.into_iter())
         .map(|input| {
             let name = match input.binding {
@@ -525,6 +559,7 @@ fn compose_kernel(
         neighbor_bindings,
         next_neighbor_bindings,
         column_bindings,
+        elements,
     })
 }
 
@@ -573,6 +608,8 @@ fn kernel_interface(
         Purpose::Seed { .. } => (String::new(), "0.0"),
     };
     wgsl += &built_in_functions_wgsl(dt, source.dimension);
+    // What converts an attribute between its storage and a rule's view of it (`converted_wgsl`).
+    wgsl += &encoding_conversion_wgsl();
     let part = purpose.update_part();
     let traversed = part.and_then(|part| part.grid(plan));
     if traversed.is_some() {
@@ -683,14 +720,7 @@ fn kernel_interface(
     }
     if let Purpose::Seed { from_columns, .. } | Purpose::Spawn { from_columns } = purpose {
         for key in from_columns {
-            let encoding = match key {
-                AttributeKey::Role(role) => role_encoding(*role, source.dimension),
-                AttributeKey::Column(_)
-                | AttributeKey::Custom(..)
-                | AttributeKey::Source
-                | AttributeKey::SizePart(_)
-                | AttributeKey::Derived(_) => plan.attribute(key)?.encoding,
-            };
+            let encoding = column_encoding(key, plan, source.dimension)?;
             let name = column_binding(key, rules)?;
             bindings.array(Access::Read, &name, attribute_wgsl_type(encoding)?);
             column_bindings.push((key.clone(), name));
@@ -734,6 +764,23 @@ fn constraint_writes(plan: &ParticleSystemPlan, rules: &[&RuleInstance]) -> Hash
         .flat_map(|rule| stage_written_fields(rule, StageKind::Constrain))
         .map(|(key, _)| key)
         .collect()
+}
+
+/// The encoding a seeding or a spawning kernel reads the column of a Table giving `key` in: a
+/// role's storage, else the attribute's.
+fn column_encoding(
+    key: &AttributeKey,
+    plan: &ParticleSystemPlan,
+    dimension: Dimension,
+) -> Result<Encoding> {
+    Ok(match key {
+        AttributeKey::Role(role) => role_encoding(*role, dimension),
+        AttributeKey::Column(_)
+        | AttributeKey::Custom(..)
+        | AttributeKey::Source
+        | AttributeKey::SizePart(_)
+        | AttributeKey::Derived(_) => plan.attribute(key)?.encoding,
+    })
 }
 
 /// What a kernel is for, which decides what it binds.
@@ -1262,7 +1309,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             Field::Role(_) | Field::SizePart(_) | Field::Custom(_) => {
                 let key = (attribute_key(rule, field))
                     .internal_context("every field but `force` is an attribute")?;
-                self.neighbor_attribute_wgsl(&key, neighbors)
+                let read = self.neighbor_attribute_wgsl(&key, neighbors)?;
+                match self.rule_view(rule, &key)? {
+                    Some((stored, view)) => converted_wgsl(&read, &stored, &view),
+                    None => Ok(read),
+                }
             }
             Field::Force => Err(internal_error!("a neighbour's `force` read")),
         }
@@ -1351,30 +1402,78 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         kind: StageKind,
         outputs: &[(UiNodePath, Called)],
     ) -> Result<String> {
-        let local = local_name(key, self.rules)?;
         // Each write counts only for a particle its writer's filter passed.
-        let write = |id: &UiNodePath, operator: &str| -> Result<String> {
+        let write = |id: &UiNodePath, mode: WriteMode| -> Result<String> {
             let output = (outputs.iter())
                 .find(|(writer, _)| writer == id)
                 .map(|(_, output)| output)
                 .with_internal_context(|| format!("no output of {id} to compose {key:?}"))?;
-            Ok(output.when_passed(format!(
-                "{local} {operator} {}.{};",
+            let written = format!(
+                "{}.{}",
                 output.result,
                 self.member(id, kind, &field_label(key))?
-            )))
+            );
+            Ok(output.when_passed(self.write_statement(self.rule(id)?, key, mode, &written)?))
         };
         let mut body = String::new();
         if let Some(Writer::Rule(id, _)) = &composition.set {
-            body += &write(id, "=")?;
+            body += &write(id, WriteMode::Set)?;
         }
         for id in &composition.multiply {
-            body += &write(id, "*=")?;
+            body += &write(id, WriteMode::Multiply)?;
         }
         for id in &composition.add {
-            body += &write(id, "+=")?;
+            body += &write(id, WriteMode::Add)?;
         }
         Ok(body)
+    }
+
+    /// The statement composing `written`, what `rule` wrote of `key`, onto `key`'s local as `mode`
+    /// says, in the encoding `rule` writes it in: a local in another (`Entry::rule_view`) is
+    /// converted into it, combined, and converted back, so a rule's Multiply means what its
+    /// author wrote.
+    fn write_statement(
+        &self,
+        rule: &RuleInstance,
+        key: &AttributeKey,
+        mode: WriteMode,
+        written: &str,
+    ) -> Result<String> {
+        let local = local_name(key, self.rules)?;
+        let operator = match mode {
+            WriteMode::Set => None,
+            WriteMode::Multiply => Some("*"),
+            WriteMode::Add => Some("+"),
+        };
+        Ok(match (self.rule_view(rule, key)?, operator) {
+            (None, None) => format!("{local} = {written};"),
+            (None, Some(operator)) => format!("{local} {operator}= {written};"),
+            (Some((stored, view)), None) => {
+                format!("{local} = {};", converted_wgsl(written, &view, &stored)?)
+            }
+            (Some((stored, view)), Some(operator)) => {
+                let combined = format!(
+                    "{} {operator} {written}",
+                    converted_wgsl(&local, &stored, &view)?
+                );
+                format!("{local} = {};", converted_wgsl(&combined, &view, &stored)?)
+            }
+        })
+    }
+
+    /// The encodings `key` is stored in and `rule` reads and writes it in, when they differ: a role
+    /// it declares another encoding of (`ReflectedRule::role_view`). `None` where they are one.
+    fn rule_view(
+        &self,
+        rule: &RuleInstance,
+        key: &AttributeKey,
+    ) -> Result<Option<(Encoding, Encoding)>> {
+        let AttributeKey::Role(role) = key else {
+            return Ok(None);
+        };
+        let stored = role_encoding(*role, self.dimension);
+        let view = rule.rule.role_view(*role, self.dimension)?;
+        Ok((stored != view).then_some((stored, view)))
     }
 
     /// A constraint's writes, each composed in sequence onto the previous constraints', and the
@@ -1392,17 +1491,17 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             if self.plan.attribute(&key).is_err() {
                 continue;
             }
-            let operator = match rule.rule.write_mode(&field) {
-                WriteMode::Set => "=",
-                WriteMode::Multiply => "*=",
-                WriteMode::Add => "+=",
-            };
-            body += &output.when_passed(format!(
-                "{} {operator} {}.{};",
-                local_name(&key, self.rules)?,
+            let member = format!(
+                "{}.{}",
                 output.result,
                 self.member(id, kind, &field_label(&key))?
-            ));
+            );
+            body += &output.when_passed(self.write_statement(
+                rule,
+                &key,
+                rule.rule.write_mode(&field),
+                &member,
+            )?);
             written.push(key);
         }
         Ok((body, written))
@@ -1485,7 +1584,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 Field::Role(_) | Field::Derived(_) | Field::SizePart(_) | Field::Custom(_) => {
                     let key = (attribute_key(rule, field))
                         .internal_context("every field but `force` is an attribute")?;
-                    self.attribute_read_wgsl(&key)
+                    let read = self.attribute_read_wgsl(&key)?;
+                    match self.rule_view(rule, &key)? {
+                        Some((stored, view)) => converted_wgsl(&read, &stored, &view),
+                        None => Ok(read),
+                    }
                 }
             })
             .collect()
@@ -1528,6 +1631,27 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             return Ok(None);
         };
         Ok(Some(format!("{}[index]", self.written.prelude_item(name)?)))
+    }
+}
+
+/// `value`, a WGSL expression of `from`, as one of `to`, of its kind: converted where they differ -
+/// a colour's space and alpha, an angle's unit - by the runtime's functions, which every kernel's
+/// prelude declares (`encoding_conversion_wgsl`), as an image's texels are.
+fn converted_wgsl(value: &str, from: &Encoding, to: &Encoding) -> Result<String> {
+    if from == to {
+        return Ok(value.to_owned());
+    }
+    match (from, to) {
+        (Encoding::Color { .. }, Encoding::Color { .. }) => {
+            TexelConversion::between(from, to, ColorLosses::default())?.wgsl_applied_to(value)
+        }
+        (
+            Encoding::Angle { unit: from, .. } | Encoding::Rotation2D { unit: from, .. },
+            Encoding::Angle { unit: to, .. } | Encoding::Rotation2D { unit: to, .. },
+        ) => Ok(wgsl_angle_converted(value, *from, *to)),
+        _ => Err(internal_error!(
+            "a particle attribute of {from:?} converted into {to:?}"
+        )),
     }
 }
 
@@ -1612,7 +1736,7 @@ mod tests {
         ReflectedRule, TableSpawner, neighbors_within_radius, plan_particle_system, reflect_rule,
     };
     use crate::particles::{Derived, touching_neighbors, ui_node_path};
-    use slots::{DeclaredInput, declared_input_slots};
+    use slots::{ColorSpace, DeclaredInput, declared_input_slots};
     use std::collections::HashSet;
     use std::num::NonZeroU32;
 
@@ -1919,10 +2043,10 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.evolve_out + amount());
 ",
             "amount",
             |source| {
-                source.attributes = vec![DeclaredAttribute {
-                    id: SlotId::new("evolve_out").unwrap(),
-                    public: false,
-                }];
+                source.attributes = vec![DeclaredAttribute::custom(
+                    SlotId::new("evolve_out").unwrap(),
+                    false,
+                )];
             },
         );
         update_kernel_of(vec![instance(1, &phase)]);
@@ -2390,6 +2514,94 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
         }
     }
 
+    /// A rule reads and writes `color` in the encoding it declares: one in sRGB has what it sets
+    /// decoded into the linear storage, and what it multiplies by combined in sRGB - the stored
+    /// colour encoded first; one in the storage's encoding converts nothing.
+    #[test]
+    fn a_rule_reads_and_writes_a_colour_in_the_space_it_declares() {
+        let tint = |space: ColorSpace, mode: Option<&str>| {
+            rule_with(
+                r"
+struct EvolveIn { color: vec4<f32> }
+struct EvolveOut { color: vec4<f32> }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.color * amount()); }
+",
+                "amount",
+                |source| {
+                    source.attributes = vec![DeclaredAttribute {
+                        space: Some(slots::DeclaredSpace::Color(space)),
+                        alpha: Some(slots::AlphaEncoding::Straight),
+                        ..DeclaredAttribute::custom(ElementRole::Color.slot_id(), false)
+                    }];
+                    if mode.is_some() {
+                        source.multiply = vec![ElementRole::Color.slot_id()];
+                    }
+                },
+            )
+        };
+        let calls = |rule: &ReflectedRule| -> (bool, bool) {
+            let kernel = update_kernel_of(vec![instance(1, rule)]);
+            let (module, _) =
+                crate::parse_wgsl::parse_validated_wgsl(&kernel.wgsl, "the kernel").unwrap();
+            let has = |name: &str| {
+                (module.functions.iter())
+                    .any(|(_, function)| function.name.as_deref() == Some(name))
+            };
+            (has("texel_decoded_from_srgb"), has("texel_encoded_to_srgb"))
+        };
+        assert_eq!(calls(&tint(ColorSpace::Srgb, None)), (true, true));
+        assert_eq!(
+            calls(&tint(ColorSpace::Srgb, Some("multiply"))),
+            (true, true)
+        );
+        assert_eq!(calls(&tint(ColorSpace::LinearSrgb, None)), (false, false));
+        let set_in_srgb = rule_with(
+            r"
+struct EvolveOut { color: vec4<f32> }
+fn evolve() -> EvolveOut { return EvolveOut(vec4<f32>(amount())); }
+",
+            "amount",
+            |source| {
+                source.attributes = vec![DeclaredAttribute {
+                    space: Some(slots::DeclaredSpace::Color(ColorSpace::Srgb)),
+                    alpha: Some(slots::AlphaEncoding::Straight),
+                    ..DeclaredAttribute::custom(ElementRole::Color.slot_id(), false)
+                }];
+            },
+        );
+        // Set, never read: decoded into the storage alone.
+        assert_eq!(calls(&set_in_srgb), (true, false));
+    }
+
+    /// A Multiply in sRGB multiplies the sRGB colour: the stored one encoded, multiplied, decoded
+    /// back - never the linear one by what the rule wrote.
+    #[test]
+    fn a_multiply_in_srgb_combines_in_srgb() {
+        let stored = role_encoding(ElementRole::Color, Dimension::Two);
+        let srgb = Encoding::Color {
+            storage: slots::ColorStorage::float(
+                slots::FloatWidth::F32,
+                slots::ColorRange::Overshoot,
+            ),
+            space: ColorSpace::Srgb,
+            alpha: slots::AlphaEncoding::Straight,
+        };
+        let combined = format!(
+            "{} * written",
+            converted_wgsl("color", &stored, &srgb).unwrap()
+        );
+        assert!(
+            combined.starts_with("texel_encoded_to_srgb(color)"),
+            "{combined}"
+        );
+        assert!(
+            converted_wgsl(&combined, &srgb, &stored)
+                .unwrap()
+                .starts_with("texel_decoded_from_srgb(")
+        );
+        assert_eq!(converted_wgsl("color", &stored, &stored).unwrap(), "color");
+    }
+
     /// The update kernel of a system of `rules` over a population seeding nothing, validated.
     fn update_kernel_of(rules: Vec<RuleInstance>) -> Kernel {
         let source = SystemSource {
@@ -2537,7 +2749,7 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
         let declared: Vec<DeclaredInput> = serde_json::from_str(
             r#"[
                 {"id": "scale2", "type": {"kind": "Number"}, "default": 1.0},
-                {"id": "texture2", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}}
+                {"id": "texture2", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}
             ]"#,
         )
         .unwrap();
@@ -2551,10 +2763,10 @@ fn evolve(p: EvolveIn) -> EvolveOut {
 "
             .to_owned(),
             inputs: PerDimension::same(declared_input_slots(&declared).unwrap()),
-            attributes: vec![DeclaredAttribute {
-                id: SlotId::new("phase2").unwrap(),
-                public: false,
-            }],
+            attributes: vec![
+                DeclaredAttribute::custom(SlotId::new("phase2").unwrap(), false),
+                crate::particles::declared_roles_of("color: ").remove(0),
+            ],
             multiply: Vec::new(),
             add: Vec::new(),
             hard: false,
@@ -2607,7 +2819,7 @@ fn evolve(p: EvolveIn) -> EvolveOut {
         let mut source = ParticleRuleSource {
             wgsl: wgsl.to_owned(),
             inputs: PerDimension::same(declared_input_slots(&declared).unwrap()),
-            attributes: Vec::new(),
+            attributes: crate::particles::declared_roles_of(wgsl),
             multiply: Vec::new(),
             add: Vec::new(),
             hard: false,

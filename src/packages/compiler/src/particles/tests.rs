@@ -397,8 +397,7 @@ fn init() -> Out { return Out(1.0); }
     assert_eq!(gain_used_when(unread, &[]), None);
 }
 
-const IMAGE: &str =
-    r#"{"id": "image", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}}"#;
+const IMAGE: &str = r#"{"id": "image", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}"#;
 
 /// An image is read through `sample_image` and `uv_in_image`, a stage calling either reading it.
 #[test]
@@ -447,8 +446,7 @@ fn an_input_named_like_an_image_function_is_refused() {
 /// An image's id names no function, so it may be a built-in's.
 #[test]
 fn an_image_may_be_named_like_a_built_in() {
-    let named_like_a_built_in =
-        r#"{"id": "dt", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}}"#;
+    let named_like_a_built_in = r#"{"id": "dt", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}"#;
     assert!(reflect(OPACITY_INIT, &[named_like_a_built_in], &[]).is_ok());
 }
 
@@ -655,10 +653,8 @@ fn source(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> ParticleRuleSourc
         inputs: PerDimension::same(declared_input_slots(&declared).unwrap()),
         attributes: attributes
             .iter()
-            .map(|attribute| DeclaredAttribute {
-                id: id(attribute),
-                public: false,
-            })
+            .map(|attribute| DeclaredAttribute::custom(id(attribute), false))
+            .chain(crate::particles::declared_roles_of(wgsl))
             .collect(),
         multiply: Vec::new(),
         add: Vec::new(),
@@ -859,4 +855,46 @@ fn init() -> InitOut { return InitOut(3.4028235e38, 0.5 * dt()); }
         rule.stage(StageKind::Init).unwrap().constant_writes,
         vec![(Field::Role(ElementRole::Lifetime), f64::from(f32::MAX))]
     );
+}
+
+const TINT: &str = r"
+struct EvolveOut { color: vec4<f32> }
+fn evolve() -> EvolveOut { return EvolveOut(vec4<f32>(1.0)); }
+";
+
+const FADE_TO_ONE: &str = r"
+struct EvolveOut { opacity: f32 }
+fn evolve() -> EvolveOut { return EvolveOut(1.0); }
+";
+
+/// A colour has a space and an alpha its WGSL type does not say: a rule naming `color` declares
+/// them, or is refused, the error naming the field.
+#[test]
+fn a_rule_naming_a_colour_it_declares_no_encoding_of_is_refused() {
+    let mut undeclared = source(TINT, &[], &[]);
+    undeclared.attributes.clear();
+    let error = reflect_rule(&undeclared).unwrap_err().to_string();
+    assert!(error.contains("`color`"), "{error}");
+    assert!(reflect_rule(&source(TINT, &[], &[])).is_ok());
+}
+
+#[test]
+fn a_declared_role_no_stage_names_or_a_public_one_is_refused() {
+    let mut unread = source(FADE_TO_ONE, &[], &[]);
+    unread.attributes = declared_roles_of("color: ");
+    assert!(reflect_rule(&unread).is_err());
+    let mut public = source(TINT, &[], &[]);
+    public.attributes[0].public = true;
+    assert!(reflect_rule(&public).is_err());
+}
+
+/// An opacity is a number in a shader: declaring a unit of it is refused.
+#[test]
+fn a_role_without_an_encoding_choice_declares_none() {
+    let mut declared = source(FADE_TO_ONE, &[], &[]);
+    declared.attributes = vec![DeclaredAttribute {
+        unit: Some(slots::AngleUnit::Degrees),
+        ..DeclaredAttribute::custom(ElementRole::Opacity.slot_id(), false)
+    }];
+    assert!(reflect_rule(&declared).is_err());
 }

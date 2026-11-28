@@ -170,6 +170,10 @@ pub enum AngleUnit {
 impl AngleUnit {
     /// `angle`, in this unit, in `to`.
     pub fn converted(self, angle: f64, to: AngleUnit) -> f64 {
+        // As it is in its own unit, which the factor would round.
+        if self == to {
+            return angle;
+        }
         angle * to.per_turn() / self.per_turn()
     }
 

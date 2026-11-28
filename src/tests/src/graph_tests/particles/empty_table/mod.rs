@@ -15,7 +15,7 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use runtime::{NodeId, UiNodePath};
-use slots::{ElementRole, Member, Role, SlotId, SlotType, Table, TypeKind};
+use slots::{ElementRole, Member, Role, Shape, SimpleType, SlotId, SlotType, Table, TypeKind};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -102,14 +102,19 @@ fn empty_table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>,
     let column = |id: &str, kind, role| -> Result<Member> {
         Ok(Member {
             id: SlotId::new(id)?,
-            slot_type: SlotType::column_of(kind),
+            slot_type: match kind {
+                TypeKind::Color => {
+                    SlotType::Simple(SimpleType::shaped(kind, Shape::Buffer).with_alpha())
+                }
+                _ => SlotType::column_of(kind),
+            },
             role: Some(Role::Element(role)),
         })
     };
     let table = Table::new(
         vec![
             column("at", TypeKind::Vector2, ElementRole::Position)?,
-            column("tint", TypeKind::Vector4, ElementRole::Color)?,
+            column("tint", TypeKind::Color, ElementRole::Color)?,
         ],
         vec![],
     )?;
@@ -120,4 +125,4 @@ fn empty_table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>,
     Ok((graph.add_node(parse), table))
 }
 
-const CSV: &str = "at_x,at_y,tint_x,tint_y,tint_z,tint_w\n";
+const CSV: &str = "at_x,at_y,tint_r,tint_g,tint_b,tint_a\n";

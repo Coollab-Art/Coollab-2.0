@@ -7,7 +7,7 @@ use crate::pin::{
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::input_pin::InputPin as OpInputPin;
 use runtime::operations::prelude::*;
-use slots::Encoding;
+use slots::{Encoding, SlotType};
 use utils::{Result, internal_error};
 
 /// A column of `element`s on the GPU, as many as `length` says, its content
@@ -102,7 +102,7 @@ impl BufferLengthSlot {
 
 impl DynOutputNode for DtnUninitializedBuffer {
     fn data_type(&self) -> DataType {
-        DataType::column_of(self.element.kind())
+        DataType::Slot(SlotType::column_holding(&self.element))
     }
 }
 

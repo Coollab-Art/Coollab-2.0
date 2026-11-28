@@ -198,7 +198,15 @@ fn binding_resource(
     // A depth texture takes a `Depth` producer and any other texture an
     // image of any kind: see `127-Depth Texture Type.md`.
     let declared_data_type = data_type_of_binding(ty, slot.storage)?;
-    if !connects(&data_type, &declared_data_type) {
+    // A column of colours with alpha or without: bound converted into what the shader declares
+    // (`BufferData::to_gpu_buffer`), an alpha of 1 gained.
+    let column_kind = |data_type: &DataType| match data_type {
+        DataType::Slot(slot_type) => slot_type.column_type().map(|column| *column.kind()),
+        DataType::Plumbing { .. } | DataType::AnyImage { .. } => None,
+    };
+    let same_column = column_kind(&data_type).is_some_and(|kind| kind.is_color())
+        && column_kind(&data_type) == column_kind(&declared_data_type);
+    if !same_column && !connects(&data_type, &declared_data_type) {
         return Err(internal_error!(
             "kind mismatch: the layout wants {ty:?}, fed by a {declared_data_type:?} producer, got a {data_type:?} producer"
         ));

@@ -18,7 +18,7 @@ use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{ElementRole, Member, Role, SlotId, SlotType, Table, TypeKind};
+use slots::{ElementRole, Member, Role, Shape, SimpleType, SlotId, SlotType, Table, TypeKind};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -118,14 +118,20 @@ fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)
     let column = |id: &str, kind, role: Option<ElementRole>| -> Result<Member> {
         Ok(Member {
             id: SlotId::new(id)?,
-            slot_type: SlotType::column_of(kind),
+            slot_type: match kind {
+                // Colours with alpha, in sRGB as a CSV's are.
+                TypeKind::Color => {
+                    SlotType::Simple(SimpleType::shaped(kind, Shape::Buffer).with_alpha())
+                }
+                _ => SlotType::column_of(kind),
+            },
             role: role.map(Role::Element),
         })
     };
     let table = Table::new(
         vec![
             column("at", TypeKind::Vector2, Some(ElementRole::Position))?,
-            column("tint", TypeKind::Vector4, Some(ElementRole::Color))?,
+            column("tint", TypeKind::Color, Some(ElementRole::Color))?,
             column("weight", TypeKind::Number, None)?,
         ],
         vec![],
@@ -138,7 +144,7 @@ fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)
 }
 
 // The image spans -1 to 1 vertically, and wider horizontally.
-const CSV: &str = r"at_x,at_y,tint_x,tint_y,tint_z,tint_w,weight
+const CSV: &str = r"at_x,at_y,tint_r,tint_g,tint_b,tint_a,weight
 -1.2,0.5,1,0.3,0.2,1,1
 -0.6,-0.2,1,0.8,0.2,1,2
 0,0.6,0.3,1,0.3,1,3

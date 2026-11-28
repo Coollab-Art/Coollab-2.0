@@ -3,7 +3,7 @@
 use super::bindings::{Access, Bindings};
 use super::roles::column_playing;
 use super::shape::shape_member_of;
-use super::{Dimension, ParticleShape, attribute_wgsl_type, role_default_wgsl, role_encoding};
+use super::{Dimension, ParticleShape, attribute_wgsl_type, role_default_wgsl};
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
     DtnInitialColorAttachment, DtnMeshPass, TextureReads, UniformFields, enum_position_constant,
@@ -133,8 +133,8 @@ impl TypedDataNode for DtnParticleSprites {
         };
         let mut read = Vec::new();
         for role in READ_ROLES {
-            if let Some(column) = column_playing(&self.table, role, Dimension::Two)? {
-                read.push((role, column.id.clone()));
+            if let Some((column, read_as)) = column_playing(&self.table, role, Dimension::Two)? {
+                read.push((role, column.id.clone(), read_as));
             }
         }
         let rows = {
@@ -183,9 +183,11 @@ impl TypedDataNode for DtnParticleSprites {
                 pass.declare_uniform_field(field, Encoding::Integer(IntWidth::I32), None)?;
                 pass.input_pin(field)?.connect(position)?;
             }
-            for (role, id) in &read {
-                pass.input_pin(role.slot_id().as_str())?
-                    .connect(member(graph, id)?)?;
+            // Each in the encoding it declares: a colour in linear light, its alpha straight.
+            for (role, id, read_as) in &read {
+                let name = role.slot_id();
+                pass.declare_storage_element(name.as_str(), *read_as)?;
+                pass.input_pin(name.as_str())?.connect(member(graph, id)?)?;
             }
             pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(6))));
             pass.set_instance_end(rows);
@@ -215,14 +217,14 @@ const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
 /// The vertex stage: a quad around each row's shape, its centre and half sides passed in pixels,
 /// unvaried, so the fragment stage measures from its own pixel centre - the same on every GPU,
 /// where an interpolated corner would not be.
-fn vertex_wgsl(read: &[(ElementRole, slots::SlotId)]) -> Result<String> {
+fn vertex_wgsl(read: &[(ElementRole, slots::SlotId, Encoding)]) -> Result<String> {
     let mut bindings = Bindings::new();
     bindings.uniform("parameters", "Parameters");
-    for (role, _) in read {
+    for (role, _, read_as) in read {
         bindings.array(
             Access::Read,
             role.slot_id().as_str(),
-            attribute_wgsl_type(role_encoding(*role, Dimension::Two))?,
+            attribute_wgsl_type(*read_as)?,
         );
     }
     let mut wgsl = String::from(
@@ -234,7 +236,7 @@ fn vertex_wgsl(read: &[(ElementRole, slots::SlotId)]) -> Result<String> {
     let mut values = String::new();
     for role in READ_ROLES {
         let name = role.slot_id();
-        let value = if read.iter().any(|(read_role, _)| *read_role == role) {
+        let value = if read.iter().any(|(read_role, _, _)| *read_role == role) {
             format!("{name}[instance]")
         } else {
             role_default_wgsl(role, Dimension::Two)?

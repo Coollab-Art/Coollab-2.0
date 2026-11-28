@@ -938,7 +938,7 @@ fn rule_with(wgsl: &str, edit: impl FnOnce(&mut ParticleRuleSource)) -> Reflecte
     let mut source = ParticleRuleSource {
         wgsl: wgsl.to_owned(),
         inputs: PerDimension::same(Vec::new()),
-        attributes: Vec::new(),
+        attributes: crate::particles::declared_roles_of(wgsl),
         multiply: Vec::new(),
         add: Vec::new(),
         hard: false,
@@ -996,10 +996,7 @@ fn system<'a>(rules: Vec<RuleInstance<'a>>, populations: Vec<Population>) -> Sys
 }
 
 fn attribute(id: &str, public: bool) -> DeclaredAttribute {
-    DeclaredAttribute {
-        id: slot(id),
-        public,
-    }
+    DeclaredAttribute::custom(slot(id), public)
 }
 
 fn id(counter: u64) -> UiNodePath {

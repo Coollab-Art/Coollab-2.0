@@ -7,9 +7,11 @@ Colours every newborn particle with a colour of its own, picked at random betwee
 ```json5
 {
     inputs: [
-        {id: "first", label: "First", type: {kind: "Color", with_alpha: true}, default: {r: 1, g: 0.8, b: 0.2, a: 1}},
-        {id: "second", label: "Second", type: {kind: "Color", with_alpha: true}, default: {r: 0.9, g: 0.1, b: 0.3, a: 1}},
+        {id: "first", label: "First", type: {kind: "Color", with_alpha: true}, default: {r: 1, g: 0.8, b: 0.2, a: 1}, space: "LinearSrgb", alpha: "Straight"},
+        {id: "second", label: "Second", type: {kind: "Color", with_alpha: true}, default: {r: 0.9, g: 0.1, b: 0.3, a: 1}, space: "LinearSrgb", alpha: "Straight"},
     ],
+    // Read and written in linear light, where colours blend as light does.
+    attributes: [{id: "color", space: "LinearSrgb", alpha: "Straight"}],
 }
 ```
 

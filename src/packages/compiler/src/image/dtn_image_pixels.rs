@@ -1,7 +1,8 @@
 use super::position_of_texel_wgsl;
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::gpu_helpers::{
-    DtnAllInOneComputePass, TextureReads, enum_position_constants_wgsl, enum_position_pin,
+    DtnAllInOneComputePass, TextureReads, UniformFields, enum_position_constants_wgsl,
+    enum_position_pin,
 };
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
@@ -9,9 +10,10 @@ use runtime::gpu::texel_conversion::luminance_wgsl;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
-    Accepts, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding, EnumValueBridge,
-    FloatWidth, IntWidth, Member, OutputSlotContract, Produces, ResolvedConversion, Role, Rounding,
-    Shape, SimpleType, SlotId, SlotType, Table, WireReading, linear_float_image_encoding,
+    Accepts, AlphaEncoding, Bundle, BundleContract, ColorRange, ColorSpace, ColorStorage,
+    ElementRole, Encoding, EnumValueBridge, FloatWidth, IntWidth, Member, OutputSlotContract,
+    Produces, ResolvedConversion, Role, Rounding, SimpleType, SlotId, SlotType, Table, WireReading,
+    linear_float_image_encoding,
 };
 use utils::{OptionExt, Result};
 
@@ -37,7 +39,6 @@ pub enum KeepPixelsBy {
 /// Made on the GPU, its rows counted there: a kernel counts each row's kept pixels, another
 /// writes each row's from where the rows above end. The order is fixed, so a particle born of a
 /// row draws the same random numbers on every run (`284-Image Inputs and Image Pixels.md`).
-// TODO(Particles) `color` a Color column, once the colour role holds one rather than a Vector4.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnImagePixels {
@@ -61,7 +62,11 @@ const COLUMNS: [(ElementRole, Encoding, &str); 2] = [
     ),
     (
         ElementRole::Color,
-        Encoding::Vector4(FloatWidth::F32),
+        Encoding::Color {
+            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Straight,
+        },
         "colors",
     ),
 ];
@@ -94,7 +99,7 @@ impl DtnImagePixels {
         let columns = (COLUMNS.iter())
             .map(|(role, encoding, _)| Member {
                 id: role.slot_id(),
-                slot_type: SlotType::column_of(encoding.kind()),
+                slot_type: SlotType::column_holding(encoding),
                 role: Some(Role::Element(*role)),
             })
             .collect();
@@ -107,7 +112,7 @@ impl DtnImagePixels {
             .map(|(role, encoding, _)| {
                 OutputSlotContract::column(
                     role.slot_id(),
-                    SimpleType::shaped(encoding.kind(), Shape::Buffer),
+                    SimpleType::column_holding(encoding),
                     Produces::Fixed(*encoding),
                 )
                 .with_role(Role::Element(*role))
@@ -215,6 +220,7 @@ impl TypedDataNode for DtnImagePixels {
             for (_, encoding, binding) in COLUMNS {
                 // Sized to the capacity; only the first `pixel_count` rows are written.
                 let zeroed = DtnZeroedBuffer::new(encoding, BufferLengthSlot::count(capacity))?;
+                pass.declare_storage_element(binding, encoding)?;
                 pass.input_pin(binding)?.connect(graph.add_node(zeroed))?;
                 pass.buffer_counted_by(binding, PIXEL_COUNT_BINDING)?;
             }

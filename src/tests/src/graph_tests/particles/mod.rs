@@ -7,6 +7,42 @@
 
 use crate::graph_tests;
 
+/// A Table of type `table` with no row: each column an empty buffer of the encoding a particle
+/// system stores it in - a role's, else what a Table's column of its type holds - for the branch
+/// of a readback with no particle. Not a CSV of its header alone: a CSV holds no duration nor
+/// opacity.
+fn no_rows(table: &slots::Table) -> crate::Result<compiler::data_graph::DataGraph> {
+    use compiler::data_graph::DataGraph;
+    use compiler::ir::{BufferLengthSlot, DtnBundle, DtnZeroedBuffer};
+    use compiler::particles::{Dimension, role_encoding};
+    use compiler::pin::InputPinGroup;
+    use slots::{Bundle, ElementRole, Role};
+    use strum::IntoEnumIterator;
+    let mut graph = DataGraph::new();
+    let mut bundle = DtnBundle::new(Bundle::clone(table));
+    for column in table.columns() {
+        let column_type = column.slot_type.column_type().expect("a Table's column");
+        // A role's, or a column of a role's kind renamed: a lifetime read as `first`.
+        let stored_as = |role| role_encoding(role, Dimension::Two);
+        let encoding = match column.role {
+            Some(Role::Element(role)) => stored_as(role),
+            _ => match (ElementRole::iter().map(stored_as))
+                .find(|stored| stored.kind() == *column_type.kind())
+            {
+                Some(stored) => stored,
+                None => column_type.column_encoding()?,
+            },
+        };
+        let empty = DtnZeroedBuffer::new(encoding, BufferLengthSlot::elements(0))?;
+        bundle
+            .input_pin(column.id.as_str())?
+            .connect(graph.add_node(empty))?;
+    }
+    let empty = graph.add_node(bundle);
+    graph.set_output(empty);
+    Ok(graph)
+}
+
 graph_tests!(
     attractor {
         test_first_run,

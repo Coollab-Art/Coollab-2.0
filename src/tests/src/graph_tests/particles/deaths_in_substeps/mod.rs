@@ -101,12 +101,5 @@ fn sorted_by_id(table: &Table, table_type: DataType) -> Result<DataGraph> {
 
 /// A `table` of no row.
 fn empty(table: &Table) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
-    let mut parse = DtnParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(b"element_id,age".to_vec()))));
-    let empty = graph.add_node(parse);
-    graph.set_output(empty);
-    Ok(graph)
+    super::no_rows(table)
 }

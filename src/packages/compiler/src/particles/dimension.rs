@@ -1,6 +1,6 @@
 //! The space a particle system lives in, and what differs in each.
 
-use slots::{Encoding, FloatWidth};
+use slots::{AngleUnit, Encoding, FloatWidth};
 
 /// The space a particle system lives in. Rules are written against the aliases `Vec` and
 /// `Rotation`, which each dimension binds.
@@ -25,7 +25,7 @@ impl Dimension {
         }
     }
 
-    /// The WGSL declaring `Vec` and `Rotation` (an angle in 2D, a quaternion in 3D).
+    /// The WGSL declaring `Vec` and `Rotation` (an angle in radians in 2D, a quaternion in 3D).
     pub fn aliases_wgsl(self) -> &'static str {
         match self {
             Dimension::Two => {
@@ -50,7 +50,11 @@ alias Rotation = vec4<f32>;
 
     pub(super) fn rotation_encoding(self) -> Encoding {
         match self {
-            Dimension::Two => Encoding::Number(FloatWidth::F32),
+            Dimension::Two => Encoding::Rotation2D {
+                width: FloatWidth::F32,
+                unit: AngleUnit::Radians,
+            },
+            // A quaternion, which has no unit.
             Dimension::Three => Encoding::Vector4(FloatWidth::F32),
         }
     }

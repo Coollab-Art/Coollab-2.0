@@ -472,6 +472,54 @@ pub(crate) fn encoding_of_value_type(inner: &naga::ir::TypeInner) -> Option<Enco
     })
 }
 
+/// The encoding a shader's type holds a value of `encoding` in, the meaning of its numbers aside
+/// (a colour's space, an angle's unit): what [`encoding_of_value_type`] reflects of the type
+/// declaring it. `None` for an encoding no 32-bit shader type holds.
+pub fn shader_layout_of(encoding: &Encoding) -> Option<Encoding> {
+    use FloatWidth::F32;
+    let number = Encoding::Number(F32);
+    Some(match *encoding {
+        Encoding::Number(F32)
+        | Encoding::Integer(IntWidth::I32 | IntWidth::U32)
+        | Encoding::Vector2(F32)
+        | Encoding::Vector3(F32)
+        | Encoding::Vector4(F32)
+        | Encoding::IntVector2(IntWidth::I32 | IntWidth::U32)
+        | Encoding::IntVector3(IntWidth::I32 | IntWidth::U32)
+        | Encoding::IntVector4(IntWidth::I32 | IntWidth::U32)
+        | Encoding::Matrix3(F32)
+        | Encoding::Matrix4(F32) => *encoding,
+        Encoding::Normalized(slots::NormalizedWidth::F32)
+        | Encoding::Frequency(F32)
+        | Encoding::RelativeDepth(F32)
+        | Encoding::Angle { width: F32, .. }
+        | Encoding::Rotation2D { width: F32, .. }
+        | Encoding::Length { width: F32, .. }
+        | Encoding::Duration(slots::TimeEncoding::Seconds(F32))
+        | Encoding::TimePoint(slots::TimeEncoding::Seconds(F32)) => number,
+        Encoding::Color {
+            storage: slots::ColorStorage::Float { width: F32, .. },
+            alpha: slots::AlphaEncoding::Straight | slots::AlphaEncoding::Premultiplied,
+            ..
+        }
+        | Encoding::Radiance {
+            width: F32,
+            alpha: slots::AlphaEncoding::Straight | slots::AlphaEncoding::Premultiplied,
+            ..
+        } => Encoding::Vector4(F32),
+        Encoding::Direction2D(F32)
+        | Encoding::Position2D { width: F32, .. }
+        | Encoding::Displacement2D { width: F32, .. }
+        | Encoding::Size2D { width: F32, .. } => Encoding::Vector2(F32),
+        Encoding::Direction3D {
+            storage: slots::DirectionStorage::Float(F32),
+            ..
+        }
+        | Encoding::Position3D { width: F32, .. } => Encoding::Vector3(F32),
+        _ => return None,
+    })
+}
+
 /// What the shader may do with a storage texture: read it, write it, or both.
 fn storage_access(access: naga::ir::StorageAccess) -> wgpu::StorageTextureAccess {
     let loads = access.contains(naga::ir::StorageAccess::LOAD);

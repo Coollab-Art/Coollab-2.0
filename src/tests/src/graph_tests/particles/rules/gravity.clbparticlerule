@@ -6,7 +6,7 @@ Pulls every particle toward a direction, by the same force whatever its mass: do
 {
     inputs: [
         {id: "strength", label: "Strength", type: {kind: "Number"}, default: 9.81},
-        {id: "direction", label: "Direction", type: {kind: "Direction"}, default: [0, -1]},
+        {id: "direction", label: "Direction", type: {kind: "Direction"}, default: [0, -1], space: "World"},
     ],
 }
 ```

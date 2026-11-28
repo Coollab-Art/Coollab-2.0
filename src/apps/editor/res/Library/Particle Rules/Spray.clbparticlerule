@@ -15,7 +15,7 @@ Tip: add Gravity and Init Lifetime for a fountain.
     inputs: [
         {id: "rate", label: "Rate", type: {kind: "Number"}, default: 60, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
         {id: "origin", label: "Origin", type: {kind: "Vector"}, default: [0, -0.8]},
-        {id: "direction", label: "Direction", type: {kind: "Direction"}, default: [0, 1]},
+        {id: "direction", label: "Direction", type: {kind: "Direction"}, default: [0, 1], space: "World"},
         // TODO(Particles) an exact cone, once an input can be an `Angle`.
         {id: "spread", label: "Spread", type: {kind: "Number"}, default: 0.3, domain: {min: {Inclusive: 0}, max: {Inclusive: 1}}},
         {id: "speed", label: "Speed", type: {kind: "Number"}, default: 1.5},

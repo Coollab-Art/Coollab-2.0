@@ -10,10 +10,15 @@ use crate::image::uv_of_position_wgsl;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
 use runtime::UiNodePath;
 use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
-use runtime::gpu::texel_conversion::luminance_wgsl;
-use slots::prelude::{ColorValue, Value};
-use slots::{BoolWidth, Encoding, InputSlot, NormalizedWidth, Shape, SlotType};
-use utils::{OptionExt, Result, ResultExt, stable_hash, unsupported_error, user_error};
+use runtime::gpu::texel_conversion::{TexelConversion, luminance_wgsl};
+use slots::prelude::{AngleValue, ColorValue, FrequencyValue, Rotation2DValue, Value};
+use slots::{
+    AngleUnit, BoolWidth, ColorLosses, Encoding, FloatWidth, InputSlot, NormalizedWidth, Shape,
+    SlotType,
+};
+use utils::{
+    OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
+};
 
 /// The built-in every random draw of rule code goes through, itself or through another built-in
 /// or a helper: a stage calling it draws from its random stream.
@@ -296,9 +301,7 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
             wgsl += &unbound_image_functions_wgsl(id.as_str());
             continue;
         }
-        let default = (input.default.as_ref())
-            .with_internal_context(|| format!("the input `{id}` has no default"))?;
-        let (ty, literal) = typed_literal(default).with_context(|| format!("in input `{id}`"))?;
+        let (ty, literal) = default_literal(input)?;
         wgsl += &format!("fn {id}() -> {ty} {{ return {literal}; }}\n");
     }
     Ok(wgsl)
@@ -324,9 +327,7 @@ pub(super) fn slot_bound_functions_wgsl(
             };
             continue;
         }
-        let default = (input.default.as_ref())
-            .with_internal_context(|| format!("the input `{id}` has no default"))?;
-        let (ty, literal) = typed_literal(default).with_context(|| format!("in input `{id}`"))?;
+        let (ty, literal) = default_literal(input)?;
         let read = match (bound_name(input), ty) {
             (None, _) => literal,
             (Some(field), "bool") => format!("parameters.{field} != 0u"),
@@ -339,10 +340,7 @@ pub(super) fn slot_bound_functions_wgsl(
 
 /// The WGSL type a uniform field holding `input` is declared as.
 pub(super) fn parameter_wgsl_type(input: &InputSlot) -> Result<&'static str> {
-    let id = &input.contract.id;
-    let default = (input.default.as_ref())
-        .with_internal_context(|| format!("the input `{id}` has no default"))?;
-    let (ty, _) = typed_literal(default).with_context(|| format!("in input `{id}`"))?;
+    let (ty, _) = default_literal(input)?;
     Ok(match ty {
         "bool" => "u32",
         ty => ty,
@@ -350,8 +348,11 @@ pub(super) fn parameter_wgsl_type(input: &InputSlot) -> Result<&'static str> {
 }
 
 /// What a uniform field holding `input` stores, when its WGSL type alone does not say it: a
-/// Bool's and an Event's `u32`, a Normalized's `f32`, a Color's `vec4<f32>` - each value's kind,
-/// which a pin typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s Number) would refuse.
+/// Bool's and an Event's `u32`, a Normalized's or a Frequency's `f32`; for a kind with an encoding
+/// choice, the encoding the rule declares its code reads it in (a colour's space and alpha, an
+/// angle's unit), which the uniform write converts a value into (`write_ubo_bytes`) - each value's
+/// kind, which a pin typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s Number) would
+/// refuse.
 // TODO(Particles) an Enum input's `u32`, once a uniform field declares a value kind apart from
 // its encoding's: its pin is an Integer's until then, which an Enum cannot plug.
 pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>> {
@@ -362,14 +363,39 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>>
         Value::Bool(_) => Some(Encoding::Bool(BoolWidth::U32)),
         Value::Event(_) => Some(Encoding::Event(BoolWidth::U32)),
         Value::Normalized(_) => Some(Encoding::Normalized(NormalizedWidth::F32)),
-        // Its channels as they are, as `typed_literal` writes them.
-        Value::Color(_) => Some(ColorValue::ENCODING),
+        Value::Frequency(_) => Some(Encoding::Frequency(FloatWidth::F32)),
+        _ if default.kind().has_encoding_choice() => Some(read_encoding(input)?),
         _ => None,
     })
 }
 
-/// `value` as a WGSL type and a literal of it.
-fn typed_literal(value: &Value) -> Result<(&'static str, String)> {
+/// The encoding `input`'s code reads it in, which its declaration gives what it accepts
+/// (`slots::DeclaredEncoding`).
+fn read_encoding(input: &InputSlot) -> Result<Encoding> {
+    let id = &input.contract.id;
+    (input.contract.simple())
+        .and_then(|simple| simple.accepts.listed(simple.slot_type.kind()))
+        .and_then(|listed| listed.first().copied())
+        .with_internal_context(|| format!("the input `{id}` accepts no encoding of its kind"))
+}
+
+/// The WGSL type `input`'s code reads it as, and a literal of its default in the encoding it
+/// reads it in.
+fn default_literal(input: &InputSlot) -> Result<(&'static str, String)> {
+    let id = &input.contract.id;
+    let default = (input.default.as_ref())
+        .with_internal_context(|| format!("the input `{id}` has no default"))?;
+    let read_as = if default.kind().has_encoding_choice() {
+        Some(read_encoding(input)?)
+    } else {
+        None
+    };
+    typed_literal(default, read_as).with_context(|| format!("in input `{id}`"))
+}
+
+/// `value` as a WGSL type and a literal of it, in `read_as` for a kind with an encoding choice: a
+/// colour in its space and alpha, an angle in its unit, a duration in seconds.
+fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static str, String)> {
     let float = |value: f64| -> Result<String> {
         let narrowed = value as f32;
         if narrowed.is_finite() {
@@ -419,7 +445,24 @@ fn typed_literal(value: &Value) -> Result<(&'static str, String)> {
             };
             (ty, vector(components)?)
         }
-        Value::Color(color) => ("vec4<f32>", vector(&color.channels().map(f64::from))?),
+        Value::Color(color) => {
+            let read_as = read_as.internal_context("a colour read in no encoding")?;
+            let channels =
+                TexelConversion::between(&ColorValue::ENCODING, &read_as, ColorLosses::default())?
+                    .applied_to(color.channels())?;
+            ("vec4<f32>", vector(&channels.map(f64::from))?)
+        }
+        Value::Angle(AngleValue(radians)) | Value::Rotation2D(Rotation2DValue(radians)) => {
+            let unit = match read_as {
+                Some(Encoding::Angle { unit, .. } | Encoding::Rotation2D { unit, .. }) => unit,
+                other => {
+                    return Err(internal_error!("an angle read as {other:?}"));
+                }
+            };
+            ("f32", float(AngleUnit::Radians.converted(*radians, unit))?)
+        }
+        Value::Duration(duration) => ("f32", float(duration.in_seconds_f64())?),
+        Value::Frequency(FrequencyValue(hertz)) => ("f32", float(*hertz)?),
         Value::Enum(option) => {
             let index = (option.as_int())
                 .and_then(|index| u32::try_from(index).ok())
@@ -465,14 +508,62 @@ mod tests {
 
     #[test]
     fn a_default_too_big_for_its_gpu_type_is_refused() {
-        assert!(typed_literal(&Value::Number(NumberValue(1e40))).is_err());
-        assert!(typed_literal(&Value::Integer(IntegerValue(i64::MAX))).is_err());
+        assert!(typed_literal(&Value::Number(NumberValue(1e40)), None).is_err());
+        assert!(typed_literal(&Value::Integer(IntegerValue(i64::MAX)), None).is_err());
+    }
+
+    fn declared(json: &str) -> InputSlot {
+        let declared: Vec<slots::DeclaredInput> =
+            serde_json::from_str(&format!("[{json}]")).unwrap();
+        slots::declared_input_slots(&declared).unwrap().remove(0)
+    }
+
+    fn first_float(literal: &str) -> f32 {
+        let start = literal.find('(').map_or(0, |open| open + 1);
+        let number: String = (literal[start..].chars())
+            .take_while(|character| character.is_ascii_digit() || matches!(character, '.' | '-'))
+            .collect();
+        number.parse().unwrap()
+    }
+
+    /// A rule reads a colour in the space it declares: sRGB 0.5 reaches a linear one as about
+    /// 0.214, in its uniform field as in its default.
+    #[test]
+    fn a_colour_input_reaches_its_code_in_its_declared_space() {
+        let tint = declared(
+            r#"{"id": "tint", "type": {"kind": "Color", "with_alpha": true}, "default": {"r": 0.5, "g": 0.5, "b": 0.5, "a": 1}, "space": "LinearSrgb", "alpha": "Straight"}"#,
+        );
+        let stored = parameter_stored_as(&tint).unwrap().unwrap();
+        assert_eq!(stored.color_space(), Some(slots::ColorSpace::LinearSrgb));
+        let (_, literal) = default_literal(&tint).unwrap();
+        assert!((first_float(&literal) - 0.214).abs() < 1e-3, "{literal}");
+    }
+
+    /// An angle is held in radians; a rule declaring degrees reads it in degrees.
+    #[test]
+    fn an_angle_input_reaches_its_code_in_its_declared_unit() {
+        let turn = declared(
+            r#"{"id": "turn", "type": {"kind": "Angle"}, "default": 3.141592653589793, "unit": "Degrees"}"#,
+        );
+        assert_eq!(
+            parameter_stored_as(&turn).unwrap(),
+            Some(Encoding::Angle {
+                width: FloatWidth::F32,
+                unit: AngleUnit::Degrees
+            })
+        );
+        let (ty, literal) = default_literal(&turn).unwrap();
+        assert_eq!(ty, "f32");
+        assert!((first_float(&literal) - 180.).abs() < 1e-3, "{literal}");
     }
 
     #[test]
     fn a_vector_default_is_one_literal_per_component() {
-        let (ty, literal) =
-            typed_literal(&Value::Vector2(Vector2Value(glam::DVec2::new(0.5, -1.0)))).unwrap();
+        let (ty, literal) = typed_literal(
+            &Value::Vector2(Vector2Value(glam::DVec2::new(0.5, -1.0))),
+            None,
+        )
+        .unwrap();
         assert_eq!(ty, "vec2<f32>");
         assert!(naga::front::wgsl::parse_str(&format!("const c: {ty} = {literal};")).is_ok());
     }

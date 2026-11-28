@@ -121,16 +121,7 @@ fn weights_and_positions(table: &Table, table_type: DataType, kept: &Table) -> R
 
 /// A `table` of no row.
 fn empty(table: &Table) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
-    let mut parse = DtnParseCsv::new(table.clone())?;
-    parse
-        .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(
-            b"weight,position_x,position_y".to_vec(),
-        ))));
-    let empty = graph.add_node(parse);
-    graph.set_output(empty);
-    Ok(graph)
+    super::no_rows(table)
 }
 
 /// The CSV's rows parsed into a Table, and its type.

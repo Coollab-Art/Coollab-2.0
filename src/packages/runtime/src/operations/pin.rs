@@ -540,8 +540,14 @@ impl<Inner: PinType> PinType for DtyOption<Inner> {
 pub struct DtyBuffer<Element>(std::marker::PhantomData<Element>);
 
 impl<Element: ValueKind> WithDataType for DtyBuffer<Element> {
+    /// A colour's with alpha, as its value is (`value_kind_data_type`).
     fn data_type() -> DataType {
-        DataType::column_of(Element::KIND)
+        let column = SimpleType::shaped(Element::KIND, Shape::Buffer);
+        DataType::Slot(SlotType::Simple(if Element::KIND.is_color() {
+            column.with_alpha()
+        } else {
+            column
+        }))
     }
 }
 

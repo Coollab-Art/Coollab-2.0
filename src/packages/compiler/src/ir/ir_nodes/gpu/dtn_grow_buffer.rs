@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPinSpec, OutputPins, TypedAtConstruction, same_as_pin};
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
-use slots::Encoding;
+use slots::{Encoding, SlotType};
 use utils::Result;
 
 /// A column on the GPU whose storage holds at least `capacity` elements: the
@@ -29,8 +29,11 @@ impl DtnGrowBuffer {
         Ok(Self {
             label: None,
             // Copied as it is into the grown one.
-            buffer: InputPin::new_typed("buffer", DataType::column_of(element.kind()))
-                .with_part_accepts(slots::Accepts::any()),
+            buffer: InputPin::new_typed(
+                "buffer",
+                DataType::Slot(SlotType::column_holding(&element)),
+            )
+            .with_part_accepts(slots::Accepts::any()),
             capacity: InputPin::new("capacity"),
         })
     }

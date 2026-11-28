@@ -124,6 +124,7 @@ Writes 1 into `opacity` where a particle has as many neighbours within Reach as 
 {
     inputs: [{id: "reach", type: {kind: "Number"}, default: 0.0625}],
     needs: [{neighbors: {reach: {radius: "reach"}}}],
+    attributes: [{id: "rotation", unit: "Radians"}],
 }
 ```
 
@@ -199,14 +200,5 @@ fn flags_of(particle_table: &Table, particles_type: DataType, flags: &Table) -> 
 /// `table` with no row, which stands in until the readback lands: never in a test, which awaits
 /// it.
 fn empty(table: Table) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
-    let header: Vec<&str> = (table.columns()).map(|column| column.id.as_str()).collect();
-    let bytes = Arc::new(header.join(",").into_bytes());
-    let mut parse = DtnParseCsv::new(table)?;
-    parse
-        .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(bytes)));
-    let empty = graph.add_node(parse);
-    graph.set_output(empty);
-    Ok(graph)
+    super::no_rows(&table)
 }

@@ -70,6 +70,8 @@ fn cell_text(value: &Value, encoding: &Encoding) -> Result<String> {
         Value::Integer(integer) => integer.0.to_string(),
         Value::Bool(bool) => bool_cell_text(bool.0).to_owned(),
         Value::Text(text) => text.0.clone(),
+        // In seconds, as a particle's age and lifetime are stored.
+        Value::Duration(duration) => duration.in_seconds_f64().to_string(),
         Value::Color(color) => {
             let components = color.channels().map(f64::from);
             match csv_components(encoding) {

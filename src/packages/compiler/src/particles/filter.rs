@@ -243,7 +243,7 @@ fn reads_argument(function: &Function, info: &FunctionInfo, index: usize) -> boo
 mod tests {
     use super::*;
     use crate::particles::ui_node_path;
-    use slots::FloatWidth;
+    use slots::{FloatWidth, TimeEncoding};
 
     fn filter(condition: &str) -> ParticleFilter {
         ParticleFilter {
@@ -315,7 +315,7 @@ mod tests {
             [
                 (
                     AttributeKey::Role(ElementRole::Age),
-                    Encoding::Number(FloatWidth::F32)
+                    Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32))
                 ),
                 (
                     AttributeKey::Column(weight),

@@ -149,16 +149,7 @@ fn passed_through(data_type: DataType) -> DataGraph {
 /// `table` with no row, which stands in until the readback lands: never in a test, which awaits
 /// it.
 fn empty(table: Table) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
-    let header: Vec<&str> = (table.columns()).map(|column| column.id.as_str()).collect();
-    let bytes = Arc::new(header.join(",").into_bytes());
-    let mut parse = DtnParseCsv::new(table)?;
-    parse
-        .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(bytes)));
-    let empty = graph.add_node(parse);
-    graph.set_output(empty);
-    Ok(graph)
+    super::no_rows(&table)
 }
 
 const DRAWS: &str = r"```md
