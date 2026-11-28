@@ -13,8 +13,7 @@ pub(crate) use upload::*;
 use crate::counters::Counter;
 use crate::prelude::*;
 use image::GenericImageView;
-use slots::prelude::Value;
-use utils::Clamped;
+use slots::prelude::{ColorValue, Value};
 
 /// An image: what identifies its pixels, their encoding, and the one
 /// representation it was made as - pixels on the CPU, or a texture. Its
@@ -110,25 +109,44 @@ impl ImageData {
         }
     }
 
-    /// A `size`-sized image of one color (0.0-1.0, sRGB, straight alpha),
-    /// built on the CPU and uploaded by its first GPU reader.
-    // TODO(Image) use a custom color type which supports all color spaces and alpha spaces
+    /// A `size`-sized image of one colour, built on the CPU and uploaded by
+    /// its first GPU reader, in an encoding holding it: 8 bits, sRGB with
+    /// straight alpha, for a colour in [0, 1], and as the value holds it
+    /// (`ColorValue::ENCODING`, floats) for one past it, never clamped.
     // TODO(Perf) for large uniforms, clear a GPU texture to the color instead of
     // allocating + uploading a full CPU image.
-    pub fn flat_color(key: Key, r: f32, g: f32, b: f32, a: f32, size: ImageSize) -> Self {
-        let pixel = image::Rgba([
-            (r * 255.).clamped(0., 255.) as u8,
-            (g * 255.).clamped(0., 255.) as u8,
-            (b * 255.).clamped(0., 255.) as u8,
-            (a * 255.).clamped(0., 255.) as u8,
-        ]);
-        Self::from_cpu(
-            key,
-            CpuImage(Arc::new(image::DynamicImage::ImageRgba8(
-                image::RgbaImage::from_pixel(size.width(), size.height(), pixel),
-            ))),
-            Encoding::SRGB_U8_STRAIGHT,
-        )
+    pub fn flat_color(key: Key, color: ColorValue, size: ImageSize) -> Self {
+        let channels = color.channels();
+        let encoding = Self::flat_color_encoding(color);
+        let image = if encoding == Encoding::SRGB_U8_STRAIGHT {
+            // Truncated rather than rounded, as a flat colour always was.
+            let pixel = image::Rgba(channels.map(|channel| (channel * 255.) as u8));
+            image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+                size.width(),
+                size.height(),
+                pixel,
+            ))
+        } else {
+            image::DynamicImage::ImageRgba32F(image::Rgba32FImage::from_pixel(
+                size.width(),
+                size.height(),
+                image::Rgba(channels),
+            ))
+        };
+        Self::from_cpu(key, CpuImage(Arc::new(image)), encoding)
+    }
+
+    /// The encoding `flat_color` holds `color` in.
+    pub fn flat_color_encoding(color: ColorValue) -> Encoding {
+        if color
+            .channels()
+            .iter()
+            .all(|channel| (0. ..=1.).contains(channel))
+        {
+            Encoding::SRGB_U8_STRAIGHT
+        } else {
+            ColorValue::ENCODING
+        }
     }
 
     /// A `size`-sized image of one `value`, stored in `encoding`, of its

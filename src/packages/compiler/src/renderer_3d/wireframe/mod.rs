@@ -2,9 +2,10 @@ use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass, TextureReads};
 use crate::ir::{DtnColorAttachment, DtnConstant, IrGraph};
 use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins};
+use crate::renderer_3d::connect_eye_pos;
 use crate::renderer_3d::model_parsing::MeshData;
 use runtime::operations::prelude::{
-    DataType, DtyColorAttachment, DtyColorImage, DtyImageSize, DtyMatrix4, DtyVector3,
+    DataType, DtyColorAttachment, DtyColorImage, DtyImageSize, DtyMatrix4, DtyPosition3D,
 };
 use runtime::operations::wgpu;
 use slots::Encoding;
@@ -23,7 +24,8 @@ pub struct DtnWireframeRenderer {
     #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
     pub view_proj: InputPin<DtyMatrix4>,
-    pub eye_pos: InputPin<DtyVector3>,
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Position3D))]
+    pub eye_pos: InputPin<DtyPosition3D>,
     meshes: Vec<MeshData>,
 }
 
@@ -60,7 +62,7 @@ impl TypedDataNode for DtnWireframeRenderer {
             ..Default::default()
         };
         pass_template.input_pin("view_proj")?.connect(view_proj)?;
-        pass_template.input_pin("eye_pos")?.connect(eye_pos)?;
+        connect_eye_pos(&mut pass_template, eye_pos)?;
 
         let mut previous_pass: Option<OutputPins> = None;
         for (i, mesh) in self.meshes.into_iter().enumerate() {

@@ -16,6 +16,7 @@ use crate::operations::default_font_system;
 use crate::operations::prelude::DataType;
 use crate::operations::prelude::OperationKind;
 use slots::Encoding;
+use slots::prelude::ColorValue;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -457,10 +458,7 @@ impl Placeholder {
         match self {
             Placeholder::TransparentImage => vec![Data::Image(ImageData::flat_color(
                 self.key().of_output(0),
-                0.,
-                0.,
-                0.,
-                0.,
+                ColorValue::TRANSPARENT,
                 ImageSize::ONE_PIXEL,
             ))],
             Placeholder::BlankImage(encoding) => vec![Data::Image(ImageData::blank(

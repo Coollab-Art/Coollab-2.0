@@ -3,7 +3,9 @@
   {
     "ssim": 0.96, // 0.971 on lavapipe
     "inputs": {
-      "orbit": [12, 0, 75] // [radius, theta_degrees, phi_degrees]
+      "distance": 12,
+      "azimuth": 0, // degrees, from +Z towards +X
+      "elevation": 15 // degrees, above the horizon
     }
   }
 ]

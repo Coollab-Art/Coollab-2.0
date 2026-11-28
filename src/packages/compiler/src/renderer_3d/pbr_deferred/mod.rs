@@ -15,21 +15,24 @@ use crate::pin::{
 use crate::renderer_3d::model_parsing::{
     LightData, MeshData, ModelData, TextureInfo, TextureSource,
 };
+use crate::renderer_3d::{WORLD_POSITION_ENCODING, connect_eye_pos};
+use runtime::gpu::texel_conversion::TexelConversion;
 use runtime::operations::prelude::{
-    DataType, DtyBool, DtyColorAttachment, DtyImageSize, DtyMatrix4, DtyPath, DtySampler,
-    DtyVector3, FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
+    DataType, DtyBool, DtyColorAttachment, DtyImageSize, DtyMatrix4, DtyNumber, DtyPath,
+    DtyPosition3D, DtySampler, FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes,
+    SamplerFilter,
 };
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::prelude::{
-    ColorValue, Direction3DValue, ImageSizeValue, IntegerValue, NormalizedValue, NumberValue,
-    PathValue, RadianceValue, Vector4Value,
+    AngleValue, ColorValue, Direction3DValue, ImageSizeValue, IntegerValue, NormalizedValue,
+    NumberValue, PathValue, Position3DValue, RadianceValue, Vector4Value,
 };
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, ColorAccepts,
-    ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace, DirectionStorage, Encoding,
-    FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part, RadianceParts, RadianceToColor,
-    RadianceUnit, Shape, SimpleType, SlotType, TypeKind,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop, BoolWidth,
+    ColorAccepts, ColorLosses, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
+    DirectionStorage, Encoding, FloatWidth, InheritedRole, NormalizedWidth, Part, RadianceParts,
+    RadianceToColor, RadianceUnit, Shape, SimpleType, SlotType, TypeKind,
 };
 use utils::OptionExt;
 use utils::Result;
@@ -54,11 +57,6 @@ const COMPOSITE_ENCODING: Encoding = Encoding::Radiance {
     width: FloatWidth::F16,
     unit: RadianceUnit::Relative,
     alpha: AlphaEncoding::Straight,
-};
-const WORLD_POSITION_ENCODING: Encoding = Encoding::Position3D {
-    width: FloatWidth::F32,
-    unit: LengthUnit::Meters,
-    space: CoordinateSpace::World,
 };
 /// The material's baked occlusion; above 0 wherever a surface was drawn, so
 /// the SSAO passes read it as coverage too.
@@ -99,13 +97,14 @@ pub struct DtnPbrDeferredRenderer {
     #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
     pub view_proj: InputPin<DtyMatrix4>,
-    pub eye_pos: InputPin<DtyVector3>,
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Position3D))]
+    pub eye_pos: InputPin<DtyPosition3D>,
     pub inv_view_proj: InputPin<DtyMatrix4>,
     pub lighting: InputPin<DtyPath>,
     pub render_skybox: InputPin<DtyBool>,
-    pub ao_radius: InputPin<runtime::operations::prelude::DtyNumber>,
-    pub ao_intensity: InputPin<runtime::operations::prelude::DtyNumber>,
-    pub ao_bias: InputPin<runtime::operations::prelude::DtyNumber>,
+    pub ao_radius: InputPin<DtyNumber>,
+    pub ao_intensity: InputPin<DtyNumber>,
+    pub ao_bias: InputPin<DtyNumber>,
     model_data: ModelData,
 }
 
@@ -299,8 +298,9 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 ..Default::default()
             };
             template.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
+            declare_mesh_attributes(&mut template)?;
             template.input_pin("view_proj")?.connect(view_proj)?;
-            template.input_pin("eye_pos")?.connect(eye_pos)?;
+            connect_eye_pos(&mut template, eye_pos)?;
             Ok(template)
         };
         let mut masked_template = None;
@@ -491,7 +491,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 SamplerAddressModes::default(),
             )))?;
         ssao_pass.input_pin("view_proj")?.connect(view_proj)?;
-        ssao_pass.input_pin("eye_pos")?.connect(eye_pos)?;
+        connect_eye_pos(&mut ssao_pass, eye_pos)?;
         ssao_pass.input_pin("radius")?.connect(ao_radius)?;
         ssao_pass.input_pin("bias")?.connect(ao_bias)?;
         ssao_pass.input_pin("intensity")?.connect(ao_intensity)?;
@@ -621,10 +621,11 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             let mut depth_state = default_depth_stencil_state(DEPTH_FORMAT);
             depth_state.depth_write_enabled = Some(false);
             forward_template.depth_stencil_state = Some(depth_state);
+            declare_mesh_attributes(&mut forward_template)?;
             forward_template
                 .input_pin("view_proj")?
                 .connect(view_proj)?;
-            forward_template.input_pin("eye_pos")?.connect(eye_pos)?;
+            connect_eye_pos(&mut forward_template, eye_pos)?;
 
             for (i, mesh) in transparent_meshes {
                 let mut pass = forward_template.clone();
@@ -691,44 +692,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                         SamplerAddressModes::default(),
                     )))?;
 
-                // Bind dynamic lights for forward pass
-                for (li, l) in self.model_data.lights.iter().enumerate() {
-                    let type_val = IntegerValue(l.light_type.into());
-                    let pos_val = vec4_value(glam::Vec4::new(
-                        l.position[0],
-                        l.position[1],
-                        l.position[2],
-                        0.0,
-                    ));
-                    let dir_val = vec4_value(glam::Vec4::new(
-                        l.direction[0],
-                        l.direction[1],
-                        l.direction[2],
-                        0.0,
-                    ));
-                    let color_val =
-                        vec4_value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
-                    let range_val = NumberValue(l.range.into());
-                    let angles_val = vec4_value(glam::Vec4::new(
-                        l.inner_cone_angle,
-                        l.outer_cone_angle,
-                        0.0,
-                        0.0,
-                    ));
-
-                    pass.input_pin(&format!("light_type_{li}"))?
-                        .connect(graph.add_node(DtnConstant::new(type_val)))?;
-                    pass.input_pin(&format!("light_pos_{li}"))?
-                        .connect(graph.add_node(DtnConstant::new(pos_val)))?;
-                    pass.input_pin(&format!("light_dir_{li}"))?
-                        .connect(graph.add_node(DtnConstant::new(dir_val)))?;
-                    pass.input_pin(&format!("light_color_{li}"))?
-                        .connect(graph.add_node(DtnConstant::new(color_val)))?;
-                    pass.input_pin(&format!("light_range_{li}"))?
-                        .connect(graph.add_node(DtnConstant::new(range_val)))?;
-                    pass.input_pin(&format!("light_angles_{li}"))?
-                        .connect(graph.add_node(DtnConstant::new(angles_val)))?;
-                }
+                connect_lights(graph, &mut pass, &self.model_data.lights)?;
 
                 let vertex_count = mesh.vertex_count();
                 pass.add_baked_vertex_buffer(
@@ -817,19 +781,19 @@ fn generate_light_bindings(active_light_count: usize) -> (String, String) {
 
     for i in 0..active_light_count {
         light_fields.push_str(&format!(
-            "    light_type_{i}: u32,\n    light_pos_{i}: vec4<f32>,\n    light_dir_{i}: vec4<f32>,\n    light_color_{i}: vec4<f32>,\n    light_range_{i}: f32,\n    light_angles_{i}: vec4<f32>,\n"
+            "    light_type_{i}: u32,\n    light_pos_{i}: vec3<f32>,\n    light_dir_{i}: vec3<f32>,\n    light_color_{i}: vec4<f32>,\n    light_range_{i}: f32,\n    light_inner_cone_{i}: f32,\n    light_outer_cone_{i}: f32,\n"
         ));
 
         light_evaluations.push_str(&format!(
             r#"
         if (lights.light_type_{i} != 0u) {{
             Lo += evaluate_punctual_light(
-                lights.light_type_{i}, 
-                lights.light_pos_{i}.xyz, 
-                lights.light_dir_{i}.xyz, 
-                lights.light_color_{i}.xyz, 
-                lights.light_range_{i}, 
-                lights.light_angles_{i}.xy, 
+                lights.light_type_{i},
+                lights.light_pos_{i},
+                lights.light_dir_{i},
+                lights.light_color_{i}.rgb,
+                lights.light_range_{i},
+                vec2<f32>(lights.light_inner_cone_{i}, lights.light_outer_cone_{i}),
                 world_pos, 
                 n, V, albedo, metallic, roughness, F0
             );
@@ -860,7 +824,7 @@ fn skybox_pass(
     env_image: OutputPin<TypedAtConstruction>,
     env_sampler: OutputPin<DtySampler>,
     inv_view_proj: OutputPin<DtyMatrix4>,
-    eye_pos: OutputPin<DtyVector3>,
+    eye_pos: OutputPin<DtyPosition3D>,
     render_skybox: OutputPin<DtyBool>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let mut pass = DtnFullscreenPass::new(
@@ -874,7 +838,7 @@ fn skybox_pass(
     pass.input_pin("t_environment")?.connect(env_image)?;
     pass.input_pin("s_environment")?.connect(env_sampler)?;
     pass.input_pin("inv_view_proj")?.connect(inv_view_proj)?;
-    pass.input_pin("eye_pos")?.connect(eye_pos)?;
+    connect_eye_pos(&mut pass, eye_pos)?;
     pass.declare_uniform_field("render_skybox", Encoding::Bool(BoolWidth::U32), None)?;
     pass.input_pin("render_skybox")?.connect(render_skybox)?;
 
@@ -897,7 +861,7 @@ fn skybox_pass(
 fn lighting_pass(
     graph: &mut IrGraph,
     gbuffer: &OutputPins,
-    eye_pos: OutputPin<DtyVector3>,
+    eye_pos: OutputPin<DtyPosition3D>,
     lights: &[LightData],
     ibl: &IblResources,
     ao_texture: OutputPin<TypedAtConstruction>,
@@ -956,7 +920,7 @@ fn lighting_pass(
         pass.input_pin(&format!("t_{target}"))?
             .connect(gbuffer.output_pin_named(target)?)?;
     }
-    pass.input_pin("eye_pos")?.connect(eye_pos)?;
+    connect_eye_pos(&mut pass, eye_pos)?;
 
     // AO
     pass.input_pin("t_ao")?.connect(ao_texture)?;
@@ -984,49 +948,7 @@ fn lighting_pass(
     pass.input_pin("s_brdf_lut")?
         .connect(ibl.brdf_lut_sampler)?;
 
-    // Feed lights to the lighting pass
-    for (i, l) in lights.iter().enumerate() {
-        let type_val = IntegerValue(l.light_type.into());
-        let pos_val = vec4_value(glam::Vec4::new(
-            l.position[0],
-            l.position[1],
-            l.position[2],
-            0.0,
-        ));
-        let dir_val = vec4_value(glam::Vec4::new(
-            l.direction[0],
-            l.direction[1],
-            l.direction[2],
-            0.0,
-        ));
-        let color_val = vec4_value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
-        let range_val = NumberValue(l.range.into());
-        let angles_val = vec4_value(glam::Vec4::new(
-            l.inner_cone_angle,
-            l.outer_cone_angle,
-            0.0,
-            0.0,
-        ));
-
-        let type_const = graph.add_node(DtnConstant::new(type_val));
-        pass.input_pin(&format!("light_type_{i}"))?
-            .connect(type_const)?;
-        let pos_const = graph.add_node(DtnConstant::new(pos_val));
-        pass.input_pin(&format!("light_pos_{i}"))?
-            .connect(pos_const)?;
-        let dir_const = graph.add_node(DtnConstant::new(dir_val));
-        pass.input_pin(&format!("light_dir_{i}"))?
-            .connect(dir_const)?;
-        let color_const = graph.add_node(DtnConstant::new(color_val));
-        pass.input_pin(&format!("light_color_{i}"))?
-            .connect(color_const)?;
-        let range_const = graph.add_node(DtnConstant::new(range_val));
-        pass.input_pin(&format!("light_range_{i}"))?
-            .connect(range_const)?;
-        let angles_const = graph.add_node(DtnConstant::new(angles_val));
-        pass.input_pin(&format!("light_angles_{i}"))?
-            .connect(angles_const)?;
-    }
+    connect_lights(graph, &mut pass, lights)?;
 
     let composite = {
         let mut composite = DtnColorAttachment::new();
@@ -1049,21 +971,15 @@ fn connect_material(
 ) -> Result<()> {
     let material = &mesh.material;
 
-    // The shader declares both colors as vec4, and a pin wants a producer of its
-    // own type - a Color would need an explicit convert DataNode in between.
+    pass.declare_uniform_field("base_color", MATERIAL_COLOR_ENCODING, None)?;
     pass.input_pin("base_color")?
-        .connect(
-            graph.add_node(DtnConstant::new(vec4_value(glam::Vec4::from_array(
-                material.base_color,
-            )))),
-        )?;
+        .connect(graph.add_node(DtnConstant::new(color_value_of_linear(
+            material.base_color,
+        )?)))?;
+    pass.declare_uniform_field("emissive", RadianceValue::ENCODING, None)?;
+    let [red, green, blue] = material.emissive;
     pass.input_pin("emissive")?
-        .connect(graph.add_node(DtnConstant::new(vec4_value(glam::Vec4::new(
-            material.emissive[0],
-            material.emissive[1],
-            material.emissive[2],
-            1.0,
-        )))))?;
+        .connect(graph.add_node(DtnConstant::new(RadianceValue::new(red, green, blue, 1.0))))?;
     pass.input_pin("metallic")?
         .connect(graph.add_node(DtnConstant::new(NumberValue(material.metallic.into()))))?;
     pass.input_pin("roughness")?
@@ -1103,15 +1019,12 @@ fn connect_material(
         ))))?;
     pass.input_pin("pad0")?
         .connect(graph.add_node(DtnConstant::new(NumberValue(0.0))))?;
+    pass.declare_uniform_field("attenuation_color", MATERIAL_COLOR_ENCODING, None)?;
+    let [red, green, blue] = material.attenuation_color;
     pass.input_pin("attenuation_color")?
-        .connect(
-            graph.add_node(DtnConstant::new(Vector4Value(glam::DVec4::new(
-                material.attenuation_color[0].into(),
-                material.attenuation_color[1].into(),
-                material.attenuation_color[2].into(),
-                0.0,
-            )))),
-        )?;
+        .connect(graph.add_node(DtnConstant::new(color_value_of_linear([
+            red, green, blue, 1.0,
+        ])?)))?;
 
     for (name, texture, pixels) in [
         (
@@ -1391,8 +1304,92 @@ fn flat_fallback_image(
     Ok(graph.add_node(flat))
 }
 
-/// Model data is f32 (that is what the importer produces), while the value
-/// vocabulary is f64 - widen at this one boundary.
-fn vec4_value(value: glam::Vec4) -> Vector4Value {
-    Vector4Value(value.as_dvec4())
+/// A material's colours, as a model file gives them: linear, the alpha
+/// straight (the base colour's blended, or cut out; the attenuation colour,
+/// which has none, at 1). Reflectances, in [0, 1].
+const MATERIAL_COLOR_ENCODING: Encoding = Encoding::Color {
+    storage: ColorStorage::float(FloatWidth::F32, ColorRange::InRange),
+    space: ColorSpace::LinearSrgb,
+    alpha: AlphaEncoding::Straight,
+};
+
+/// A direction in the scene's frame, as a direction value holds it: a light's,
+/// a mesh's normals.
+const WORLD_DIRECTION_ENCODING: Encoding = Encoding::Direction3D {
+    storage: DirectionStorage::Float(FloatWidth::F32),
+    space: CoordinateSpace::World,
+};
+
+/// A spot light's cone angles, in radians, as a model file gives them.
+const CONE_ANGLE_ENCODING: Encoding = Encoding::Angle {
+    width: FloatWidth::F32,
+    unit: AngleUnit::Radians,
+};
+
+/// A colour of a model file, linear with straight alpha, as a colour value
+/// holds it (`ColorValue::ENCODING`); its uniform field converts it back.
+fn color_value_of_linear(channels: [f32; 4]) -> Result<ColorValue> {
+    let linear = Encoding::Color {
+        storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
+        space: ColorSpace::LinearSrgb,
+        alpha: AlphaEncoding::Straight,
+    };
+    let [red, green, blue, alpha] =
+        TexelConversion::between(&linear, &ColorValue::ENCODING, ColorLosses::default())?
+            .applied_to(channels)?;
+    Ok(ColorValue::new(red, green, blue, alpha))
+}
+
+/// Declares what `gbuffer_vertex.wgsl` reads of a mesh: its normals, tangents
+/// and bitangents, which a model's vertices hold in the scene's frame (the
+/// importer bakes its transforms in).
+// TODO(Slots) its positions too, once the length units are designed
+// (`LengthUnit`).
+fn declare_mesh_attributes(pass: &mut DtnMeshPass) -> Result<()> {
+    for attribute in ["normal", "tangent", "bitangent"] {
+        pass.declare_vertex_attribute(attribute, WORLD_DIRECTION_ENCODING)?;
+    }
+    Ok(())
+}
+
+/// Feeds the uniform-backed lights `generate_light_bindings` declares, each
+/// field declared as what it holds.
+fn connect_lights(
+    graph: &mut IrGraph,
+    pass: &mut (impl UniformFields + InputPinGroup),
+    lights: &[LightData],
+) -> Result<()> {
+    for (i, light) in lights.iter().enumerate() {
+        let position = format!("light_pos_{i}");
+        let direction = format!("light_dir_{i}");
+        let color = format!("light_color_{i}");
+        pass.declare_uniform_field(&position, WORLD_POSITION_ENCODING, None)?;
+        pass.declare_uniform_field(&direction, WORLD_DIRECTION_ENCODING, None)?;
+        pass.declare_uniform_field(&color, RadianceValue::ENCODING, None)?;
+        pass.input_pin(&format!("light_type_{i}"))?
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(light.light_type.into()))))?;
+        pass.input_pin(&position)?
+            .connect(graph.add_node(DtnConstant::new(Position3DValue(
+                glam::Vec3::from_array(light.position).as_dvec3(),
+            ))))?;
+        pass.input_pin(&direction)?
+            .connect(graph.add_node(DtnConstant::new(Direction3DValue(
+                glam::Vec3::from_array(light.direction).as_dvec3(),
+            ))))?;
+        let [red, green, blue] = light.color;
+        pass.input_pin(&color)?
+            .connect(graph.add_node(DtnConstant::new(RadianceValue::new(red, green, blue, 1.0))))?;
+        // TODO(Slots) a `Length`, once the length units are designed (`LengthUnit`).
+        pass.input_pin(&format!("light_range_{i}"))?
+            .connect(graph.add_node(DtnConstant::new(NumberValue(light.range.into()))))?;
+        for (name, radians) in [
+            (format!("light_inner_cone_{i}"), light.inner_cone_angle),
+            (format!("light_outer_cone_{i}"), light.outer_cone_angle),
+        ] {
+            pass.declare_uniform_field(&name, CONE_ANGLE_ENCODING, None)?;
+            pass.input_pin(&name)?
+                .connect(graph.add_node(DtnConstant::new(AngleValue(radians.into()))))?;
+        }
+    }
+    Ok(())
 }

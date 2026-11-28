@@ -5,13 +5,20 @@ use runtime::operations::prelude::*;
 use slots::InheritedRole;
 
 /// A view-projection matrix and world-space eye position, from spherical orbit
-/// parameters (distance, azimuth, elevation) around a look-at target.
+/// parameters around a look-at target: `distance` away, turned `azimuth`
+/// around the up axis from +Z towards +X, raised `elevation` above the horizon.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(op = OpOrbitCamera)]
 pub struct DtnOrbitCamera {
     pub label: Option<String>,
-    pub orbit: InputPin<DtyVector3>,
-    pub target: InputPin<DtyVector3>,
+    // TODO(Slots) a `Length`, once the length units are designed (`LengthUnit`).
+    pub distance: InputPin<DtyNumber>,
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Angle))]
+    pub azimuth: InputPin<DtyAngle>,
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Angle))]
+    pub elevation: InputPin<DtyAngle>,
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Position3D))]
+    pub target: InputPin<DtyPosition3D>,
     #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
 }
@@ -28,7 +35,8 @@ impl DtnOrbitCamera {
 #[derive(StaticOutputs)]
 pub struct OrbitCameraOutputs {
     pub view_proj: OutputPin<DtyMatrix4>,
-    pub eye_pos: OutputPin<DtyVector3>,
+    #[output(produces = ::slots::Produces::held_by_value(::slots::TypeKind::Position3D))]
+    pub eye_pos: OutputPin<DtyPosition3D>,
     pub inv_view_proj: OutputPin<DtyMatrix4>,
 }
 

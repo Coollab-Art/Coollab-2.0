@@ -469,15 +469,10 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
 /// returns it unconverted.
 #[test]
 fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
-    let radiance_scene = {
+    let scene_of = |encoding| {
         let mut scene = DataGraph::new();
         let size = scene.render_size();
-        let mut image = DtnUninitializedImage::new(Encoding::radiance(
-            FloatWidth::F16,
-            RadianceUnit::Relative,
-            AlphaEncoding::Premultiplied,
-        ))
-        .unwrap();
+        let mut image = DtnUninitializedImage::new(encoding).unwrap();
         image.size.connect(size);
         let image = scene.add_node(image);
         scene.set_output(image);
@@ -485,8 +480,12 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     };
     let mut graph = DataGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.add_scene(Box::new(radiance_scene));
-    switcher.add_scene(Box::new(scene_declaring("color")));
+    switcher.add_scene(Box::new(scene_of(Encoding::radiance(
+        FloatWidth::F16,
+        RadianceUnit::Relative,
+        AlphaEncoding::Premultiplied,
+    ))));
+    switcher.add_scene(Box::new(scene_of(Encoding::SRGB_U8_STRAIGHT)));
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 

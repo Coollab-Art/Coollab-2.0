@@ -2,13 +2,15 @@ use crate::index_buffer_data::IndexBufferData;
 use crate::prelude::*;
 use crate::text_data::{GlyphInfoMap, TextLayoutData};
 use crate::vertex_buffer_data::VertexBufferData;
+use slots::prelude::ColorValue;
 use utils::ImageSize;
 
 /// Turns a shaped layout plus the atlas's uv rects into the geometry a render
 /// pass draws: one textured quad per glyph, centered in the canvas, with each
 /// glyph's translation / scale / rotation baked into its vertex positions.
 ///
-/// Writes `[position.xy, uv.xy, color.rgba]` per vertex. That interleaving is the
+/// Writes `[position.xy, uv.xy, color.rgba]` per vertex, the colour in
+/// `color_encoding`, which its vertex shader declares. That interleaving is the
 /// one thing tying this op to its shader, and nothing checks it at build time, so
 /// a test in `compiler`'s `text/render_text` pins the layout both sides assume.
 /// See `164-Text Rendering as IR Nodes.md`.
@@ -23,6 +25,8 @@ pub struct OpTextMesher {
     /// The canvas the text is centered in. Fed by the render size parameter - an op never
     /// reads the render size ambiently.
     pub render_size: InputPin<DtyImageSize>,
+    /// What the vertex shader reads a glyph's colour as.
+    pub color_encoding: Encoding,
 }
 
 impl Execute for OpTextMesher {
@@ -31,7 +35,12 @@ impl Execute for OpTextMesher {
         let glyph_info = ctx.resolve(&self.glyph_info)?;
         let render_size = ctx.resolve(&self.render_size)?.0;
 
-        let (vertices, indices) = build_geometry(&layout, &glyph_info, render_size);
+        let color = TexelConversion::between(
+            &ColorValue::ENCODING,
+            &self.color_encoding,
+            ColorLosses::default(),
+        )?;
+        let (vertices, indices) = build_geometry(&layout, &glyph_info, render_size, &color)?;
 
         let vertex_buffer =
             ctx.upload_buffer(wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&vertices))?;
@@ -70,8 +79,8 @@ impl OpTraits for OpTextMesher {
 /// `[position.xy, uv.xy, color.rgba]`.
 const FLOATS_PER_VERTEX: usize = 8;
 
-/// The quads, in clip space. A free function so the whole mapping is testable
-/// without a GPU.
+/// The quads, in clip space, each glyph's colour, a `ColorValue`'s, converted
+/// by `color`. A free function so the whole mapping is testable without a GPU.
 ///
 /// Always `u32` indices, whatever the glyph count - see
 /// `164-Text Rendering as IR Nodes.md`.
@@ -79,7 +88,8 @@ fn build_geometry(
     layout: &TextLayoutData,
     glyph_info: &GlyphInfoMap,
     render_size: ImageSize,
-) -> (Vec<f32>, Vec<u32>) {
+    color: &TexelConversion,
+) -> Result<(Vec<f32>, Vec<u32>)> {
     let canvas_width = render_size.width().max(1) as f32;
     let canvas_height = render_size.height().max(1) as f32;
     // Center the laid-out text in the canvas.
@@ -120,6 +130,7 @@ fn build_geometry(
             )
         };
 
+        let glyph_color = color.applied_to(glyph.color)?;
         let base_index = (vertices.len() / FLOATS_PER_VERTEX) as u32;
         // Two triangles over the corners in top-left, bottom-left, bottom-right,
         // top-right order; `info.uv` is `[u0, v0, u1, v1]`.
@@ -134,7 +145,7 @@ fn build_geometry(
         ] {
             vertices.extend_from_slice(&[to_clip_x(x), to_clip_y(y)]);
             vertices.extend_from_slice(&uv);
-            vertices.extend_from_slice(&glyph.color);
+            vertices.extend_from_slice(&glyph_color);
         }
         indices.extend_from_slice(&[
             base_index,
@@ -145,7 +156,7 @@ fn build_geometry(
             base_index + 3,
         ]);
     }
-    (vertices, indices)
+    Ok((vertices, indices))
 }
 
 #[cfg(test)]
@@ -205,7 +216,9 @@ mod tests {
             &one_glyph_layout(),
             &atlas_holding_the_glyph(),
             ImageSize::new(10, 20).unwrap(),
-        );
+            &TexelConversion::default(),
+        )
+        .unwrap();
 
         assert_eq!(vertices.len(), 4 * FLOATS_PER_VERTEX);
         let positions: Vec<(f32, f32)> = vertices
@@ -227,7 +240,9 @@ mod tests {
             &one_glyph_layout(),
             &GlyphInfoMap::new(),
             ImageSize::new(10, 20).unwrap(),
-        );
+            &TexelConversion::default(),
+        )
+        .unwrap();
         assert!(vertices.is_empty());
         assert!(indices.is_empty());
     }
@@ -243,7 +258,9 @@ mod tests {
             &layout,
             &GlyphInfoMap::new(),
             ImageSize::new(64, 64).unwrap(),
-        );
+            &TexelConversion::default(),
+        )
+        .unwrap();
         assert!(vertices.is_empty());
         assert!(indices.is_empty());
     }

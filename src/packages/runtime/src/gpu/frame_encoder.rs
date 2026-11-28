@@ -349,6 +349,7 @@ pub(crate) fn padded_bytes_per_row(bytes_per_row: u32) -> u32 {
 mod tests {
     use super::*;
     use crate::Runtime;
+    use slots::prelude::ColorValue;
 
     /// What a frame would publish is written by its commands: when the
     /// submit fails they never ran, and nothing is published, not even by
@@ -365,10 +366,7 @@ mod tests {
                 key,
                 Data::Image(ImageData::flat_color(
                     key,
-                    1.,
-                    0.,
-                    0.,
-                    1.,
+                    ColorValue::new(1., 0., 0., 1.),
                     ImageSize::ONE_PIXEL,
                 )),
             )),

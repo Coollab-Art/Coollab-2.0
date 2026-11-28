@@ -13,7 +13,7 @@ pub fn flat_color_image(
     size: OutputPin<DtyImageSize>,
     color: ColorValue,
 ) -> OutputPin<DtyColorImage> {
-    let mut flat_color = DtnFlatColorImage::new();
+    let mut flat_color = DtnFlatColorImage::of_constant(color);
     flat_color
         .color
         .connect(graph.add_node(DtnConstant::new(color)));

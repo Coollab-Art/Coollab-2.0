@@ -8,7 +8,11 @@ use std::pin::Pin;
 use std::task::Context;
 
 fn red(key: u8) -> ImageData {
-    ImageData::flat_color(Key::of(&key), 1., 0., 0., 1., ImageSize::new(4, 4).unwrap())
+    ImageData::flat_color(
+        Key::of(&key),
+        ColorValue::new(1., 0., 0., 1.),
+        ImageSize::new(4, 4).unwrap(),
+    )
 }
 
 /// The upload is the key's, not the image's: within a frame, and once
@@ -138,10 +142,7 @@ fn an_image_is_converted_only_to_an_encoding_it_is_not_in() {
     in_frame(&runtime, &store, 1, |ctx| {
         let image = ImageData::flat_color(
             Key::of(&1u8),
-            1.,
-            0.,
-            0.,
-            0.5,
+            ColorValue::new(1., 0., 0., 0.5),
             ImageSize::new(4, 4).unwrap(),
         );
         let same = image
@@ -868,6 +869,21 @@ fn light_is_scaled_into_nits() {
     let expected = |relative: f32| relative * slots::REFERENCE_WHITE_IN_NITS * 255.;
     assert!((f32::from(red) - expected(0.002)).abs() <= 1., "{red}");
     assert!((f32::from(green) - expected(0.001)).abs() <= 1., "{green}");
+}
+
+/// A flat colour past 1 is held as its value holds it, not clamped into the
+/// 8 bits one in [0, 1] takes.
+#[test]
+fn a_flat_colour_image_keeps_an_overshoot() {
+    let size = ImageSize::ONE_PIXEL;
+    let in_range = ImageData::flat_color(Key::of(&1u8), ColorValue::new(1., 0.5, 0., 1.), size);
+    assert_eq!(in_range.encoding(), &Encoding::SRGB_U8_STRAIGHT);
+    let overshooting = ImageData::flat_color(Key::of(&2u8), ColorValue::new(2., 0.5, 0., 1.), size);
+    assert_eq!(overshooting.encoding(), &ColorValue::ENCODING);
+    let ImageContent::Cpu(cpu) = &overshooting.content else {
+        panic!("a flat colour is made on the CPU");
+    };
+    assert_eq!(cpu.0.to_rgba32f().get_pixel(0, 0).0, [2., 0.5, 0., 1.]);
 }
 
 /// A `Color` overshooting, read where only [0, 1] is, is clamped in

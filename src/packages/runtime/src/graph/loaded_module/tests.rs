@@ -365,6 +365,7 @@ fn flat_color(color: Operand, size: Operand) -> Operation {
     Operation::FlatColorImage(OpFlatColorImage {
         color: InputPin::new(color),
         size: InputPin::new(size),
+        declared_encoding: None,
     })
 }
 

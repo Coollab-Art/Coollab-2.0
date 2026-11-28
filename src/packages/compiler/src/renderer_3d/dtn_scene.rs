@@ -4,9 +4,9 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::renderer_3d::model_parsing::parse_model;
 use crate::renderer_3d::pbr_deferred::DtnPbrDeferredRenderer;
 use runtime::operations::prelude::{
-    DataType, DtyBool, DtyImageSize, DtyNumber, DtyPath, DtyVector3,
+    DataType, DtyAngle, DtyBool, DtyImageSize, DtyNumber, DtyPath, DtyPosition3D,
 };
-use slots::prelude::{BoolValue, NumberValue, PathValue, Value, Vector3Value};
+use slots::prelude::{BoolValue, NumberValue, PathValue, Value};
 use slots::{InheritedRole, SimpleType, SlotType, TypeKind};
 use std::path::PathBuf;
 use utils::Result;
@@ -20,10 +20,18 @@ pub struct DtnScene {
     pub label: Option<String>,
     #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
-    /// Distance, azimuth, elevation - where the camera sits around `target`.
-    pub orbit: InputPin<DtyVector3>,
+    /// How far the camera sits from `target` (`DtnOrbitCamera`).
+    // TODO(Slots) a `Length`, once the length units are designed (`LengthUnit`).
+    pub distance: InputPin<DtyNumber>,
+    /// The camera turned around the up axis, from +Z towards +X.
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Angle))]
+    pub azimuth: InputPin<DtyAngle>,
+    /// The camera raised above the horizon.
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Angle))]
+    pub elevation: InputPin<DtyAngle>,
     /// The world-space point the camera looks at.
-    pub target: InputPin<DtyVector3>,
+    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Position3D))]
+    pub target: InputPin<DtyPosition3D>,
     /// Path to the HDR environment map used for image-based lighting.
     pub lighting: InputPin<DtyPath>,
     /// Whether the background skybox is rendered.
@@ -42,11 +50,9 @@ impl Default for DtnScene {
         });
         // Looking at the model from the side, one unit away. Load-bearing: this
         // is what a read of the value store plugged into the pin starts at, and
-        // the type's own default is a zero orbit sitting on the target. See
+        // the type's own default is a zero distance sitting on the target. See
         // `156-Scene Node.md`.
-        scene.orbit.default = Some(Value::Vector3(Vector3Value(glam::DVec3::new(
-            1.0, 0.0, 90.0,
-        ))));
+        scene.distance.default = Some(Value::Number(NumberValue(1.0)));
         scene.lighting.default = Some(Value::Path(PathValue::new(PathBuf::from(
             "src/model_tests/lightroom_14b.hdr",
         ))));
@@ -86,7 +92,9 @@ impl TypedDataNode for DtnScene {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
         let render_size = self.render_size.require_producer()?;
-        let orbit = self.orbit.require_producer()?;
+        let distance = self.distance.require_producer()?;
+        let azimuth = self.azimuth.require_producer()?;
+        let elevation = self.elevation.require_producer()?;
         let target = self.target.require_producer()?;
         let lighting = self.lighting.require_producer()?;
         let render_skybox = self.render_skybox.require_producer()?;
@@ -96,7 +104,9 @@ impl TypedDataNode for DtnScene {
 
         let camera = {
             let mut camera = DtnOrbitCamera::new();
-            camera.orbit.connect(orbit);
+            camera.distance.connect(distance);
+            camera.azimuth.connect(azimuth);
+            camera.elevation.connect(elevation);
             camera.target.connect(target);
             camera.render_size.connect(render_size);
             graph.add_node(camera)

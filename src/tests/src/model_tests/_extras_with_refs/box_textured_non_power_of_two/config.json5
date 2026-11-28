@@ -3,7 +3,9 @@
   {
     "ssim": 0.93, // 0.938 on lavapipe: its non-power-of-two texture filters differently
     "inputs": {
-      "orbit": [2.38, 30, 60] // [radius, theta_degrees, phi_degrees]
+      "distance": 2.38,
+      "azimuth": 30, // degrees, from +Z towards +X
+      "elevation": 30 // degrees, above the horizon
     }
   }
 ]

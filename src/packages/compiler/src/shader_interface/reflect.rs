@@ -109,6 +109,9 @@ pub struct VertexAttribute {
     pub name: String,
     pub shader_location: u32,
     pub components: usize,
+    /// What its buffer holds for it: the float vector of its type, unless the
+    /// pass declares more (`VertexAttributes::declare`).
+    pub encoding: Encoding,
 }
 
 impl VertexAttribute {
@@ -194,10 +197,23 @@ fn push_vertex_attribute(
     };
     let name =
         name.with_context(|| format!("the vertex input at @location({location}) is unnamed"))?;
+    let components = float_component_count(module, ty, name)?;
+    let encoding = match components {
+        1 => Encoding::Number(FloatWidth::F32),
+        2 => Encoding::Vector2(FloatWidth::F32),
+        3 => Encoding::Vector3(FloatWidth::F32),
+        4 => Encoding::Vector4(FloatWidth::F32),
+        other => {
+            return Err(internal_error!(
+                "the '{name}' vertex input has {other} components, which no vertex format covers"
+            ));
+        }
+    };
     attributes.push(VertexAttribute {
         name: name.to_owned(),
         shader_location: *location,
-        components: float_component_count(module, ty, name)?,
+        components,
+        encoding,
     });
     Ok(())
 }

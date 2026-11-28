@@ -16,11 +16,22 @@ use slots::{Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encodi
 use utils::Result;
 
 /// Linear and premultiplied, so glyphs blend as light does, edges included.
-/// In range: the vertex shader clamps a glyph's colour into [0, 1].
+/// In range, as a glyph's colour is.
 const COLOR_ENCODING: Encoding = Encoding::Color {
     storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
     space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Premultiplied,
+};
+
+/// A glyph's colour, as the vertex shader reads it, and the mesher writes it:
+/// linear, so the fragment tints in linear light. Clamped into [0, 1], which
+/// the image it is drawn into holds: a text colour typed past 1 is clipped.
+// TODO(Color) keep it, in an image declared overshooting, without warning
+// every 8-bit reader of a text in range.
+const VERTEX_COLOR_ENCODING: Encoding = Encoding::Color {
+    storage: ColorStorage::float(FloatWidth::F32, ColorRange::InRange),
+    space: ColorSpace::LinearSrgb,
+    alpha: AlphaEncoding::Straight,
 };
 
 /// Draws a shaped text into a transparent image of `render_size`: one atlas-sampled
@@ -58,8 +69,16 @@ impl TypedDataNode for DtnRenderText {
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
         let render_size = self.render_size.require_producer()?;
 
+        let mut pass = DtnMeshPass::new(
+            include_str!("./vertex.wgsl"),
+            include_str!("./fragment.wgsl"),
+            // Filtered and tinted as light: the compiler converts it.
+            TextureReads::ByName(vec![("t_atlas".to_owned(), Accepts::only(COLOR_ENCODING))]),
+        )?;
+        pass.declare_vertex_attribute("color", VERTEX_COLOR_ENCODING)?;
+
         let geometry = {
-            let mut mesher = DtnTextMesher::new();
+            let mut mesher = DtnTextMesher::new(pass.vertex_attribute_encoding("color")?);
             mesher.layout.connect(self.layout.require_producer()?);
             mesher
                 .glyph_info
@@ -79,12 +98,6 @@ impl TypedDataNode for DtnRenderText {
         };
 
         let pass = {
-            let mut pass = DtnMeshPass::new(
-                include_str!("./vertex.wgsl"),
-                include_str!("./fragment.wgsl"),
-                // Filtered and tinted as light: the compiler converts it.
-                TextureReads::ByName(vec![("t_atlas".to_owned(), Accepts::only(COLOR_ENCODING))]),
-            )?;
             pass.label = Some(self.label.unwrap_or_else(|| "Render Text".to_owned()));
             pass.add_color_target(
                 "color",

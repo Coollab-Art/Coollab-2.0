@@ -131,7 +131,7 @@ Output lines and `tmp/` files name the source (`model/core/unit_cube-obj`) so a 
 ## Adding a Model Test
 
 1. Create `src/model_tests/<group>/<test_name>/` and drop the model in as `model.gltf` / `model.glb`, keeping its `.bin`, textures and `LICENSE.md` beside it under their own names. Groups: `core/` for the dozen that run in the everyday loop, `_extras_with_refs/` / `_extras_with_no_refs/` for the rest of the Khronos suite (split by whether upstream ships a reference render). To assert that the importer lands on the same mesh whichever format it read, drop the *same* model in several times - `model.obj`, `model.ply`, ... - and they become sources of the one test (see *Sources*).
-2. Add a `config.json5` framing the camera - `orbit` is `[radius, theta_degrees, phi_degrees]`, `target` is `[x, y, z]`.
+2. Add a `config.json5` framing the camera - `distance` from the `target` (`[x, y, z]`), `azimuth` (degrees, from +Z towards +X) and `elevation` (degrees above the horizon).
 3. `cargo run -p tests -- --create-refs --test <test_name>`, then commit the folder and the PNG.
 
 ## Adding a Graph Test
@@ -283,8 +283,8 @@ All fields are optional:
   (`test_inputs.rs`). What a variant leaves out, the driver fills.
   - **The root's own inputs**: an ISF's inputs, by slot id (its `NAME`,
     normalized: `inputImage` is `input_image`), the camera of a model test
-    (`orbit`, `target`, ...), a graph test's parameters (see *Parametrizing*
-    above). Left out, an input takes its default.
+    (`distance`, `azimuth`, `elevation`, `target`, ...), a graph test's parameters (see *Parametrizing*
+    above). Left out, an input takes its default. An angle is written in degrees.
   - **The inherited roles the root reads**: `render_size: [width, height]`
     (default 128x96; rejected on a text or table test, which renders nothing,
     see *What a test produces*), `current_date: [year, month, day, seconds since

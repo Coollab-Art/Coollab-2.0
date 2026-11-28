@@ -299,13 +299,11 @@ pub(crate) fn image_conversion(
         Accepts::Color(colors) if held_kind.is_color() => colors.reads_as(held_kind),
         Accepts::Color(_) => TypeKind::Color,
     };
-    if let Some(produced) = produced
-        && produced.kind() != kind
-        && !(produced.kind().is_color() && kind.is_color())
-    {
+    // Known when compiling even where the encoding is not: an image's kind
+    // is its declared type's.
+    if held_kind != kind && !(held_kind.is_color() && kind.is_color()) {
         return Err(internal_error!(
-            "the input `{name}` reads images of {kind:?}, but receives one of {:?}",
-            produced.kind()
+            "the input `{name}` reads images of {kind:?}, but receives one of {held_kind:?}"
         ));
     }
     let radiance_to_color = radiance_shown_as(accepts, &kind, produced_kind);

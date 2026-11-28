@@ -3,7 +3,9 @@
   {
     "inputs": {
       "target": [0, -0.15, 0], // [x, y, z]
-      "orbit": [1, -140, 50], // [radius, theta_degrees, phi_degrees]
+      "distance": 1,
+      "azimuth": -140, // degrees, from +Z towards +X
+      "elevation": 40, // degrees, above the horizon
       "render_skybox": true
     }
   }

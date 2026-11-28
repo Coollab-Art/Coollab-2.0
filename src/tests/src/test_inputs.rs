@@ -9,7 +9,7 @@ use compiler::data_graph::ErasedDataNode;
 use runtime::operations::prelude::{DataType, Module};
 use runtime::{Clock, EntryParameter};
 use slots::prelude::*;
-use slots::{EditingSpec, Encoding, InheritedRole, Role, SlotType};
+use slots::{AngleUnit, EditingSpec, Encoding, InheritedRole, Role, SlotType};
 use std::collections::BTreeMap;
 use utils::{ImageSize, OptionExt, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -241,6 +241,11 @@ fn apply_json_to_value(
     json_value: &serde_json::Value,
 ) -> utils::Result<()> {
     let type_name = value.variant_name();
+    // An angle is written in degrees, as a person reads one.
+    if let Value::Angle(AngleValue(radians)) | Value::Rotation2D(Rotation2DValue(radians)) = value {
+        *radians = AngleUnit::Degrees.converted(number(json_value, type_name)?, AngleUnit::Radians);
+        return Ok(());
+    }
     if let Some(components) = value.float_components_mut() {
         return read_components(components, json_value, type_name, serde_json::Value::as_f64);
     }

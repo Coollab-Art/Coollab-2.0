@@ -9,7 +9,7 @@ use runtime::operations::prelude::{
     DtyVertexBuffer, IndexData, ShaderStage, WithDataType,
 };
 use runtime::operations::wgpu;
-use slots::{SimpleType, SlotType};
+use slots::{Encoding, SimpleType, SlotType};
 use utils::{OptionExt, Result, internal_error};
 
 /// One draw of one mesh, as a composite DataNode - the vertex-buffer sibling of
@@ -244,6 +244,21 @@ impl DtnMeshPass {
         let attributes = self.verified_attributes(attributes)?;
         self.add_vertex_buffer_resolved(attributes, step_mode, producer);
         Ok(())
+    }
+
+    /// Declares that the vertex attribute `name` holds `encoding`, which its
+    /// reflected type cannot tell (a colour in a `vec4f`). A vertex fetch
+    /// converts nothing, so the buffer's producer writes it so, told by
+    /// `vertex_attribute_encoding`. Errs on a name the vertex shader doesn't
+    /// declare, or one it reads as another type.
+    pub fn declare_vertex_attribute(&mut self, name: &str, encoding: Encoding) -> Result<()> {
+        self.vertex_attributes.declare(name, encoding)
+    }
+
+    /// What the buffer feeding the vertex attribute `name` holds for it: the
+    /// float vector of its type, unless declared (`declare_vertex_attribute`).
+    pub fn vertex_attribute_encoding(&self, name: &str) -> Result<Encoding> {
+        self.vertex_attributes.encoding(name)
     }
 
     /// The per-frame `add_vertex_buffer` with names already resolved, so the baked

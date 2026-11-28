@@ -2,7 +2,9 @@
 [
   {
     "inputs": {
-      "orbit": [3.5, 0, 60] // [radius, theta_degrees, phi_degrees]
+      "distance": 3.5,
+      "azimuth": 0, // degrees, from +Z towards +X
+      "elevation": 30 // degrees, above the horizon
     }
   }
 ]

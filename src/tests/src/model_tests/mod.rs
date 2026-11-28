@@ -30,7 +30,7 @@ use compiler::data_graph::{DataGraph, ErasedDataNode};
 use compiler::forward_unwired_value_inputs;
 use compiler::renderer_3d::DtnScene;
 use compiler::renderer_3d::model_parsing::importable_model_extensions;
-use slots::prelude::{Value, Vector3Value, glam};
+use slots::prelude::{NumberValue, Position3DValue, Value};
 use std::path::Path;
 
 pub fn tests() -> Result<Vec<TestDef>> {
@@ -56,8 +56,9 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
 }
 
 /// The scene's value pins are inputs of the test's root, so each variant in
-/// `config.json5` frames the model by giving its `orbit` / `target`. A model
-/// none of whose variants does is framed by its bounding box.
+/// `config.json5` frames the model by giving its camera's `distance`,
+/// `azimuth`, `elevation` or `target`. A model none of whose variants does is
+/// framed by its bounding box.
 fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let mut parent = DataGraph::new();
     let render_size = parent.render_size();
@@ -66,7 +67,9 @@ fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let has_camera_config = load_variants(&path.with_file_name("config.json5"))?
         .iter()
         .any(|variant| {
-            variant.inputs.contains_key("orbit") || variant.inputs.contains_key("target")
+            ["distance", "azimuth", "elevation", "target"]
+                .iter()
+                .any(|input| variant.inputs.contains_key(*input))
         });
 
     if !has_camera_config
@@ -78,14 +81,10 @@ fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
         let radius = size.length() * 1.5;
 
         // Orbit distance scales with the model size (min 1.0 to avoid clipping on tiny models)
-        scene.orbit.default = Some(Value::Vector3(Vector3Value(glam::DVec3::new(
-            radius.max(1.0).into(),
-            0.0,
-            90.0,
-        ))));
+        scene.distance.default = Some(Value::Number(NumberValue(radius.max(1.0).into())));
 
         // Point the camera at the bounding box center
-        scene.target.default = Some(Value::Vector3(Vector3Value(center.into())));
+        scene.target.default = Some(Value::Position3D(Position3DValue(center.into())));
     }
 
     scene.render_size.connect(render_size);

@@ -5,8 +5,10 @@
 //! follow from their declared types.
 
 use super::reflect::{VertexAttribute, reflect_vertex_attributes};
+use crate::uniform_field::glsl_type_of;
 use runtime::operations::prelude::VertexBufferLayoutDesc;
 use runtime::operations::wgpu;
+use slots::Encoding;
 use utils::{Result, internal_error, list_by_similarity};
 
 /// A vertex stage's `@location` inputs, in location order. Attributes are
@@ -28,6 +30,35 @@ impl VertexAttributes {
 
     pub fn name(&self, index: usize) -> &str {
         &self.0[index].name
+    }
+
+    /// Declares that the buffer feeding the attribute `name` holds it as
+    /// `encoding`, which its reflected type cannot tell (a colour in a
+    /// `vec4f`): a vertex fetch converts nothing, so its producer writes it
+    /// so (`Self::encoding`). Errs when the shader declares the attribute as
+    /// another type.
+    pub fn declare(&mut self, name: &str, encoding: Encoding) -> Result<()> {
+        let [index] = self.resolve(&[name])?[..] else {
+            return Err(internal_error!("one name resolves to one attribute"));
+        };
+        let attribute = &mut self.0[index];
+        let (declared, reflected) = (glsl_type_of(encoding)?, glsl_type_of(attribute.encoding)?);
+        if declared != reflected {
+            return Err(internal_error!(
+                "the '{name}' vertex attribute is declared a {declared}, but the shader reads a {reflected}"
+            ));
+        }
+        attribute.encoding = encoding;
+        Ok(())
+    }
+
+    /// What the buffer feeding the attribute `name` holds for it, as reflected
+    /// or declared (`Self::declare`).
+    pub fn encoding(&self, name: &str) -> Result<Encoding> {
+        let [index] = self.resolve(&[name])?[..] else {
+            return Err(internal_error!("one name resolves to one attribute"));
+        };
+        Ok(self.0[index].encoding)
     }
 
     /// Attribute names to indices into this set. Errs on an empty list, or a
@@ -204,6 +235,33 @@ fn main(@location(0) position: vec2f) -> @builtin(position) vec4f {
         );
         assert!(attributes.resolve(&["colour"]).is_err());
         assert!(attributes.resolve(&[]).is_err());
+    }
+
+    /// A colour is a `vec4f` to the shader: declared one, the attribute holds
+    /// it; declared in a type the shader does not read, it errs.
+    #[test]
+    fn an_attribute_is_declared_only_as_an_encoding_of_its_type() {
+        use slots::{AlphaEncoding, ColorRange, ColorSpace, ColorStorage, FloatWidth};
+        let mut attributes = attributes(
+            r"
+@vertex
+fn main(@location(0) position: vec2f, @location(1) color: vec4f) -> @builtin(position) vec4f {
+    return vec4f(position, 0.0, 1.0) * color;
+}
+",
+        );
+        let color = Encoding::Color {
+            storage: ColorStorage::float(FloatWidth::F32, ColorRange::InRange),
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Straight,
+        };
+        assert_eq!(
+            attributes.encoding("color").unwrap(),
+            Encoding::Vector4(FloatWidth::F32)
+        );
+        attributes.declare("color", color).unwrap();
+        assert_eq!(attributes.encoding("color").unwrap(), color);
+        assert!(attributes.declare("position", color).is_err());
     }
 
     #[test]
