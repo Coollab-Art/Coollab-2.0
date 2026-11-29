@@ -15,8 +15,8 @@ use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, OutputPins, TypedAt
 use compiler::{BoundFunction, BoundSlots, convert_implicitly};
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
-use scene_format::{Scenes, SceneId};
-use slots::{Accepts, BoundTypes, Interface, Placement, Storage, SlotId, SlotPath};
+use scene_format::{SceneId, Scenes};
+use slots::{Accepts, BoundTypes, Interface, Placement, SlotId, SlotPath, Storage};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
@@ -347,7 +347,12 @@ fn bound_slots_of(
     placement: &Placement,
 ) -> Result<BoundSlots> {
     Ok(BoundSlots {
-        functions: picked_functions(scenes, &placed_scene.picks, interface, &placement.bound_types)?,
+        functions: picked_functions(
+            scenes,
+            &placed_scene.picks,
+            interface,
+            &placement.bound_types,
+        )?,
         types: placement.bound_types.clone(),
     })
 }

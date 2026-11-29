@@ -1,10 +1,10 @@
-use crate::hir_graph::{HirNode, DynOutputNode};
+use crate::hir_graph::{DynOutputNode, HirNode};
 use crate::image::image_type_of;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, named_by_pin};
 use runtime::operations::prelude::*;
 use slots::Accepts;
-use slots::{ColorLosses, Encoding, Produces, LeafType, SlotType};
+use slots::{ColorLosses, Encoding, LeafType, Produces, SlotType};
 
 /// The image in the `target` encoding with its mip chain, for the passes
 /// that read it above level 0: `place_mip_chains` gives one to each such

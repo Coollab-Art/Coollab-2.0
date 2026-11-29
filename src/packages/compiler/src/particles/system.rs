@@ -25,8 +25,8 @@ use super::{
 use super::{ParticleShape, RuleInputKind};
 use crate::Callee;
 use crate::connect_role_inputs;
-use crate::hir_graph::{HirGraph, HirNode, TypedHirNode};
 use crate::gpu_helpers::{HirAllInOneComputePass, UniformFields};
+use crate::hir_graph::{HirGraph, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::{
     InputPin, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction,
@@ -38,8 +38,8 @@ use runtime::operations::prelude::*;
 use slots::prelude::FrequencyValue;
 use slots::{
     Accepts, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, FloatWidth,
-    InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, Role, LeafType, SlotId, SlotType, Table, ValueType,
+    InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType, Member, OutputSlot,
+    OutputSlotContract, Produces, Role, SlotId, SlotType, Table, ValueType,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -950,9 +950,7 @@ fn copied_encoding(kind: ValueType) -> std::result::Result<Encoding, NotCopied> 
         | ValueType::Index
         | ValueType::IntVector2
         | ValueType::IntVector4
-        | ValueType::ImageSize => {
-            Err(NotCopied::Integers)
-        }
+        | ValueType::ImageSize => Err(NotCopied::Integers),
         ValueType::Normalized
         | ValueType::SignedNormalized
         | ValueType::Color

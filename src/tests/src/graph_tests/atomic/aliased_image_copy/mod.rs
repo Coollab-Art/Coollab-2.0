@@ -19,8 +19,8 @@
 //!   if the runtime ever does while someone else still holds it.
 
 use crate::Result;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::HirInitialColorAttachment;
+use compiler::hir_graph::*;
 use compiler::image::HirSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;

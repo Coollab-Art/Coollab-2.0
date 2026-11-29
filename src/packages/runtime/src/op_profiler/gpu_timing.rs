@@ -434,7 +434,9 @@ mod tests {
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
         let last = OpCallId {
-            function: ModuleBuilder::new().add(DataFunctionCode::default()).unwrap(),
+            function: ModuleBuilder::new()
+                .add(DataFunctionCode::default())
+                .unwrap(),
             op: OpIndex(0),
             call_path: CallPath::entry(),
         };

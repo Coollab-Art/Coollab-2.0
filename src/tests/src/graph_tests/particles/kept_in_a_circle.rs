@@ -6,8 +6,8 @@
 //! add disks at the centre of the image, where no point is.
 
 use crate::Result;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::{HirAllInOneComputePass, TextureReads};
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::HirParticleSprites;
 use compiler::pin::{OutputPin, TypedAtConstruction};

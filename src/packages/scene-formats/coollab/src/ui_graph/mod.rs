@@ -76,11 +76,10 @@ use compiler::particles::ParticleFilter;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use place::SceneLowering;
 use runtime::NodeId;
-use scene_format::{Scenes, SceneId};
+use scene_format::{SceneId, Scenes};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
 use slots::{
-    BoundTypes, Conversion, InheritedRole, Interface, OutputSlot, Role, LeafType, SlotId,
-    SlotPath,
+    BoundTypes, Conversion, InheritedRole, Interface, LeafType, OutputSlot, Role, SlotId, SlotPath,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};

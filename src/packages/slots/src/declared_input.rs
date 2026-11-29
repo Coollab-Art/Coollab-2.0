@@ -4,7 +4,8 @@ use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     Accepts, AlphaEncoding, AngleUnit, ColorRange, ColorSpace, ColorStorage, Condition,
     CoordinateSpace, DirectionStorage, Domain, EditingSpec, Encoding, FloatWidth, InputSlot,
-    InputSlotContract, Interface, OptionId, LeafType, SlotId, SlotType, Storage, TimeEncoding, ValueType,
+    InputSlotContract, Interface, LeafType, OptionId, SlotId, SlotType, Storage, TimeEncoding,
+    ValueType,
 };
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};

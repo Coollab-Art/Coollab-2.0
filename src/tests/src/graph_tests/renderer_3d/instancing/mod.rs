@@ -4,9 +4,9 @@
 //! magenta triangles; the config's sub-ranges hide some of them.
 
 use crate::Result;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{HirInitialColorAttachment, HirMeshPass};
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::{prelude::DtyInteger, wgpu};

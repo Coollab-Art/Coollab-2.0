@@ -4,14 +4,14 @@
 //! `303-Every and Flip Flop.md`.
 
 use super::{Audience, BuiltInScene};
-use compiler::hir_graph::{HirGraph, ErasedHirNode};
+use compiler::hir_graph::{ErasedHirNode, HirGraph};
 use compiler::ir::{HirConvertTo, HirEventWhen, HirMathExpression, StateSpec};
 use compiler::pin::{InputPinGroup, OutputPin};
 use runtime::operations::prelude::*;
 use slots::prelude::{BoolValue, DurationValue, EventValue, NumberValue, Value};
 use slots::{
     Accepts, BoolWidth, ClockRole, EditingSpec, Encoding, InheritedRole, InputSlot,
-    InputSlotContract, Interface, OutputSlot, OutputSlotContract, Produces, LeafType, SlotId,
+    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Produces, SlotId,
     TimeEncoding, ValueType,
 };
 use std::num::NonZeroUsize;

@@ -4,11 +4,11 @@ use super::bindings::{Access, Bindings};
 use super::roles::column_playing;
 use super::shape::shape_member_of;
 use super::{Dimension, ParticleShape, attribute_wgsl_type, role_default_wgsl};
-use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::gpu_helpers::{
     HirInitialColorAttachment, HirMeshPass, TextureReads, UniformFields, enum_position_constant,
     enum_position_constants_wgsl, enum_position_pin,
 };
+use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::image::ADDED_LIGHT_ENCODING;
 use crate::ir::*;
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, OutputPinSpec, TypedAtConstruction};

@@ -1,10 +1,10 @@
-use crate::hir_graph::{HirNode, DynOutputNode};
+use crate::hir_graph::{DynOutputNode, HirNode};
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, IntoOutputPin, image_type_of, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
-    FloatWidth, NormalizedWidth, Part, Produces, RadianceParts, RadianceToColor, LeafType,
+    FloatWidth, LeafType, NormalizedWidth, Part, Produces, RadianceParts, RadianceToColor,
     SlotType,
 };
 use utils::Result;

@@ -1,5 +1,5 @@
 use super::BufferLengthSlot;
-use crate::hir_graph::{HirNode, DynOutputNode, TypedHirNode};
+use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::buffer_element_size_in_bytes;

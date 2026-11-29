@@ -6,7 +6,7 @@
 use compiler::particles::{Field, ReflectedRule, StageKind};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
-use slots::{Archetype, ArchetypePart, ElementRole, Interface, Role, Storage, SlotType, ValueType};
+use slots::{Archetype, ArchetypePart, ElementRole, Interface, Role, SlotType, Storage, ValueType};
 
 /// What an entry works on: the menu's tabs on the left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::EnumIter)]
@@ -115,7 +115,9 @@ impl MainTab {
         }
         match leaf.kind() {
             ValueType::Color | ValueType::Radiance => MainTab::Images,
-            ValueType::Text | ValueType::RichText | ValueType::Path | ValueType::Enum => MainTab::Text,
+            ValueType::Text | ValueType::RichText | ValueType::Path | ValueType::Enum => {
+                MainTab::Text
+            }
             ValueType::Event => MainTab::Events,
             ValueType::Bool
             | ValueType::Number

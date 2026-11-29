@@ -13,12 +13,12 @@ use coollab_formats::ParticleSceneSettings;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules,
-    ParticleScene, ParticleScenes, RuleCall, RuleId, PlacedScene, UiNodeKind,
+    ParticleScene, ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
-use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{NormalizedValue, NumberValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
@@ -114,9 +114,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
         id: "particles.sprites".to_owned(),
     });
     let hashes = SceneHashes::of_whole_source(sprites.version_hash());
-    scenes.insert_keeping_compiles(Scene::from_source(
-        SPRITES, "Sprites", hashes, sprites,
-    ));
+    scenes.insert_keeping_compiles(Scene::from_source(SPRITES, "Sprites", hashes, sprites));
     let particles = ParticleScene::new(
         particles,
         ParticleSceneSettings {

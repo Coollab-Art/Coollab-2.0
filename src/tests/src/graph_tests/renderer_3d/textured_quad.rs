@@ -4,9 +4,9 @@
 
 use crate::Result;
 use crate::graph_tests::load_horizontal_pattern;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{HirInitialColorAttachment, HirMeshPass};
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use runtime::operations::{
     prelude::{IndexData, MipmapMode, SamplerFilter},

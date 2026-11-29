@@ -11,7 +11,7 @@
 
 use crate::Result;
 use compiler::hir_graph::*;
-use compiler::image::{HirImagePixels, DtyKeepPixelsBy, KeepPixelsBy};
+use compiler::image::{DtyKeepPixelsBy, HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use runtime::operations::csv_header;
 use runtime::operations::prelude::*;

@@ -1,6 +1,6 @@
 use super::state_spec::steps_ago_pin;
 use super::{StateSpec, StateSpecDyn};
-use crate::hir_graph::{HirNode, DynOutputNode, TypedHirNode};
+use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use crate::roles::forwarded_role_inputs;

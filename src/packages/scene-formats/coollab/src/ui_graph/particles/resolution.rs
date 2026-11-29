@@ -8,8 +8,8 @@
 use super::{ParticleSceneParts, ParticleSystemUiNodes};
 use crate::ui_graph::UiGraph;
 use compiler::particles::{
-    AttributeKey, Birth, ColumnOverride, Composition, Conflict, Dimension, HirParticleSystem,
-    Field, Mode, ParticleRuleInstance, ParticleSources, SpawnSource, StageKind, Writer,
+    AttributeKey, Birth, ColumnOverride, Composition, Conflict, Dimension, Field,
+    HirParticleSystem, Mode, ParticleRuleInstance, ParticleSources, SpawnSource, StageKind, Writer,
     drive_toggle_id,
 };
 use runtime::{NodeId, UiNodePath};
@@ -263,8 +263,8 @@ mod tests {
     };
     use compiler::particles::Dimension;
     use compiler::particles::ParticleShape;
-    use scene_format::Scenes;
     use scene_format::SceneId;
+    use scene_format::Scenes;
     use std::sync::Arc;
 
     const SPRAY: RuleId = RuleId::from_raw(1);
@@ -361,12 +361,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
     }
 
     fn resolve(ui_graph: &UiGraph, winners: &[u64]) -> Vec<TurnOff> {
-        resolve_in(
-            ui_graph,
-            &Scenes::new(),
-            &ParticleScenes::new(),
-            winners,
-        )
+        resolve_in(ui_graph, &Scenes::new(), &ParticleScenes::new(), winners)
     }
 
     /// What resolves the conflicts of `ui_graph`, placing `scenes` and the particle scenes
@@ -486,11 +481,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
     /// rules never conflict with each other here: that is its scene's to resolve.
     #[test]
     fn a_pack_resolves_as_one_rule() {
-        let (scenes, packs) = with_pack(
-            Scenes::new(),
-            &rules(),
-            vec![rule(SPRAY), rule(CLICK)],
-        );
+        let (scenes, packs) = with_pack(Scenes::new(), &rules(), vec![rule(SPRAY), rule(CLICK)]);
         let resolve =
             |ui_graph: &UiGraph, winners: &[u64]| resolve_in(ui_graph, &scenes, &packs, winners);
         let packed = || UiNodeKind::pack(PACK);

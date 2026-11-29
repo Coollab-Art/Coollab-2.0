@@ -31,8 +31,8 @@ use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, SpawnSource, Storage,
     SystemSource, constant_count,
 };
-use crate::hir_graph::HirGraph;
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads, UniformFields};
+use crate::hir_graph::HirGraph;
 use crate::ir::*;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::table::HirRowCount;
@@ -43,8 +43,8 @@ use runtime::operations::prelude::*;
 use slots::prelude::{BoolValue, EventValue, FrequencyValue, IntegerValue, Value};
 use slots::{
     Accepts, BoolWidth, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
-    InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, Role, LeafType, SlotId, SlotType, Table, ValueType,
+    InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType, Member, OutputSlot,
+    OutputSlotContract, Produces, Role, SlotId, SlotType, Table, ValueType,
 };
 use std::num::{NonZeroU32, NonZeroUsize};
 use utils::{OptionExt, Result, ResultExt, internal_error};

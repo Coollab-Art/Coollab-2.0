@@ -21,12 +21,13 @@ use crate::hir_graph::HirNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{
     DataType, DeclaredAtConstruction, DeclaresEncoding, DtyAnyImage, DtyColorImage, DtyCount,
-    DtyInteger, DtyNumberImage, DtyRadianceImage, PinKind, StaticValueType, WidthOnly, WithDataType,
+    DtyInteger, DtyNumberImage, DtyRadianceImage, PinKind, StaticValueType, WidthOnly,
+    WithDataType,
 };
 use slots::prelude::Value;
 use slots::{
-    Accepts, EditingSpec, InheritedRole, MemberPath, Produces, Role, Storage, LeafType, SlotId,
-    SlotType, ValueType,
+    Accepts, EditingSpec, InheritedRole, LeafType, MemberPath, Produces, Role, SlotId, SlotType,
+    Storage, ValueType,
 };
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
 
@@ -784,8 +785,7 @@ mod tests {
     #[test]
     fn any_image_connects_into_a_pin_reading_any_and_radiance_into_color() {
         use slots::ValueType;
-        let image_of =
-            |kind| DataType::Slot(SlotType::Leaf(LeafType::image(kind).with_alpha()));
+        let image_of = |kind| DataType::Slot(SlotType::Leaf(LeafType::image(kind).with_alpha()));
         let address = OutputPinAddress::new(NodeIndex(0));
         let connects_into = |pin_type: DataType, produced: DataType| {
             InputPin::new_typed("a", pin_type)

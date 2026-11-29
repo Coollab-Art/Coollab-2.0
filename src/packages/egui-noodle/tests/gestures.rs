@@ -12,8 +12,8 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, ConnectionPolicy, Graph, InPin, InputId, InputSpec,
-    MovePhase, NodeContent, NodeShape, OutPin, OutputId, OutputSpec, PinShape, Selection, Tip, Wire,
-    testing,
+    MovePhase, NodeContent, NodeShape, OutPin, OutputId, OutputSpec, PinShape, Selection, Tip,
+    Wire, testing,
 };
 
 /// Every node has one input and one output, and a value to drag in its body.

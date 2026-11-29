@@ -6,8 +6,8 @@
 
 use crate::Result;
 use crate::graph_tests::one_invocation_per_pixel;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::{HirAllInOneComputePass, TextureReads};
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
 use slots::prelude::IntegerValue;

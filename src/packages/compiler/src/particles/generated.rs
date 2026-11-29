@@ -13,7 +13,7 @@ use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
-use slots::{BoolWidth, Encoding, FloatWidth, InputSlot, NormalizedWidth, Storage, SlotType};
+use slots::{BoolWidth, Encoding, FloatWidth, InputSlot, NormalizedWidth, SlotType, Storage};
 use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
 };

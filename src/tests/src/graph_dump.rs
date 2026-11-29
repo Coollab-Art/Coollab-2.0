@@ -1,4 +1,4 @@
-use compiler::hir_graph::{HirNode, ErasedHirNode};
+use compiler::hir_graph::{ErasedHirNode, HirNode};
 use compiler::ir::{IrGraph, IrGraphDebugger, IrNode};
 use compiler::pin::InputPinGroup;
 use std::collections::HashSet;

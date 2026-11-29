@@ -1,8 +1,8 @@
 use crate::prelude::Value;
 use crate::{
     Accepts, Archetype, ArchetypePart, Domain, EditingSpec, FunctionSlot, InheritedRole,
-    InputContent, InputSlotContract, OptionId, OutputContent, OutputSlotContract, Produces, Role,
-    Signature, LeafType, SlotId, SlotPath,
+    InputContent, InputSlotContract, LeafType, OptionId, OutputContent, OutputSlotContract,
+    Produces, Role, Signature, SlotId, SlotPath,
 };
 use std::borrow::Cow;
 use utils::{Result, ResultExt, to_title_case, user_error};
@@ -61,8 +61,7 @@ impl InputSlot {
     /// for an input with none (a colour, an image).
     pub fn domain(&self) -> Option<Domain> {
         let leaf = self.contract.leaf()?;
-        leaf
-            .domain
+        leaf.domain
             .or_else(|| Domain::of_kind(leaf.slot_type.kind()))
     }
 

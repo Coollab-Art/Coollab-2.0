@@ -6,7 +6,6 @@
 //! word's oscillation by 75 degrees. Frame 30, one second in, is 60 substeps, twelve turns and a
 //! half: it shows each word mirrored through the centre from where it started.
 
-use slots::{ElementRole, Role};
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -19,6 +18,7 @@ use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
+use slots::{ElementRole, Role};
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;

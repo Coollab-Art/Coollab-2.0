@@ -18,7 +18,7 @@ use coollab_formats::{
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{ClockRole, InheritedRole, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::Path;

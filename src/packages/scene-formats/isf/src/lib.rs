@@ -9,9 +9,9 @@
 
 mod buffer_reads;
 mod compile;
+mod glsl_transforms;
 mod hir_isf_render_size_expression;
 mod hir_side_by_side;
-mod glsl_transforms;
 mod inputs;
 mod interface;
 mod parse;

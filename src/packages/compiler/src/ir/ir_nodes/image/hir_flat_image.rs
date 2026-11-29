@@ -1,10 +1,10 @@
-use crate::hir_graph::{HirNode, DynOutputNode};
+use crate::hir_graph::{DynOutputNode, HirNode};
 use crate::image::image_type_of;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
-use slots::{Encoding, Produces, Storage, LeafType, SlotType};
+use slots::{Encoding, LeafType, Produces, SlotType, Storage};
 use utils::Result;
 
 /// A `size`-sized image of one `value`, stored in `encoding`, which is of the
@@ -27,10 +27,7 @@ impl HirFlatImage {
             label: None,
             value: InputPin::new_typed(
                 "value",
-                DataType::Slot(SlotType::Leaf(LeafType::storing(
-                    &encoding,
-                    Storage::Value,
-                ))),
+                DataType::Slot(SlotType::Leaf(LeafType::storing(&encoding, Storage::Value))),
             )
             .with_part_accepts(slots::Accepts::of_cpu_value(encoding.kind())),
             size: InputPin::new("size"),

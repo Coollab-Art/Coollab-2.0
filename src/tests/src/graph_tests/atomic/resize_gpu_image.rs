@@ -4,9 +4,9 @@
 //! above and below it must come out transparent, cleared by the blit's own pass.
 
 use crate::Result;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment};
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use runtime::operations::{prelude::*, wgpu};
 use slots::Encoding;

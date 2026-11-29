@@ -5,8 +5,8 @@ use runtime::operations::prelude::EnumDataType;
 use serde::{Deserialize, Serialize};
 
 use slots::{
-    Encoding, EnumValueBridge, Member, OptionId, OutputContent, OutputSlotContract, Produces,
-    LeafType, SlotId, SlotType, Table, ValueType,
+    Encoding, EnumValueBridge, LeafType, Member, OptionId, OutputContent, OutputSlotContract,
+    Produces, SlotId, SlotType, Table, ValueType,
 };
 use utils::Result;
 
@@ -59,8 +59,7 @@ pub(super) fn shape_member_contract() -> Result<OutputSlotContract> {
         Produces::Fixed(Encoding::Enum),
     );
     if let OutputContent::Leaf(leaf) = &mut contract.content {
-        leaf.options =
-            OptionId::normalized_distinct(ParticleShape::labels().iter().copied(), &[]);
+        leaf.options = OptionId::normalized_distinct(ParticleShape::labels().iter().copied(), &[]);
     }
     Ok(contract)
 }

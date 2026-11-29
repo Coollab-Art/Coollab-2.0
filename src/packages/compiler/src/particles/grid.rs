@@ -23,8 +23,8 @@ use super::{
     AttributeKey, Derived, Dimension, GridPlan, NeighborReach, RuleInstance, SystemSource,
     attribute_wgsl_type, constant_count,
 };
-use crate::hir_graph::HirGraph;
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
+use crate::hir_graph::HirGraph;
 use crate::ir::*;
 use crate::pin::{IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
 use runtime::UiNodePath;

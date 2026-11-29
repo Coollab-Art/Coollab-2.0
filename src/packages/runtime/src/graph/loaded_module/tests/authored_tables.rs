@@ -103,7 +103,10 @@ fn a_module_asking_a_column_the_table_lacks_reads_it_as_cells_nobody_wrote() {
     let mut runtime = Runtime::new_headless().unwrap();
     let gone = ColumnId::from_raw(99);
     let mut simulation = runtime
-        .instantiate(reading(&[(X, ValueType::Number), (gone, ValueType::Integer)]))
+        .instantiate(reading(&[
+            (X, ValueType::Number),
+            (gone, ValueType::Integer),
+        ]))
         .unwrap();
     simulation
         .tables_mut()

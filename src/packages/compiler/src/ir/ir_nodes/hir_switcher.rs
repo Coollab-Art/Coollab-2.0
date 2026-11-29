@@ -2,7 +2,7 @@
 
 use crate::Callee;
 use crate::compile::{BodyOutput, BodySignature};
-use crate::hir_graph::{HirNode, DynOutputNode, ErasedHirNode, TypedHirNode};
+use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirNode, TypedHirNode};
 use crate::ir::{HirConstant, HirFlatColorImage, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::roles::{forwarded_role_inputs, role_input};

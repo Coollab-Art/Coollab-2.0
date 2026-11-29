@@ -10,7 +10,7 @@ use crate::ir::{HirConstant, HirConvertImage, HirConvertTo};
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::ImageEncodingValue;
-use slots::{Encoding, RadianceToColor, ResolvedConversion, LeafType};
+use slots::{Encoding, LeafType, RadianceToColor, ResolvedConversion};
 use utils::{Result, internal_error};
 
 /// Inserts a `HirConvertTo` converting `producer` to `to` the one way the

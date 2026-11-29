@@ -11,12 +11,12 @@
 
 mod audio;
 mod bundle;
+mod file;
+mod gpu;
 mod hir_call;
 mod hir_match_option;
 mod hir_switcher;
 mod hir_video_player;
-mod file;
-mod gpu;
 mod image;
 mod state;
 mod table;
@@ -25,12 +25,12 @@ mod value;
 
 pub use audio::*;
 pub use bundle::*;
+pub use file::*;
+pub use gpu::*;
 pub use hir_call::*;
 pub use hir_match_option::*;
 pub use hir_switcher::*;
 pub use hir_video_player::*;
-pub use file::*;
-pub use gpu::*;
 pub use image::*;
 pub use state::*;
 pub use table::*;

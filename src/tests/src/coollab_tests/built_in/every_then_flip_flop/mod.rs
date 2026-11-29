@@ -10,7 +10,7 @@ use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use runtime::{NodeId, ValueKey};
-use scene_format::{Scene, Scenes, SceneHashes, SceneId};
+use scene_format::{Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{DurationValue, Value};
 use slots::{SlotId, SlotPath};
 use std::collections::BTreeSet;

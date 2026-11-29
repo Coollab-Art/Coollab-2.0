@@ -304,6 +304,9 @@ mod tests {
             pin_shape(&SlotType::Leaf(LeafType::image(ValueType::Color))),
             PinShape::Square
         );
-        assert_eq!(pin_shape(&SlotType::column_of(ValueType::Number)), PinShape::Stack);
+        assert_eq!(
+            pin_shape(&SlotType::column_of(ValueType::Number)),
+            PinShape::Stack
+        );
     }
 }

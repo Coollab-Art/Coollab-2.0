@@ -1,4 +1,4 @@
-use crate::hir_graph::{HirGraph, GraphBuilder};
+use crate::hir_graph::{GraphBuilder, HirGraph};
 use crate::ir::{HirConstant, HirFlatColorImage};
 use crate::pin::OutputPin;
 use runtime::operations::prelude::{DtyColorImage, DtyImageSize};

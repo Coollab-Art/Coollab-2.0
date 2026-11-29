@@ -1,4 +1,6 @@
-use super::{NodeShape, PinShape, Selection, WireLine, distance_to_polyline, polyline_intersects_rect};
+use super::{
+    NodeShape, PinShape, Selection, WireLine, distance_to_polyline, polyline_intersects_rect,
+};
 use crate::{AnyPin, ConnectionPolicy, InPin, InputId, NodeIdentifier, OutPin, OutputId, Wire};
 use egui::{Color32, Galley, Pos2, Rect, Vec2, emath::TSTransform};
 use std::collections::BTreeMap;

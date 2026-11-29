@@ -1,5 +1,5 @@
 use crate::slot_type::MemberMatch;
-use crate::{Bundle, ElementRole, Encoding, Member, Role, LeafType, SlotType, ValueType};
+use crate::{Bundle, ElementRole, Encoding, LeafType, Member, Role, SlotType, ValueType};
 use std::ops::Deref;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 

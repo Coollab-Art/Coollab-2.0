@@ -9,7 +9,7 @@ use crate::pin::{ConnectInto, InputPin, OutputPinSpec, OutputPins, connected_pin
 use runtime::encoding_of_format;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use slots::{ColorStorage, Encoding, MemberPath, RadianceUnit, Storage, LeafType, SlotType};
+use slots::{ColorStorage, Encoding, LeafType, MemberPath, RadianceUnit, SlotType, Storage};
 use utils::{Result, internal_error, unsupported_error};
 
 #[derive(Debug, Clone, HirNode)]

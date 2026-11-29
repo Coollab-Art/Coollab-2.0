@@ -1,4 +1,4 @@
-use crate::hir_graph::{HirNode, DynOutputNode, TypedHirNode};
+use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirOrbitCamera, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::renderer_3d::model_parsing::parse_model;

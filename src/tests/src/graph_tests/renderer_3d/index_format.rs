@@ -10,9 +10,9 @@
 //! depth, no blending, so a difference can only come from the indices.
 
 use crate::Result;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{HirInitialColorAttachment, HirMeshPass};
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::IndexData;
 use runtime::operations::wgpu;

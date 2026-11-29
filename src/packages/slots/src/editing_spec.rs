@@ -1,5 +1,5 @@
 use crate::val_enum::EnumOption;
-use crate::{Bound, Domain, ValueType, ValueRange};
+use crate::{Bound, Domain, ValueRange, ValueType};
 use serde::{Deserialize, Serialize};
 use utils::{FloatBits, Result, user_error};
 

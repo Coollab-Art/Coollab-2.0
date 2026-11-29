@@ -8,8 +8,8 @@ use super::compile::{
 use super::hir_isf_render_size_expression::HirIsfRenderSizeExpression;
 use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::{ColorTarget, HirConstantSampler, NO_ANISOTROPY, TextureReads};
+use compiler::hir_graph::*;
 use compiler::image::flat_color_image;
 use compiler::ir::*;
 use compiler::pin::*;

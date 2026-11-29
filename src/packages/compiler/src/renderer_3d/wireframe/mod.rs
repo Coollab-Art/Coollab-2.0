@@ -1,5 +1,5 @@
-use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::gpu_helpers::{HirInitialColorAttachment, HirMeshPass, TextureReads};
+use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::ir::{HirColorAttachment, HirConstant, IrGraph};
 use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins};
 use crate::renderer_3d::connect_eye_pos;

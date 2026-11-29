@@ -26,8 +26,8 @@ use scene_format::{EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
-    ArchetypePart, BundleContract, Interface, OutputSlot, OutputSlotContract, Produces, Role,
-    Storage, LeafType, SlotId, ValueType,
+    ArchetypePart, BundleContract, Interface, LeafType, OutputSlot, OutputSlotContract, Produces,
+    Role, SlotId, Storage, ValueType,
 };
 use std::path::Path;
 use tasks::TaskContext;

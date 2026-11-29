@@ -7,9 +7,9 @@
 
 use crate::Result;
 use crate::graph_tests::one_invocation_per_pixel;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::HirAllInOneComputePass;
 use compiler::gpu_helpers::TextureReads;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use slots::prelude::*;

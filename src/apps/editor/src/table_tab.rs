@@ -117,15 +117,16 @@ fn show_header(
     slot_id: &SlotId,
     commands: &mut CommandQueue,
 ) {
-    let set_column = |name: String, kind: ValueType, role: Option<Role>| table_commands::SetColumn {
-        scene,
-        column: slot_id.clone(),
-        name,
-        kind,
-        // Only a colour has alpha: retyped, a column drops it.
-        alpha: ColumnAlpha::for_kind(kind, column.alpha),
-        role,
-    };
+    let set_column =
+        |name: String, kind: ValueType, role: Option<Role>| table_commands::SetColumn {
+            scene,
+            column: slot_id.clone(),
+            name,
+            kind,
+            // Only a colour has alpha: retyped, a column drops it.
+            alpha: ColumnAlpha::for_kind(kind, column.alpha),
+            role,
+        };
     ui.menu_button(&column.name, |ui| {
         if let Some(name) = show_rename(ui, column, slot_id) {
             commands.push(set_column(name, column.kind, column.role.clone()));

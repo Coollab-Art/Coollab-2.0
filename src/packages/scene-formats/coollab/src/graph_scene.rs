@@ -8,10 +8,10 @@ use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownKind, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use scene_format::{Scenes, SceneFormat};
+use scene_format::{SceneFormat, Scenes};
 use slots::{
-    InheritedRole, InputSlot, InputSlotContract, Interface, OutputSlot, Storage, LeafType, SlotId,
-    SlotPath, SlotType, ValueType,
+    InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, SlotId, SlotPath,
+    SlotType, Storage, ValueType,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};

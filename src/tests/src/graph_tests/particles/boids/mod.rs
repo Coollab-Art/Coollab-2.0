@@ -5,7 +5,6 @@
 //! neighbours fly. The second run draws the same images: the grid orders every cell's particles
 //! the same on every run, so every sum over neighbours is the same.
 
-use slots::{ElementRole, Role};
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -17,6 +16,7 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use runtime::{NodeId, UiNodePath};
+use slots::{ElementRole, Role};
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::fmt::Write;

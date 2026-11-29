@@ -6,7 +6,6 @@
 //! so the CSV compares exactly on every GPU, whose `sqrt` and `cos` round apart. 2D only: a fixed
 //! population's 3D positions are no state yet.
 
-use slots::Role;
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -18,6 +17,7 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
+use slots::Role;
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;

@@ -1,4 +1,4 @@
-use crate::{DomainFit, ResolvedDomainFit, ValueType, ValueRange};
+use crate::{DomainFit, ResolvedDomainFit, ValueRange, ValueType};
 use serde::{Deserialize, Serialize};
 use utils::{FloatBits, Result, user_error};
 
@@ -324,7 +324,13 @@ mod tests {
     #[test]
     fn an_exclusive_end_fits_inside_it() {
         let below_one = Domain::new(Bound::inclusive(0.0), Bound::exclusive(1.0)).unwrap();
-        assert!(below_one.default_fit(ValueType::Number).unwrap().fitted(5.0) < 1.0);
+        assert!(
+            below_one
+                .default_fit(ValueType::Number)
+                .unwrap()
+                .fitted(5.0)
+                < 1.0
+        );
     }
 
     #[test]

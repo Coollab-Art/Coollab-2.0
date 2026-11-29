@@ -1,10 +1,10 @@
 use super::{
-    BundleContract, Condition, InputContent, InputSlotContract, KindOf, OutputContent,
-    OutputSlotContract, SameAsInput, Signature, LeafInput, LeafOutput,
+    BundleContract, Condition, InputContent, InputSlotContract, KindOf, LeafInput, LeafOutput,
+    OutputContent, OutputSlotContract, SameAsInput, Signature,
 };
 use crate::{
-    Accepts, AlphaEncoding, AlphaRemoval, ColorProduces, Domain, Encoding, InheritedRole, OptionId,
-    Produced, Produces, Role, Side, LeafType, SlotId, SlotType, Storage, ValueType,
+    Accepts, AlphaEncoding, AlphaRemoval, ColorProduces, Domain, Encoding, InheritedRole, LeafType,
+    OptionId, Produced, Produces, Role, Side, SlotId, SlotType, Storage, ValueType,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -458,7 +458,10 @@ fn verify_not_empty<Slot>(bundle: &BundleContract<Slot>) -> Result<()> {
 /// an image, accepting colours part by part, of either kind.
 fn verify_any_colour(input: &LeafInput) -> Result<()> {
     if *input.slot_type.kind() != ValueType::Radiance
-        || !matches!(input.slot_type.storage(), Ok(Storage::Value | Storage::Image))
+        || !matches!(
+            input.slot_type.storage(),
+            Ok(Storage::Value | Storage::Image)
+        )
     {
         return Err(user_error!(
             "a generic input is a Bundle, or any colour, but it is declared a {}",
@@ -674,13 +677,9 @@ mod tests {
         );
         let with_radiance = vec![image("image"), radiance];
         assert!(
-            joining(
-                LeafType::COLOR_IMAGE,
-                &["image", "radiance"],
-                with_radiance
-            )
-            .verify()
-            .is_err(),
+            joining(LeafType::COLOR_IMAGE, &["image", "radiance"], with_radiance)
+                .verify()
+                .is_err(),
             "a `Radiance` input joins nothing"
         );
         let premultiplied = InputSlotContract::new(
@@ -937,8 +936,7 @@ mod tests {
                 .verify()
                 .is_err()
         );
-        let number_with_options =
-            with_leaf(number("speed"), |leaf| leaf.options = vec![fast()]);
+        let number_with_options = with_leaf(number("speed"), |leaf| leaf.options = vec![fast()]);
         assert!(signature(vec![number_with_options]).verify().is_err());
     }
 
@@ -1053,8 +1051,7 @@ mod tests {
         );
         assert!(signature(vec![point]).verify().is_ok());
 
-        let wrong_member =
-            with_leaf(number("x"), |leaf| leaf.accepts = Accepts::List(vec![]));
+        let wrong_member = with_leaf(number("x"), |leaf| leaf.accepts = Accepts::List(vec![]));
         let wrong = BundleContract::new(vec![wrong_member], false).unwrap();
         assert!(
             signature(vec![InputSlotContract::bundle(id("point"), wrong)])

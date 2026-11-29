@@ -1,5 +1,5 @@
 use crate::IsfSource;
-use compiler::hir_graph::{HirNode, ErasedHirNode, TypedHirNode};
+use compiler::hir_graph::{ErasedHirNode, HirNode, TypedHirNode};
 use compiler::ir::UpdateRate;
 use compiler::ir::{HirCall, IrGraph};
 use compiler::pin::{ConnectInto, InputPin, InputPinGroup, OutputPin, OutputPinSpec};

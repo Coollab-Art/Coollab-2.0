@@ -1,4 +1,4 @@
-use crate::hir_graph::{HirGraph, HirNode, DynOutputNode, TypedHirNode};
+use crate::hir_graph::{DynOutputNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{HirEmbeddedFile, HirLoadFile, HirParseCsv, IrGraph};
 use crate::load_file::load_and_decode_dyn;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};

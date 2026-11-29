@@ -1,6 +1,6 @@
 use runtime::encoding_of_format;
 use runtime::operations::wgpu::TextureFormat;
-use slots::{Encoding, Storage, LeafType};
+use slots::{Encoding, LeafType, Storage};
 use utils::Result;
 
 /// What a pass rendering into a target of `format` outputs, as a slot type

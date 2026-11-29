@@ -8,7 +8,7 @@ use crate::{ColumnAlpha, ColumnDeclaration};
 use runtime::operations::{
     CsvRows, csv_column_ids, csv_components, parse_bool_cell, parse_float_cell,
 };
-use slots::{ElementRole, Encoding, FloatWidth, Role, LeafType, SlotId, ValueType};
+use slots::{ElementRole, Encoding, FloatWidth, LeafType, Role, SlotId, ValueType};
 use utils::Result;
 
 /// The columns a CSV's header proposes ([`CsvRows`] gives each its id).
@@ -287,7 +287,10 @@ mod tests {
     fn components_merge_wherever_they_are() {
         assert_eq!(
             shapes("p y,name,p x\n1,star,2\n"),
-            [shape("p", ValueType::Vector2), shape("name", ValueType::Text)]
+            [
+                shape("p", ValueType::Vector2),
+                shape("name", ValueType::Text)
+            ]
         );
     }
 
@@ -315,7 +318,10 @@ mod tests {
     fn components_whose_cells_are_not_all_numbers_do_not_merge() {
         assert_eq!(
             shapes("p x,p y\n1,2\n3,n/a\n"),
-            [shape("p_x", ValueType::Number), shape("p_y", ValueType::Text)]
+            [
+                shape("p_x", ValueType::Number),
+                shape("p_y", ValueType::Text)
+            ]
         );
     }
 
@@ -338,7 +344,11 @@ mod tests {
             shapes("tint r,tint g,tint b,c r,c g,c b,c a\n1,0.5,0,0,0,1,0.5\n"),
             [
                 shape("tint", ValueType::Color),
-                ("c".to_owned(), ValueType::Color, Some(ColumnAlpha::Straight))
+                (
+                    "c".to_owned(),
+                    ValueType::Color,
+                    Some(ColumnAlpha::Straight)
+                )
             ]
         );
     }

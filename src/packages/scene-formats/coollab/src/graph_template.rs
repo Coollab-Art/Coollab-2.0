@@ -107,7 +107,7 @@ mod tests {
 
     use crate::ui_graph::UiGraph;
 
-    use scene_format::{Scenes, SceneId};
+    use scene_format::{SceneId, Scenes};
 
     use strum::IntoEnumIterator;
 

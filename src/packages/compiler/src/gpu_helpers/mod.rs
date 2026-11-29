@@ -7,6 +7,7 @@
 //! see `145-Compiler Crate Merge.md`).
 
 mod color_target;
+mod enum_position;
 mod hir_all_in_one_compute_pass;
 mod hir_constant_sampler;
 mod hir_depth_to_image;
@@ -14,10 +15,12 @@ mod hir_fullscreen_pass;
 mod hir_initial_color_attachment;
 mod hir_initial_depth_stencil_attachment;
 mod hir_mesh_pass;
-mod enum_position;
 mod uniform_fields;
 
 pub use color_target::*;
+pub(crate) use enum_position::{
+    enum_position_constant, enum_position_constants_wgsl, enum_position_pin,
+};
 pub use hir_all_in_one_compute_pass::*;
 pub use hir_constant_sampler::*;
 pub use hir_depth_to_image::*;
@@ -25,9 +28,6 @@ pub use hir_fullscreen_pass::*;
 pub use hir_initial_color_attachment::*;
 pub use hir_initial_depth_stencil_attachment::*;
 pub use hir_mesh_pass::*;
-pub(crate) use enum_position::{
-    enum_position_constant, enum_position_constants_wgsl, enum_position_pin,
-};
 pub(crate) use uniform_fields::UniformFields;
 
 pub use crate::shader_interface::TextureReads;

@@ -19,7 +19,7 @@ use coollab_formats::{
 };
 use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
 use runtime::TableId;
-use scene_format::{Scene, Scenes, FileOnDisk, SceneHashes};
+use scene_format::{FileOnDisk, Scene, SceneHashes, Scenes};
 use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
@@ -61,12 +61,8 @@ fn derive_scene(
     source_hash: u64,
 ) -> Scene {
     let loaded = locate_on_disk(name, source, assets).and_then(|on_disk| {
-        let scene = Scene::from_source(
-            id,
-            name,
-            SceneHashes::of_whole_source(source_hash),
-            on_disk,
-        );
+        let scene =
+            Scene::from_source(id, name, SceneHashes::of_whole_source(source_hash), on_disk);
         scene.interface()?;
         Ok(scene)
     });
@@ -743,7 +739,8 @@ mod tests {
                     .position(|placed| placed.id == node)
                     .unwrap(),
             );
-            let (graph, _) = build_preview_graph(&ui_graph, previewed, document.compilable_scenes())?;
+            let (graph, _) =
+                build_preview_graph(&ui_graph, previewed, document.compilable_scenes())?;
             let tasks = Tasks::new(Config {
                 worker_stack_size: Some(NAGA_STACK_SIZE),
                 ..Config::default()

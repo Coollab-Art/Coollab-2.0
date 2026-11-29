@@ -9,7 +9,7 @@ use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::FilePixels;
 use slots::prelude::*;
-use slots::{Encoding, RadianceToColor, LeafType};
+use slots::{Encoding, LeafType, RadianceToColor};
 use std::path::Path;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {

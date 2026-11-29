@@ -14,11 +14,11 @@
 //! must be pure red - the same endpoint check the ISF transition tests make.
 
 use crate::Result;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{
     HirConstantSampler, HirFullscreenPass, HirInitialColorAttachment, NO_ANISOTROPY,
 };
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::{

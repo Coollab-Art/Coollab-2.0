@@ -286,7 +286,9 @@ fn width_of(line: WireLine, style: &CanvasStyle) -> f32 {
 #[cfg(test)]
 mod layout_tests {
     use super::*;
-    use crate::{ConnectionPolicy, InputId, InputSpec, OutputId, OutputSpec, PinShape, SequentialNodeId};
+    use crate::{
+        ConnectionPolicy, InputId, InputSpec, OutputId, OutputSpec, PinShape, SequentialNodeId,
+    };
     use egui::{Color32, Vec2, pos2};
 
     struct TestContent;

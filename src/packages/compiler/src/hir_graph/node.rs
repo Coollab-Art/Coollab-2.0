@@ -186,10 +186,7 @@ pub trait GraphBuilder {
     /// runtime only (`DynOutputNode`).
     fn add_dyn_node<N>(&mut self, node: N) -> OutputPin<TypedAtConstruction>
     where
-        N: TypedHirNode<Outputs = OutputPin<TypedAtConstruction>>
-            + DynOutputNode
-            + Clone
-            + 'static;
+        N: TypedHirNode<Outputs = OutputPin<TypedAtConstruction>> + DynOutputNode + Clone + 'static;
 }
 
 impl GraphBuilder for IrGraph {
@@ -203,10 +200,7 @@ impl GraphBuilder for IrGraph {
 
     fn add_dyn_node<N>(&mut self, node: N) -> OutputPin<TypedAtConstruction>
     where
-        N: TypedHirNode<Outputs = OutputPin<TypedAtConstruction>>
-            + DynOutputNode
-            + Clone
-            + 'static,
+        N: TypedHirNode<Outputs = OutputPin<TypedAtConstruction>> + DynOutputNode + Clone + 'static,
     {
         IrGraph::add_node(self, node)
     }
@@ -223,10 +217,7 @@ impl GraphBuilder for HirGraph {
 
     fn add_dyn_node<N>(&mut self, node: N) -> OutputPin<TypedAtConstruction>
     where
-        N: TypedHirNode<Outputs = OutputPin<TypedAtConstruction>>
-            + DynOutputNode
-            + Clone
-            + 'static,
+        N: TypedHirNode<Outputs = OutputPin<TypedAtConstruction>> + DynOutputNode + Clone + 'static,
     {
         HirGraph::add_node(self, node)
     }

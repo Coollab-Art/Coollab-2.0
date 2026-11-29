@@ -104,7 +104,9 @@ pub enum Form {
     Value,
     /// A value for each value of its parameters, in order: an image is a
     /// function of a `Position2D`.
-    Function { parameters: Cow<'static, [Parameter]> },
+    Function {
+        parameters: Cow<'static, [Parameter]>,
+    },
     /// A value for each `Index` of a dynamic count.
     List,
 }
@@ -381,8 +383,7 @@ impl SlotType {
                 self.is_optional() == target.is_optional()
                     && self.matched_leaves(target).is_some_and(|leaves| {
                         leaves.into_iter().all(|leaf| {
-                            SlotType::Leaf(leaf.produced)
-                                .plugs_as_is(&SlotType::Leaf(leaf.wanted))
+                            SlotType::Leaf(leaf.produced).plugs_as_is(&SlotType::Leaf(leaf.wanted))
                         })
                     })
             }
@@ -796,7 +797,8 @@ impl LeafType {
     /// `Radiance` with alpha, the widest colour kind, which every colour
     /// image is a subtype of: what an image of any colour is declared until
     /// a placement binds it.
-    pub const RADIANCE_IMAGE: LeafType = LeafType::stored_with_alpha(ValueType::Radiance, Storage::Image);
+    pub const RADIANCE_IMAGE: LeafType =
+        LeafType::stored_with_alpha(ValueType::Radiance, Storage::Image);
     /// `Color`s with alpha: what an ISF reads and shows.
     pub const COLOR_IMAGE: LeafType = LeafType::stored_with_alpha(ValueType::Color, Storage::Image);
 
@@ -811,8 +813,12 @@ impl LeafType {
             for parameter in parameters.iter() {
                 SlotId::new(parameter.id.as_ref())?;
             }
-            if let Some(duplicate) = first_duplicate(parameters.iter().map(|parameter| &parameter.id)) {
-                return Err(user_error!("two parameters of a function have the id `{duplicate}`"));
+            if let Some(duplicate) =
+                first_duplicate(parameters.iter().map(|parameter| &parameter.id))
+            {
+                return Err(user_error!(
+                    "two parameters of a function have the id `{duplicate}`"
+                ));
             }
         }
         Ok(Self {
@@ -995,12 +1001,7 @@ impl Form {
     pub fn fits_into(&self, other: &Form) -> bool {
         match (self, other) {
             (Form::Value, Form::Value | Form::Function { .. }) | (Form::List, Form::List) => true,
-            (
-                Form::Function { parameters },
-                Form::Function {
-                    parameters: others,
-                },
-            ) => {
+            (Form::Function { parameters }, Form::Function { parameters: others }) => {
                 parameters.len() == others.len()
                     && parameters
                         .iter()
@@ -1376,7 +1377,9 @@ fn superkinds(kind: ValueType) -> &'static [ValueType] {
         | ValueType::Direction2D
         | ValueType::Size2D
         | ValueType::IntVector2 => &[ValueType::Vector2],
-        ValueType::Position3D | ValueType::Direction3D | ValueType::IntVector3 => &[ValueType::Vector3],
+        ValueType::Position3D | ValueType::Direction3D | ValueType::IntVector3 => {
+            &[ValueType::Vector3]
+        }
         ValueType::IntVector4 => &[ValueType::Vector4],
         ValueType::SignedNormalized
         | ValueType::RichText
@@ -1581,7 +1584,8 @@ mod tests {
             vec![],
         )
         .unwrap();
-        let positions = table(vec![column("a", ValueType::Position2D, position())], vec![]).unwrap();
+        let positions =
+            table(vec![column("a", ValueType::Position2D, position())], vec![]).unwrap();
         assert!(!two_positions.is_subtype_of(&positions));
     }
 
@@ -1846,17 +1850,32 @@ mod tests {
     #[test]
     fn only_a_function_of_one_position_is_stored() {
         assert_eq!(single(ValueType::Color).storage().unwrap(), Storage::Value);
-        assert_eq!(LeafType::image(ValueType::Color).storage().unwrap(), Storage::Image);
         assert_eq!(
-            LeafType::stored(ValueType::Number, Storage::Volume).storage().unwrap(),
+            LeafType::image(ValueType::Color).storage().unwrap(),
+            Storage::Image
+        );
+        assert_eq!(
+            LeafType::stored(ValueType::Number, Storage::Volume)
+                .storage()
+                .unwrap(),
             Storage::Volume
         );
-        assert_eq!(LeafType::list(ValueType::Number).storage().unwrap(), Storage::Buffer);
-        assert!(function_of(&[ValueType::Number], ValueType::Number).storage().is_err());
+        assert_eq!(
+            LeafType::list(ValueType::Number).storage().unwrap(),
+            Storage::Buffer
+        );
         assert!(
-            function_of(&[ValueType::Position2D, ValueType::Position2D], ValueType::Number)
+            function_of(&[ValueType::Number], ValueType::Number)
                 .storage()
                 .is_err()
+        );
+        assert!(
+            function_of(
+                &[ValueType::Position2D, ValueType::Position2D],
+                ValueType::Number
+            )
+            .storage()
+            .is_err()
         );
     }
 
@@ -1869,7 +1888,11 @@ mod tests {
             ValueType::Color,
         ));
         assert!(blend.to_string().starts_with('('));
-        assert!(SlotType::column_of(ValueType::Number).to_string().starts_with("List"));
+        assert!(
+            SlotType::column_of(ValueType::Number)
+                .to_string()
+                .starts_with("List")
+        );
     }
 
     #[test]

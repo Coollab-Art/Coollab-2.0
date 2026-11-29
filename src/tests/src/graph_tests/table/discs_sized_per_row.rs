@@ -12,8 +12,8 @@
 use crate::Result;
 use crate::graph_tests::one_invocation_per_pixel;
 use compiler::Callee;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::{HirAllInOneComputePass, TextureReads};
+use compiler::hir_graph::*;
 use compiler::ir::UpdateRate;
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -21,8 +21,8 @@ use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{
     Accepts, BoundTypes, Bundle, ElementRole, Encoding, FloatWidth, InputSlot, InputSlotContract,
-    Interface, Member, OutputSlot, OutputSlotContract, Produces, Role, LeafType, SlotId,
-    SlotType, Table, ValueType,
+    Interface, LeafType, Member, OutputSlot, OutputSlotContract, Produces, Role, SlotId, SlotType,
+    Table, ValueType,
 };
 use std::sync::Arc;
 

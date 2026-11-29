@@ -338,7 +338,9 @@ fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> E
         AlphaEncoding::Opaque
     };
     match to {
-        Encoding::Color { .. } | Encoding::Radiance { .. } if from.kind() == ValueType::Radiance => {
+        Encoding::Color { .. } | Encoding::Radiance { .. }
+            if from.kind() == ValueType::Radiance =>
+        {
             Encoding::radiance(FloatWidth::F32, RadianceUnit::Relative, alpha)
         }
         Encoding::Color { .. } | Encoding::Radiance { .. } => Encoding::Color {

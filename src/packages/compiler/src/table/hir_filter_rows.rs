@@ -1,6 +1,6 @@
 use super::{HirCallOnEachRow, TABLE, member_of, rows_picked, same_table_spec, table_of};
 use crate::BoundFunction;
-use crate::hir_graph::{HirNode, DynOutputNode, TypedHirNode};
+use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirIndicesOfTrue, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
@@ -90,7 +90,7 @@ impl TypedHirNode for HirFilterRows {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hir_graph::{HirGraph, ErasedHirNode};
+    use crate::hir_graph::{ErasedHirNode, HirGraph};
     use crate::ir::{HirConstant, HirParameterDyn};
     use crate::table::test_helpers::{count_of, doubling_x, x_and_y};
     use runtime::operations::prelude::OperationKind;

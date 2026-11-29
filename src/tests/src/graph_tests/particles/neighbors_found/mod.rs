@@ -8,7 +8,6 @@
 //! numbers. In a fixed population, and in a pool - a Table spawner giving birth to the rows -
 //! whose grid sorts by `element_id` too.
 
-use slots::Role;
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -19,6 +18,7 @@ use compiler::particles::{
 use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
+use slots::Role;
 use slots::prelude::*;
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;

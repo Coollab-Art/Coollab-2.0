@@ -5,7 +5,6 @@
 //! placement's draw) and `second` (the second's) differ. A second run draws the same, the
 //! placement coming from the UiNodes' ids alone.
 
-use slots::Role;
 use crate::Result;
 use compiler::Callee;
 use compiler::hir_graph::*;
@@ -17,6 +16,7 @@ use compiler::particles::{
 use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
+use slots::Role;
 use slots::{
     BoundTypes, Bundle, ElementRole, InputSlot, Interface, Member, SlotId, SlotType, Table,
     ValueType,

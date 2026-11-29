@@ -6,9 +6,9 @@
 //! because each wrote its own depth.
 
 use crate::Result;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{HirDepthToImage, HirInitialDepthStencilAttachment, HirMeshPass};
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use runtime::operations::wgpu;
 

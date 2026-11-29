@@ -24,7 +24,7 @@ use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::particles::{Dimension, ParticleShape, ReflectedRule};
 use runtime::NodeId;
-use scene_format::{Scenes, SceneFormat, SceneId};
+use scene_format::{SceneFormat, SceneId, Scenes};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
 use slots::{ElementRole, Interface};

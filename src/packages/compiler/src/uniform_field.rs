@@ -9,7 +9,7 @@
 
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::DataType;
-use slots::{Encoding, Storage, LeafType, SlotType, ValueType};
+use slots::{Encoding, LeafType, SlotType, Storage, ValueType};
 use utils::{Result, unsupported_error};
 
 /// Errors for an encoding no uniform holds (a 64-bit width, a text).
@@ -22,10 +22,7 @@ pub(crate) fn glsl_type_of(encoding: Encoding) -> Result<&'static str> {
 /// One value of the encoding's kind, a colour's with alpha where it stores
 /// one.
 pub(crate) fn authoring_data_type_of(encoding: Encoding) -> DataType {
-    DataType::Slot(SlotType::Leaf(LeafType::storing(
-        &encoding,
-        Storage::Value,
-    )))
+    DataType::Slot(SlotType::Leaf(LeafType::storing(&encoding, Storage::Value)))
 }
 
 /// The type of the value a field storing `encoding` takes, of `value_kind`

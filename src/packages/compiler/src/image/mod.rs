@@ -7,18 +7,18 @@
 //! container's fallback body, which has to be a `HirGraph`; so does `placement`,
 //! the WGSL of where an image sits in the 2D space, which shaders compose.
 
+mod flat_color;
 mod hir_added_images;
 mod hir_image_pixels;
 mod hir_load_image;
 mod hir_square_render_size;
-mod flat_color;
 mod placement;
 mod rendered_image;
 
+pub use flat_color::*;
 pub use hir_added_images::*;
 pub use hir_image_pixels::*;
 pub use hir_load_image::*;
 pub use hir_square_render_size::*;
-pub use flat_color::*;
 pub use placement::*;
 pub use rendered_image::*;

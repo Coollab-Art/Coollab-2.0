@@ -1,11 +1,11 @@
-use crate::hir_graph::{HirNode, DynOutputNode};
+use crate::hir_graph::{DynOutputNode, HirNode};
 use crate::image::image_type_of;
 use crate::ir::codegen::Codegen;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, InputPinGroup, InputPinView, OutputPin, named_by_pin};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
-use slots::{Encoding, Produces, Storage, LeafType, SlotType};
+use slots::{Encoding, LeafType, Produces, SlotType, Storage};
 use std::hash::Hash;
 use utils::{Result, internal_error};
 

@@ -1,4 +1,4 @@
-use crate::hir_graph::{AddressedOutputs, HirNode, ErasedHirNode, ErasedOutputs, TypedHirNode};
+use crate::hir_graph::{AddressedOutputs, ErasedHirNode, ErasedOutputs, HirNode, TypedHirNode};
 use crate::ir::{HirConstantDyn, HirParameterDyn, HirStoredReadDyn, IrGraph};
 use crate::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,

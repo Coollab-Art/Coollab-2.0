@@ -1,5 +1,5 @@
 use super::{TABLE, column_made, member_label, member_of, same_table_spec, table_of};
-use crate::hir_graph::{HirNode, DynOutputNode, TypedHirNode};
+use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirKeepFirstElements, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyInteger};

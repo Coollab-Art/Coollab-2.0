@@ -8,8 +8,8 @@
 
 use crate::Result;
 use crate::graph_tests::one_invocation_per_pixel;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::{HirAllInOneComputePass, TextureReads};
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::table::HirFilterRows;
@@ -18,8 +18,8 @@ use runtime::operations::Comparison;
 use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{
-    Accepts, Bundle, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, Member,
-    OutputSlot, OutputSlotContract, Produces, LeafType, SlotId, SlotType, Table, ValueType,
+    Accepts, Bundle, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, LeafType,
+    Member, OutputSlot, OutputSlotContract, Produces, SlotId, SlotType, Table, ValueType,
 };
 use std::sync::Arc;
 

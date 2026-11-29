@@ -16,12 +16,12 @@ use coollab_formats::ParticleSceneSettings;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, include_renderers_id};
 use coollab_formats::{
     BuiltInSource, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, ParticleRuleText,
-    ParticleRules, ParticleScene, ParticleScenes, RuleCall, RuleId, PlacedScene, UiNodeKind,
+    ParticleRules, ParticleScene, ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
-use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{BoolValue, NormalizedValue, NumberValue, Value, Vector2Value};
 use slots::{EditingSpec, SlotId, SlotPath, SlotType, ValueType};
 use std::collections::BTreeSet;
@@ -163,9 +163,7 @@ fn scenes(host: UiGraph) -> Result<Scenes> {
         id: "particles.sprites".to_owned(),
     });
     let hashes = SceneHashes::of_whole_source(sprites.version_hash());
-    scenes.insert_keeping_compiles(Scene::from_source(
-        SPRITES, "Sprites", hashes, sprites,
-    ));
+    scenes.insert_keeping_compiles(Scene::from_source(SPRITES, "Sprites", hashes, sprites));
     let fountain = Arc::new(ParticleScene::new(
         fountain_graph()?,
         ParticleSceneSettings {

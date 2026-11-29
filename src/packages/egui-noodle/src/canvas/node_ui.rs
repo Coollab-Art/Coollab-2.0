@@ -330,14 +330,7 @@ pub(super) fn draw_marks<I: NodeIdentifier>(
         } else {
             (rect, color)
         };
-        draw_pin(
-            painter,
-            shape,
-            to_scaled * rect,
-            color,
-            dots,
-            pin_stroke,
-        );
+        draw_pin(painter, shape, to_scaled * rect, color, dots, pin_stroke);
     }
 }
 
@@ -401,14 +394,22 @@ pub(super) fn draw_pin(
         PinShape::Stack => {
             // The card behind, up and to the right, outlined in the fill.
             let offset = rect.width() * 0.3;
-            let behind = rect.translate(egui::vec2(offset, -offset)).shrink(offset * 0.5);
+            let behind = rect
+                .translate(egui::vec2(offset, -offset))
+                .shrink(offset * 0.5);
             painter.rect_stroke(
                 behind,
                 0.0,
                 Stroke::new(offset * 0.5, fill),
                 StrokeKind::Middle,
             );
-            painter.rect(rect.shrink(offset * 0.5), 0.0, fill, stroke, StrokeKind::Middle)
+            painter.rect(
+                rect.shrink(offset * 0.5),
+                0.0,
+                fill,
+                stroke,
+                StrokeKind::Middle,
+            )
         }
     };
     draw_dots(painter, rect, fill, dots);

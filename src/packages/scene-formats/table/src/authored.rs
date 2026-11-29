@@ -10,7 +10,7 @@ use runtime::operations::{
 use runtime::{ColumnCells, ColumnId, TableCells, TableId};
 use serde::{Deserialize, Serialize};
 use slots::{
-    Encoding, Role, LeafType, SlotId, TruthThreshold, ValueType, bool_as_number, number_as_bool,
+    Encoding, LeafType, Role, SlotId, TruthThreshold, ValueType, bool_as_number, number_as_bool,
 };
 use std::collections::BTreeMap;
 use std::iter;
@@ -517,7 +517,12 @@ star,1,2.5,1,0,0.5,0.25
     fn a_retyped_cell_keeps_its_numbers_as_far_as_they_go() {
         let of = |kind| column(1, "c", kind, 0);
         let cases = [
-            (of(ValueType::Number), of(ValueType::Vector2), "1.5", "1.5 0"),
+            (
+                of(ValueType::Number),
+                of(ValueType::Vector2),
+                "1.5",
+                "1.5 0",
+            ),
             (of(ValueType::Integer), of(ValueType::Vector3), "3", "3 0 0"),
             (of(ValueType::Vector3), of(ValueType::Number), "1 2 3", "1"),
             (

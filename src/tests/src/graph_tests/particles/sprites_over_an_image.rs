@@ -6,8 +6,8 @@
 
 use crate::Result;
 use crate::graph_tests::load_horizontal_pattern;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, TextureReads};
+use compiler::hir_graph::*;
 use compiler::image::ADDED_LIGHT_ENCODING;
 use compiler::ir::*;
 use compiler::particles::{HirParticleSprites, SpriteShape};

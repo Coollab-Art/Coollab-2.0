@@ -324,8 +324,8 @@ mod tests {
     use runtime::operations::prelude::DtyInteger;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
-        Accepts, BundleContract, Encoding, InputSlot, InputSlotContract, IntWidth, Member,
-        OutputSlot, OutputSlotContract, Produces, LeafType, SlotId, SlotType, Table, ValueType,
+        Accepts, BundleContract, Encoding, InputSlot, InputSlotContract, IntWidth, LeafType,
+        Member, OutputSlot, OutputSlotContract, Produces, SlotId, SlotType, Table, ValueType,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
@@ -443,10 +443,8 @@ mod tests {
     #[test]
     fn two_scenes_of_the_same_content_share_one_compile_in_flight() {
         let source = Counted::default();
-        let first =
-            Scene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
-        let second =
-            Scene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
+        let first = Scene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
+        let second = Scene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
         compile_both_at_once(&first, &second);
         assert_eq!(source.compiles.load(Ordering::Relaxed), 1);
         assert!(first.callee_for(&BoundSlots::default()).compiled().is_ok());
@@ -552,8 +550,7 @@ mod tests {
             keeps_first_rows: true,
             ..Counted::default()
         };
-        let scene =
-            Scene::from_source(ID, "first rows", SceneHashes::of_whole_source(7), source);
+        let scene = Scene::from_source(ID, "first rows", SceneHashes::of_whole_source(7), source);
         let interface = scene.interface().unwrap().clone();
         let bound: Vec<BoundSlots> = (0..=KEPT_CALLEES)
             .map(|index| {
@@ -579,10 +576,8 @@ mod tests {
     #[test]
     fn a_scene_whose_source_moved_compiles_on_its_own() {
         let source = Counted::default();
-        let before =
-            Scene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
-        let after =
-            Scene::from_source(ID, "a", SceneHashes::of_whole_source(8), source.clone());
+        let before = Scene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
+        let after = Scene::from_source(ID, "a", SceneHashes::of_whole_source(8), source.clone());
         compile_both_at_once(&before, &after);
         assert_eq!(source.compiles.load(Ordering::Relaxed), 2);
     }
@@ -599,8 +594,7 @@ mod tests {
             };
             Scene::from_source(ID, "a", hashes, source.clone())
         };
-        let callee =
-            |scenes: &Scenes| scenes.get(ID).unwrap().callee_for(&BoundSlots::default());
+        let callee = |scenes: &Scenes| scenes.get(ID).unwrap().callee_for(&BoundSlots::default());
         let mut scenes = Scenes::new();
         scenes.insert_keeping_compiles(derived(1, 1));
         let first = callee(&scenes);

@@ -16,9 +16,9 @@ use runtime::{NodeId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
-    Accepts, Bundle, Conversion, InputSlotContract, Interface, Member, OutputSlotContract, Plug,
-    PlugEnd, PlugTo, ResolvedConversion, Storage, LeafType, SlotId, SlotPath, SlotType, plug,
-    refusal_error,
+    Accepts, Bundle, Conversion, InputSlotContract, Interface, LeafType, Member,
+    OutputSlotContract, Plug, PlugEnd, PlugTo, ResolvedConversion, SlotId, SlotPath, SlotType,
+    Storage, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};

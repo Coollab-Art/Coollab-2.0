@@ -9,8 +9,8 @@ use compiler::ir::UpdateRate;
 use compiler::ir::*;
 use slots::prelude::*;
 use slots::{
-    BoundTypes, Bundle, BundleContract, Encoding, InheritedRole, InputSlot, Interface, OutputSlot,
-    OutputSlotContract, Produces, LeafType, SlotId, SlotType,
+    BoundTypes, Bundle, BundleContract, Encoding, InheritedRole, InputSlot, Interface, LeafType,
+    OutputSlot, OutputSlotContract, Produces, SlotId, SlotType,
 };
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {

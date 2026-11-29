@@ -38,9 +38,7 @@ impl SlotType {
             return Ok(None);
         };
         let (column, column_leaf, element_ids_leaf) = match self {
-            SlotType::Leaf(column) if *column.form() == Form::List => {
-                (column.clone(), 0, None)
-            }
+            SlotType::Leaf(column) if *column.form() == Form::List => (column.clone(), 0, None),
             SlotType::Leaf(_) => return Ok(None),
             SlotType::Bundle { .. } => {
                 let Some(table) = self.as_table() else {

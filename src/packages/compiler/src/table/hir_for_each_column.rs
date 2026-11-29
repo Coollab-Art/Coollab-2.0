@@ -1,5 +1,5 @@
 use super::member_of;
-use crate::hir_graph::{HirNode, DynOutputNode, ErasedHirNode, TypedHirNode};
+use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirNode, TypedHirNode};
 use crate::ir::{HirBundle, IrGraph};
 use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;

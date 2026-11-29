@@ -1,4 +1,4 @@
-use crate::hir_graph::{HirNode, DynOutputNode, GraphBuilder, TypedHirNode};
+use crate::hir_graph::{DynOutputNode, GraphBuilder, HirNode, TypedHirNode};
 use crate::ir::{HirBundleMember, HirCall, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::*;
@@ -201,15 +201,15 @@ impl IntoIrNode for HirForEachRow {
 mod tests {
     use super::*;
     use crate::Callee;
-    use crate::hir_graph::{HirGraph, ErasedHirNode};
+    use crate::hir_graph::{ErasedHirNode, HirGraph};
     use crate::image::flat_color_image;
     use crate::ir::{HirConstant, HirImageSize, HirParameterDyn, HirSplitImageSize, UpdateRate};
     use crate::pin::InputPinGroup;
     use crate::test_utils::compile_blocking;
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{
-        Accepts, BoundTypes, FloatWidth, InputSlot, InputSlotContract, Interface, OutputSlot,
-        OutputSlotContract, LeafType, SlotType, ValueType,
+        Accepts, BoundTypes, FloatWidth, InputSlot, InputSlotContract, Interface, LeafType,
+        OutputSlot, OutputSlotContract, SlotType, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -225,11 +225,7 @@ mod tests {
     }
 
     fn output(slot: &str, leaf: LeafType) -> OutputSlot {
-        OutputSlot::new(OutputSlotContract::new(
-            id(slot),
-            leaf,
-            Produces::AtRuntime,
-        ))
+        OutputSlot::new(OutputSlotContract::new(id(slot), leaf, Produces::AtRuntime))
     }
 
     /// Takes the numbers `x` and `y`, and gives them back as they are.

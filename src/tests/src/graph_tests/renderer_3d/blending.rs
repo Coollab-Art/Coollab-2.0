@@ -3,9 +3,9 @@
 //! the overlap would be flat magenta instead of the blend of the two.
 
 use crate::Result;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{HirInitialColorAttachment, HirMeshPass};
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use runtime::operations::wgpu;
 use slots::Encoding;

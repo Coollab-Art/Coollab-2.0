@@ -315,7 +315,9 @@ fn subtype_step(value: &Value, superkind: ValueType) -> Option<Value> {
             Value::Number(NumberValue(bool_as_number(*value)))
         }
         (Value::Normalized(NormalizedValue(level)), ValueType::Color)
-        | (Value::Number(NumberValue(level)), ValueType::Color) => Value::Color(grey(*level as f32)),
+        | (Value::Number(NumberValue(level)), ValueType::Color) => {
+            Value::Color(grey(*level as f32))
+        }
         // The light it shows, 1 being the reference white.
         (Value::Color(color), ValueType::Radiance) => {
             let [r, g, b] = [color.r, color.g, color.b]

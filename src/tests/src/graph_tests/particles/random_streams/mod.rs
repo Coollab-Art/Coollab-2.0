@@ -8,7 +8,6 @@
 //! arithmetic turned into a float by a power of two, so the CSV compares exactly on every GPU,
 //! and a second run of the same graph draws the same.
 
-use slots::Role;
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -20,6 +19,7 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
+use slots::Role;
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;

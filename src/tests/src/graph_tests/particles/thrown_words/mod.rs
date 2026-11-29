@@ -4,7 +4,6 @@
 //! which only a velocity the seeding kernel gave can do, since nothing else pushes sideways:
 //! without the Init rule, the words would fall straight down.
 
-use slots::{ElementRole, Role};
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -18,6 +17,7 @@ use coollab_formats::read_particle_rule;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
+use slots::{ElementRole, Role};
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;

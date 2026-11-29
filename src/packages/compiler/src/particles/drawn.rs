@@ -9,16 +9,16 @@ use super::shape::{shape_member, shape_member_contract, shape_member_of};
 use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_wgsl_type, role_encoding,
 };
-use crate::hir_graph::HirGraph;
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
+use crate::hir_graph::HirGraph;
 use crate::ir::*;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::table::HirRowCount;
 use crate::wgsl_composer::{ComposedShader, WgslComposer};
 use slots::prelude::IntegerValue;
 use slots::{
-    Bundle, BundleContract, Encoding, Member, OutputSlotContract, Produces, Role, Storage,
-    LeafType, SlotId, SlotType, Table,
+    Bundle, BundleContract, Encoding, LeafType, Member, OutputSlotContract, Produces, Role, SlotId,
+    SlotType, Storage, Table,
 };
 use utils::{OptionExt, Result, ResultExt, internal_error};
 

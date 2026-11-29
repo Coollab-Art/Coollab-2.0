@@ -1,5 +1,5 @@
 use super::{TABLE, member_of, rows_picked, table_of};
-use crate::hir_graph::{HirNode, DynOutputNode, TypedHirNode};
+use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirPairRows, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBuffer, DtyInteger};
@@ -123,7 +123,10 @@ mod tests {
     #[test]
     fn adding_columns_merges_the_two_tables() {
         let first = Table::new(
-            vec![column("x", ValueType::Number), column("y", ValueType::Number)],
+            vec![
+                column("x", ValueType::Number),
+                column("y", ValueType::Number),
+            ],
             vec![],
         )
         .unwrap();

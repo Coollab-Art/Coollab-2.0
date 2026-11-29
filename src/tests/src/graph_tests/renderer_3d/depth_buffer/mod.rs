@@ -9,11 +9,11 @@
 //!    the cleared far plane and cyan passes it.
 
 use crate::Result;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{
     HirInitialColorAttachment, HirInitialDepthStencilAttachment, HirMeshPass,
 };
+use compiler::hir_graph::*;
 use compiler::image::HirSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;

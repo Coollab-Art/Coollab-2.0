@@ -15,9 +15,8 @@ use compiler::pin::OutputPin;
 use runtime::operations::prelude::{DataType, DtyFrequency, DtyNumber, FloatTextFormat, StateId};
 use slots::prelude::*;
 use slots::{
-    BoundTypes, ClockRole, EditingSpec, InheritedRole, InputSlot, Interface, OutputSlot,
-    OutputSlotContract, Produces, ResolvedConversion, LeafType, SlotId, TimeUnit, ValueType,
-    WireReading,
+    BoundTypes, ClockRole, EditingSpec, InheritedRole, InputSlot, Interface, LeafType, OutputSlot,
+    OutputSlotContract, Produces, ResolvedConversion, SlotId, TimeUnit, ValueType, WireReading,
 };
 use std::num::NonZeroUsize;
 

@@ -20,11 +20,11 @@ use coollab_formats::ParticleSceneSettings;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene,
-    ParticleScenes, RuleCall, RuleId, PlacedScene, TableUse, UiNodeKind,
+    ParticleScenes, PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -48,7 +48,11 @@ pub fn test() -> Result<Project> {
     let root = UiGraph {
         scene: ROOT,
         nodes: vec![
-            ui_node(5, "particles", UiNodeKind::Scene(PlacedScene::new(PARTICLES))),
+            ui_node(
+                5,
+                "particles",
+                UiNodeKind::Scene(PlacedScene::new(PARTICLES)),
+            ),
             ui_node(
                 6,
                 "image",

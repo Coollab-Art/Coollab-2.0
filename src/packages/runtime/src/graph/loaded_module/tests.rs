@@ -1111,7 +1111,9 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             constants: vec![],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
             stored_reads: vec![declared("gain", DataType::NUMBER)],
-            outputs: vec![DataFunctionOutput::untyped(Operand::Stored(StoredReadIndex(0)))],
+            outputs: vec![DataFunctionOutput::untyped(Operand::Stored(
+                StoredReadIndex(0),
+            ))],
             states: BTreeMap::new(),
         })
         .unwrap();

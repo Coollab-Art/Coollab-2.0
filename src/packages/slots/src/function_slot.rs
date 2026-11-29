@@ -8,7 +8,7 @@
 //! same slot. See `262-Function Slots.md`.
 
 use crate::interface::shown_label;
-use crate::{Archetype, BoundTypes, Interface, Member, LeafType, SlotId, SlotType};
+use crate::{Archetype, BoundTypes, Interface, LeafType, Member, SlotId, SlotType};
 use std::borrow::Cow;
 use utils::{Result, ResultExt, unsupported_error, user_error};
 
@@ -30,10 +30,7 @@ pub enum FunctionConstraint {
     /// map finds a column (`SlotType::row_source_for`: by its role when it
     /// has one, else by its id, one value of the type the column holds), and gives exactly
     /// `gives`, in order - a Filter's predicate gives one Bool.
-    OnRow {
-        table: SlotId,
-        gives: Vec<LeafType>,
-    },
+    OnRow { table: SlotId, gives: Vec<LeafType> },
     /// Plays every part of `archetype`: a Switcher's transition.
     Archetype(Archetype),
 }
@@ -221,11 +218,7 @@ mod tests {
     }
 
     fn output(name: &str, leaf: LeafType) -> OutputSlot {
-        OutputSlot::new(OutputSlotContract::new(
-            id(name),
-            leaf,
-            Produces::AtRuntime,
-        ))
+        OutputSlot::new(OutputSlotContract::new(id(name), leaf, Produces::AtRuntime))
     }
 
     /// Takes `inputs`, numbers, and gives one Bool.
@@ -354,12 +347,8 @@ mod tests {
         let modifier = Interface {
             inputs: vec![part(image_input("from"), ArchetypePart::ModifierInput)],
             outputs: vec![OutputSlot::new(
-                OutputSlotContract::new(
-                    id("image"),
-                    LeafType::RADIANCE_IMAGE,
-                    Produces::AtRuntime,
-                )
-                .with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
+                OutputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, Produces::AtRuntime)
+                    .with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
             )],
             functions: Vec::new(),
         };
@@ -373,12 +362,8 @@ mod tests {
                 ),
             ],
             outputs: vec![OutputSlot::new(
-                OutputSlotContract::new(
-                    id("image"),
-                    LeafType::RADIANCE_IMAGE,
-                    Produces::AtRuntime,
-                )
-                .with_role(Role::Archetype(ArchetypePart::TransitionOutput)),
+                OutputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, Produces::AtRuntime)
+                    .with_role(Role::Archetype(ArchetypePart::TransitionOutput)),
             )],
             functions: Vec::new(),
         };

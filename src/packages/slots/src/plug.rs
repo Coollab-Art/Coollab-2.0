@@ -1,6 +1,6 @@
 use crate::{
-    AlphaRemoval, Domain, Feeding, InputSlotContract, KindStep, Offer, OptionId,
-    OutputSlotContract, RadianceToColor, Form, LeafType, SlotType, Storage, ValueType, WireReading,
+    AlphaRemoval, Domain, Feeding, Form, InputSlotContract, KindStep, LeafType, Offer, OptionId,
+    OutputSlotContract, RadianceToColor, SlotType, Storage, ValueType, WireReading,
     refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
@@ -169,8 +169,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     if !to.feeding.takes_a_wire() {
         return Plug::Refused(Refusal::NoWire);
     }
-    let (SlotType::Leaf(from_type), SlotType::Leaf(to_type)) =
-        (from.slot_type, to.end.slot_type)
+    let (SlotType::Leaf(from_type), SlotType::Leaf(to_type)) = (from.slot_type, to.end.slot_type)
     else {
         return plug_as_is(from.slot_type, to.end.slot_type);
     };
@@ -300,11 +299,7 @@ fn type_conversion(
 
 /// A colour with alpha into a slot without loses it as the reader declares,
 /// one of a kind no backdrop means anything to always dropping it.
-fn alpha_step(
-    from: &LeafType,
-    to: &LeafType,
-    alpha_removal: AlphaRemoval,
-) -> Option<AlphaRemoval> {
+fn alpha_step(from: &LeafType, to: &LeafType, alpha_removal: AlphaRemoval) -> Option<AlphaRemoval> {
     if !from.wrappers().with_alpha || to.wrappers().with_alpha {
         return None;
     }

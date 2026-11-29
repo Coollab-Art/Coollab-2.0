@@ -1,8 +1,8 @@
-use crate::hir_graph::{HirNode, DynOutputNode, TypedHirNode};
 use crate::gpu_helpers::{
     HirAllInOneComputePass, HirConstantSampler, HirFullscreenPass, HirInitialColorAttachment,
     HirInitialDepthStencilAttachment, HirMeshPass, NO_ANISOTROPY, TextureReads, UniformFields,
 };
+use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::image::HirLoadImage;
 use crate::ir::{
     HirColorAttachment, HirConstant, HirDecodeImage, HirDepthStencilAttachment, HirEmbeddedFile,
@@ -31,8 +31,8 @@ use slots::prelude::{
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop, BoolWidth,
     ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
-    DirectionStorage, Encoding, FloatWidth, InheritedRole, NormalizedWidth, Part, RadianceParts,
-    RadianceToColor, RadianceUnit, Storage, LeafType, SlotType, ValueType,
+    DirectionStorage, Encoding, FloatWidth, InheritedRole, LeafType, NormalizedWidth, Part,
+    RadianceParts, RadianceToColor, RadianceUnit, SlotType, Storage, ValueType,
 };
 use utils::OptionExt;
 use utils::Result;

@@ -1,6 +1,6 @@
 use crate::Callee;
 use crate::compile::BodySignature;
-use crate::hir_graph::{HirNode, DynOutputNode, ErasedHirNode, TypedHirNode};
+use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::roles::forwarded_role_inputs;

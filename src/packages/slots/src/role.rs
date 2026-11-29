@@ -1,6 +1,6 @@
 use crate::{
-    BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, Form, LeafType, SlotId, Storage,
-    SlotType, TimeEncoding, ValueType,
+    BoolWidth, Encoding, FloatWidth, Form, IntWidth, LeafType, NormalizedWidth, SlotId, SlotType,
+    Storage, TimeEncoding, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -246,8 +246,7 @@ impl Role {
             Role::SurfaceNormal => *leaf.kind() == ValueType::Direction3D,
             Role::MotionVectors => *leaf.kind() == ValueType::Displacement2D,
             Role::Channel(_) => {
-                matches!(leaf.form(), Form::List | Form::Value)
-                    && *leaf.kind() == ValueType::Number
+                matches!(leaf.form(), Form::List | Form::Value) && *leaf.kind() == ValueType::Number
             }
             Role::Archetype(_) | Role::Element(_) => true,
         }
@@ -551,8 +550,8 @@ impl Archetype {
 mod tests {
     use super::*;
     use crate::{
-        Accepts, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, OutputSlot,
-        OutputSlotContract, Produces, LeafType, SlotId, ValueType,
+        Accepts, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, LeafType,
+        OutputSlot, OutputSlotContract, Produces, SlotId, ValueType,
     };
 
     /// An interface whose inputs play `parts` in that order, plus the

@@ -274,8 +274,8 @@ fn verify_writes_a_single_color_output(fragment_module: &naga::Module) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hir_graph::HirGraph;
     use crate::gpu_helpers::{HirConstantSampler, HirInitialColorAttachment, NO_ANISOTROPY};
+    use crate::hir_graph::HirGraph;
     use crate::image::{HirLoadImage, flat_color_image};
     use crate::ir::HirFlatImage;
     use crate::test_utils::{codegen_blocking, compile_blocking};

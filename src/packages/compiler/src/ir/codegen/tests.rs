@@ -1,7 +1,7 @@
 use super::*;
-use crate::hir_graph::HirGraph;
-use crate::hir_graph::ErasedHirNode;
 use crate::gpu_helpers::HirInitialColorAttachment;
+use crate::hir_graph::ErasedHirNode;
+use crate::hir_graph::HirGraph;
 use crate::image::{flat_color_image, flat_color_initial};
 use crate::ir::UpdateRate;
 use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
@@ -16,9 +16,8 @@ use slots::prelude::{
 };
 use slots::{
     Accepts, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, FloatWidth,
-    InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, RadianceToColor, RadianceUnit, LeafType, SlotId, SlotType,
-    ValueType,
+    InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType, Member, OutputSlot,
+    OutputSlotContract, Produces, RadianceToColor, RadianceUnit, SlotId, SlotType, ValueType,
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;

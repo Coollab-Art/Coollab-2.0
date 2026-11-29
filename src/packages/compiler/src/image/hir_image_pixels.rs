@@ -1,9 +1,9 @@
 use super::position_of_texel_wgsl;
-use crate::hir_graph::{HirNode, DynOutputNode, TypedHirNode};
 use crate::gpu_helpers::{
     HirAllInOneComputePass, TextureReads, UniformFields, enum_position_constants_wgsl,
     enum_position_pin,
 };
+use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::gpu::texel_conversion::luminance_wgsl;
@@ -11,8 +11,8 @@ use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
     Accepts, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding, EnumValueBridge,
-    FloatWidth, IntWidth, Member, OutputSlotContract, Produces, ResolvedConversion, Role, Rounding,
-    Storage, LeafType, SlotId, SlotType, Table, WireReading,
+    FloatWidth, IntWidth, LeafType, Member, OutputSlotContract, Produces, ResolvedConversion, Role,
+    Rounding, SlotId, SlotType, Storage, Table, WireReading,
 };
 use utils::{OptionExt, Result};
 

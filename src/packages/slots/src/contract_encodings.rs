@@ -582,7 +582,10 @@ mod tests {
             }),
             ..srgb
         };
-        assert_eq!(radiance_alone.reads_as(ValueType::Color), ValueType::Radiance);
+        assert_eq!(
+            radiance_alone.reads_as(ValueType::Color),
+            ValueType::Radiance
+        );
     }
 
     /// An input reading [0, 1] only says why; one listing 8-bit encodings

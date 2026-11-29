@@ -1,7 +1,7 @@
 //! A Shadertoy shader (`mainImage`) as a HirNode, [`HirShadertoy`], a call of
 //! the shader compiled with the graph; not yet a `SceneFormat`.
 
-use compiler::hir_graph::{HirGraph, HirNode, ErasedHirNode, TypedHirNode};
+use compiler::hir_graph::{ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use compiler::ir::{HirCall, HirConstant, IrGraph, UpdateRate, argument_pin, callee_output_spec};
 use compiler::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction};
 use compiler::{BuiltinUniform, Callee, GlslUniformBlock, RoleProducers, builtin_roles_read};
@@ -144,10 +144,8 @@ fn interface_of(variables_read: &HashSet<String>) -> Result<Interface> {
         .map(|(index, _)| channel_slot_id(*index))
         .collect::<Result<Vec<_>>>()?;
     // Shadertoy shaders output `Color`s, as an ISF does.
-    let mut interface = Interface::image_generator(
-        LeafType::COLOR_IMAGE,
-        foreign_output_produces(ids.clone())?,
-    )?;
+    let mut interface =
+        Interface::image_generator(LeafType::COLOR_IMAGE, foreign_output_produces(ids.clone())?)?;
     for ((_, channel), id) in channels.iter().zip(ids) {
         // A `Color` in sRGB with straight alpha, at any width (Shadertoy
         // shaders were written for display-referred values): `Radiance`

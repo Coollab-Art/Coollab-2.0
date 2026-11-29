@@ -1,7 +1,7 @@
 //! The shape every file-backed loader expands into: read the file, decode it
 //! when there is one, fall back to a default while none is picked.
 
-use crate::hir_graph::{HirGraph, ErasedHirNode};
+use crate::hir_graph::{ErasedHirNode, HirGraph};
 use crate::ir::{HirLoadFile, HirMatchOption, IrGraph};
 use crate::pin::{IntoOutputPin, OutputPin, StaticPinKind, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBytes, WithDataType};

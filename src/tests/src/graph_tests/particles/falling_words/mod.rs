@@ -6,7 +6,6 @@
 //! same: a state carried from step to step, as a system seeded again every frame would show the
 //! Table's layout forever.
 
-use slots::{ElementRole, Role};
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -20,6 +19,7 @@ use coollab_formats::read_particle_rule;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
+use slots::{ElementRole, Role};
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;

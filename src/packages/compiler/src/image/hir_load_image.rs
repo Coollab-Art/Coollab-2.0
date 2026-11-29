@@ -1,4 +1,4 @@
-use crate::hir_graph::{HirGraph, HirNode, DynOutputNode, TypedHirNode};
+use crate::hir_graph::{DynOutputNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
     HirConstant, HirConstantDyn, HirDecodeImage, HirFlatColorImage, HirFlatImage, HirLoadFile,
     IrGraph,

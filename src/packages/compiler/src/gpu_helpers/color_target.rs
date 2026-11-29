@@ -1,5 +1,5 @@
-use crate::hir_graph::HirGraph;
 use crate::gpu_helpers::HirInitialColorAttachment;
+use crate::hir_graph::HirGraph;
 use crate::image::rendered_image_slot;
 use crate::ir::{HirJoinImageEncodings, HirRenderPipeline};
 use crate::pin::{OutputPin, TypedAtConstruction};

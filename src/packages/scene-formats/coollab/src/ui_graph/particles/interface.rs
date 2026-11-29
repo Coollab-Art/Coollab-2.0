@@ -18,8 +18,8 @@ use runtime::operations::MAX_RATE_IN_HERTZ;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{
     Accepts, ArchetypePart, Bound, Domain, EditingSpec, ElementRole, Encoding, FloatWidth,
-    InheritedRole, InputSlot, InputSlotContract, Interface, OutputContent, OutputSlot, Produces,
-    Role, Storage, LeafType, SlotId, SlotType, Table, ValueType,
+    InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputContent, OutputSlot,
+    Produces, Role, SlotId, SlotType, Storage, Table, ValueType,
 };
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};

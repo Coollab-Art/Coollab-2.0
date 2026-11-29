@@ -1,13 +1,13 @@
 use crate::Callee;
 use crate::compile::BodySignature;
-use crate::hir_graph::{HirGraph, ErasedHirNode};
+use crate::hir_graph::{ErasedHirNode, HirGraph};
 use crate::ir::{HirConstant, HirStateRead, HirStateReadDyn, HirStateWrite, HirStateWriteDyn};
 use crate::pin::{InputPin, OutputPin, StaticPinKind, TypedAtConstruction};
 use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, Value};
-use slots::{Accepts, EditingSpec, Encoding, Storage, LeafType, SlotType};
+use slots::{Accepts, EditingSpec, Encoding, LeafType, SlotType, Storage};
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 

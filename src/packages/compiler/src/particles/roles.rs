@@ -6,8 +6,8 @@ use crate::shader_interface::encoding_of_value_type;
 use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
 use slots::{
-    AlphaEncoding, ElementRole, Encoding, FloatWidth, IntWidth, Member, NormalizedWidth, Storage,
-    LeafType, Table, TimeEncoding, ValueType,
+    AlphaEncoding, ElementRole, Encoding, FloatWidth, IntWidth, LeafType, Member, NormalizedWidth,
+    Storage, Table, TimeEncoding, ValueType,
 };
 use utils::{Result, unsupported_error, user_error};
 

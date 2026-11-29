@@ -595,7 +595,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
     };
     use slots::{
         Bound, ColorToNumber, Domain, DomainFit, KindStep, NormalizedToNumber, RadianceToColor,
-        ResolvedConversion, ResolvedDomainFit, ResolvedReading, Rounding, ValueType, ValueRange,
+        ResolvedConversion, ResolvedDomainFit, ResolvedReading, Rounding, ValueRange, ValueType,
         WireReading,
     };
     let fit = |fit, domain: Domain, kind| Some(ResolvedDomainFit::new(fit, &domain, kind).unwrap());

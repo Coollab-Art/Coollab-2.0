@@ -1,4 +1,4 @@
-use crate::hir_graph::{HirNode, DynOutputNode};
+use crate::hir_graph::{DynOutputNode, HirNode};
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;

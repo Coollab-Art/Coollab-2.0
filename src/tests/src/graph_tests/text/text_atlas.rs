@@ -31,7 +31,6 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         graph.add_node(rich_text)
     };
 
-
     let layout = {
         let mut shape = HirShapeText::new();
         shape.font_system.connect(font_system);

@@ -282,14 +282,16 @@ macro_rules! declaration_of {
 // `AlphaRemoval::Drop`), or a value without alpha of its own.
 macro_rules! value_kind_data_type {
     (Color) => {
-        DataType::Slot(SlotType::Leaf(
-            LeafType::stored_with_alpha(ValueType::Color, Storage::Value),
-        ))
+        DataType::Slot(SlotType::Leaf(LeafType::stored_with_alpha(
+            ValueType::Color,
+            Storage::Value,
+        )))
     };
     (Radiance) => {
-        DataType::Slot(SlotType::Leaf(
-            LeafType::stored_with_alpha(ValueType::Radiance, Storage::Value),
-        ))
+        DataType::Slot(SlotType::Leaf(LeafType::stored_with_alpha(
+            ValueType::Radiance,
+            Storage::Value,
+        )))
     };
     ($variant:ident) => {
         DataType::Slot(SlotType::single(ValueType::$variant))

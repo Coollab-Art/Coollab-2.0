@@ -10,12 +10,12 @@
 //! colour, the normals are seen through a view mapping them into [0, 1].
 
 use crate::Result;
-use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{
     HirConstantSampler, HirDepthToImage, HirFullscreenPass, HirInitialColorAttachment,
     HirInitialDepthStencilAttachment, HirMeshPass, NO_ANISOTROPY,
 };
+use compiler::hir_graph::*;
 use compiler::image::HirSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;

@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
     Accepts, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec, Encoding,
-    FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
-    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, Storage, LeafType, SlotId,
-    SlotPath, SlotType, ValueType,
+    FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, NormalizedWidth,
+    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, SlotId, SlotPath,
+    SlotType, Storage, ValueType,
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -791,11 +791,7 @@ fn any_colour_accepts(leaf: &LeafType) -> Accepts {
 /// graph's interface, or the pin of its Input or Value UiNode.
 fn output_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<OutputSlot> {
     let leaf = leaf_type(slot_type)?;
-    let mut slot = OutputSlot::new(OutputSlotContract::new(
-        id,
-        leaf.clone(),
-        produces(leaf)?,
-    ));
+    let mut slot = OutputSlot::new(OutputSlotContract::new(id, leaf.clone(), produces(leaf)?));
     slot.label = Some(label.to_owned());
     Ok(slot)
 }

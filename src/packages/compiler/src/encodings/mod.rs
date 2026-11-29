@@ -352,8 +352,8 @@ mod tests {
     use slots::{
         AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract, ClampReason,
         ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, FloatWidth, InputSlot,
-        InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part,
-        Produces, RadianceToColor, LeafType, SlotId,
+        InputSlotContract, Interface, LeafType, NormalizedWidth, OutputSlot, OutputSlotContract,
+        Part, Produces, RadianceToColor, SlotId,
     };
     use slots::{
         Accepts, Encoding, RadianceUnit, ResolvedConversion, ResolvedReading, SlotType, ValueType,

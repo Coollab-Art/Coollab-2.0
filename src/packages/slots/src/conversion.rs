@@ -810,7 +810,14 @@ mod tests {
 
     #[test]
     fn a_wrap_falls_back_into_a_domain_open_at_one_end() {
-        let into = |domain| Offer::new(None, None, Some(domain), (ValueType::Number, Storage::Value));
+        let into = |domain| {
+            Offer::new(
+                None,
+                None,
+                Some(domain),
+                (ValueType::Number, Storage::Value),
+            )
+        };
         let wrap = Conversion {
             domain: Some(DomainFit::Wrap),
             ..Conversion::default()
@@ -882,7 +889,7 @@ mod tests {
     /// itself; another choice is the wire's own.
     #[test]
     fn radiance_is_shown_as_its_reader_declares_unless_the_wire_chooses() {
-        use crate::{Plug, PlugEnd, PlugTo, LeafType, SlotType, plug};
+        use crate::{LeafType, Plug, PlugEnd, PlugTo, SlotType, plug};
         let offer = |storage: Storage, radiance_to_color| {
             let stored = |kind| SlotType::Leaf(LeafType::stored(kind, storage));
             let to = stored(ValueType::Color);

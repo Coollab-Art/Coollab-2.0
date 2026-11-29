@@ -1,11 +1,11 @@
 use crate::BoundFunction;
-use crate::hir_graph::{HirGraph, ErasedHirNode};
+use crate::hir_graph::{ErasedHirNode, HirGraph};
 use crate::ir::HirParameterDyn;
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, OperationKind};
 use slots::{
-    Accepts, Encoding, InputSlot, InputSlotContract, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, LeafType, SlotId, SlotType, Table, ValueType,
+    Accepts, Encoding, InputSlot, InputSlotContract, Interface, LeafType, Member, OutputSlot,
+    OutputSlotContract, Produces, SlotId, SlotType, Table, ValueType,
 };
 use std::sync::Arc;
 
@@ -51,7 +51,10 @@ pub(super) fn doubling_x() -> BoundFunction {
 /// A Table of the numbers `x` and `y`, as parameter 0 of `graph`.
 pub(super) fn x_and_y(graph: &mut HirGraph) -> (Table, OutputPin<TypedAtConstruction>) {
     let table = Table::new(
-        vec![column("x", ValueType::Number), column("y", ValueType::Number)],
+        vec![
+            column("x", ValueType::Number),
+            column("y", ValueType::Number),
+        ],
         vec![],
     )
     .unwrap();

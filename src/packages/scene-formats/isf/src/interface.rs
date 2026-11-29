@@ -11,8 +11,8 @@ use shader_utils::foreign_image_accepts;
 use slots::prelude::ColorValue;
 use slots::{
     Accepts, Archetype, ArchetypePart, BoolWidth, Encoding, FloatWidth, InheritedRole, InputSlot,
-    InputSlotContract, Interface, OutputSlot, OutputSlotContract, Produces, Role, Storage,
-    LeafType, SlotId,
+    InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract, Produces, Role, SlotId,
+    Storage,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};

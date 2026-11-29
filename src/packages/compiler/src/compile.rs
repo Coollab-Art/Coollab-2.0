@@ -2,8 +2,8 @@
 //! body goes through. A scene format hands out a graph and never compiles it
 //! (`258-Scenes Hand Out a Graph.md`).
 
-use crate::hir_graph::{HirGraph, HirNode, ErasedHirNode};
 use crate::encodings::{image_conversion, insert_conversions};
+use crate::hir_graph::{ErasedHirNode, HirGraph, HirNode};
 use crate::ir::{HirConvertImage, IrGraph, codegen};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction, connects};
 use runtime::operations::prelude::{
@@ -11,8 +11,8 @@ use runtime::operations::prelude::{
 };
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
-    ColorParts, ColorSpace, InheritedRole, NormalizedWidth, Part, RadianceToColor, Storage,
-    LeafType, SlotType,
+    ColorParts, ColorSpace, InheritedRole, LeafType, NormalizedWidth, Part, RadianceToColor,
+    SlotType, Storage,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error};

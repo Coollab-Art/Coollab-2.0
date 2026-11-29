@@ -8,8 +8,8 @@
 //! after expansion (`resolve_produced`). See `260-Generic Interfaces.md`.
 
 use crate::{
-    Accepts, InputSlotContract, Interface, MemberPath, OutputContent, OutputSlotContract, Produces,
-    LeafType, SlotId, SlotType, ValueType, columns_added_produces, same_as_produces,
+    Accepts, InputSlotContract, Interface, LeafType, MemberPath, OutputContent, OutputSlotContract,
+    Produces, SlotId, SlotType, ValueType, columns_added_produces, same_as_produces,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error, user_error};
@@ -105,11 +105,7 @@ impl Interface {
 /// when `Radiance` is wired, else of `Color` - a `Color` or a grey wired, or
 /// nothing, which an image black or a value set on it plugs. A user error on
 /// a type that is no colour.
-fn bound_colour(
-    input: &SlotId,
-    declared: &LeafType,
-    wired: Option<SlotType>,
-) -> Result<SlotType> {
+fn bound_colour(input: &SlotId, declared: &LeafType, wired: Option<SlotType>) -> Result<SlotType> {
     let declared_type = SlotType::Leaf(declared.clone());
     let kind = match wired {
         None => ValueType::Color,
@@ -243,8 +239,8 @@ mod tests {
     use super::*;
     use crate::{
         AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ColorAccepts, ColorParts,
-        ColorSpace, ElementRole, Encoding, FloatWidth, InputSlot, NormalizedWidth, OutputSlot,
-        Part, RadianceParts, RadianceToColor, Role, Signature, LeafType, Storage, ValueType,
+        ColorSpace, ElementRole, Encoding, FloatWidth, InputSlot, LeafType, NormalizedWidth,
+        OutputSlot, Part, RadianceParts, RadianceToColor, Role, Signature, Storage, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -449,9 +445,8 @@ mod tests {
 
     /// A blur's interface: an image of any colour, and the same out.
     fn blurs() -> Interface {
-        let image =
-            InputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, srgb_any_width())
-                .generic();
+        let image = InputSlotContract::new(id("image"), LeafType::RADIANCE_IMAGE, srgb_any_width())
+            .generic();
         let blurred = OutputSlotContract::same_as(id("blurred"), &image);
         Interface {
             inputs: vec![InputSlot::new(image)],

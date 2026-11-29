@@ -2,16 +2,15 @@ use super::produced::{ProducedEncodings, produced_encoding};
 use crate::convert::target_showing;
 use crate::hir_graph::HirNode;
 use crate::image::image_type_of;
-use crate::ir::{HirConstant, HirConvertImage, GraphOutput, IrGraph, IrNode, output_spec};
+use crate::ir::{GraphOutput, HirConstant, HirConvertImage, IrGraph, IrNode, output_spec};
 use crate::pin::{
-    InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction,
-    image_leaf_type,
+    InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction, image_leaf_type,
 };
 use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
 use slots::{
-    Accepts, AlphaRemoval, ClampReason, ColorLosses, Encoding, EncodingConversion, RadianceToColor,
-    Storage, LeafType, SlotType, ValueType,
+    Accepts, AlphaRemoval, ClampReason, ColorLosses, Encoding, EncodingConversion, LeafType,
+    RadianceToColor, SlotType, Storage, ValueType,
 };
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
 

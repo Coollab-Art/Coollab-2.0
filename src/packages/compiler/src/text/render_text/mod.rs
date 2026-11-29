@@ -1,7 +1,7 @@
-use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::gpu_helpers::{
     HirConstantSampler, HirInitialColorAttachment, HirMeshPass, NO_ANISOTROPY, TextureReads,
 };
+use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::ir::{HirConstant, HirTextMesher, IrGraph};
 use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{

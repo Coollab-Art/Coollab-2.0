@@ -15,7 +15,7 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use runtime::{NodeId, UiNodePath};
-use slots::{ElementRole, Member, Role, Storage, LeafType, SlotId, SlotType, Table, ValueType};
+use slots::{ElementRole, LeafType, Member, Role, SlotId, SlotType, Storage, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
 

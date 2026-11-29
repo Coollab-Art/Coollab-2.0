@@ -19,7 +19,7 @@
 mod events;
 
 use compiler::BoundSlots;
-use compiler::hir_graph::{HirGraph, HirNode, ErasedHirNode};
+use compiler::hir_graph::{ErasedHirNode, HirGraph, HirNode};
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::particles::{HirParticleSprites, SpriteShape};
 use compiler::table::{HirAddColumns, HirFilterRows, HirKeepFirstRows, HirSortRows};
@@ -29,9 +29,9 @@ use slots::EditingSpec;
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
     Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth,
-    FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
-    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, Storage, LeafType,
-    SlotId, Table, ValueType,
+    FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType,
+    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, SlotId, Storage,
+    Table, ValueType,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, user_error};
@@ -496,9 +496,9 @@ mod test_scenes {
     use compiler::table::HirCallOnEachRow;
     use runtime::operations::Comparison;
     use slots::{
-        Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
-        FunctionConstraint, FunctionSlot, InputSlot, InputSlotContract, Interface, OutputSlot,
-        OutputSlotContract, Produces, QuickFix, Form, Storage, LeafType, SlotId, ValueType,
+        Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth, Form,
+        FunctionConstraint, FunctionSlot, InputSlot, InputSlotContract, Interface, LeafType,
+        OutputSlot, OutputSlotContract, Produces, QuickFix, SlotId, Storage, ValueType,
     };
     use utils::{Result, unsupported_error};
 

@@ -162,10 +162,7 @@ struct Previewed {
 }
 
 /// `previewed` built as the preview shows it.
-fn build_preview(
-    previewed: &Previewed,
-    scenes: &Scenes,
-) -> Result<(HirGraph, Vec<Error>)> {
+fn build_preview(previewed: &Previewed, scenes: &Scenes) -> Result<(HirGraph, Vec<Error>)> {
     build_preview_graph(&previewed.graph, previewed.shown, scenes)
 }
 
@@ -223,10 +220,7 @@ fn compile_against(previewed: &Previewed, scenes: &Scenes) -> Result<Module> {
 /// Built, then compiled as the app compiles it: in a task, on workers
 /// with the stack naga needs. Also the warnings of the build and of the
 /// compile.
-fn compile_with_warnings(
-    previewed: &Previewed,
-    scenes: &Scenes,
-) -> Result<(Module, Vec<Error>)> {
+fn compile_with_warnings(previewed: &Previewed, scenes: &Scenes) -> Result<(Module, Vec<Error>)> {
     let (graph, warnings) = build_preview(previewed, scenes)?;
     compile_graph(graph, warnings)
 }
@@ -590,8 +584,8 @@ mod scenes_of_numbers {
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
         Accepts, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot, InputSlotContract,
-        IntWidth, Interface, KindStep, NormalizedToNumber, NormalizedWidth, OutputSlot,
-        OutputSlotContract, Produces, ResolvedDomainFit, LeafType, SlotId, ValueType, WireReading,
+        IntWidth, Interface, KindStep, LeafType, NormalizedToNumber, NormalizedWidth, OutputSlot,
+        OutputSlotContract, Produces, ResolvedDomainFit, SlotId, ValueType, WireReading,
     };
     use tasks::TaskContext;
 

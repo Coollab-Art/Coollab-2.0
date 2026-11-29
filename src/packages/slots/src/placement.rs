@@ -189,8 +189,8 @@ pub fn refused_wire_into_value_only(label: &str) -> Error {
 mod tests {
     use super::*;
     use crate::{
-        Accepts, BundleContract, Encoding, FloatWidth, InputSlot, InputSlotContract, Member,
-        OutputSlot, OutputSlotContract, Produces, LeafType, Table, ValueType,
+        Accepts, BundleContract, Encoding, FloatWidth, InputSlot, InputSlotContract, LeafType,
+        Member, OutputSlot, OutputSlotContract, Produces, Table, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -279,9 +279,7 @@ mod tests {
         assert_eq!(placement.rows_read.keys().collect::<Vec<_>>(), [&id("x")]);
         assert_eq!(
             placement.output_types,
-            [Some(SlotType::Leaf(
-                LeafType::list(ValueType::Number)
-            ))]
+            [Some(SlotType::Leaf(LeafType::list(ValueType::Number)))]
         );
     }
 

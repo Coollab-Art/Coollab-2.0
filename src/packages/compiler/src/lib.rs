@@ -87,8 +87,8 @@ mod test_utils;
 mod uniform_field;
 mod wgsl_composer;
 
-pub mod hir_graph;
 pub mod gpu_helpers;
+pub mod hir_graph;
 pub mod image;
 pub mod ir;
 pub mod particles;

@@ -42,7 +42,7 @@ pub use roles::{
     role_default_wgsl, role_encoding, role_encoding_in_rule,
 };
 pub use shape::{DtyParticleShape, ParticleShape};
-pub use sprites::{HirParticleSprites, DtySpriteShape, SpriteShape};
+pub use sprites::{DtySpriteShape, HirParticleSprites, SpriteShape};
 pub use system::{
     ColumnOverride, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, ParticleTableSpawner, highest_min_rate,

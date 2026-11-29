@@ -36,7 +36,11 @@ impl Execute for OpComputePass {
     /// Dispatches, unless a count of 0 leaves nothing to run, and returns
     /// the written resources, one per written binding.
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        if !self.bindings.iter().any(|binding| binding.access().is_write()) {
+        if !self
+            .bindings
+            .iter()
+            .any(|binding| binding.access().is_write())
+        {
             return Err(internal_error!(
                 "ComputePass writes nothing - it needs at least one written storage binding"
             ));
