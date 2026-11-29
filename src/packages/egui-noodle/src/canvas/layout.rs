@@ -1,4 +1,4 @@
-use super::{NodeShape, Selection, WireLine, distance_to_polyline, polyline_intersects_rect};
+use super::{NodeShape, PinShape, Selection, WireLine, distance_to_polyline, polyline_intersects_rect};
 use crate::{AnyPin, ConnectionPolicy, InPin, InputId, NodeIdentifier, OutPin, OutputId, Wire};
 use egui::{Color32, Galley, Pos2, Rect, Vec2, emath::TSTransform};
 use std::collections::BTreeMap;
@@ -47,6 +47,7 @@ pub struct InputPinLayout {
     pub rect: Rect,
     pub color: Color32,
     pub dots: u8,
+    pub shape: PinShape,
     pub policy: ConnectionPolicy,
 }
 
@@ -57,6 +58,7 @@ pub struct OutputPinLayout {
     pub rect: Rect,
     pub color: Color32,
     pub dots: u8,
+    pub shape: PinShape,
 }
 
 #[derive(Clone, Debug)]
@@ -132,20 +134,19 @@ impl NodeLayout {
         inputs.chain(outputs)
     }
 
-    /// What colour a pin of this node was drawn in.
-    /// The pin's fill and its dots.
-    pub fn pin_look<I>(&self, pin: AnyPin<I>) -> Option<(Color32, u8)> {
+    /// How a pin of this node was drawn: its fill, its dots and its shape.
+    pub fn pin_look<I>(&self, pin: AnyPin<I>) -> Option<(Color32, u8, PinShape)> {
         match pin {
             AnyPin::In(pin) => self
                 .inputs
                 .iter()
                 .find(|layout| layout.id == pin.input)
-                .map(|layout| (layout.color, layout.dots)),
+                .map(|layout| (layout.color, layout.dots, layout.shape)),
             AnyPin::Out(pin) => self
                 .outputs
                 .iter()
                 .find(|layout| layout.id == pin.output)
-                .map(|layout| (layout.color, layout.dots)),
+                .map(|layout| (layout.color, layout.dots, layout.shape)),
         }
     }
 
@@ -315,7 +316,7 @@ impl<I: NodeIdentifier> GraphLayout<I> {
         }
     }
 
-    pub fn pin_look(&self, pin: AnyPin<I>) -> Option<(Color32, u8)> {
+    pub fn pin_look(&self, pin: AnyPin<I>) -> Option<(Color32, u8, PinShape)> {
         self.nodes.get(&pin.node())?.pin_look(pin)
     }
 }
@@ -412,6 +413,7 @@ mod tests {
                 rect: Rect::from_center_size(pos2(0.0, 20.0), vec2(8.0, 8.0)),
                 color: Color32::WHITE,
                 dots: 0,
+                shape: PinShape::Circle,
                 policy: ConnectionPolicy::Single,
             },
             InputPinLayout {
@@ -419,6 +421,7 @@ mod tests {
                 rect: Rect::from_center_size(pos2(0.0, 30.0), vec2(8.0, 8.0)),
                 color: Color32::WHITE,
                 dots: 0,
+                shape: PinShape::Circle,
                 policy: ConnectionPolicy::Single,
             },
         ];

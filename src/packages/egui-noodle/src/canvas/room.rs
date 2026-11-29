@@ -160,6 +160,7 @@ mod tests {
                 label: "in".to_owned(),
                 color: Color32::RED,
                 dots: 0,
+                shape: crate::PinShape::Circle,
                 policy: crate::ConnectionPolicy::Single,
             }]
         }
@@ -170,6 +171,7 @@ mod tests {
                 label: "out".to_owned(),
                 color: Color32::GREEN,
                 dots: 0,
+                shape: crate::PinShape::Circle,
             }]
         }
 

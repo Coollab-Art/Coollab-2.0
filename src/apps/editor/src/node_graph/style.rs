@@ -1,6 +1,6 @@
 use crate::theme::{self, Palette};
 use egui::{Color32, Margin, Stroke, Vec2};
-use egui_noodle::{CanvasStyle, PinShape, SelectionColor};
+use egui_noodle::{CanvasStyle, SelectionColor};
 
 /// Inspired by Coollab v1's `style.json` and `color_config.json` for
 /// spacing/rounding values, but with the node/canvas contrast inverted: v1
@@ -53,11 +53,11 @@ pub(super) fn v1_style(palette: &Palette) -> CanvasStyle {
         node_padding: Margin::same(NODE_PADDING),
         default_node_size: Vec2::new(150.0, 60.0),
 
-        // Pins: small circles sitting on the node edge so labels inside the
-        // frame never overlap the pin. The hit area is grown well past the
-        // shape - grabbing a wire is a precision task, and an 8px circle is a
+        // Pins: small shapes sitting on the node edge so labels inside the
+        // frame never overlap the pin, each drawn for its form
+        // (`type_colors::pin_shape`). The hit area is grown well past the
+        // shape - grabbing a wire is a precision task, and an 8px pin is a
         // needlessly small target. See `174-Node Graph Navigation.md`.
-        pin_shape: PinShape::Circle,
         pin_size: 8.0,
         pin_hit_expansion: 6.0,
         pin_stroke: Stroke::NONE,

@@ -286,7 +286,7 @@ fn width_of(line: WireLine, style: &CanvasStyle) -> f32 {
 #[cfg(test)]
 mod layout_tests {
     use super::*;
-    use crate::{ConnectionPolicy, InputId, InputSpec, OutputId, OutputSpec, SequentialNodeId};
+    use crate::{ConnectionPolicy, InputId, InputSpec, OutputId, OutputSpec, PinShape, SequentialNodeId};
     use egui::{Color32, Vec2, pos2};
 
     struct TestContent;
@@ -304,6 +304,7 @@ mod layout_tests {
                     label: (*label).to_owned(),
                     color: Color32::RED,
                     dots: 0,
+                    shape: PinShape::Circle,
                     policy: ConnectionPolicy::Single,
                 })
                 .collect()
@@ -315,6 +316,7 @@ mod layout_tests {
                 label: "image".to_owned(),
                 color: Color32::GREEN,
                 dots: 0,
+                shape: PinShape::Circle,
             }]
         }
 

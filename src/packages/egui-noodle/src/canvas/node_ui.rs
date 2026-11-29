@@ -250,6 +250,7 @@ fn pin_layouts(
             rect: Rect::from_center_size(pos2(rect.left(), y), pin_size),
             color: input.color,
             dots: input.dots,
+            shape: input.shape,
             policy: input.policy,
         })
         .collect();
@@ -260,6 +261,7 @@ fn pin_layouts(
             rect: Rect::from_center_size(pos2(rect.right(), y), pin_size),
             color: output.color,
             dots: output.dots,
+            shape: output.shape,
         })
         .collect();
     (inputs, outputs)
@@ -320,7 +322,7 @@ pub(super) fn draw_marks<I: NodeIdentifier>(
     }
     let pin_stroke = Stroke::new(style.pin_stroke.width * scale, style.pin_stroke.color);
     for (pin, rect) in layout.pins(id) {
-        let Some((color, dots)) = layout.pin_look(pin) else {
+        let Some((color, dots, shape)) = layout.pin_look(pin) else {
             continue;
         };
         let (rect, color) = if marks.hovered_pin == Some(pin) {
@@ -330,7 +332,7 @@ pub(super) fn draw_marks<I: NodeIdentifier>(
         };
         draw_pin(
             painter,
-            style.pin_shape,
+            shape,
             to_scaled * rect,
             color,
             dots,
@@ -385,6 +387,29 @@ pub(super) fn draw_pin(
     match shape {
         PinShape::Circle => painter.circle(rect.center(), rect.width() / 2.0, fill, stroke),
         PinShape::Square => painter.rect(rect, 0.0, fill, stroke, StrokeKind::Middle),
+        PinShape::Diamond => {
+            let center = rect.center();
+            let (half_width, half_height) = (rect.width() / 2.0, rect.height() / 2.0);
+            let corners = vec![
+                center - egui::vec2(0.0, half_height),
+                center + egui::vec2(half_width, 0.0),
+                center + egui::vec2(0.0, half_height),
+                center - egui::vec2(half_width, 0.0),
+            ];
+            painter.add(egui::Shape::convex_polygon(corners, fill, stroke))
+        }
+        PinShape::Stack => {
+            // The card behind, up and to the right, outlined in the fill.
+            let offset = rect.width() * 0.3;
+            let behind = rect.translate(egui::vec2(offset, -offset)).shrink(offset * 0.5);
+            painter.rect_stroke(
+                behind,
+                0.0,
+                Stroke::new(offset * 0.5, fill),
+                StrokeKind::Middle,
+            );
+            painter.rect(rect.shrink(offset * 0.5), 0.0, fill, stroke, StrokeKind::Middle)
+        }
     };
     draw_dots(painter, rect, fill, dots);
 }

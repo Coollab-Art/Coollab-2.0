@@ -8,7 +8,8 @@ use crate::document::UiNode;
 use crate::theme::Theme;
 use coollab_scenes::MainTab;
 use egui::Color32;
-use slots::{OutputContent, Side, SlotPath, SlotType};
+use egui_noodle::PinShape;
+use slots::{Form, OutputContent, Side, SlotPath, SlotType, ValueType};
 
 /// What a type is for the user, matching the nodes menu's main tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumIter)]
@@ -112,6 +113,35 @@ pub fn header_color(node: &UiNode, theme: Theme) -> Color32 {
     match node.interface() {
         Some(_) => Family::of_node(node).color(theme),
         None => Color32::BLACK,
+    }
+}
+
+/// How a pin of `slot_type` is drawn, by its form: a single value a circle,
+/// a function of a position (an image, a volume) a square, any other
+/// function (a curve, a blend) a diamond, a List or a Table - N rows - a
+/// stack.
+pub fn pin_shape(slot_type: &SlotType) -> PinShape {
+    let leaf = match slot_type {
+        SlotType::Bundle { bundle, .. } if bundle.has_shared_extent() => return PinShape::Stack,
+        SlotType::Bundle { .. } => return PinShape::Circle,
+        SlotType::Leaf(leaf) => leaf,
+    };
+    match leaf.form() {
+        Form::Value => PinShape::Circle,
+        Form::List => PinShape::Stack,
+        Form::Function { parameters } => {
+            let of_a_position = parameters.iter().all(|parameter| {
+                matches!(
+                    parameter.value_type,
+                    ValueType::Position2D | ValueType::Position3D
+                )
+            });
+            if of_a_position {
+                PinShape::Square
+            } else {
+                PinShape::Diamond
+            }
+        }
     }
 }
 
@@ -262,5 +292,18 @@ mod tests {
         assert_eq!(Family::of(&single(ValueType::Event)), Family::Events);
         assert_eq!(pin_dots(&single(ValueType::Position2D)), 2);
         assert_eq!(pin_dots(&image), 0);
+    }
+
+    #[test]
+    fn a_pin_is_drawn_for_its_form() {
+        assert_eq!(
+            pin_shape(&SlotType::Leaf(LeafType::single(ValueType::Number))),
+            PinShape::Circle
+        );
+        assert_eq!(
+            pin_shape(&SlotType::Leaf(LeafType::image(ValueType::Color))),
+            PinShape::Square
+        );
+        assert_eq!(pin_shape(&SlotType::column_of(ValueType::Number)), PinShape::Stack);
     }
 }

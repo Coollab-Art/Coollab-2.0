@@ -1,4 +1,4 @@
-use super::NodeShape;
+use super::{NodeShape, PinShape};
 use crate::{ConnectionPolicy, InPin, InputId, NodeIdentifier, OutPin, OutputId, Wire};
 use egui::{Color32, Ui};
 
@@ -146,6 +146,8 @@ pub struct InputSpec {
     /// [`MAX_PIN_DOTS`](crate::MAX_PIN_DOTS): a count the application gives
     /// meaning to (a value's dimension, say).
     pub dots: u8,
+    /// How the pin is drawn.
+    pub shape: PinShape,
     pub policy: ConnectionPolicy,
 }
 
@@ -155,4 +157,6 @@ pub struct OutputSpec {
     pub color: Color32,
     /// As an input's ([`InputSpec::dots`]).
     pub dots: u8,
+    /// As an input's ([`InputSpec::shape`]).
+    pub shape: PinShape,
 }

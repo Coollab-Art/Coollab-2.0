@@ -21,7 +21,6 @@ pub struct CanvasStyle {
     /// its size is known. Content that fills the available width fills this.
     pub default_node_size: Vec2,
 
-    pub pin_shape: PinShape,
     pub pin_size: f32,
     /// Grows the grab area past the drawn pin: grabbing a wire should not be
     /// a precision task.
@@ -90,10 +89,16 @@ pub struct CanvasStyle {
     pub auto_offset_margin: f32,
 }
 
+/// How a pin is drawn: a shape the application gives meaning to (what kind
+/// of thing flows through it, say).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PinShape {
     Circle,
     Square,
+    /// A square on its corner.
+    Diamond,
+    /// A square with another behind it, as cards stacked.
+    Stack,
 }
 
 /// What colour marks a selected node or wire.
@@ -128,7 +133,6 @@ impl Default for CanvasStyle {
             node_padding: Margin::same(6),
             default_node_size: Vec2::new(150.0, 60.0),
 
-            pin_shape: PinShape::Circle,
             pin_size: 8.0,
             pin_hit_expansion: 6.0,
             pin_stroke: Stroke::NONE,

@@ -17,7 +17,7 @@ use crate::document::{
 use crate::preview_profile::PreviewProfile;
 use crate::theme::Theme;
 use crate::theme::with_alpha;
-use crate::type_colors::{Family, header_color, pin_dots};
+use crate::type_colors::{Family, header_color, pin_dots, pin_shape};
 use crate::widgets::{icon_toggle, read_only_icon_toggle};
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
@@ -102,6 +102,7 @@ impl NodeContent for GraphContent<'_> {
                         PinKind::Plain | PinKind::Split => color,
                     },
                     dots: pin_dots(&pin.slot_type),
+                    shape: pin_shape(&pin.slot_type),
                     policy: ConnectionPolicy::Single,
                 }
             })
@@ -115,6 +116,7 @@ impl NodeContent for GraphContent<'_> {
                 id: pin.id,
                 color: Family::of(&pin.slot_type).color(self.theme),
                 dots: pin_dots(&pin.slot_type),
+                shape: pin_shape(&pin.slot_type),
                 label: pin.label,
             })
             .collect()
