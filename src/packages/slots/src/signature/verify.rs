@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     Accepts, AlphaEncoding, AlphaRemoval, ColorProduces, Domain, Encoding, InheritedRole, LeafType,
-    OptionId, Produced, Produces, Role, Side, SlotId, SlotType, Storage, ValueType,
+    Form, OptionId, Produced, Produces, Role, Side, SlotId, SlotType, ValueType,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -452,10 +452,7 @@ fn verify_not_empty<Slot>(bundle: &BundleContract<Slot>) -> Result<()> {
 /// an image, accepting colours part by part, of either kind.
 fn verify_any_colour(input: &LeafInput) -> Result<()> {
     if *input.slot_type.kind() != ValueType::Radiance
-        || !matches!(
-            input.slot_type.storage(),
-            Ok(Storage::Value | Storage::Image)
-        )
+        || !(matches!(input.slot_type.form(), Form::Value) || input.slot_type.is_image())
     {
         return Err(user_error!(
             "a generic input is a Bundle, or any colour, but it is declared a {}",

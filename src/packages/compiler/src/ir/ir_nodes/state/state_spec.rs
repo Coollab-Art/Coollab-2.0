@@ -7,7 +7,7 @@ use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, Value};
-use slots::{Accepts, EditingSpec, Encoding, LeafType, SlotType, Storage};
+use slots::{Accepts, EditingSpec, Encoding, Form, LeafType, SlotType};
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
@@ -148,17 +148,17 @@ pub struct StateSpecOfEncoding {
 }
 
 impl StateSpecOfEncoding {
-    /// A state of values stored as `stored_as`, as `storage` stores them, seeded as
+    /// A state of values stored as `stored_as`, in `form`, seeded as
     /// [`StateSpec::with_seed_arguments`] is.
     pub fn with_seed_arguments(
         id: StateId,
         history_depth: NonZeroUsize,
         stored_as: Encoding,
-        storage: Storage,
+        form: Form,
         seed: impl ErasedHirNode + 'static,
         seed_arguments: Vec<OutputPin<TypedAtConstruction>>,
     ) -> Self {
-        let data_type = DataType::Slot(SlotType::Leaf(LeafType::storing(&stored_as, storage)));
+        let data_type = DataType::Slot(SlotType::Leaf(LeafType::storing(&stored_as, form)));
         Self {
             spec: StateSpecDyn {
                 id,

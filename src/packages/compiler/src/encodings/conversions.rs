@@ -6,11 +6,11 @@ use crate::ir::{GraphOutput, HirConstant, HirConvertImage, IrGraph, IrNode, outp
 use crate::pin::{
     InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction, image_leaf_type,
 };
-use runtime::operations::prelude::{ClampedReading, DataType};
+use runtime::operations::prelude::{ClampedReading, DataType, Storage};
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
 use slots::{
     Accepts, AlphaRemoval, ClampReason, ColorLosses, Encoding, EncodingConversion, LeafType,
-    RadianceToColor, SlotType, Storage, ValueType,
+    RadianceToColor, SlotType, ValueType,
 };
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
 
@@ -215,7 +215,7 @@ pub(super) fn leaf_conversion(
     produced_encoding: impl FnOnce() -> Result<Option<Encoding>>,
 ) -> Result<Option<ImageConversion>> {
     let kind = leaf.kind();
-    match leaf.storage()? {
+    match Storage::of(leaf)? {
         Storage::Image => {
             return image_conversion(
                 &produced_kind.unwrap_or(*kind),

@@ -9,7 +9,7 @@ use crate::pin::{ConnectInto, InputPin, OutputPinSpec, OutputPins, connected_pin
 use runtime::encoding_of_format;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use slots::{ColorStorage, Encoding, LeafType, MemberPath, RadianceUnit, SlotType, Storage};
+use slots::{ColorStorage, Encoding, Form, LeafType, MemberPath, RadianceUnit, SlotType};
 use utils::{Result, internal_error, unsupported_error};
 
 #[derive(Debug, Clone, HirNode)]
@@ -68,7 +68,7 @@ pub(crate) fn radiance_image_type_of_format(format: wgpu::TextureFormat) -> Resu
             ..
         } => Ok(LeafType::storing(
             &Encoding::radiance(width, RadianceUnit::Relative, alpha),
-            Storage::Image,
+            Form::IMAGE,
         )),
         _ => Err(internal_error!("a {format:?} target can't hold `Radiance`")),
     }

@@ -4,7 +4,7 @@ use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     Accepts, AlphaEncoding, AngleUnit, ColorRange, ColorSpace, ColorStorage, Condition,
     CoordinateSpace, DirectionStorage, Domain, EditingSpec, Encoding, FloatWidth, InputSlot,
-    InputSlotContract, Interface, LeafType, OptionId, SlotId, SlotType, Storage, TimeEncoding,
+    Form, InputSlotContract, Interface, LeafType, OptionId, SlotId, SlotType, TimeEncoding,
     ValueType,
 };
 use serde::{Deserialize, Serialize};
@@ -204,10 +204,10 @@ pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>
 
 impl DeclaredInput {
     fn slot(&self) -> Result<InputSlot> {
-        match self.slot_type.storage()? {
-            Storage::Value => {}
-            Storage::Image => return self.image_slot(),
-            Storage::Buffer | Storage::Volume => {
+        match self.slot_type.form() {
+            Form::Value => {}
+            form if form.is_image() => return self.image_slot(),
+            Form::Function { .. } | Form::List => {
                 return Err(unsupported_error!(
                     "a declared input of type {}",
                     SlotType::Leaf(self.slot_type.clone())

@@ -7,7 +7,7 @@ use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
 use slots::{
     AlphaEncoding, ElementRole, Encoding, FloatWidth, IntWidth, LeafType, Member, NormalizedWidth,
-    Storage, Table, TimeEncoding, ValueType,
+    Table, TimeEncoding, ValueType,
 };
 use utils::{Result, unsupported_error, user_error};
 
@@ -129,7 +129,7 @@ pub fn role_encoding_in_rule(
         return Ok(stored);
     }
     let declaration = (declared.iter()).find(|attribute| attribute.role() == Some(role));
-    let slot_type = LeafType::storing(&stored, Storage::Value);
+    let slot_type = LeafType::storing(&stored, slots::Form::Value);
     let parts = declaration
         .map(DeclaredAttribute::declared_encoding)
         .unwrap_or_default();

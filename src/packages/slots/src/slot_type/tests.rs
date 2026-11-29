@@ -361,38 +361,6 @@ fn a_list_is_covariant_in_its_elements() {
 }
 
 #[test]
-fn only_a_function_of_one_position_is_stored() {
-    assert_eq!(single(ValueType::Color).storage().unwrap(), Storage::Value);
-    assert_eq!(
-        LeafType::image(ValueType::Color).storage().unwrap(),
-        Storage::Image
-    );
-    assert_eq!(
-        LeafType::stored(ValueType::Number, Storage::Volume)
-            .storage()
-            .unwrap(),
-        Storage::Volume
-    );
-    assert_eq!(
-        LeafType::list(ValueType::Number).storage().unwrap(),
-        Storage::Buffer
-    );
-    assert!(
-        function_of(&[ValueType::Number], ValueType::Number)
-            .storage()
-            .is_err()
-    );
-    assert!(
-        function_of(
-            &[ValueType::Position2D, ValueType::Position2D],
-            ValueType::Number
-        )
-        .storage()
-        .is_err()
-    );
-}
-
-#[test]
 fn a_function_type_reads_as_arrows() {
     let image = SlotType::Leaf(LeafType::image(ValueType::Color)).to_string();
     assert!(image.contains("Position 2D") && image.contains("->") && image.contains("Color"));

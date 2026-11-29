@@ -1717,7 +1717,7 @@ pub(super) fn buffer_state(
         id,
         depth,
         encoding,
-        slots::Storage::Buffer,
+        slots::Form::List,
         seed,
         arguments,
     )

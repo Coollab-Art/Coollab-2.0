@@ -1,6 +1,6 @@
 use crate::{
-    AlphaRemoval, Domain, Feeding, Form, InputSlotContract, KindStep, LeafType, Offer, OptionId,
-    OutputSlotContract, RadianceToColor, SlotType, Storage, ValueType, WireReading,
+    AlphaRemoval, ConvertedInto, Domain, Feeding, Form, InputSlotContract, KindStep, LeafType, Offer, OptionId,
+    OutputSlotContract, RadianceToColor, SlotType, ValueType, WireReading,
     refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
@@ -196,9 +196,10 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     }
     // TODO(Slots) a column, a volume or another function whose values need
     // a conversion, value by value.
-    let target_storage = match to_type.stored_as() {
-        Some(storage @ (Storage::Value | Storage::Image)) => storage,
-        Some(Storage::Volume | Storage::Buffer) | None => {
+    let converted_into = match to_type.form() {
+        Form::Value => ConvertedInto::Value,
+        form if form.is_image() => ConvertedInto::Image,
+        Form::Function { .. } | Form::List => {
             return plug_as_is(from.slot_type, to.end.slot_type);
         }
     };
@@ -220,7 +221,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         kind,
         alpha_removal,
         fit_into,
-        (*to_type.kind(), target_storage),
+        (*to_type.kind(), converted_into),
     ))
 }
 

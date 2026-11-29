@@ -19,7 +19,7 @@ use slots::prelude::{FrequencyValue, Value};
 use slots::{
     Accepts, ArchetypePart, Bound, Domain, EditingSpec, ElementRole, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputContent, OutputSlot,
-    Produces, Role, SlotId, SlotType, Storage, Table, ValueType,
+    Form, Produces, Role, SlotId, SlotType, Table, ValueType,
 };
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -219,7 +219,7 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
             let OutputContent::Leaf(leaf) = &mut image.contract.content else {
                 return Err(internal_error!("a renderer's image is no leaf output"));
             };
-            leaf.slot_type = LeafType::storing(&ADDED_LIGHT_ENCODING, Storage::Image);
+            leaf.slot_type = LeafType::storing(&ADDED_LIGHT_ENCODING, Form::IMAGE);
             leaf.produces = Produces::Fixed(ADDED_LIGHT_ENCODING);
         }
         outputs.insert(0, image);

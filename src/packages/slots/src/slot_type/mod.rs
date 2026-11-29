@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
-use utils::{Result, first_duplicate, unsupported_error, user_error};
+use utils::{Result, first_duplicate, user_error};
 
 /// What a slot holds: one kind of value in a form, wrapped, or a Bundle of
 /// named members. See `247-Slot Types.md`.
@@ -123,7 +123,7 @@ impl SlotType {
 
     /// A column of values stored as `element`: of its kind, with alpha where it has one.
     pub fn column_holding(element: &Encoding) -> Self {
-        SlotType::Leaf(LeafType::storing(element, Storage::Buffer))
+        SlotType::Leaf(LeafType::storing(element, Form::List))
     }
 
     pub fn bundle(bundle: impl Into<Bundle>) -> Self {
@@ -475,9 +475,9 @@ impl LeafType {
     /// image is a subtype of: what an image of any colour is declared until
     /// a placement binds it.
     pub const RADIANCE_IMAGE: LeafType =
-        LeafType::stored_with_alpha(ValueType::Radiance, Storage::Image);
+        LeafType::of_with_alpha(ValueType::Radiance, Form::IMAGE);
     /// `Color`s with alpha: what an ISF reads and shows.
-    pub const COLOR_IMAGE: LeafType = LeafType::stored_with_alpha(ValueType::Color, Storage::Image);
+    pub const COLOR_IMAGE: LeafType = LeafType::of_with_alpha(ValueType::Color, Form::IMAGE);
 
     /// Errors on an infinite kind that is not numeric.
     pub fn new(kind: ValueType, form: Form, wrappers: Wrappers) -> Result<Self> {
@@ -492,20 +492,20 @@ impl LeafType {
     }
 
     pub const fn single(kind: ValueType) -> Self {
-        Self::stored(kind, Storage::Value)
+        Self::of(kind, Form::Value)
     }
 
     /// A function of a `Position2D` giving `kind`.
     pub const fn image(kind: ValueType) -> Self {
-        Self::stored(kind, Storage::Image)
+        Self::of(kind, Form::IMAGE)
     }
 
-    /// [`Self::stored`] with alpha, for a constant: `with_alpha` cannot be a
+    /// [`Self::of`] with alpha, for a constant: `with_alpha` cannot be a
     /// const fn, a `LeafType` having drop glue (a function's parameters).
-    pub const fn stored_with_alpha(kind: ValueType, storage: Storage) -> Self {
+    pub const fn of_with_alpha(kind: ValueType, form: Form) -> Self {
         Self {
             kind,
-            form: Form::of_storage(storage),
+            form,
             wrappers: Wrappers {
                 with_alpha: true,
                 ..Wrappers::NONE
@@ -515,23 +515,23 @@ impl LeafType {
 
     /// A `List` of `kind`.
     pub const fn list(kind: ValueType) -> Self {
-        Self::stored(kind, Storage::Buffer)
+        Self::of(kind, Form::List)
     }
 
-    /// `kind` in the form `storage` stores, with no wrapper: always valid,
-    /// since only infinity is refused to some kinds.
-    pub const fn stored(kind: ValueType, storage: Storage) -> Self {
+    /// `kind` in `form`, with no wrapper: always valid, since only infinity
+    /// is refused to some kinds.
+    pub const fn of(kind: ValueType, form: Form) -> Self {
         Self {
             kind,
-            form: Form::of_storage(storage),
+            form,
             wrappers: Wrappers::NONE,
         }
     }
 
-    /// Values of the kind `encoding` stores, as `storage` stores them, with
-    /// alpha where it stores one: the type whose values it holds exactly.
-    pub fn storing(encoding: &Encoding, storage: Storage) -> Self {
-        let leaf = Self::stored(encoding.kind(), storage);
+    /// Values of the kind `encoding` stores, in `form`, with alpha where it
+    /// stores one: the type whose values it holds exactly.
+    pub fn storing(encoding: &Encoding, form: Form) -> Self {
+        let leaf = Self::of(encoding.kind(), form);
         if encoding.has_alpha() {
             leaf.with_alpha()
         } else {
@@ -594,32 +594,9 @@ impl LeafType {
         &self.form
     }
 
-    /// How the runtime stores these values. Errors on a function other than
-    /// of one `Position2D` or one `Position3D`: no runtime pin stores one.
-    pub fn storage(&self) -> Result<Storage> {
-        self.stored_as().ok_or_else(|| {
-            unsupported_error!(
-                "storing a {}, a function other than of one position",
-                SlotType::Leaf(self.clone())
-            )
-        })
-    }
-
-    /// How the runtime stores these values; `None` for a function other than
-    /// of one `Position2D` or one `Position3D`, which no runtime pin stores.
-    pub fn stored_as(&self) -> Option<Storage> {
-        match &self.form {
-            Form::Value => Some(Storage::Value),
-            Form::List => Some(Storage::Buffer),
-            _ if self.is_image() => Some(Storage::Image),
-            _ if self.form.is_function_of(ValueType::Position3D) => Some(Storage::Volume),
-            Form::Function { .. } => None,
-        }
-    }
-
     /// A function of one `Position2D`, whatever its kind.
     pub fn is_image(&self) -> bool {
-        self.form.is_function_of(ValueType::Position2D)
+        self.form.is_image()
     }
 
     pub fn wrappers(&self) -> Wrappers {

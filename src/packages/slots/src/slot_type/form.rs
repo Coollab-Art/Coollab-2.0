@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use utils::{Result, first_duplicate, user_error};
 
 /// What a leaf's values are a function of, never how they are stored: the
-/// [`Storage`] runtime pins hold derives from it. See `306-Function Types.md`.
+/// runtime derives its `Storage` from it. See `306-Function Types.md`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Form {
     /// One value.
@@ -32,19 +32,6 @@ pub struct Parameter {
     pub value_type: ValueType,
 }
 
-/// How the runtime stores a leaf's values, derived from its form
-/// ([`LeafType::storage`]).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Storage {
-    Value,
-    /// A function of a `Position2D`.
-    Image,
-    /// A function of a `Position3D`.
-    Volume,
-    /// A `List`.
-    Buffer,
-}
-
 /// An image's one parameter.
 const POSITION_2D: &[Parameter] = &[Parameter {
     id: Cow::Borrowed("position"),
@@ -58,18 +45,24 @@ const POSITION_3D: &[Parameter] = &[Parameter {
 }];
 
 impl Form {
-    /// The form `storage` stores.
-    pub const fn of_storage(storage: Storage) -> Self {
-        match storage {
-            Storage::Value => Form::Value,
-            Storage::Image => Form::Function {
-                parameters: Parameters(Cow::Borrowed(POSITION_2D)),
-            },
-            Storage::Volume => Form::Function {
-                parameters: Parameters(Cow::Borrowed(POSITION_3D)),
-            },
-            Storage::Buffer => Form::List,
-        }
+    /// A function of one `Position2D`.
+    pub const IMAGE: Form = Form::Function {
+        parameters: Parameters(Cow::Borrowed(POSITION_2D)),
+    };
+
+    /// A function of one `Position3D`.
+    pub const VOLUME: Form = Form::Function {
+        parameters: Parameters(Cow::Borrowed(POSITION_3D)),
+    };
+
+    /// A function of one `Position2D`, whatever it gives.
+    pub fn is_image(&self) -> bool {
+        self.is_function_of(ValueType::Position2D)
+    }
+
+    /// A function of one `Position3D`, whatever it gives.
+    pub fn is_volume(&self) -> bool {
+        self.is_function_of(ValueType::Position3D)
     }
 
     /// A function of exactly one parameter, of `parameter`.

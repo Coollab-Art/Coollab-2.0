@@ -10,7 +10,7 @@ use crate::theme::Theme;
 use coollab_scenes::MainTab;
 use egui::Color32;
 use egui_noodle::{PinLook, PinShape};
-use slots::{OutputContent, Side, SlotPath, SlotType, Storage};
+use slots::{Form, OutputContent, Side, SlotPath, SlotType};
 
 /// What a type is for the user, matching the nodes menu's main tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumIter)]
@@ -137,11 +137,11 @@ fn pin_shape(slot_type: &SlotType) -> PinShape {
         SlotType::Bundle { .. } => return PinShape::Circle,
         SlotType::Leaf(leaf) => leaf,
     };
-    match leaf.stored_as() {
-        Some(Storage::Value) => PinShape::Circle,
-        Some(Storage::Buffer) => PinShape::Stack,
-        Some(Storage::Image | Storage::Volume) => PinShape::Square,
-        None => PinShape::Diamond,
+    match leaf.form() {
+        Form::Value => PinShape::Circle,
+        Form::List => PinShape::Stack,
+        form if form.is_image() || form.is_volume() => PinShape::Square,
+        Form::Function { .. } => PinShape::Diamond,
     }
 }
 

@@ -28,9 +28,9 @@ use serde::{Deserialize, Serialize};
 use slots::EditingSpec;
 use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
-    Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth,
+    Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth, Form,
     FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType,
-    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, SlotId, Storage,
+    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, SlotId,
     Table, ValueType,
 };
 use tasks::TaskContext;
@@ -466,7 +466,7 @@ fn particle_sprites_interface() -> Result<Interface> {
     );
     let image = OutputSlotContract::new(
         SlotId::new("image")?,
-        LeafType::storing(&HirParticleSprites::IMAGE_ENCODING, Storage::Image),
+        LeafType::storing(&HirParticleSprites::IMAGE_ENCODING, Form::IMAGE),
         Produces::Fixed(HirParticleSprites::IMAGE_ENCODING),
     )
     .with_role(Role::Archetype(ArchetypePart::RendererOutput));

@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
     Accepts, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec, Encoding,
-    FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, NormalizedWidth,
+    FloatWidth, Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, NormalizedWidth,
     OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, SlotId, SlotPath,
-    SlotType, Storage, ValueType,
+    SlotType, ValueType,
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -965,17 +965,18 @@ fn accepts(leaf: &LeafType) -> Result<Accepts> {
 /// takes it, an image in whatever encoding reaches its Output UiNode, which
 /// the data carries.
 fn produces(leaf: &LeafType) -> Result<Produces> {
-    Ok(match leaf.storage()? {
-        Storage::Image => Produces::AtRuntime,
-        _ => Produces::Fixed(encoding(leaf)?),
+    Ok(if leaf.is_image() {
+        Produces::AtRuntime
+    } else {
+        Produces::Fixed(encoding(leaf)?)
     })
 }
 
 fn encoding(leaf: &LeafType) -> Result<Encoding> {
-    match leaf.storage()? {
-        Storage::Value => leaf.value_encoding(),
-        Storage::Image => image_working_encoding(leaf),
-        Storage::Buffer | Storage::Volume => Err(unsupported_error!(
+    match leaf.form() {
+        Form::Value => leaf.value_encoding(),
+        form if form.is_image() => image_working_encoding(leaf),
+        Form::Function { .. } | Form::List => Err(unsupported_error!(
             "an input or output of a graph of type {}",
             SlotType::Leaf(leaf.clone())
         )),

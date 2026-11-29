@@ -1,5 +1,5 @@
 use slots::prelude::Value;
-use slots::{EditingSpec, Encoding, LeafType, MemberPath, SlotType, Storage, ValueType};
+use slots::{EditingSpec, Encoding, Form, LeafType, MemberPath, SlotType, ValueType};
 use std::fmt;
 
 /// Index of an operation in `DataFunction::operations` (topological order).
@@ -282,15 +282,15 @@ macro_rules! declaration_of {
 // `AlphaRemoval::Drop`), or a value without alpha of its own.
 macro_rules! value_kind_data_type {
     (Color) => {
-        DataType::Slot(SlotType::Leaf(LeafType::stored_with_alpha(
+        DataType::Slot(SlotType::Leaf(LeafType::of_with_alpha(
             ValueType::Color,
-            Storage::Value,
+            Form::Value,
         )))
     };
     (Radiance) => {
-        DataType::Slot(SlotType::Leaf(LeafType::stored_with_alpha(
+        DataType::Slot(SlotType::Leaf(LeafType::of_with_alpha(
             ValueType::Radiance,
-            Storage::Value,
+            Form::Value,
         )))
     };
     ($variant:ident) => {
@@ -673,7 +673,7 @@ impl<Element: StaticValueType> WithDataType for DtyBuffer<Element> {
     fn data_type() -> DataType {
         DataType::Slot(SlotType::Leaf(
             match Encoding::of_cpu_value(Element::KIND) {
-                Some(held) => LeafType::storing(&held, Storage::Buffer),
+                Some(held) => LeafType::storing(&held, Form::List),
                 // A length's, whose value holds no encoding yet.
                 None => LeafType::list(Element::KIND),
             },
