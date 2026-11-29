@@ -27,7 +27,7 @@ fn no_rows(table: &slots::Table) -> crate::Result<compiler::hir_graph::HirGraph>
         let encoding = match column.role {
             Some(Role::Element(role)) => stored_as(role),
             _ => match (ElementRole::iter().map(stored_as))
-                .find(|stored| stored.kind() == *column_type.kind())
+                .find(|stored| stored.value_type() == *column_type.value_type())
             {
                 Some(stored) => stored,
                 None => column_type.column_encoding()?,

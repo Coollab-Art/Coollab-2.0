@@ -192,7 +192,7 @@ fn fitted_and_encoded(
     let declared_kind = data_type
         .as_slot()
         .and_then(SlotType::as_leaf)
-        .map(LeafType::kind)
+        .map(LeafType::value_type)
         .with_internal_context(|| format!("the output `{name}` is a {data_type:?}"))?;
     // Its encoding is known only once expanded: the driver's is asked at
     // each render.

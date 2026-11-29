@@ -32,14 +32,14 @@ impl EncodingConversion {
         if from == to {
             return Ok(EncodingConversion::Unchanged);
         }
-        if from.kind().is_color() && to.kind().is_color() {
+        if from.value_type().is_color() && to.value_type().is_color() {
             return Ok(EncodingConversion::Texel(TexelConversion::between(
                 from,
                 to,
                 ColorLosses::default(),
             )?));
         }
-        if from.kind() != to.kind() {
+        if from.value_type() != to.value_type() {
             return Err(internal_error!(
                 "a value of {from:?} converted into {to:?}, another kind"
             ));

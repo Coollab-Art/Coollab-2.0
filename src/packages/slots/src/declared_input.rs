@@ -77,7 +77,7 @@ impl DeclaredEncoding {
     /// a shader. `None` for a kind with no choice, which its WGSL type says. A user error naming
     /// the key missing, or one its kind has no use for.
     pub fn shader_encoding(&self, slot_type: &LeafType) -> Result<Option<Encoding>> {
-        let kind = *slot_type.kind();
+        let kind = *slot_type.value_type();
         let DeclaredEncoding { space, alpha, unit } = *self;
         let refuse = |key: &str, present: bool| -> Result<()> {
             if present {
@@ -219,7 +219,7 @@ impl DeclaredInput {
         let accepted = match self.declared_encoding().shader_encoding(&self.slot_type)? {
             Some(declared) => declared,
             None => {
-                let kind = *self.slot_type.kind();
+                let kind = *self.slot_type.value_type();
                 Encoding::of_cpu_value(kind)
                     .ok_or_else(|| unsupported_error!("a declared input of {kind:?}"))?
             }
@@ -233,12 +233,12 @@ impl DeclaredInput {
             leaf.domain = self.domain;
             // An Enum's are its dropdown's (`InputSlot::with_default`); any other kind's are
             // refused by the verification.
-            if self.slot_type.kind() != &ValueType::Enum {
+            if self.slot_type.value_type() != &ValueType::Enum {
                 leaf.options = self.options.clone();
             }
         }
         contract.used_when = self.used_when.clone();
-        let (default, editing_spec) = match self.slot_type.kind() {
+        let (default, editing_spec) = match self.slot_type.value_type() {
             ValueType::Enum => {
                 if !is_default_editing(&self.editing) {
                     return Err(user_error!("an Enum declares how it is edited").fix(
@@ -264,7 +264,7 @@ impl DeclaredInput {
         let Some(payload) = &self.identity else {
             return Ok(None);
         };
-        Ok(Some(match self.slot_type.kind() {
+        Ok(Some(match self.slot_type.value_type() {
             ValueType::Enum => {
                 Value::Enum(self.enum_option(payload, "identity", slot.editing_spec.options())?)
             }
@@ -274,10 +274,10 @@ impl DeclaredInput {
 
     /// An image: no default, domain, options nor editing, which only a value has.
     fn image_slot(&self) -> Result<InputSlot> {
-        if self.slot_type.kind() != &ValueType::Color {
+        if self.slot_type.value_type() != &ValueType::Color {
             return Err(unsupported_error!(
                 "a declared image of {:?}",
-                self.slot_type.kind()
+                self.slot_type.value_type()
             ));
         }
         if self.default.is_some()
@@ -604,7 +604,7 @@ mod tests {
 
     fn accepted(slot: &InputSlot) -> Encoding {
         let leaf = slot.contract.leaf().unwrap();
-        let kind = leaf.slot_type.kind();
+        let kind = leaf.slot_type.value_type();
         leaf.accepts.listed(kind).unwrap()[0]
     }
 

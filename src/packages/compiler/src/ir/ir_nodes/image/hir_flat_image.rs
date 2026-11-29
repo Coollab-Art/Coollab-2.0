@@ -29,7 +29,7 @@ impl HirFlatImage {
                 "value",
                 DataType::Slot(SlotType::Leaf(LeafType::storing(&encoding, Form::Value))),
             )
-            .with_part_accepts(slots::Accepts::of_cpu_value(encoding.kind())),
+            .with_part_accepts(slots::Accepts::of_cpu_value(encoding.value_type())),
             size: InputPin::new("size"),
             encoding,
         })

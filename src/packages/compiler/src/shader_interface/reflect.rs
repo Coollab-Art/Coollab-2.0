@@ -382,7 +382,7 @@ fn ubo_layout_from_struct(
                     .clone()
                     .with_context(|| format!("unnamed field in uniform block '{block_name}'"))?,
                 offset: member.offset,
-                value_kind: encoding.kind(),
+                value_kind: encoding.value_type(),
                 encoding,
             })
         })

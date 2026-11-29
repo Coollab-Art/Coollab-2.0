@@ -65,7 +65,7 @@ impl HirUniformBuffer {
             .iter()
             .zip(&self.uniforms)
             .enumerate()
-            .filter(|(_, (field, _))| field.value_kind != field.encoding.kind())
+            .filter(|(_, (field, _))| field.value_kind != field.encoding.value_type())
             .map(|(index, (_, pin))| (index, pin.producer()))
             .collect()
     }
@@ -82,7 +82,7 @@ impl HirUniformBuffer {
             .fields
             .get_mut(index)
             .internal_context("a uniform field out of its buffer")?;
-        field.value_kind = field.encoding.kind();
+        field.value_kind = field.encoding.value_type();
         let mut pin = field.value_pin();
         pin.connect(converted)?;
         let replaced = self
@@ -111,7 +111,7 @@ mod tests {
                 .map(|(name, encoding)| UboField {
                     name: name.to_owned(),
                     offset: 0,
-                    value_kind: encoding.kind(),
+                    value_kind: encoding.value_type(),
                     encoding,
                     role: None,
                 })

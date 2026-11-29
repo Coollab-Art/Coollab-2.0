@@ -259,24 +259,24 @@ fn only_numeric_kinds_can_be_infinite() {
     assert!(single(ValueType::Text).allowing_infinity().is_err());
 }
 
-/// The subkind relations, transitive ones included.
+/// The subtype relations, transitive ones included.
 #[test]
-fn subkinds_follow_the_single_sensible_conversions() {
-    let subkind = |kind: ValueType, of: ValueType| kind.is_subkind_of(&of);
-    assert!(subkind(ValueType::Integer, ValueType::Number));
-    assert!(subkind(ValueType::Number, ValueType::Color));
-    assert!(subkind(ValueType::Color, ValueType::Radiance));
-    assert!(subkind(ValueType::Number, ValueType::Radiance));
-    assert!(subkind(ValueType::Normalized, ValueType::Color));
-    assert!(subkind(ValueType::ImageSize, ValueType::Size2D));
-    assert!(subkind(ValueType::ImageSize, ValueType::Vector2));
-    assert!(subkind(ValueType::Position2D, ValueType::Vector2));
-    assert!(subkind(ValueType::Text, ValueType::RichText));
+fn subtypes_follow_the_single_sensible_conversions() {
+    let subtype = |kind: ValueType, of: ValueType| kind.is_subtype_of(&of);
+    assert!(subtype(ValueType::Integer, ValueType::Number));
+    assert!(subtype(ValueType::Number, ValueType::Color));
+    assert!(subtype(ValueType::Color, ValueType::Radiance));
+    assert!(subtype(ValueType::Number, ValueType::Radiance));
+    assert!(subtype(ValueType::Normalized, ValueType::Color));
+    assert!(subtype(ValueType::ImageSize, ValueType::Size2D));
+    assert!(subtype(ValueType::ImageSize, ValueType::Vector2));
+    assert!(subtype(ValueType::Position2D, ValueType::Vector2));
+    assert!(subtype(ValueType::Text, ValueType::RichText));
     // Two readings, so a wire policy, never a subtype.
-    assert!(!subkind(ValueType::Normalized, ValueType::Number));
-    assert!(!subkind(ValueType::Radiance, ValueType::Color));
-    assert!(!subkind(ValueType::Vector2, ValueType::Position2D));
-    assert!(!subkind(ValueType::Number, ValueType::Integer));
+    assert!(!subtype(ValueType::Normalized, ValueType::Number));
+    assert!(!subtype(ValueType::Radiance, ValueType::Color));
+    assert!(!subtype(ValueType::Vector2, ValueType::Position2D));
+    assert!(!subtype(ValueType::Number, ValueType::Integer));
 }
 
 #[test]

@@ -165,11 +165,11 @@ fn declaration(id: SlotId, label: &str, encoding: &Encoding) -> ColumnDeclaratio
     ColumnDeclaration {
         // A CSV holds straight colours, as a picker shows them.
         alpha: ColumnAlpha::for_kind(
-            encoding.kind(),
+            encoding.value_type(),
             encoding.has_alpha().then_some(ColumnAlpha::Straight),
         ),
         label: (label != id.as_str()).then(|| label.to_owned()),
-        ..ColumnDeclaration::new(id, encoding.kind())
+        ..ColumnDeclaration::new(id, encoding.value_type())
     }
 }
 

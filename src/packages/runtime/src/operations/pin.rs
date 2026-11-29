@@ -448,7 +448,7 @@ macro_rules! define_pin_data_types {
                     }
                     (DataType::Slot(SlotType::Leaf(produced)), DataType::AnyImage { optional }) => {
                         produced.is_image()
-                            && *produced.kind() != ValueType::Depth
+                            && *produced.value_type() != ValueType::Depth
                             && produced.wrappers().optional == *optional
                     }
                     (DataType::ValueFunction(produced), DataType::ValueFunction(expected)) => {
@@ -752,7 +752,7 @@ impl DataType {
     pub fn parts_with_encoding_choice(&self) -> Vec<MemberPath> {
         match self {
             DataType::Slot(slot_type) => (slot_type.leaves().into_iter())
-                .filter(|(_, leaf)| leaf.kind().has_encoding_choice())
+                .filter(|(_, leaf)| leaf.value_type().has_encoding_choice())
                 .map(|(path, _)| path)
                 .collect(),
             DataType::AnyImage { .. } => vec![MemberPath::root()],

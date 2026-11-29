@@ -138,7 +138,7 @@ impl SlotType {
     pub fn single_kind(&self) -> Option<&ValueType> {
         self.as_leaf()
             .filter(|leaf| *leaf.form() == Form::Value)
-            .map(LeafType::kind)
+            .map(LeafType::value_type)
     }
 
     /// The type of a column (a `List`); `None` for any other type.
@@ -419,7 +419,7 @@ impl fmt::Display for SlotType {
         let (optional, described) = match self {
             SlotType::Leaf(leaf) => {
                 let wrappers = leaf.wrappers();
-                let mut element = leaf.kind().label().to_owned();
+                let mut element = leaf.value_type().label().to_owned();
                 if wrappers.with_alpha {
                     element += " with alpha";
                 }
@@ -531,7 +531,7 @@ impl LeafType {
     /// Values of the kind `encoding` stores, in `form`, with alpha where it
     /// stores one: the type whose values it holds exactly.
     pub fn storing(encoding: &Encoding, form: Form) -> Self {
-        let leaf = Self::of(encoding.kind(), form);
+        let leaf = Self::of(encoding.value_type(), form);
         if encoding.has_alpha() {
             leaf.with_alpha()
         } else {
@@ -586,7 +586,7 @@ impl LeafType {
         Self { wrappers, ..self }
     }
 
-    pub fn kind(&self) -> &ValueType {
+    pub fn value_type(&self) -> &ValueType {
         &self.kind
     }
 
@@ -603,7 +603,7 @@ impl LeafType {
         self.wrappers
     }
 
-    /// Wrappers only added, a subkind, and a form fitting the other's
+    /// Wrappers only added, a subtype, and a form fitting the other's
     /// ([`Form::fits_into`]): a function's kind is its output, covariant.
     pub fn is_subtype_of(&self, other: &LeafType) -> bool {
         let (wrappers, others) = (self.wrappers, other.wrappers);
@@ -611,7 +611,7 @@ impl LeafType {
             && (!wrappers.optional || others.optional)
             && (!wrappers.with_alpha || others.with_alpha)
             && (!wrappers.maybe_infinite || others.maybe_infinite)
-            && self.kind.is_subkind_of(&other.kind)
+            && self.kind.is_subtype_of(&other.kind)
     }
 }
 

@@ -22,8 +22,8 @@ pub fn convert_implicitly(
     to: DataType,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let producer = producer.into_output_pin();
-    let step = implicit_kind_step(&producer.data_type(), &to);
-    convert_with(graph, producer, to, ResolvedConversion::of_kind_step(step))
+    let step = implicit_value_type_step(&producer.data_type(), &to);
+    convert_with(graph, producer, to, ResolvedConversion::of_value_type_step(step))
 }
 
 macro_rules! define_convert_with {

@@ -107,7 +107,7 @@ pub(super) fn column_read_encoding(
 /// numbers standing for what a number is as it is (`Encoding::holds_plain_numbers`). `None` for a
 /// column that cannot stand for it.
 pub(super) fn read_encoding_of_column(kind: ValueType, element: Encoding) -> Option<Encoding> {
-    if kind == element.kind() {
+    if kind == element.value_type() {
         return Some(element);
     }
     (kind == ValueType::Number && element.holds_plain_numbers())
@@ -143,7 +143,7 @@ pub fn role_encoding_in_rule(
             Err(user_error!(
                 "the rule declares no encoding it reads and writes `{}` in, a {}",
                 role.slot_id(),
-                stored.kind().label()
+                stored.value_type().label()
             )
             .fix(format!("declare it in its `attributes`: {example}")))
         }
@@ -192,7 +192,7 @@ pub(super) fn column_playing(
         return Ok(None);
     };
     let read_as = (column.slot_type.column_type())
-        .and_then(|column_type| column_read_encoding(*column_type.kind(), role, dimension));
+        .and_then(|column_type| column_read_encoding(*column_type.value_type(), role, dimension));
     let Some(read_as) = read_as else {
         return Err(user_error!(
             "the column `{}` plays the {} role, but holds {}",
@@ -202,7 +202,7 @@ pub(super) fn column_playing(
         )
         .fix(format!(
             "give it a column of {}",
-            role_encoding(role, dimension).kind().label()
+            role_encoding(role, dimension).value_type().label()
         )));
     };
     Ok(Some((column, read_as)))

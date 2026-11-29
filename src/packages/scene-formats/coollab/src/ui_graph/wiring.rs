@@ -290,7 +290,7 @@ fn converted_image(
     let listed = target
         .accepts
         .as_ref()
-        .and_then(|accepts| accepts.listed(to_leaf.kind()))
+        .and_then(|accepts| accepts.listed(to_leaf.value_type()))
         .and_then(|listed| listed.first().copied());
     let encoding = match listed {
         Some(encoding) => encoding,

@@ -840,9 +840,9 @@ fn pool_table_spawners(
             let taken = (spawners.iter())
                 .flat_map(|spawner| &spawner.copied_columns)
                 .find(|(id, _)| *id == member.id);
-            match (copied_encoding(*column.kind()), taken) {
+            match (copied_encoding(*column.value_type()), taken) {
                 (Ok(encoding), Some((_, taken))) if encoding != *taken => {
-                    left_out.push((member.id.clone(), NotCopied::NameTaken(taken.kind())));
+                    left_out.push((member.id.clone(), NotCopied::NameTaken(taken.value_type())));
                 }
                 (Ok(encoding), _) => copied_columns.push((member.id.clone(), encoding)),
                 (Err(why), _) => left_out.push((member.id.clone(), why)),
@@ -1243,7 +1243,7 @@ fn rule_slots(
             if RuleInputKind::of(input) == RuleInputKind::Value
                 && let Some(leaf) = slot.contract.leaf_mut()
             {
-                leaf.accepts = Accepts::of_cpu_value(*leaf.slot_type.kind());
+                leaf.accepts = Accepts::of_cpu_value(*leaf.slot_type.value_type());
             }
             slots.push((slot, (rule.id.clone(), input.contract.id.clone())));
         }
@@ -2459,7 +2459,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         let has = |table: &Table, id: &str, kind: ValueType| {
             (table.members().iter()).any(|member| {
                 member.id.as_str() == id
-                    && member.slot_type.column_type().map(LeafType::kind) == Some(&kind)
+                    && member.slot_type.column_type().map(LeafType::value_type) == Some(&kind)
             })
         };
         let output_table = system.output_table().clone();

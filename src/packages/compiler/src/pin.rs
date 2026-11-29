@@ -302,8 +302,8 @@ fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) 
         return false;
     };
     from.is_image()
-        && *from.kind() == ValueType::Radiance
-        && *to.kind() == ValueType::Color
+        && *from.value_type() == ValueType::Radiance
+        && *to.value_type() == ValueType::Color
         && LeafType::new(ValueType::Color, from.form().clone(), from.wrappers())
             .is_ok_and(|shown| DataType::Slot(SlotType::Leaf(shown)).plugs_into(expected))
 }
@@ -334,7 +334,7 @@ pub(crate) fn image_leaf_type(data_type: &DataType) -> Option<&LeafType> {
 
 /// Whether a single value of `produced` reaches a pin of `expected` through
 /// the conversion of a subtype, which the runtime performs (its every
-/// superkind a step a value takes, `subtype_step`): what
+/// supertype a step a value takes, `subtype_step`): what
 /// `insert_conversions` inserts an `OpConvert` for. Never between an
 /// optional and a non-optional value.
 pub(crate) fn is_subtype_conversion(produced: &DataType, expected: &DataType) -> bool {
@@ -935,7 +935,7 @@ impl OutputPinSpec {
         };
         for (path, part) in slot_type.leaves() {
             let declared = self.produces.iter().any(|(at, _)| *at == path);
-            if part.kind().has_encoding_choice() && !declared {
+            if part.value_type().has_encoding_choice() && !declared {
                 self.produces.push((path, produces(&part)));
             }
         }
@@ -945,7 +945,7 @@ impl OutputPinSpec {
     /// Each of its parts a CPU value, in the encoding a value holds it in
     /// (`Produces::of_cpu_value`).
     pub fn producing_cpu_values(self) -> Self {
-        self.with_part_produces(|part| Produces::of_cpu_value(*part.kind()))
+        self.with_part_produces(|part| Produces::of_cpu_value(*part.value_type()))
     }
 }
 

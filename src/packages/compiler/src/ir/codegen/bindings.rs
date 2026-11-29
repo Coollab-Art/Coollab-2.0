@@ -201,7 +201,7 @@ fn binding_resource(
     // A column of colours with alpha or without: bound converted into what the shader declares
     // (`BufferData::to_gpu_buffer`), an alpha of 1 gained.
     let column_kind = |data_type: &DataType| match data_type {
-        DataType::Slot(slot_type) => slot_type.column_type().map(|column| *column.kind()),
+        DataType::Slot(slot_type) => slot_type.column_type().map(|column| *column.value_type()),
         DataType::Plumbing { .. } | DataType::AnyImage { .. } | DataType::ValueFunction(_) => None,
     };
     let same_column = column_kind(&data_type).is_some_and(|kind| kind.is_color())

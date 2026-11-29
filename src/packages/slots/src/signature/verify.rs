@@ -48,7 +48,7 @@ impl Signature {
                     verify_any_colour(leaf)?;
                     &ValueType::Color
                 } else {
-                    leaf.slot_type.kind()
+                    leaf.slot_type.value_type()
                 };
                 self.verify_accepts(leaf, accepted_kind)?;
                 self.verify_same_encoding_as(leaf)?;
@@ -197,7 +197,7 @@ impl Signature {
     /// What `kind_of` gives is an image of `Radiance` until bound, of the
     /// kind of a generic input of one colour.
     fn verify_kind_of(&self, kind_of: &KindOf) -> Result<()> {
-        if *kind_of.declared.kind() != ValueType::Radiance || !kind_of.declared.is_image() {
+        if *kind_of.declared.value_type() != ValueType::Radiance || !kind_of.declared.is_image() {
             return Err(user_error!(
                 "it is of the colour kind of `{}`, but declared a {}",
                 kind_of.input,
@@ -219,9 +219,9 @@ impl Signature {
         let Some(shared) = &input.same_encoding_as else {
             return Ok(());
         };
-        let kind = input.slot_type.kind();
+        let kind = input.slot_type.value_type();
         match self.input(shared).and_then(InputSlotContract::leaf) {
-            Some(other) if other.slot_type.kind() == kind => Ok(()),
+            Some(other) if other.slot_type.value_type() == kind => Ok(()),
             Some(_) => Err(user_error!(
                 "it shares its encoding with `{shared}`, of another kind"
             )),
@@ -234,7 +234,7 @@ impl Signature {
     /// What `output` produces holds its kind, reads only inputs that exist,
     /// and stores an alpha exactly for a type with one.
     fn verify_produces(&self, output: &LeafOutput) -> Result<()> {
-        let kind = output.slot_type.kind();
+        let kind = output.slot_type.value_type();
         match &output.produces {
             Produces::Fixed(encoding) => {
                 let encodings = std::slice::from_ref(encoding);
@@ -288,7 +288,7 @@ impl Signature {
             let Some(input) = self
                 .input(slot)
                 .and_then(InputSlotContract::leaf)
-                .filter(|input| *input.slot_type.kind() == ValueType::Color)
+                .filter(|input| *input.slot_type.value_type() == ValueType::Color)
             else {
                 return Err(user_error!(
                     "it joins the encoding of `{slot}`, which holds no `Color`"
@@ -451,7 +451,7 @@ fn verify_not_empty<Slot>(bundle: &BundleContract<Slot>) -> Result<()> {
 /// `Radiance`: declared `Radiance`, the widest colour kind, as one value or
 /// an image, accepting colours part by part, of either kind.
 fn verify_any_colour(input: &LeafInput) -> Result<()> {
-    if *input.slot_type.kind() != ValueType::Radiance
+    if *input.slot_type.value_type() != ValueType::Radiance
         || !(matches!(input.slot_type.form(), Form::Value) || input.slot_type.is_image())
     {
         return Err(user_error!(
@@ -536,7 +536,7 @@ fn produced_slot<T>(produced: &Produced<T>) -> Option<&SlotId> {
 fn verify_options(slot_type: &SlotType, options: &[OptionId]) -> Result<()> {
     let is_enum = slot_type
         .as_leaf()
-        .is_some_and(|leaf| *leaf.kind() == ValueType::Enum);
+        .is_some_and(|leaf| *leaf.value_type() == ValueType::Enum);
     match (is_enum, options.is_empty()) {
         (true, true) => Err(user_error!("an Enum has no option").fix("list its options")),
         (false, false) => Err(user_error!(
@@ -570,7 +570,7 @@ fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
     };
     let of_kind = slot_type
         .as_leaf()
-        .and_then(|leaf| Domain::of_kind(leaf.kind()));
+        .and_then(|leaf| Domain::of_kind(leaf.value_type()));
     let Some(of_kind) = of_kind else {
         return Err(user_error!("a {slot_type:?} has no domain"));
     };

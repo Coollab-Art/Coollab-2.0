@@ -117,7 +117,7 @@ fn texture_read(
         .as_slot()
         .and_then(|slot_type| slot_type.as_leaf())
         .with_internal_context(|| format!("the texture `{}` is bound a {data_type:?}", slot.name))?
-        .kind();
+        .value_type();
     let produced = produced_encoding(graph, known, image)?;
     let read_as = match image_conversion(produced_kind, accepts, &slot.name, produced.as_ref())? {
         Some(conversion) => conversion,

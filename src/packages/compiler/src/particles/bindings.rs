@@ -90,7 +90,7 @@ pub(super) fn declare_and_connect_array(
     };
     let read_as = column
         .as_ref()
-        .and_then(|column| read_encoding_of_column(*column.kind(), element))
+        .and_then(|column| read_encoding_of_column(*column.value_type(), element))
         .unwrap_or(element);
     match column {
         // A colour without alpha, which gains one of 1 where it is bound.

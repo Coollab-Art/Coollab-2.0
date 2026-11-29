@@ -21,7 +21,7 @@ pub(crate) trait UniformFields {
         role: Option<Role>,
     ) -> Result<()> {
         let (interface, inputs) = self.interface_and_inputs();
-        interface.declare_ubo_field(inputs, name, encoding.kind(), encoding, role)
+        interface.declare_ubo_field(inputs, name, encoding.value_type(), encoding, role)
     }
 
     /// Declares that the storage array `name` holds elements of `element`, which its reflected

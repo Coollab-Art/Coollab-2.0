@@ -4,7 +4,7 @@
 //! its file's lines, so the errors of json5 and naga name the file's.
 //!
 //! An input's type may name a kind without its dimension - `"Direction"`, `"Vector"` - which
-//! each dimension reads as its own kind ([`kind_in_dimension`]), its default written as a 2D or a
+//! each dimension reads as its own kind ([`value_type_in_dimension`]), its default written as a 2D or a
 //! 3D value: a 2D one gets a z of 0 in 3D, a 3D one loses its z in 2D; a `"Direction"` declares
 //! the `space` a 3D one is read in (`"World"`), which a 2D one ignores. `"Position"` and
 //! `"Displacement"` are refused: no input holds one yet.
@@ -187,7 +187,7 @@ fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_
         return Ok(input);
     };
     let family = family.to_owned();
-    let Some(kind) = kind_in_dimension(&family, dimension)? else {
+    let Some(kind) = value_type_in_dimension(&family, dimension)? else {
         return Ok(input);
     };
     if let Some(slot_kind) = input.pointer_mut("/type/kind") {
@@ -217,7 +217,7 @@ fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_
 
 /// The kind `family`, a kind named without its dimension, is in `dimension`: `None` for a name
 /// that is no family.
-fn kind_in_dimension(family: &str, dimension: Dimension) -> Result<Option<ValueType>> {
+fn value_type_in_dimension(family: &str, dimension: Dimension) -> Result<Option<ValueType>> {
     let (two, three) = match family {
         "Direction" => (ValueType::Direction2D, ValueType::Direction3D),
         "Vector" => (ValueType::Vector2, ValueType::Vector3),

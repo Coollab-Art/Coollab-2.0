@@ -115,7 +115,7 @@ fn bound_colour(input: &SlotId, declared: &LeafType, wired: Option<SlotType>) ->
                     .fix("wire a colour into it"),
             );
         }
-        Some(wired) => match wired.as_leaf().map(LeafType::kind) {
+        Some(wired) => match wired.as_leaf().map(LeafType::value_type) {
             Some(ValueType::Radiance) => ValueType::Radiance,
             Some(_) | None => ValueType::Color,
         },
@@ -162,7 +162,7 @@ impl InputSlotContract {
             };
             return Ok(vec![(
                 MemberPath::root(),
-                Accepts::Color(colors.of_kind(bound.kind())),
+                Accepts::Color(colors.of_kind(bound.value_type())),
             )]);
         }
         let matched = bound
@@ -195,7 +195,7 @@ impl OutputSlotContract {
                 let bound = bound_types.require(&kind_of.input)?;
                 let kind = bound
                     .as_leaf()
-                    .map(LeafType::kind)
+                    .map(LeafType::value_type)
                     .with_internal_context(|| {
                         format!("`{}`, of one colour, is bound to a {bound}", kind_of.input)
                     })?;
@@ -472,7 +472,7 @@ mod tests {
             let bound = output.unwrap();
             assert!(bound.as_leaf().unwrap().is_image());
             assert!(bound.as_leaf().unwrap().wrappers().with_alpha);
-            *bound.as_leaf().unwrap().kind()
+            *bound.as_leaf().unwrap().value_type()
         };
         let image = |kind| Some(SlotType::Leaf(LeafType::image(kind)));
         assert_eq!(bound_kind(image(ValueType::Radiance)), ValueType::Radiance);

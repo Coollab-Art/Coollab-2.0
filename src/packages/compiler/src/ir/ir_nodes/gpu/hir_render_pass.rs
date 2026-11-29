@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn only_a_float_colour_target_holds_radiance() {
         let radiance = radiance_image_type_of_format(wgpu::TextureFormat::Rgba16Float).unwrap();
-        assert_eq!(*radiance.kind(), ValueType::Radiance);
+        assert_eq!(*radiance.value_type(), ValueType::Radiance);
         assert!(radiance_image_type_of_format(wgpu::TextureFormat::Rgba8Unorm).is_err());
         assert!(radiance_image_type_of_format(wgpu::TextureFormat::R16Float).is_err());
     }

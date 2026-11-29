@@ -378,7 +378,7 @@ impl Encoding {
     /// [0, 1]: an overshoot - a `Color` past 1, or `Radiance` - read where
     /// only [0, 1] is held.
     pub fn is_clamped_into(&self, to: &Encoding) -> bool {
-        self.kind().is_color() && !self.is_in_range() && to.is_in_range()
+        self.value_type().is_color() && !self.is_in_range() && to.is_in_range()
     }
 
     /// The same `Color` encoding, holding [0, 1] only: what a reading

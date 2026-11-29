@@ -234,17 +234,17 @@ impl Role {
             Role::Inherited(role) => role
                 .slot_type()
                 .as_leaf()
-                .is_some_and(|expected| single(*expected.kind())),
+                .is_some_and(|expected| single(*expected.value_type())),
             Role::Seed => single(ValueType::Integer),
             Role::RequestExit | Role::Finished => single(ValueType::Event),
             Role::Intensity => single(ValueType::Normalized),
             Role::Mask => {
-                leaf.is_image() && *leaf.kind() == ValueType::Normalized && leaf.wrappers().optional
+                leaf.is_image() && *leaf.value_type() == ValueType::Normalized && leaf.wrappers().optional
             }
-            Role::SurfaceNormal => *leaf.kind() == ValueType::Direction3D,
-            Role::MotionVectors => *leaf.kind() == ValueType::Displacement2D,
+            Role::SurfaceNormal => *leaf.value_type() == ValueType::Direction3D,
+            Role::MotionVectors => *leaf.value_type() == ValueType::Displacement2D,
             Role::Channel(_) => {
-                matches!(leaf.form(), Form::List | Form::Value) && *leaf.kind() == ValueType::Number
+                matches!(leaf.form(), Form::List | Form::Value) && *leaf.value_type() == ValueType::Number
             }
             Role::Archetype(_) | Role::Element(_) => true,
         }

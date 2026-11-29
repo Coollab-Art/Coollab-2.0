@@ -64,7 +64,7 @@ impl TypedHirNode for HirBake {
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
         let render_size = self.render_size.require_producer()?;
         let constant = FunctionValue {
-            encoding: constant_encoding(*self.function_type.kind())?,
+            encoding: constant_encoding(*self.function_type.value_type())?,
             form: Form::IMAGE,
         };
         let (shader, values) = {

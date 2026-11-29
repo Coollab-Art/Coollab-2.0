@@ -87,7 +87,7 @@ pub fn sort_order(column: &BufferData, descending: bool) -> Result<Vec<i64>> {
         }
         encoding => Err(user_error!(
             "a column of {:?} has no order to sort rows by",
-            encoding.kind()
+            encoding.value_type()
         )
         .fix("sort by a column of numbers, whole numbers, texts or truth values")),
     }

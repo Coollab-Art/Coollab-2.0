@@ -44,7 +44,7 @@ pub enum WireReading {
     /// Each axis rounded, then at least 1.
     Size2DToImageSize(Rounding),
     /// 1 for true, 0 for false ([`bool_as_number`]), into a kind of number
-    /// a Bool is no subkind of (`Integer`, `Normalized`): into a `Number`,
+    /// a Bool is no subtype of (`Integer`, `Normalized`): into a `Number`,
     /// it is a subtype.
     BoolToNumber,
     /// True above the threshold ([`number_as_bool`]).
@@ -53,7 +53,7 @@ pub enum WireReading {
 
 /// What a conversion op does to a value's kind.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum KindStep {
+pub enum ValueTypeStep {
     /// The single sensible conversion, which the user is never asked about
     /// (`SlotType::is_subtype_of`).
     Subtype,
@@ -230,7 +230,7 @@ pub struct ResolvedConversion {
 /// image's conversion applies it per pixel.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct ResolvedReading {
-    pub kind: Option<KindStep>,
+    pub kind: Option<ValueTypeStep>,
     pub fit: Option<ResolvedDomainFit>,
 }
 
@@ -258,7 +258,7 @@ pub enum ResolvedDomainFit {
 pub struct Offer {
     /// At its default: a subtype's, a narrowing, or a reading the wire may
     /// choose another of.
-    kind: Option<KindStep>,
+    kind: Option<ValueTypeStep>,
     /// How the input removes alpha, where a colour with alpha goes into
     /// one without: the wire may remove it another way.
     alpha_removal: Option<AlphaRemoval>,
@@ -297,7 +297,7 @@ impl Offer {
     };
 
     pub(crate) fn new(
-        kind: Option<KindStep>,
+        kind: Option<ValueTypeStep>,
         alpha_removal: Option<AlphaRemoval>,
         fit_into: Option<Domain>,
         target: (ValueType, ConvertedInto),
@@ -314,12 +314,12 @@ impl Offer {
     pub fn default_choice(&self) -> Conversion {
         Conversion {
             kind: match self.kind {
-                Some(KindStep::Reading(reading)) => Some(reading),
+                Some(ValueTypeStep::Reading(reading)) => Some(reading),
                 Some(
-                    KindStep::Subtype
-                    | KindStep::ShaderStorage
-                    | KindStep::Narrowed
-                    | KindStep::EnumPosition(_),
+                    ValueTypeStep::Subtype
+                    | ValueTypeStep::ShaderStorage
+                    | ValueTypeStep::Narrowed
+                    | ValueTypeStep::EnumPosition(_),
                 )
                 | None => None,
             },
@@ -329,7 +329,7 @@ impl Offer {
     }
 
     /// The step converting the kind, at its default.
-    pub fn kind_step(&self) -> Option<KindStep> {
+    pub fn value_type_step(&self) -> Option<ValueTypeStep> {
         self.kind
     }
 
@@ -345,7 +345,7 @@ impl Offer {
 
     /// Whether there is anything to choose.
     pub fn has_choice(&self) -> bool {
-        matches!(self.kind, Some(KindStep::Reading(reading)) if reading.has_choice())
+        matches!(self.kind, Some(ValueTypeStep::Reading(reading)) if reading.has_choice())
             || self.alpha_removal.is_some()
             || self.fit_into.is_some()
     }
@@ -356,7 +356,7 @@ impl Offer {
     pub fn admits(&self, choice: &Conversion) -> bool {
         let kind_offered = match (self.default_choice().kind, choice.kind) {
             (Some(default), Some(chosen)) => {
-                KindStep::Reading(default).is_same_step_as(&KindStep::Reading(chosen))
+                ValueTypeStep::Reading(default).is_same_step_as(&ValueTypeStep::Reading(chosen))
             }
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
@@ -382,7 +382,7 @@ impl Offer {
     /// holding no value of the target's kind.
     pub fn resolved(&self, choice: &Conversion) -> Result<ResolvedConversion> {
         let kind = match (self.kind, choice.kind) {
-            (Some(KindStep::Reading(_)), Some(reading)) => Some(KindStep::Reading(reading)),
+            (Some(ValueTypeStep::Reading(_)), Some(reading)) => Some(ValueTypeStep::Reading(reading)),
             (kind, _) => kind,
         };
         let fit = match (choice.domain, &self.fit_into, self.target) {
@@ -412,8 +412,8 @@ impl Offer {
             self.alpha_removal.is_none()
         };
         let kind_is_implicit = match self.kind {
-            None | Some(KindStep::Subtype) => true,
-            Some(KindStep::Reading(reading @ WireReading::RadianceToColor(_))) => {
+            None | Some(ValueTypeStep::Subtype) => true,
+            Some(ValueTypeStep::Reading(reading @ WireReading::RadianceToColor(_))) => {
                 into_image && choice.kind == Some(reading)
             }
             Some(_) => false,
@@ -436,7 +436,7 @@ impl Applied {
 
 impl ResolvedConversion {
     /// Converting the kind alone.
-    pub fn of_kind_step(step: KindStep) -> Self {
+    pub fn of_value_type_step(step: ValueTypeStep) -> Self {
         Self {
             alpha: None,
             reading: ResolvedReading {
@@ -448,13 +448,13 @@ impl ResolvedConversion {
 
     /// Reading the kind as `reading` says, and nothing else.
     pub fn of_reading(reading: WireReading) -> Self {
-        Self::of_kind_step(KindStep::Reading(reading))
+        Self::of_value_type_step(ValueTypeStep::Reading(reading))
     }
 
     /// How it shows `Radiance` as a `Color`, if it does.
     pub fn radiance_to_color(&self) -> Option<RadianceToColor> {
         match self.reading.kind {
-            Some(KindStep::Reading(WireReading::RadianceToColor(radiance_to_color))) => {
+            Some(ValueTypeStep::Reading(WireReading::RadianceToColor(radiance_to_color))) => {
                 Some(radiance_to_color)
             }
             _ => None,
@@ -462,22 +462,22 @@ impl ResolvedConversion {
     }
 }
 
-impl KindStep {
+impl ValueTypeStep {
     /// An enum of `T` into the position of its label among `T`'s variants.
     pub fn enum_position<T: EnumValueBridge>() -> Self {
-        KindStep::EnumPosition(T::labels())
+        ValueTypeStep::EnumPosition(T::labels())
     }
 
     /// The step from a value of `from` to one of another kind, `to`, a
     /// reading at its default; `None` when no step makes sense. A kind
-    /// reaching an entry through a subkind (`Integer` into `Normalized`,
+    /// reaching an entry through a subtype (`Integer` into `Normalized`,
     /// through `Number`) takes that entry. Never `ShaderStorage`, which only
     /// the runtime knows.
-    pub fn between(from: &ValueType, to: &ValueType) -> Option<KindStep> {
-        if from.is_subkind_of(to) {
-            return Some(KindStep::Subtype);
+    pub fn between(from: &ValueType, to: &ValueType) -> Option<ValueTypeStep> {
+        if from.is_subtype_of(to) {
+            return Some(ValueTypeStep::Subtype);
         }
-        let reaches = |kind: ValueType| from.is_subkind_of(&kind);
+        let reaches = |kind: ValueType| from.is_subtype_of(&kind);
         let reading = match to {
             ValueType::Integer | ValueType::Normalized | ValueType::SignedNormalized
                 if reaches(ValueType::Bool) =>
@@ -498,7 +498,7 @@ impl KindStep {
             {
                 WireReading::ColorToNumber(ColorToNumber::default())
             }
-            ValueType::Normalized if reaches(ValueType::Number) => return Some(KindStep::Narrowed),
+            ValueType::Normalized if reaches(ValueType::Number) => return Some(ValueTypeStep::Narrowed),
             ValueType::Integer if reaches(ValueType::Number) => {
                 WireReading::NumberToInteger(Rounding::default())
             }
@@ -519,13 +519,13 @@ impl KindStep {
             }
             _ => return None,
         };
-        Some(KindStep::Reading(reading))
+        Some(ValueTypeStep::Reading(reading))
     }
 
     /// Whether it is the same step as `other`, whatever each one chooses.
-    pub fn is_same_step_as(&self, other: &KindStep) -> bool {
+    pub fn is_same_step_as(&self, other: &ValueTypeStep) -> bool {
         match (self, other) {
-            (KindStep::Reading(reading), KindStep::Reading(other)) => {
+            (ValueTypeStep::Reading(reading), ValueTypeStep::Reading(other)) => {
                 discriminant(reading) == discriminant(other)
             }
             (step, other) => discriminant(step) == discriminant(other),
@@ -683,7 +683,7 @@ impl Tempo {
 
 impl WireReading {
     /// Whether the wire may read it another way: all but a bool as a kind of
-    /// number it is no subkind of, which it reads the one way there is.
+    /// number it is no subtype of, which it reads the one way there is.
     pub fn has_choice(&self) -> bool {
         match self {
             WireReading::BoolToNumber => false,
@@ -789,7 +789,7 @@ mod tests {
 
     fn rounding_offer() -> Offer {
         Offer::new(
-            Some(KindStep::Reading(WireReading::NumberToInteger(
+            Some(ValueTypeStep::Reading(WireReading::NumberToInteger(
                 Rounding::Round,
             ))),
             None,
@@ -944,22 +944,22 @@ mod tests {
     #[test]
     fn light_into_a_display_colour_is_read_not_a_subtype() {
         assert_eq!(
-            KindStep::between(&ValueType::Number, &ValueType::Radiance),
-            Some(KindStep::Subtype)
+            ValueTypeStep::between(&ValueType::Number, &ValueType::Radiance),
+            Some(ValueTypeStep::Subtype)
         );
         assert_eq!(
-            KindStep::between(&ValueType::Color, &ValueType::Radiance),
-            Some(KindStep::Subtype)
+            ValueTypeStep::between(&ValueType::Color, &ValueType::Radiance),
+            Some(ValueTypeStep::Subtype)
         );
         assert_eq!(
-            KindStep::between(&ValueType::Radiance, &ValueType::Color),
-            Some(KindStep::Reading(WireReading::RadianceToColor(
+            ValueTypeStep::between(&ValueType::Radiance, &ValueType::Color),
+            Some(ValueTypeStep::Reading(WireReading::RadianceToColor(
                 RadianceToColor::Tonemap
             )))
         );
         assert_eq!(
-            KindStep::between(&ValueType::Radiance, &ValueType::Number),
-            Some(KindStep::Reading(WireReading::ColorToNumber(
+            ValueTypeStep::between(&ValueType::Radiance, &ValueType::Number),
+            Some(ValueTypeStep::Reading(WireReading::ColorToNumber(
                 ColorToNumber::Luminance
             )))
         );

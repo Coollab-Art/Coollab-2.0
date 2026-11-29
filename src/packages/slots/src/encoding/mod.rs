@@ -217,7 +217,7 @@ impl Encoding {
     /// storage - its width and, for a direction, whether it is mapped: a copy
     /// between them only rewrites each texel's number format.
     pub fn differs_only_in_storage(&self, other: &Encoding) -> bool {
-        let (kind, other_kind) = (self.kind(), other.kind());
+        let (kind, other_kind) = (self.value_type(), other.value_type());
         // A `Color` in linear light and `Radiance` relative to the
         // reference white hold the same numbers.
         if kind != other_kind && !(kind.is_color() && other_kind.is_color()) {
@@ -361,11 +361,11 @@ impl Encoding {
     /// Whether this encoding stores values of `kind`, as `kind` is held
     /// ([`ValueType::held_as`]: an `Index` in an integer one).
     pub fn stores(&self, kind: &ValueType) -> bool {
-        self.kind() == kind.held_as()
+        self.value_type() == kind.held_as()
     }
 
-    /// The kind this encoding stores.
-    pub fn kind(&self) -> ValueType {
+    /// The ValueType this encoding stores.
+    pub fn value_type(&self) -> ValueType {
         match self {
             Encoding::Number(_) => ValueType::Number,
             Encoding::Integer(_) => ValueType::Integer,

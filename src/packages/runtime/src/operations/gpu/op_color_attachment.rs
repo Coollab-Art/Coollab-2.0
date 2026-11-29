@@ -39,7 +39,7 @@ impl Execute for OpColorAttachment {
 /// of another kind (a G-buffer's normals, its positions) holds no colour, and
 /// is cleared to the channels as they are.
 fn cleared_to(color: ColorValue, encoding: &Encoding) -> Result<[f32; 4]> {
-    if !encoding.kind().is_color() {
+    if !encoding.value_type().is_color() {
         return Ok(color.channels());
     }
     EncodingConversion::between(&ColorValue::ENCODING, encoding)?

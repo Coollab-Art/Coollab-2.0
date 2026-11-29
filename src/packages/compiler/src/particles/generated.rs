@@ -362,7 +362,7 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>>
         Value::Event(_) => Some(Encoding::Event(BoolWidth::U32)),
         Value::Normalized(_) => Some(Encoding::Normalized(NormalizedWidth::F32)),
         Value::Frequency(_) => Some(Encoding::Frequency(FloatWidth::F32)),
-        _ if default.kind().has_encoding_choice() => Some(read_encoding(input)?),
+        _ if default.value_type().has_encoding_choice() => Some(read_encoding(input)?),
         _ => None,
     })
 }
@@ -372,7 +372,7 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>>
 fn read_encoding(input: &InputSlot) -> Result<Encoding> {
     let id = &input.contract.id;
     let listed = (input.contract.leaf())
-        .and_then(|leaf| leaf.accepts.listed(leaf.slot_type.kind()))
+        .and_then(|leaf| leaf.accepts.listed(leaf.slot_type.value_type()))
         .unwrap_or_default();
     match listed[..] {
         [read_as] => Ok(read_as),
@@ -388,7 +388,7 @@ fn default_literal(input: &InputSlot) -> Result<(&'static str, String)> {
     let id = &input.contract.id;
     let default = (input.default.as_ref())
         .with_internal_context(|| format!("the input `{id}` has no default"))?;
-    let read_as = if default.kind().has_encoding_choice() {
+    let read_as = if default.value_type().has_encoding_choice() {
         Some(read_encoding(input)?)
     } else {
         None
@@ -421,7 +421,7 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
     };
     // A value of a kind with an encoding choice, in the one its code reads it in.
     let read_in = |components: &[f64]| -> Result<[f64; 4]> {
-        let kind = value.kind();
+        let kind = value.value_type();
         let read_as =
             read_as.with_internal_context(|| format!("a {kind:?} read in no encoding"))?;
         let held = Encoding::of_cpu_value(kind)
@@ -449,7 +449,7 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
         | Value::Direction3D(_)
         | Value::Vector4(_) => {
             let components = (value.float_components())
-                .with_internal_context(|| format!("a {:?} has no components", value.kind()))?;
+                .with_internal_context(|| format!("a {:?} has no components", value.value_type()))?;
             let ty = match components.len() {
                 2 => "vec2<f32>",
                 3 => "vec3<f32>",
@@ -475,7 +475,7 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
         value => {
             return Err(unsupported_error!(
                 "a particle rule input of kind {:?}",
-                value.kind()
+                value.value_type()
             ));
         }
     })

@@ -714,7 +714,7 @@ impl OutputDeclaration {
         };
         let bound_types = interface.bind(|_| wired.clone()).ok()?;
         let bound = bound_types.type_of(&graph_ui_node_pin_id())?;
-        bound.as_leaf().map(|leaf| *leaf.kind())
+        bound.as_leaf().map(|leaf| *leaf.value_type())
     }
 
     fn ui_node_pin(&self) -> Result<InputSlot> {
@@ -770,7 +770,7 @@ fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot
 /// Whether a graph's input or output of type `leaf` is an image of any
 /// colour: declared of `Radiance`, the widest colour kind.
 fn is_image_of_any_colour(leaf: &LeafType) -> bool {
-    leaf.is_image() && *leaf.kind() == ValueType::Radiance
+    leaf.is_image() && *leaf.value_type() == ValueType::Radiance
 }
 
 /// What a graph's image input of any colour, of type `leaf`, accepts: every
@@ -986,7 +986,7 @@ fn encoding(leaf: &LeafType) -> Result<Encoding> {
 /// A float encoding of an image of `leaf`, in linear light: what a
 /// conversion writes where its reader lists nothing.
 pub(crate) fn image_working_encoding(leaf: &LeafType) -> Result<Encoding> {
-    match leaf.kind() {
+    match leaf.value_type() {
         ValueType::Color => Ok(Encoding::working_color(leaf.working_alpha())),
         ValueType::Radiance => Ok(Encoding::working_radiance(leaf.working_alpha())),
         ValueType::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F16)),

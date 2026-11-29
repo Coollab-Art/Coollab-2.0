@@ -174,7 +174,7 @@ pub(super) fn pending_conversion_to_leader(
     let accepts = pin
         .root_accepts()
         .with_internal_context(|| format!("the image `{}` accepts nothing", pin.name()))?;
-    if accepts.conversion(&agreed.kind(), Some(&agreed)) != EncodingConversion::Accepted {
+    if accepts.conversion(&agreed.value_type(), Some(&agreed)) != EncodingConversion::Accepted {
         return Err(internal_error!(
             "`{}` shares the encoding of `{}`, {agreed:?}, which it does not accept",
             pin.name(),
@@ -186,10 +186,10 @@ pub(super) fn pending_conversion_to_leader(
         return Ok(None);
     }
     let produced_kind =
-        declared_kind(&output_spec(&graph.nodes, from)?.data_type).unwrap_or(agreed.kind());
+        declared_kind(&output_spec(&graph.nodes, from)?.data_type).unwrap_or(agreed.value_type());
     let losses = ColorLosses {
         alpha: accepts.alpha_removal(),
-        radiance: radiance_shown_as(accepts, &agreed.kind(), &produced_kind),
+        radiance: radiance_shown_as(accepts, &agreed.value_type(), &produced_kind),
     };
     Ok(Some(PendingConversion::new(
         from,
@@ -217,7 +217,7 @@ pub(super) fn leaf_conversion(
     produced_kind: Option<ValueType>,
     produced_encoding: impl FnOnce() -> Result<Option<Encoding>>,
 ) -> Result<Option<ImageConversion>> {
-    let kind = leaf.kind();
+    let kind = leaf.value_type();
     match Storage::of(leaf)? {
         Storage::Image => {
             return image_conversion(
@@ -287,17 +287,17 @@ pub(crate) fn image_conversion(
 ) -> Result<Option<ImageConversion>> {
     if let Some(produced) = produced
         && produced_kind.is_color()
-        && produced.kind().is_color()
-        && produced.kind() != *produced_kind
+        && produced.value_type().is_color()
+        && produced.value_type() != *produced_kind
     {
         return Err(internal_error!(
             "the image arriving at `{name}` is declared of {produced_kind:?}, but encoded {produced:?}"
         ));
     }
-    let held_kind = produced.map_or(*produced_kind, Encoding::kind);
+    let held_kind = produced.map_or(*produced_kind, Encoding::value_type);
     let kind = match accepts {
         Accepts::Any => return Ok(None),
-        Accepts::List(listed) => listed.first().map_or(*produced_kind, Encoding::kind),
+        Accepts::List(listed) => listed.first().map_or(*produced_kind, Encoding::value_type),
         Accepts::Color(colors) if held_kind.is_color() => colors.reads_as(held_kind),
         Accepts::Color(_) => ValueType::Color,
     };
@@ -347,7 +347,7 @@ fn overshoot_loss(
     target: &Encoding,
     losses: &ColorLosses,
 ) -> OvershootLoss {
-    if accepts.clamp_reason(&target.kind()) != Some(ClampReason::Storage) {
+    if accepts.clamp_reason(&target.value_type()) != Some(ClampReason::Storage) {
         return OvershootLoss::None;
     }
     match produced {
@@ -455,5 +455,5 @@ impl PendingConversion {
 
 /// The kind of the images `data_type` declares; `None` for anything else.
 pub(super) fn declared_kind(data_type: &DataType) -> Option<ValueType> {
-    image_leaf_type(data_type).map(|leaf| *leaf.kind())
+    image_leaf_type(data_type).map(|leaf| *leaf.value_type())
 }

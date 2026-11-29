@@ -36,7 +36,7 @@ pub(super) fn editing_spec_editor(
             ui.end_row();
 
             // Read once the scale is chosen, which its unit follows.
-            let speed = edited.drag_speed(domain.as_ref(), value.kind());
+            let speed = edited.drag_speed(domain.as_ref(), value.value_type());
             ui.label("Range");
             ui.horizontal(|ui| {
                 // An end made finite starts at the value.

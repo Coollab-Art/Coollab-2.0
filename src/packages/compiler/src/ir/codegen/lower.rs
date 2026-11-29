@@ -162,7 +162,7 @@ impl Lower for HirUniformBuffer {
             .iter()
             .zip(&self.layout.fields)
             .map(|(pin, field)| {
-                if field.value_kind != field.encoding.kind() {
+                if field.value_kind != field.encoding.value_type() {
                     return Err(internal_error!(
                         "the uniform field '{}' takes a {:?} it stores as a {:?}, which nothing converted (`convert_uniform_fields`)",
                         field.name,
@@ -299,7 +299,7 @@ impl Lower for ConvertNode {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        verify_kind_step(
+        verify_value_type_step(
             &self.input.data_type(),
             &self.to,
             self.conversion.reading.kind.as_ref(),
@@ -791,7 +791,7 @@ impl HirCall {
                 data_type
                     .as_slot()
                     .and_then(SlotType::as_leaf)
-                    .map(|leaf| *leaf.kind())
+                    .map(|leaf| *leaf.value_type())
                     .filter(ValueType::is_color)
             };
             let is_image_of_a_subtype = data_type.is_image()

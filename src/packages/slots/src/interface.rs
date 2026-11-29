@@ -62,7 +62,7 @@ impl InputSlot {
     pub fn domain(&self) -> Option<Domain> {
         let leaf = self.contract.leaf()?;
         leaf.domain
-            .or_else(|| Domain::of_kind(leaf.slot_type.kind()))
+            .or_else(|| Domain::of_kind(leaf.slot_type.value_type()))
     }
 
     /// `value` brought into its domain as a value no wire brings is
@@ -73,7 +73,7 @@ impl InputSlot {
         let Some(domain) = self.domain() else {
             return Ok(None);
         };
-        let fit = domain.default_fit(value.kind())?;
+        let fit = domain.default_fit(value.value_type())?;
         // Read every frame: no copy unless a number moves.
         let outside = match (value.float_components(), value.integer_components()) {
             (Some(components), _) => components
@@ -224,7 +224,7 @@ impl Interface {
             };
             let in_input = || format!("in input \"{}\"", input.label());
             domain
-                .default_fit(*leaf.slot_type.kind())
+                .default_fit(*leaf.slot_type.value_type())
                 .with_context(in_input)?;
             for (what, value) in [("default", &input.default), ("identity", &input.identity)] {
                 let Some(value) = value else {

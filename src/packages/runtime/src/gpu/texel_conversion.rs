@@ -2,7 +2,7 @@ use crate::gpu::shader_module::create_shader_module;
 use crate::operations::aces_fitted;
 use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
-    ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, KindStep,
+    ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, ValueTypeStep,
     NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
     RadianceUnit, ResolvedDomainFit, ResolvedReading, Rounding, ValueType, WireReading,
 };
@@ -86,12 +86,12 @@ impl TexelConversion {
         // reading copies from its first channel into the others.
         let grey_source = Encoding::linear_float_color(AlphaEncoding::Opaque);
         let from = match reading.kind {
-            Some(PixelKindStep::Grey) => &grey_source,
+            Some(PixelValueTypeStep::Grey) => &grey_source,
             Some(
-                PixelKindStep::Luminance
-                | PixelKindStep::Average
-                | PixelKindStep::Remap(_)
-                | PixelKindStep::Round(_),
+                PixelValueTypeStep::Luminance
+                | PixelValueTypeStep::Average
+                | PixelValueTypeStep::Remap(_)
+                | PixelValueTypeStep::Round(_),
             )
             | None => from,
         };
@@ -169,13 +169,13 @@ impl TexelConversion {
 /// encoded: a wire's resolved reading (`slots::ResolvedReading`), per pixel.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelReading {
-    pub kind: Option<PixelKindStep>,
+    pub kind: Option<PixelValueTypeStep>,
     pub fit: Option<ResolvedDomainFit>,
 }
 
 /// What a kind step does to a pixel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PixelKindStep {
+pub enum PixelValueTypeStep {
     /// A number read as a grey: its first channel in all three.
     Grey,
     Luminance,
@@ -205,7 +205,7 @@ impl TexelReading {
     pub fn new(reading: &ResolvedReading, from: &Encoding) -> Result<Self> {
         Ok(Self {
             kind: match &reading.kind {
-                Some(step) => pixel_kind_step(step, from)?,
+                Some(step) => pixel_value_type_step(step, from)?,
                 None => None,
             },
             fit: reading.fit,
@@ -214,13 +214,13 @@ impl TexelReading {
 
     fn flags(self) -> u32 {
         let kind = self.kind.map(|step| match step {
-            PixelKindStep::Grey => "READ_GREY",
-            PixelKindStep::Luminance => "READ_LUMINANCE",
-            PixelKindStep::Average => "READ_AVERAGE",
-            PixelKindStep::Remap(_) => "READ_KIND_AFFINE",
-            PixelKindStep::Round(Rounding::Round) => "READ_ROUND",
-            PixelKindStep::Round(Rounding::Floor) => "READ_FLOOR",
-            PixelKindStep::Round(Rounding::Ceil) => "READ_CEIL",
+            PixelValueTypeStep::Grey => "READ_GREY",
+            PixelValueTypeStep::Luminance => "READ_LUMINANCE",
+            PixelValueTypeStep::Average => "READ_AVERAGE",
+            PixelValueTypeStep::Remap(_) => "READ_KIND_AFFINE",
+            PixelValueTypeStep::Round(Rounding::Round) => "READ_ROUND",
+            PixelValueTypeStep::Round(Rounding::Floor) => "READ_FLOOR",
+            PixelValueTypeStep::Round(Rounding::Ceil) => "READ_CEIL",
         });
         let fit = self.fit.map(|fit| match fit {
             ResolvedDomainFit::Clamp { .. } => "FIT_CLAMP",
@@ -237,12 +237,12 @@ impl TexelReading {
     /// `READ_KIND_AFFINE`'s scale and offset.
     fn kind_params(self) -> [f32; 4] {
         match self.kind {
-            Some(PixelKindStep::Remap(affine)) => affine_params(affine),
+            Some(PixelValueTypeStep::Remap(affine)) => affine_params(affine),
             Some(
-                PixelKindStep::Grey
-                | PixelKindStep::Luminance
-                | PixelKindStep::Average
-                | PixelKindStep::Round(_),
+                PixelValueTypeStep::Grey
+                | PixelValueTypeStep::Luminance
+                | PixelValueTypeStep::Average
+                | PixelValueTypeStep::Round(_),
             )
             | None => [0.; 4],
         }
@@ -271,29 +271,29 @@ fn affine_params(affine: Affine) -> [f32; 4] {
 /// its encoding conversion). Errs on a step no image is converted by, and
 /// on `Radiance` shown as a `Color`, which a conversion's `ColorLosses`
 /// carry.
-fn pixel_kind_step(step: &KindStep, from: &Encoding) -> Result<Option<PixelKindStep>> {
+fn pixel_value_type_step(step: &ValueTypeStep, from: &Encoding) -> Result<Option<PixelValueTypeStep>> {
     Ok(match step {
-        KindStep::Subtype => (!from.kind().is_color()).then_some(PixelKindStep::Grey),
-        KindStep::ShaderStorage => {
+        ValueTypeStep::Subtype => (!from.value_type().is_color()).then_some(PixelValueTypeStep::Grey),
+        ValueTypeStep::ShaderStorage => {
             return Err(internal_error!("an image is never stored as another kind"));
         }
-        KindStep::EnumPosition(_) => {
+        ValueTypeStep::EnumPosition(_) => {
             return Err(internal_error!("no image holds enums"));
         }
-        KindStep::Narrowed => None,
-        KindStep::Reading(reading) => match reading {
-            WireReading::NumberToInteger(rounding) => Some(PixelKindStep::Round(*rounding)),
+        ValueTypeStep::Narrowed => None,
+        ValueTypeStep::Reading(reading) => match reading {
+            WireReading::NumberToInteger(rounding) => Some(PixelValueTypeStep::Round(*rounding)),
             WireReading::NormalizedToNumber(NormalizedToNumber::AsIs) => None,
             WireReading::NormalizedToNumber(NormalizedToNumber::Remap(range)) => {
-                Some(PixelKindStep::Remap(range.from_unit()))
+                Some(PixelValueTypeStep::Remap(range.from_unit()))
             }
             WireReading::RadianceToColor(_) => {
                 return Err(internal_error!(
                     "`Radiance` shown as a `Color` by an image's reading, not its `ColorLosses`"
                 ));
             }
-            WireReading::ColorToNumber(ColorToNumber::Luminance) => Some(PixelKindStep::Luminance),
-            WireReading::ColorToNumber(ColorToNumber::Average) => Some(PixelKindStep::Average),
+            WireReading::ColorToNumber(ColorToNumber::Luminance) => Some(PixelValueTypeStep::Luminance),
+            WireReading::ColorToNumber(ColorToNumber::Average) => Some(PixelValueTypeStep::Average),
             WireReading::DurationToNumber(_)
             | WireReading::TimePointToNumber(_)
             | WireReading::FrequencyToNumber(_)
@@ -339,7 +339,7 @@ fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> E
     };
     match to {
         Encoding::Color { .. } | Encoding::Radiance { .. }
-            if from.kind() == ValueType::Radiance =>
+            if from.value_type() == ValueType::Radiance =>
         {
             Encoding::radiance(FloatWidth::F32, RadianceUnit::Relative, alpha)
         }
@@ -470,13 +470,13 @@ impl TexelSteps {
                 })
             }
             _ if from.differs_only_in_storage(to) => Ok(Self::default()),
-            _ if from.kind() == to.kind() => Err(unsupported_error!(
+            _ if from.value_type() == to.value_type() => Err(unsupported_error!(
                 "converting an image from {from:?} to {to:?}"
             )),
             _ => Err(internal_error!(
                 "an image of {:?} read as {:?}: no conversion turns one kind into another",
-                from.kind(),
-                to.kind()
+                from.value_type(),
+                to.value_type()
             )),
         }
     }
@@ -505,13 +505,13 @@ impl TexelSteps {
         let clamps = from.is_clamped_into(to);
         // The compiler shows `Radiance` as a `Color` where an image is
         // declared `Radiance`, which it holds.
-        if losses.radiance.is_some() && from.kind() != ValueType::Radiance {
+        if losses.radiance.is_some() && from.value_type() != ValueType::Radiance {
             return Err(internal_error!(
                 "an image declared `Radiance`, to show as a `Color`, holds {from:?}"
             ));
         }
         let tonemaps =
-            losses.radiance == Some(RadianceToColor::Tonemap) && to.kind() == ValueType::Color;
+            losses.radiance == Some(RadianceToColor::Tonemap) && to.value_type() == ValueType::Color;
         let is_nits = |encoding: &Encoding| encoding.radiance_unit() == Some(RadianceUnit::Nits);
         // Premultiplied colours are multiplied in their own space: one
         // changing space, clamped or tonemapped, is unpremultiplied first,
@@ -1027,7 +1027,7 @@ mod tests {
     #[test]
     fn radiance_shown_as_a_color_is_no_reading() {
         let reading = ResolvedReading {
-            kind: Some(KindStep::Reading(WireReading::RadianceToColor(
+            kind: Some(ValueTypeStep::Reading(WireReading::RadianceToColor(
                 RadianceToColor::Tonemap,
             ))),
             fit: None,

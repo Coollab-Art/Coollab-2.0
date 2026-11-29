@@ -113,7 +113,7 @@ impl MainTab {
         if leaf.is_image() {
             return MainTab::Images;
         }
-        match leaf.kind() {
+        match leaf.value_type() {
             ValueType::Color | ValueType::Radiance => MainTab::Images,
             ValueType::Text | ValueType::RichText | ValueType::Path | ValueType::Enum => {
                 MainTab::Text

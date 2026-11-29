@@ -28,7 +28,7 @@ pub(crate) fn authoring_data_type_of(encoding: Encoding) -> DataType {
 /// The type of the value a field storing `encoding` takes, of `value_kind`
 /// (`UboField::value_kind`).
 pub(crate) fn value_type_of(value_kind: ValueType, encoding: Encoding) -> DataType {
-    if value_kind == encoding.kind() {
+    if value_kind == encoding.value_type() {
         authoring_data_type_of(encoding)
     } else {
         DataType::Slot(SlotType::single(value_kind))

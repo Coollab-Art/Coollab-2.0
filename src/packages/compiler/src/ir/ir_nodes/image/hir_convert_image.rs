@@ -4,7 +4,7 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_
 use runtime::operations::prelude::*;
 use slots::Accepts;
 use slots::{
-    ColorLosses, Encoding, KindStep, LeafType, MemberPath, Produces, ResolvedConversion,
+    ColorLosses, Encoding, ValueTypeStep, LeafType, MemberPath, Produces, ResolvedConversion,
     ResolvedReading, SlotType, WireReading,
 };
 
@@ -75,7 +75,7 @@ impl HirConvertImage {
     pub(crate) fn with_conversion(conversion: ResolvedConversion, output_type: LeafType) -> Self {
         let radiance = conversion.radiance_to_color();
         let reading = match conversion.reading.kind {
-            Some(KindStep::Reading(WireReading::RadianceToColor(_))) => ResolvedReading {
+            Some(ValueTypeStep::Reading(WireReading::RadianceToColor(_))) => ResolvedReading {
                 kind: None,
                 ..conversion.reading
             },

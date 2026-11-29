@@ -178,7 +178,7 @@ mod tests {
             let produced = interface.outputs[0].contract.slot_type();
             let bound_types = blur.bind(|_| Some(produced.clone())).unwrap();
             let bound = blur.outputs[0].contract.bound_type(&bound_types).unwrap();
-            *bound.as_leaf().unwrap().kind()
+            *bound.as_leaf().unwrap().value_type()
         };
         assert_eq!(bound_kind("photo.png"), ValueType::Color);
         assert_eq!(bound_kind("sky.exr"), ValueType::Radiance);

@@ -255,7 +255,7 @@ impl ShaderInterface {
                 "the storage array '{name}' of {reflected:?} is declared to hold {element:?}"
             ));
         }
-        if column.column_type().map(|column| *column.kind()) != Some(element.kind()) {
+        if column.column_type().map(|column| *column.value_type()) != Some(element.value_type()) {
             return Err(internal_error!(
                 "the storage array '{name}' of {element:?} takes a {column}"
             ));

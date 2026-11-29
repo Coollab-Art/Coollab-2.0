@@ -20,9 +20,9 @@ pub(super) fn value_widget(
 ) -> Option<(Value, bool)> {
     let mut edited = value.clone();
     let released = if let Some(components) = edited.float_components_mut() {
-        gesture_ended(&component_widgets(ui, components, value.kind(), slot))
+        gesture_ended(&component_widgets(ui, components, value.value_type(), slot))
     } else if let Some(components) = edited.integer_components_mut() {
-        gesture_ended(&component_widgets(ui, components, value.kind(), slot))
+        gesture_ended(&component_widgets(ui, components, value.value_type(), slot))
     } else {
         match &mut edited {
             Value::Bool(BoolValue(checked)) => ui.checkbox(checked, "").changed(),

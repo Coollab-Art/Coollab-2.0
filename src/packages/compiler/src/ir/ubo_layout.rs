@@ -77,12 +77,12 @@ impl UboLayout {
             ));
         }
         let value_type = DataType::Slot(SlotType::single(value_kind));
-        if value_kind != encoding.kind()
+        if value_kind != encoding.value_type()
             && !is_convertible(&value_type, &authoring_data_type_of(encoding))
         {
             return Err(internal_error!(
                 "the field '{name}' takes a {value_kind:?}, which converts to no {:?} for its {declared}",
-                encoding.kind()
+                encoding.value_type()
             ));
         }
         field.value_kind = value_kind;
@@ -104,7 +104,7 @@ mod tests {
             fields: vec![UboField {
                 name: "a".to_owned(),
                 offset: 0,
-                value_kind: encoding.kind(),
+                value_kind: encoding.value_type(),
                 encoding,
                 role: None,
             }],

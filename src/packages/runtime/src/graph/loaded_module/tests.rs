@@ -16,7 +16,7 @@ use crate::{
 };
 use slots::prelude::*;
 use slots::{InheritedRole, Role};
-use slots::{KindStep, ResolvedConversion, Rounding, WireReading};
+use slots::{ValueTypeStep, ResolvedConversion, Rounding, WireReading};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -297,7 +297,7 @@ fn int_from_an_op(pool: &mut Pool, id: &str) -> Operation {
             from: stored(pool, id, DataType::NUMBER),
         },
         to: DataType::INTEGER,
-        conversion: ResolvedConversion::of_kind_step(KindStep::Reading(
+        conversion: ResolvedConversion::of_value_type_step(ValueTypeStep::Reading(
             WireReading::NumberToInteger(Rounding::Round),
         )),
     })
@@ -586,7 +586,7 @@ fn two_outputs_of_one_op_key_their_readers_apart() {
                 },
             },
             to: DataType::NUMBER,
-            conversion: ResolvedConversion::of_kind_step(KindStep::Subtype),
+            conversion: ResolvedConversion::of_value_type_step(ValueTypeStep::Subtype),
         })
     };
     let function = DataFunctionCode {

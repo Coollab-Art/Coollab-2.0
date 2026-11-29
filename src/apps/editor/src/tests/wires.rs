@@ -20,7 +20,7 @@ use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin, Wire};
-use slots::{Conversion, KindStep, QuickFix, Rounding, TruthThreshold, WireReading};
+use slots::{Conversion, ValueTypeStep, QuickFix, Rounding, TruthThreshold, WireReading};
 use utils::ErrorKind;
 use utils::FloatBits;
 
@@ -69,13 +69,13 @@ fn number_into_integer(editor: &mut TestEditor) -> Wire<NodeId> {
 }
 
 /// The kind step the wire `wire` offers by default.
-fn offered_kind(editor: &TestEditor, wire: Wire<NodeId>) -> Option<KindStep> {
+fn offered_kind(editor: &TestEditor, wire: Wire<NodeId>) -> Option<ValueTypeStep> {
     match editor
         .document()
         .projected_plug(wire)
         .map(|projected| &projected.plug)
     {
-        Some(WirePlug::Allowed(offer)) => offer.kind_step(),
+        Some(WirePlug::Allowed(offer)) => offer.value_type_step(),
         plug => panic!("the wire plugs: {plug:?}"),
     }
 }
@@ -121,12 +121,12 @@ fn a_bool_and_a_number_are_read_as_each_other_on_a_wire() {
     connect_wire(&mut editor, into_bool);
     assert_eq!(
         offered_kind(&editor, into_number),
-        Some(KindStep::Subtype),
+        Some(ValueTypeStep::Subtype),
         "a subtype, black or white once a colour"
     );
     assert_eq!(
         offered_kind(&editor, into_bool),
-        Some(KindStep::Reading(WireReading::NumberToBool(
+        Some(ValueTypeStep::Reading(WireReading::NumberToBool(
             TruthThreshold::DEFAULT
         )))
     );
@@ -171,7 +171,7 @@ fn a_conversion_chosen_on_a_wire_recompiles_and_shows_in_the_inspector() {
     assert!(wires(&editor).contains(&wire));
     assert_eq!(
         offered_kind(&editor, wire),
-        Some(KindStep::Reading(WireReading::NumberToInteger(
+        Some(ValueTypeStep::Reading(WireReading::NumberToInteger(
             Rounding::Round
         )))
     );

@@ -753,7 +753,7 @@ fn add_target(
     attachment: OutputPin<DtyColorAttachment>,
 ) -> Result<()> {
     pass.add_color_target(name, texture_format_of(encoding)?.into(), attachment)?;
-    if encoding.kind() == ValueType::Radiance {
+    if encoding.value_type() == ValueType::Radiance {
         pass.declare_radiance_target(name)?;
     }
     Ok(())

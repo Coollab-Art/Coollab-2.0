@@ -159,7 +159,7 @@ impl LeafType {
     // TODO(Tables) the kinds a column does not hold yet, which a CSV would
     // need a text spelling of.
     pub fn column_encoding(&self) -> Result<Encoding> {
-        match self.kind() {
+        match self.value_type() {
             // sRGB in [0, 1], what a CSV's colours usually are: the parser
             // refuses a component outside it.
             ValueType::Color => Ok(if self.wrappers().with_alpha {
@@ -175,7 +175,7 @@ impl LeafType {
             | ValueType::Event) => Err(unsupported_error!("a Table's column of {kind:?}")),
             _ => self
                 .value_encoding()
-                .with_context(|| format!("a Table's column of {:?}", self.kind())),
+                .with_context(|| format!("a Table's column of {:?}", self.value_type())),
         }
     }
 
@@ -185,7 +185,7 @@ impl LeafType {
     // TODO(Slots) every kind `Encoding::of_cpu_value` holds, once what asks
     // this (a Table's column, a CSV) supports it.
     pub fn value_encoding(&self) -> Result<Encoding> {
-        let kind = *self.kind();
+        let kind = *self.value_type();
         let held = || {
             Encoding::of_cpu_value(kind)
                 .with_internal_context(|| format!("a value of {kind:?} holds no encoding"))
@@ -212,7 +212,7 @@ impl LeafType {
         if self.wrappers().with_alpha {
             Err(unsupported_error!(
                 "a single value of {:?} with alpha",
-                self.kind()
+                self.value_type()
             ))
         } else {
             Ok(encoding)

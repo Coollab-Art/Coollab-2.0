@@ -97,7 +97,7 @@ fn a_leaf_needs_a_conversion(
             &leaf.matched.wanted,
             accepts,
             pin.name(),
-            Some(*leaf.matched.produced.kind()),
+            Some(*leaf.matched.produced.value_type()),
             || produced_encoding_read_as(graph, known, from, &produced_type, &leaf.produced),
         )?;
         if conversion.is_some() {

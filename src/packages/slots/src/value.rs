@@ -112,7 +112,7 @@ macro_rules! define_value_types {
         }
 
         impl Value {
-            pub fn kind(&self) -> ValueType {
+            pub fn value_type(&self) -> ValueType {
                 match self {
                     $(Value::$variant(..) => ValueType::$variant,)*
                 }

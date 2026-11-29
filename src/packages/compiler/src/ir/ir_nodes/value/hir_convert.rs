@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::{Accepts, KindStep, ResolvedConversion, SlotType};
+use slots::{Accepts, ValueTypeStep, ResolvedConversion, SlotType};
 use std::marker::PhantomData;
 use utils::{OptionExt, Result};
 
@@ -37,7 +37,7 @@ impl ConvertNode {
 /// let rounded = graph.add_node(rounded);
 /// ```
 /// Whether its kind step converts between the two types is validated at
-/// codegen time (`verify_kind_step`). When the target type is only known at
+/// codegen time (`verify_value_type_step`). When the target type is only known at
 /// runtime, reify it with `convert_with`. See `120-Convert Redesign.md`.
 #[derive(Derivative, HirNode)]
 #[derivative(Debug, Clone)]
@@ -49,27 +49,27 @@ pub struct HirConvertTo<To: WithDataType> {
 }
 
 impl<To: WithDataType> HirConvertTo<To> {
-    /// Converts a value of `from` as a new wire does (`KindStep::between`): a
+    /// Converts a value of `from` as a new wire does (`ValueTypeStep::between`): a
     /// time in seconds, a number true above a half. An internal error where
     /// no wire converts the one into the other.
     pub fn as_a_wire_reads(from: DataType) -> Result<Self> {
         let to = To::data_type();
         let step = (from.as_slot().and_then(SlotType::single_kind))
             .zip(to.as_slot().and_then(SlotType::single_kind))
-            .and_then(|(from_kind, to_kind)| KindStep::between(from_kind, to_kind))
+            .and_then(|(from_kind, to_kind)| ValueTypeStep::between(from_kind, to_kind))
             .with_internal_context(|| format!("no wire reads a {from:?} as a {to:?}"))?;
         Ok(Self {
-            conversion: ResolvedConversion::of_kind_step(step),
+            conversion: ResolvedConversion::of_value_type_step(step),
             ..Self::new_from(from)
         })
     }
 
     pub fn new_from(from: DataType) -> Self {
-        let step = implicit_kind_step(&from, &To::data_type());
+        let step = implicit_value_type_step(&from, &To::data_type());
         Self {
             // It converts whatever arrives.
             input: InputPin::new_typed("input", from).with_part_accepts(Accepts::Any),
-            conversion: ResolvedConversion::of_kind_step(step),
+            conversion: ResolvedConversion::of_value_type_step(step),
             to: PhantomData,
         }
     }

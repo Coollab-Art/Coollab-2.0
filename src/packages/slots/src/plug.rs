@@ -1,5 +1,5 @@
 use crate::{
-    AlphaRemoval, ConvertedInto, Domain, Feeding, Form, InputSlotContract, KindStep, LeafType, Offer, OptionId,
+    AlphaRemoval, ConvertedInto, Domain, Feeding, Form, InputSlotContract, ValueTypeStep, LeafType, Offer, OptionId,
     OutputSlotContract, RadianceToColor, SlotType, ValueType, WireReading,
     refused_wire_into_value_only,
 };
@@ -174,8 +174,8 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         return plug_as_is(from.slot_type, to.end.slot_type);
     };
     // An Enum only plugs into one that has every option it can send.
-    if *from_type.kind() == ValueType::Enum
-        && *to_type.kind() == ValueType::Enum
+    if *from_type.value_type() == ValueType::Enum
+        && *to_type.value_type() == ValueType::Enum
         && from
             .options
             .iter()
@@ -185,7 +185,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     }
     if *from_type.form() != Form::Value && *to_type.form() == Form::Value {
         return Plug::Refused(Refusal::Types(
-            match (from_type.is_image(), from_type.kind()) {
+            match (from_type.is_image(), from_type.value_type()) {
                 (true, ValueType::Color | ValueType::Radiance) => {
                     vec![QuickFix::SampleImage, QuickFix::AverageColor]
                 }
@@ -215,13 +215,13 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         .end
         .domain
         .copied()
-        .or_else(|| Domain::of_kind(to_type.kind()))
+        .or_else(|| Domain::of_kind(to_type.value_type()))
         .filter(|target| !target.contains(&source_range(from_type, from.domain)));
     Plug::Allowed(Offer::new(
         kind,
         alpha_removal,
         fit_into,
-        (*to_type.kind(), converted_into),
+        (*to_type.value_type(), converted_into),
     ))
 }
 
@@ -265,7 +265,7 @@ fn plug_as_is(from: &SlotType, to: &SlotType) -> Plug {
 fn source_range(slot_type: &LeafType, declared: Option<&Domain>) -> Domain {
     declared
         .copied()
-        .or_else(|| Domain::of_kind(slot_type.kind()))
+        .or_else(|| Domain::of_kind(slot_type.value_type()))
         .unwrap_or(Domain::UNBOUNDED)
 }
 
@@ -277,24 +277,24 @@ fn type_conversion(
     from: &LeafType,
     to: &LeafType,
     reader: &PlugTo<'_>,
-) -> Option<(Option<KindStep>, Option<AlphaRemoval>)> {
+) -> Option<(Option<ValueTypeStep>, Option<AlphaRemoval>)> {
     if from == to {
         return Some((None, None));
     }
     if from.is_subtype_of(to) {
-        return Some((Some(KindStep::Subtype), None));
+        return Some((Some(ValueTypeStep::Subtype), None));
     }
     if (from.wrappers().maybe_infinite && !to.wrappers().maybe_infinite)
         || !from.form().fits_into(to.form())
     {
         return None;
     }
-    let kind = if from.kind() == to.kind() {
+    let kind = if from.value_type() == to.value_type() {
         None
     } else {
-        Some(match KindStep::between(from.kind(), to.kind())? {
-            KindStep::Reading(WireReading::RadianceToColor(_)) => {
-                KindStep::Reading(WireReading::RadianceToColor(reader.radiance_to_color))
+        Some(match ValueTypeStep::between(from.value_type(), to.value_type())? {
+            ValueTypeStep::Reading(WireReading::RadianceToColor(_)) => {
+                ValueTypeStep::Reading(WireReading::RadianceToColor(reader.radiance_to_color))
             }
             step => step,
         })
@@ -309,7 +309,7 @@ fn alpha_step(from: &LeafType, to: &LeafType, alpha_removal: AlphaRemoval) -> Op
         return None;
     }
     let is_composited = matches!(
-        to.kind(),
+        to.value_type(),
         ValueType::Color | ValueType::Radiance | ValueType::Number | ValueType::Normalized
     );
     Some(if is_composited {
@@ -376,12 +376,12 @@ mod tests {
         }
     }
 
-    fn kind_of(plug: Plug) -> Option<KindStep> {
-        allowed(plug).kind_step()
+    fn kind_of(plug: Plug) -> Option<ValueTypeStep> {
+        allowed(plug).value_type_step()
     }
 
-    fn reading(reading: WireReading) -> Option<KindStep> {
-        Some(KindStep::Reading(reading))
+    fn reading(reading: WireReading) -> Option<ValueTypeStep> {
+        Some(ValueTypeStep::Reading(reading))
     }
 
     fn fit_of(plug: Plug) -> Option<Domain> {
@@ -404,7 +404,7 @@ mod tests {
             (ValueType::Color, ValueType::Radiance),
         ] {
             let offer = allowed(plugged(from, to));
-            assert_eq!(offer.kind_step(), Some(KindStep::Subtype));
+            assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Subtype));
             assert!(offer.is_implicit(&offer.default_choice()));
         }
     }
@@ -452,7 +452,7 @@ mod tests {
             reading(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs))
         );
         let narrowed = plugged(ValueType::Number, ValueType::Normalized);
-        assert_eq!(kind_of(narrowed.clone()), Some(KindStep::Narrowed));
+        assert_eq!(kind_of(narrowed.clone()), Some(ValueTypeStep::Narrowed));
         assert_eq!(fit_of(narrowed), Some(Domain::UNIT));
         assert_eq!(
             kind_of(plugged(ValueType::Number, ValueType::Integer)),
@@ -478,7 +478,7 @@ mod tests {
             "Radiance's luminance can exceed 1"
         );
         let integer = plugged(ValueType::Integer, ValueType::Normalized);
-        assert_eq!(kind_of(integer.clone()), Some(KindStep::Narrowed));
+        assert_eq!(kind_of(integer.clone()), Some(ValueTypeStep::Narrowed));
         assert_eq!(fit_of(integer), Some(Domain::UNIT));
     }
 
@@ -502,7 +502,7 @@ mod tests {
         );
         assert_eq!(
             kind_of(plugged(ValueType::ImageSize, ValueType::Size2D)),
-            Some(KindStep::Subtype)
+            Some(ValueTypeStep::Subtype)
         );
     }
 
@@ -511,7 +511,7 @@ mod tests {
         for into in [ValueType::Number, ValueType::Color, ValueType::Radiance] {
             assert_eq!(
                 kind_of(plugged(ValueType::Bool, into)),
-                Some(KindStep::Subtype),
+                Some(ValueTypeStep::Subtype),
                 "into {into:?}: black or white once a colour"
             );
         }

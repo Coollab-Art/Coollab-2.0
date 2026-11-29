@@ -400,7 +400,7 @@ impl Accepts {
         let may_overshoot = incoming.is_none_or(|incoming| !incoming.is_in_range());
         let keeping_an_overshoot = listed
             .iter()
-            .find(|encoding| encoding.kind().is_color() && !encoding.is_in_range());
+            .find(|encoding| encoding.value_type().is_color() && !encoding.is_in_range());
         match keeping_an_overshoot {
             Some(best) if may_overshoot => Some(*best),
             Some(_) | None => listed.first().copied(),

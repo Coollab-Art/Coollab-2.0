@@ -213,7 +213,7 @@ mod tests {
             Key::of(&()),
         )
         .unwrap();
-        assert_eq!(image.encoding().kind(), ValueType::Color);
+        assert_eq!(image.encoding().value_type(), ValueType::Color);
         assert!(!image.encoding().is_in_range());
     }
 
@@ -223,7 +223,7 @@ mod tests {
         let srgb = DynamicImage::ImageRgba8(RgbaImage::from_pixel(1, 1, Rgba([188, 0, 255, 255])));
         let depth = FileDepth::Bits8;
         assert_eq!(
-            FilePixels::Radiance.encoding(depth).kind(),
+            FilePixels::Radiance.encoding(depth).value_type(),
             ValueType::Radiance
         );
         let linear = FilePixels::Radiance.as_declared(srgb, depth).into_rgba32f();

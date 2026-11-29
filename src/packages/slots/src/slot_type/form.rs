@@ -77,7 +77,7 @@ impl Form {
 
     /// The same form; or a single value into a function, a constant function
     /// (a colour into an image input). A function fits a function of as many
-    /// parameters when each of the other's is a subkind of its own -
+    /// parameters when each of the other's is a subtype of its own -
     /// contravariant, since the other's caller passes them. A list fits only
     /// a list.
     pub fn fits_into(&self, other: &Form) -> bool {
@@ -89,7 +89,7 @@ impl Form {
                     && own
                         .iter()
                         .zip(passed)
-                        .all(|(own, passed)| passed.value_type.is_subkind_of(&own.value_type))
+                        .all(|(own, passed)| passed.value_type.is_subtype_of(&own.value_type))
             }
             (Form::Value | Form::Function { .. }, Form::List)
             | (Form::Function { .. } | Form::List, Form::Value)

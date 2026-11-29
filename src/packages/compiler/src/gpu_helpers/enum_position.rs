@@ -4,7 +4,7 @@
 use crate::ir::{HirConvertTo, IrGraph};
 use crate::pin::{IntoOutputPin, OutputPin};
 use runtime::operations::prelude::{DataType, DtyInteger};
-use slots::{EnumValueBridge, KindStep, ResolvedConversion};
+use slots::{EnumValueBridge, ValueTypeStep, ResolvedConversion};
 use utils::Result;
 
 /// `enum_value`, an Enum of `E`'s options, as the position of its option among them, for a
@@ -14,7 +14,7 @@ pub(crate) fn enum_position_pin<E: EnumValueBridge>(
     enum_value: impl IntoOutputPin,
 ) -> Result<OutputPin<DtyInteger>> {
     let mut position = HirConvertTo::<DtyInteger>::new_from(DataType::ENUM);
-    position.conversion = ResolvedConversion::of_kind_step(KindStep::enum_position::<E>());
+    position.conversion = ResolvedConversion::of_value_type_step(ValueTypeStep::enum_position::<E>());
     position.input.connect(enum_value.into_output_pin())?;
     Ok(graph.add_node(position))
 }

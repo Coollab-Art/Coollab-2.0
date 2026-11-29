@@ -209,13 +209,13 @@ impl ValueType {
         }
     }
 
-    /// `self` is `other`, or reaches it through the direct subkind relations
-    /// ([`superkinds`]).
-    pub fn is_subkind_of(&self, other: &ValueType) -> bool {
+    /// `self` is `other`, or reaches it through the direct subtype relations
+    /// ([`supertypes`]).
+    pub fn is_subtype_of(&self, other: &ValueType) -> bool {
         self == other
-            || superkinds(*self)
+            || supertypes(*self)
                 .iter()
-                .any(|superkind| superkind.is_subkind_of(other))
+                .any(|supertype| supertype.is_subtype_of(other))
     }
 
     /// The kind a value of it is held as: an `Index` as an `Integer`, having
@@ -287,8 +287,8 @@ impl ValueType {
 
     /// The kinds it converts into directly, with a single sensible reading:
     /// the steps of a subtype conversion.
-    pub fn superkinds(self) -> &'static [ValueType] {
-        superkinds(self)
+    pub fn supertypes(self) -> &'static [ValueType] {
+        supertypes(self)
     }
 }
 
@@ -296,12 +296,12 @@ impl ValueType {
 /// (`Integer` into `Number`), a greyscale read as grey (`Number` into
 /// `Color`), a `Color` read as `Radiance` (1 is the reference white), a
 /// meaningful vector read as a generic one.
-fn superkinds(kind: ValueType) -> &'static [ValueType] {
+fn supertypes(kind: ValueType) -> &'static [ValueType] {
     match kind {
         ValueType::Index => &[ValueType::Integer],
         // False 0, true 1: black or white once a colour (`292-Bool Wires.md`).
         ValueType::Integer | ValueType::Bool => &[ValueType::Number],
-        // `Normalized` is no subkind of `Number` (two readings: as is,
+        // `Normalized` is no subtype of `Number` (two readings: as is,
         // remapped), so it lists `Color` itself rather than reaching it
         // through `Number`.
         ValueType::Normalized | ValueType::Number => &[ValueType::Color],

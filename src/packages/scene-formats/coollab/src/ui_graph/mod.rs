@@ -333,7 +333,7 @@ fn verify_shows_its_declared_kind(
         return Ok(());
     };
     let declared = output.contract.bound_type(bound_types)?;
-    match declared.as_leaf().map(LeafType::kind) {
+    match declared.as_leaf().map(LeafType::value_type) {
         Some(kind) if *kind == shown => Ok(()),
         _ => Err(internal_error!(
             "the output '{}' is declared a {declared}, but shows an image of {shown:?}",

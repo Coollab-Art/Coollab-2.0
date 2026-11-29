@@ -50,7 +50,7 @@ pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{
     Comparison, OpCompareNumbers, OpConvert, OpCountFromInteger, OpEventWhen,
     OpImageSizeFromComponents, OpMathExpression, OpOrbitCamera, OpSplitImageSize,
-    implicit_kind_step, is_convertible, verify_kind_step,
+    implicit_value_type_step, is_convertible, verify_value_type_step,
 };
 pub use runtime_derive::{EnumDataType, InputPins};
 pub use std::path::PathBuf;

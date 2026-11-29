@@ -41,9 +41,9 @@ pub enum FunctionConstraint {
 pub enum FunctionFit {
     /// Each output of the kind asked.
     Exact,
-    /// An output of a subkind of the one asked, for one at least: a Bool
+    /// An output of a subtype of the one asked, for one at least: a Bool
     /// where a number is asked.
-    Subkind,
+    Subtype,
 }
 
 impl FunctionSlot {
@@ -121,7 +121,7 @@ fn fit_of_outputs(candidate: &Interface, gives: &[LeafType]) -> Result<FunctionF
             ));
         }
         if given.single_kind() != wanted.single_kind() {
-            fit = FunctionFit::Subkind;
+            fit = FunctionFit::Subtype;
         }
     }
     Ok(fit)
@@ -290,7 +290,7 @@ mod tests {
     /// A function giving a Bool where a number is asked fits, behind one
     /// giving a number.
     #[test]
-    fn a_function_giving_a_subkind_fits_less_closely() {
+    fn a_function_giving_a_subtype_fits_less_closely() {
         let bound_types = bound_to_sizes_and_weights();
         let gives_a_number = FunctionConstraint::OnRow {
             table: id("table"),
@@ -300,8 +300,8 @@ mod tests {
         number.outputs = vec![output("doubled", LeafType::single(ValueType::Number))];
         let fit = |candidate: &Interface| gives_a_number.fit(candidate, &bound_types).unwrap();
         assert_eq!(fit(&number), FunctionFit::Exact);
-        assert_eq!(fit(&predicate(&["size"])), FunctionFit::Subkind);
-        assert!(FunctionFit::Exact < FunctionFit::Subkind);
+        assert_eq!(fit(&predicate(&["size"])), FunctionFit::Subtype);
+        assert!(FunctionFit::Exact < FunctionFit::Subtype);
     }
 
     #[test]

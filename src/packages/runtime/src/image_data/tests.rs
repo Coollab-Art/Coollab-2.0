@@ -594,14 +594,14 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
         ColorValue, IntegerValue, NormalizedValue, NumberValue, RadianceValue, Value,
     };
     use slots::{
-        Bound, ColorToNumber, Domain, DomainFit, KindStep, NormalizedToNumber, RadianceToColor,
+        Bound, ColorToNumber, Domain, DomainFit, ValueTypeStep, NormalizedToNumber, RadianceToColor,
         ResolvedConversion, ResolvedDomainFit, ResolvedReading, Rounding, ValueRange, ValueType,
         WireReading,
     };
     let fit = |fit, domain: Domain, kind| Some(ResolvedDomainFit::new(fit, &domain, kind).unwrap());
     let half_open = Domain::new(Bound::inclusive(0.2), Bound::exclusive(0.6)).unwrap();
     let middle = Domain::inclusive(0.25, 0.75).unwrap();
-    let reading = |reading| Some(KindStep::Reading(reading));
+    let reading = |reading| Some(ValueTypeStep::Reading(reading));
     let srgb = |linear: [f32; 3]| {
         let [red, green, blue] =
             linear.map(|channel| ColorSpace::Srgb.channel_from_linear(channel));
@@ -774,7 +774,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
                 encoding,
             );
             let subtype = ResolvedReading {
-                kind: Some(KindStep::Subtype),
+                kind: Some(ValueTypeStep::Subtype),
                 fit: None,
             };
             (image, value, to, subtype)
@@ -786,7 +786,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             let encoded = srgb(linear);
             let image = float_pixel([encoded.r, encoded.g, encoded.b, 1.], ColorValue::ENCODING);
             let subtype = ResolvedReading {
-                kind: Some(KindStep::Subtype),
+                kind: Some(ValueTypeStep::Subtype),
                 fit: None,
             };
             (image, Value::Color(encoded), DataType::RADIANCE, subtype)

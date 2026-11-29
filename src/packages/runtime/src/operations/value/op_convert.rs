@@ -2,7 +2,7 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    ColorToNumber, FrequencyUnit, KindStep, NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS,
+    ColorToNumber, FrequencyUnit, ValueTypeStep, NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS,
     RadianceToColor, ResolvedConversion, Rounding, SlotType, TimeUnit, ValueType, WireReading,
     bool_as_number, number_as_bool,
 };
@@ -13,7 +13,7 @@ use utils::ImageSize;
 /// then fitted into a domain, each part present only where the conversion
 /// needs it (`slots::ResolvedConversion`). Each part is matched exhaustively, so
 /// a new conversion is a compile error until it is performed here. A subtype
-/// or the kind a shader stores a value as (`KindStep::Subtype`,
+/// or the kind a shader stores a value as (`ValueTypeStep::Subtype`,
 /// `ShaderStorage`) converts the one way there is, `ImageSize` -> `Vector2`
 /// so a float uniform can read an integer size. See
 /// `97-ImageSize Value and Conversions.md`.
@@ -62,12 +62,12 @@ impl OpConvert {
         };
         let fitted = match reading.fit {
             Some(fit) => converted.fitted(fit).with_internal_context(|| {
-                format!("a {:?} value has no domain to fit into", converted.kind())
+                format!("a {:?} value has no domain to fit into", converted.value_type())
             }),
             None => Ok(converted),
         }
         .and_then(|fitted| {
-            let kind = fitted.kind();
+            let kind = fitted.value_type();
             if kind != to_kind {
                 return Err(internal_error!("the conversion gave a {kind:?} value"));
             }
@@ -84,7 +84,7 @@ impl OpConvert {
 }
 
 /// Whether the compiler converts a value of `from` to `to` by itself
-/// (`implicit_kind_step`): a subtype, or into the kind a shader stores it
+/// (`implicit_value_type_step`): a subtype, or into the kind a shader stores it
 /// as. Lets the compiler reject an impossible conversion at codegen time
 /// rather than at frame time.
 pub fn is_convertible(from: &DataType, to: &DataType) -> bool {
@@ -99,13 +99,13 @@ pub fn is_convertible(from: &DataType, to: &DataType) -> bool {
 
 /// The kind step the compiler inserts by itself from `from` to `to`: a
 /// subtype's when there is one, else into the kind a shader stores it as.
-pub fn implicit_kind_step(from: &DataType, to: &DataType) -> KindStep {
+pub fn implicit_value_type_step(from: &DataType, to: &DataType) -> ValueTypeStep {
     let is_subtype =
         matches!((from.as_slot(), to.as_slot()), (Some(from), Some(to)) if from.is_subtype_of(to));
     if is_subtype {
-        KindStep::Subtype
+        ValueTypeStep::Subtype
     } else {
-        KindStep::ShaderStorage
+        ValueTypeStep::ShaderStorage
     }
 }
 
@@ -113,15 +113,15 @@ pub fn implicit_kind_step(from: &DataType, to: &DataType) -> KindStep {
 /// codegen checks of every value conversion, so a wrong one fails when
 /// compiled rather than at frame time. No step converts between two values
 /// of one kind only.
-pub fn verify_kind_step(from: &DataType, to: &DataType, step: Option<&KindStep>) -> Result<()> {
+pub fn verify_value_type_step(from: &DataType, to: &DataType, step: Option<&ValueTypeStep>) -> Result<()> {
     let (from_kind, to_kind) = (single_kind_of(from)?, single_kind_of(to)?);
     let converts = match step {
         None => from_kind == to_kind,
-        Some(KindStep::ShaderStorage) => shader_storage(from_kind, to_kind).is_some(),
-        Some(KindStep::EnumPosition(_)) => {
+        Some(ValueTypeStep::ShaderStorage) => shader_storage(from_kind, to_kind).is_some(),
+        Some(ValueTypeStep::EnumPosition(_)) => {
             from_kind == ValueType::Enum && to_kind == ValueType::Integer
         }
-        Some(step) => KindStep::between(&from_kind, &to_kind)
+        Some(step) => ValueTypeStep::between(&from_kind, &to_kind)
             .is_some_and(|between| between.is_same_step_as(step)),
     };
     if converts {
@@ -158,18 +158,18 @@ fn without_alpha(value: &Value, removal: AlphaRemoval) -> Result<Value> {
     }
 }
 
-fn converted_kind(value: &Value, step: &KindStep, to_kind: ValueType) -> Result<Value> {
+fn converted_kind(value: &Value, step: &ValueTypeStep, to_kind: ValueType) -> Result<Value> {
     let converted = match step {
-        KindStep::Subtype => widened(value.clone(), to_kind),
-        KindStep::ShaderStorage => {
-            shader_storage(value.kind(), to_kind).and_then(|convert| convert(value))
+        ValueTypeStep::Subtype => widened(value.clone(), to_kind),
+        ValueTypeStep::ShaderStorage => {
+            shader_storage(value.value_type(), to_kind).and_then(|convert| convert(value))
         }
-        KindStep::Narrowed => number_of(value).and_then(|number| value_of_kind(to_kind, number)),
-        KindStep::EnumPosition(labels) => match value {
+        ValueTypeStep::Narrowed => number_of(value).and_then(|number| value_of_kind(to_kind, number)),
+        ValueTypeStep::EnumPosition(labels) => match value {
             Value::Enum(value) => Some(Value::Integer(IntegerValue(enum_position(value, labels)?))),
             _ => None,
         },
-        KindStep::Reading(reading) => read_as(value, reading, to_kind)?,
+        ValueTypeStep::Reading(reading) => read_as(value, reading, to_kind)?,
     };
     converted.with_internal_context(|| {
         format!(
@@ -282,32 +282,32 @@ fn widened_to(value: &Value, kind: ValueType) -> Result<Value> {
     })
 }
 
-/// `value` converted to `kind`, a superkind of its own, one subtype step at
+/// `value` converted to `kind`, a supertype of its own, one subtype step at
 /// a time.
 fn widened(value: Value, kind: ValueType) -> Option<Value> {
-    let own = value.kind();
+    let own = value.value_type();
     if own == kind {
         return Some(value);
     }
     let step = own
-        .superkinds()
+        .supertypes()
         .iter()
-        .find(|superkind| superkind.is_subkind_of(&kind))?;
+        .find(|supertype| supertype.is_subtype_of(&kind))?;
     widened(subtype_step(&value, *step)?, kind)
 }
 
-/// `value` as a value of `superkind`, one of its kind's superkinds
-/// (`ValueType::superkinds`, which a test keeps in step with it): `None` for
+/// `value` as a value of `supertype`, one of its kind's supertypes
+/// (`ValueType::supertypes`, which a test keeps in step with it): `None` for
 /// any other.
-fn subtype_step(value: &Value, superkind: ValueType) -> Option<Value> {
+fn subtype_step(value: &Value, supertype: ValueType) -> Option<Value> {
     // A level of linear light, as a pixel read as a grey is
-    // (`PixelKindStep::Grey`), encoded as a colour value holds it.
+    // (`PixelValueTypeStep::Grey`), encoded as a colour value holds it.
     // TODO(Color) a perceptual space (Oklab) would space the greys more evenly.
     let grey = |level: f32| {
         let encoded = ColorSpace::Srgb.channel_from_linear(level);
         ColorValue::new(encoded, encoded, encoded, 1.)
     };
-    let converted = match (value, superkind) {
+    let converted = match (value, supertype) {
         (Value::Integer(IntegerValue(integer)), ValueType::Number) => {
             Value::Number(NumberValue(*integer as f64))
         }
@@ -476,7 +476,7 @@ pub(crate) fn aces_fitted(linear: [f32; 3]) -> [f32; 3] {
 
 /// What an enum off its list converts to, chosen to miss common valid enum
 /// ints (0, -1). Only an enum read by its int (an ISF `long`) gets it: one of a
-/// Rust type is read by its label (`KindStep::EnumPosition`), which errs instead.
+/// Rust type is read by its label (`ValueTypeStep::EnumPosition`), which errs instead.
 // TODO(Convert) the guessed sentinel wants a representation rethink (an explicit
 // off-list signal, not a magic int). See `120-Convert Redesign.md`. In the case of
 // ISF we want a fallback int to match the spec.
@@ -510,7 +510,7 @@ mod tests {
     };
     use strum::IntoEnumIterator;
 
-    fn op(to: DataType, kind: Option<KindStep>) -> OpConvert {
+    fn op(to: DataType, kind: Option<ValueTypeStep>) -> OpConvert {
         OpConvert {
             input: UntypedInputPin {
                 from: Operand::Parameter(0),
@@ -524,11 +524,11 @@ mod tests {
     }
 
     fn reading_op(to: DataType, reading: WireReading) -> OpConvert {
-        op(to, Some(KindStep::Reading(reading)))
+        op(to, Some(ValueTypeStep::Reading(reading)))
     }
 
     fn implicit(value: Value, to: DataType) -> Result<Value> {
-        let kind = implicit_kind_step(&DataType::of_value(&value), &to);
+        let kind = implicit_value_type_step(&DataType::of_value(&value), &to);
         op(to, Some(kind)).converted(&value)
     }
 
@@ -606,7 +606,7 @@ mod tests {
     const KEEP_BY: &[&str] = &["Alpha", "Brightness", "All"];
 
     fn enum_position_of(value: EnumValue) -> Result<Value> {
-        op(DataType::INTEGER, Some(KindStep::EnumPosition(KEEP_BY))).converted(&Value::Enum(value))
+        op(DataType::INTEGER, Some(ValueTypeStep::EnumPosition(KEEP_BY))).converted(&Value::Enum(value))
     }
 
     #[test]
@@ -651,19 +651,19 @@ mod tests {
         }
     }
 
-    /// Every superkind a kind declares, which the compiler converts it to
+    /// Every supertype a kind declares, which the compiler converts it to
     /// by itself, is one a value of it converts to, or the one it is held as
     /// (`ValueType::held_as`).
     #[test]
-    fn every_superkind_is_a_step_a_value_takes() {
+    fn every_supertype_is_a_step_a_value_takes() {
         for kind in ValueType::iter() {
-            for superkind in kind.superkinds() {
+            for supertype in kind.supertypes() {
                 let Some(sample) = Value::default_of_kind(kind) else {
-                    panic!("no {kind:?} value to convert to {superkind:?}");
+                    panic!("no {kind:?} value to convert to {supertype:?}");
                 };
                 assert!(
-                    kind.held_as() == *superkind || subtype_step(&sample, *superkind).is_some(),
-                    "a {kind:?} value does not convert to {superkind:?}"
+                    kind.held_as() == *supertype || subtype_step(&sample, *supertype).is_some(),
+                    "a {kind:?} value does not convert to {supertype:?}"
                 );
             }
         }
@@ -673,7 +673,7 @@ mod tests {
     /// - not a number labelled as one.
     #[test]
     fn a_number_narrowed_into_a_normalized_is_one() {
-        let mut narrowed = op(DataType::NORMALIZED, Some(KindStep::Narrowed));
+        let mut narrowed = op(DataType::NORMALIZED, Some(ValueTypeStep::Narrowed));
         narrowed.conversion.reading.fit = Some(
             ResolvedDomainFit::new(DomainFit::Clamp, &Domain::UNIT, ValueType::Normalized).unwrap(),
         );
@@ -702,18 +702,18 @@ mod tests {
     }
 
     #[test]
-    fn a_kind_step_is_verified_against_both_kinds() {
-        let verify = |from, to, step: Option<KindStep>| verify_kind_step(&from, &to, step.as_ref());
+    fn a_value_type_step_is_verified_against_both_kinds() {
+        let verify = |from, to, step: Option<ValueTypeStep>| verify_value_type_step(&from, &to, step.as_ref());
         assert!(
             verify(
                 DataType::NUMBER,
                 DataType::NORMALIZED,
-                Some(KindStep::Narrowed)
+                Some(ValueTypeStep::Narrowed)
             )
             .is_ok()
         );
         assert!(verify(DataType::NUMBER, DataType::NORMALIZED, None).is_err());
-        let rounding = Some(KindStep::Reading(WireReading::NumberToInteger(
+        let rounding = Some(ValueTypeStep::Reading(WireReading::NumberToInteger(
             Rounding::Floor,
         )));
         assert!(verify(DataType::NUMBER, DataType::INTEGER, rounding).is_ok());
@@ -722,7 +722,7 @@ mod tests {
             verify(
                 DataType::BOOL,
                 DataType::INTEGER,
-                Some(KindStep::ShaderStorage)
+                Some(ValueTypeStep::ShaderStorage)
             )
             .is_ok()
         );

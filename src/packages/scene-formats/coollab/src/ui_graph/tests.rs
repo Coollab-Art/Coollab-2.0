@@ -584,7 +584,7 @@ mod scenes_of_numbers {
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
         Accepts, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot, InputSlotContract,
-        IntWidth, Interface, KindStep, LeafType, NormalizedToNumber, NormalizedWidth, OutputSlot,
+        IntWidth, Interface, ValueTypeStep, LeafType, NormalizedToNumber, NormalizedWidth, OutputSlot,
         OutputSlotContract, Produces, ResolvedDomainFit, SlotId, ValueType, WireReading,
     };
     use tasks::TaskContext;
@@ -1216,7 +1216,7 @@ mod scenes_of_numbers {
             shown: UiNodeIndex(1),
         };
         let widened = conversion_into(&previewed, "takes number");
-        assert_eq!(widened.conversion.reading.kind, Some(KindStep::Subtype));
+        assert_eq!(widened.conversion.reading.kind, Some(ValueTypeStep::Subtype));
         assert_eq!(widened.to, DataType::NUMBER);
     }
 
@@ -1241,7 +1241,7 @@ mod scenes_of_numbers {
     #[test]
     fn a_wire_s_choice_is_the_conversion_inserted() {
         let clamped = conversion_into(&number_into_level(None), "takes level");
-        assert_eq!(clamped.conversion.reading.kind, Some(KindStep::Narrowed));
+        assert_eq!(clamped.conversion.reading.kind, Some(ValueTypeStep::Narrowed));
         assert!(matches!(
             clamped.conversion.reading.fit,
             Some(ResolvedDomainFit::Clamp { .. })
@@ -1739,7 +1739,7 @@ mod scenes_of_numbers {
                 .contract
                 .bound_type(&bound_types)
                 .unwrap();
-            *bound.as_leaf().unwrap().kind()
+            *bound.as_leaf().unwrap().value_type()
         }
 
         /// A graph showing a PNG, or an ISF, gives a `Color`, one showing an
