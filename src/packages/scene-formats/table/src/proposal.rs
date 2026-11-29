@@ -8,7 +8,7 @@ use crate::{ColumnAlpha, ColumnDeclaration};
 use runtime::operations::{
     CsvRows, csv_column_ids, csv_components, parse_bool_cell, parse_float_cell,
 };
-use slots::{Encoding, FloatWidth, LeafType, Member, SlotId, ValueType};
+use slots::{Encoding, FloatWidth, LeafType, SlotId, ValueType};
 use utils::Result;
 
 /// The columns a CSV's header proposes ([`CsvRows`] gives each its id).
@@ -66,7 +66,6 @@ pub(crate) fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
                     (Some(false) | None, Some(false) | None) => ValueType::Text,
                 };
                 columns.push(ColumnDeclaration {
-                    role: Member::role_named_by(&id),
                     label: (header != id.as_str()).then(|| header.clone()),
                     ..ColumnDeclaration::new(id, kind)
                 });
@@ -169,7 +168,6 @@ fn declaration(id: SlotId, label: &str, encoding: &Encoding) -> ColumnDeclaratio
             encoding.kind(),
             encoding.has_alpha().then_some(ColumnAlpha::Straight),
         ),
-        role: Member::role_named_by(&id),
         label: (label != id.as_str()).then(|| label.to_owned()),
         ..ColumnDeclaration::new(id, encoding.kind())
     }

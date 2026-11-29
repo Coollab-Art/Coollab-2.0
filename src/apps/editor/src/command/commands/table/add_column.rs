@@ -7,7 +7,7 @@ use crate::document::{Edit, SceneId};
 use runtime::ColumnId;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::{Member, SlotId, ValueType};
+use slots::ValueType;
 use table::{Column, ColumnAlpha};
 use utils::Result;
 
@@ -49,16 +49,13 @@ impl Command for AddColumn {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let scene = scene_or_shown(ctx, self.scene)?;
         let table = table_of(ctx.document, scene)?;
-        // As an import deduces it: a column named `position` plays it.
-        let role = Member::role_named_by(&SlotId::normalized_from(&self.name));
-        let column = Column {
-            id: ColumnId::from_raw(new_id()?),
-            name: self.name,
-            kind: self.kind,
-            alpha: ColumnAlpha::for_kind(self.kind, self.alpha),
-            role,
-            creation_rank: table.next_creation_rank(),
-        };
+        let column = Column::new(
+            ColumnId::from_raw(new_id()?),
+            self.name,
+            self.kind,
+            self.alpha,
+            table.next_creation_rank(),
+        );
         let at = table.columns.len();
         ctx.apply(Edit::AddColumn { scene, column, at })?;
         Ok(CommandOutput::Nothing.into())
