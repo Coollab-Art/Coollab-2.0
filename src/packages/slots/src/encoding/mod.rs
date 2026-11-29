@@ -358,11 +358,10 @@ impl Encoding {
         self.int_width().is_some_and(IntWidth::is_unsigned)
     }
 
-    /// Whether this encoding stores values of `kind`: its own, or an `Index`
-    /// in an integer one, an index having no encoding of its own.
+    /// Whether this encoding stores values of `kind`, as `kind` is held
+    /// ([`ValueType::held_as`]: an `Index` in an integer one).
     pub fn stores(&self, kind: &ValueType) -> bool {
-        let own = self.kind();
-        own == *kind || (*kind == ValueType::Index && own == ValueType::Integer)
+        self.kind() == kind.held_as()
     }
 
     /// The kind this encoding stores.

@@ -17,7 +17,6 @@ use coollab_formats::read_particle_rule;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{ElementRole, Role};
 use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -140,11 +139,10 @@ fn vector(x: f64, y: f64) -> Value {
 /// Points parsed from `CSV`, each with its size, and their Table's type.
 fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |id: &str, kind| -> Result<Member> {
-        Ok(Member {
-            id: SlotId::new(id)?,
-            slot_type: SlotType::column_of(kind),
-            role: ElementRole::named(id).map(Role::Element),
-        })
+        Ok(Member::deducing_role(
+            SlotId::new(id)?,
+            SlotType::column_of(kind),
+        ))
     };
     let table = Table::new(
         vec![

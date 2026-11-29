@@ -172,7 +172,7 @@ pub(crate) struct PlanContext<'a> {
 }
 
 impl<'a> PlanContext<'a> {
-    /// What the author called the op, if anything (`Function::label`).
+    /// What the author called the op, if anything (`DataFunction::label`).
     pub(crate) fn op_label(&self) -> Option<&'a str> {
         self.function.label(self.op)
     }

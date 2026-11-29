@@ -22,7 +22,7 @@ pub(super) struct LoadedFunction {
     /// Each op's kind and configuration key
     /// (`Operation::kind_and_configuration_key`), computed once.
     pub(super) kind_and_configuration_keys: Vec<Key>,
-    /// Each of `Function::constants`' key, computed once.
+    /// Each of `DataFunction::constants`' key, computed once.
     pub(super) constant_keys: Vec<Key>,
     /// What it computes, by content: never where a call sits (`content_key`).
     pub(super) content_key: Key,
@@ -1056,7 +1056,7 @@ fn operand_leaf(function: &DataFunction, operand: Operand) -> Option<Leaf> {
 }
 
 /// Every operand must come before its consumer, and every index must be in
-/// range: what codegen guarantees (`Function::add_operation`) and the
+/// range: what codegen guarantees (`DataFunction::add_operation`) and the
 /// executor relies on, so a violation is a compiler bug.
 fn verify_operand_order(function: &DataFunction) -> Result<()> {
     let verify = |from: Operand, consumer: usize| match from {

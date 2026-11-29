@@ -238,7 +238,7 @@ pub(super) fn converted_producer(
     };
     // A column read row by row; or one plugged as it is, which is all
     // `plug` allows of a column.
-    if !matches!(to_leaf.storage(), Ok(Storage::Value | Storage::Image)) {
+    if !matches!(to_leaf.stored_as(), Some(Storage::Value | Storage::Image)) {
         return unchanged;
     }
     let from = PlugEnd::of_output(&from_type, wire.from_contract.as_ref());
@@ -264,7 +264,7 @@ pub(super) fn converted_producer(
         return Ok((wire.producer.clone(), warning));
     }
     let conversion = offer.resolved(choice)?;
-    let converted = if to_leaf.is_stored_as(Storage::Image) {
+    let converted = if to_leaf.is_image() {
         converted_image(graph, wire, conversion, to_leaf, target)?
     } else {
         convert_with(
@@ -399,7 +399,7 @@ fn compose(
 }
 
 /// `member` of what `bundle` produces, found in it as a wire into a Bundle
-/// pin finds it: by its role, else by its id. `path` is the split input the
+/// pin finds it: by its role when it has one, else by its id. `path` is the split input the
 /// Bundle is the rest of.
 fn member_of(
     graph: &mut HirGraph,

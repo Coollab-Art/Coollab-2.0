@@ -8,7 +8,7 @@ use crate::{ColumnAlpha, ColumnDeclaration};
 use runtime::operations::{
     CsvRows, csv_column_ids, csv_components, parse_bool_cell, parse_float_cell,
 };
-use slots::{ElementRole, Encoding, FloatWidth, LeafType, Role, SlotId, ValueType};
+use slots::{Encoding, FloatWidth, LeafType, Member, SlotId, ValueType};
 use utils::Result;
 
 /// The columns a CSV's header proposes ([`CsvRows`] gives each its id).
@@ -66,7 +66,7 @@ pub(crate) fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
                     (Some(false) | None, Some(false) | None) => ValueType::Text,
                 };
                 columns.push(ColumnDeclaration {
-                    role: element_role_named(&id),
+                    role: Member::role_named_by(&id),
                     label: (header != id.as_str()).then(|| header.clone()),
                     ..ColumnDeclaration::new(id, kind)
                 });
@@ -169,24 +169,16 @@ fn declaration(id: SlotId, label: &str, encoding: &Encoding) -> ColumnDeclaratio
             encoding.kind(),
             encoding.has_alpha().then_some(ColumnAlpha::Straight),
         ),
-        role: element_role_named(&id),
+        role: Member::role_named_by(&id),
         label: (label != id.as_str()).then(|| label.to_owned()),
         ..ColumnDeclaration::new(id, encoding.kind())
     }
 }
 
-/// The element role whose name `id` is, British spellings included.
-fn element_role_named(id: &SlotId) -> Option<Role> {
-    let id = match id.as_str() {
-        "colour" => "color",
-        id => id,
-    };
-    ElementRole::named(id).map(Role::Element)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slots::{ElementRole, Role};
 
     fn columns(csv: &str) -> Vec<ColumnDeclaration> {
         propose_columns(csv.as_bytes()).unwrap()

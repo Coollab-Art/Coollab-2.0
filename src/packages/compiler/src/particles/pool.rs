@@ -89,10 +89,11 @@ fn deaths_table(plan: &ParticleSystemPlan, dimension: Dimension) -> Result<Table
 
 fn role_columns(plan: &ParticleSystemPlan, dimension: Dimension) -> Vec<Member> {
     (stored_roles(plan).into_iter())
-        .map(|(role, _)| Member {
-            id: role.slot_id(),
-            slot_type: SlotType::column_holding(&super::role_encoding(role, dimension)),
-            role: Some(Role::Element(role)),
+        .map(|(role, _)| {
+            Member::playing(
+                role,
+                SlotType::column_holding(&super::role_encoding(role, dimension)),
+            )
         })
         .collect()
 }

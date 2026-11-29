@@ -13,7 +13,7 @@ use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
-use slots::{BoolWidth, Encoding, FloatWidth, InputSlot, NormalizedWidth, SlotType, Storage};
+use slots::{BoolWidth, Encoding, FloatWidth, InputSlot, NormalizedWidth, SlotType};
 use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
 };
@@ -234,7 +234,7 @@ pub enum RuleInputKind {
 impl RuleInputKind {
     pub fn of(input: &InputSlot) -> Self {
         match input.contract.slot_type() {
-            SlotType::Leaf(leaf) if leaf.is_stored_as(Storage::Image) => Self::Image,
+            SlotType::Leaf(leaf) if leaf.is_image() => Self::Image,
             _ => Self::Value,
         }
     }

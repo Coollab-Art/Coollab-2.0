@@ -6,7 +6,7 @@
 use compiler::particles::{Field, ReflectedRule, StageKind};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
-use slots::{Archetype, ArchetypePart, ElementRole, Interface, Role, SlotType, Storage, ValueType};
+use slots::{Archetype, ArchetypePart, ElementRole, Interface, Role, SlotType, ValueType};
 
 /// What an entry works on: the menu's tabs on the left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::EnumIter)]
@@ -110,7 +110,7 @@ impl MainTab {
             SlotType::Bundle { .. } => return MainTab::Tables,
             SlotType::Leaf(leaf) => leaf,
         };
-        if leaf.is_stored_as(Storage::Image) {
+        if leaf.is_image() {
             return MainTab::Images;
         }
         match leaf.kind() {

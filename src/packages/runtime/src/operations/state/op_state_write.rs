@@ -5,7 +5,7 @@ use crate::prelude::*;
 /// nothing reads it, it outputs nothing, and a render never runs it.
 ///
 /// The state lives in the simulation, under the call the op runs in, reached
-/// through the context; the function declares it (`Function::states`).
+/// through the context; the function declares it (`DataFunction::states`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpStateWrite {
     pub id: StateId,

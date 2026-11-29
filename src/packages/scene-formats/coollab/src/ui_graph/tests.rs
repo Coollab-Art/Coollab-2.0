@@ -800,11 +800,7 @@ mod scenes_of_numbers {
     }
 
     fn column_output(slot: &str, kind: ValueType) -> OutputSlotContract {
-        OutputSlotContract::new(
-            id(slot),
-            LeafType::stored(kind, slots::Storage::Buffer),
-            Produces::AtRuntime,
-        )
+        OutputSlotContract::new(id(slot), LeafType::list(kind), Produces::AtRuntime)
     }
 
     fn pair_output() -> OutputSlot {

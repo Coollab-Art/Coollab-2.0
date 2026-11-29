@@ -377,7 +377,7 @@ impl<'a> GpuContext<'a> {
         output
     }
 
-    /// What the running op is called (`Function::display_label`): its wgpu
+    /// What the running op is called (`DataFunction::display_label`): its wgpu
     /// objects' label, its job's name. Shared by every placement of its
     /// function, so it never says which UiNode runs it.
     pub fn op_label(&self) -> Result<&'a str> {

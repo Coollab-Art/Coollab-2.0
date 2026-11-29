@@ -496,9 +496,9 @@ mod test_scenes {
     use compiler::table::HirCallOnEachRow;
     use runtime::operations::Comparison;
     use slots::{
-        Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth, Form,
+        Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
         FunctionConstraint, FunctionSlot, InputSlot, InputSlotContract, Interface, LeafType,
-        OutputSlot, OutputSlotContract, Produces, QuickFix, SlotId, Storage, ValueType,
+        OutputSlot, OutputSlotContract, Produces, QuickFix, SlotId, ValueType,
     };
     use utils::{Result, unsupported_error};
 
@@ -508,7 +508,7 @@ mod test_scenes {
         Ok(Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("image")?,
-                color.clone().in_form(Form::of_storage(Storage::Image)),
+                LeafType::image(ValueType::Color),
                 Accepts::only(Encoding::color(
                     ColorSpace::LinearSrgb,
                     AlphaEncoding::Opaque,
@@ -592,7 +592,7 @@ mod test_scenes {
         let table = any_table("table")?;
         let values = OutputSlotContract::new(
             SlotId::new("values")?,
-            number().in_form(Form::List),
+            LeafType::list(ValueType::Number),
             Produces::Fixed(Encoding::Number(FloatWidth::F64)),
         );
         let function = FunctionSlot::new(

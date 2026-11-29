@@ -17,7 +17,6 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
-use slots::Role;
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -149,11 +148,10 @@ fn init() -> InitOut {
 /// Four points, parsed from a CSV, and their Table's type.
 fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let table = Table::new(
-        vec![Member {
-            id: SlotId::new("position")?,
-            slot_type: SlotType::column_of(ValueType::Vector2),
-            role: Some(Role::Element(ElementRole::Position)),
-        }],
+        vec![Member::deducing_role(
+            SlotId::new("position")?,
+            SlotType::column_of(ValueType::Vector2),
+        )],
         vec![],
     )?;
     let mut parse = HirParseCsv::new(table.clone())?;

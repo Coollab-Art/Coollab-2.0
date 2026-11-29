@@ -1,6 +1,6 @@
 /// Names one of a function's states, which its `StateRead`s and its
 /// `StateWrite` reach it by: declared once per function
-/// (`Function::states`), kept per call. See `227-State Node.md`.
+/// (`DataFunction::states`), kept per call. See `227-State Node.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StateId(pub u64);
 

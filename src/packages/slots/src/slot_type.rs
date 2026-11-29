@@ -1,4 +1,4 @@
-use crate::{AlphaEncoding, Domain, Encoding, Role, SlotId};
+use crate::{AlphaEncoding, ElementRole, Encoding, Role, SlotId};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fmt;
@@ -43,7 +43,7 @@ pub struct Wrappers {
 pub enum ValueType {
     Number,
     Integer,
-    /// A position in a `List`: a whole number, never negative.
+    /// An index into a `List`: a whole number, never negative.
     Index,
     /// A number in [0, 1].
     Normalized,
@@ -96,32 +96,32 @@ pub enum ValueType {
     Matrix4,
 }
 
-/// What a leaf's values are a function of. Never storage: the runtime's
-/// [`Storage`] derives from it, and only the runtime names it. See
-/// `306-Function Types.md`.
+/// What a leaf's values are a function of, never how they are stored: the
+/// [`Storage`] runtime pins hold derives from it. See `306-Function Types.md`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Form {
     /// One value.
     Value,
     /// A value for each value of its parameters, in order: an image is a
     /// function of a `Position2D`.
-    Function {
-        parameters: Cow<'static, [Parameter]>,
-    },
+    Function { parameters: Parameters },
     /// A value for each `Index` of a dynamic count.
     List,
 }
 
-/// A parameter of a [`Form::Function`]: named, of a type, in a range.
+/// The parameters of a [`Form::Function`]: at least one, each id a valid
+/// [`SlotId`] and none repeated, which [`Parameters::new`] checks.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Parameters(Cow<'static, [Parameter]>);
+
+/// A parameter of a [`Form::Function`]: named, of a type.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct Parameter {
-    /// A [`SlotId`]'s spelling, checked when read.
+    /// A string, not a [`SlotId`], so the image and volume parameters can be
+    /// constants; checked by [`Parameters::new`].
     pub id: Cow<'static, str>,
     #[serde(rename = "type")]
     pub value_type: ValueType,
-    /// The values it ranges over, its extent; `None`: its type's own.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub range: Option<Domain>,
 }
 
 /// How the runtime stores a leaf's values, derived from its form
@@ -141,14 +141,12 @@ pub enum Storage {
 const POSITION_2D: &[Parameter] = &[Parameter {
     id: Cow::Borrowed("position"),
     value_type: ValueType::Position2D,
-    range: None,
 }];
 
 /// A volume's one parameter.
 const POSITION_3D: &[Parameter] = &[Parameter {
     id: Cow::Borrowed("position"),
     value_type: ValueType::Position3D,
-    range: None,
 }];
 
 /// Named members produced and requested together. It has no form, alpha
@@ -169,6 +167,34 @@ pub struct Member {
     pub slot_type: SlotType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<Role>,
+}
+
+impl Member {
+    /// A member playing `role`, named for it.
+    pub fn playing(role: ElementRole, slot_type: SlotType) -> Self {
+        Self {
+            id: role.slot_id(),
+            slot_type,
+            role: Some(Role::Element(role)),
+        }
+    }
+
+    /// A member named `id`, playing the role `id` names ([`Self::role_named_by`]).
+    pub fn deducing_role(id: SlotId, slot_type: SlotType) -> Self {
+        let role = Self::role_named_by(&id);
+        Self {
+            id,
+            slot_type,
+            role,
+        }
+    }
+
+    /// The role `id` names, which whoever makes a Table deduces a member's
+    /// from (a CSV's `position` column): an element role, its British
+    /// spelling included.
+    pub fn role_named_by(id: &SlotId) -> Option<Role> {
+        ElementRole::named(id.as_str()).map(Role::Element)
+    }
 }
 
 /// What looking for a member found.
@@ -227,8 +253,7 @@ impl SlotType {
 
     /// A function of a `Position2D`, of any kind, wrapped or not.
     pub fn is_image(&self) -> bool {
-        self.as_leaf()
-            .is_some_and(|leaf| leaf.is_stored_as(Storage::Image))
+        self.as_leaf().is_some_and(LeafType::is_image)
     }
 
     /// A single Event, wrapped or not.
@@ -756,6 +781,7 @@ impl fmt::Display for SlotType {
                     Form::List => format!("List<{element}>"),
                     Form::Function { parameters } => {
                         let labels: Vec<&str> = parameters
+                            .as_slice()
                             .iter()
                             .map(|parameter| parameter.value_type.label())
                             .collect();
@@ -803,24 +829,10 @@ impl LeafType {
     /// `Color`s with alpha: what an ISF reads and shows.
     pub const COLOR_IMAGE: LeafType = LeafType::stored_with_alpha(ValueType::Color, Storage::Image);
 
-    /// Errors on an infinite kind that is not numeric, or a function's
-    /// parameter whose id breaks the [`SlotId`] convention, or two sharing
-    /// one id.
+    /// Errors on an infinite kind that is not numeric.
     pub fn new(kind: ValueType, form: Form, wrappers: Wrappers) -> Result<Self> {
         if wrappers.maybe_infinite && !kind.is_numeric() {
             return Err(user_error!("{kind:?} cannot be infinite"));
-        }
-        if let Form::Function { parameters } = &form {
-            for parameter in parameters.iter() {
-                SlotId::new(parameter.id.as_ref())?;
-            }
-            if let Some(duplicate) =
-                first_duplicate(parameters.iter().map(|parameter| &parameter.id))
-            {
-                return Err(user_error!(
-                    "two parameters of a function have the id `{duplicate}`"
-                ));
-            }
         }
         Ok(Self {
             kind,
@@ -838,16 +850,15 @@ impl LeafType {
         Self::stored(kind, Storage::Image)
     }
 
-    /// [`Self::stored`] with alpha, for a constant: `with_alpha` is no const
-    /// fn, since it drops the wrappers it replaces.
+    /// [`Self::stored`] with alpha, for a constant: `with_alpha` cannot be a
+    /// const fn, a `LeafType` having drop glue (a function's parameters).
     pub const fn stored_with_alpha(kind: ValueType, storage: Storage) -> Self {
         Self {
             kind,
             form: Form::of_storage(storage),
             wrappers: Wrappers {
                 with_alpha: true,
-                maybe_infinite: false,
-                optional: false,
+                ..Wrappers::NONE
             },
         }
     }
@@ -898,9 +909,8 @@ impl LeafType {
         }
     }
 
-    /// The same kind and wrappers in `form`: one value a column holds per
-    /// row is its type in `Form::Value`. Always valid, the form refusing no
-    /// kind or wrapper.
+    /// The same kind and wrappers in `form` (a column's element is its type in
+    /// `Form::Value`). Always valid: no form refuses a kind or a wrapper.
     pub fn in_form(self, form: Form) -> Self {
         Self { form, ..self }
     }
@@ -934,27 +944,32 @@ impl LeafType {
         &self.form
     }
 
-    /// How the runtime stores these values. Errors on a function of other
-    /// parameters than one `Position2D` or one `Position3D`: no runtime pin
-    /// stores one before it is baked.
+    /// How the runtime stores these values. Errors on a function other than
+    /// of one `Position2D` or one `Position3D`: no runtime pin stores one.
     pub fn storage(&self) -> Result<Storage> {
+        self.stored_as().ok_or_else(|| {
+            unsupported_error!(
+                "storing a {}, a function other than of one position",
+                SlotType::Leaf(self.clone())
+            )
+        })
+    }
+
+    /// How the runtime stores these values; `None` for a function other than
+    /// of one `Position2D` or one `Position3D`, which no runtime pin stores.
+    pub fn stored_as(&self) -> Option<Storage> {
         match &self.form {
-            Form::Value => Ok(Storage::Value),
-            Form::List => Ok(Storage::Buffer),
-            Form::Function { parameters } => match parameters.as_ref() {
-                [only] if only.value_type == ValueType::Position2D => Ok(Storage::Image),
-                [only] if only.value_type == ValueType::Position3D => Ok(Storage::Volume),
-                _ => Err(unsupported_error!(
-                    "storing a {}, which is a function of other parameters than one position",
-                    SlotType::Leaf(self.clone())
-                )),
-            },
+            Form::Value => Some(Storage::Value),
+            Form::List => Some(Storage::Buffer),
+            _ if self.is_image() => Some(Storage::Image),
+            _ if self.form.is_function_of(ValueType::Position3D) => Some(Storage::Volume),
+            Form::Function { .. } => None,
         }
     }
 
-    /// Stored as `storage`: never for a function no runtime pin stores.
-    pub fn is_stored_as(&self, storage: Storage) -> bool {
-        self.storage().is_ok_and(|stored| stored == storage)
+    /// A function of one `Position2D`, whatever its kind.
+    pub fn is_image(&self) -> bool {
+        self.form.is_function_of(ValueType::Position2D)
     }
 
     pub fn wrappers(&self) -> Wrappers {
@@ -985,34 +1000,70 @@ impl Form {
         match storage {
             Storage::Value => Form::Value,
             Storage::Image => Form::Function {
-                parameters: Cow::Borrowed(POSITION_2D),
+                parameters: Parameters(Cow::Borrowed(POSITION_2D)),
             },
             Storage::Volume => Form::Function {
-                parameters: Cow::Borrowed(POSITION_3D),
+                parameters: Parameters(Cow::Borrowed(POSITION_3D)),
             },
             Storage::Buffer => Form::List,
         }
     }
 
-    /// The same form, or a single value into a function (a constant
-    /// function: a constant image). A function into one of as many
-    /// parameters, each of the other's a subkind of its own, in order -
-    /// contravariant, since the other's caller passes them. Never a list
-    /// from another form, nor into one.
+    /// A function of exactly one parameter, of `parameter`.
+    pub fn is_function_of(&self, parameter: ValueType) -> bool {
+        match self {
+            Form::Function { parameters } => {
+                matches!(parameters.as_slice(), [only] if only.value_type == parameter)
+            }
+            Form::Value | Form::List => false,
+        }
+    }
+
+    /// The same form; or a single value into a function, a constant function
+    /// (a colour into an image input). A function fits a function of as many
+    /// parameters when each of the other's is a subkind of its own -
+    /// contravariant, since the other's caller passes them. A list fits only
+    /// a list.
     pub fn fits_into(&self, other: &Form) -> bool {
         match (self, other) {
             (Form::Value, Form::Value | Form::Function { .. }) | (Form::List, Form::List) => true,
             (Form::Function { parameters }, Form::Function { parameters: others }) => {
-                parameters.len() == others.len()
-                    && parameters
+                let (own, passed) = (parameters.as_slice(), others.as_slice());
+                own.len() == passed.len()
+                    && own
                         .iter()
-                        .zip(others.iter())
+                        .zip(passed)
                         .all(|(own, passed)| passed.value_type.is_subkind_of(&own.value_type))
             }
             (Form::Value | Form::Function { .. }, Form::List)
             | (Form::Function { .. } | Form::List, Form::Value)
             | (Form::List, Form::Function { .. }) => false,
         }
+    }
+}
+
+impl Parameters {
+    /// Errors on none, an id breaking the [`SlotId`] convention, or two
+    /// sharing one id.
+    pub fn new(parameters: Vec<Parameter>) -> Result<Self> {
+        if parameters.is_empty() {
+            return Err(user_error!(
+                "a function has no parameter: a single value it would be"
+            ));
+        }
+        for parameter in &parameters {
+            SlotId::new(parameter.id.as_ref())?;
+        }
+        if let Some(duplicate) = first_duplicate(parameters.iter().map(|parameter| &parameter.id)) {
+            return Err(user_error!(
+                "two parameters of a function have the id `{duplicate}`"
+            ));
+        }
+        Ok(Self(parameters.into()))
+    }
+
+    pub fn as_slice(&self) -> &[Parameter] {
+        &self.0
     }
 }
 
@@ -1093,25 +1144,27 @@ impl Bundle {
             .find_map(|(member, range)| (&member.id == id).then_some(range))
     }
 
-    /// The member standing for `wanted`: the one playing its role when it
-    /// has one - never one merely sharing its id, whoever made the Bundle
-    /// deducing roles from ids where they mean one (a CSV's `position`
-    /// column) - else the one with its id. See `306-Function Types.md`.
+    /// The member standing for `wanted`: with a role, the one member playing
+    /// it, never one merely named like it; without, the one with its id.
+    /// Roles are deduced from ids where the Bundle is made (a CSV's
+    /// `position` column). See `306-Function Types.md`.
     pub(crate) fn find(&self, wanted: &Member) -> MemberMatch<'_> {
         if let Some(role) = &wanted.role {
-            let mut playing = self
-                .members
-                .iter()
-                .filter(|member| member.role.as_ref() == Some(role));
-            return match (playing.next(), playing.next()) {
-                (Some(member), None) => MemberMatch::Found(member),
-                (Some(_), Some(_)) => MemberMatch::Ambiguous,
-                (None, _) => MemberMatch::Missing,
-            };
+            return self.member_playing(role);
         }
         match self.members.iter().find(|member| member.id == wanted.id) {
             Some(member) => MemberMatch::Found(member),
             None => MemberMatch::Missing,
+        }
+    }
+
+    /// The one member playing `role`.
+    pub(crate) fn member_playing(&self, role: &Role) -> MemberMatch<'_> {
+        let mut playing = (self.members.iter()).filter(|member| member.role.as_ref() == Some(role));
+        match (playing.next(), playing.next()) {
+            (Some(member), None) => MemberMatch::Found(member),
+            (Some(_), Some(_)) => MemberMatch::Ambiguous,
+            (None, _) => MemberMatch::Missing,
         }
     }
 
@@ -1292,6 +1345,15 @@ impl ValueType {
                 .any(|superkind| superkind.is_subkind_of(other))
     }
 
+    /// The kind a value of it is held as: an `Index` as an `Integer`, having
+    /// no encoding or value of its own, every other kind as itself.
+    pub fn held_as(self) -> ValueType {
+        match self {
+            ValueType::Index => ValueType::Integer,
+            kind => kind,
+        }
+    }
+
     /// Whether its numbers are whole: fitted into a domain, dragged and
     /// stored as integers.
     pub fn is_integer(self) -> bool {
@@ -1363,8 +1425,8 @@ impl ValueType {
 /// meaningful vector read as a generic one.
 fn superkinds(kind: ValueType) -> &'static [ValueType] {
     match kind {
-        // False 0, true 1: black or white once a colour (`292-Bool Wires.md`).
         ValueType::Index => &[ValueType::Integer],
+        // False 0, true 1: black or white once a colour (`292-Bool Wires.md`).
         ValueType::Integer | ValueType::Bool => &[ValueType::Number],
         // `Normalized` is no subkind of `Number` (two readings: as is,
         // remapped), so it lists `Color` itself rather than reaching it
@@ -1428,7 +1490,7 @@ impl TryFrom<LeafTypeParts> for LeafType {
             (None, false) => Form::Value,
             (None, true) => Form::List,
             (Some(parameters), false) => Form::Function {
-                parameters: parameters.into(),
+                parameters: Parameters::new(parameters)?,
             },
             (Some(_), true) => {
                 return Err(user_error!(
@@ -1445,7 +1507,7 @@ impl From<LeafType> for LeafTypeParts {
         let (parameters, list) = match leaf.form {
             Form::Value => (None, false),
             Form::List => (None, true),
-            Form::Function { parameters } => (Some(parameters.into_owned()), false),
+            Form::Function { parameters } => (Some(parameters.0.into_owned()), false),
         };
         Self {
             kind: leaf.kind,
@@ -1798,13 +1860,12 @@ mod tests {
             .map(|(index, value_type)| Parameter {
                 id: format!("p{index}").into(),
                 value_type: *value_type,
-                range: None,
             })
             .collect();
         LeafType::new(
             kind,
             Form::Function {
-                parameters: parameters.into(),
+                parameters: Parameters::new(parameters).unwrap(),
             },
             Wrappers::NONE,
         )
@@ -1882,18 +1943,10 @@ mod tests {
 
     #[test]
     fn a_function_type_reads_as_arrows() {
-        let image = SlotType::Leaf(LeafType::image(ValueType::Color));
-        assert!(image.to_string().contains("->"));
-        let blend = SlotType::Leaf(function_of(
-            &[ValueType::Color, ValueType::Color],
-            ValueType::Color,
-        ));
-        assert!(blend.to_string().starts_with('('));
-        assert!(
-            SlotType::column_of(ValueType::Number)
-                .to_string()
-                .starts_with("List")
-        );
+        let image = SlotType::Leaf(LeafType::image(ValueType::Color)).to_string();
+        assert!(image.contains("Position 2D") && image.contains("->") && image.contains("Color"));
+        let list = SlotType::column_of(ValueType::Number).to_string();
+        assert!(list.contains("List") && list.contains("Number"));
     }
 
     #[test]
@@ -1911,6 +1964,8 @@ mod tests {
         assert!(serde_json::from_value::<LeafType>(infinite_text).is_err());
         let both = serde_json::json!({"kind": "Color", "parameters": [], "list": true});
         assert!(serde_json::from_value::<LeafType>(both).is_err());
+        let no_parameter = serde_json::json!({"kind": "Color", "parameters": []});
+        assert!(serde_json::from_value::<LeafType>(no_parameter).is_err());
         let bad_id = serde_json::json!({
             "kind": "Color",
             "parameters": [{"id": "Not Snake", "type": "Position2D"}],

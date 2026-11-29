@@ -18,7 +18,6 @@ use compiler::particles::{
 use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
-use slots::Role;
 use slots::prelude::*;
 use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
@@ -171,11 +170,10 @@ fn csv() -> String {
 }
 
 fn column(id: &str, kind: ValueType) -> Result<Member> {
-    Ok(Member {
-        id: SlotId::new(id)?,
-        slot_type: SlotType::column_of(kind),
-        role: ElementRole::named(id).map(Role::Element),
-    })
+    Ok(Member::deducing_role(
+        SlotId::new(id)?,
+        SlotType::column_of(kind),
+    ))
 }
 
 /// The `flags` columns of the particle Table it is called with.

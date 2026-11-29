@@ -1138,11 +1138,10 @@ fn output_table(
     for (role, holding) in plan.table_columns() {
         let member = match column_of(attributes, &holding.key)? {
             AttributeColumn::Population(id) => population_member(population, id)?.clone(),
-            AttributeColumn::Seeded | AttributeColumn::State(_) => Member {
-                id: role.slot_id(),
-                slot_type: SlotType::column_holding(&super::role_encoding(role, dimension)),
-                role: Some(Role::Element(role)),
-            },
+            AttributeColumn::Seeded | AttributeColumn::State(_) => Member::playing(
+                role,
+                SlotType::column_holding(&super::role_encoding(role, dimension)),
+            ),
         };
         columns.push(member);
     }

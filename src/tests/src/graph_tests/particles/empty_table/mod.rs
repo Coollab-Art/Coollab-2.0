@@ -15,7 +15,7 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use runtime::{NodeId, UiNodePath};
-use slots::{ElementRole, LeafType, Member, Role, SlotId, SlotType, Storage, Table, ValueType};
+use slots::{ElementRole, LeafType, Member, Role, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -103,9 +103,7 @@ fn empty_table(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, 
         Ok(Member {
             id: SlotId::new(id)?,
             slot_type: match kind {
-                ValueType::Color => {
-                    SlotType::Leaf(LeafType::stored(kind, Storage::Buffer).with_alpha())
-                }
+                ValueType::Color => SlotType::Leaf(LeafType::list(kind).with_alpha()),
                 _ => SlotType::column_of(kind),
             },
             role: Some(Role::Element(role)),

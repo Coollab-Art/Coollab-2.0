@@ -1,6 +1,6 @@
 use crate::{
     BoolWidth, Encoding, FloatWidth, Form, IntWidth, LeafType, NormalizedWidth, SlotId, SlotType,
-    Storage, TimeEncoding, ValueType,
+    TimeEncoding, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -229,7 +229,7 @@ impl Role {
         let Some(leaf) = slot_type.as_leaf() else {
             return false;
         };
-        let single = |kind: ValueType| *leaf.form() == Form::Value && *leaf.kind() == kind;
+        let single = |kind: ValueType| slot_type.single_kind() == Some(&kind);
         match self {
             Role::Inherited(role) => role
                 .slot_type()
@@ -239,9 +239,7 @@ impl Role {
             Role::RequestExit | Role::Finished => single(ValueType::Event),
             Role::Intensity => single(ValueType::Normalized),
             Role::Mask => {
-                leaf.is_stored_as(Storage::Image)
-                    && *leaf.kind() == ValueType::Normalized
-                    && leaf.wrappers().optional
+                leaf.is_image() && *leaf.kind() == ValueType::Normalized && leaf.wrappers().optional
             }
             Role::SurfaceNormal => *leaf.kind() == ValueType::Direction3D,
             Role::MotionVectors => *leaf.kind() == ValueType::Displacement2D,
@@ -416,8 +414,13 @@ impl ElementRole {
         })
     }
 
-    /// The role whose [`Self::slot_id`] is `name`.
+    /// The role whose [`Self::slot_id`] is `name`, British spellings included
+    /// (`colour`).
     pub fn named(name: &str) -> Option<Self> {
+        let name = match name {
+            "colour" => "color",
+            name => name,
+        };
         ElementRole::iter().find(|role| role.slot_id().as_str() == name)
     }
 

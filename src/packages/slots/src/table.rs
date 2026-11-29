@@ -81,13 +81,7 @@ impl Table {
     /// The column playing `role`, never one merely named like it (`position`). `None` when it has
     /// none, or two play the role.
     pub fn column_with_role(&self, role: ElementRole) -> Option<&Member> {
-        let wanted = Member {
-            id: role.slot_id(),
-            // Unread by the search, which matches a role by the role alone.
-            slot_type: SlotType::column_of(ValueType::Number),
-            role: Some(Role::Element(role)),
-        };
-        match self.0.find(&wanted) {
+        match self.0.member_playing(&Role::Element(role)) {
             MemberMatch::Found(found) if found.slot_type.column_type().is_some() => Some(found),
             MemberMatch::Found(_) | MemberMatch::Missing | MemberMatch::Ambiguous => None,
         }
@@ -117,9 +111,7 @@ impl TryFrom<Bundle> for Table {
                 "a Bundle whose members share no length is no Table"
             ));
         }
-        if let Some(member) = bundle.members().iter().find(|member| {
-            member.slot_type.column_type().is_none() && member.slot_type.single_kind().is_none()
-        }) {
+        if let Some(member) = (bundle.members().iter()).find(|member| !is_table_member(member)) {
             return Err(user_error!(
                 "the member `{}` of a Table is neither a column nor a single value",
                 member.id
@@ -127,6 +119,10 @@ impl TryFrom<Bundle> for Table {
         }
         Ok(Self(bundle))
     }
+}
+
+fn is_table_member(member: &Member) -> bool {
+    member.slot_type.column_type().is_some() || member.slot_type.single_kind().is_some()
 }
 
 impl SlotType {
@@ -137,8 +133,19 @@ impl SlotType {
             SlotType::Bundle {
                 bundle,
                 optional: false,
-            } => Table::try_from(bundle.clone()).ok(),
-            SlotType::Bundle { optional: true, .. } | SlotType::Leaf(_) => None,
+            } if self.is_table() => Some(Table(bundle.clone())),
+            SlotType::Bundle { .. } | SlotType::Leaf(_) => None,
+        }
+    }
+
+    /// Whether it is a Table ([`Self::as_table`]), without copying it.
+    pub fn is_table(&self) -> bool {
+        match self {
+            SlotType::Bundle {
+                bundle,
+                optional: false,
+            } => bundle.has_shared_extent() && bundle.members().iter().all(is_table_member),
+            SlotType::Bundle { optional: true, .. } | SlotType::Leaf(_) => false,
         }
     }
 }
@@ -150,7 +157,7 @@ impl LeafType {
     /// [`Self::value_encoding`], for the kinds a column holds. Errs on a type
     /// a column can't hold yet.
     // TODO(Tables) the kinds a column does not hold yet, which a CSV would
-    // need a form of in text.
+    // need a text spelling of.
     pub fn column_encoding(&self) -> Result<Encoding> {
         match self.kind() {
             // sRGB in [0, 1], what a CSV's colours usually are: the parser
@@ -172,8 +179,8 @@ impl LeafType {
         }
     }
 
-    /// The 64-bit form the CPU holds one value of this type in, its form
-    /// aside (`Encoding::of_cpu_value`). Errs on a type not supported here
+    /// The 64-bit encoding the CPU holds one value of this type in, whatever
+    /// its form (`Encoding::of_cpu_value`). Errs on a type not supported here
     /// yet.
     // TODO(Slots) every kind `Encoding::of_cpu_value` holds, once what asks
     // this (a Table's column, a CSV) supports it.

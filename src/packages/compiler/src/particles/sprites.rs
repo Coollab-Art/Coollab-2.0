@@ -349,7 +349,7 @@ mod tests {
     use crate::hir_graph::HirGraph;
     use crate::plug_unwired_value_inputs_with_constants;
     use crate::test_utils::compile_blocking;
-    use slots::{ElementRole, Member, Role, SlotId, SlotType, ValueType};
+    use slots::{Member, SlotId, SlotType, ValueType};
 
     /// The columns it finds by role reach its vertex stage, the roles it lacks reading their
     /// default: it codegens with a position and no colour, opacity or size.
@@ -381,10 +381,6 @@ mod tests {
 
     /// A column of `kind` playing the role its id names, as a CSV import gives it one.
     fn column(id: &str, kind: ValueType) -> Member {
-        Member {
-            id: SlotId::new(id).unwrap(),
-            slot_type: SlotType::column_of(kind),
-            role: ElementRole::named(id).map(Role::Element),
-        }
+        Member::deducing_role(SlotId::new(id).unwrap(), SlotType::column_of(kind))
     }
 }

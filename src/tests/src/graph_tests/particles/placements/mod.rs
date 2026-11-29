@@ -16,7 +16,6 @@ use compiler::particles::{
 use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
-use slots::Role;
 use slots::{
     BoundTypes, Bundle, ElementRole, InputSlot, Interface, Member, SlotId, SlotType, Table,
     ValueType,
@@ -178,11 +177,10 @@ fn points(
     Table,
 )> {
     let table = Table::new(
-        vec![Member {
-            id: SlotId::new("position")?,
-            slot_type: SlotType::column_of(ValueType::Vector2),
-            role: Some(Role::Element(ElementRole::Position)),
-        }],
+        vec![Member::deducing_role(
+            SlotId::new("position")?,
+            SlotType::column_of(ValueType::Vector2),
+        )],
         vec![],
     )?;
     let mut parse = HirParseCsv::new(table.clone())?;

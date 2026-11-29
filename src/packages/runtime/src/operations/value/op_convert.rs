@@ -652,8 +652,8 @@ mod tests {
     }
 
     /// Every superkind a kind declares, which the compiler converts it to
-    /// by itself, is one a value of it converts to - or already holds, as an
-    /// `Index` is held as an `Integer`.
+    /// by itself, is one a value of it converts to, or the one it is held as
+    /// (`ValueType::held_as`).
     #[test]
     fn every_superkind_is_a_step_a_value_takes() {
         for kind in ValueType::iter() {
@@ -662,7 +662,7 @@ mod tests {
                     panic!("no {kind:?} value to convert to {superkind:?}");
                 };
                 assert!(
-                    sample.kind() == *superkind || subtype_step(&sample, *superkind).is_some(),
+                    kind.held_as() == *superkind || subtype_step(&sample, *superkind).is_some(),
                     "a {kind:?} value does not convert to {superkind:?}"
                 );
             }

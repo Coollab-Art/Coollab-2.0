@@ -197,9 +197,7 @@ impl Signature {
     /// What `kind_of` gives is an image of `Radiance` until bound, of the
     /// kind of a generic input of one colour.
     fn verify_kind_of(&self, kind_of: &KindOf) -> Result<()> {
-        if *kind_of.declared.kind() != ValueType::Radiance
-            || !kind_of.declared.is_stored_as(Storage::Image)
-        {
+        if *kind_of.declared.kind() != ValueType::Radiance || !kind_of.declared.is_image() {
             return Err(user_error!(
                 "it is of the colour kind of `{}`, but declared a {}",
                 kind_of.input,
@@ -343,11 +341,7 @@ impl Signature {
             let image_outputs: Vec<&SlotId> = self
                 .outputs
                 .iter()
-                .filter(|output| {
-                    output
-                        .leaf()
-                        .is_some_and(|leaf| leaf.slot_type.is_stored_as(Storage::Image))
-                })
+                .filter(|output| output.leaf().is_some_and(|leaf| leaf.slot_type.is_image()))
                 .map(|output| &output.id)
                 .collect();
             if for_outputs.is_empty() && image_outputs.len() != 1 {

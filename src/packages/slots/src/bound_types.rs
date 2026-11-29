@@ -240,7 +240,7 @@ mod tests {
     use crate::{
         AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ColorAccepts, ColorParts,
         ColorSpace, ElementRole, Encoding, FloatWidth, InputSlot, LeafType, NormalizedWidth,
-        OutputSlot, Part, RadianceParts, RadianceToColor, Role, Signature, Storage, ValueType,
+        OutputSlot, Part, RadianceParts, RadianceToColor, Role, Signature, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -470,7 +470,7 @@ mod tests {
             let bound_types = interface.bind(|_| wired.clone()).unwrap();
             let output = interface.outputs[0].contract.bound_type(&bound_types);
             let bound = output.unwrap();
-            assert!(bound.as_leaf().unwrap().is_stored_as(Storage::Image));
+            assert!(bound.as_leaf().unwrap().is_image());
             assert!(bound.as_leaf().unwrap().wrappers().with_alpha);
             *bound.as_leaf().unwrap().kind()
         };

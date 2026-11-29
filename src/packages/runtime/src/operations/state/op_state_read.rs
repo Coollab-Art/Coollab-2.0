@@ -6,7 +6,7 @@ use crate::prelude::*;
 /// it reads).
 ///
 /// The state lives in the simulation, under the call the op runs in, reached
-/// through the context; the function declares it (`Function::states`).
+/// through the context; the function declares it (`DataFunction::states`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpStateRead {
     pub id: StateId,

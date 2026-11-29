@@ -644,16 +644,12 @@ mod tests {
         assert_ne!(hash_of([&first]), hash_of([&second]));
     }
 
-    /// Every kind but an Enum starts at a value of its own kind, an `Index`
-    /// at an `Integer` value, having none of its own.
+    /// Every kind but an Enum starts at a value of the kind it is held as.
     #[test]
     fn each_kind_s_default_is_of_that_kind() {
         use strum::IntoEnumIterator;
         for kind in ValueType::iter() {
-            let held = match kind {
-                ValueType::Index => ValueType::Integer,
-                kind => kind,
-            };
+            let held = kind.held_as();
             match Value::default_of_kind(kind) {
                 Some(value) => assert_eq!(value.variant_name(), format!("{held:?}"), "{kind:?}"),
                 None => assert_eq!(kind, ValueType::Enum),

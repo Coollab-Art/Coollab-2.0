@@ -204,10 +204,10 @@ pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>
 
 impl DeclaredInput {
     fn slot(&self) -> Result<InputSlot> {
-        match self.slot_type.storage() {
-            Ok(Storage::Value) => {}
-            Ok(Storage::Image) => return self.image_slot(),
-            _ => {
+        match self.slot_type.storage()? {
+            Storage::Value => {}
+            Storage::Image => return self.image_slot(),
+            Storage::Buffer | Storage::Volume => {
                 return Err(unsupported_error!(
                     "a declared input of type {}",
                     SlotType::Leaf(self.slot_type.clone())

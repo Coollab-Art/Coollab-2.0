@@ -92,11 +92,7 @@ impl HirImagePixels {
     /// The Table it gives: `position`, `color`, each playing its role.
     pub fn table() -> Result<Table> {
         let columns = (COLUMNS.iter())
-            .map(|(role, encoding, _)| Member {
-                id: role.slot_id(),
-                slot_type: SlotType::column_holding(encoding),
-                role: Some(Role::Element(*role)),
-            })
+            .map(|(role, encoding, _)| Member::playing(*role, SlotType::column_holding(encoding)))
             .collect();
         Table::new(columns, vec![])
     }

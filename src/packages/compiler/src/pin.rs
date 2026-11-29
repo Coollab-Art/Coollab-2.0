@@ -27,7 +27,7 @@ use runtime::operations::prelude::{
 use slots::prelude::Value;
 use slots::{
     Accepts, EditingSpec, InheritedRole, LeafType, MemberPath, Produces, Role, SlotId, SlotType,
-    Storage, ValueType,
+    ValueType,
 };
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
 
@@ -301,7 +301,7 @@ fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) 
     else {
         return false;
     };
-    from.is_stored_as(Storage::Image)
+    from.is_image()
         && *from.kind() == ValueType::Radiance
         && *to.kind() == ValueType::Color
         && LeafType::new(ValueType::Color, from.form().clone(), from.wrappers())
@@ -327,7 +327,7 @@ pub(crate) fn image_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result
 /// The type of the images `data_type` declares; `None` for anything else.
 pub(crate) fn image_leaf_type(data_type: &DataType) -> Option<&LeafType> {
     match data_type.as_slot()? {
-        SlotType::Leaf(leaf) if leaf.is_stored_as(Storage::Image) => Some(leaf),
+        SlotType::Leaf(leaf) if leaf.is_image() => Some(leaf),
         SlotType::Leaf(_) | SlotType::Bundle { .. } => None,
     }
 }

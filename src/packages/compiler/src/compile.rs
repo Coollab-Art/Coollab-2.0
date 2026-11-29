@@ -12,7 +12,7 @@ use runtime::operations::prelude::{
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
     ColorParts, ColorSpace, InheritedRole, LeafType, NormalizedWidth, Part, RadianceToColor,
-    SlotType, Storage,
+    SlotType,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
@@ -153,10 +153,9 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
 /// A Bundle with an image among its leaves.
 fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
     match data_type.as_slot() {
-        Some(slot_type @ SlotType::Bundle { .. }) => slot_type
-            .leaf_types()
-            .iter()
-            .any(|leaf| leaf.is_stored_as(Storage::Image)),
+        Some(slot_type @ SlotType::Bundle { .. }) => {
+            slot_type.leaf_types().iter().any(|leaf| leaf.is_image())
+        }
         Some(SlotType::Leaf(_)) | None => false,
     }
 }

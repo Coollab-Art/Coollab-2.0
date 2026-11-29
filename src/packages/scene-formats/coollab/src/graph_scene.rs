@@ -11,7 +11,7 @@ use compiler::hir_graph::HirGraph;
 use scene_format::{SceneFormat, Scenes};
 use slots::{
     InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, SlotId, SlotPath,
-    SlotType, Storage, ValueType,
+    SlotType, ValueType,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -202,7 +202,7 @@ pub(crate) fn wired_type(
             }
             UiNodeKind::Input(input) => {
                 let slot_type = match input.slot_type.as_leaf() {
-                    Some(leaf) if leaf.is_stored_as(Storage::Image) => SlotType::Leaf(
+                    Some(leaf) if leaf.is_image() => SlotType::Leaf(
                         LeafType::new(input_kind(&input.id), leaf.form().clone(), leaf.wrappers())
                             .ok()?,
                     ),

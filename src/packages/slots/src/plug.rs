@@ -184,19 +184,23 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         return Plug::Refused(Refusal::Types(vec![]));
     }
     if *from_type.form() != Form::Value && *to_type.form() == Form::Value {
-        let image = from_type.is_stored_as(Storage::Image);
-        return Plug::Refused(Refusal::Types(match from_type.kind() {
-            ValueType::Color | ValueType::Radiance if image => {
-                vec![QuickFix::SampleImage, QuickFix::AverageColor]
-            }
-            _ if image => vec![QuickFix::SampleImage],
-            _ => vec![],
-        }));
+        return Plug::Refused(Refusal::Types(
+            match (from_type.is_image(), from_type.kind()) {
+                (true, ValueType::Color | ValueType::Radiance) => {
+                    vec![QuickFix::SampleImage, QuickFix::AverageColor]
+                }
+                (true, _) => vec![QuickFix::SampleImage],
+                (false, _) => vec![],
+            },
+        ));
     }
-    // TODO(Slots) a column or a volume whose values need a conversion,
-    // value by value.
-    let Ok(target_storage @ (Storage::Value | Storage::Image)) = to_type.storage() else {
-        return plug_as_is(from.slot_type, to.end.slot_type);
+    // TODO(Slots) a column, a volume or another function whose values need
+    // a conversion, value by value.
+    let target_storage = match to_type.stored_as() {
+        Some(storage @ (Storage::Value | Storage::Image)) => storage,
+        Some(Storage::Volume | Storage::Buffer) | None => {
+            return plug_as_is(from.slot_type, to.end.slot_type);
+        }
     };
     let Some((kind, alpha_removal)) = type_conversion(from_type, to_type, &to) else {
         return Plug::Refused(Refusal::Types(vec![]));

@@ -2,7 +2,7 @@ use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, same_as_pin};
 use runtime::operations::prelude::*;
-use slots::Storage;
+use slots::Form;
 use utils::{Result, internal_error};
 
 /// What the GPU computed, on the CPU (`OpReadBack`): a buffer - its counted
@@ -52,13 +52,10 @@ fn verify_readable(data_type: &DataType) -> Result<()> {
         internal_error!("only buffers or a count are read back, not a {data_type}")
     })?;
     for leaf in slot_type.leaf_types() {
-        match leaf.storage()? {
-            Storage::Buffer | Storage::Value => {}
-            Storage::Image | Storage::Volume => {
-                return Err(internal_error!(
-                    "only buffers or a count are read back, not a {data_type}, which holds a {leaf:?}"
-                ));
-            }
+        if !matches!(leaf.form(), Form::Value | Form::List) {
+            return Err(internal_error!(
+                "only buffers or a count are read back, not a {data_type}, which holds a {leaf:?}"
+            ));
         }
     }
     Ok(())

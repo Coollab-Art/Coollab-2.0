@@ -86,11 +86,10 @@ fn bind_disc_columns(
 fn rows(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, SlotType)> {
     let table = Table::new(
         vec![
-            Member {
-                id: SlotId::new("position")?,
-                slot_type: SlotType::column_of(ValueType::Vector2),
-                role: Some(Role::Element(ElementRole::Position)),
-            },
+            Member::deducing_role(
+                SlotId::new("position")?,
+                SlotType::column_of(ValueType::Vector2),
+            ),
             Member {
                 id: SlotId::new("weight")?,
                 slot_type: SlotType::column_of(ValueType::Number),

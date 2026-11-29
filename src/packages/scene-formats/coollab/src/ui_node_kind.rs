@@ -770,7 +770,7 @@ fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot
 /// Whether a graph's input or output of type `leaf` is an image of any
 /// colour: declared of `Radiance`, the widest colour kind.
 fn is_image_of_any_colour(leaf: &LeafType) -> bool {
-    leaf.is_stored_as(Storage::Image) && *leaf.kind() == ValueType::Radiance
+    leaf.is_image() && *leaf.kind() == ValueType::Radiance
 }
 
 /// What a graph's image input of any colour, of type `leaf`, accepts: every

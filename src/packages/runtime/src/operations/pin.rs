@@ -2,15 +2,15 @@ use slots::prelude::Value;
 use slots::{EditingSpec, Encoding, LeafType, MemberPath, SlotType, Storage, ValueType};
 use std::fmt;
 
-/// Index of an operation in `Function::operations` (topological order).
+/// Index of an operation in `DataFunction::operations` (topological order).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OpIndex(pub usize);
 
-/// Index of a constant in `Function::constants`.
+/// Index of a constant in `DataFunction::constants`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ConstantIndex(pub usize);
 
-/// Index of a read in `Function::stored_reads`.
+/// Index of a read in `DataFunction::stored_reads`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct StoredReadIndex(pub usize);
 
@@ -27,12 +27,12 @@ pub enum Operand {
     },
     /// A value baked into the function.
     Constant(ConstantIndex),
-    /// What the caller passes at this position (`Function::parameters`):
+    /// What the caller passes at this position (`DataFunction::parameters`):
     /// for the entry function, what the driver gives for the parameter's
     /// role, the render size among them.
     Parameter(usize),
     /// The current value of an entry of the simulation's value store
-    /// (`Function::stored_reads`).
+    /// (`DataFunction::stored_reads`).
     Stored(StoredReadIndex),
 }
 
@@ -442,7 +442,7 @@ macro_rules! define_pin_data_types {
                         produced.plugs_as_is(expected)
                     }
                     (DataType::Slot(SlotType::Leaf(produced)), DataType::AnyImage { optional }) => {
-                        produced.is_stored_as(Storage::Image)
+                        produced.is_image()
                             && *produced.kind() != ValueType::Depth
                             && produced.wrappers().optional == *optional
                     }

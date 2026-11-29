@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
     ArchetypePart, BundleContract, Interface, LeafType, OutputSlot, OutputSlotContract, Produces,
-    Role, SlotId, Storage, ValueType,
+    Role, SlotId, ValueType,
 };
 use std::path::Path;
 use tasks::TaskContext;
@@ -119,11 +119,11 @@ impl ColumnAlpha {
     }
 }
 
-/// A column's type: a buffer of `kind`, its alpha beside it when straight. A
+/// A column's type: a List of `kind`, its alpha beside it when straight. A
 /// colour declaring none is opaque; an alpha on another kind is no type a
 /// column holds (`LeafType::column_encoding` errs).
 pub fn column_type(kind: ValueType, alpha: Option<ColumnAlpha>) -> LeafType {
-    let column = LeafType::stored(kind, Storage::Buffer);
+    let column = LeafType::list(kind);
     match alpha {
         Some(ColumnAlpha::Straight) => column.with_alpha(),
         Some(ColumnAlpha::Opaque) | None => column,
