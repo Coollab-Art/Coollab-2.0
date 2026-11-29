@@ -3,7 +3,7 @@
 
 use super::state::{CallLink, CallPath, CallingOp, SimulationState};
 use crate::graph::StateStore;
-use crate::operations::{CallRate, FunctionId, Module};
+use crate::operations::{CallRate, DataFunctionId, Module};
 use crate::prelude::*;
 use std::mem::discriminant;
 use utils::ignore_poison;
@@ -88,8 +88,8 @@ struct CallPathResolver<'a> {
 
 #[derive(Debug, Clone, Copy)]
 struct ResolvedCall<'a> {
-    previous: FunctionId,
-    current: FunctionId,
+    previous: DataFunctionId,
+    current: DataFunctionId,
     /// The rate it is made at in the new module: `None` for the entry, and
     /// for a call no `OpCall` makes.
     rate: Option<&'a CallRate>,
@@ -133,7 +133,7 @@ impl<'a> CallPathResolver<'a> {
         link: &CallLink,
     ) -> Result<Option<ResolvedCall<'a>>> {
         let previous_caller = self.previous.function(caller.previous)?;
-        let current_caller: &'a Function = self.current.function(caller.current)?;
+        let current_caller: &'a DataFunction = self.current.function(caller.current)?;
         let (Some(previous_op), Some(current_op)) = (
             operation_at(&link.calling_op, previous_caller),
             operation_at(&link.calling_op, current_caller),
@@ -163,6 +163,6 @@ impl<'a> CallPathResolver<'a> {
     }
 }
 
-fn operation_at<'f>(calling_op: &CallingOp, function: &'f Function) -> Option<&'f Operation> {
+fn operation_at<'f>(calling_op: &CallingOp, function: &'f DataFunction) -> Option<&'f Operation> {
     function.code.operations.get(calling_op.op_in(function)?.0)
 }

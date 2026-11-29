@@ -584,7 +584,7 @@ mod scenes_of_numbers {
     use compiler::pin::InputPinGroup;
     use compiler::table::HirLoadCsv;
     use runtime::operations::prelude::DataType;
-    use runtime::operations::prelude::{Function, OpIndex, Operand, Operation};
+    use runtime::operations::prelude::{DataFunction, OpIndex, Operand, Operation};
     use runtime::operations::{OpCall, OpConvert, OpForEachRow, RowArgument};
     use scene_format::SceneFormat;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
@@ -941,7 +941,7 @@ mod scenes_of_numbers {
 
     /// `graph` compiled: its entry function, and each call in it, by
     /// the label of the UiNode placing it.
-    fn calls(previewed: &Previewed) -> Result<(Arc<Function>, CallsByLabel)> {
+    fn calls(previewed: &Previewed) -> Result<(Arc<DataFunction>, CallsByLabel)> {
         let module = compile_against(previewed, &number_scenes())?;
         let function = module.entry_function().clone();
         let calls = function
@@ -1649,7 +1649,7 @@ mod scenes_of_numbers {
             };
             let module = compile_against(&parent, &scenes).unwrap();
             let function = module.entry_function();
-            let call_labelled = |function: &Function, label: &str| {
+            let call_labelled = |function: &DataFunction, label: &str| {
                 function
                     .code
                     .operations

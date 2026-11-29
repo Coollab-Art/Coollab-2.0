@@ -14,17 +14,17 @@ fn live_step(runtime: &mut Runtime, simulation: &mut Simulation) {
 }
 
 /// A function of one argument it never reads, outputting a red image.
-fn ignoring_its_argument() -> FunctionCode {
+fn ignoring_its_argument() -> DataFunctionCode {
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-    FunctionCode {
+    DataFunctionCode {
         operations: vec![flat_color(color, size)],
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, Parameter::new(DataType::INTEGER))]),
-        outputs: vec![FunctionOutput::untyped(output_of(0))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+        ..DataFunctionCode::default()
     }
 }
 
@@ -36,7 +36,7 @@ fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
     let callee = functions.add(ignoring_its_argument()).unwrap();
     let mut pool = Pool::default();
     let argument = stored(&mut pool, "x", DataType::INTEGER);
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: vec![Operation::Call(OpCall {
             function: callee,
             arguments: vec![UntypedInputPin { from: argument }],
@@ -46,8 +46,8 @@ fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
-        outputs: vec![FunctionOutput::untyped(output_of(0))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+        ..DataFunctionCode::default()
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
@@ -69,7 +69,7 @@ fn switcher_selected_by_an_op() -> (Runtime, Simulation) {
     let green_scene = scenes.add(color_at_render_size(green())).unwrap();
     let mut pool = Pool::default();
     let selector = int_from_an_op(&mut pool, "scene");
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: vec![
             selector,
             Operation::Switcher(OpSwitcher {
@@ -82,8 +82,8 @@ fn switcher_selected_by_an_op() -> (Runtime, Simulation) {
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(1))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+        ..DataFunctionCode::default()
     };
     let runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
@@ -133,22 +133,22 @@ fn a_live_switcher_selected_by_an_op_runs_nothing_when_nothing_moved() {
 
 /// The volume of the audio the entry is called with, computed by a body it
 /// calls, added to `functions`.
-fn volume_called_in(functions: &mut ModuleBuilder) -> FunctionCode {
+fn volume_called_in(functions: &mut ModuleBuilder) -> DataFunctionCode {
     let body = functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             operations: vec![Operation::AudioVolume(OpAudioVolume {
                 audio: InputPin::new(Operand::Parameter(0)),
             })],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
-            outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..FunctionCode::default()
+            outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+            ..DataFunctionCode::default()
         })
         .unwrap();
-    FunctionCode {
+    DataFunctionCode {
         operations: vec![call(body, Operand::Parameter(0))],
         parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
-        outputs: vec![FunctionOutput::untyped(output_of(0))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+        ..DataFunctionCode::default()
     }
 }
 
@@ -207,7 +207,7 @@ fn reading_a_state_steps_from_an_op() -> Arc<Module> {
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
     let steps = int_from_an_op(&mut pool, "steps");
-    let mut entry = FunctionCode {
+    let mut entry = DataFunctionCode {
         operations: vec![
             flat_color(color, Operand::Parameter(0)),
             Operation::StateWrite(OpStateWrite {
@@ -226,8 +226,8 @@ fn reading_a_state_steps_from_an_op() -> Arc<Module> {
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(3))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(3))],
+        ..DataFunctionCode::default()
     };
     declare_image_state(&mut functions, &mut entry, STATE, green());
     Arc::new(functions.finish(entry).unwrap())
@@ -259,7 +259,7 @@ fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
     let color = stored(&mut pool, "color", DataType::COLOR);
     let one_step = constant(&mut pool, Value::Integer(IntegerValue(1)));
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-    let mut scene = FunctionCode {
+    let mut scene = DataFunctionCode {
         operations: vec![
             flat_color(color, size),
             Operation::StateWrite(OpStateWrite {
@@ -277,12 +277,12 @@ fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(2))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(2))],
+        ..DataFunctionCode::default()
     };
     declare_image_state(&mut functions, &mut scene, STATE, red());
     let scene = functions.add(scene).unwrap();
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: vec![Operation::Call(OpCall {
             function: scene,
             arguments: vec![UntypedInputPin {
@@ -292,8 +292,8 @@ fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
             rate: CallRate::EveryFrame,
         })],
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(0))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }

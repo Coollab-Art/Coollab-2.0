@@ -1,5 +1,5 @@
 //! Generates the `Module` the runtime runs from one unit's `IrGraph`: the
-//! unit's flat, executable `Function`, and the functions it calls. Each
+//! unit's flat, executable `DataFunction`, and the functions it calls. Each
 //! IrNode lowers to a `GeneratedNode` (`Lower`) - an operation appended to the
 //! ordered execution list, or an `Operand` read on reference: a constant, a
 //! value of the simulation's store, or one of the function's *parameters* (`HirParameterDyn`,
@@ -62,12 +62,12 @@ pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Module, Vec<E
 fn codegen_function(
     graph: &IrGraph,
     builder: &mut ModuleBuilder,
-) -> Result<(Function, Vec<Error>)> {
+) -> Result<(DataFunction, Vec<Error>)> {
     let mut codegen = Codegen {
         nodes: &graph.nodes,
         parameter_parts: parameter_parts(&graph.nodes)?,
         generated: HashMap::new(),
-        out: Function::default(),
+        out: DataFunction::default(),
         builder,
         written_states: HashSet::new(),
         declared_states: HashMap::new(),
@@ -99,7 +99,7 @@ fn codegen_function(
                 .out
                 .code
                 .outputs
-                .push(FunctionOutput { from, data_type });
+                .push(DataFunctionOutput { from, data_type });
         }
     }
     codegen.verify_states_written()?;
@@ -175,7 +175,7 @@ pub(crate) struct Codegen<'a> {
     /// What each IrNode already lowered to: a producer feeding several
     /// consumers lowers once.
     generated: HashMap<NodeIndex, Lowered>,
-    out: Function,
+    out: DataFunction,
     /// Where the functions this unit calls are linked.
     builder: &'a mut ModuleBuilder,
     /// What the callees it links compiled degraded.
@@ -641,7 +641,7 @@ impl Codegen<'_> {
 
     /// Links the gated body `callee`, compiled already, and keeps its
     /// warnings: the id of the function the container calls.
-    fn link_body(&mut self, callee: &Callee) -> Result<FunctionId> {
+    fn link_body(&mut self, callee: &Callee) -> Result<DataFunctionId> {
         let compiled = callee.compiled()?;
         self.warnings.extend(compiled.warnings.iter().cloned());
         Ok(self.builder.link(&compiled.module))

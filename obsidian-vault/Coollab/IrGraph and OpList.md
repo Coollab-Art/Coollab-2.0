@@ -1,4 +1,4 @@
-The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is lowered to a flat **`Function`** that the runtime instantiates into a live `RtFunction` of `Operation`s. Implemented and shipped; decisions + rejected alternatives are the durable record in `85-IrGraph and OpList.md`. Below is only what is still open or deferred.
+The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is lowered to a flat **`DataFunction`** that the runtime instantiates into a live `RtFunction` of `Operation`s. Implemented and shipped; decisions + rejected alternatives are the durable record in `85-IrGraph and OpList.md`. Below is only what is still open or deferred.
 
 ## Deferred until the editor or a driver exists
 - Editor authoring/editing UI for the IrGraph (+ its debug printer), "everything is a Variable during edit", and the explicit export-time freeze pass that turns chosen Variables into Constants - all wait on the editor front-end and a [[Coollab Player]] / [[Perform Mode]] driver.

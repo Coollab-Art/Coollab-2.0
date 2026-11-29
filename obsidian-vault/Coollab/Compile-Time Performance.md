@@ -1,4 +1,4 @@
-How long [[Compiler]] takes to turn a graph into a `Function`. Distinct from [[Benchmarking]], which times rendering. It matters because the editor recompiles on every graph edit, so this is interactive latency rather than a batch cost.
+How long [[Compiler]] takes to turn a graph into a `DataFunction`. Distinct from [[Benchmarking]], which times rendering. It matters because the editor recompiles on every graph edit, so this is interactive latency rather than a batch cost.
 
 - Only the scene compile has been measured (`230-Scene Compiles as Tasks.md`): an ISF's GLSL -> naga compiles dominated a graph build, seconds for a dozen first-time scenes in debug, now in parallel on the task workers. Everything else below is still unmeasured - **measure before optimizing it**: `compile`, `expand`, `codegen` and `instantiate` are timing scopes (`guidelines/profiling.md`).
 - Suspected costs, in guessed order, none confirmed:

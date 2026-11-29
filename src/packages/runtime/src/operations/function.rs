@@ -1,4 +1,4 @@
-//! `Function`: one function of a `Module`, wgpu-free, flat and
+//! `DataFunction`: one function of a `Module`, wgpu-free, flat and
 //! topologically ordered. Operations are the executed/cached
 //! sequence; what enters from elsewhere (constants, parameters, the values
 //! of its simulation's store) is read through an `Operand`, resolved on reference. A *gated*
@@ -16,16 +16,16 @@ use utils::{OptionExt, Result, internal_error};
 /// A function: its code, all its id is made of, and what names its ops,
 /// which is not.
 #[derive(Debug, Clone, Default)]
-pub struct Function {
-    pub code: FunctionCode,
+pub struct DataFunction {
+    pub code: DataFunctionCode,
     /// By op, parallel to `code.operations`.
     pub origins: Vec<OpOrigin>,
 }
 
 /// What a function computes: two functions of one code are one function
-/// (`FunctionId`), whatever their origins.
+/// (`DataFunctionId`), whatever their origins.
 #[derive(Debug, Clone, Default)]
-pub struct FunctionCode {
+pub struct DataFunctionCode {
     /// Operands before consumers: an op only reads ops before it, which the
     /// runtime verifies. Indexed by `OpIndex`.
     pub operations: Vec<Operation>,
@@ -39,7 +39,7 @@ pub struct FunctionCode {
     /// store (`Module::stored_reads`).
     pub stored_reads: Vec<StoredRead>,
     /// What it returns, in order: a caller reads each by its index.
-    pub outputs: Vec<FunctionOutput>,
+    pub outputs: Vec<DataFunctionOutput>,
     /// The states its `StateRead`s and `StateWrite`s reach, each declared
     /// once (`227-State Node.md`).
     pub states: BTreeMap<StateId, StateDeclaration>,
@@ -48,7 +48,7 @@ pub struct FunctionCode {
 /// Where an op came from, for whoever shows it: only what is true for every
 /// placement of its function, since two placements may share one - a label,
 /// later the HirNode it was lowered from - never a UiNode. Two functions
-/// identical but for their origins are one function (`FunctionId`), keeping
+/// identical but for their origins are one function (`DataFunctionId`), keeping
 /// the origins of whichever compiled first: what locates a UiNode is the call
 /// path (`OpCall::call_site`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -93,13 +93,13 @@ impl Parameter {
 /// What a function returns: the pin holding it, and its data type, which a
 /// call checks its argument types and its own against.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct FunctionOutput {
+pub struct DataFunctionOutput {
     pub from: Operand,
     pub data_type: DataType,
 }
 
 #[cfg(test)]
-impl FunctionOutput {
+impl DataFunctionOutput {
     /// For a function a test builds by hand: only codegen reads an output's
     /// data type, never the runtime, so any one serves.
     pub(crate) fn untyped(from: Operand) -> Self {
@@ -117,9 +117,9 @@ impl FunctionOutput {
 /// two functions declaring one value differently stay two, so the module
 /// sees the conflict (`Module::stored_reads`) rather than keeping either. A
 /// stored value enters a cache key when an `Operand::Stored` is read.
-impl std::hash::Hash for FunctionCode {
+impl std::hash::Hash for DataFunctionCode {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
-        let FunctionCode {
+        let DataFunctionCode {
             operations,
             constants,
             parameters,
@@ -139,7 +139,7 @@ impl std::hash::Hash for FunctionCode {
     }
 }
 
-impl Function {
+impl DataFunction {
     pub fn add_operation(&mut self, operation: Operation, origin: OpOrigin) -> OpIndex {
         let index = OpIndex(self.code.operations.len());
         self.code.operations.push(operation);
@@ -175,8 +175,8 @@ impl Function {
 
 /// A function no origin names, as a module built by hand makes: each op named
 /// by its kind.
-impl From<FunctionCode> for Function {
-    fn from(code: FunctionCode) -> Self {
+impl From<DataFunctionCode> for DataFunction {
+    fn from(code: DataFunctionCode) -> Self {
         Self {
             origins: vec![OpOrigin::default(); code.operations.len()],
             code,
@@ -184,7 +184,7 @@ impl From<FunctionCode> for Function {
     }
 }
 
-impl FunctionCode {
+impl DataFunctionCode {
     pub fn add_constant(&mut self, value: Value) -> Operand {
         self.constants.push(value);
         Operand::Constant(ConstantIndex(self.constants.len() - 1))
@@ -228,7 +228,7 @@ impl FunctionCode {
 
     /// Every function this one calls: its ops' callees and each state's
     /// seed.
-    pub fn callees(&self) -> Result<Vec<FunctionId>> {
+    pub fn callees(&self) -> Result<Vec<DataFunctionId>> {
         let mut callees = Vec::new();
         for operation in &self.operations {
             callees.extend(operation.callees(self)?.into_functions());

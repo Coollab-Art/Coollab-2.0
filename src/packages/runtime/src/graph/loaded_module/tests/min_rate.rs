@@ -42,7 +42,7 @@ fn calling_a_state_at_a_floored_min_rate(
         .map(|floor| InputPin::new(constant(&mut pool, Value::Frequency(FrequencyValue(floor)))));
     let color = constant(&mut pool, green());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         parameters: clock_parameters(),
         operations: (0..unrelated_ops_before)
             .map(|_| flat_color(color, size))
@@ -61,9 +61,9 @@ fn calling_a_state_at_a_floored_min_rate(
                 }),
             })])
             .collect(),
-        outputs: vec![FunctionOutput::untyped(output_of(unrelated_ops_before))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(unrelated_ops_before))],
         constants: pool.constants,
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
@@ -319,19 +319,19 @@ fn a_call_capped_inside_a_substep_warns_on_both_nodes() {
 /// running at most `max_substeps_per_frame` substeps, and passing it the
 /// clock's parts when it `passes_the_clock`.
 fn calling_at_a_min_rate(
-    callee: FunctionId,
+    callee: DataFunctionId,
     passes_the_clock: bool,
     call_site: NodeId,
     min_rate_in_hertz: f64,
     max_substeps_per_frame: Option<NonZeroU32>,
-) -> FunctionCode {
+) -> DataFunctionCode {
     let mut pool = Pool::default();
     let min_rate = constant(
         &mut pool,
         Value::Frequency(FrequencyValue(min_rate_in_hertz)),
     );
     let clock = clock_parameters();
-    FunctionCode {
+    DataFunctionCode {
         operations: vec![Operation::Call(OpCall {
             function: callee,
             arguments: (0..clock.len())
@@ -352,9 +352,9 @@ fn calling_at_a_min_rate(
             }),
         })],
         parameters: clock,
-        outputs: vec![FunctionOutput::untyped(output_of(0))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(0))],
         constants: pool.constants,
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     }
 }
 
@@ -385,7 +385,7 @@ fn a_call_failing_while_decided_is_named_in_its_reader_s_error() {
     let mut functions = ModuleBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
-    let mut placing = Function::from(calling_at_a_min_rate(
+    let mut placing = DataFunction::from(calling_at_a_min_rate(
         scene,
         false,
         NodeId::new(0, 1),
@@ -398,7 +398,7 @@ fn a_call_failing_while_decided_is_named_in_its_reader_s_error() {
         .push(Operation::ImageSize(OpImageSize {
             image: InputPin::new(output_of(0)),
         }));
-    placing.code.outputs = vec![FunctionOutput::untyped(output_of(1))];
+    placing.code.outputs = vec![DataFunctionOutput::untyped(output_of(1))];
     placing.origins = ["the call", "its reader"]
         .map(|label| OpOrigin {
             label: Some(label.to_owned()),
@@ -422,7 +422,7 @@ fn a_call_failing_while_decided_is_named_in_its_reader_s_error() {
 #[test]
 fn a_substepped_call_inside_a_call_reads_what_it_passes() {
     let mut functions = ModuleBuilder::new();
-    let mut scene = FunctionCode {
+    let mut scene = DataFunctionCode {
         operations: vec![Operation::StateWrite(OpStateWrite {
             seed_arguments: Vec::new(),
             id: StateId(7),
@@ -431,8 +431,8 @@ fn a_substepped_call_inside_a_call_reads_what_it_passes() {
             },
         })],
         parameters: BTreeMap::from([(0, Parameter::new(DataType::COLOR_IMAGE))]),
-        outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(Operand::Parameter(0))],
+        ..DataFunctionCode::default()
     };
     declare_image_state(&mut functions, &mut scene, StateId(7), red());
     let scene = functions.add(scene).unwrap();
@@ -445,7 +445,7 @@ fn a_substepped_call_inside_a_call_reads_what_it_passes() {
     let mut pool = Pool::default();
     let color = constant(&mut pool, green());
     let min_rate = constant(&mut pool, Value::Frequency(FrequencyValue(100.0)));
-    let substepping = FunctionCode {
+    let substepping = DataFunctionCode {
         operations: vec![
             flat_color(color, Operand::Parameter(render_size)),
             Operation::Call(OpCall {
@@ -464,12 +464,12 @@ fn a_substepped_call_inside_a_call_reads_what_it_passes() {
             }),
         ],
         parameters: parameters(),
-        outputs: vec![FunctionOutput::untyped(output_of(1))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(1))],
         constants: pool.constants,
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     let substepping = functions.add(substepping).unwrap();
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: vec![Operation::Call(OpCall {
             function: substepping,
             arguments: (0..=render_size)
@@ -481,8 +481,8 @@ fn a_substepped_call_inside_a_call_reads_what_it_passes() {
             rate: CallRate::EveryFrame,
         })],
         parameters: parameters(),
-        outputs: vec![FunctionOutput::untyped(output_of(0))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+        ..DataFunctionCode::default()
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime

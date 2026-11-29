@@ -24,7 +24,7 @@ pub(super) fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Mo
     };
     let mut pool = Pool::default();
     let rate = constant(&mut pool, Value::Frequency(FrequencyValue(10.0)));
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         parameters: BTreeMap::from([
             (0, clock_parameter(ClockRole::CurrentTime)),
             (1, clock_parameter(ClockRole::TimeJump)),
@@ -42,9 +42,9 @@ pub(super) fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Mo
                 }),
             })])
             .collect(),
-        outputs: vec![FunctionOutput::untyped(output_of(unrelated_ops_before))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(unrelated_ops_before))],
         constants: pool.constants,
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }

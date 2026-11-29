@@ -72,7 +72,7 @@ pub fn derive_enum_data_type(input: TokenStream) -> TokenStream {
 /// function hashing it, `#[keyed_by(hash_floats)]`. On an enum, the fields of
 /// the variant it holds.
 ///
-/// A callee is a `FunctionId`, bare or in an `Option` or a `Vec`: a field
+/// A callee is a `DataFunctionId`, bare or in an `Option` or a `Vec`: a field
 /// naming one otherwise is refused, as is one not marked, so nothing it holds
 /// beside it is dropped from the configuration, nor a callee keyed by its id.
 #[proc_macro_derive(InputPins, attributes(input_pins, not_keyed, keyed_by, callee))]
@@ -184,17 +184,17 @@ fn hash_field(
     let refused = |message| Err(syn::Error::new_spanned(field, message));
     match (
         has_attribute(field, "callee"),
-        names_any(quote!(#ty), &["FunctionId"]),
+        names_any(quote!(#ty), &["DataFunctionId"]),
     ) {
         (true, _) if is_callee_type(ty) => return Ok(quote! {}),
         (true, _) => {
             return refused(
-                "a `#[callee]` field holds a `FunctionId`, bare or in an `Option` or a `Vec`",
+                "a `#[callee]` field holds a `DataFunctionId`, bare or in an `Option` or a `Vec`",
             );
         }
         (false, true) => {
             return refused(
-                "a field naming a `FunctionId` is a callee: mark it `#[callee]`, and hold the `FunctionId` alone (bare, or in an `Option` or a `Vec`)",
+                "a field naming a `DataFunctionId` is a callee: mark it `#[callee]`, and hold the `DataFunctionId` alone (bare, or in an `Option` or a `Vec`)",
             );
         }
         (false, false) => {}
@@ -213,7 +213,7 @@ fn hash_field(
     })
 }
 
-/// Whether `ty` is a `FunctionId`, bare or in an `Option` or a `Vec`.
+/// Whether `ty` is a `DataFunctionId`, bare or in an `Option` or a `Vec`.
 fn is_callee_type(ty: &syn::Type) -> bool {
     let last_segment = |ty: &syn::Type| match ty {
         syn::Type::Path(path) if path.qself.is_none() => path.path.segments.last().cloned(),
@@ -222,7 +222,7 @@ fn is_callee_type(ty: &syn::Type) -> bool {
     let Some(segment) = last_segment(ty) else {
         return false;
     };
-    if segment.ident == "FunctionId" {
+    if segment.ident == "DataFunctionId" {
         return segment.arguments.is_none();
     }
     let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
@@ -233,7 +233,7 @@ fn is_callee_type(ty: &syn::Type) -> bool {
     };
     (segment.ident == "Option" || segment.ident == "Vec")
         && last_segment(inner)
-            .is_some_and(|inner| inner.ident == "FunctionId" && inner.arguments.is_none())
+            .is_some_and(|inner| inner.ident == "DataFunctionId" && inner.arguments.is_none())
 }
 
 fn has_attribute(field: &syn::Field, name: &str) -> bool {
@@ -261,17 +261,17 @@ mod tests {
     #[test]
     fn a_callee_is_a_function_id_bare_or_in_an_option_or_a_vec() {
         for callee in [
-            "FunctionId",
-            "Option<FunctionId>",
-            "Vec<FunctionId>",
-            "crate::FunctionId",
+            "DataFunctionId",
+            "Option<DataFunctionId>",
+            "Vec<DataFunctionId>",
+            "crate::DataFunctionId",
         ] {
             assert!(is_callee(callee), "{callee}");
         }
         for other in [
-            "Vec<(FunctionId, Encoding)>",
-            "Option<Vec<FunctionId>>",
-            "HashMap<FunctionId, Encoding>",
+            "Vec<(DataFunctionId, Encoding)>",
+            "Option<Vec<DataFunctionId>>",
+            "HashMap<DataFunctionId, Encoding>",
             "StateDeclaration",
             "Encoding",
         ] {

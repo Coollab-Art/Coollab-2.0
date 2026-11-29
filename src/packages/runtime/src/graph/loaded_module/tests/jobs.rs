@@ -93,13 +93,13 @@ fn decoded_file(content_hash: Option<u64>) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let mut pool = Pool::default();
     let path = stored(&mut pool, "path", DataType::PATH);
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: load_image(&mut functions, path, content_hash).into(),
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
-        outputs: vec![FunctionOutput::untyped(output_of(1))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
@@ -200,7 +200,7 @@ fn tinted_at_the_size_of_a_file() -> Arc<Module> {
     let path = stored(&mut pool, "path", DataType::PATH);
     let tint = stored(&mut pool, "tint", DataType::COLOR);
     let [read, image] = load_image(&mut functions, path, None);
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: vec![
             read,
             image,
@@ -212,8 +212,8 @@ fn tinted_at_the_size_of_a_file() -> Arc<Module> {
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
-        outputs: vec![FunctionOutput::untyped(output_of(3))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(3))],
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
@@ -275,25 +275,25 @@ fn live_serves_the_previous_file_under_its_old_key_while_the_next_one_loads() {
 fn decoding_a_matched_file() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let as_they_are = functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             parameters: BTreeMap::from([(0, Parameter::new(DataType::BYTES))]),
-            outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
-            ..FunctionCode::default()
+            outputs: vec![DataFunctionOutput::untyped(Operand::Parameter(0))],
+            ..DataFunctionCode::default()
         })
         .unwrap();
     let no_bytes = functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             operations: vec![Operation::EmbeddedFile(OpEmbeddedFile {
                 data: Arc::new(Vec::new()),
                 content_hash: 0,
             })],
-            outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..FunctionCode::default()
+            outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+            ..DataFunctionCode::default()
         })
         .unwrap();
     let mut pool = Pool::default();
     let path = stored(&mut pool, "path", DataType::PATH);
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: vec![
             Operation::LoadFile(OpLoadFile {
                 path: InputPin::new(path),
@@ -315,8 +315,8 @@ fn decoding_a_matched_file() -> Arc<Module> {
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
-        outputs: vec![FunctionOutput::untyped(output_of(2))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(2))],
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
@@ -351,19 +351,19 @@ fn switching_to_a_loading_scene_by_an_op() -> Arc<Module> {
         let path = stored(&mut pool, "path", DataType::PATH);
         let operations = load_image(&mut functions, path, None).into();
         functions
-            .add(FunctionCode {
+            .add(DataFunctionCode {
                 operations,
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
-                outputs: vec![FunctionOutput::untyped(output_of(1))],
-                ..FunctionCode::default()
+                outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+                ..DataFunctionCode::default()
             })
             .unwrap()
     };
     let mut pool = Pool::default();
     let selector = int_from_an_op(&mut pool, "scene");
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: vec![
             selector,
             Operation::Switcher(OpSwitcher {
@@ -376,8 +376,8 @@ fn switching_to_a_loading_scene_by_an_op() -> Arc<Module> {
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
-        outputs: vec![FunctionOutput::untyped(output_of(1))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
@@ -498,13 +498,13 @@ fn the_warm_up_runs_its_jobs_at_once() {
     let mut functions = ModuleBuilder::new();
     let mut pool = Pool::default();
     let path = constant(&mut pool, Value::Path(PathValue::new(&red)));
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: load_image(&mut functions, path, Some(1)).into(),
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
-        outputs: vec![FunctionOutput::untyped(output_of(1))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+        ..DataFunctionCode::default()
     };
     let module = Arc::new(functions.finish(entry).unwrap());
     let (mut runtime, spawner) = runtime_holding_jobs();
@@ -528,25 +528,25 @@ fn a_call_showing_a_loading_scene_runs_again_once_it_is_loaded() {
         let path = stored(&mut pool, "path", DataType::PATH);
         let operations = load_image(&mut functions, path, None).into();
         functions
-            .add(FunctionCode {
+            .add(DataFunctionCode {
                 operations,
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
-                outputs: vec![FunctionOutput::untyped(output_of(1))],
-                ..FunctionCode::default()
+                outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+                ..DataFunctionCode::default()
             })
             .unwrap()
     };
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: vec![Operation::Call(OpCall {
             function: scene,
             arguments: vec![],
             call_site: None,
             rate: CallRate::EveryFrame,
         })],
-        outputs: vec![FunctionOutput::untyped(output_of(0))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+        ..DataFunctionCode::default()
     };
     let (mut runtime, spawner) = runtime_holding_jobs();
     let mut simulation = runtime
@@ -625,19 +625,19 @@ fn sized_by_a_loading_scene() -> Arc<Module> {
         let path = stored(&mut pool, "path", DataType::PATH);
         let operations = load_image(&mut functions, path, None).into();
         functions
-            .add(FunctionCode {
+            .add(DataFunctionCode {
                 operations,
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
-                outputs: vec![FunctionOutput::untyped(output_of(1))],
-                ..FunctionCode::default()
+                outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+                ..DataFunctionCode::default()
             })
             .unwrap()
     };
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: vec![
             Operation::Call(OpCall {
                 function: scene,
@@ -653,8 +653,8 @@ fn sized_by_a_loading_scene() -> Arc<Module> {
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
-        outputs: vec![FunctionOutput::untyped(output_of(2))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(2))],
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
@@ -695,7 +695,7 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
     let tint = stored(&mut pool, "tint", DataType::COLOR);
     let mut functions = ModuleBuilder::new();
     let [read, image] = load_image(&mut functions, path, None);
-    let mut entry = FunctionCode {
+    let mut entry = DataFunctionCode {
         operations: vec![
             read,
             image,
@@ -713,8 +713,8 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
-        outputs: vec![FunctionOutput::untyped(output_of(4))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(4))],
+        ..DataFunctionCode::default()
     };
     declare_image_state(&mut functions, &mut entry, STATE, red());
     let (mut runtime, _held_forever) = runtime_holding_jobs();
@@ -820,10 +820,10 @@ fn incremented_twice_through_a_file() -> Arc<Module> {
         let mut pool = Pool::default();
         let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
         functions
-            .add(FunctionCode {
-                outputs: vec![FunctionOutput::untyped(zero)],
+            .add(DataFunctionCode {
+                outputs: vec![DataFunctionOutput::untyped(zero)],
                 constants: pool.constants,
-                ..FunctionCode::default()
+                ..DataFunctionCode::default()
             })
             .unwrap()
     };
@@ -834,14 +834,14 @@ fn incremented_twice_through_a_file() -> Arc<Module> {
         })
     };
     let incremented = functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             operations: vec![plus_one(Operand::Parameter(0))],
             parameters: BTreeMap::from([
                 (0, Parameter::new(DataType::NUMBER)),
                 (1, Parameter::new(DataType::BYTES.optional())),
             ]),
-            outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..FunctionCode::default()
+            outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+            ..DataFunctionCode::default()
         })
         .unwrap();
     let mut pool = Pool::default();
@@ -879,12 +879,12 @@ fn incremented_twice_through_a_file() -> Arc<Module> {
         }),
         read(&mut pool, 0),
     ];
-    let mut entry = FunctionCode {
-        outputs: vec![FunctionOutput::untyped(output_of(6))],
+    let mut entry = DataFunctionCode {
+        outputs: vec![DataFunctionOutput::untyped(output_of(6))],
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     for id in [STATE, WITNESS] {
         entry.states.insert(

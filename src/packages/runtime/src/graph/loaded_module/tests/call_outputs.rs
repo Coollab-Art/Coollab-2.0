@@ -5,21 +5,21 @@ use super::*;
 
 /// A scene of two outputs, each a flat color of a stored value of its own:
 /// `first`, then `second`. Not warmed: it reads stored values.
-fn two_colors(functions: &mut ModuleBuilder) -> FunctionId {
+fn two_colors(functions: &mut ModuleBuilder) -> DataFunctionId {
     let mut pool = Pool::default();
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let first = stored(&mut pool, "first", DataType::COLOR);
     let second = stored(&mut pool, "second", DataType::COLOR);
     functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             operations: vec![flat_color(first, size), flat_color(second, size)],
             constants: pool.constants,
             stored_reads: pool.stored_reads,
             outputs: vec![
-                FunctionOutput::untyped(output_of(0)),
-                FunctionOutput::untyped(output_of(1)),
+                DataFunctionOutput::untyped(output_of(0)),
+                DataFunctionOutput::untyped(output_of(1)),
             ],
-            ..FunctionCode::default()
+            ..DataFunctionCode::default()
         })
         .unwrap()
 }
@@ -29,7 +29,7 @@ fn two_colors(functions: &mut ModuleBuilder) -> FunctionId {
 fn reading_outputs(read: &[usize]) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scene = two_colors(&mut functions);
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: vec![Operation::Call(OpCall {
             function: scene,
             arguments: Vec::new(),
@@ -39,13 +39,13 @@ fn reading_outputs(read: &[usize]) -> Arc<Module> {
         outputs: read
             .iter()
             .map(|&output| {
-                FunctionOutput::untyped(Operand::Op {
+                DataFunctionOutput::untyped(Operand::Op {
                     op: OpIndex(0),
                     output,
                 })
             })
             .collect(),
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }

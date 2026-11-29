@@ -3,7 +3,7 @@ use crate::operations::pin::Operand;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 
-/// A consumer's typed input. In the generated `Function` it is always
+/// A consumer's typed input. In the generated `DataFunction` it is always
 /// plugged (`from` is concrete); the editable IR uses its own optional pin type.
 ///
 /// Deliberately kept out of `prelude` (unlike the rest of `pin`): compiler's
@@ -18,7 +18,7 @@ pub struct InputPin<T> {
 
 /// Hashes nothing: a pin is an address, not content. What the pin is plugged
 /// into enters a cache key through the producer's key, which the op's
-/// chains (`graph/keying.rs`), and a function's id through `Function`'s
+/// chains (`graph/keying.rs`), and a function's id through `DataFunction`'s
 /// `Hash`.
 impl<T> std::hash::Hash for InputPin<T> {
     fn hash<H: std::hash::Hasher>(&self, _hasher: &mut H) {

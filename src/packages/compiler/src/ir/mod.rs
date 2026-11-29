@@ -7,13 +7,13 @@
 //! An `IrNode` is one of the `ir_nodes` atomics, erased into this enum; nothing
 //! else reaches an `IrGraph`, which is why the composites (`gpu_helpers`,
 //! `image`, `renderer_3d` and `text`) live outside this module. An `IrGraph`'s
-//! `HirParameterDyn`s are its `Function`'s **parameters**, read through
+//! `HirParameterDyn`s are its `DataFunction`'s **parameters**, read through
 //! `Operand::Parameter`, which the container supplies per call.
 //!
 //! See `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`,
 //! `105-Graph as Node and Ir Wrapper.md` (the graph-as-HirNode model; its `Ir`
 //! wrapper is gone - a unit's stored values are declared by the
-//! stored reads that read them (`HirGraph::stored_read`), and land on its `Function`),
+//! stored reads that read them (`HirGraph::stored_read`), and land on its `DataFunction`),
 //! `108-Pin-Model Overhaul.md`, and `125-Multi-Output Operations.md`.
 
 mod codegen;

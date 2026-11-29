@@ -1,4 +1,4 @@
-A [[Compiler]] pass that merges adjacent ops of a unit's `Function` into one, so the IR stays made of small explicit ops (each conversion visible, cached and profiled on its own) while the runtime runs fewer of them. See [[IrGraph and OpList]].
+A [[Compiler]] pass that merges adjacent ops of a unit's `DataFunction` into one, so the IR stays made of small explicit ops (each conversion visible, cached and profiled on its own) while the runtime runs fewer of them. See [[IrGraph and OpList]].
 
 - Start with CPU ops: a value conversion feeding a uniform write. A uniform field taking a date or an enum its `vec4` or `int` stores gets an `OpConvert` before its `OpUniformBuffer` (`convert_uniform_fields`), one more op to key, cache and schedule per field, for a cast the write could do while it packs the bytes.
 	- Fuse only when the conversion has no other reader: one feeding two uniform buffers stays shared.

@@ -20,20 +20,20 @@ fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Module> {
             encoding: slots::LeafType::single(*kind).column_encoding().unwrap(),
         })
         .collect();
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: vec![Operation::ReadTable(OpReadTable {
             table: TABLE,
             schema,
         })],
         outputs: (0..columns.len())
             .map(|output| {
-                FunctionOutput::untyped(Operand::Op {
+                DataFunctionOutput::untyped(Operand::Op {
                     op: OpIndex(0),
                     output,
                 })
             })
             .collect(),
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     module_of(entry)
 }

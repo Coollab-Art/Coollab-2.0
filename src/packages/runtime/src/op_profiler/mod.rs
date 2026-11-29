@@ -15,7 +15,7 @@ pub use gpu_timing::PassTimestamps;
 use crate::NodeId;
 use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{CallPath, PullKind};
-use crate::operations::FunctionId;
+use crate::operations::DataFunctionId;
 use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
 use gpu_timing::GpuTimes;
@@ -39,7 +39,7 @@ const KEPT_PROFILES: usize = 8;
 /// places is two.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct OpCallId {
-    pub function: FunctionId,
+    pub function: DataFunctionId,
     pub op: OpIndex,
     pub call_path: CallPath,
 }

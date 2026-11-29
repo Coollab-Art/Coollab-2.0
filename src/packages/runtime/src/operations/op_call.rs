@@ -17,7 +17,7 @@ use utils::Clamped;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpCall {
     #[callee]
-    pub function: FunctionId,
+    pub function: DataFunctionId,
     /// One per parameter of `function`, in its order.
     pub arguments: Vec<UntypedInputPin>,
     /// Its call site, if a UiNode placed it: the call's identity across
@@ -662,7 +662,7 @@ mod tests {
     #[test]
     fn the_node_placing_a_call_enters_the_function_id_but_not_the_op_key() {
         let mut functions = ModuleBuilder::new();
-        let scene = functions.add(Function::default()).unwrap();
+        let scene = functions.add(DataFunction::default()).unwrap();
         let call_site = |node| {
             Operation::Call(OpCall {
                 function: scene,
@@ -675,9 +675,9 @@ mod tests {
             call_site(1).kind_and_configuration_key(),
             call_site(2).kind_and_configuration_key()
         );
-        let placing = |node| FunctionCode {
+        let placing = |node| DataFunctionCode {
             operations: vec![call_site(node)],
-            ..FunctionCode::default()
+            ..DataFunctionCode::default()
         };
         assert_ne!(
             functions.add(placing(1)).unwrap(),

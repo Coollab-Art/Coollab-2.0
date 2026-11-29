@@ -270,13 +270,13 @@ fn chain_sources() -> (Pool, ChainPins) {
     (pool, pins)
 }
 
-fn function_of(operations: Vec<Operation>, pool: Pool, output_op: usize) -> FunctionCode {
-    FunctionCode {
+fn function_of(operations: Vec<Operation>, pool: Pool, output_op: usize) -> DataFunctionCode {
+    DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(output_op))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(output_op))],
         states: BTreeMap::new(),
     }
 }
@@ -445,7 +445,7 @@ struct ChainTextures {
 /// One frame of `function`, whose images of the `seeds` specs are given
 /// textures the test knows: ones released to the store's free list just
 /// before, which its next acquire of each spec returns.
-fn textures_after_one_frame(function: FunctionCode, seeds: &[TextureSpec]) -> ChainTextures {
+fn textures_after_one_frame(function: DataFunctionCode, seeds: &[TextureSpec]) -> ChainTextures {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
         .instantiate(module_with_image_state(function, STATE))

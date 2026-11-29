@@ -13,9 +13,9 @@ pub struct OpMatchOption {
     /// back, every column of one readback).
     pub option: Vec<UntypedInputPin>,
     #[callee]
-    pub some: FunctionId,
+    pub some: DataFunctionId,
     #[callee]
-    pub none: FunctionId,
+    pub none: DataFunctionId,
     /// What a `Live` pull shows while the option is pending, before either
     /// case runs: the one of its output's type (`Placeholder::of_data_type`).
     pub placeholder_while_pending: Option<Placeholder>,

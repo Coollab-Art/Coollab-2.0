@@ -8,5 +8,5 @@ Running a project with no window at all: CI, batch rendering, offline rendering 
 - The test runner already accepts non-ISF inputs (see [80-Runtime Graph Snapshot Tests](../../post-mortems/80-Runtime%20Graph%20Snapshot%20Tests.md)); the remaining piece is feeding it full v2 project files.
 - Concrete shape when the time comes:
 	- Either extend `tests` with a `TestInput::SerializedGraph` (or project-file) variant alongside ISF + IrGraph
-	- Or add `apps/coollab-cli` with `compile` (dump the `Function` as JSON) and `render` (project -> PNG with optional variable overrides)
+	- Or add `apps/coollab-cli` with `compile` (dump the `DataFunction` as JSON) and `render` (project -> PNG with optional variable overrides)
 - The editor's `--hidden` is not this: it only makes the window invisible, so it still needs a desktop session and runs the whole editor. A headless mode needs no window, like `Runtime::new_headless`.

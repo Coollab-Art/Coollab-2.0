@@ -6,13 +6,13 @@ use crate::UiNodePath;
 
 /// A function reading the file at the path it is called with, its op
 /// labelled `label`.
-fn reading_a_file(label: &str) -> Function {
-    Function {
-        code: FunctionCode {
+fn reading_a_file(label: &str) -> DataFunction {
+    DataFunction {
+        code: DataFunctionCode {
             operations: vec![load_file(Operand::Parameter(0))],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::PATH))]),
-            outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..FunctionCode::default()
+            outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+            ..DataFunctionCode::default()
         },
         origins: vec![OpOrigin {
             label: Some(label.to_owned()),
@@ -21,7 +21,7 @@ fn reading_a_file(label: &str) -> Function {
 }
 
 /// A call `node` places of `function`, reading the file at `path`.
-fn placed(function: FunctionId, path: Operand, node: u64) -> Operation {
+fn placed(function: DataFunctionId, path: Operand, node: u64) -> Operation {
     Operation::Call(OpCall {
         function,
         arguments: vec![UntypedInputPin { from: path }],
@@ -51,14 +51,14 @@ fn an_error_in_a_function_two_ui_nodes_share_is_located_on_the_one_it_was_raised
         &mut pool,
         Value::Path(PathValue::new("/this/file/does/not/exist.txt")),
     );
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations: vec![placed(first, existing, 1), placed(second, missing, 2)],
         constants: pool.constants,
         outputs: vec![
-            FunctionOutput::untyped(output_of(0)),
-            FunctionOutput::untyped(output_of(1)),
+            DataFunctionOutput::untyped(output_of(0)),
+            DataFunctionOutput::untyped(output_of(1)),
         ],
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     // The warm-up reads the files, both paths being constants: the error
     // is instantiate's.

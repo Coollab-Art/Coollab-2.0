@@ -1,5 +1,5 @@
 //! The code the `compiler` builds and the `runtime` runs: the `Module` and
-//! its `Function`s, the `Op*` structs, typed pins, sources. The editable
+//! its `DataFunction`s, the `Op*` structs, typed pins, sources. The editable
 //! `IrGraph` and `codegen` (which turns it into a `Module`) live in the
 //! `compiler` crate. These hold no live wgpu handles - an op creates them
 //! when it runs - and are kept structurally separate from the wgpu execution

@@ -1245,7 +1245,7 @@ impl<'a> CallPull<'a> {
                     && match reader {
                         OutputReader::Op(reader) => self.masks.decided[reader.0],
                         // A step half returns nothing.
-                        OutputReader::FunctionOutput(index) => {
+                        OutputReader::DataFunctionOutput(index) => {
                             self.scope != PullScope::StepHalf && self.wanted_outputs.contains(index)
                         }
                     }
@@ -1485,7 +1485,7 @@ fn run_readers(
 /// `function` shares. Each call on the route adds its own, so the caller
 /// finds every UiNode the error went through, the outermost last.
 pub(super) fn op_failure(
-    function: &Function,
+    function: &DataFunction,
     op: OpIndex,
     operation: &Operation,
     doing: OpDoing,
@@ -1530,7 +1530,7 @@ pub(super) enum OpDoing {
 /// run at load when the warm-up `makes_calls`. In index order, so an op's
 /// inputs are classified before it.
 pub(super) fn warmable_ops(
-    function: &Function,
+    function: &DataFunction,
     calls_at_load: &[CallsAtLoad],
     makes_calls: bool,
 ) -> Vec<bool> {

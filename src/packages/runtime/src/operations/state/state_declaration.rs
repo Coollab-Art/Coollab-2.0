@@ -14,7 +14,7 @@ pub struct StateDeclaration {
     /// far back since its arguments last changed, or further back than
     /// `history_depth`: called with the seed arguments of the read
     /// (`OpStateRead::seed_arguments`), it returns a `data_type`.
-    pub seed: FunctionId,
+    pub seed: DataFunctionId,
     /// The other states of the function seeded together with it, each by a
     /// seed of its own: an edit of any of their seeds seeds every one of
     /// them again, so they never mix two seedings - a particle system's

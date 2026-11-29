@@ -12,7 +12,7 @@ pub(crate) use state::{SimulationState, StateAccess};
 
 use crate::graph::pin_resolver::CallArgument;
 use crate::jobs::{InlineSpawn, JobTable, ModeKind, PullJobs};
-use crate::operations::{FunctionId, Module};
+use crate::operations::{DataFunctionId, Module};
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
 use crate::tables::AuthoredTables;
@@ -28,12 +28,12 @@ use utils::ignore_poison;
 #[derive(Debug)]
 pub struct LoadedModule {
     module: Arc<Module>,
-    functions: HashMap<FunctionId, LoadedFunction>,
+    functions: HashMap<DataFunctionId, LoadedFunction>,
     /// The ops the warm-up ran, by function: what a test checks the warm-up
     /// against.
     // TODO(Runtime) A debug window listing them is the viewer `Debug
     // Option.md` wants for the executor, with `SimulationState::executed`.
-    warmed: Vec<(FunctionId, OpIndex)>,
+    warmed: Vec<(DataFunctionId, OpIndex)>,
 }
 
 /// What a `Pulled::Ready` carries of each output: its data, keyed, and what
@@ -67,7 +67,7 @@ pub(crate) enum Pulled {
 pub struct CallScope<'a> {
     pub(crate) module: &'a LoadedModule,
     /// The function the call runs: what declares its states.
-    pub(crate) function: &'a Function,
+    pub(crate) function: &'a DataFunction,
     /// The identity of each of its states' seeds (`seed_stamp`).
     pub(crate) seed_identities: &'a SeedIdentities,
     pub(crate) state: StateAccess<'a>,
@@ -111,13 +111,13 @@ impl LoadedModule {
             .collect()
     }
 
-    fn function(&self, id: FunctionId) -> Result<&LoadedFunction> {
+    fn function(&self, id: DataFunctionId) -> Result<&LoadedFunction> {
         self.functions
             .get(&id)
             .with_internal_context(|| format!("the module has no function {id:?}"))
     }
 
-    pub(crate) fn parameters_of(&self, id: FunctionId) -> Result<&BTreeMap<usize, Parameter>> {
+    pub(crate) fn parameters_of(&self, id: DataFunctionId) -> Result<&BTreeMap<usize, Parameter>> {
         Ok(&self.function(id)?.function.code.parameters)
     }
 
@@ -137,7 +137,7 @@ impl LoadedModule {
         &self,
         runtime: &RuntimeHandle,
         state: &mut SimulationState,
-    ) -> Result<Vec<(FunctionId, OpIndex)>> {
+    ) -> Result<Vec<(DataFunctionId, OpIndex)>> {
         // These ops read nothing a frame provides: no stored value, no render
         // size, no state.
         let no_values = ValueStore::default();
@@ -349,8 +349,8 @@ impl LoadedModule {
 /// what its callees read.
 fn load_function(
     module: &Module,
-    id: FunctionId,
-    loaded: &mut HashMap<FunctionId, LoadedFunction>,
+    id: DataFunctionId,
+    loaded: &mut HashMap<DataFunctionId, LoadedFunction>,
 ) -> Result<()> {
     if loaded.contains_key(&id) {
         return Ok(());

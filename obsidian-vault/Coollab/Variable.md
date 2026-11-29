@@ -61,7 +61,7 @@
 
 ## Followups from [138-Variable Declarations on Nodes](../../post-mortems/138-Variable%20Declarations%20on%20Nodes.md)
 
-- A declaration now rides on the `HirStoredReadDyn` node that reads it, and `codegen` collects it onto that compilation unit's `Function`. So a gated unit ([[Image Switcher (Launchpad Node)]] scene, [[Feedback]] fallback, `HirMatchOption` case) declares its stored reads like any other - each scene's on its own `Function`.
+- A declaration now rides on the `HirStoredReadDyn` node that reads it, and `codegen` collects it onto that compilation unit's `DataFunction`. So a gated unit ([[Image Switcher (Launchpad Node)]] scene, [[Feedback]] fallback, `HirMatchOption` case) declares its stored reads like any other - each scene's on its own `DataFunction`.
 - Consequence worth knowing: a value is declared *because something reads it*. Sources materialize on reference during codegen, so a `HirStoredReadDyn` node nobody consumes contributes nothing.
 - Id collisions are the remaining hole, now shared by variables and state ids alike - moved to [[Node Identity]], which is where the fix belongs. Flagged there as a release blocker.
 

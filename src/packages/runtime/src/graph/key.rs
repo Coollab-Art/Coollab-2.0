@@ -98,15 +98,15 @@ mod tests {
                 image: InputPin::new(Operand::Parameter(parameter)),
             });
             functions
-                .add(FunctionCode {
+                .add(DataFunctionCode {
                     operations: vec![size],
-                    ..FunctionCode::default()
+                    ..DataFunctionCode::default()
                 })
                 .unwrap()
         };
         let (first, second) = (callee(0), callee(1));
         assert_ne!(first, second);
-        let call = |function: FunctionId, argument_count: usize| OpCall {
+        let call = |function: DataFunctionId, argument_count: usize| OpCall {
             function,
             arguments: (0..argument_count)
                 .map(|_| UntypedInputPin {

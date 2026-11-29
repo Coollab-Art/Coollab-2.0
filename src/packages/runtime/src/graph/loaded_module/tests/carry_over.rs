@@ -16,12 +16,12 @@ pub(super) fn placing(call_sites: &[u64], unrelated_ops_before: usize) -> Arc<Mo
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     let first_of_all = functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             parameters: (0..call_sites.len())
                 .map(|index| (index, Parameter::new(DataType::COLOR_IMAGE)))
                 .collect(),
-            outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
-            ..FunctionCode::default()
+            outputs: vec![DataFunctionOutput::untyped(Operand::Parameter(0))],
+            ..DataFunctionCode::default()
         })
         .unwrap();
     let mut pool = Pool::default();
@@ -37,18 +37,18 @@ pub(super) fn placing(call_sites: &[u64], unrelated_ops_before: usize) -> Arc<Mo
         .map(output_of)
         .collect();
     operations.push(call(first_of_all, placements, None));
-    let entry = FunctionCode {
-        outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
+    let entry = DataFunctionCode {
+        outputs: vec![DataFunctionOutput::untyped(output_of(operations.len() - 1))],
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
 
-fn call(function: FunctionId, arguments: Vec<Operand>, call_site: Option<NodeId>) -> Operation {
+fn call(function: DataFunctionId, arguments: Vec<Operand>, call_site: Option<NodeId>) -> Operation {
     Operation::Call(OpCall {
         function,
         arguments: arguments
@@ -158,20 +158,20 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
     };
     Arc::new(
         functions
-            .finish(FunctionCode {
+            .finish(DataFunctionCode {
                 operations: vec![caller],
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
-                outputs: vec![FunctionOutput::untyped(output_of(0))],
-                ..FunctionCode::default()
+                outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+                ..DataFunctionCode::default()
             })
             .unwrap(),
     )
 }
 
 /// Shows scene 0 of `scenes`, then whatever the value `active` selects.
-fn switcher(pool: &mut Pool, scenes: Vec<FunctionId>, roles: ForwardedRoles) -> Operation {
+fn switcher(pool: &mut Pool, scenes: Vec<DataFunctionId>, roles: ForwardedRoles) -> Operation {
     let active = stored(pool, "active", DataType::INTEGER);
     Operation::Switcher(OpSwitcher {
         active_scene: InputPin::new(active),
@@ -207,13 +207,13 @@ pub(super) fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<M
     operations.extend((0..unrelated_ops_after).map(|_| flat_color(color, size)));
     Arc::new(
         functions
-            .finish(FunctionCode {
+            .finish(DataFunctionCode {
                 operations,
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::from([(0, render_size_parameter())]),
-                outputs: vec![FunctionOutput::untyped(output_of(0))],
-                ..FunctionCode::default()
+                outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+                ..DataFunctionCode::default()
             })
             .unwrap(),
     )
@@ -295,19 +295,19 @@ fn seeded_by_a_labelled_op(seed_label: &str, unrelated_ops_before: usize) -> Arc
     }));
     // The image it is called with, as it is.
     let seed = functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             parameters: BTreeMap::from([(0, Parameter::new(DataType::COLOR_IMAGE))]),
-            outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
-            ..FunctionCode::default()
+            outputs: vec![DataFunctionOutput::untyped(Operand::Parameter(0))],
+            ..DataFunctionCode::default()
         })
         .unwrap();
-    let mut entry = Function::from(FunctionCode {
-        outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
+    let mut entry = DataFunction::from(DataFunctionCode {
+        outputs: vec![DataFunctionOutput::untyped(output_of(operations.len() - 1))],
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     });
     entry.origins[seed_color] = labelled(seed_label);
     entry.code.states.insert(
@@ -363,16 +363,16 @@ fn placing_a_labelled_scene(label: &str, unrelated_ops_before: usize) -> Arc<Mod
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let red = constant(&mut pool, red());
     let scene = functions
-        .add(Function {
-            code: FunctionCode {
+        .add(DataFunction {
+            code: DataFunctionCode {
                 operations: vec![Operation::FlatColorImage(OpFlatColorImage {
                     color: InputPin::new(red),
                     size: InputPin::new(size),
                     declared_encoding: None,
                 })],
                 constants: pool.constants.clone(),
-                outputs: vec![FunctionOutput::untyped(output_of(0))],
-                ..FunctionCode::default()
+                outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+                ..DataFunctionCode::default()
             },
             origins: vec![labelled(label)],
         })
@@ -383,13 +383,13 @@ fn placing_a_labelled_scene(label: &str, unrelated_ops_before: usize) -> Arc<Mod
     operations.push(call(scene, vec![], Some(NodeId::new(0, 1))));
     Arc::new(
         functions
-            .finish(FunctionCode {
-                outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
+            .finish(DataFunctionCode {
+                outputs: vec![DataFunctionOutput::untyped(output_of(operations.len() - 1))],
                 operations,
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
-                ..FunctionCode::default()
+                ..DataFunctionCode::default()
             })
             .unwrap(),
     )
@@ -440,16 +440,16 @@ fn seeded_by_seeds(seeds: Seeds) -> Arc<Module> {
         let size = constant(&mut seed_pool, Value::ImageSize(ImageSizeValue(size())));
         let color = constant(&mut seed_pool, color);
         functions
-            .add(Function {
-                code: FunctionCode {
+            .add(DataFunction {
+                code: DataFunctionCode {
                     operations: vec![Operation::FlatColorImage(OpFlatColorImage {
                         color: InputPin::new(color),
                         size: InputPin::new(size),
                         declared_encoding: None,
                     })],
                     constants: seed_pool.constants,
-                    outputs: vec![FunctionOutput::untyped(output_of(0))],
-                    ..FunctionCode::default()
+                    outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+                    ..DataFunctionCode::default()
                 },
                 origins: vec![labelled(label)],
             })
@@ -474,11 +474,11 @@ fn seeded_by_seeds(seeds: Seeds) -> Arc<Module> {
         seed_arguments: Vec::new(),
         roles: ForwardedRoles::default(),
     }));
-    let mut entry = FunctionCode {
-        outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
+    let mut entry = DataFunctionCode {
+        outputs: vec![DataFunctionOutput::untyped(output_of(operations.len() - 1))],
         operations,
         constants: pool.constants,
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     for (id, seed, together) in [(STATE, shown_seed, OTHER), (OTHER, other_seed, STATE)] {
         let declaration = StateDeclaration {

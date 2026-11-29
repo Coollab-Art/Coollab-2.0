@@ -64,12 +64,12 @@ fn accumulating_module() -> Arc<Module> {
         add_one(output_of(6), output_of(5)), // 7
     ];
     operations.extend(draw(8, output_of(7), render_size, output_of(3))); // 8 to 12
-    module_of(FunctionCode {
+    module_of(DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(12))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(12))],
         states: BTreeMap::new(),
     })
 }
@@ -219,7 +219,7 @@ fn buffer_state_module() -> Arc<Module> {
         let mut pool = Pool::default();
         let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
         functions
-            .add(FunctionCode {
+            .add(DataFunctionCode {
                 operations: vec![
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
@@ -230,8 +230,8 @@ fn buffer_state_module() -> Arc<Module> {
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
-                outputs: vec![FunctionOutput::untyped(output_of(1))],
-                ..FunctionCode::default()
+                outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+                ..DataFunctionCode::default()
             })
             .unwrap()
     };
@@ -258,12 +258,12 @@ fn buffer_state_module() -> Arc<Module> {
         }), // 6
     ];
     operations.extend(draw(7, output_of(5), render_size, output_of(4))); // 7 to 11
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(11))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(11))],
         states: BTreeMap::from([(
             STATE,
             StateDeclaration {
@@ -447,12 +447,12 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
         .instantiate(module_with_image_state(
-            FunctionCode {
+            DataFunctionCode {
                 operations,
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::from([(0, render_size_parameter())]),
-                outputs: vec![FunctionOutput::untyped(output_of(6))],
+                outputs: vec![DataFunctionOutput::untyped(output_of(6))],
                 states: BTreeMap::new(),
             },
             StateId(7),
@@ -558,12 +558,12 @@ fn a_dispatch_by_a_count_bounding_no_buffer_is_refused() {
         bounded_pass(8, output_of(5), output_of(3)), // 9
         read_back(output_of(9)),      // 10
     ];
-    let module = module_of(FunctionCode {
+    let module = module_of(DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(10))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(10))],
         states: BTreeMap::new(),
     });
     let mut runtime = Runtime::new_headless().unwrap();
@@ -659,14 +659,14 @@ fn counted_dispatch_module(appended: i64) -> Arc<Module> {
             output: 1,
         }), // 13
     ];
-    module_of(FunctionCode {
+    module_of(DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![
-            FunctionOutput::untyped(output_of(12)),
-            FunctionOutput::untyped(output_of(13)),
+            DataFunctionOutput::untyped(output_of(12)),
+            DataFunctionOutput::untyped(output_of(13)),
         ],
         states: BTreeMap::new(),
     })
@@ -771,12 +771,12 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
             }],
         }), // 12
     ];
-    let module = module_of(FunctionCode {
+    let module = module_of(DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(12))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(12))],
         states: BTreeMap::new(),
     });
     let mut runtime = Runtime::new_headless().unwrap();
@@ -902,12 +902,12 @@ fn length_reading_module(invocations: i64) -> Arc<Module> {
             data: vec![UntypedInputPin { from: output_of(6) }],
         }), // 7
     ];
-    module_of(FunctionCode {
+    module_of(DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(7))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(7))],
         states: BTreeMap::new(),
     })
 }
@@ -978,14 +978,14 @@ fn dispatched_by_zero_module() -> Arc<Module> {
         read_back(4),                        // 7
         read_back(6),                        // 8
     ];
-    module_of(FunctionCode {
+    module_of(DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![
-            FunctionOutput::untyped(output_of(7)),
-            FunctionOutput::untyped(output_of(8)),
+            DataFunctionOutput::untyped(output_of(7)),
+            DataFunctionOutput::untyped(output_of(8)),
         ],
         states: BTreeMap::new(),
     })
@@ -1048,7 +1048,7 @@ fn lending_chain_module() -> Arc<Module> {
         let mut pool = Pool::default();
         let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
         functions
-            .add(FunctionCode {
+            .add(DataFunctionCode {
                 operations: vec![
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
@@ -1057,8 +1057,8 @@ fn lending_chain_module() -> Arc<Module> {
                     }),
                 ],
                 constants: pool.constants,
-                outputs: vec![FunctionOutput::untyped(output_of(1))],
-                ..FunctionCode::default()
+                outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+                ..DataFunctionCode::default()
             })
             .unwrap()
     };
@@ -1066,10 +1066,10 @@ fn lending_chain_module() -> Arc<Module> {
         let mut pool = Pool::default();
         let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
         functions
-            .add(FunctionCode {
-                outputs: vec![FunctionOutput::untyped(zero)],
+            .add(DataFunctionCode {
+                outputs: vec![DataFunctionOutput::untyped(zero)],
                 constants: pool.constants,
-                ..FunctionCode::default()
+                ..DataFunctionCode::default()
             })
             .unwrap()
     };
@@ -1119,15 +1119,15 @@ fn lending_chain_module() -> Arc<Module> {
         }), // 14
         read(&mut pool, WITNESS, 0), // 15
     ];
-    let mut entry = FunctionCode {
+    let mut entry = DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         outputs: vec![
-            FunctionOutput::untyped(output_of(14)),
-            FunctionOutput::untyped(output_of(15)),
+            DataFunctionOutput::untyped(output_of(14)),
+            DataFunctionOutput::untyped(output_of(15)),
         ],
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     entry.states.insert(
         VALUES,
@@ -1210,7 +1210,7 @@ fn filled_fresh_module() -> Arc<Module> {
         let mut pool = Pool::default();
         let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
         functions
-            .add(FunctionCode {
+            .add(DataFunctionCode {
                 operations: vec![
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
@@ -1219,8 +1219,8 @@ fn filled_fresh_module() -> Arc<Module> {
                     }),
                 ],
                 constants: pool.constants,
-                outputs: vec![FunctionOutput::untyped(output_of(1))],
-                ..FunctionCode::default()
+                outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+                ..DataFunctionCode::default()
             })
             .unwrap()
     };
@@ -1262,11 +1262,11 @@ fn filled_fresh_module() -> Arc<Module> {
             }],
         }), // 13
     ];
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
-        outputs: vec![FunctionOutput::untyped(output_of(13))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(13))],
         states: BTreeMap::from([(
             VALUES,
             StateDeclaration {
@@ -1276,7 +1276,7 @@ fn filled_fresh_module() -> Arc<Module> {
                 seeded_together_with: Vec::new(),
             },
         )]),
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
@@ -1300,7 +1300,7 @@ fn fresh_copy_module() -> Arc<Module> {
         let mut pool = Pool::default();
         let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
         functions
-            .add(FunctionCode {
+            .add(DataFunctionCode {
                 operations: vec![
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
@@ -1309,8 +1309,8 @@ fn fresh_copy_module() -> Arc<Module> {
                     }),
                 ],
                 constants: pool.constants,
-                outputs: vec![FunctionOutput::untyped(output_of(1))],
-                ..FunctionCode::default()
+                outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+                ..DataFunctionCode::default()
             })
             .unwrap()
     };
@@ -1359,11 +1359,11 @@ fn fresh_copy_module() -> Arc<Module> {
             data: vec![UntypedInputPin { from: output_of(9) }],
         }), // 10
     ];
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
-        outputs: vec![FunctionOutput::untyped(output_of(10))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(10))],
         states: BTreeMap::from([(
             VALUES,
             StateDeclaration {
@@ -1373,7 +1373,7 @@ fn fresh_copy_module() -> Arc<Module> {
                 seeded_together_with: Vec::new(),
             },
         )]),
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }

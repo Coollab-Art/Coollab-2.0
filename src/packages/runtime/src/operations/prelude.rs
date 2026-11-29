@@ -6,7 +6,7 @@ pub use crate::operations::audio::{OpAudioInput, OpAudioVolume, OpColumnsToImage
 pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};
 pub use crate::operations::forwarded_roles::ForwardedRoles;
 pub use crate::operations::function::{
-    Function, FunctionCode, FunctionOutput, OpOrigin, Parameter,
+    DataFunction, DataFunctionCode, DataFunctionOutput, OpOrigin, Parameter,
 };
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
@@ -26,7 +26,7 @@ pub use crate::operations::image::{
 };
 pub use crate::operations::input_pin::InputPins;
 pub use crate::operations::interpolation_filter::*;
-pub use crate::operations::module::{FunctionId, Module, ModuleBuilder};
+pub use crate::operations::module::{DataFunctionId, Module, ModuleBuilder};
 pub use crate::operations::op_call::OpCall;
 pub use crate::operations::op_match_option::OpMatchOption;
 pub use crate::operations::op_switcher::{OpSwitcher, Transition};

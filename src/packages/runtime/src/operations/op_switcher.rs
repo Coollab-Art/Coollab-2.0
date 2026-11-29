@@ -11,7 +11,7 @@ pub struct OpSwitcher {
     pub active_scene: InputPin<DtyInteger>,
     /// Never empty: a switcher with no scene expands to a flat color.
     #[callee]
-    pub scenes: Vec<FunctionId>,
+    pub scenes: Vec<DataFunctionId>,
     /// `None` cuts.
     #[input_pins]
     pub transition: Option<Transition>,
@@ -27,7 +27,7 @@ pub struct OpSwitcher {
 pub struct Transition {
     /// `(outgoing image, incoming image, progress) -> image`.
     #[callee]
-    pub function: FunctionId,
+    pub function: DataFunctionId,
     /// The time progress is measured against: the switcher's current time.
     pub current_time: InputPin<DtyTimePoint>,
     /// In seconds.
@@ -117,7 +117,7 @@ impl OpSwitcher {
 
     /// The function each callee runs: the scenes, then the transition
     /// (`transition_callee`).
-    fn callee_functions(&self) -> Vec<FunctionId> {
+    fn callee_functions(&self) -> Vec<DataFunctionId> {
         let transition = self
             .transition
             .as_ref()
@@ -300,7 +300,7 @@ mod tests {
 
     /// Two scenes and a transition: which functions they are does not matter.
     fn switcher() -> OpSwitcher {
-        let function = ModuleBuilder::new().add(Function::default()).unwrap();
+        let function = ModuleBuilder::new().add(DataFunction::default()).unwrap();
         OpSwitcher {
             active_scene: pin(),
             scenes: vec![function, function],

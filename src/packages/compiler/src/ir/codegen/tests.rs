@@ -164,7 +164,7 @@ fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
 }
 
 /// Index of the single operation matching `matches`; panics on 0 or 2+.
-fn op_index_where(function: &Function, matches: impl Fn(&Operation) -> bool) -> usize {
+fn op_index_where(function: &DataFunction, matches: impl Fn(&Operation) -> bool) -> usize {
     let indices: Vec<usize> = function
         .code
         .operations
@@ -500,7 +500,7 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
             _ => None,
         })
         .expect("the switcher is an operation of the root");
-    let shown = |scene: FunctionId| {
+    let shown = |scene: DataFunctionId| {
         let function = module.function(scene).unwrap();
         let returned = function.code.outputs[0].data_type.clone();
         let tonemaps = function.code.operations.iter().any(|operation| {
@@ -2279,7 +2279,7 @@ fn pair_scene() -> (Callee, Interface) {
 }
 
 /// The constant each output of `function` reads.
-fn constant_outputs(function: &Function) -> Vec<Value> {
+fn constant_outputs(function: &DataFunction) -> Vec<Value> {
     function
         .code
         .output_pins()

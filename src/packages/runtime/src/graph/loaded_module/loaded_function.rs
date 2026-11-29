@@ -8,7 +8,7 @@ use super::call_pull::{PullScope, warmable_ops};
 use super::state::CallMemory;
 use crate::ValueKey;
 use crate::graph::keying::{ExternalLeaf, Leaf};
-use crate::operations::FunctionId;
+use crate::operations::DataFunctionId;
 use crate::prelude::*;
 use slots::prelude::{IntegerValue, Value};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -17,8 +17,8 @@ use utils::lock;
 
 #[derive(Debug)]
 pub(super) struct LoadedFunction {
-    pub(super) id: FunctionId,
-    pub(super) function: Arc<Function>,
+    pub(super) id: DataFunctionId,
+    pub(super) function: Arc<DataFunction>,
     /// Each op's kind and configuration key
     /// (`Operation::kind_and_configuration_key`), computed once.
     pub(super) kind_and_configuration_keys: Vec<Key>,
@@ -192,7 +192,7 @@ pub(super) enum OutputReader {
     /// One of the function's ops, through one of its pins.
     Op(OpIndex),
     /// The function itself: the output at this index returns it.
-    FunctionOutput(usize),
+    DataFunctionOutput(usize),
 }
 
 /// Whether the functions an op calls can run in a module's warm-up.
@@ -285,9 +285,9 @@ pub(super) struct LendingChain {
 impl LoadedFunction {
     /// `function` planned, against each function it calls, loaded.
     pub(super) fn new<'a>(
-        id: FunctionId,
-        function: Arc<Function>,
-        callee: impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
+        id: DataFunctionId,
+        function: Arc<DataFunction>,
+        callee: impl Fn(DataFunctionId) -> Result<&'a LoadedFunction>,
     ) -> Result<Self> {
         verify_operand_order(&function)?;
         WantedOutputs::verify_count(function.code.outputs.len())?;
@@ -381,11 +381,11 @@ impl LoadedFunction {
 /// (`275-State Seeds.md`). A parameter's name is no label: an entry
 /// function's parameter reads the root's input it names.
 fn content_key<'a>(
-    function: &Function,
+    function: &DataFunction,
     kind_and_configuration_keys: &[Key],
     constant_keys: &[Key],
     callees: &[Vec<&LoadedFunction>],
-    callee: &impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
+    callee: &impl Fn(DataFunctionId) -> Result<&'a LoadedFunction>,
 ) -> Result<Key> {
     let operations: Vec<(Key, Vec<Operand>, Vec<Key>)> = (function.code.operations.iter())
         .zip(kind_and_configuration_keys)
@@ -422,8 +422,8 @@ fn content_key<'a>(
 
 /// `LoadedFunction::seed_identities` of `function`.
 fn seed_identities<'a>(
-    function: &Function,
-    callee: &impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
+    function: &DataFunction,
+    callee: &impl Fn(DataFunctionId) -> Result<&'a LoadedFunction>,
 ) -> Result<SeedIdentities> {
     let seed_content =
         |id: &StateId| -> Result<Key> { Ok(callee(function.code.state(*id)?.seed)?.content_key) };
@@ -464,7 +464,7 @@ fn callee_leaves(callees: &[Vec<&LoadedFunction>]) -> Vec<Vec<ExternalLeaf>> {
 /// `LoadedFunction::parameters_read_while_deciding`: those any pin read while
 /// deciding an op a step may decide comes from.
 fn parameters_read_while_deciding(
-    function: &Function,
+    function: &DataFunction,
     analysis: &FunctionAnalysis,
     pins_read_while_deciding: &[Vec<Operand>],
     op_leaves: &[HashSet<Leaf>],
@@ -523,7 +523,7 @@ fn pins_read_while_deciding(
 
 /// What feeds `from` depends on from outside the function.
 fn pin_leaves<'a>(
-    function: &Function,
+    function: &DataFunction,
     op_leaves: &'a [HashSet<Leaf>],
     from: Operand,
 ) -> impl Iterator<Item = Leaf> + 'a {
@@ -536,7 +536,7 @@ fn pin_leaves<'a>(
 
 /// What each op's key depends on from outside it, its operands' and the
 /// functions it calls, `callee_leaves`, included.
-fn op_leaves(function: &Function, callee_leaves: &[Vec<ExternalLeaf>]) -> Vec<HashSet<Leaf>> {
+fn op_leaves(function: &DataFunction, callee_leaves: &[Vec<ExternalLeaf>]) -> Vec<HashSet<Leaf>> {
     leaves_passed_on(function, callee_leaves, |_| true)
 }
 
@@ -544,7 +544,7 @@ fn op_leaves(function: &Function, callee_leaves: &[Vec<ExternalLeaf>]) -> Vec<Ha
 /// (`KeyKind::Output`) stop at it: what reads it keeps its key while they
 /// move, until what it gives moves.
 fn leaves_moving_keys(
-    function: &Function,
+    function: &DataFunction,
     callee_leaves: &[Vec<ExternalLeaf>],
 ) -> Vec<HashSet<Leaf>> {
     leaves_passed_on(function, callee_leaves, |operation| {
@@ -555,7 +555,7 @@ fn leaves_moving_keys(
 /// What each op depends on from outside the function: its own leaves, and
 /// those of each operand that `passes_on` its leaves.
 fn leaves_passed_on(
-    function: &Function,
+    function: &DataFunction,
     callee_leaves: &[Vec<ExternalLeaf>],
     passes_on: impl Fn(&Operation) -> bool,
 ) -> Vec<HashSet<Leaf>> {
@@ -581,7 +581,7 @@ fn leaves_passed_on(
 /// what enters from outside the function through its pins - not its
 /// operands', nor its callees'.
 fn own_leaves<'a>(
-    function: &'a Function,
+    function: &'a DataFunction,
     operation: &'a Operation,
 ) -> impl Iterator<Item = Leaf> + 'a {
     let from_outside = operation
@@ -598,7 +598,7 @@ fn own_leaves<'a>(
 /// The leaves of every reachable op and of what the function returns as is
 /// from outside it: the external ones, and the parameters it reads.
 fn function_leaves(
-    function: &Function,
+    function: &DataFunction,
     reachable: &[bool],
     op_leaves: &[HashSet<Leaf>],
 ) -> (Vec<ExternalLeaf>, Vec<usize>) {
@@ -634,7 +634,7 @@ fn function_leaves(
 /// reach in a step is none of the function's, and is left out: a pull never
 /// decides that op.
 fn direct_leaves(
-    function: &Function,
+    function: &DataFunction,
     leaves: &[ExternalLeaf],
     parameters_read: &[usize],
 ) -> Vec<Vec<usize>> {
@@ -694,7 +694,7 @@ impl FunctionAnalysis {
     /// each op's key depends on from outside it (`op_leaves`); and the pins
     /// read while deciding each op (`pins_read_while_deciding`).
     fn new(
-        function: &Function,
+        function: &DataFunction,
         callees: &[Vec<&LoadedFunction>],
     ) -> (Self, Vec<HashSet<Leaf>>, Vec<Vec<Operand>>) {
         let count = function.code.operations.len();
@@ -856,7 +856,7 @@ fn scope_index(scope: PullScope) -> usize {
 }
 
 /// `FunctionAnalysis::output_readers`.
-fn output_readers(function: &Function) -> Vec<Vec<(usize, OutputReader)>> {
+fn output_readers(function: &DataFunction) -> Vec<Vec<(usize, OutputReader)>> {
     let mut readers: Vec<Vec<(usize, OutputReader)>> =
         vec![Vec::new(); function.code.operations.len()];
     let mut read = |from: Operand, reader: OutputReader| {
@@ -872,7 +872,7 @@ fn output_readers(function: &Function) -> Vec<Vec<(usize, OutputReader)>> {
         }
     }
     for (output, from) in function.code.output_pins().enumerate() {
-        read(from, OutputReader::FunctionOutput(output));
+        read(from, OutputReader::DataFunctionOutput(output));
     }
     readers
 }
@@ -893,7 +893,7 @@ fn consumers(operands: &[Vec<OpIndex>], reachable: &[bool]) -> Vec<Vec<OpIndex>>
 
 /// `FunctionAnalysis::read_while_deciding`.
 fn ops_read_while_deciding(
-    function: &Function,
+    function: &DataFunction,
     reachable: &[bool],
     pins_read_while_deciding: &[Vec<Operand>],
 ) -> Vec<bool> {
@@ -934,7 +934,7 @@ struct OpAnalyses<'a> {
 /// within its step alone: only a consumer a render may run re-reads it.
 /// Kept for one running in steps alone, it would never be found again, and
 /// would make that consumer copy it to write it.
-fn publishing_ops(function: &Function, analyses: &OpAnalyses) -> Vec<bool> {
+fn publishing_ops(function: &DataFunction, analyses: &OpAnalyses) -> Vec<bool> {
     function
         .code
         .operations
@@ -967,7 +967,7 @@ fn publishing_ops(function: &Function, analyses: &OpAnalyses) -> Vec<bool> {
 /// key of such an op. Not an op keyed by what it gives (`KeyKind::Output`),
 /// nor one making calls, keyed by its callees' outputs: neither chains its
 /// operands' keys.
-fn keys_moving_every_step(function: &Function) -> Vec<bool> {
+fn keys_moving_every_step(function: &DataFunction) -> Vec<bool> {
     let operations = &function.code.operations;
     // In index order, so an op's operands are done before it.
     let mut moves = vec![false; operations.len()];
@@ -987,7 +987,7 @@ fn keys_moving_every_step(function: &Function) -> Vec<bool> {
 }
 
 /// `FunctionAnalysis::lending_chains`: one per read lending its entry.
-fn lending_chains(function: &Function, lends_its_entry: &[bool]) -> Vec<LendingChain> {
+fn lending_chains(function: &DataFunction, lends_its_entry: &[bool]) -> Vec<LendingChain> {
     let count = function.code.operations.len();
     let mut chains = Vec::new();
     for (read_index, operation) in function.code.operations.iter().enumerate() {
@@ -1031,7 +1031,7 @@ fn lending_chains(function: &Function, lends_its_entry: &[bool]) -> Vec<LendingC
 }
 
 /// `FunctionAnalysis::reads_files`.
-fn file_reading_ops(function: &Function, operands: &[Vec<OpIndex>]) -> Vec<bool> {
+fn file_reading_ops(function: &DataFunction, operands: &[Vec<OpIndex>]) -> Vec<bool> {
     // In index order, so an op's operands are done before it.
     let mut reads_files = vec![false; function.code.operations.len()];
     for (index, operation) in function.code.operations.iter().enumerate() {
@@ -1043,7 +1043,7 @@ fn file_reading_ops(function: &Function, operands: &[Vec<OpIndex>]) -> Vec<bool>
 
 /// What `operand` depends on from outside the function, unless it is an op's
 /// output (whose leaves are the op's) or a constant (part of the function).
-fn operand_leaf(function: &Function, operand: Operand) -> Option<Leaf> {
+fn operand_leaf(function: &DataFunction, operand: Operand) -> Option<Leaf> {
     match operand {
         Operand::Op { .. } | Operand::Constant(_) => None,
         Operand::Stored(index) => function
@@ -1058,7 +1058,7 @@ fn operand_leaf(function: &Function, operand: Operand) -> Option<Leaf> {
 /// Every operand must come before its consumer, and every index must be in
 /// range: what codegen guarantees (`Function::add_operation`) and the
 /// executor relies on, so a violation is a compiler bug.
-fn verify_operand_order(function: &Function) -> Result<()> {
+fn verify_operand_order(function: &DataFunction) -> Result<()> {
     let verify = |from: Operand, consumer: usize| match from {
         Operand::Op { op, .. } if op.0 >= consumer => Err(internal_error!(
             "operation {consumer} reads operation {}, which comes after it (compiler bug)",
@@ -1101,7 +1101,7 @@ fn verify_operand_order(function: &Function) -> Result<()> {
 /// more. Decided with the step half in one pull, it would be decided before
 /// the step's write runs (`275-State Seeds.md`).
 fn steps_as_halves(
-    function: &Function,
+    function: &DataFunction,
     reachable: &[bool],
     reachable_in_step_half: &[bool],
 ) -> bool {
@@ -1118,7 +1118,7 @@ fn steps_as_halves(
 }
 
 /// The number of steps ago a state read reads, when it is a constant.
-fn steps_ago_constant(function: &Function, pin: &InputPin<DtyInteger>) -> Option<i64> {
+fn steps_ago_constant(function: &DataFunction, pin: &InputPin<DtyInteger>) -> Option<i64> {
     match pin.from {
         Operand::Constant(index) => match function.code.constant(index) {
             Ok(Value::Integer(IntegerValue(steps_ago))) => Some(*steps_ago),
@@ -1134,7 +1134,7 @@ fn steps_ago_constant(function: &Function, pin: &InputPin<DtyInteger>) -> Option
 /// keeps it aside until its reader holds it alone, to write it in place, and
 /// puts it back when the step ends before then (`lend_state`,
 /// `225-Ownership and In-Place Writes.md`, `276-State Entry Lending.md`).
-fn entry_lending_reads(function: &Function) -> Vec<bool> {
+fn entry_lending_reads(function: &DataFunction) -> Vec<bool> {
     let count = function.code.operations.len();
     let steps_ago_constant = |pin: &InputPin<DtyInteger>| steps_ago_constant(function, pin);
     let read_by_an_output = {
@@ -1187,7 +1187,7 @@ fn entry_lending_reads(function: &Function) -> Vec<bool> {
 }
 
 /// Which ops a root depends on: the ones a pull may run.
-fn reachable_ops(function: &Function, is_root: &[bool]) -> Vec<bool> {
+fn reachable_ops(function: &DataFunction, is_root: &[bool]) -> Vec<bool> {
     let mut reachable = is_root.to_vec();
     // Operands come before consumers, so a reverse walk marks every
     // dependency before passing it.

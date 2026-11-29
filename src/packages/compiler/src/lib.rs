@@ -15,7 +15,7 @@
 //!
 //! **expand** turns a HirNode into IrNodes in an `IrGraph` (a composite becomes
 //! atomics) - that is what `graph.add_node(node)` does, for every HirNode;
-//! **codegen** turns one built graph into a `Function` of the `Module`;
+//! **codegen** turns one built graph into a `DataFunction` of the `Module`;
 //! **`compile_unit`** is the composition, run once per unit, and the only way
 //! to a module (codegen is not exported): it runs the passes between the two
 //! (`insert_conversions`, converting what reaches an input in another

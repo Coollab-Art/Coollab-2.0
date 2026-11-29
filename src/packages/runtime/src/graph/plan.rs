@@ -6,7 +6,7 @@
 use crate::graph::PullKind;
 use crate::graph::loaded_module::{LoadedModule, StateAccess};
 use crate::jobs::ModeKind;
-use crate::operations::{FunctionId, OpCall, SwitcherState, TickSchedule};
+use crate::operations::{DataFunctionId, OpCall, SwitcherState, TickSchedule};
 use crate::prelude::*;
 use std::collections::BTreeMap;
 
@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 pub(crate) struct Planner<Op> {
     /// The function each of its calls runs, given the function holding it:
     /// the one place that says it. Its plan only chooses which calls run.
-    pub callees: fn(&Op, &FunctionCode) -> Result<Callees>,
+    pub callees: fn(&Op, &DataFunctionCode) -> Result<Callees>,
     /// The pins it passes to the calls it makes (`PlannedArgument::Pin`): a
     /// call's arguments. Its other pins are its plan inputs, whose data its
     /// plan reads (a switcher's selector, a match's option): the pull
@@ -152,7 +152,7 @@ pub(crate) struct PlanContext<'a> {
     pub(crate) inputs: PinResolver<'a>,
     pub(crate) state: StateAccess<'a>,
     /// The function the op runs in: what declares its states.
-    pub(crate) function: &'a Function,
+    pub(crate) function: &'a DataFunction,
     /// The identity of each of its states' seeds (`seed_stamp`).
     pub(crate) seed_identities: &'a SeedIdentities,
     pub(crate) path: &'a CallPath,
@@ -292,7 +292,7 @@ impl<'a> PlanContext<'a> {
         Ok(self.state.read().steps_of(&path))
     }
 
-    fn callee_path(&self, callee: CallIndex) -> Result<(FunctionId, CallPath)> {
+    fn callee_path(&self, callee: CallIndex) -> Result<(DataFunctionId, CallPath)> {
         self.path.call_at(self.function, self.op, callee)
     }
 }

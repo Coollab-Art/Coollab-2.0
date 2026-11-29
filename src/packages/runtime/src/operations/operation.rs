@@ -374,7 +374,7 @@ impl Operation {
     }
 
     /// See `Planner::callees`: none for an op making no call.
-    pub fn callees(&self, function: &FunctionCode) -> Result<Callees> {
+    pub fn callees(&self, function: &DataFunctionCode) -> Result<Callees> {
         for_each_operation!(self, op => match op.traits().keying {
             Keying::Plan(planner) => (planner.callees)(op, function),
             Keying::Kind(_) => Ok(Callees::None),
@@ -550,10 +550,10 @@ pub enum Callees {
     None,
     /// One function per callee: a switcher's scenes then its transition, a
     /// call's callee, a state read's seed, a match's `some` then `none`.
-    Fixed(Vec<FunctionId>),
+    Fixed(Vec<DataFunctionId>),
     /// The same function for every call, made a number of times only known
     /// when running: a row's (`OpForEachRow`), a row count being data.
-    Repeated(FunctionId),
+    Repeated(DataFunctionId),
 }
 
 /// Which of an op's calls one is: what its call path, and so its state, is
@@ -581,7 +581,7 @@ impl CallIndex {
 
 impl Callees {
     /// `None` for a call the op never makes.
-    pub fn function_at(&self, call: CallIndex) -> Option<FunctionId> {
+    pub fn function_at(&self, call: CallIndex) -> Option<DataFunctionId> {
         match (self, call) {
             (Callees::Fixed(functions), CallIndex::Fixed(callee)) => functions.get(callee).copied(),
             (Callees::Repeated(function), CallIndex::Repeated(_)) => Some(*function),
@@ -592,7 +592,7 @@ impl Callees {
     }
 
     /// Every function a callee runs.
-    pub fn into_functions(self) -> Vec<FunctionId> {
+    pub fn into_functions(self) -> Vec<DataFunctionId> {
         match self {
             Callees::None => Vec::new(),
             Callees::Fixed(functions) => functions,

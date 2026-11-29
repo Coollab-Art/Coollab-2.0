@@ -57,7 +57,7 @@ fn rows_of(op: usize, wired_into: &str, with_ids: bool) -> (RowArgument, RowTabl
 /// ops `before` it: the module outputs them.
 fn for_each_row(
     functions: ModuleBuilder,
-    body: FunctionId,
+    body: DataFunctionId,
     before: Vec<Operation>,
     arguments: Vec<RowArgument>,
     tables: Vec<RowTable>,
@@ -73,29 +73,29 @@ fn for_each_row(
         columns: vec![Encoding::Number(FloatWidth::F64); columns],
         call_site: None,
     }));
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         outputs: (0..columns)
-            .map(|index| FunctionOutput::untyped(output(at, index)))
+            .map(|index| DataFunctionOutput::untyped(output(at, index)))
             .collect(),
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
 
 /// A body returning its parameters as they are: what each row got.
-fn returning_its_parameters(functions: &mut ModuleBuilder, count: usize) -> FunctionId {
+fn returning_its_parameters(functions: &mut ModuleBuilder, count: usize) -> DataFunctionId {
     functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             parameters: (0..count)
                 .map(|index| (index, Parameter::new(DataType::NUMBER)))
                 .collect(),
             outputs: (0..count)
-                .map(|index| FunctionOutput::untyped(Operand::Parameter(index)))
+                .map(|index| DataFunctionOutput::untyped(Operand::Parameter(index)))
                 .collect(),
-            ..FunctionCode::default()
+            ..DataFunctionCode::default()
         })
         .unwrap()
 }
@@ -146,20 +146,20 @@ fn numbers(runtime: &mut Runtime, simulation: &mut Simulation) -> Result<Vec<Vec
 
 /// A body outputting the number its row had the step before, -1 at first:
 /// it keeps it in a state.
-fn remembering_the_last_value(functions: &mut ModuleBuilder) -> FunctionId {
+fn remembering_the_last_value(functions: &mut ModuleBuilder) -> DataFunctionId {
     let mut seed_pool = Pool::default();
     let minus_one = constant(&mut seed_pool, Value::Number(NumberValue(-1.0)));
     let seed = functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             constants: seed_pool.constants,
-            outputs: vec![FunctionOutput::untyped(minus_one)],
-            ..FunctionCode::default()
+            outputs: vec![DataFunctionOutput::untyped(minus_one)],
+            ..DataFunctionCode::default()
         })
         .unwrap();
     let mut pool = Pool::default();
     let one = constant(&mut pool, Value::Integer(IntegerValue(1)));
     functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             operations: vec![
                 Operation::StateRead(OpStateRead {
                     seed_arguments: Vec::new(),
@@ -177,7 +177,7 @@ fn remembering_the_last_value(functions: &mut ModuleBuilder) -> FunctionId {
             ],
             constants: pool.constants,
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER))]),
-            outputs: vec![FunctionOutput::untyped(output_of(0))],
+            outputs: vec![DataFunctionOutput::untyped(output_of(0))],
             states: BTreeMap::from([(
                 STATE,
                 StateDeclaration {
@@ -187,7 +187,7 @@ fn remembering_the_last_value(functions: &mut ModuleBuilder) -> FunctionId {
                     seeded_together_with: Vec::new(),
                 },
             )]),
-            ..FunctionCode::default()
+            ..DataFunctionCode::default()
         })
         .unwrap()
 }
@@ -258,16 +258,16 @@ fn without_element_ids_a_row_s_state_stays_at_its_index() {
 }
 
 /// A body doubling its row's number.
-fn doubling(functions: &mut ModuleBuilder) -> FunctionId {
+fn doubling(functions: &mut ModuleBuilder) -> DataFunctionId {
     functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             operations: vec![Operation::MathExpression(OpMathExpression {
                 segments: vec![Segment::Input(0), Segment::Literal(" * 2".to_owned())],
                 inputs: vec![InputPin::new(Operand::Parameter(0))],
             })],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER))]),
-            outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..FunctionCode::default()
+            outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+            ..DataFunctionCode::default()
         })
         .unwrap()
 }

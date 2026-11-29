@@ -1,7 +1,7 @@
 use super::loaded_function::{LoadedFunction, WantedOutputs};
 use crate::gpu::cache_store::KeyAsked;
 use crate::jobs::JobHandle;
-use crate::operations::{CallRate, FunctionId, SwitcherState, TickSchedule};
+use crate::operations::{CallRate, DataFunctionId, SwitcherState, TickSchedule};
 use crate::prelude::*;
 use crate::{NodeId, UiNodePath};
 use std::any::Any;
@@ -50,7 +50,7 @@ impl CallPath {
 
     /// The path of the call `callee` made by `op`, one of the ops of
     /// `function`, which runs at this path.
-    pub(crate) fn child(&self, function: &Function, op: OpIndex, callee: CallIndex) -> Self {
+    pub(crate) fn child(&self, function: &DataFunction, op: OpIndex, callee: CallIndex) -> Self {
         let calling_op = CallingOp::of(function, op);
         let placement = placement_at(self.placement, &calling_op);
         Self {
@@ -68,10 +68,10 @@ impl CallPath {
     /// which runs at this path, runs, and the path of that call.
     pub(crate) fn call_at(
         &self,
-        function: &Function,
+        function: &DataFunction,
         op: OpIndex,
         callee: CallIndex,
-    ) -> Result<(FunctionId, Self)> {
+    ) -> Result<(DataFunctionId, Self)> {
         let function_id = function
             .code
             .callees_of(op)?
@@ -167,7 +167,7 @@ fn placement_at(caller: i64, calling_op: &CallingOp) -> i64 {
 
 impl CallingOp {
     /// How `op`, one of `function`'s ops, is found again.
-    fn of(function: &Function, op: OpIndex) -> Self {
+    fn of(function: &DataFunction, op: OpIndex) -> Self {
         match function
             .code
             .operations
@@ -180,7 +180,7 @@ impl CallingOp {
     }
 
     /// The op of `function` it is, if it still has one.
-    pub(crate) fn op_in(&self, function: &Function) -> Option<OpIndex> {
+    pub(crate) fn op_in(&self, function: &DataFunction) -> Option<OpIndex> {
         match self {
             CallingOp::Placed(site) => function
                 .code

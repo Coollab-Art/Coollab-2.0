@@ -14,23 +14,23 @@ use utils::{OptionExt, Result, internal_error};
 /// A function by its content: the same code is one function wherever it
 /// comes from, and two functions with the same id are the same code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct FunctionId(Key);
+pub struct DataFunctionId(Key);
 
 /// The code a simulation runs. Every function a function calls is in it: a
 /// call cannot dangle (`ModuleBuilder::add`).
 #[derive(Debug, Clone)]
 pub struct Module {
-    functions: HashMap<FunctionId, Arc<Function>>,
+    functions: HashMap<DataFunctionId, Arc<DataFunction>>,
     /// In `functions`: `ModuleBuilder::finish`, the only constructor, adds it.
-    entry: FunctionId,
+    entry: DataFunctionId,
 }
 
 impl Module {
-    pub fn entry(&self) -> FunctionId {
+    pub fn entry(&self) -> DataFunctionId {
         self.entry
     }
 
-    pub fn entry_function(&self) -> &Arc<Function> {
+    pub fn entry_function(&self) -> &Arc<DataFunction> {
         #[expect(
             clippy::unwrap_used,
             reason = "`ModuleBuilder::finish`, the only constructor, adds the entry to `functions`"
@@ -38,13 +38,13 @@ impl Module {
         self.functions.get(&self.entry).unwrap()
     }
 
-    pub fn function(&self, id: FunctionId) -> Result<&Arc<Function>> {
+    pub fn function(&self, id: DataFunctionId) -> Result<&Arc<DataFunction>> {
         self.functions
             .get(&id)
             .with_internal_context(|| format!("the module has no function {id:?}"))
     }
 
-    pub fn functions(&self) -> impl Iterator<Item = (FunctionId, &Arc<Function>)> {
+    pub fn functions(&self) -> impl Iterator<Item = (DataFunctionId, &Arc<DataFunction>)> {
         self.functions.iter().map(|(id, function)| (*id, function))
     }
 
@@ -96,7 +96,7 @@ impl Module {
 /// every function it calls is, so a module can never call a missing one.
 #[derive(Debug, Default)]
 pub struct ModuleBuilder {
-    functions: HashMap<FunctionId, Arc<Function>>,
+    functions: HashMap<DataFunctionId, Arc<DataFunction>>,
 }
 
 impl ModuleBuilder {
@@ -105,14 +105,14 @@ impl ModuleBuilder {
     }
 
     /// The function added under `id`.
-    pub fn function(&self, id: FunctionId) -> Result<&Arc<Function>> {
+    pub fn function(&self, id: DataFunctionId) -> Result<&Arc<DataFunction>> {
         self.functions
             .get(&id)
             .with_internal_context(|| format!("no function {id:?} was added"))
     }
 
     /// The module of `entry` and the functions added so far.
-    pub fn finish(mut self, entry: impl Into<Function>) -> Result<Module> {
+    pub fn finish(mut self, entry: impl Into<DataFunction>) -> Result<Module> {
         let entry = self.add(entry)?;
         Ok(Module {
             functions: self.functions,
@@ -124,7 +124,7 @@ impl ModuleBuilder {
     /// id: linking a unit compiled on its own - a scene, a gated body - into
     /// the module calling it.
     /// The same code is one function, whichever module it came from.
-    pub fn link(&mut self, module: &Module) -> FunctionId {
+    pub fn link(&mut self, module: &Module) -> DataFunctionId {
         for (id, function) in module.functions() {
             self.functions.entry(id).or_insert_with(|| function.clone());
         }
@@ -133,7 +133,7 @@ impl ModuleBuilder {
 
     /// Adds `function`, by its code: adding the same code twice adds it
     /// once, with the origins it was first added with.
-    pub fn add(&mut self, function: impl Into<Function>) -> Result<FunctionId> {
+    pub fn add(&mut self, function: impl Into<DataFunction>) -> Result<DataFunctionId> {
         let function = function.into();
         function.verify_origins()?;
         function.code.verify_states_declared()?;
@@ -144,7 +144,7 @@ impl ModuleBuilder {
                 ));
             }
         }
-        let id = FunctionId(Key::of(&function.code));
+        let id = DataFunctionId(Key::of(&function.code));
         self.functions
             .entry(id)
             .or_insert_with(|| Arc::new(function));
@@ -163,8 +163,8 @@ mod tests {
     use slots::{SlotId, SlotPath};
     use std::collections::BTreeMap;
 
-    fn calling(callee: FunctionId) -> FunctionCode {
-        FunctionCode {
+    fn calling(callee: DataFunctionId) -> DataFunctionCode {
+        DataFunctionCode {
             operations: vec![Operation::Call(OpCall {
                 function: callee,
                 arguments: vec![UntypedInputPin {
@@ -174,13 +174,13 @@ mod tests {
                 rate: CallRate::EveryFrame,
             })],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
-            ..FunctionCode::default()
+            ..DataFunctionCode::default()
         }
     }
 
     #[test]
     fn a_call_to_a_function_not_added_is_refused() {
-        let missing = FunctionId(Key::of(&"missing"));
+        let missing = DataFunctionId(Key::of(&"missing"));
         assert!(ModuleBuilder::new().add(calling(missing)).is_err());
     }
 
@@ -205,15 +205,15 @@ mod tests {
     fn reading_speed_twice(other_label: &str) -> Module {
         let mut module = ModuleBuilder::new();
         module
-            .add(FunctionCode {
+            .add(DataFunctionCode {
                 stored_reads: vec![speed(other_label)],
-                ..FunctionCode::default()
+                ..DataFunctionCode::default()
             })
             .unwrap();
-        let entry = FunctionCode {
+        let entry = DataFunctionCode {
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
             stored_reads: vec![speed("Speed")],
-            ..FunctionCode::default()
+            ..DataFunctionCode::default()
         };
         module.finish(entry).unwrap()
     }
@@ -233,9 +233,9 @@ mod tests {
     /// Kept as one, either declaration would win unseen.
     #[test]
     fn two_functions_differing_only_in_what_a_read_declares_are_two_functions() {
-        let reading = |label: &str| FunctionCode {
+        let reading = |label: &str| DataFunctionCode {
             stored_reads: vec![speed(label)],
-            ..FunctionCode::default()
+            ..DataFunctionCode::default()
         };
         let mut module = ModuleBuilder::new();
         let first = module.add(reading("Speed")).unwrap();
@@ -245,8 +245,8 @@ mod tests {
     #[test]
     fn the_same_code_added_twice_is_one_function() {
         let mut module = ModuleBuilder::new();
-        let callee = module.add(Function::default()).unwrap();
-        assert_eq!(module.add(Function::default()).unwrap(), callee);
+        let callee = module.add(DataFunction::default()).unwrap();
+        assert_eq!(module.add(DataFunction::default()).unwrap(), callee);
         let caller = module.add(calling(callee)).unwrap();
         assert_ne!(caller, callee);
         assert_eq!(module.functions.len(), 2);
@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn two_functions_differing_only_in_a_pin_operand_are_two_functions() {
-        let flat_color_of = |color: usize| FunctionCode {
+        let flat_color_of = |color: usize| DataFunctionCode {
             operations: vec![Operation::FlatColorImage(OpFlatColorImage {
                 color: InputPin::new(Operand::Parameter(color)),
                 size: InputPin::new(Operand::Parameter(2)),
@@ -265,11 +265,11 @@ mod tests {
                 (1, Parameter::new(DataType::COLOR)),
                 (2, Parameter::new(DataType::IMAGE_SIZE)),
             ]),
-            outputs: vec![FunctionOutput::untyped(Operand::Op {
+            outputs: vec![DataFunctionOutput::untyped(Operand::Op {
                 op: OpIndex(0),
                 output: 0,
             })],
-            ..FunctionCode::default()
+            ..DataFunctionCode::default()
         };
         let mut module = ModuleBuilder::new();
         assert_ne!(

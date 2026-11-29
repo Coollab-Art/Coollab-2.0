@@ -9,7 +9,7 @@ use std::num::NonZeroUsize;
 fn read_back_zeros() -> Arc<Module> {
     let mut pool = Pool::default();
     let length = stored(&mut pool, "length", DataType::INTEGER);
-    module_of(FunctionCode {
+    module_of(DataFunctionCode {
         operations: vec![
             Operation::CountFromInteger(OpCountFromInteger {
                 integer: InputPin::new(length),
@@ -25,8 +25,8 @@ fn read_back_zeros() -> Arc<Module> {
         ],
         constants: pool.constants,
         stored_reads: pool.stored_reads,
-        outputs: vec![FunctionOutput::untyped(output_of(2))],
-        ..FunctionCode::default()
+        outputs: vec![DataFunctionOutput::untyped(output_of(2))],
+        ..DataFunctionCode::default()
     })
 }
 
@@ -111,9 +111,9 @@ fn a_failed_live_readback_is_reported() {
 const SEEDED: StateId = StateId(5);
 
 /// Zeros as many as its integer argument: the seed of the `SEEDED` state.
-fn zeros_seed(functions: &mut ModuleBuilder) -> FunctionId {
+fn zeros_seed(functions: &mut ModuleBuilder) -> DataFunctionId {
     functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             operations: vec![
                 Operation::CountFromInteger(OpCountFromInteger {
                     integer: InputPin::new(Operand::Parameter(0)),
@@ -125,8 +125,8 @@ fn zeros_seed(functions: &mut ModuleBuilder) -> FunctionId {
                 }),
             ],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::INTEGER))]),
-            outputs: vec![FunctionOutput::untyped(output_of(1))],
-            ..FunctionCode::default()
+            outputs: vec![DataFunctionOutput::untyped(output_of(1))],
+            ..DataFunctionCode::default()
         })
         .unwrap()
 }
@@ -163,15 +163,15 @@ fn seeded_scene(
     operations: Vec<Operation>,
     pool: Pool,
     parameters: BTreeMap<usize, Parameter>,
-    outputs: Vec<FunctionOutput>,
-) -> FunctionId {
+    outputs: Vec<DataFunctionOutput>,
+) -> DataFunctionId {
     let seed = zeros_seed(functions);
-    let mut scene = FunctionCode {
+    let mut scene = DataFunctionCode {
         operations,
         constants: pool.constants,
         parameters,
         outputs,
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     scene.states.insert(
         SEEDED,
@@ -187,7 +187,7 @@ fn seeded_scene(
 
 /// A scene keeping the `SEEDED` state as it is, seeded with zeros as many as
 /// its argument, and showing it.
-fn kept_seeded_state(functions: &mut ModuleBuilder) -> FunctionId {
+fn kept_seeded_state(functions: &mut ModuleBuilder) -> DataFunctionId {
     let mut pool = Pool::default();
     let operations = vec![read_seeded(&mut pool, 1), write_seeded(output_of(0))];
     seeded_scene(
@@ -195,7 +195,7 @@ fn kept_seeded_state(functions: &mut ModuleBuilder) -> FunctionId {
         operations,
         pool,
         BTreeMap::from([(0, Parameter::new(DataType::INTEGER))]),
-        vec![FunctionOutput::untyped(output_of(0))],
+        vec![DataFunctionOutput::untyped(output_of(0))],
     )
 }
 
@@ -207,7 +207,7 @@ fn read_back(data: Operand) -> Operation {
 }
 
 /// A call of `function`, every frame, with `arguments`.
-fn call(function: FunctionId, arguments: &[Operand]) -> Operation {
+fn call(function: DataFunctionId, arguments: &[Operand]) -> Operation {
     Operation::Call(OpCall {
         function,
         arguments: (arguments.iter())
@@ -224,14 +224,14 @@ fn entry_of(
     functions: ModuleBuilder,
     operations: Vec<Operation>,
     pool: Pool,
-    outputs: Vec<FunctionOutput>,
+    outputs: Vec<DataFunctionOutput>,
 ) -> Arc<Module> {
-    let entry = FunctionCode {
+    let entry = DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         outputs,
-        ..FunctionCode::default()
+        ..DataFunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
@@ -248,7 +248,7 @@ fn read_back_a_seeded_state() -> Arc<Module> {
         functions,
         operations,
         pool,
-        vec![FunctionOutput::untyped(output_of(1))],
+        vec![DataFunctionOutput::untyped(output_of(1))],
     )
 }
 
@@ -283,11 +283,11 @@ fn read_back_a_seeded_state_in_another_call() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scene = kept_seeded_state(&mut functions);
     let reader = functions
-        .add(FunctionCode {
+        .add(DataFunctionCode {
             operations: vec![read_back(Operand::Parameter(0))],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
-            outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..FunctionCode::default()
+            outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+            ..DataFunctionCode::default()
         })
         .unwrap();
     let mut pool = Pool::default();
@@ -297,7 +297,7 @@ fn read_back_a_seeded_state_in_another_call() -> Arc<Module> {
         functions,
         operations,
         pool,
-        vec![FunctionOutput::untyped(output_of(1))],
+        vec![DataFunctionOutput::untyped(output_of(1))],
     )
 }
 
@@ -345,8 +345,8 @@ fn read_back_a_seeded_state_beside_a_file() -> Arc<Module> {
                 (1, Parameter::new(DataType::PATH)),
             ]),
             vec![
-                FunctionOutput::untyped(output_of(0)),
-                FunctionOutput::untyped(output_of(2)),
+                DataFunctionOutput::untyped(output_of(0)),
+                DataFunctionOutput::untyped(output_of(2)),
             ],
         )
     };
@@ -363,8 +363,8 @@ fn read_back_a_seeded_state_beside_a_file() -> Arc<Module> {
         operations,
         pool,
         vec![
-            FunctionOutput::untyped(output_of(1)),
-            FunctionOutput::untyped(file),
+            DataFunctionOutput::untyped(output_of(1)),
+            DataFunctionOutput::untyped(file),
         ],
     )
 }
@@ -457,7 +457,7 @@ fn read_back_a_state_losing_its_lent_entry() -> Arc<Module> {
                 (0, Parameter::new(DataType::INTEGER)),
                 (1, Parameter::new(DataType::INTEGER)),
             ]),
-            vec![FunctionOutput::untyped(output_of(6))],
+            vec![DataFunctionOutput::untyped(output_of(6))],
         )
     };
     let mut pool = Pool::default();
@@ -468,7 +468,7 @@ fn read_back_a_state_losing_its_lent_entry() -> Arc<Module> {
         functions,
         operations,
         pool,
-        vec![FunctionOutput::untyped(output_of(1))],
+        vec![DataFunctionOutput::untyped(output_of(1))],
     )
 }
 

@@ -40,7 +40,7 @@ fn uninitialized_image(encoding: Operand) -> Operation {
 /// of one image's encoding, which the stored value `encoding` gives: its
 /// pipeline's target and its attachment both take the join, known only at
 /// runtime.
-fn rendering_into_a_join() -> FunctionCode {
+fn rendering_into_a_join() -> DataFunctionCode {
     let mut pool = Pool::default();
     let encoding = stored(&mut pool, "encoding", image_encoding_type());
     let red = constant(&mut pool, red());
@@ -106,12 +106,12 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
             instance_end: None,
         })), // 8
     ];
-    FunctionCode {
+    DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(8))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(8))],
         states: BTreeMap::new(),
     }
 }
@@ -175,14 +175,14 @@ fn clamped_reading() -> ClampedReading {
 /// An image in the value `encoding`'s encoding, converted to 8 bits for a
 /// reader in [0, 1] by its storage alone, by the op `converting` makes of
 /// the image and the target encoding.
-fn clamping_conversion(converting: fn(Operand, Operand) -> Operation) -> FunctionCode {
+fn clamping_conversion(converting: fn(Operand, Operand) -> Operation) -> DataFunctionCode {
     let mut pool = Pool::default();
     let encoding = stored(&mut pool, "encoding", image_encoding_type());
     let target = constant(
         &mut pool,
         Value::ImageEncoding(ImageEncodingValue(Encoding::SRGB_U8_STRAIGHT)),
     );
-    FunctionCode {
+    DataFunctionCode {
         operations: vec![
             uninitialized_image(encoding),
             converting(output_of(0), target),
@@ -190,7 +190,7 @@ fn clamping_conversion(converting: fn(Operand, Operand) -> Operation) -> Functio
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(1))],
+        outputs: vec![DataFunctionOutput::untyped(output_of(1))],
         states: BTreeMap::new(),
     }
 }
