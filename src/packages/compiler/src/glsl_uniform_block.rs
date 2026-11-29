@@ -172,7 +172,7 @@ impl GlslUniformBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{DtnParameterDyn, IrGraph};
+    use crate::ir::{HirParameterDyn, IrGraph};
     use runtime::operations::prelude::DataType;
 
     const ISF_NAMES: &[(BuiltinUniform, &str)] = &[
@@ -188,7 +188,7 @@ mod tests {
             .into_iter()
             .enumerate()
             .fold(RoleProducers::new(), |roles, (index, role)| {
-                let parameter = DtnParameterDyn::new(index, DataType::Slot(role.slot_type()));
+                let parameter = HirParameterDyn::new(index, DataType::Slot(role.slot_type()));
                 let producer = graph.add_node(parameter);
                 roles.with(role, producer)
             });

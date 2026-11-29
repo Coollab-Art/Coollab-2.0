@@ -1,9 +1,9 @@
-//! What a DataNode, a scene or a function declares it takes and gives - its
+//! What a HirNode, a scene or a function declares it takes and gives - its
 //! slots, gathered in an [`Interface`] whose contract half is its
 //! [`Signature`] - and the values that travel through them. An input holds
 //! its semantics (its contract, its default) apart from how a UI edits it
 //! (its [`EditingSpec`]), and whether a wire may feed it ([`Wiring`]). A
-//! DataNode's pins carry the same default and editing spec until they switch
+//! HirNode's pins carry the same default and editing spec until they switch
 //! to slots. An interface may be generic, an input (a Bundle, or any
 //! colour) bound to the type wired into it when placed, an output the same as it or two Tables merged
 //! ([`BoundTypes`]: what a placement makes of it is one [`Placement`], which

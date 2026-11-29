@@ -9,23 +9,23 @@
 //!    the cleared far plane and cyan passes it.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{
-    DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnMeshPass,
+    HirInitialColorAttachment, HirInitialDepthStencilAttachment, HirMeshPass,
 };
-use compiler::image::DtnSquareRenderSize;
+use compiler::image::HirSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
-use isf::DtnSideBySide;
+use isf::HirSideBySide;
 use runtime::operations::{prelude::DtyImageSize, wgpu};
 use slots::Encoding;
 use slots::prelude::*;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
-    let render_size = graph.add_node(DtnSquareRenderSize::new());
+    let render_size = graph.add_node(HirSquareRenderSize::new());
 
     let depth_test_on = triangles_pass(
         &mut graph,
@@ -47,7 +47,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     )?;
 
     let side_by_side = {
-        let mut side_by_side = DtnSideBySide::new();
+        let mut side_by_side = HirSideBySide::new();
         side_by_side.add_image(depth_test_on.output_pin_named("color")?)?;
         side_by_side.add_image(no_comparison.output_pin_named("color")?)?;
         side_by_side.add_image(no_writes.output_pin_named("color")?)?;
@@ -66,27 +66,27 @@ enum DepthWrite {
 }
 
 fn triangles_pass(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     render_size: OutputPin<DtyImageSize>,
     depth_compare: wgpu::CompareFunction,
     depth_write: DepthWrite,
 ) -> Result<OutputPins> {
     let depth_stencil_attachment = {
-        let mut attachment = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);
+        let mut attachment = HirInitialDepthStencilAttachment::new(DEPTH_FORMAT);
         attachment.size.connect(render_size);
         graph.add_node(attachment)
     };
 
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
+            .connect(graph.add_node(HirConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
         graph.add_node(attachment)
     };
 
-    let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
+    let mut pass = HirMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
     pass.label = Some(format!(
         "Depth compare {depth_compare:?}, writes {}",
         match depth_write {

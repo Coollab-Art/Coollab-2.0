@@ -6,19 +6,19 @@
 use crate::Result;
 use crate::graph_tests::load_horizontal_pattern;
 use crate::graph_tests::one_invocation_per_pixel;
-use compiler::data_graph::*;
-use compiler::gpu_helpers::DtnAllInOneComputePass;
+use compiler::hir_graph::*;
+use compiler::gpu_helpers::HirAllInOneComputePass;
 use compiler::gpu_helpers::TextureReads;
 use compiler::ir::*;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     let image = load_horizontal_pattern(&mut graph);
-    let image_size = graph.add_node(DtnImageSize::new(image.clone()));
+    let image_size = graph.add_node(HirImageSize::new(image.clone()));
 
     let splatted = {
-        let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(COMPUTE_WGSL, TextureReads::NONE)?;
         one_invocation_per_pixel(&mut graph, &mut pass, image_size);
         pass.input_pin("canvas")?.connect(image)?;
         graph.add_node(pass)

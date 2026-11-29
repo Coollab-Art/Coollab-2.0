@@ -2,12 +2,12 @@
 //! unit's flat, executable `Function`, and the functions it calls. Each
 //! IrNode lowers to a `GeneratedNode` (`Lower`) - an operation appended to the
 //! ordered execution list, or an `Operand` read on reference: a constant, a
-//! value of the simulation's store, or one of the function's *parameters* (`DtnParameterDyn`,
+//! value of the simulation's store, or one of the function's *parameters* (`HirParameterDyn`,
 //! `Operand::Parameter`). A Bundle exists only until here: it lowers to its
 //! *parts*, the operands of its leaves (`SlotType::leaves`), a Bundle
 //! parameter, output or call argument to one per part. What the unit calls -
-//! a scene a `DtnCall` places, a gated container's body (a switcher scene, a
-//! state's seed, a `DtnMatchOption` case) - is a `Callee`, a unit
+//! a scene a `HirCall` places, a gated container's body (a switcher scene, a
+//! state's seed, a `HirMatchOption` case) - is a `Callee`, a unit
 //! compiled on its own, in a task of its own, and linked into the module. An
 //! unplugged pin is a codegen error. See `85-IrGraph and OpList.md` and
 //! `222-Flat Module.md`.
@@ -146,7 +146,7 @@ fn parameter_parts(nodes: &[IrNode]) -> Result<Vec<Range<usize>>> {
 }
 
 /// How codegen lowers one kind of IrNode into the function. Derived by
-/// `#[data_node(op = OpX)]` for an IrNode whose pins and config map field for
+/// `#[hir_node(op = OpX)]` for an IrNode whose pins and config map field for
 /// field onto its op; implemented in `lower.rs` for the IrNodes with logic of
 /// their own and for the operands. Every `IrNode` variant's payload implements
 /// it, so a new variant cannot be forgotten.

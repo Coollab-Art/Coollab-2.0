@@ -14,10 +14,10 @@
 //! must be pure red - the same endpoint check the ISF transition tests make.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{
-    DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment, NO_ANISOTROPY,
+    HirConstantSampler, HirFullscreenPass, HirInitialColorAttachment, NO_ANISOTROPY,
 };
 use compiler::ir::*;
 use compiler::pin::OutputPin;
@@ -31,10 +31,10 @@ use slots::{ClockRole, InheritedRole};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
-    let mut switcher = DtnSwitcher::new();
+    let mut switcher = HirSwitcher::new();
     let scene_index = scene_index_over_time(&mut graph)?;
     switcher.active_scene.connect(scene_index);
     for color in [
@@ -49,7 +49,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     switcher.set_transition(Some(Box::new(crossfade()?)));
     switcher
         .input_pin("transition_duration")?
-        .connect(graph.add_node(DtnConstant::new(NumberValue(0.25))))?;
+        .connect(graph.add_node(HirConstant::new(NumberValue(0.25))))?;
 
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
@@ -58,22 +58,22 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
 /// `floor(time * 2)`, as an Int - the scene changes every half second,
 /// which puts a switch inside a short test run.
-fn scene_index_over_time(graph: &mut DataGraph) -> Result<OutputPin<DtyInteger>> {
+fn scene_index_over_time(graph: &mut HirGraph) -> Result<OutputPin<DtyInteger>> {
     // TODO(Switcher) read `current_time`, now that a time can feed a math
     // expression (`WireReading::TimePointToNumber`): `frame_index / 30`
     // is the same at the tests' 60 frames per second.
     let frame_index = {
         let frame_index = graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex));
-        let mut convert = DtnConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
+        let mut convert = HirConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
         convert.input.connect(frame_index)?;
         graph.add_node(convert)
     };
     let index = {
-        let mut expression = DtnMathExpression::new("{frame_index} / 30");
+        let mut expression = HirMathExpression::new("{frame_index} / 30");
         expression.input_pin("frame_index")?.connect(frame_index)?;
         graph.add_node(expression)
     };
-    let mut to_int = DtnConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
+    let mut to_int = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
     to_int.conversion =
         ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Floor));
     to_int.input.connect(index)?;
@@ -81,12 +81,12 @@ fn scene_index_over_time(graph: &mut DataGraph) -> Result<OutputPin<DtyInteger>>
 }
 
 /// One scene: a single colour filling the render size.
-fn flat_color_scene(color: ColorValue) -> DataGraph {
-    let mut scene = DataGraph::new();
-    let mut flat_color = DtnFlatColorImage::new();
+fn flat_color_scene(color: ColorValue) -> HirGraph {
+    let mut scene = HirGraph::new();
+    let mut flat_color = HirFlatColorImage::new();
     flat_color
         .color
-        .connect(scene.add_node(DtnConstant::new(color)));
+        .connect(scene.add_node(HirConstant::new(color)));
     flat_color.size.connect(scene.render_size());
     let image = scene.add_node(flat_color);
     scene.set_output(image);
@@ -96,29 +96,29 @@ fn flat_color_scene(color: ColorValue) -> DataGraph {
 /// `(from, to, progress) -> image`, the signature every transition
 /// must have. The three parameters are the graph's input pins; the switcher
 /// supplies them per frame.
-fn crossfade() -> Result<DataGraph> {
-    let mut transition = DataGraph::new();
+fn crossfade() -> Result<HirGraph> {
+    let mut transition = HirGraph::new();
     let from = transition.add_parameter::<DtyColorImage>("from");
     let to = transition.add_parameter::<DtyColorImage>("to");
     let progress = transition.add_parameter::<DtyNumber>("progress");
     let render_size = transition.render_size();
 
-    let sampler = transition.add_node(DtnConstantSampler::new(
+    let sampler = transition.add_node(HirConstantSampler::new(
         SamplerFilter::Linear,
         MipmapMode::Off,
         NO_ANISOTROPY,
         SamplerAddressModes::default(),
     ));
     let attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(transition.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+            .connect(transition.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
         transition.add_node(attachment)
     };
 
-    let mut pass = DtnFullscreenPass::new(
+    let mut pass = HirFullscreenPass::new(
         include_str!("./crossfade.wgsl"),
         FORMAT,
         TextureReads::All(Accepts::only(Encoding::SRGB_U8_STRAIGHT)),

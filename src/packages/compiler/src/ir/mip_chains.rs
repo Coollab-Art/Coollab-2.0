@@ -6,7 +6,7 @@ use crate::encodings::{
     image_conversion, produced_encoding,
 };
 use crate::ir::{
-    BindingSlot, DtnConstant, DtnMipmapped, IrGraph, IrNode, TextureSampling, output_spec,
+    BindingSlot, HirConstant, HirMipmapped, IrGraph, IrNode, TextureSampling, output_spec,
 };
 use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress};
 use runtime::operations::prelude::{ClampedReading, MipmapMode};
@@ -14,7 +14,7 @@ use slots::prelude::{EnumValueBridge, ImageEncodingValue, Value};
 use slots::{Accepts, ColorLosses};
 use utils::{Error, OptionExt, Result, internal_error};
 
-/// Gives one `DtnMipmapped` to each image that some pass reads above level
+/// Gives one `HirMipmapped` to each image that some pass reads above level
 /// 0 in an encoding, its chain built in that encoding - the pass's
 /// conversion of that image, then, none other inserted before it - and
 /// binds it in the image's place wherever a pass samples that image in that
@@ -34,14 +34,14 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
             continue;
         }
         let (read, runtime_clamp_warning) = read;
-        let mut mipmapped = DtnMipmapped::new(&read.read_as.target);
+        let mut mipmapped = HirMipmapped::new(&read.read_as.target);
         mipmapped.image.connect(OutputPin::new_typed(
             read.image,
             output_spec(&graph.nodes, read.image)?.data_type,
         ))?;
         mipmapped
             .target
-            .connect(graph.add_atomic(DtnConstant::new(ImageEncodingValue(read.read_as.target))));
+            .connect(graph.add_atomic(HirConstant::new(ImageEncodingValue(read.read_as.target))));
         mipmapped.also_accepted = read.read_as.also_accepted.clone();
         mipmapped.losses = read.read_as.losses;
         mipmapped.runtime_clamp_warning = runtime_clamp_warning.clone();

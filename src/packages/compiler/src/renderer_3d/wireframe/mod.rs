@@ -1,6 +1,6 @@
-use crate::data_graph::{DataNode, TypedDataNode};
-use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass, TextureReads};
-use crate::ir::{DtnColorAttachment, DtnConstant, IrGraph};
+use crate::hir_graph::{HirNode, TypedHirNode};
+use crate::gpu_helpers::{HirInitialColorAttachment, HirMeshPass, TextureReads};
+use crate::ir::{HirColorAttachment, HirConstant, IrGraph};
 use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins};
 use crate::renderer_3d::connect_eye_pos;
 use crate::renderer_3d::model_parsing::MeshData;
@@ -17,21 +17,21 @@ use utils::Result;
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-/// One line-mode `DtnMeshPass` per mesh, each loading the previous pass's
+/// One line-mode `HirMeshPass` per mesh, each loading the previous pass's
 /// color, outputting the final image. No depth buffer - every edge shows through.
-#[derive(Debug, Clone, DataNode)]
-pub struct DtnWireframeRenderer {
+#[derive(Debug, Clone, HirNode)]
+pub struct HirWireframeRenderer {
     pub label: Option<String>,
-    #[data_node(inherited_role = InheritedRole::render_size())]
+    #[hir_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
     pub view_proj: InputPin<DtyMatrix4>,
     // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
-    #[data_node(accepts = Accepts::Any)]
+    #[hir_node(accepts = Accepts::Any)]
     pub eye_pos: InputPin<DtyPosition3D>,
     meshes: Vec<MeshData>,
 }
 
-impl DtnWireframeRenderer {
+impl HirWireframeRenderer {
     pub fn new(meshes: Vec<MeshData>) -> Self {
         Self {
             meshes,
@@ -39,13 +39,13 @@ impl DtnWireframeRenderer {
         }
     }
 
-    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::COLOR_IMAGE)]
     }
 }
 
-impl TypedDataNode for DtnWireframeRenderer {
+impl TypedHirNode for HirWireframeRenderer {
     type Outputs = Result<OutputPin<DtyColorImage>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
         let render_size = self.render_size.require_producer()?;
@@ -53,7 +53,7 @@ impl TypedDataNode for DtnWireframeRenderer {
         let eye_pos = self.eye_pos.require_producer()?;
 
         // Everything the meshes share, configured once and cloned per draw.
-        let mut pass_template = DtnMeshPass::new(
+        let mut pass_template = HirMeshPass::new(
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
             TextureReads::NONE,
@@ -73,7 +73,7 @@ impl TypedDataNode for DtnWireframeRenderer {
 
             let color_attachment = match &previous_pass {
                 Some(previous) => {
-                    let mut color = DtnColorAttachment::new();
+                    let mut color = HirColorAttachment::new();
                     color.image.connect(previous.output_pin_named("out")?)?;
                     graph.add_node(color)
                 }
@@ -105,10 +105,10 @@ fn initial_color_attachment(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPin<DtyColorAttachment>> {
-    let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+    let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
     attachment.size.connect(render_size);
     attachment
         .clear_color
-        .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+        .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
     graph.add_node(attachment)
 }

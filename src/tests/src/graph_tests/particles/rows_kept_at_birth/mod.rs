@@ -10,33 +10,33 @@
 //! current frame, would pair a weight with another row's position.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticleSources, ParticleTableSpawner,
+    Dimension, HirParticleSystem, MinRateFrom, ParticleSources, ParticleTableSpawner,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::table::DtnSortRows;
+use compiler::table::HirSortRows;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
 use slots::{Bundle, ElementRole, Member, Role, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let (rows, rows_table) = rows(&mut graph)?;
     let (first, first_table) = spawned(&mut graph, rows, rows_table, 1)?;
     let (second, second_table) = spawned(&mut graph, first, first_table, 2)?;
     let table_type = second.data_type();
     let read_back = {
-        let mut read_back = DtnReadBack::new(table_type.clone())?;
+        let mut read_back = HirReadBack::new(table_type.clone())?;
         read_back.data.connect(second)?;
         graph.add_node(read_back)
     };
     let kept = kept_table()?;
     let sorted = {
-        let mut sorted = DtnMatchOption::new(
+        let mut sorted = HirMatchOption::new(
             table_type.clone(),
             DataType::Slot(kept.slot_type()),
             Box::new(weights_and_positions(&second_table, table_type, &kept)?),
@@ -52,13 +52,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 /// A pool of no rule spawning a particle per row of `table`, of type `table_type`, at each frame,
 /// placed by the UiNode `counter`: its particle Table, and its type.
 fn spawned(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     table: OutputPin<TypedAtConstruction>,
     table_type: Table,
     counter: u64,
 ) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let spawner = NodeId::new(0, counter);
-    let mut system = DtnParticleSystem::new(
+    let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
             table_spawners: vec![ParticleTableSpawner {
@@ -91,24 +91,24 @@ fn kept_table() -> Result<Table> {
 /// The particle Table it is called with, of type `table`, sorted by `weight`, keeping only the
 /// columns of `kept`: the others - an `element_id`, an `age` - differ from one run to the next,
 /// with the order the GPU appends the particles in.
-fn weights_and_positions(table: &Table, table_type: DataType, kept: &Table) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
+fn weights_and_positions(table: &Table, table_type: DataType, kept: &Table) -> Result<HirGraph> {
+    let mut graph = HirGraph::new();
     let read_back = graph.add_parameter_dyn("table", table_type);
     let sorted = {
-        let mut sorted = DtnSortRows::new(table.clone());
+        let mut sorted = HirSortRows::new(table.clone());
         sorted.table.connect(read_back)?;
         sorted
             .key
-            .connect(graph.add_node(DtnConstant::new(TextValue("weight".to_owned()))));
+            .connect(graph.add_node(HirConstant::new(TextValue("weight".to_owned()))));
         sorted
             .descending
-            .connect(graph.add_node(DtnConstant::new(BoolValue(false))));
+            .connect(graph.add_node(HirConstant::new(BoolValue(false))));
         graph.add_node(sorted)
     };
-    let mut bundle = DtnBundle::new(Bundle::from(kept.clone()));
+    let mut bundle = HirBundle::new(Bundle::from(kept.clone()));
     for member in kept.members() {
         let column = {
-            let mut column = DtnBundleMember::new(Bundle::from(table.clone()), &member.id)?;
+            let mut column = HirBundleMember::new(Bundle::from(table.clone()), &member.id)?;
             column.bundle.connect(sorted.clone())?;
             graph.add_node(column)
         };
@@ -120,12 +120,12 @@ fn weights_and_positions(table: &Table, table_type: DataType, kept: &Table) -> R
 }
 
 /// A `table` of no row.
-fn empty(table: &Table) -> Result<DataGraph> {
+fn empty(table: &Table) -> Result<HirGraph> {
     super::no_rows(table)
 }
 
 /// The CSV's rows parsed into a Table, and its type.
-fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+fn rows(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let table = Table::new(
         vec![
             column("at", ValueType::Vector2, Some(ElementRole::Position))?,
@@ -133,10 +133,10 @@ fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)
         ],
         vec![],
     )?;
-    let mut parse = DtnParseCsv::new(table.clone())?;
+    let mut parse = HirParseCsv::new(table.clone())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
     Ok((graph.add_node(parse), table))
 }
 

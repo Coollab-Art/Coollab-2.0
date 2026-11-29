@@ -37,8 +37,8 @@ pub(crate) use conversions::{
 pub(crate) use produced::{ProducedEncodings, produced_encoding};
 
 use crate::convert::convert_implicitly;
-use crate::data_graph::DataNode;
-use crate::ir::{DtnCountFromInteger, IrGraph, IrNode, output_spec, place_mip_chains};
+use crate::hir_graph::HirNode;
+use crate::ir::{HirCountFromInteger, IrGraph, IrNode, output_spec, place_mip_chains};
 use crate::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction,
     is_integer_into_count, is_subtype_conversion,
@@ -156,7 +156,7 @@ type ValueConversionKey = (OutputPinAddress, DataType);
 /// which `connect` accepts (`is_subtype_conversion`: an integer into a
 /// number), through the `OpConvert` of that subtype, shared by every input
 /// converting one producer's output to one type, and each count wired an
-/// integer through a `DtnCountFromInteger` of its own, which names the pin
+/// integer through a `HirCountFromInteger` of its own, which names the pin
 /// in its user error. The runtime then receives exactly what each op and
 /// call declares.
 fn convert_subtypes(
@@ -187,7 +187,7 @@ fn convert_subtypes(
     }
     for (consumer, pin_index, pin_name, producer, target) in to_convert {
         let converted = if is_integer_into_count(&producer.data_type(), &target) {
-            let mut count = DtnCountFromInteger::new(pin_name);
+            let mut count = HirCountFromInteger::new(pin_name);
             count.integer.connect(producer.try_typed::<DtyInteger>()?);
             graph.add_node(count).into_output_pin()
         } else {
@@ -335,11 +335,11 @@ mod tests {
     use super::*;
     use crate::Callee;
     use crate::convert_image_with;
-    use crate::data_graph::DataGraph;
-    use crate::image::DtnLoadImage;
+    use crate::hir_graph::HirGraph;
+    use crate::image::HirLoadImage;
     use crate::ir::UpdateRate;
-    use crate::ir::{DtnBundle, DtnBundleMember};
-    use crate::ir::{DtnCall, DtnConstant, DtnParameterDyn, DtnResizeImage, DtnUninitializedImage};
+    use crate::ir::{HirBundle, HirBundleMember};
+    use crate::ir::{HirCall, HirConstant, HirParameterDyn, HirResizeImage, HirUninitializedImage};
     use crate::pin::IntoOutputPin;
     use crate::test_utils::codegen_blocking;
     use runtime::NodeId;
@@ -370,13 +370,13 @@ mod tests {
         ] {
             let mut graph = IrGraph::new();
             let image = uninitialized(&mut graph, arriving);
-            let mut resized = DtnResizeImage::new(image).unwrap();
+            let mut resized = HirResizeImage::new(image).unwrap();
             resized
                 .placement
-                .connect(graph.add_node(DtnConstant::new(ResizePlacement::Fit)));
+                .connect(graph.add_node(HirConstant::new(ResizePlacement::Fit)));
             resized
                 .filter
-                .connect(graph.add_node(DtnConstant::new(InterpolationFilter::Linear)));
+                .connect(graph.add_node(HirConstant::new(InterpolationFilter::Linear)));
             resized
                 .target_size
                 .connect(graph.test_render_size_parameter());
@@ -417,13 +417,13 @@ mod tests {
             panic!("a Bundle contract is a Bundle");
         };
         let callee = {
-            let mut graph = DataGraph::new();
-            let parameter = graph.add_node(DtnParameterDyn::new(
+            let mut graph = HirGraph::new();
+            let parameter = graph.add_node(HirParameterDyn::new(
                 0,
                 DataType::Slot(SlotType::bundle(bundle.clone())),
             ));
             let mut linear =
-                DtnBundleMember::new(bundle.clone(), &SlotId::new("linear").unwrap()).unwrap();
+                HirBundleMember::new(bundle.clone(), &SlotId::new("linear").unwrap()).unwrap();
             linear.bundle.connect(parameter).unwrap();
             let linear = graph.add_node(linear);
             graph.set_output(linear);
@@ -443,13 +443,13 @@ mod tests {
         };
 
         let mut graph = IrGraph::new();
-        let mut produced = DtnBundle::new(bundle);
+        let mut produced = HirBundle::new(bundle);
         for id in ["linear", "srgb"] {
             let image = uninitialized(&mut graph, Encoding::SRGB_U8_STRAIGHT);
             produced.input_pin(id).unwrap().connect(image).unwrap();
         }
         let produced = graph.add_node(produced);
-        let mut call = DtnCall::new(
+        let mut call = HirCall::new(
             "call",
             &interface,
             &BoundTypes::default(),
@@ -480,13 +480,13 @@ mod tests {
     }
 
     fn resized(graph: &mut IrGraph, image: impl IntoOutputPin) -> OutputPin<TypedAtConstruction> {
-        let mut resized = DtnResizeImage::new(image).unwrap();
+        let mut resized = HirResizeImage::new(image).unwrap();
         resized
             .placement
-            .connect(graph.add_node(DtnConstant::new(ResizePlacement::Fit)));
+            .connect(graph.add_node(HirConstant::new(ResizePlacement::Fit)));
         resized
             .filter
-            .connect(graph.add_node(DtnConstant::new(InterpolationFilter::Linear)));
+            .connect(graph.add_node(HirConstant::new(InterpolationFilter::Linear)));
         resized
             .target_size
             .connect(graph.test_render_size_parameter());
@@ -548,14 +548,14 @@ mod tests {
             functions: Vec::new(),
         };
         let callee = {
-            let mut graph = DataGraph::new();
-            let parameter = graph.add_node(DtnParameterDyn::new(0, DataType::COLOR_IMAGE));
+            let mut graph = HirGraph::new();
+            let parameter = graph.add_node(HirParameterDyn::new(0, DataType::COLOR_IMAGE));
             graph.set_output(parameter);
             Callee::compiling("passes its image", graph)
         };
         let mut graph = IrGraph::new();
         let image = image(&mut graph);
-        let mut call = DtnCall::new(
+        let mut call = HirCall::new(
             "call",
             &interface,
             &BoundTypes::default(),
@@ -666,10 +666,10 @@ mod tests {
         let shown_of = |pixels| {
             let (graph, _) = converted_reading_of(
                 |graph| {
-                    let mut file = DtnLoadImage::new();
+                    let mut file = HirLoadImage::new();
                     file.pixels = pixels;
                     file.path
-                        .connect(graph.add_node(DtnConstant::new(PathValue::new("a.png"))));
+                        .connect(graph.add_node(HirConstant::new(PathValue::new("a.png"))));
                     graph.add_node(file).unwrap()
                 },
                 srgb_straight(NormalizedWidth::U8, AcceptedRange::Overshoot),
@@ -744,14 +744,14 @@ mod tests {
             functions: Vec::new(),
         };
         let callee = {
-            let mut graph = DataGraph::new();
-            let parameter = graph.add_node(DtnParameterDyn::new(0, DataType::COLOR_IMAGE));
+            let mut graph = HirGraph::new();
+            let parameter = graph.add_node(HirParameterDyn::new(0, DataType::COLOR_IMAGE));
             graph.set_output(parameter);
             Callee::compiling("passes its image", graph)
         };
         let mut graph = IrGraph::new();
         let image = uninitialized(&mut graph, Encoding::SRGB_U8_STRAIGHT);
-        let mut call = DtnCall::new(
+        let mut call = HirCall::new(
             "call",
             &interface,
             &BoundTypes::default(),
@@ -822,13 +822,13 @@ mod tests {
         };
         interface.signature().verify().unwrap();
         let callee = {
-            let mut graph = DataGraph::new();
-            let image = graph.add_node(DtnParameterDyn::new(0, DataType::COLOR_IMAGE));
-            graph.add_node(DtnParameterDyn::new(1, DataType::COLOR_IMAGE));
+            let mut graph = HirGraph::new();
+            let image = graph.add_node(HirParameterDyn::new(0, DataType::COLOR_IMAGE));
+            graph.add_node(HirParameterDyn::new(1, DataType::COLOR_IMAGE));
             graph.set_output(image);
             Callee::compiling("masks its image", graph)
         };
-        let mut call = DtnCall::new(
+        let mut call = HirCall::new(
             "join",
             &interface,
             &BoundTypes::default(),
@@ -842,7 +842,7 @@ mod tests {
     }
 
     fn uninitialized(graph: &mut IrGraph, encoding: Encoding) -> OutputPin<TypedAtConstruction> {
-        let mut image = DtnUninitializedImage::new(encoding).unwrap();
+        let mut image = HirUninitializedImage::new(encoding).unwrap();
         image.size.connect(graph.test_render_size_parameter());
         graph.add_node(image)
     }
@@ -901,10 +901,10 @@ mod tests {
             |graph| {
                 let image = uninitialized(graph, Encoding::SRGB_U8_STRAIGHT);
                 let mask = {
-                    let mut file = DtnLoadImage::new();
+                    let mut file = HirLoadImage::new();
                     file.pixels = FilePixels::Color;
                     file.path
-                        .connect(graph.add_node(DtnConstant::new(PathValue::new("a.exr"))));
+                        .connect(graph.add_node(HirConstant::new(PathValue::new("a.exr"))));
                     graph.add_node(file).unwrap()
                 };
                 joining_call(graph, image, mask)
@@ -945,14 +945,14 @@ mod tests {
             functions: Vec::new(),
         };
         let callee = {
-            let mut graph = DataGraph::new();
-            let first = graph.add_node(DtnParameterDyn::new(0, DataType::RADIANCE_IMAGE));
-            graph.add_node(DtnParameterDyn::new(1, DataType::RADIANCE_IMAGE));
+            let mut graph = HirGraph::new();
+            let first = graph.add_node(HirParameterDyn::new(0, DataType::RADIANCE_IMAGE));
+            graph.add_node(HirParameterDyn::new(1, DataType::RADIANCE_IMAGE));
             graph.set_output(first);
             Callee::compiling("blends", graph)
         };
         let mut graph = IrGraph::new();
-        let mut call = DtnCall::new(
+        let mut call = HirCall::new(
             "call",
             &interface,
             &BoundTypes::default(),
@@ -1002,10 +1002,10 @@ mod tests {
             panic!("a Bundle contract is a Bundle");
         };
         let callee = {
-            let mut graph = DataGraph::new();
-            let parameter = graph.add_node(DtnParameterDyn::new(0, numbers_type.clone()));
+            let mut graph = HirGraph::new();
+            let parameter = graph.add_node(HirParameterDyn::new(0, numbers_type.clone()));
             let mut a =
-                DtnBundleMember::with_optional(bundle, &SlotId::new("a").unwrap(), true).unwrap();
+                HirBundleMember::with_optional(bundle, &SlotId::new("a").unwrap(), true).unwrap();
             a.bundle.connect(parameter).unwrap();
             let a = graph.add_node(a);
             graph.set_output(a);
@@ -1025,8 +1025,8 @@ mod tests {
         };
 
         let mut graph = IrGraph::new();
-        let numbers = graph.add_node(DtnParameterDyn::new(0, numbers_type));
-        let mut call = DtnCall::new(
+        let numbers = graph.add_node(HirParameterDyn::new(0, numbers_type));
+        let mut call = HirCall::new(
             "call",
             &interface,
             &BoundTypes::default(),

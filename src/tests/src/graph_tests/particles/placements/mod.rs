@@ -7,10 +7,10 @@
 
 use crate::Result;
 use compiler::Callee;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use coollab_formats::read_particle_rule;
@@ -23,22 +23,22 @@ use slots::{
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     placements()
 }
 
 /// The same placements again, in the same process: they draw the same numbers.
-pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
     placements()
 }
 
-fn placements() -> Result<Box<dyn ErasedDataNode>> {
+fn placements() -> Result<Box<dyn ErasedHirNode>> {
     let (scene, interface, particle_table) = scene()?;
     let callee = Callee::compiling("a particle scene", scene);
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let mut placed = Vec::new();
     for counter in [1, 2] {
-        let mut call = DtnCall::new(
+        let mut call = HirCall::new(
             "particles",
             &interface,
             &BoundTypes::default(),
@@ -67,13 +67,13 @@ fn placements() -> Result<Box<dyn ErasedDataNode>> {
         Vec::new(),
     )?;
     let side_by_side = {
-        let mut table = DtnBundle::new(Bundle::clone(&both));
+        let mut table = HirBundle::new(Bundle::clone(&both));
         for (column, particles, read) in [
             (&element_id.id, &placed[0], &element_id.id),
             (&SlotId::new("first")?, &placed[0], &lifetime.id),
             (&SlotId::new("second")?, &placed[1], &lifetime.id),
         ] {
-            let mut member = DtnBundleMember::new(Bundle::clone(&particle_table), read)?;
+            let mut member = HirBundleMember::new(Bundle::clone(&particle_table), read)?;
             member.bundle.connect(particles.clone())?;
             table
                 .input_pin(column.as_str())?
@@ -83,12 +83,12 @@ fn placements() -> Result<Box<dyn ErasedDataNode>> {
     };
     let both_type = DataType::Slot(both.slot_type());
     let read_back = {
-        let mut read_back = DtnReadBack::new(both_type.clone())?;
+        let mut read_back = HirReadBack::new(both_type.clone())?;
         read_back.data.connect(side_by_side)?;
         graph.add_node(read_back)
     };
     let drawn = {
-        let mut drawn = DtnMatchOption::new(
+        let mut drawn = HirMatchOption::new(
             both_type.clone(),
             both_type.clone(),
             Box::new(passed_through(both_type)),
@@ -103,10 +103,10 @@ fn placements() -> Result<Box<dyn ErasedDataNode>> {
 
 /// The particle scene: four points, each drawing its lifetime at its birth; its interface, the
 /// roles it reads in and its particle Table out; and that Table.
-fn scene() -> Result<(DataGraph, Interface, Table)> {
-    let mut scene = DataGraph::new();
+fn scene() -> Result<(HirGraph, Interface, Table)> {
+    let mut scene = HirGraph::new();
     let (points, table) = points(&mut scene)?;
-    let mut system = DtnParticleSystem::new(
+    let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
             rules: vec![ParticleRuleInstance {
@@ -139,8 +139,8 @@ fn scene() -> Result<(DataGraph, Interface, Table)> {
 }
 
 /// What it is called with.
-fn passed_through(data_type: DataType) -> DataGraph {
-    let mut graph = DataGraph::new();
+fn passed_through(data_type: DataType) -> HirGraph {
+    let mut graph = HirGraph::new();
     let table = graph.add_parameter_dyn("table", data_type);
     graph.set_output(table);
     graph
@@ -148,7 +148,7 @@ fn passed_through(data_type: DataType) -> DataGraph {
 
 /// `table` with no row, which stands in until the readback lands: never in a test, which awaits
 /// it.
-fn empty(table: Table) -> Result<DataGraph> {
+fn empty(table: Table) -> Result<HirGraph> {
     super::no_rows(&table)
 }
 
@@ -171,7 +171,7 @@ fn init() -> InitOut {
 
 /// Four points, parsed from a CSV, and their Table's type.
 fn points(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
 ) -> Result<(
     compiler::pin::OutputPin<compiler::pin::TypedAtConstruction>,
     Table,
@@ -184,10 +184,10 @@ fn points(
         }],
         vec![],
     )?;
-    let mut parse = DtnParseCsv::new(table.clone())?;
+    let mut parse = HirParseCsv::new(table.clone())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
     Ok((graph.add_node(parse), table))
 }
 

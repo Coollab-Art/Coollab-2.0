@@ -10,16 +10,16 @@
 //! colour, the normals are seen through a view mapping them into [0, 1].
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{
-    DtnConstantSampler, DtnDepthToImage, DtnFullscreenPass, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY,
+    HirConstantSampler, HirDepthToImage, HirFullscreenPass, HirInitialColorAttachment,
+    HirInitialDepthStencilAttachment, HirMeshPass, NO_ANISOTROPY,
 };
-use compiler::image::DtnSquareRenderSize;
+use compiler::image::HirSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
-use isf::DtnSideBySide;
+use isf::HirSideBySide;
 use runtime::operations::prelude::{
     DtyColorImage, DtyImageSize, IndexData, MipmapMode, SamplerAddressModes, SamplerFilter,
 };
@@ -27,15 +27,15 @@ use runtime::operations::wgpu;
 use slots::prelude::*;
 use slots::{Accepts, CoordinateSpace, DirectionStorage, Encoding, FloatWidth, NormalizedWidth};
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
-    let render_size = graph.add_node(DtnSquareRenderSize::new());
+    let render_size = graph.add_node(HirSquareRenderSize::new());
     let gbuffer_pass = gbuffer_pass(&mut graph, render_size)?;
     let lighting_pass = lighting_pass(&mut graph, render_size, &gbuffer_pass)?;
 
     let depth_image = {
-        let mut depth_image = DtnDepthToImage::new();
+        let mut depth_image = HirDepthToImage::new();
         depth_image
             .depth
             .connect(gbuffer_pass.output_pin_named("depth")?)?;
@@ -45,7 +45,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let normal_view = normal_view(&mut graph, render_size, &gbuffer_pass)?;
 
     let side_by_side = {
-        let mut side_by_side = DtnSideBySide::new();
+        let mut side_by_side = HirSideBySide::new();
         side_by_side.add_image(lighting_pass);
         side_by_side.add_image(gbuffer_pass.output_pin_named("albedo")?)?;
         side_by_side.add_image(normal_view);
@@ -56,28 +56,28 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> Result<OutputPins> {
+fn gbuffer_pass(graph: &mut HirGraph, render_size: OutputPin<DtyImageSize>) -> Result<OutputPins> {
     let (vertices, indices) = cube_mesh();
 
     let depth_stencil_attachment = {
-        let mut attachment = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);
+        let mut attachment = HirInitialDepthStencilAttachment::new(DEPTH_FORMAT);
         attachment.size.connect(render_size);
         graph.add_node(attachment)
     };
 
-    let make_transparent_color_attachment = |graph: &mut DataGraph, encoding| {
-        let mut attachment = DtnInitialColorAttachment::new(encoding).unwrap();
+    let make_transparent_color_attachment = |graph: &mut HirGraph, encoding| {
+        let mut attachment = HirInitialColorAttachment::new(encoding).unwrap();
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
         graph.add_node(attachment)
     };
     let albedo_color_attachment =
         make_transparent_color_attachment(graph, Encoding::SRGB_U8_STRAIGHT);
     let normal_color_attachment = make_transparent_color_attachment(graph, MAPPED_NORMALS);
 
-    let mut pass = DtnMeshPass::new(
+    let mut pass = HirMeshPass::new(
         include_str!("./gbuffer_vertex.wgsl"),
         include_str!("./gbuffer_fragment.wgsl"),
         TextureReads::NONE,
@@ -107,19 +107,19 @@ fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> 
 }
 
 fn lighting_pass(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     render_size: OutputPin<DtyImageSize>,
     gbuffer_pass: &OutputPins,
 ) -> Result<OutputPin<DtyColorImage>> {
     // The final pass resolves the G-buffer 1:1, so it never minifies and has no use for the mip chain.
-    let sampler = graph.add_node(DtnConstantSampler::new(
+    let sampler = graph.add_node(HirConstantSampler::new(
         SamplerFilter::Linear,
         MipmapMode::Off,
         NO_ANISOTROPY,
         SamplerAddressModes::default(),
     ));
 
-    let mut pass = DtnFullscreenPass::new(
+    let mut pass = HirFullscreenPass::new(
         include_str!("./lighting_fragment.wgsl"),
         wgpu::TextureFormat::Rgba8Unorm,
         TextureReads::ByName(vec![
@@ -131,11 +131,11 @@ fn lighting_pass(
         ]),
     )?;
     pass.label = Some("Lighting Pass".into());
-    let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+    let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
     attachment.size.connect(render_size);
     attachment
         .clear_color
-        .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+        .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
     pass.color_attachment.connect(graph.add_node(attachment));
     pass.input_pin("t_albedo")?
         .connect(gbuffer_pass.output_pin_named("albedo")?)?;
@@ -148,11 +148,11 @@ fn lighting_pass(
 /// The normal target as a colour where the albedo says a surface was drawn,
 /// transparent elsewhere.
 fn normal_view(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     render_size: OutputPin<DtyImageSize>,
     gbuffer_pass: &OutputPins,
 ) -> Result<OutputPin<DtyColorImage>> {
-    let mut pass = DtnFullscreenPass::new(
+    let mut pass = HirFullscreenPass::new(
         include_str!("./normal_view_fragment.wgsl"),
         wgpu::TextureFormat::Rgba8Unorm,
         TextureReads::ByName(vec![
@@ -164,11 +164,11 @@ fn normal_view(
         ]),
     )?;
     pass.label = Some("Normal View".into());
-    let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+    let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
     attachment.size.connect(render_size);
     attachment
         .clear_color
-        .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+        .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
     pass.color_attachment.connect(graph.add_node(attachment));
     pass.input_pin("t_albedo")?
         .connect(gbuffer_pass.output_pin_named("albedo")?)?;

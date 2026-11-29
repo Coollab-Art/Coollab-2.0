@@ -3,16 +3,16 @@
 //! triangle topology the same buffer would fill a solid shape instead.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
-use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
+use compiler::gpu_helpers::{HirInitialColorAttachment, HirMeshPass};
 use compiler::ir::*;
 use runtime::operations::wgpu;
 use slots::Encoding;
 use slots::prelude::*;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     let vertices = vec![
         0.0f32, 0.5, 0.0, // top
@@ -24,16 +24,16 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let render_size = graph.render_size();
 
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
+            .connect(graph.add_node(HirConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
         graph.add_node(attachment)
     };
 
     let mesh_pass = {
-        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
+        let mut pass = HirMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
         pass.primitive_state.topology = wgpu::PrimitiveTopology::LineStrip;
         pass.add_color_target(
             "color",

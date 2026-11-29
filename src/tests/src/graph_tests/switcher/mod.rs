@@ -1,4 +1,4 @@
-//! Graph tests for `DtnSwitcher` - the Launchpad node, which picks one of
+//! Graph tests for `HirSwitcher` - the Launchpad node, which picks one of
 //! several scenes and optionally crossfades between them.
 //!
 //! `selects_scene` covers the selection itself, including the modulo wrap an

@@ -1,11 +1,11 @@
-//! `DtnResizeImage` targeting a *constant* `ImageSize` pin rather than the render
+//! `HirResizeImage` targeting a *constant* `ImageSize` pin rather than the render
 //! size. The root's fit then upscales that small image back up, so the
 //! result is visibly blocky where `resize_image` is not - which is the point:
 //! the target size is an ordinary pin, not secretly the render size.
 
 use crate::Result;
-use compiler::data_graph::*;
-use compiler::image::DtnLoadImage;
+use compiler::hir_graph::*;
+use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::*;
@@ -13,12 +13,12 @@ use slots::EditingSpec;
 use slots::prelude::*;
 use utils::ImageSize;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     let source = path_input(&mut graph, "source", SOURCE_HORIZONTAL);
     let load_image = {
-        let mut load_image = DtnLoadImage::new();
+        let mut load_image = HirLoadImage::new();
         load_image.label = Some("test pattern".into());
         load_image.path.connect(source);
         graph.add_node(load_image)
@@ -34,10 +34,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         InterpolationFilter::Nearest.to_value(),
         InterpolationFilter::editing_spec(),
     );
-    let target_size = graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize::new(32, 24)?)));
+    let target_size = graph.add_node(HirConstant::new(ImageSizeValue(ImageSize::new(32, 24)?)));
 
     let resize_image = {
-        let mut resize = DtnResizeImage::new(load_image)?;
+        let mut resize = HirResizeImage::new(load_image)?;
         resize.placement.connect(placement);
         resize.filter.connect(filter);
         resize.target_size.connect(target_size);
@@ -50,7 +50,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
 /// An input of the test's root, a path at `path` unless a variant gives
 /// another.
-fn path_input(graph: &mut DataGraph, name: &str, path: &str) -> OutputPin<DtyPath> {
+fn path_input(graph: &mut HirGraph, name: &str, path: &str) -> OutputPin<DtyPath> {
     graph.add_parameter_with_default(
         name,
         Value::Path(PathValue::new(path)),

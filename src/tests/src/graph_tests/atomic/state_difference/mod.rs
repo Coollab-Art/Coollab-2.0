@@ -1,30 +1,30 @@
 //! End-to-end exercise of an image state's read/write split: a producer (a disk
-//! moving left->right with `iFrame`) is written by `DtnStateWrite`, and an ISF
+//! moving left->right with `iFrame`) is written by `HirStateWrite`, and an ISF
 //! shader with two image inputs outputs the difference between the current frame
-//! (the producer directly) and `DtnStateRead(steps_ago = 1)` (last frame). The
+//! (the producer directly) and `HirStateRead(steps_ago = 1)` (last frame). The
 //! result is the disk's moving edges (two crescents) - which only renders right
 //! if the read serves the genuine previous frame. The first frame (no last frame
 //! yet, differenced against the transparent seed) shows the whole disk.
 
 use crate::Result;
 use compiler::BoundSlots;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::UpdateRate;
 use compiler::ir::*;
 use isf::IsfSource;
 use runtime::operations::prelude::{DtyColorImage, StateId};
 use scene_format::{CallableScene, SceneHashes, SceneId};
-use shadertoy::DtnShadertoy;
+use shadertoy::HirShadertoy;
 use slots::prelude::*;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     // Producer: a white disk on black background, its centre moving left->right with iFrame.
-    let moving_disk = graph.add_node(DtnShadertoy::new(
+    let moving_disk = graph.add_node(HirShadertoy::new(
         r"
     void mainImage(out vec4 color, in vec2 fragCoord) {
     vec2 uv = fragCoord / iResolution.y;
@@ -42,17 +42,17 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         flat_color_initial(ColorValue::TRANSPARENT),
     );
     {
-        let mut write = DtnStateWrite::new(&state);
+        let mut write = HirStateWrite::new(&state);
         write.next.connect(moving_disk);
         graph.add_node(write);
     }
 
     // Read last frame.
     let previous_frame = {
-        let mut previous_frame = DtnStateRead::new(&state);
+        let mut previous_frame = HirStateRead::new(&state);
         previous_frame
             .steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
         graph.add_node(previous_frame)
     };
 

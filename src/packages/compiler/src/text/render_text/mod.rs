@@ -1,8 +1,8 @@
-use crate::data_graph::{DataNode, TypedDataNode};
+use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::gpu_helpers::{
-    DtnConstantSampler, DtnInitialColorAttachment, DtnMeshPass, NO_ANISOTROPY, TextureReads,
+    HirConstantSampler, HirInitialColorAttachment, HirMeshPass, NO_ANISOTROPY, TextureReads,
 };
-use crate::ir::{DtnConstant, DtnTextMesher, IrGraph};
+use crate::ir::{HirConstant, HirTextMesher, IrGraph};
 use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{
     DataType, DtyColorImage, DtyGlyphInfoMap, DtyImageSize, DtyTextLayout, MipmapMode,
@@ -36,40 +36,40 @@ const VERTEX_COLOR_ENCODING: Encoding = Encoding::Color {
 
 /// Draws a shaped text into a transparent image of `render_size`: one atlas-sampled
 /// quad per glyph, alpha-blended, with each glyph's translation, scale and
-/// rotation already baked into the geometry by `DtnTextMesher`.
+/// rotation already baked into the geometry by `HirTextMesher`.
 ///
 /// Takes the atlas's two outputs separately because that is what its two
 /// consumers want - the mesher reads the uv rects, the pass binds the bitmap.
 /// See `164-Text Rendering as IR Nodes.md`.
-#[derive(Debug, Clone, DataNode)]
-pub struct DtnRenderText {
+#[derive(Debug, Clone, HirNode)]
+pub struct HirRenderText {
     pub label: Option<String>,
     pub layout: InputPin<DtyTextLayout>,
     pub glyph_info: InputPin<DtyGlyphInfoMap>,
     /// The atlas bitmap, sampled per glyph.
-    #[data_node(accepts = Accepts::only(COLOR_ENCODING))]
+    #[hir_node(accepts = Accepts::only(COLOR_ENCODING))]
     pub atlas: InputPin<DtyColorImage>,
-    #[data_node(inherited_role = InheritedRole::render_size())]
+    #[hir_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
 }
 
-impl DtnRenderText {
+impl HirRenderText {
     pub fn new() -> Self {
         Self::default()
     }
 
-    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::COLOR_IMAGE)]
     }
 }
 
-impl TypedDataNode for DtnRenderText {
+impl TypedHirNode for HirRenderText {
     type Outputs = Result<OutputPin<DtyColorImage>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
         let render_size = self.render_size.require_producer()?;
 
-        let mut pass = DtnMeshPass::new(
+        let mut pass = HirMeshPass::new(
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
             // Filtered and tinted as light: the compiler converts it.
@@ -78,7 +78,7 @@ impl TypedDataNode for DtnRenderText {
         pass.declare_vertex_attribute("color", VERTEX_COLOR_ENCODING)?;
 
         let geometry = {
-            let mut mesher = DtnTextMesher::new(VERTEX_COLOR_ENCODING);
+            let mut mesher = HirTextMesher::new(VERTEX_COLOR_ENCODING);
             mesher.layout.connect(self.layout.require_producer()?);
             mesher
                 .glyph_info
@@ -88,12 +88,12 @@ impl TypedDataNode for DtnRenderText {
         };
 
         let color_attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(COLOR_ENCODING)?;
+            let mut attachment = HirInitialColorAttachment::new(COLOR_ENCODING)?;
             attachment.size.connect(render_size);
             // Transparent, so the text composites over whatever it is drawn onto.
             attachment
                 .clear_color
-                .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+                .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
 
@@ -126,7 +126,7 @@ impl TypedDataNode for DtnRenderText {
             pass.input_pin("s_atlas")?.connect(graph.add_node(
                 // Linear, unmipped: the atlas is sampled roughly 1:1 and holds
                 // tightly packed glyphs, so a mip chain would bleed neighbours in.
-                DtnConstantSampler::new(
+                HirConstantSampler::new(
                     SamplerFilter::Linear,
                     MipmapMode::Off,
                     NO_ANISOTROPY,
@@ -177,6 +177,6 @@ mod tests {
     /// than an empty render.
     #[test]
     fn an_unwired_pin_errs() {
-        assert!(IrGraph::new().add_node(DtnRenderText::new()).is_err());
+        assert!(IrGraph::new().add_node(HirRenderText::new()).is_err());
     }
 }

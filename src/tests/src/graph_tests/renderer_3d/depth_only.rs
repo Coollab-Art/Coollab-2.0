@@ -1,30 +1,30 @@
 //! A pass with a depth attachment and **no color attachments** - the shape a
 //! shadow map or a depth prepass takes, and the only test that builds a pipeline
-//! whose fragment stage returns nothing. `DtnDepthToImage` turns the resulting
+//! whose fragment stage returns nothing. `HirDepthToImage` turns the resulting
 //! depth texture into grayscale so the snapshot has something to compare: the
 //! cleared far plane is white, and the two triangles read as distinct grays
 //! because each wrote its own depth.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
-use compiler::gpu_helpers::{DtnDepthToImage, DtnInitialDepthStencilAttachment, DtnMeshPass};
+use compiler::gpu_helpers::{HirDepthToImage, HirInitialDepthStencilAttachment, HirMeshPass};
 use compiler::ir::*;
 use runtime::operations::wgpu;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     let render_size = graph.render_size();
 
     let depth_stencil_attachment = {
-        let mut attachment = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);
+        let mut attachment = HirInitialDepthStencilAttachment::new(DEPTH_FORMAT);
         attachment.size.connect(render_size);
         graph.add_node(attachment)
     };
 
     let depth_pass = {
-        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
+        let mut pass = HirMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
         pass.label = Some("Depth-Only Pass".into());
         pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
         pass.set_depth_stencil_attachment(depth_stencil_attachment);
@@ -38,7 +38,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let depth_image = {
-        let mut depth_image = DtnDepthToImage::new();
+        let mut depth_image = HirDepthToImage::new();
         depth_image
             .depth
             .connect(depth_pass.output_pin_named("depth")?)?;

@@ -1,33 +1,33 @@
-//! `DtnParticleSprites`'s `hardness`, the root's input each variant gives: at 0 each disk fades
+//! `HirParticleSprites`'s `hardness`, the root's input each variant gives: at 0 each disk fades
 //! from its centre to its edge, at 1 it is solid up to its edge, anti-aliased over about a pixel.
 //! The disks range from a few pixels to a quarter of the image's height across, so both the
 //! smallest and the largest show the difference; the two overlapping ones add up their light.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
-use compiler::particles::{DtnParticleSprites, SpriteShape};
+use compiler::particles::{HirParticleSprites, SpriteShape};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::*;
 use slots::{EditingSpec, ElementRole, Member, Role, SlotType, Table, ValueType};
 use std::sync::Arc;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let hardness = graph.add_parameter_with_default::<DtyNormalized>(
         "hardness",
-        Value::Normalized(DtnParticleSprites::DEFAULT_HARDNESS),
+        Value::Normalized(HirParticleSprites::DEFAULT_HARDNESS),
         EditingSpec::default(),
     );
     let (points, table) = points(&mut graph)?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(table)?;
+        let mut sprites = HirParticleSprites::new(table)?;
         sprites.particles.connect(points)?;
         sprites.hardness.connect(hardness);
         sprites
             .shape
-            .connect(graph.add_node(DtnConstant::new(SpriteShape::default())));
+            .connect(graph.add_node(HirConstant::new(SpriteShape::default())));
         graph.add_node(sprites)
     };
     graph.set_output(sprites);
@@ -35,7 +35,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// `CSV` parsed into a Table, its columns playing the roles they are named after, and its type.
-fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |role: ElementRole, kind| -> Result<Member> {
         Ok(Member {
             id: role.slot_id(),
@@ -50,10 +50,10 @@ fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Tabl
         ],
         vec![],
     )?;
-    let mut parse = DtnParseCsv::new(table.clone())?;
+    let mut parse = HirParseCsv::new(table.clone())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
     Ok((graph.add_node(parse), table))
 }
 

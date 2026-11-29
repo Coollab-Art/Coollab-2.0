@@ -1,7 +1,7 @@
 use crate::Callee;
 use crate::compile::BodySignature;
-use crate::data_graph::{DataGraph, ErasedDataNode};
-use crate::ir::{DtnConstant, DtnStateRead, DtnStateReadDyn, DtnStateWrite, DtnStateWriteDyn};
+use crate::hir_graph::{HirGraph, ErasedHirNode};
+use crate::ir::{HirConstant, HirStateRead, HirStateReadDyn, HirStateWrite, HirStateWriteDyn};
 use crate::pin::{InputPin, OutputPin, StaticPinKind, TypedAtConstruction};
 use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
@@ -11,9 +11,9 @@ use slots::{Accepts, EditingSpec, Encoding, Shape, LeafType, SlotType};
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
-/// A state holding a `T`, as the DataNodes reaching it declare it: what codegen
+/// A state holding a `T`, as the HirNodes reaching it declare it: what codegen
 /// collects into the function's `StateDeclaration`. Build one and hand it to
-/// the state's `DtnStateRead`s and its `DtnStateWrite`, so they cannot
+/// the state's `HirStateRead`s and its `HirStateWrite`, so they cannot
 /// disagree. See `227-State Node.md` and `275-State Seeds.md`.
 #[derive(Derivative)]
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
@@ -25,7 +25,7 @@ pub struct StateSpec<T: WithDataType> {
     /// The generator giving the state's value before anything was written
     /// with the seed arguments it has now - a unit of its own, compiled on its
     /// own. Signature: the seed arguments' types, one `T` out. Shared by
-    /// every DataNode built from this spec, so codegen compiles it once.
+    /// every HirNode built from this spec, so codegen compiles it once.
     pub seed: Callee,
     /// What the seed is called with, which every read and the write of the
     /// state are wired to: their key changing re-seeds the state
@@ -43,7 +43,7 @@ impl<T: WithDataType> StateSpec<T> {
     pub fn new(
         id: StateId,
         history_depth: NonZeroUsize,
-        seed: impl ErasedDataNode + 'static,
+        seed: impl ErasedHirNode + 'static,
     ) -> Self {
         Self::with_seed_arguments(id, history_depth, seed, Vec::new())
     }
@@ -54,7 +54,7 @@ impl<T: WithDataType> StateSpec<T> {
     pub fn with_seed_arguments(
         id: StateId,
         history_depth: NonZeroUsize,
-        seed: impl ErasedDataNode + 'static,
+        seed: impl ErasedHirNode + 'static,
         seed_arguments: Vec<OutputPin<TypedAtConstruction>>,
     ) -> Self {
         Self {
@@ -91,7 +91,7 @@ impl<T: WithDataType> StateSpec<T> {
         seed_argument_pins(&self.seed_arguments)
     }
 
-    /// The spec with `T` erased to a runtime `DataType`, as the erased DataNodes
+    /// The spec with `T` erased to a runtime `DataType`, as the erased HirNodes
     /// hold it.
     pub fn erase(self) -> StateSpecDyn {
         StateSpecDyn {
@@ -107,23 +107,23 @@ impl<T: WithDataType> StateSpec<T> {
 
 impl<T: WithDataType + StaticPinKind + 'static> StateSpec<T> {
     /// Adds to `graph` a read of the state, `steps_ago` a constant.
-    pub fn read(&self, graph: &mut DataGraph, steps_ago: i64) -> OutputPin<T> {
-        let mut read = DtnStateRead::new(self);
+    pub fn read(&self, graph: &mut HirGraph, steps_ago: i64) -> OutputPin<T> {
+        let mut read = HirStateRead::new(self);
         read.steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(steps_ago))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(steps_ago))));
         graph.add_node(read)
     }
 
     /// Adds to `graph` the write of `next` into the state.
-    pub fn write(&self, graph: &mut DataGraph, next: OutputPin<T>) {
-        let mut write = DtnStateWrite::new(self);
+    pub fn write(&self, graph: &mut HirGraph, next: OutputPin<T>) {
+        let mut write = HirStateWrite::new(self);
         write.next.connect(next);
         graph.add_node(write);
     }
 }
 
 /// A `StateSpec` with `T` erased to a runtime `DataType`: what the erased
-/// `DtnStateReadDyn` / `DtnStateWriteDyn` hold. Its seed arguments are their
+/// `HirStateReadDyn` / `HirStateWriteDyn` hold. Its seed arguments are their
 /// pins.
 #[derive(Debug, Clone)]
 pub struct StateSpecDyn {
@@ -140,7 +140,7 @@ pub struct StateSpecDyn {
 
 /// A state of a data type known once it is built, of one encoding: a
 /// particle attribute's buffer. What [`StateSpec`] is for a static type,
-/// read and written by the erased DataNodes.
+/// read and written by the erased HirNodes.
 #[derive(Debug, Clone)]
 pub struct StateSpecOfEncoding {
     spec: StateSpecDyn,
@@ -155,7 +155,7 @@ impl StateSpecOfEncoding {
         history_depth: NonZeroUsize,
         stored_as: Encoding,
         shape: Shape,
-        seed: impl ErasedDataNode + 'static,
+        seed: impl ErasedHirNode + 'static,
         seed_arguments: Vec<OutputPin<TypedAtConstruction>>,
     ) -> Self {
         let data_type = DataType::Slot(SlotType::Leaf(LeafType::storing(&stored_as, shape)));
@@ -194,10 +194,10 @@ impl StateSpecOfEncoding {
     }
 
     /// Adds to `graph` a read of the state, `steps_ago` a constant.
-    pub fn read(&self, graph: &mut DataGraph, steps_ago: i64) -> OutputPin<TypedAtConstruction> {
+    pub fn read(&self, graph: &mut HirGraph, steps_ago: i64) -> OutputPin<TypedAtConstruction> {
         let mut steps_ago_pin = steps_ago_pin(self.spec.history_depth);
-        steps_ago_pin.connect(graph.add_node(DtnConstant::new(IntegerValue(steps_ago))));
-        graph.add_node(DtnStateReadDyn {
+        steps_ago_pin.connect(graph.add_node(HirConstant::new(IntegerValue(steps_ago))));
+        graph.add_node(HirStateReadDyn {
             state: self.spec.clone(),
             steps_ago: steps_ago_pin,
             seed_arguments: seed_argument_pins(&self.seed_arguments),
@@ -207,9 +207,9 @@ impl StateSpecOfEncoding {
 
     /// Adds to `graph` the write of `next` into the state, converted into
     /// its encoding.
-    pub fn write(&self, graph: &mut DataGraph, next: OutputPin<TypedAtConstruction>) {
+    pub fn write(&self, graph: &mut HirGraph, next: OutputPin<TypedAtConstruction>) {
         let accepts = self.spec.stored_as.map_or(Accepts::Any, Accepts::only);
-        graph.add_node(DtnStateWriteDyn {
+        graph.add_node(HirStateWriteDyn {
             state: self.spec.clone(),
             next: InputPin::new_connected("next", next, accepts),
             seed_arguments: seed_argument_pins(&self.seed_arguments),

@@ -21,7 +21,7 @@ use crate::ui_graph::{
     particle_sources,
 };
 use compiler::BoundSlots;
-use compiler::data_graph::DataGraph;
+use compiler::hir_graph::HirGraph;
 use compiler::particles::{Dimension, ParticleShape, ReflectedRule};
 use runtime::NodeId;
 use scene_format::{CallableScenes, SceneFormat, SceneId};
@@ -186,7 +186,7 @@ impl SceneFormat for ParticleScene {
         _: &str,
         bound: &BoundSlots,
         _: &TaskContext,
-    ) -> Result<(DataGraph, Vec<Error>)> {
+    ) -> Result<(HirGraph, Vec<Error>)> {
         let interface = self.interface.as_ref().map_err(Error::clone)?;
         build_particle_scene_graph(self.parts(), interface, bound)
     }

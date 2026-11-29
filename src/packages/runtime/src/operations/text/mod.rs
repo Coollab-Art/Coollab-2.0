@@ -8,7 +8,7 @@
 //! The text *rendering* pipeline also lives here:
 //! `OpLoadFile -> OpMatchOption(OpParseFont | OpDefaultFont) -> (OpPlainTextToRichText | OpMarkdownToRichText) ->
 //! [OpAnimateText*] -> OpShapeText -> OpGenerateGlyphAtlas -> OpTextMesher`, whose
-//! geometry the `DtnRenderText` composite's mesh pass then draws.
+//! geometry the `HirRenderText` composite's mesh pass then draws.
 
 mod easing;
 mod font_unit_pin;

@@ -2,9 +2,9 @@
 //! body goes through. A scene format hands out a graph and never compiles it
 //! (`258-Scenes Hand Out a Graph.md`).
 
-use crate::data_graph::{DataGraph, DataNode, ErasedDataNode};
+use crate::hir_graph::{HirGraph, HirNode, ErasedHirNode};
 use crate::encodings::{image_conversion, insert_conversions};
-use crate::ir::{DtnConvertImage, IrGraph, codegen};
+use crate::ir::{HirConvertImage, IrGraph, codegen};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction, connects};
 use runtime::operations::prelude::{
     DataType, DtyImageEncoding, InterpolationFilter, Module, ResizeBehaviour, ResizePlacement,
@@ -20,12 +20,12 @@ use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
 /// What a driver renders, compiled: `root` through [`compile_unit`], each of
 /// its leaf image outputs fitted, letterboxed, to the render size the
 /// driver gives and converted to the encoding it asks
-/// (`InheritedRole::OutputEncoding`), in one op (`DtnConvertImage::fitted`).
+/// (`InheritedRole::OutputEncoding`), in one op (`HirConvertImage::fitted`).
 /// Only the root is sized: a scene placed
 /// in it keeps its own size (`253-Root Fitted to the Render Size.md`).
 /// Errors on a Bundle output holding an image, which is not fitted yet.
 pub async fn compile_root(
-    root: Box<dyn ErasedDataNode>,
+    root: Box<dyn ErasedHirNode>,
     task: &TaskContext,
 ) -> Result<(Module, Vec<Error>)> {
     compile_unit(fitted_to_render_size(root)?, task).await
@@ -42,7 +42,7 @@ pub async fn compile_root(
 /// [`Callee`]: crate::Callee
 #[tracing::instrument(skip_all)]
 pub async fn compile_unit(
-    node: Box<dyn ErasedDataNode>,
+    node: Box<dyn ErasedHirNode>,
     task: &TaskContext,
 ) -> Result<(Module, Vec<Error>)> {
     compile_expanded(expand(node)?, task).await
@@ -86,7 +86,7 @@ impl BodySignature {
 /// what its container reads (`verify_signature`): one read through an
 /// `accepts` is converted in the body, where it needs to be.
 pub(crate) async fn compile_body(
-    node: Box<dyn ErasedDataNode>,
+    node: Box<dyn ErasedHirNode>,
     outputs: &[BodyOutput],
     task: &TaskContext,
 ) -> Result<(Module, Vec<Error>)> {
@@ -116,7 +116,7 @@ pub(crate) async fn compile_expanded(
 
 /// `root`, each image it outputs fitted to the render size, its own inputs
 /// still the first parameters, in order.
-fn fitted_to_render_size(mut root: Box<dyn ErasedDataNode>) -> Result<Box<dyn ErasedDataNode>> {
+fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn ErasedHirNode>> {
     let is_image = |data_type: &DataType| connects(data_type, &DataType::ANY_IMAGE);
     let specs = root.output_pin_specs();
     // TODO(Slots) split a Bundle output by member and fit each image.
@@ -132,7 +132,7 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedDataNode>) -> Result<Box<dyn Er
     if !specs.iter().any(|output| is_image(&output.data_type)) {
         return Ok(root);
     }
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     for pin in root.input_pins_mut() {
         if pin.from().is_none() && !pin.is_inherited() {
             graph.forward_input(pin)?;
@@ -168,7 +168,7 @@ fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
 /// `image_conversion`): an image declared `Radiance` is tonemapped where
 /// its driver asks a `Color`, a `Color` never is.
 fn fitted_and_encoded(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     image: OutputPin<TypedAtConstruction>,
     name: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -185,7 +185,7 @@ fn fitted_and_encoded(
     let output_encoding = graph
         .role_parameter(&InheritedRole::OutputEncoding)
         .try_typed::<DtyImageEncoding>()?;
-    let mut fitted = DtnConvertImage::fitted(
+    let mut fitted = HirConvertImage::fitted(
         graph.render_size(),
         ResizeBehaviour {
             placement: ResizePlacement::Fit,
@@ -225,7 +225,7 @@ fn display_sink() -> Accepts {
 /// The expand phase alone: `node` into a fresh `IrGraph`, its outputs wired
 /// to the graph's, for inspecting the graph before codegen.
 #[tracing::instrument(skip_all)]
-pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
+pub fn expand(node: Box<dyn ErasedHirNode>) -> Result<IrGraph> {
     let mut graph = IrGraph::new();
     let outputs = node.expand_into_dyn(&mut graph)?;
     for (name, output) in outputs.iter() {
@@ -242,7 +242,7 @@ pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
 /// container reads back, each plugging into the one of `outputs` it gives -
 /// an image of `Color` where one of `Radiance` is read - unless read through
 /// its `accepts`, which `compile_body` converts it to.
-pub(crate) fn verify_signature(node: &dyn DataNode, signature: &BodySignature) -> Result<()> {
+pub(crate) fn verify_signature(node: &dyn HirNode, signature: &BodySignature) -> Result<()> {
     let BodySignature {
         parameters,
         outputs,
@@ -262,13 +262,13 @@ pub(crate) fn verify_signature(node: &dyn DataNode, signature: &BodySignature) -
     };
     if !plug_into(parameters, &actual_parameters) {
         return Err(internal_error!(
-            "this container needs a body taking {parameters:?}, but the DataNode it holds takes {actual_parameters:?}"
+            "this container needs a body taking {parameters:?}, but the HirNode it holds takes {actual_parameters:?}"
         ));
     }
     for pin in pins.iter().skip(parameters.len()) {
         if !pin.is_inherited() {
             return Err(internal_error!(
-                "this container needs a body taking {parameters:?}, but the DataNode it holds also takes '{}'",
+                "this container needs a body taking {parameters:?}, but the HirNode it holds also takes '{}'",
                 pin.name()
             ));
         }
@@ -284,7 +284,7 @@ pub(crate) fn verify_signature(node: &dyn DataNode, signature: &BodySignature) -
         let read: Vec<&DataType> = outputs.iter().map(|output| &output.data_type).collect();
         let returned: Vec<&DataType> = actual_outputs.iter().map(|spec| &spec.data_type).collect();
         return Err(internal_error!(
-            "this container needs a body returning {read:?}, but the DataNode it holds returns {returned:?}"
+            "this container needs a body returning {read:?}, but the HirNode it holds returns {returned:?}"
         ));
     }
     Ok(())
@@ -294,7 +294,7 @@ pub(crate) fn verify_signature(node: &dyn DataNode, signature: &BodySignature) -
 mod tests {
     use super::*;
     use crate::image::flat_color_image;
-    use crate::ir::{DtnBundle, DtnConstant, DtnFlatColorImage, DtnUninitializedImage};
+    use crate::ir::{HirBundle, HirConstant, HirFlatColorImage, HirUninitializedImage};
     use crate::pin::{NodeIndex, OutputPinAddress};
     use crate::test_utils::compile_blocking;
     use runtime::operations::prelude::{DtyColor, DtyColorImage, DtyNumber, Operation};
@@ -323,13 +323,13 @@ mod tests {
     /// Each image a root outputs is fitted, a value beside them left as it is.
     #[test]
     fn each_image_output_of_a_root_is_fitted() {
-        let mut graph = DataGraph::new();
-        let size = graph.add_node(DtnConstant::new(ImageSizeValue(
+        let mut graph = HirGraph::new();
+        let size = graph.add_node(HirConstant::new(ImageSizeValue(
             ImageSize::new(4, 4).unwrap(),
         )));
         let red = flat_color_image(&mut graph, size, ColorValue::new(1., 0., 0., 1.));
         let green = flat_color_image(&mut graph, size, ColorValue::new(0., 1., 0., 1.));
-        let number = graph.add_node(DtnConstant::new(NumberValue(1.0)));
+        let number = graph.add_node(HirConstant::new(NumberValue(1.0)));
         graph.add_output("red", red);
         graph.add_output("number", number);
         graph.add_output("green", green);
@@ -349,12 +349,12 @@ mod tests {
     /// before them here: what a driver giving them by name (a test's) finds.
     #[test]
     fn a_fitted_root_names_its_own_inputs_parameters_after_them() {
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let size = graph.render_size();
         let _ = graph.add_parameter::<DtyNumber>("amount");
         let color = graph.add_parameter::<DtyColor>("color");
         let image = {
-            let mut flat_color = DtnFlatColorImage::new();
+            let mut flat_color = HirFlatColorImage::new();
             flat_color.color.connect(color);
             flat_color.size.connect(size);
             graph.add_node(flat_color)
@@ -377,8 +377,8 @@ mod tests {
     /// A value has no size: it is left as it is, and reads no render size.
     #[test]
     fn a_value_root_is_not_fitted() {
-        let mut graph = DataGraph::new();
-        let number = graph.add_node(DtnConstant::new(NumberValue(1.0)));
+        let mut graph = HirGraph::new();
+        let number = graph.add_node(HirConstant::new(NumberValue(1.0)));
         graph.set_output(number);
         let root = fitted_to_render_size(Box::new(graph)).unwrap();
         assert!(!reads_the_render_size(&compile_blocking(root).unwrap()));
@@ -388,8 +388,8 @@ mod tests {
     /// encoding it asked for: refused until it is fitted.
     #[test]
     fn a_bundle_root_holding_an_image_is_refused() {
-        let mut graph = DataGraph::new();
-        let size = graph.add_node(DtnConstant::new(ImageSizeValue(
+        let mut graph = HirGraph::new();
+        let size = graph.add_node(HirConstant::new(ImageSizeValue(
             ImageSize::new(4, 4).unwrap(),
         )));
         let red = flat_color_image(&mut graph, size, ColorValue::new(1., 0., 0., 1.));
@@ -399,7 +399,7 @@ mod tests {
             role: None,
         };
         let bundle = {
-            let mut bundle = DtnBundle::new(Bundle::new(vec![image], false).unwrap());
+            let mut bundle = HirBundle::new(Bundle::new(vec![image], false).unwrap());
             bundle.input_pin("image").unwrap().connect(red).unwrap();
             graph.add_node(bundle)
         };
@@ -412,10 +412,10 @@ mod tests {
     #[test]
     fn the_root_tonemaps_a_radiance_output_and_passes_a_color_one() {
         let shown_as = |encoding| {
-            let mut graph = DataGraph::new();
+            let mut graph = HirGraph::new();
             let size = graph.render_size();
             let image = {
-                let mut image = DtnUninitializedImage::new(encoding).unwrap();
+                let mut image = HirUninitializedImage::new(encoding).unwrap();
                 image.size.connect(size);
                 graph.add_node(image)
             };
@@ -444,9 +444,9 @@ mod tests {
     }
 
     /// A 4x4 red image, whatever the render size.
-    fn fixed_size_image() -> DataGraph {
-        let mut graph = DataGraph::new();
-        let size = graph.add_node(DtnConstant::new(ImageSizeValue(
+    fn fixed_size_image() -> HirGraph {
+        let mut graph = HirGraph::new();
+        let size = graph.add_node(HirConstant::new(ImageSizeValue(
             ImageSize::new(4, 4).unwrap(),
         )));
         let image = flat_color_image(&mut graph, size, ColorValue::new(1., 0., 0., 1.));
@@ -471,19 +471,19 @@ mod tests {
     fn verify_signature_checks_parameters_and_outputs() {
         // A generator: no parameters, one Image out - a switcher scene or a
         // state's argumentless seed.
-        let mut generator = DataGraph::new();
+        let mut generator = HirGraph::new();
         let size = generator.render_size();
         let flat_color = {
-            let mut flat_color = DtnFlatColorImage::new();
+            let mut flat_color = HirFlatColorImage::new();
             flat_color
                 .color
-                .connect(generator.add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.))));
+                .connect(generator.add_node(HirConstant::new(ColorValue::new(1., 0., 1., 1.))));
             flat_color.size.connect(size);
             generator.add_node(flat_color)
         };
         generator.set_output(flat_color);
 
-        let verify = |node: &dyn DataNode, parameters: &[DataType], outputs: &[DataType]| {
+        let verify = |node: &dyn HirNode, parameters: &[DataType], outputs: &[DataType]| {
             verify_signature(
                 node,
                 &BodySignature::plugged(parameters.to_vec(), outputs.to_vec()),
@@ -509,9 +509,9 @@ mod tests {
     /// accepts it, which converts it.
     #[test]
     fn a_radiance_output_is_read_as_a_color_only_through_accepts() {
-        let mut generator = DataGraph::new();
+        let mut generator = HirGraph::new();
         let size = generator.render_size();
-        let mut image = DtnUninitializedImage::new(Encoding::radiance(
+        let mut image = HirUninitializedImage::new(Encoding::radiance(
             FloatWidth::F16,
             RadianceUnit::Relative,
             AlphaEncoding::Premultiplied,
@@ -532,13 +532,13 @@ mod tests {
         assert!(verify_signature(&generator, &read_as_color(Some(working))).is_ok());
     }
 
-    /// A `DataGraph` child may only read a child added before it - a forward
+    /// A `HirGraph` child may only read a child added before it - a forward
     /// reference is a construction bug, not a silently-dropped edge.
     #[test]
-    fn a_data_graph_child_cannot_read_a_later_node() {
-        let mut graph = DataGraph::new();
-        let mut flat_color = DtnFlatColorImage::new();
-        // An address one past the end: no DataNode lives there yet.
+    fn a_hir_graph_child_cannot_read_a_later_node() {
+        let mut graph = HirGraph::new();
+        let mut flat_color = HirFlatColorImage::new();
+        // An address one past the end: no HirNode lives there yet.
         flat_color
             .size
             .connect(OutputPin::<TypedAtConstruction>::new_typed(
@@ -556,8 +556,8 @@ mod tests {
     /// subgraph must not pass for an Image (`try_typed` errs).
     #[test]
     fn graph_outputs_report_their_producers_data_type() {
-        let mut graph = DataGraph::new();
-        let constant = graph.add_node(DtnConstant::new(NumberValue(1.0)));
+        let mut graph = HirGraph::new();
+        let constant = graph.add_node(HirConstant::new(NumberValue(1.0)));
         graph.set_output(constant);
 
         assert_eq!(graph.output_pin_specs()[0].data_type, DataType::NUMBER);

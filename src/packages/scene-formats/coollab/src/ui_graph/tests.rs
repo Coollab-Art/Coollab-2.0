@@ -1,7 +1,7 @@
 use super::*;
 use crate::{SceneCall, own_ui_node_value_key};
-use compiler::data_graph::DataNode;
-use compiler::ir::{DtnBundle, DtnBundleMember};
+use compiler::hir_graph::HirNode;
+use compiler::ir::{HirBundle, HirBundleMember};
 use isf::IsfSource;
 use runtime::operations::Module;
 use runtime::{UiNodePath, ValueKey};
@@ -165,7 +165,7 @@ struct Previewed {
 fn build_preview(
     previewed: &Previewed,
     scenes: &CallableScenes,
-) -> Result<(DataGraph, Vec<Error>)> {
+) -> Result<(HirGraph, Vec<Error>)> {
     build_preview_graph(&previewed.graph, previewed.shown, scenes)
 }
 
@@ -210,7 +210,7 @@ fn path(text: &str) -> SlotPath {
 
 /// The graph is only worth anything if it reaches an executable module, so
 /// every case goes all the way through the compiler rather than inspecting
-/// the `DataGraph` (whose shape nobody depends on).
+/// the `HirGraph` (whose shape nobody depends on).
 fn compile(previewed: &Previewed) -> Result<()> {
     compile_against(previewed, &scenes())?;
     Ok(())
@@ -232,7 +232,7 @@ fn compile_with_warnings(
 }
 
 /// `graph` compiled as the app compiles it, `warnings` the build's.
-fn compile_graph(graph: DataGraph, mut warnings: Vec<Error>) -> Result<(Module, Vec<Error>)> {
+fn compile_graph(graph: HirGraph, mut warnings: Vec<Error>) -> Result<(Module, Vec<Error>)> {
     let tasks = Tasks::new(Config {
         worker_stack_size: Some(NAGA_STACK_SIZE),
         ..Config::default()
@@ -579,10 +579,10 @@ fn a_previewed_ui_node_not_in_the_graph_is_an_error() {
 mod scenes_of_numbers {
     use super::*;
     use crate::BuiltInSource;
-    use compiler::data_graph::DataGraph;
-    use compiler::ir::{DtnConstant, DtnParameterDyn};
+    use compiler::hir_graph::HirGraph;
+    use compiler::ir::{HirConstant, HirParameterDyn};
     use compiler::pin::InputPinGroup;
-    use compiler::table::DtnLoadCsv;
+    use compiler::table::HirLoadCsv;
     use runtime::operations::prelude::DataType;
     use runtime::operations::prelude::{Function, OpIndex, Operand, Operation};
     use runtime::operations::{OpCall, OpConvert, OpForEachRow, RowArgument};
@@ -709,32 +709,32 @@ mod scenes_of_numbers {
             _: &str,
             _: &BoundSlots,
             _: &TaskContext,
-        ) -> Result<(DataGraph, Vec<Error>)> {
-            let mut graph = DataGraph::new();
+        ) -> Result<(HirGraph, Vec<Error>)> {
+            let mut graph = HirGraph::new();
             match self {
                 NumberScene::Pair => {
-                    let mut pair = DtnBundle::new(pair_bundle());
-                    let a = graph.add_node(DtnConstant::new(NumberValue(1.0)));
+                    let mut pair = HirBundle::new(pair_bundle());
+                    let a = graph.add_node(HirConstant::new(NumberValue(1.0)));
                     pair.input_pin("a")?.connect(a)?;
-                    let b = graph.add_node(DtnConstant::new(IntegerValue(2)));
+                    let b = graph.add_node(HirConstant::new(IntegerValue(2)));
                     pair.input_pin("b")?.connect(b)?;
                     let pair = graph.add_node(pair);
                     graph.add_output("pair", pair);
                 }
                 NumberScene::Five => {
-                    let five = graph.add_node(DtnConstant::new(NumberValue(5.0)));
+                    let five = graph.add_node(HirConstant::new(NumberValue(5.0)));
                     graph.add_output("n", five);
                 }
                 NumberScene::TakesNumber | NumberScene::TakesNumberAndFactor => {
-                    let x = graph.add_node(DtnParameterDyn::new(0, DataType::NUMBER));
+                    let x = graph.add_node(HirParameterDyn::new(0, DataType::NUMBER));
                     graph.add_output("out", x);
                 }
                 NumberScene::TakesLevel => {
-                    let level = graph.add_node(DtnParameterDyn::new(0, DataType::NORMALIZED));
+                    let level = graph.add_node(HirParameterDyn::new(0, DataType::NORMALIZED));
                     graph.add_output("out", level);
                 }
                 NumberScene::TakesPair => {
-                    let pair = graph.add_node(DtnParameterDyn::new(
+                    let pair = graph.add_node(HirParameterDyn::new(
                         0,
                         DataType::Slot(SlotType::bundle(pair_bundle())),
                     ));
@@ -746,9 +746,9 @@ mod scenes_of_numbers {
                     let SlotType::Bundle { bundle, .. } = nested.clone() else {
                         unreachable!("a Bundle contract is a Bundle");
                     };
-                    let nested = graph.add_node(DtnParameterDyn::new(0, DataType::Slot(nested)));
+                    let nested = graph.add_node(HirParameterDyn::new(0, DataType::Slot(nested)));
                     let c = {
-                        let mut c = DtnBundleMember::new(bundle, &id("c"))?;
+                        let mut c = HirBundleMember::new(bundle, &id("c"))?;
                         c.bundle.connect(nested)?;
                         graph.add_node(c)
                     };
@@ -761,8 +761,8 @@ mod scenes_of_numbers {
                         .slot_type()
                         .as_table()
                         .expect("the rows are a Table");
-                    let path = graph.add_node(DtnConstant::new(PathValue::new("rows.csv")));
-                    let mut rows = DtnLoadCsv::new(table)?;
+                    let path = graph.add_node(HirConstant::new(PathValue::new("rows.csv")));
+                    let mut rows = HirLoadCsv::new(table)?;
                     rows.path.connect(path);
                     let rows = graph.add_node(rows);
                     graph.add_output("rows", rows);
@@ -2110,7 +2110,7 @@ mod scenes_of_numbers {
         /// make each call pass one argument too few: our bug, said so.
         #[test]
         fn a_role_read_but_not_declared_is_an_internal_error() {
-            let mut graph = DataGraph::new();
+            let mut graph = HirGraph::new();
             graph.role_parameter(&InheritedRole::CurrentDate);
             let interface = Interface {
                 inputs: Vec::new(),

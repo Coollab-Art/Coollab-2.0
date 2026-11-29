@@ -47,7 +47,7 @@ pub struct FunctionCode {
 
 /// Where an op came from, for whoever shows it: only what is true for every
 /// placement of its function, since two placements may share one - a label,
-/// later the DataNode it was lowered from - never a UiNode. Two functions
+/// later the HirNode it was lowered from - never a UiNode. Two functions
 /// identical but for their origins are one function (`FunctionId`), keeping
 /// the origins of whichever compiled first: what locates a UiNode is the call
 /// path (`OpCall::call_site`).

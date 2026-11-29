@@ -10,7 +10,7 @@ use crate::operations::pin::WithDataType;
 use slots::prelude::*;
 
 /// A concrete value type whose pin data type is known at compile time. Lets
-/// `DtnConstant<V>` produce a typed output without the caller naming the
+/// `HirConstant<V>` produce a typed output without the caller naming the
 /// data type.
 pub trait TypedValue: Send + Sync {
     type DataType: WithDataType;

@@ -1,7 +1,7 @@
-use crate::data_graph::DataGraph;
-use crate::gpu_helpers::DtnInitialColorAttachment;
+use crate::hir_graph::HirGraph;
+use crate::gpu_helpers::HirInitialColorAttachment;
 use crate::image::rendered_image_slot;
-use crate::ir::{DtnJoinImageEncodings, DtnRenderPipeline};
+use crate::ir::{HirJoinImageEncodings, HirRenderPipeline};
 use crate::pin::{OutputPin, TypedAtConstruction};
 use runtime::encoding_of_format;
 use runtime::operations::prelude::DtyImageEncoding;
@@ -32,16 +32,16 @@ impl From<wgpu::TextureFormat> for ColorTarget {
 impl ColorTarget {
     /// A `Color` image in the join of the encodings of `images`
     /// (`slots::Encoding::join`), computed at runtime by a
-    /// `DtnJoinImageEncodings` added to `graph`. Errs on no image, which
+    /// `HirJoinImageEncodings` added to `graph`. Errs on no image, which
     /// joins nothing.
     pub fn join_of(
-        graph: &mut DataGraph,
+        graph: &mut HirGraph,
         images: &[OutputPin<TypedAtConstruction>],
     ) -> Result<Self> {
         if images.is_empty() {
             return Err(internal_error!("a pass renders in the join of no image"));
         }
-        let mut join = DtnJoinImageEncodings::new();
+        let mut join = HirJoinImageEncodings::new();
         for image in images {
             join.add_image(image.clone())?;
         }
@@ -55,7 +55,7 @@ impl ColorTarget {
     /// shader's target, a generator's reading none
     /// (`shader_utils::foreign_output_produces`).
     pub fn join_of_or(
-        graph: &mut DataGraph,
+        graph: &mut HirGraph,
         images: &[OutputPin<TypedAtConstruction>],
         format: wgpu::TextureFormat,
     ) -> Result<Self> {
@@ -77,7 +77,7 @@ impl ColorTarget {
     /// Adds the colour target rendering into it to `pipeline`, at its next
     /// `@location`, writing every channel. Linking errs on a `blend` into a
     /// format that can't blend (32-bit floats), which a join may give.
-    pub fn add_to(&self, pipeline: &mut DtnRenderPipeline, blend: Option<wgpu::BlendState>) {
+    pub fn add_to(&self, pipeline: &mut HirRenderPipeline, blend: Option<wgpu::BlendState>) {
         match self {
             Self::Format(format) => pipeline.add_color_target(wgpu::ColorTargetState {
                 format: *format,
@@ -90,13 +90,13 @@ impl ColorTarget {
 
     /// The attachment a pass renders into it through, its size and clear
     /// colour unplugged.
-    pub fn initial_color_attachment(&self) -> Result<DtnInitialColorAttachment> {
+    pub fn initial_color_attachment(&self) -> Result<HirInitialColorAttachment> {
         match self {
-            Self::Format(format) => DtnInitialColorAttachment::new(encoding_of_format(*format)?),
+            Self::Format(format) => HirInitialColorAttachment::new(encoding_of_format(*format)?),
             Self::FromPin {
                 image_type,
                 encoding,
-            } => DtnInitialColorAttachment::encoded_from_pin(image_type.clone(), *encoding),
+            } => HirInitialColorAttachment::encoded_from_pin(image_type.clone(), *encoding),
         }
     }
 }

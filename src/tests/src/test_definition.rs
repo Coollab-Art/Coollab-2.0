@@ -3,7 +3,7 @@
 use crate::Result;
 use crate::test_inputs::read_image_size;
 use crate::test_kind::Kind;
-use compiler::data_graph::ErasedDataNode;
+use compiler::hir_graph::ErasedHirNode;
 use runtime::{AuthoredTables, Clock, Counter, ValueKey};
 use serde::Deserialize;
 use slots::InheritedRole;
@@ -14,7 +14,7 @@ use std::time::Duration;
 use utils::{ImageSize, ResultExt, number_of_digits, user_error};
 
 /// What a test's graph produces, and so what its reference file is. Not declared
-/// by the test: it is read off the root DataNode's output pin before compiling
+/// by the test: it is read off the root HirNode's output pin before compiling
 /// anything, so the graph is the single source of truth. See
 /// `159-Text Snapshot Tests.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -78,7 +78,7 @@ pub struct TestDef {
 /// One way of producing a test's image. A test with several sources renders each
 /// of them against the *same* reference - that is how "these must look identical"
 /// is asserted: the same model exported to several formats, or the same picture
-/// reached through `DtnLoadFile` and through `DtnEmbeddedFile`.
+/// reached through `HirLoadFile` and through `HirEmbeddedFile`.
 ///
 /// The sharing is structural: a source cannot declare a reference of its own. One
 /// that legitimately cannot match is not a source of that test - it belongs to a
@@ -117,18 +117,18 @@ impl Source {
     }
 }
 
-/// What a test's builder returns, made into its root: a graph test's DataNode,
+/// What a test's builder returns, made into its root: a graph test's HirNode,
 /// a Coollab-format test's project (`coollab_tests::Project`).
 pub trait IntoRoot {
     fn into_root(self) -> Result<Root>;
 }
 
-/// What a source builds: the test's root DataNode, whose signature is the
+/// What a source builds: the test's root HirNode, whose signature is the
 /// test's signature - the runner compiles it as one compilation unit,
 /// exactly like a gated container body - and what the app writes into each
 /// simulation of it.
 pub struct Root {
-    pub node: Box<dyn ErasedDataNode>,
+    pub node: Box<dyn ErasedHirNode>,
     pub authored: Authored,
 }
 
@@ -144,7 +144,7 @@ pub struct Authored {
 }
 
 /// A root taking all it reads as its inputs, as a graph test's does.
-impl IntoRoot for Box<dyn ErasedDataNode> {
+impl IntoRoot for Box<dyn ErasedHirNode> {
     fn into_root(self) -> Result<Root> {
         Ok(Root {
             node: self,

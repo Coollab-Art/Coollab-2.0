@@ -6,21 +6,21 @@
 use crate::Result;
 use crate::graph_tests::load_horizontal_pattern;
 use crate::graph_tests::one_invocation_per_pixel;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
-use compiler::gpu_helpers::{DtnAllInOneComputePass, DtnConstantSampler, NO_ANISOTROPY};
+use compiler::gpu_helpers::{HirAllInOneComputePass, HirConstantSampler, NO_ANISOTROPY};
 use compiler::ir::*;
 use runtime::operations::prelude::{MipmapMode, SamplerAddressModes, SamplerFilter};
 use slots::prelude::*;
 use slots::{Accepts, Encoding};
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let render_size = graph.render_size();
 
     let image = load_horizontal_pattern(&mut graph);
 
-    let sampler = graph.add_node(DtnConstantSampler::new(
+    let sampler = graph.add_node(HirConstantSampler::new(
         SamplerFilter::Linear,
         MipmapMode::Linear,
         NO_ANISOTROPY,
@@ -28,7 +28,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     ));
 
     let compute_pass = {
-        let mut pass = DtnAllInOneComputePass::new(
+        let mut pass = HirAllInOneComputePass::new(
             COMPUTE_WGSL,
             TextureReads::All(Accepts::only(Encoding::SRGB_U8_STRAIGHT)),
         )?;
@@ -38,7 +38,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         pass.input_pin("s_source")?.connect(sampler)?;
         // Fully inverted, so the reference can't be mistaken for the source.
         pass.input_pin("amount")?
-            .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))?;
+            .connect(graph.add_node(HirConstant::new(NumberValue(1.0))))?;
         graph.add_node(pass)
     };
 

@@ -132,8 +132,8 @@ fn downsample_channels(channels: &[Vec<f32>], target_count: usize) -> Vec<Vec<f3
         .collect()
 }
 
-// TODO(Audio) maybe this should be done by another generic DataNode ? We would have the averaging downsampler, and the max downsampler for FFT
-// This way we would benefit from the single->multi channel conversion of DataNodes automatically
+// TODO(Audio) maybe this should be done by another generic HirNode ? We would have the averaging downsampler, and the max downsampler for FFT
+// This way we would benefit from the single->multi channel conversion of HirNodes automatically
 // And some compilers could decide to skip that step, or use another kind of downsampler
 fn downsample(samples: &[f32], target_count: usize) -> Vec<f32> {
     if samples.is_empty() || target_count == 0 {

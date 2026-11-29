@@ -5,10 +5,10 @@
 //! own.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -39,8 +39,8 @@ const NEIGHBOR_RADIUS: f64 = 0.02;
 /// How large each particle is drawn, its Table's `size` on each side.
 const SPRITE_SIZE: f64 = 0.006;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let table = Table::new(
         vec![
             column("position", ValueType::Vector2)?,
@@ -49,10 +49,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         vec![],
     )?;
     let points = {
-        let mut parse = DtnParseCsv::new(table.clone())?;
+        let mut parse = HirParseCsv::new(table.clone())?;
         parse
             .bytes
-            .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(csv().into_bytes()))));
+            .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(csv().into_bytes()))));
         graph.add_node(parse)
     };
     let rules = vec![
@@ -61,7 +61,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         rule(3, shipped!("Wrap"))?,
     ];
     let particles = {
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: rules.clone(),
@@ -77,14 +77,14 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let boids = &rules[1];
         system
             .rule_input(&boids.id, &SlotId::new("radius")?)?
-            .connect(graph.add_node(DtnConstant::new(NumberValue(NEIGHBOR_RADIUS))))?;
+            .connect(graph.add_node(HirConstant::new(NumberValue(NEIGHBOR_RADIUS))))?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)

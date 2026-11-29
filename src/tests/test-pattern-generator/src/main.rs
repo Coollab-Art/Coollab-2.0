@@ -62,7 +62,7 @@ fn save(dir: &Path, file_name: &str, image: &RgbaImage) {
 }
 
 /// Eight pixels told apart by which of them each way of keeping pixels keeps
-/// (`DtnImagePixels`): opaque white, red, yellow, green, blue and black, and
+/// (`HirImagePixels`): opaque white, red, yellow, green, blue and black, and
 /// two transparent ones, black and white. Every channel 0 or 255, which every
 /// GPU converts to exactly 0 or 1, so the CSVs a test writes of them compare
 /// exactly.

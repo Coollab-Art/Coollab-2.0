@@ -6,10 +6,10 @@
 //! the same on every run, so every sum over neighbours is the same.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -33,17 +33,17 @@ macro_rules! shipped {
     };
 }
 
-pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     boids()
 }
 
 /// The same flock again, in the same process: it draws the same images.
-pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
     boids()
 }
 
-fn boids() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+fn boids() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let (points, table) = points(&mut graph)?;
     let rules = vec![
         rule(1, shipped!("Init Velocity at Random"))?,
@@ -51,7 +51,7 @@ fn boids() -> Result<Box<dyn ErasedDataNode>> {
         rule(3, shipped!("Wrap"))?,
     ];
     let particles = {
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: rules.clone(),
@@ -70,7 +70,7 @@ fn boids() -> Result<Box<dyn ErasedDataNode>> {
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
@@ -91,7 +91,7 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
 
 /// 400 points on a jittered 20 by 20 lattice over the image, each moved off its lattice point by
 /// a fixed amount of its own, with a small size, and their Table's type.
-fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |id: &str, kind| -> Result<Member> {
         Ok(Member {
             id: SlotId::new(id)?,
@@ -116,9 +116,9 @@ fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Tabl
             writeln!(csv, "{x:.4},{y:.4},0.04,0.04").expect("writing to a String");
         }
     }
-    let mut parse = DtnParseCsv::new(table.clone())?;
+    let mut parse = HirParseCsv::new(table.clone())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(csv.into_bytes()))));
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(csv.into_bytes()))));
     Ok((graph.add_node(parse), table))
 }

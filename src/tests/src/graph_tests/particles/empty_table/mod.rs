@@ -5,10 +5,10 @@
 //! is bound with was read as a row.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleSources, ParticleTableSpawner, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -32,11 +32,11 @@ macro_rules! shipped {
 }
 
 /// A pool spawning a particle per row of the empty Table at each frame.
-pub fn test_spawned_from_it() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test_spawned_from_it() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let (rows, table) = empty_table(&mut graph)?;
     let id = UiNodePath::of_ui_node(NodeId::new(0, 2));
-    let mut system = DtnParticleSystem::new(
+    let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
             rules: vec![lifetime()?],
@@ -53,10 +53,10 @@ pub fn test_spawned_from_it() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// A fixed population of a particle per row of the empty Table.
-pub fn test_its_population() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test_its_population() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let (rows, table) = empty_table(&mut graph)?;
-    let mut system = DtnParticleSystem::new(
+    let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
             populations: vec![ParticlePopulation {
@@ -72,11 +72,11 @@ pub fn test_its_population() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// `system`'s particles drawn as sprites, the output of `graph`.
-fn draw(mut graph: DataGraph, mut system: DtnParticleSystem) -> Result<Box<dyn ErasedDataNode>> {
+fn draw(mut graph: HirGraph, mut system: HirParticleSystem) -> Result<Box<dyn ErasedHirNode>> {
     plug_unwired_value_inputs_with_constants(&mut graph, &mut system)?;
     let particle_table = system.output_table().clone();
     let particles = graph.add_node(system).output_pin_named("particles")?;
-    let mut sprites = DtnParticleSprites::new(particle_table)?;
+    let mut sprites = HirParticleSprites::new(particle_table)?;
     sprites.particles.connect(particles)?;
     plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
     let sprites = graph.add_node(sprites);
@@ -98,7 +98,7 @@ fn lifetime() -> Result<ParticleRuleInstance> {
 
 /// A Table of positions and colours with no row, parsed from a CSV of its header alone, and its
 /// type.
-fn empty_table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+fn empty_table(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |id: &str, kind, role| -> Result<Member> {
         Ok(Member {
             id: SlotId::new(id)?,
@@ -118,10 +118,10 @@ fn empty_table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>,
         ],
         vec![],
     )?;
-    let mut parse = DtnParseCsv::new(table.clone())?;
+    let mut parse = HirParseCsv::new(table.clone())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
     Ok((graph.add_node(parse), table))
 }
 

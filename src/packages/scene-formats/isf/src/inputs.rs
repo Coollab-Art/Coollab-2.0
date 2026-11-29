@@ -1,15 +1,15 @@
-//! Turns `isf.header.INPUTS` and `isf.header.IMPORTED` into DataNodes and
+//! Turns `isf.header.INPUTS` and `isf.header.IMPORTED` into HirNodes and
 //! the declarations of the shared UBO and the ShaderCodeBuilder.
 
 use super::compile::{SHARED_BIND_GROUP, SharedImageEntry};
 use super::interface::value_encoding;
 use super::parse as isf;
 use super::shader_code::{AudioRange, ShaderCodeBuilder};
-use compiler::data_graph::DataGraph;
-use compiler::image::DtnLoadImage;
+use compiler::hir_graph::HirGraph;
+use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
-use compiler::table::DtnForEachColumn;
+use compiler::table::HirForEachColumn;
 use compiler::{BuiltinUniform, GlslUniformBlock};
 use scene_format::FileOnDisk;
 use shader_utils::foreign_image_accepts;
@@ -90,7 +90,7 @@ fn producer_of_input(
         })
 }
 
-/// Each audio input gets its own `DtnAudioInput`, then an FFT per channel
+/// Each audio input gets its own `HirAudioInput`, then an FFT per channel
 /// for an audioFFT input, or a volume per channel for an audio input whose
 /// MAX is 1. They bind as textures just like image inputs. See
 /// `56-ISF Audio.md`.
@@ -98,7 +98,7 @@ pub(super) fn add_isf_audio_inputs(
     isf: &isf::ParsedIsf,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
 ) -> Result<()> {
     for input in isf.header.INPUTS.iter() {
         let (kind, max) = match &input.input_type {
@@ -132,7 +132,7 @@ pub(super) fn add_imported_images(
     files: &BTreeMap<String, FileOnDisk>,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
 ) -> Result<()> {
     let Some(imported) = &isf.header.IMPORTED else {
         return Ok(());
@@ -165,11 +165,11 @@ fn add_image_node(
     label: String,
     file: &FileOnDisk,
     entries: &mut Vec<SharedImageEntry>,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
 ) -> Result<()> {
-    let path_source = graph.add_node(DtnConstant::new(PathValue::new(file.path.clone())));
+    let path_source = graph.add_node(HirConstant::new(PathValue::new(file.path.clone())));
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
-    let mut load_image = DtnLoadImage::new();
+    let mut load_image = HirLoadImage::new();
     load_image.label = Some(label);
     load_image.content_hash = file.content_hash;
     load_image.path.connect(path_source);
@@ -197,7 +197,7 @@ fn add_audio_node(
     output_sample_count: Option<u32>,
     kind: AudioNodeKind,
     entries: &mut Vec<SharedImageEntry>,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
 ) -> Result<()> {
     let default_input_duration = Duration::from_millis(100);
     let output_sample_count = output_sample_count.unwrap_or(256);
@@ -212,18 +212,18 @@ fn add_audio_node(
         // each channel.
         AudioNodeKind::Fft => {
             let capture = add_audio_input(graph, name, &channels, default_input_duration, None)?;
-            graph.add_node(DtnForEachColumn::new(
+            graph.add_node(HirForEachColumn::new(
                 capture,
-                DtnFft::new(output_sample_count).labeled(format!("FFT for '{name}'")),
+                HirFft::new(output_sample_count).labeled(format!("FFT for '{name}'")),
             )?)
         }
         // The RMS of each channel: a 1-pixel-wide texture, one row per
         // channel.
         AudioNodeKind::Volume => {
             let capture = add_audio_input(graph, name, &channels, default_input_duration, None)?;
-            graph.add_node(DtnForEachColumn::new(
+            graph.add_node(HirForEachColumn::new(
                 capture,
-                DtnAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
+                HirAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
             )?)
         }
         AudioNodeKind::Waveform => add_audio_input(
@@ -235,9 +235,9 @@ fn add_audio_node(
         )?,
     };
 
-    // Audio nodes produce channel columns; a `DtnColumnsToImage` makes them a
+    // Audio nodes produce channel columns; a `HirColumnsToImage` makes them a
     // real Image (type-honest - see `111-Audio as Image Node.md`).
-    let mut to_image = DtnColumnsToImage::of_channels(audio)?;
+    let mut to_image = HirColumnsToImage::of_channels(audio)?;
     to_image.label = Some(format!("Audio texture for '{name}'"));
     entries.push(SharedImageEntry {
         name: name.to_owned(),
@@ -254,13 +254,13 @@ fn add_audio_node(
 }
 
 fn add_audio_input(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     name: &str,
     channels: &[ChannelRole],
     input_duration: Duration,
     output_sample_count: Option<u32>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut capture = DtnAudioInput::new(channels, input_duration, output_sample_count)?;
+    let mut capture = HirAudioInput::new(channels, input_duration, output_sample_count)?;
     capture.label = Some(format!("Audio input for '{name}'"));
     Ok(graph.add_node(capture))
 }
@@ -305,7 +305,7 @@ fn add_value_input(
 /// a value outside them), either alone an end of it; a `long`'s VALUES and
 /// LABELS a dropdown. Errors on a malformed `long` (no VALUES, or
 /// VALUES/LABELS lengths disagree) or a MIN above the MAX. Image/audio
-/// variants are handled as texture-producing DataNodes elsewhere and must not
+/// variants are handled as texture-producing HirNodes elsewhere and must not
 /// reach here (the caller filters them out).
 // TODO(Scenes) a bypass, or a fade between scenes, reading the `IDENTITY`
 // (only a number's control fills from it so far).
@@ -408,7 +408,7 @@ pub(super) fn value_input_of_type(
         isf::InputType::Image {}
         | isf::InputType::Audio { .. }
         | isf::InputType::AudioFFT { .. } => {
-            // Handled as texture-producing DataNodes, not value input ports - the caller filters
+            // Handled as texture-producing HirNodes, not value input ports - the caller filters
             // these out before calling here.
             return Err(internal_error!(
                 "value_input_of_type called with an image/audio input"

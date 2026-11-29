@@ -10,10 +10,10 @@
 //! animation), each varying one setting of the base `text` test.
 
 use crate::graph_tests;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
-use compiler::text::DtnLoadFont;
+use compiler::text::HirLoadFont;
 use runtime::operations::prelude::DtyFontSystem;
 use slots::prelude::*;
 
@@ -54,9 +54,9 @@ fn test_font(file_name: &str) -> std::path::PathBuf {
 }
 
 /// The font a text node uses when no font file is picked.
-fn default_font(graph: &mut DataGraph) -> OutputPin<DtyFontSystem> {
-    let mut font = DtnLoadFont::new();
+fn default_font(graph: &mut HirGraph) -> OutputPin<DtyFontSystem> {
+    let mut font = HirLoadFont::new();
     font.path
-        .connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
+        .connect(graph.add_node(HirConstant::new(PathValue::new(""))));
     graph.add_node(font)
 }

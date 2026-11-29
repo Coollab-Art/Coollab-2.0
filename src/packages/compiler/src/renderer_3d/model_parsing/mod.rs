@@ -26,7 +26,7 @@ pub enum TextureSource {
 }
 
 /// Information about a texture, including its source, UV channel, and how it is
-/// sampled (the renderer turns the latter into a `DtnSampler`).
+/// sampled (the renderer turns the latter into a `HirSampler`).
 #[derive(Clone, Debug)]
 pub struct TextureInfo {
     pub source: TextureSource,
@@ -94,7 +94,7 @@ impl Default for PbrMaterial {
     }
 }
 
-/// One mesh's vertex attributes, in the flat float layout a `DtnVertexBuffer`
+/// One mesh's vertex attributes, in the flat float layout a `HirVertexBuffer`
 /// holds. No element count: the pass derives it from the shader's declared
 /// attribute widths, and a field that can contradict the buffers is worth not
 /// having.

@@ -5,7 +5,7 @@
 //! ([`CallableScene`]), compiled once to a `Module` of its own that every
 //! placement calls - once per [`BoundSlots`]: the types its generic inputs
 //! are bound to, the scenes picked for its function slots. A format - an
-//! ISF, an image file, a DataNode built in, Coollab's own graph - is
+//! ISF, an image file, a HirNode built in, Coollab's own graph - is
 //! the implementation detail behind a scene, which the user sees as a black
 //! box with inputs and outputs. A format hands out its scene's graph;
 //! compiling it is the compiler's, through `compiler::compile_unit` like
@@ -26,7 +26,7 @@ pub use metadata::{
 pub use runtime::SceneId;
 
 use compiler::BoundSlots;
-use compiler::data_graph::DataGraph;
+use compiler::hir_graph::HirGraph;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use slots::Interface;
@@ -51,7 +51,7 @@ pub trait SceneFormat: Sized + std::fmt::Debug {
     /// `self` as a graph of its own, which the compiler compiles to a module
     /// whose entry takes and returns what [`Self::interface`] says, its
     /// generic slots bound as `bound` says (empty for a scene with none): one
-    /// parameter per input, in order (`DataGraph::declare_parameters`), and
+    /// parameter per input, in order (`HirGraph::declare_parameters`), and
     /// a call of each function picked. It
     /// may be slow (an ISF compiles its shaders, to reflect what they bind),
     /// so it runs in `task`, on the Cpu lane, and may split its work into
@@ -64,7 +64,7 @@ pub trait SceneFormat: Sized + std::fmt::Debug {
         scene_name: &str,
         bound: &BoundSlots,
         task: &TaskContext,
-    ) -> impl Future<Output = Result<(DataGraph, Vec<Error>)>> + Send;
+    ) -> impl Future<Output = Result<(HirGraph, Vec<Error>)>> + Send;
 }
 
 /// A format whose entries are files: what a library reads and watches, and a

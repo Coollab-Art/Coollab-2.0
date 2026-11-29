@@ -131,7 +131,7 @@ pub(super) fn run_single_variant(
         }
 
         // Only an image test has a render size. A text or table one has none
-        // at all, and a DataNode that reaches for it is an error rather than
+        // at all, and a HirNode that reaches for it is an error rather than
         // something handed a made-up value.
         let render_size = match output {
             TestOutput::Image => match render_size(config, variant, &read_path) {

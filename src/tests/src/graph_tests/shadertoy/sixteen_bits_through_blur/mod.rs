@@ -9,17 +9,17 @@
 //! ISF.
 
 use crate::Result;
-use compiler::data_graph::*;
-use compiler::image::DtnLoadImage;
+use compiler::hir_graph::*;
+use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::DtyColorImage;
-use shadertoy::DtnShadertoy;
+use shadertoy::HirShadertoy;
 use slots::prelude::*;
 use std::path::Path;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let gradient = load_gradient(&mut graph);
     let blurred = shadertoy_reading(&mut graph, BLUR, gradient)?;
     let stretched = shadertoy_reading(&mut graph, STRETCH, blurred)?;
@@ -49,23 +49,23 @@ void mainImage(out vec4 color, in vec2 coord) {
 }
 ";
 
-fn load_gradient(graph: &mut DataGraph) -> OutputPin<TypedAtConstruction> {
+fn load_gradient(graph: &mut HirGraph) -> OutputPin<TypedAtConstruction> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/graph_tests/shadertoy/sixteen_bits_through_blur/gradient.png");
-    let mut image = DtnLoadImage::new();
+    let mut image = HirLoadImage::new();
     image
         .path
-        .connect(graph.add_node(DtnConstant::new(PathValue::new(path))));
+        .connect(graph.add_node(HirConstant::new(PathValue::new(path))));
     graph.add_node(image)
 }
 
 /// The Shadertoy of `code`, reading `image` in `iChannel0`.
 fn shadertoy_reading(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     code: &str,
     image: impl IntoOutputPin,
 ) -> Result<OutputPin<DtyColorImage>> {
-    let mut shadertoy = DtnShadertoy::new(code)?;
+    let mut shadertoy = HirShadertoy::new(code)?;
     shadertoy
         .input_pin("channel_0")?
         .connect(image.into_output_pin())?;

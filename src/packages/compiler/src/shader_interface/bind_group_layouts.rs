@@ -6,9 +6,9 @@
 
 use super::bind_group_layout::BindGroupLayout;
 use super::{TextureReads, is_sampled_texture};
-use crate::data_graph::GraphBuilder;
+use crate::hir_graph::GraphBuilder;
 use crate::ir::{
-    BindingSlot, DtnBindGroupLayout, DtnComputePipeline, DtnRenderPipeline, binding_slot,
+    BindingSlot, HirBindGroupLayout, HirComputePipeline, HirRenderPipeline, binding_slot,
 };
 use crate::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{
@@ -17,7 +17,7 @@ use runtime::operations::prelude::{
 use slots::MemberPath;
 use utils::{Result, internal_error, list_by_similarity};
 
-/// A shader's bind-group interface as added `DtnBindGroupLayout` nodes (one per
+/// A shader's bind-group interface as added `HirBindGroupLayout` nodes (one per
 /// non-empty group index; an empty group has no layout IrNode, no binding, and
 /// no pipeline link). The pipeline links them (`connect_to_render_pipeline` /
 /// `connect_to_compute_pipeline`) and carries them to the pass, which builds
@@ -35,7 +35,7 @@ struct GroupLayout {
 }
 
 impl BindGroupLayouts {
-    /// Add one `DtnBindGroupLayout` node per non-empty reflected layout (dense,
+    /// Add one `HirBindGroupLayout` node per non-empty reflected layout (dense,
     /// group-index ordered; an empty layout yields a `None` slot).
     pub fn add_to_graph(
         graph: &mut impl GraphBuilder,
@@ -49,7 +49,7 @@ impl BindGroupLayouts {
                 if layout.entries.is_empty() {
                     return None;
                 }
-                let node = graph.add_node(DtnBindGroupLayout {
+                let node = graph.add_node(HirBindGroupLayout {
                     label: Some(format!("{label_prefix} group {group_index} layout")),
                     // The names stay behind in `layout`; the IrNode gets the
                     // runtime's name-free form.
@@ -65,14 +65,14 @@ impl BindGroupLayouts {
 
     /// Connect every non-empty group's layout into the pipeline at its group
     /// index (an empty group needs no link).
-    pub fn connect_to_render_pipeline(&self, pipeline: &mut DtnRenderPipeline) {
+    pub fn connect_to_render_pipeline(&self, pipeline: &mut HirRenderPipeline) {
         for (group_index, node) in self.layout_pins() {
             pipeline.add_bind_group_layout(group_index, node);
         }
     }
 
     /// The compute twin of `connect_to_render_pipeline`.
-    pub fn connect_to_compute_pipeline(&self, pipeline: &mut DtnComputePipeline) {
+    pub fn connect_to_compute_pipeline(&self, pipeline: &mut HirComputePipeline) {
         for (group_index, node) in self.layout_pins() {
             pipeline.add_bind_group_layout(group_index, node);
         }
@@ -172,8 +172,8 @@ impl BindGroupLayouts {
 mod tests {
     use super::super::bind_group_layout::BindGroupLayoutEntry;
     use super::*;
-    use crate::data_graph::DataGraph;
-    use crate::ir::DtnConstant;
+    use crate::hir_graph::HirGraph;
+    use crate::ir::HirConstant;
     use crate::ir::TextureSampling;
     use crate::pin::InputPinGroup;
     use crate::pin::IntoOutputPin;
@@ -204,23 +204,23 @@ mod tests {
     /// An entry filling the `"x"` binding `non_empty_layout` declares.
     /// (`resolve_group_bindings` doesn't kind-check - codegen does - so any producer
     /// serves.)
-    fn entry_x(graph: &mut DataGraph) -> (String, OutputPin<TypedAtConstruction>) {
+    fn entry_x(graph: &mut HirGraph) -> (String, OutputPin<TypedAtConstruction>) {
         (
             "x".to_owned(),
             graph
-                .add_node(DtnConstant::new(NumberValue(0.0)))
+                .add_node(HirConstant::new(NumberValue(0.0)))
                 .into_output_pin(),
         )
     }
 
     /// Two non-empty groups (0 and 1); group 2 doesn't exist.
-    fn two_groups(graph: &mut DataGraph) -> BindGroupLayouts {
+    fn two_groups(graph: &mut HirGraph) -> BindGroupLayouts {
         BindGroupLayouts::add_to_graph(graph, vec![non_empty_layout(), non_empty_layout()], "test")
     }
 
     #[test]
     fn bindings_of_an_undeclared_group_error() {
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let layouts = two_groups(&mut graph);
         assert!(
             layouts
@@ -234,7 +234,7 @@ mod tests {
     /// an entry errors too.
     #[test]
     fn resolve_group_bindings_resolve_entry_names_against_the_layout() {
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let layouts = two_groups(&mut graph);
         let (_, producer) = entry_x(&mut graph);
         assert!(
@@ -260,7 +260,7 @@ mod tests {
     /// and binding resources there errors.
     #[test]
     fn empty_group_is_a_hole_needing_no_bind_group() {
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         // Gap layout: groups 0 and 2 have bindings, group 1 is empty.
         let layouts = BindGroupLayouts::add_to_graph(
             &mut graph,
@@ -277,7 +277,7 @@ mod tests {
         {
             // The pipeline gets a layout pin at groups 0 and 2 (pins named after
             // their group), none at the hole.
-            let mut pipeline = DtnRenderPipeline::new();
+            let mut pipeline = HirRenderPipeline::new();
             layouts.connect_to_render_pipeline(&mut pipeline);
 
             let pin_names: Vec<&str> = pipeline.input_pins().iter().map(|pin| pin.name()).collect();

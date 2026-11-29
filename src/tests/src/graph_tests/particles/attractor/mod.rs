@@ -9,10 +9,10 @@
 //! they would drift apart.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -35,17 +35,17 @@ macro_rules! shipped {
     };
 }
 
-pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     attractor()
 }
 
 /// The same system again, in the same process: it draws the same image.
-pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
     attractor()
 }
 
-fn attractor() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+fn attractor() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let spawn = rule(1, shipped!("Spawn at Rate"))?;
     let position = rule(2, shipped!("Init Position in Box"))?;
     let velocity = rule(3, shipped!("Init Velocity at Random"))?;
@@ -59,7 +59,7 @@ fn attractor() -> Result<Box<dyn ErasedDataNode>> {
         spawn, position, velocity, attractor, lifetime, size, color, shrink, drag,
     ];
     let particles = {
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: rules.clone(),
@@ -89,7 +89,7 @@ fn attractor() -> Result<Box<dyn ErasedDataNode>> {
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
@@ -111,8 +111,8 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
 /// Each value input of each rule of `system` fed its value in `values`, by its rule and its
 /// slot, else its default.
 fn feed_inputs(
-    graph: &mut DataGraph,
-    system: &mut DtnParticleSystem,
+    graph: &mut HirGraph,
+    system: &mut HirParticleSystem,
     rules: &[ParticleRuleInstance],
     values: &[(u64, &str, Value)],
 ) -> Result<()> {
@@ -130,7 +130,7 @@ fn feed_inputs(
                 .expect("a rule's value input has a default");
             system
                 .rule_input(&rule.id, slot)?
-                .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+                .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
     }
     Ok(())

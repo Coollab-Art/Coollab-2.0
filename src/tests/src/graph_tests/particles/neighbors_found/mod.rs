@@ -9,10 +9,10 @@
 //! whose grid sorts by `element_id` too.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, ParticleTableSpawner, reflect_rule,
 };
 use coollab_formats::read_particle_rule;
@@ -27,16 +27,16 @@ use std::sync::Arc;
 const PARTICLES: usize = 1000;
 const REACH: f32 = 1.0 / 16.0;
 
-pub fn test_in_a_population() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_in_a_population() -> Result<Box<dyn ErasedHirNode>> {
     neighbors_found(false)
 }
 
-pub fn test_in_a_pool() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_in_a_pool() -> Result<Box<dyn ErasedHirNode>> {
     neighbors_found(true)
 }
 
-fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let table = Table::new(
         vec![
             column("position", ValueType::Vector2)?,
@@ -45,10 +45,10 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedDataNode>> {
         vec![],
     )?;
     let points = {
-        let mut parse = DtnParseCsv::new(table.clone())?;
+        let mut parse = HirParseCsv::new(table.clone())?;
         parse
             .bytes
-            .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(csv().into_bytes()))));
+            .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(csv().into_bytes()))));
         graph.add_node(parse)
     };
     let counter = ParticleRuleInstance {
@@ -74,7 +74,7 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedDataNode>> {
                 table,
             });
         }
-        let mut system = DtnParticleSystem::new(Dimension::Two, sources, MinRateFrom::Rules)?;
+        let mut system = HirParticleSystem::new(Dimension::Two, sources, MinRateFrom::Rules)?;
         if in_a_pool {
             system.table_spawner(&rows)?.connect(points)?;
         } else {
@@ -82,14 +82,14 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedDataNode>> {
         }
         system
             .rule_input(&counter.id, &SlotId::new("reach")?)?
-            .connect(graph.add_node(DtnConstant::new(NumberValue(f64::from(REACH)))))?;
+            .connect(graph.add_node(HirConstant::new(NumberValue(f64::from(REACH)))))?;
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let particles_type = particles.data_type();
     let read_back = {
-        let mut read_back = DtnReadBack::new(particles_type.clone())?;
+        let mut read_back = HirReadBack::new(particles_type.clone())?;
         read_back.data.connect(particles)?;
         graph.add_node(read_back)
     };
@@ -99,7 +99,7 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedDataNode>> {
             .cloned())
         .expect("the counter writes `opacity`");
         let flags_table = Table::new(vec![flag], Vec::new())?;
-        let mut flags = DtnMatchOption::new(
+        let mut flags = HirMatchOption::new(
             particles_type.clone(),
             DataType::Slot(flags_table.slot_type()),
             Box::new(flags_of(&particle_table, particles_type, &flags_table)?),
@@ -178,14 +178,14 @@ fn column(id: &str, kind: ValueType) -> Result<Member> {
 }
 
 /// The `flags` columns of the particle Table it is called with.
-fn flags_of(particle_table: &Table, particles_type: DataType, flags: &Table) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
+fn flags_of(particle_table: &Table, particles_type: DataType, flags: &Table) -> Result<HirGraph> {
+    let mut graph = HirGraph::new();
     let particles = graph.add_parameter_dyn("particles", particles_type);
     let table = {
-        let mut table = DtnBundle::new(slots::Bundle::clone(flags));
+        let mut table = HirBundle::new(slots::Bundle::clone(flags));
         for column in flags.columns() {
             let mut member =
-                DtnBundleMember::new(slots::Bundle::clone(particle_table), &column.id)?;
+                HirBundleMember::new(slots::Bundle::clone(particle_table), &column.id)?;
             member.bundle.connect(particles.clone())?;
             table
                 .input_pin(column.id.as_str())?
@@ -199,6 +199,6 @@ fn flags_of(particle_table: &Table, particles_type: DataType, flags: &Table) -> 
 
 /// `table` with no row, which stands in until the readback lands: never in a test, which awaits
 /// it.
-fn empty(table: Table) -> Result<DataGraph> {
+fn empty(table: Table) -> Result<HirGraph> {
     super::no_rows(&table)
 }

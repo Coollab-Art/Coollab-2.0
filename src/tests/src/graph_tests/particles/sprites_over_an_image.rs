@@ -1,4 +1,4 @@
-//! `DtnParticleSprites`' image composited over the test pattern, as a layer is over the one below:
+//! `HirParticleSprites`' image composited over the test pattern, as a layer is over the one below:
 //! the pattern shows through between the disks, where the sprites' image is transparent. The
 //! opaque disk on the right hides it, white. The two half-opaque disks on the left show it dimmed
 //! under their light, and where they overlap their light adds up, brighter, the pattern dimmed
@@ -6,11 +6,11 @@
 
 use crate::Result;
 use crate::graph_tests::load_horizontal_pattern;
-use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment, TextureReads};
+use compiler::hir_graph::*;
+use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, TextureReads};
 use compiler::image::ADDED_LIGHT_ENCODING;
 use compiler::ir::*;
-use compiler::particles::{DtnParticleSprites, SpriteShape};
+use compiler::particles::{HirParticleSprites, SpriteShape};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
@@ -18,19 +18,19 @@ use slots::prelude::*;
 use slots::{Accepts, ElementRole, Member, Role, SlotType, Table, ValueType};
 use std::sync::Arc;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let pattern = load_horizontal_pattern(&mut graph);
     let (disks, table) = disks(&mut graph)?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(table)?;
+        let mut sprites = HirParticleSprites::new(table)?;
         sprites.particles.connect(disks)?;
         sprites
             .hardness
-            .connect(graph.add_node(DtnConstant::new(DtnParticleSprites::DEFAULT_HARDNESS)));
+            .connect(graph.add_node(HirConstant::new(HirParticleSprites::DEFAULT_HARDNESS)));
         sprites
             .shape
-            .connect(graph.add_node(DtnConstant::new(SpriteShape::default())));
+            .connect(graph.add_node(HirConstant::new(SpriteShape::default())));
         graph.add_node(sprites)
     };
     let sprites_over_pattern = over(&mut graph, sprites, pattern)?;
@@ -40,20 +40,20 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
 /// `top` over `below`, both read with premultiplied alpha: `top + below * (1 - top.a)`.
 fn over(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     top: OutputPin<DtyColorImage>,
     below: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(ADDED_LIGHT_ENCODING)?;
+        let mut attachment = HirInitialColorAttachment::new(ADDED_LIGHT_ENCODING)?;
         attachment.size.connect(graph.render_size());
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
         graph.add_node(attachment)
     };
     let accepts = || Accepts::only(ADDED_LIGHT_ENCODING);
-    let mut pass = DtnFullscreenPass::new(
+    let mut pass = HirFullscreenPass::new(
         OVER_WGSL,
         texture_format_of(&ADDED_LIGHT_ENCODING)?,
         TextureReads::ByName(vec![
@@ -69,7 +69,7 @@ fn over(
 }
 
 /// `CSV` parsed into a Table, its columns playing the roles they are named after, and its type.
-fn disks(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+fn disks(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |role: ElementRole, kind| -> Result<Member> {
         Ok(Member {
             id: role.slot_id(),
@@ -85,10 +85,10 @@ fn disks(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         ],
         vec![],
     )?;
-    let mut parse = DtnParseCsv::new(table.clone())?;
+    let mut parse = HirParseCsv::new(table.clone())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
     Ok((graph.add_node(parse), table))
 }
 

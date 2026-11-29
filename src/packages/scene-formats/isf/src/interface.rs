@@ -118,7 +118,7 @@ fn part_played_by(archetype: Archetype, input_name: &str) -> Option<ArchetypePar
 
 /// The slot an ISF input declares, carrying its label, its default and how
 /// it is edited (its range, its options). Audio inputs
-/// declare none: they become `DtnAudioInput`s.
+/// declare none: they become `HirAudioInput`s.
 fn input_slot(
     input: &isf::VariableBlueprint,
     id: SlotId,

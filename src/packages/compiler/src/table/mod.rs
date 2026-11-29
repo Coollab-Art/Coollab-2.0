@@ -5,30 +5,30 @@
 //! another's columns - each built against whatever Table it is placed on. A
 //! Table's schema is static per compilation, so what runs per column is
 //! unrolled when expanding: one copy of the work per column, each its own
-//! DataNodes. An operation choosing rows chooses them once, as indices,
+//! HirNodes. An operation choosing rows chooses them once, as indices,
 //! then gathers each column at them.
 
-mod dtn_add_columns;
-mod dtn_call_on_each_row;
-mod dtn_filter_rows;
-mod dtn_for_each_column;
-mod dtn_keep_first_rows;
-mod dtn_load_csv;
-mod dtn_row_count;
-mod dtn_sort_rows;
+mod hir_add_columns;
+mod hir_call_on_each_row;
+mod hir_filter_rows;
+mod hir_for_each_column;
+mod hir_keep_first_rows;
+mod hir_load_csv;
+mod hir_row_count;
+mod hir_sort_rows;
 #[cfg(test)]
 mod test_helpers;
 
-pub use dtn_add_columns::*;
-pub use dtn_call_on_each_row::*;
-pub use dtn_filter_rows::*;
-pub use dtn_for_each_column::*;
-pub use dtn_keep_first_rows::*;
-pub use dtn_load_csv::*;
-pub use dtn_row_count::*;
-pub use dtn_sort_rows::*;
+pub use hir_add_columns::*;
+pub use hir_call_on_each_row::*;
+pub use hir_filter_rows::*;
+pub use hir_for_each_column::*;
+pub use hir_keep_first_rows::*;
+pub use hir_load_csv::*;
+pub use hir_row_count::*;
+pub use hir_sort_rows::*;
 
-use crate::ir::{DtnBundle, DtnBundleMember, DtnGatherElements, IrGraph};
+use crate::ir::{HirBundle, HirBundleMember, HirGatherElements, IrGraph};
 use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBuffer, DtyInteger};
 use slots::{Bundle, Member, SlotId, Table, same_as_produces};
@@ -49,14 +49,14 @@ fn same_table_spec(name: &str, table: &Table, input: &str) -> OutputPinSpec {
     OutputPinSpec::new(name, DataType::Slot(slot_type)).with_produces(produces)
 }
 
-/// A Table of `table`, each of its members made by `member` (`DtnBundle`).
+/// A Table of `table`, each of its members made by `member` (`HirBundle`).
 fn table_of(
     graph: &mut IrGraph,
     label: Option<&str>,
     table: &Table,
     mut member: impl FnMut(&mut IrGraph, &Member) -> Result<OutputPin<TypedAtConstruction>>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut rebuilt = DtnBundle::new(Bundle::clone(table));
+    let mut rebuilt = HirBundle::new(Bundle::clone(table));
     rebuilt.label = label.map(str::to_owned);
     for each in table.members() {
         let made = member(graph, each)?;
@@ -72,13 +72,13 @@ fn member_of(
     table: &OutputPin<TypedAtConstruction>,
     member: &Member,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut value = DtnBundleMember::new(table_type.clone(), &member.id)?;
+    let mut value = HirBundleMember::new(table_type.clone(), &member.id)?;
     value.bundle.connect(table.clone())?;
     Ok(graph.add_node(value))
 }
 
 /// `value`, the member `member` of a Table, at the rows `rows` picks when it
-/// is a column (`DtnGatherElements`).
+/// is a column (`HirGatherElements`).
 fn rows_picked(
     graph: &mut IrGraph,
     label: Option<&str>,
@@ -87,7 +87,7 @@ fn rows_picked(
     rows: OutputPin<DtyBuffer<DtyInteger>>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     column_made(member, value, |column| {
-        let mut gathered = DtnGatherElements::new(column.data_type())?;
+        let mut gathered = HirGatherElements::new(column.data_type())?;
         gathered.label = member_label(label, member);
         gathered.buffer.connect(column)?;
         gathered.indices.connect(rows);
@@ -108,7 +108,7 @@ fn column_made(
     }
 }
 
-/// What the DataNodes a composite labeled `label` makes per member are
+/// What the HirNodes a composite labeled `label` makes per member are
 /// labeled: its label and the member's id.
 fn member_label(label: Option<&str>, member: &Member) -> Option<String> {
     label.map(|label| format!("{label} ({})", member.id))

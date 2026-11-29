@@ -1,7 +1,7 @@
 //! Gives the user control over the value inputs a graph doesn't drive itself.
 //!
-//! Compiled DataNodes expose their value inputs (ISF INPUTS, ...) as input pins
-//! and never decide who feeds them - that's the caller's call: an upstream DataNode,
+//! Compiled HirNodes expose their value inputs (ISF INPUTS, ...) as input pins
+//! and never decide who feeds them - that's the caller's call: an upstream HirNode,
 //! or (via these helpers) a constant at the pin's default, a read of an entry of the simulation's
 //! value store, which the user can edit and drive with MIDI/OSC, or an input
 //! of the graph itself, which its caller or driver gives. See
@@ -15,26 +15,26 @@
 //! just Coollab's, would want them. The crate boundary does not enforce the
 //! rule today; a `compiler-helpers` crate would.
 
-use crate::data_graph::DataGraph;
-use crate::ir::DtnConstantDyn;
+use crate::hir_graph::HirGraph;
+use crate::ir::HirConstantDyn;
 use crate::pin::{InputPinGroup, IntoOutputPin};
 use runtime::{EntryDeclaration, ValueKey};
 use utils::Result;
 
 /// Plug every still-unwired value input of `node` with a read of the entry
-/// `key_of` gives for the pin's name, `graph`'s ([`DataGraph::stored_read`]) -
+/// `key_of` gives for the pin's name, `graph`'s ([`HirGraph::stored_read`]) -
 /// it carries the entry's declaration (the pin's type, label and default), so
 /// it reaches the function of whatever unit it lands in. Call before
 /// appending `node` to the graph. Pins without a default are left alone:
 /// non-value pins (Image, Buffer, ...) never carry one, and value pins carry
 /// their kind's from construction unless explicitly cleared.
 pub fn plug_unwired_value_inputs_with_stored_reads(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
     key_of: impl Fn(&str) -> Result<ValueKey>,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {
-        // An inherited role's pin is its caller's to fill (`DataGraph::add_node`).
+        // An inherited role's pin is its caller's to fill (`HirGraph::add_node`).
         if pin.from().is_some() || pin.is_inherited() {
             continue;
         }
@@ -53,13 +53,13 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
 }
 
 /// Make every still-unwired value input of `node` an input of `graph`, with
-/// its default and editing spec ([`DataGraph::forward_input`]): what a
+/// its default and editing spec ([`HirGraph::forward_input`]): what a
 /// driver giving the root's inputs as arguments (a test's) builds its root
 /// with. Call before appending `node` to the graph. Pins without a default
 /// are left alone, as [`plug_unwired_value_inputs_with_stored_reads`] leaves
 /// them.
 pub fn forward_unwired_value_inputs(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {
@@ -71,12 +71,12 @@ pub fn forward_unwired_value_inputs(
 }
 
 /// Plug every still-unwired value input of `node` with a constant at its
-/// default, a DataNode added to `graph`: for a caller nothing edits, which
-/// wants each input it leaves alone at the value its DataNode suggests. Call
+/// default, a HirNode added to `graph`: for a caller nothing edits, which
+/// wants each input it leaves alone at the value its HirNode suggests. Call
 /// before appending `node` to the graph. Pins without a default are left
 /// alone, as [`plug_unwired_value_inputs_with_stored_reads`] leaves them.
 pub fn plug_unwired_value_inputs_with_constants(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {
@@ -86,7 +86,7 @@ pub fn plug_unwired_value_inputs_with_constants(
         let Some(default) = pin.default_value() else {
             continue;
         };
-        let constant = graph.add_node(DtnConstantDyn::new(default.clone()));
+        let constant = graph.add_node(HirConstantDyn::new(default.clone()));
         pin.connect(constant)?;
     }
     Ok(())
@@ -98,9 +98,9 @@ pub fn plug_unwired_value_inputs_with_constants(
 /// two producers; collapsing those is the optimize phase's job, not this one's.
 /// See `161-ISF Transition Tests.md` and `148-Load Image Split.md`.
 pub fn plug_unwired_image_inputs_with<Producer: IntoOutputPin>(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
-    mut make_producer: impl FnMut(&mut DataGraph, &str) -> Producer,
+    mut make_producer: impl FnMut(&mut HirGraph, &str) -> Producer,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {
         if pin.data_type().is_image() && pin.from().is_none() {
@@ -130,17 +130,17 @@ mod tests {
         })
     }
 
-    /// A DataNode exposing the given input pins, labeled "test node".
-    fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> DataGraph {
-        let mut graph = DataGraph::new();
+    /// A HirNode exposing the given input pins, labeled "test node".
+    fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> HirGraph {
+        let mut graph = HirGraph::new();
         graph.label = Some("test node".to_owned());
         graph.parameters.extend(pins);
         graph
     }
 
-    /// The values a graph reads, off the `DtnStoredReadDyn` DataNodes the plugger
+    /// The values a graph reads, off the `HirStoredReadDyn` HirNodes the plugger
     /// added (which is where a declaration lives).
-    fn declared_reads(graph: DataGraph) -> Vec<StoredRead> {
+    fn declared_reads(graph: HirGraph) -> Vec<StoredRead> {
         let mut target = IrGraph::new();
         target.add_node(graph).unwrap();
         target
@@ -160,7 +160,7 @@ mod tests {
             .with_label("Amount")
             .with_default(default.clone())]);
 
-        let mut parent = DataGraph::new();
+        let mut parent = HirGraph::new();
         plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
 
         assert!(
@@ -177,7 +177,7 @@ mod tests {
     fn value_port_without_explicit_default_is_exposed_with_its_types() {
         let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::NUMBER)]);
 
-        let mut parent = DataGraph::new();
+        let mut parent = HirGraph::new();
         plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
 
         assert!(
@@ -196,7 +196,7 @@ mod tests {
     fn enum_port_without_default_is_not_exposed() {
         let mut node = node_with_ports([InputPin::new_typed("mode", DataType::ENUM)]);
 
-        let mut parent = DataGraph::new();
+        let mut parent = HirGraph::new();
         plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
 
         assert!(declared_reads(parent).is_empty());
@@ -204,7 +204,7 @@ mod tests {
     }
 
     /// A forwarded input is declared on the graph as it was on the
-    /// DataNode, its default included: what a driver gives when told nothing.
+    /// HirNode, its default included: what a driver gives when told nothing.
     #[test]
     fn a_forwarded_value_input_keeps_its_default() {
         let default = Value::Number(NumberValue(0.25));
@@ -213,7 +213,7 @@ mod tests {
             InputPin::new_typed("mode", DataType::ENUM),
         ]);
 
-        let mut parent = DataGraph::new();
+        let mut parent = HirGraph::new();
         forward_unwired_value_inputs(&mut parent, &mut node).unwrap();
 
         let forwarded: Vec<(&str, Option<&Value>)> = parent
@@ -235,7 +235,7 @@ mod tests {
         ]);
         node.add_parameter::<DtyColorImage>("image");
 
-        let mut parent = DataGraph::new();
+        let mut parent = HirGraph::new();
         plug_unwired_value_inputs_with_constants(&mut parent, &mut node).unwrap();
 
         let plugged: Vec<bool> = (node.input_pins().iter())
@@ -249,13 +249,13 @@ mod tests {
     #[test]
     fn each_image_pin_gets_the_producer_its_name_asks_for() {
         let mut node = {
-            let mut graph = DataGraph::new();
+            let mut graph = HirGraph::new();
             graph.add_parameter::<DtyColorImage>("first");
             graph.add_parameter::<DtyColorImage>("second");
             graph
         };
 
-        let mut parent = DataGraph::new();
+        let mut parent = HirGraph::new();
         let mut names_seen = Vec::new();
         plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
             names_seen.push(pin_name.to_owned());
@@ -277,9 +277,9 @@ mod tests {
     fn wired_and_image_pins_are_left_alone() {
         // An unwired image port and an already-wired value port.
         let mut node = {
-            let mut graph = DataGraph::new();
+            let mut graph = HirGraph::new();
             graph.add_parameter::<DtyColorImage>("image");
-            let constant = graph.add_node(crate::ir::DtnConstant::new(NumberValue(1.0)));
+            let constant = graph.add_node(crate::ir::HirConstant::new(NumberValue(1.0)));
             graph.parameters.push(InputPin::new_connected(
                 "wired",
                 constant,
@@ -288,7 +288,7 @@ mod tests {
             graph
         };
 
-        let mut parent = DataGraph::new();
+        let mut parent = HirGraph::new();
         plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
 
         assert!(declared_reads(parent).is_empty());

@@ -137,7 +137,7 @@ impl VertexAttribute {
 /// point's arguments, whether declared inline or grouped in a struct;
 /// `@builtin` arguments (`vertex_index`, ...) are skipped, since the pipeline
 /// feeds those itself. Only float scalars and vectors are supported, matching
-/// the `Vec<f32>` a `DtnVertexBuffer` holds for now.
+/// the `Vec<f32>` a `HirVertexBuffer` holds for now.
 pub fn reflect_vertex_attributes(module: &naga::Module) -> Result<Vec<VertexAttribute>> {
     let entry_point = module
         .entry_points

@@ -8,10 +8,10 @@
 //! every substep would give.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -37,22 +37,22 @@ macro_rules! shipped {
     };
 }
 
-pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     burst()
 }
 
 /// The same systems again, in the same process: they draw the same image.
-pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
     burst()
 }
 
-fn burst() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+fn burst() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let finished = stopping_spray_finished(&mut graph)?;
     let burst = rule(3, shipped!("Spawn Burst on Event"))?;
     let velocity = rule(4, shipped!("Init Velocity at Random"))?;
     let particles = {
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![burst, velocity],
@@ -62,7 +62,7 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
         )?;
         system
             .min_rate_input()?
-            .connect(graph.add_node(DtnConstant::new(FrequencyValue(240.0))));
+            .connect(graph.add_node(HirConstant::new(FrequencyValue(240.0))));
         for (rule, slot, value) in [
             (3, "count", Value::Integer(IntegerValue(24))),
             (
@@ -82,7 +82,7 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
                     &UiNodePath::of_ui_node(NodeId::new(0, rule)),
                     &SlotId::new(slot)?,
                 )?
-                .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+                .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
         system
             .rule_input(
@@ -95,7 +95,7 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
@@ -106,12 +106,12 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
 
 /// The `finished` event of a spray throwing three particles a step, told to stop from frame 1 on,
 /// each particle killed once older than 0.11 seconds: it fires on frame 8.
-fn stopping_spray_finished(graph: &mut DataGraph) -> Result<OutputPin<TypedAtConstruction>> {
+fn stopping_spray_finished(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
     let stopped = {
-        let mut after_frame_0 = DtnCompareNumbers::new(Comparison::Less);
+        let mut after_frame_0 = HirCompareNumbers::new(Comparison::Less);
         after_frame_0
             .x
-            .connect(graph.add_node(DtnConstant::new(NumberValue(0.5))));
+            .connect(graph.add_node(HirConstant::new(NumberValue(0.5))));
         after_frame_0
             .y
             .connect(graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex)))?;
@@ -119,7 +119,7 @@ fn stopping_spray_finished(graph: &mut DataGraph) -> Result<OutputPin<TypedAtCon
     };
     let spray = rule(1, include_str!("../rules/stubborn_spray.clbparticlerule"))?;
     let kill = rule(2, include_str!("../rules/kill_old.clbparticlerule"))?;
-    let mut system = DtnParticleSystem::new(
+    let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
             rules: vec![spray, kill],
@@ -144,7 +144,7 @@ fn stopping_spray_finished(graph: &mut DataGraph) -> Result<OutputPin<TypedAtCon
                 &UiNodePath::of_ui_node(NodeId::new(0, rule)),
                 &SlotId::new(slot)?,
             )?
-            .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+            .connect(graph.add_node(HirConstantDyn::new(value)))?;
     }
     system
         .rule_input(

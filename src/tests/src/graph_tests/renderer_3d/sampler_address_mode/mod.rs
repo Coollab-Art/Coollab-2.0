@@ -5,9 +5,9 @@
 
 use crate::Result;
 use crate::graph_tests::load_horizontal_pattern;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
-use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
+use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment};
 use compiler::ir::*;
 use runtime::operations::{
     prelude::{DtySamplerAddressMode, MipmapMode, SamplerAddressMode, SamplerFilter},
@@ -16,20 +16,20 @@ use runtime::operations::{
 use slots::prelude::*;
 use slots::{Accepts, Encoding};
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     let image = load_horizontal_pattern(&mut graph);
 
     let sampler = {
-        let mut sampler = DtnSampler::new();
-        let linear = graph.add_node(DtnConstant::new(SamplerFilter::Linear));
+        let mut sampler = HirSampler::new();
+        let linear = graph.add_node(HirConstant::new(SamplerFilter::Linear));
         sampler.magnification.connect(linear);
         sampler.minification.connect(linear);
         // The pass minifies the pattern ~2x, so read the mip chain.
         sampler
             .mipmap_mode
-            .connect(graph.add_node(DtnConstant::new(MipmapMode::Linear)));
+            .connect(graph.add_node(HirConstant::new(MipmapMode::Linear)));
         sampler.set_address_mode(graph.add_parameter_with_default::<DtySamplerAddressMode>(
             "address_mode",
             SamplerAddressMode::Clamp.to_value(),
@@ -41,16 +41,16 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let render_size = graph.render_size();
 
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
+            .connect(graph.add_node(HirConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
         graph.add_node(attachment)
     };
 
     let fullscreen_pass = {
-        let mut pass = DtnFullscreenPass::new(
+        let mut pass = HirFullscreenPass::new(
             FRAGMENT_WGSL,
             wgpu::TextureFormat::Rgba8Unorm,
             TextureReads::All(Accepts::only(Encoding::SRGB_U8_STRAIGHT)),

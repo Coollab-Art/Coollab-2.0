@@ -1,35 +1,35 @@
-//! The baseline `DtnMeshPass`: one interleaved position+normal vertex buffer, an
+//! The baseline `HirMeshPass`: one interleaved position+normal vertex buffer, an
 //! index buffer, and a single color target - no depth, no second pass. A shaded
 //! cube on a transparent background; the simplest thing that proves the mesh
 //! path works, so a failure here means a failure everywhere downstream.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
-use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
+use compiler::gpu_helpers::{HirInitialColorAttachment, HirMeshPass};
 use compiler::ir::*;
 use runtime::operations::prelude::IndexData;
 use runtime::operations::wgpu;
 use slots::Encoding;
 use slots::prelude::*;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     let render_size = graph.render_size();
 
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
         graph.add_node(attachment)
     };
 
     let mesh_pass = {
         let (vertices, indices) = cube_mesh();
-        let mut pass = DtnMeshPass::new(
+        let mut pass = HirMeshPass::new(
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
             TextureReads::NONE,

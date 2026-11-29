@@ -1,8 +1,8 @@
 //! Particle systems: rules written as WGSL functions over one particle, reflected and analysed
 //! here, planned into a system (`plan_particle_system`) whose kernels are composed from them, run
-//! by [`DtnParticleSystem`] - a fixed population, one particle per row of a Table, or a pool its
+//! by [`HirParticleSystem`] - a fixed population, one particle per row of a Table, or a pool its
 //! spawners give birth to (`pool.rs`), its neighbour rules reading each other through the grids it
-//! builds each step (`grid.rs`) - and drawn by [`DtnParticleSprites`]. The compiler never
+//! builds each step (`grid.rs`) - and drawn by [`HirParticleSprites`]. The compiler never
 //! sees a rule file: a format reads one into a [`ParticleRuleSource`]. See
 //! `274-Particle Rule Files.md`.
 
@@ -42,9 +42,9 @@ pub use roles::{
     role_default_wgsl, role_encoding, role_encoding_in_rule,
 };
 pub use shape::{DtyParticleShape, ParticleShape};
-pub use sprites::{DtnParticleSprites, DtySpriteShape, SpriteShape};
+pub use sprites::{HirParticleSprites, DtySpriteShape, SpriteShape};
 pub use system::{
-    ColumnOverride, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    ColumnOverride, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, ParticleTableSpawner, highest_min_rate,
 };
 pub use system_plan::{
@@ -53,8 +53,8 @@ pub use system_plan::{
     TableSpawner, Writer, find_conflicts, plan_particle_system,
 };
 
-use crate::data_graph::DataGraph;
-use crate::ir::{DtnConstant, DtnCountFromInteger};
+use crate::hir_graph::HirGraph;
+use crate::ir::{HirConstant, HirCountFromInteger};
 use crate::pin::OutputPin;
 use runtime::operations::prelude::DtyCount;
 use serde::Deserialize;
@@ -162,11 +162,11 @@ impl DeclaredAttribute {
 
 /// A count of `value`, for a pin taking a count Data rather than an integer (a pass's binding):
 /// 0 for what a kernel appends through.
-fn constant_count(graph: &mut DataGraph, value: i64) -> OutputPin<DtyCount> {
-    let mut count = DtnCountFromInteger::new("a particle system's count");
+fn constant_count(graph: &mut HirGraph, value: i64) -> OutputPin<DtyCount> {
+    let mut count = HirCountFromInteger::new("a particle system's count");
     count
         .integer
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(value))));
+        .connect(graph.add_node(HirConstant::new(IntegerValue(value))));
     graph.add_node(count)
 }
 

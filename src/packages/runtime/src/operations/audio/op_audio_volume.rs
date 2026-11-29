@@ -2,7 +2,7 @@ use crate::prelude::*;
 use slots::prelude::{NumberValue, Value};
 
 /// RMS (Root Mean Square) volume of a buffer. One column at a time: a
-/// Table's columns each get their own (`DtnForEachColumn`). See
+/// Table's columns each get their own (`HirForEachColumn`). See
 /// `61-Volume Node and FloatNumber.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpAudioVolume {

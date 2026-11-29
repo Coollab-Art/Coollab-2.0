@@ -303,12 +303,12 @@ pub fn apply_library_file_changes(
 mod tests {
     use super::*;
     use crate::document::{Document, NewVersion, SceneId};
-    use compiler::data_graph::DataGraph;
+    use compiler::hir_graph::HirGraph;
     use compiler::image::flat_color_image;
-    use compiler::ir::{DtnConstantDyn, DtnEmbeddedFile, DtnParseCsv, UpdateRate};
+    use compiler::ir::{HirConstantDyn, HirEmbeddedFile, HirParseCsv, UpdateRate};
     use compiler::particles::ParticleShape;
     use compiler::particles::{
-        AttributeKey, Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+        AttributeKey, Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation,
         ParticleRuleInstance, ParticleSources, Population, ReflectedRule, RuleInputKind,
         RuleInstance, StageKind, SystemSource, plan_particle_system,
     };
@@ -626,8 +626,8 @@ void main() { gl_FragColor = vec4(1.0); }
 
     /// A 2D system of `rules`, each value input at its default, each image black, its particle
     /// Table out: a pool when one of them spawns, a population of two particles otherwise.
-    fn system_alone(rules: Vec<Arc<ReflectedRule>>) -> utils::Result<DataGraph> {
-        let mut graph = DataGraph::new();
+    fn system_alone(rules: Vec<Arc<ReflectedRule>>) -> utils::Result<HirGraph> {
+        let mut graph = HirGraph::new();
         let spawns = (rules.iter()).any(|rule| rule.is_spawner());
         let instances: Vec<ParticleRuleInstance> = (rules.into_iter().zip(1..))
             .map(|(rule, counter)| ParticleRuleInstance {
@@ -654,12 +654,12 @@ void main() { gl_FragColor = vec4(1.0); }
             populations: population.into_iter().collect(),
             ..ParticleSources::default()
         };
-        let mut system = DtnParticleSystem::new(Dimension::Two, sources, MinRateFrom::Rules)?;
+        let mut system = HirParticleSystem::new(Dimension::Two, sources, MinRateFrom::Rules)?;
         if !spawns {
-            let mut parse = DtnParseCsv::new(table)?;
+            let mut parse = HirParseCsv::new(table)?;
             parse
                 .bytes
-                .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(
+                .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(
                     b"position_x,position_y\n0,0\n0.5,0.5\n".to_vec(),
                 ))));
             system.population()?.connect(graph.add_node(parse))?;
@@ -669,7 +669,7 @@ void main() { gl_FragColor = vec4(1.0); }
             for input in inputs.iter().filter(|input| !input.contract.compile_time) {
                 let value = match RuleInputKind::of(input) {
                     RuleInputKind::Value => {
-                        graph.add_node(DtnConstantDyn::new(input.default.clone().unwrap()))
+                        graph.add_node(HirConstantDyn::new(input.default.clone().unwrap()))
                     }
                     RuleInputKind::Image => {
                         let size = graph.render_size();

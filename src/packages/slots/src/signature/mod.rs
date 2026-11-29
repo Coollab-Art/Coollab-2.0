@@ -189,7 +189,7 @@ pub enum Condition {
 
 /// What a function takes and gives, in order. Its slots' ids are unique
 /// across inputs and outputs. Declarations are user errors when they fail
-/// [`Self::verify`]; a caller declaring its own DataNodes re-classifies them as
+/// [`Self::verify`]; a caller declaring its own HirNodes re-classifies them as
 /// internal.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 pub struct Signature {

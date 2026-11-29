@@ -9,8 +9,8 @@ use crate::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, SceneCall,
     UiNodeKind, VALUE_INPUT, own_ui_node_value_key,
 };
-use compiler::data_graph::DataGraph;
-use compiler::ir::{DtnConstant, DtnForEachRow};
+use compiler::hir_graph::HirGraph;
+use compiler::ir::{HirConstant, HirForEachRow};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{BoundFunction, BoundSlots, convert_implicitly};
 use runtime::operations::prelude::DataType;
@@ -66,11 +66,11 @@ impl<'a> SceneLowering<'a> {
     /// naming its UiNode.
     pub(super) fn lower(
         &mut self,
-        graph: &mut DataGraph,
+        graph: &mut HirGraph,
         wanted: &[UiNodeIndex],
     ) -> Result<Vec<Error>> {
         // Dependency-first, so a UiNode's producers already have an address by the time it is
-        // added: a `DataGraph` child may only reference earlier children.
+        // added: a `HirGraph` child may only reference earlier children.
         let order = super::upstream_of(self.ui_graph, wanted)?;
         let ui_graph = self.ui_graph;
         let mut warnings = Vec::new();
@@ -97,7 +97,7 @@ impl<'a> SceneLowering<'a> {
     }
 
     /// One UiNode into the graph, its outputs recorded: its warnings.
-    fn place_ui_node(&mut self, graph: &mut DataGraph, index: UiNodeIndex) -> Result<Vec<Error>> {
+    fn place_ui_node(&mut self, graph: &mut HirGraph, index: UiNodeIndex) -> Result<Vec<Error>> {
         let ui_node = self.ui_node(index)?;
         let (outputs, warnings) = match &ui_node.kind {
             UiNodeKind::Scene(_) => self.place_scene(graph, index, None)?,
@@ -148,7 +148,7 @@ impl<'a> SceneLowering<'a> {
     /// default set on it ([`Self::read_own_value_slot`]).
     fn input_default(
         &self,
-        graph: &mut DataGraph,
+        graph: &mut HirGraph,
         index: UiNodeIndex,
         input: &InputDeclaration,
     ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -165,7 +165,7 @@ impl<'a> SceneLowering<'a> {
     /// UiNode is read. A user error when a wire goes into it.
     fn read_own_value_slot(
         &self,
-        graph: &mut DataGraph,
+        graph: &mut HirGraph,
         index: UiNodeIndex,
         label: &str,
     ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -213,7 +213,7 @@ impl<'a> SceneLowering<'a> {
     /// error when nothing is.
     fn place_output(
         &self,
-        graph: &mut DataGraph,
+        graph: &mut HirGraph,
         index: UiNodeIndex,
         output: &OutputDeclaration,
     ) -> Result<(OutputPins, Vec<Error>)> {
@@ -256,7 +256,7 @@ impl<'a> SceneLowering<'a> {
     /// filled in, its call sited at its path: its outputs, and its scene's interface warnings.
     pub(super) fn place_scene(
         &self,
-        graph: &mut DataGraph,
+        graph: &mut HirGraph,
         index: UiNodeIndex,
         implicit: Option<ImplicitInput>,
     ) -> Result<(OutputPins, Vec<Error>)> {
@@ -284,7 +284,7 @@ impl<'a> SceneLowering<'a> {
         let bound = bound_slots_of(self.scenes, scene_call, interface, &placement)?;
         let update_rate = ui_node
             .update_rate
-            .map(|rate| graph.add_node(DtnConstant::new(rate.clone())));
+            .map(|rate| graph.add_node(HirConstant::new(rate.clone())));
         let (mut node, mut warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
         node.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
         if let Some(implicit) = implicit {
@@ -293,7 +293,7 @@ impl<'a> SceneLowering<'a> {
         }
         let wiring = NodeWires::new(self, ui_node, interface, &wired);
         let outputs = if placement.is_per_row() {
-            let mut node = DtnForEachRow::new(node, &placement.rows_read)?;
+            let mut node = HirForEachRow::new(node, &placement.rows_read)?;
             warnings.extend(connect_and_plug(graph, &mut node, &wiring)?);
             node.add_split(graph)?
         } else {
@@ -309,7 +309,7 @@ impl<'a> SceneLowering<'a> {
     /// it.
     pub(super) fn wired_placement(
         &self,
-        graph: &mut DataGraph,
+        graph: &mut HirGraph,
         index: UiNodeIndex,
         interface: &Interface,
         implicit: Option<&ImplicitInput>,

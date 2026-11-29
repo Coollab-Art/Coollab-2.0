@@ -31,11 +31,11 @@ use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, SpawnSource, Storage,
     SystemSource, constant_count,
 };
-use crate::data_graph::DataGraph;
-use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
+use crate::hir_graph::HirGraph;
+use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads, UniformFields};
 use crate::ir::*;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
-use crate::table::DtnRowCount;
+use crate::table::HirRowCount;
 use crate::{Callee, RoleProducers, connect_role_inputs};
 use runtime::UiNodePath;
 use runtime::buffer_element_size_in_bytes;
@@ -200,8 +200,8 @@ pub(super) enum StepsRate {
 /// decided at the frame before - grown first, for the rows of its Tables the CPU knows of to fit
 /// at once - then reads back the counters of its last step and decides the next frame's capacity
 /// and whether it finished.
-pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
+pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<HirGraph> {
+    let mut graph = HirGraph::new();
     let (positional, roles) =
         graph.declare_parameters(&parts.interface.inputs, parts.bound_types)?;
     let states = FrameStates::new(parts.initial_capacity);
@@ -217,7 +217,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
         .collect();
     let (update_rate, floor) = match &parts.min_rate {
         StepsRate::Constant(min_rate) => (
-            UpdateRate::min_with_default_cap(graph.add_node(DtnConstant::new(min_rate.clone()))),
+            UpdateRate::min_with_default_cap(graph.add_node(HirConstant::new(min_rate.clone()))),
             None,
         ),
         StepsRate::Input { floor } => (
@@ -238,7 +238,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
     for (spawner, table) in parts.table_spawners.iter().zip(&tables) {
         let rows = row_count(&mut graph, spawner, table.clone())?;
         let presized = {
-            let mut presize = DtnPresizePool::new();
+            let mut presize = HirPresizePool::new();
             presize.label = Some("particle pool presized".to_owned());
             presize.capacity.connect(capacity);
             presize.needed.connect(needed);
@@ -250,7 +250,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
             (presized.capacity, presized.needed, presized.births_presized);
     }
     let steps = {
-        let mut steps = DtnCall::new(
+        let mut steps = HirCall::new(
             "particle steps",
             &step_interface,
             parts.bound_types,
@@ -258,7 +258,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
             update_rate,
         )?;
         if let Some(floor) = floor {
-            steps.floor_min_rate(graph.add_node(DtnConstant::new(floor)))?;
+            steps.floor_min_rate(graph.add_node(HirConstant::new(floor)))?;
         }
         let slots = (parts.interface.positional_inputs()).map(|slot| slot.contract.id.clone());
         for (slot, value) in slots.zip(rule_arguments.into_iter().chain(tables)) {
@@ -270,7 +270,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
         // no stand-in under `Live` (`283-Spawn from Table and Deaths Table.md`).
         steps
             .input_pin(FRAME_START)?
-            .connect(graph.add_node(DtnConstant::new(EventValue::triggered_if(true))))?;
+            .connect(graph.add_node(HirConstant::new(EventValue::triggered_if(true))))?;
         steps.input_pin(BIRTHS_PRESIZED)?.connect(births_presized)?;
         connect_role_inputs(&mut steps, |role| roles.producer_of(role))?;
         graph.add_node(steps)
@@ -278,13 +278,13 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
     let snapshot = {
         let counters = steps.output_pin_named(COUNTERS_OUTPUT)?;
         let read_back = {
-            let mut read_back = DtnReadBack::new(counters.data_type())?;
+            let mut read_back = HirReadBack::new(counters.data_type())?;
             read_back.label = Some("particle counters".to_owned());
             read_back.data.connect(counters)?;
             graph.add_node(read_back)
         };
         let mut snapshot =
-            DtnPoolSnapshot::new(parts.initial_capacity, slot_size_in_bytes(parts.plan)?);
+            HirPoolSnapshot::new(parts.initial_capacity, slot_size_in_bytes(parts.plan)?);
         snapshot
             .counters
             .connect(read_back.try_typed::<DtyOption<DtyBuffer<DtyInteger>>>()?);
@@ -385,23 +385,23 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
 
 /// The count of the rows of `spawner`'s Table, which `table` gives.
 fn row_count(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     spawner: &PoolTableSpawner,
     table: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<DtyCount>> {
-    let mut rows = DtnRowCount::new(spawner.table.clone())?;
+    let mut rows = HirRowCount::new(spawner.table.clone())?;
     rows.table.connect(table)?;
     Ok(graph.add_node(rows))
 }
 
 /// The column `id` of `spawner`'s Table, which `table` gives.
 fn table_column(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     spawner: &PoolTableSpawner,
     table: OutputPin<TypedAtConstruction>,
     id: &SlotId,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut column = DtnBundleMember::new(Bundle::clone(&spawner.table), id)?;
+    let mut column = HirBundleMember::new(Bundle::clone(&spawner.table), id)?;
     column.bundle.connect(table)?;
     Ok(graph.add_node(column))
 }
@@ -410,8 +410,8 @@ fn table_column(
 /// it to the capacity it is given, if it is below, then gives birth and updates, appending the
 /// deaths to the frame's; its output half gathers its Table, and gives its deaths Table and the
 /// counters of its last step.
-fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
+fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<HirGraph> {
+    let mut graph = HirGraph::new();
     let (positional, roles) = graph.declare_parameters(&interface.inputs, parts.bound_types)?;
     let mut positional = positional.into_iter();
     let rule_arguments: RuleArguments = (parts.rule_input_owners.iter().cloned())
@@ -450,8 +450,8 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     };
 
     // Grows, if it must.
-    let grown = |graph: &mut DataGraph, state: &StateSpecOfEncoding, encoding| -> Result<_> {
-        let mut grow = DtnGrowBuffer::new(encoding)?;
+    let grown = |graph: &mut HirGraph, state: &StateSpecOfEncoding, encoding| -> Result<_> {
+        let mut grow = HirGrowBuffer::new(encoding)?;
         grow.buffer.connect(state.read(graph, 1))?;
         grow.capacity.connect(capacity);
         Ok(graph.add_node(grow))
@@ -460,7 +460,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     let (dead, grown_by) = {
         let grown_dead = grown(&mut graph, &states.dead, SLOT)?;
         let grown_by = grown_dead.output_pin_named("grown_by")?;
-        let mut push = DtnAllInOneComputePass::new(PUSH_SLOTS_WGSL, TextureReads::NONE)?;
+        let mut push = HirAllInOneComputePass::new(PUSH_SLOTS_WGSL, TextureReads::NONE)?;
         push.label = Some("particle slots pushed".to_owned());
         push.invocation_count_x
             .connect(grown_by.try_typed::<DtyInteger>()?);
@@ -492,7 +492,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
         let kernel = emit_kernel(parts.source, parts.plan)?;
         let mut emit = kernel_inputs.pass(&kernel, "particle births")?;
         emit.invocation_count_x
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
         emit.input_pin(GROWN_BY)?.connect(grown_by)?;
         emit.input_pin(ALIVE_COUNT)?.connect(alive_count.clone())?;
         emit.input_pin(DEAD)?.connect(dead.clone())?;
@@ -595,7 +595,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
                     return Ok(update);
                 }
                 // Written up to its count: no need to clear it.
-                let next_alive = graph.add_node(DtnUninitializedBuffer::new(
+                let next_alive = graph.add_node(HirUninitializedBuffer::new(
                     SLOT,
                     BufferLengthSlot::like(alive.clone())?,
                 )?);
@@ -703,7 +703,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
 /// at birth, gathered through the alive list; and the hidden source of each of its rows when the
 /// pool keeps it, gathered alike for its filtered renderers.
 fn particle_table_output(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     parts: &PoolParts,
     states: &StepStates,
 ) -> Result<(
@@ -739,18 +739,18 @@ fn particle_table_output(
         Ok(state)
     };
     let gather = {
-        let mut gather = DtnAllInOneComputePass::new(&gather_kernel.wgsl, TextureReads::NONE)?;
+        let mut gather = HirAllInOneComputePass::new(&gather_kernel.wgsl, TextureReads::NONE)?;
         gather.label = Some("particle Table".to_owned());
         gather.invocation_count_x.connect(alive_count);
         gather.input_pin(ALIVE_COUNT)?.connect(alive_count)?;
         gather.input_pin(ALIVE)?.connect(alive.clone())?;
         // Written up to the alive count, which counts it: no need to clear it.
-        let compact_column = |graph: &mut DataGraph,
-                              gather: &mut DtnAllInOneComputePass,
+        let compact_column = |graph: &mut HirGraph,
+                              gather: &mut HirAllInOneComputePass,
                               column: &str,
                               encoding|
          -> Result<()> {
-            let compact = graph.add_node(DtnUninitializedBuffer::new(
+            let compact = graph.add_node(HirUninitializedBuffer::new(
                 encoding,
                 BufferLengthSlot::like(alive.clone())?,
             )?);
@@ -773,7 +773,7 @@ fn particle_table_output(
         graph.add_node(gather)
     };
     let particles = {
-        let mut particles = DtnBundle::new(Bundle::clone(&output_table));
+        let mut particles = HirBundle::new(Bundle::clone(&output_table));
         for (into, (_, _, column)) in gathered_into.iter().zip(&gather_kernel.columns) {
             let Some(id) = into else {
                 continue;
@@ -784,7 +784,7 @@ fn particle_table_output(
         }
         particles
             .input_pin(shape_member()?.id.as_str())?
-            .connect(graph.add_node(DtnConstant::new(parts.source.shape)))?;
+            .connect(graph.add_node(HirConstant::new(parts.source.shape)))?;
         graph.add_node(particles)
     };
     let sources_column = (gathered.iter().zip(&gather_kernel.columns))
@@ -796,13 +796,13 @@ fn particle_table_output(
 
 /// The deaths Table: the frame's deaths, copied out of the deaths buffers.
 fn deaths_table_output(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     parts: &PoolParts,
     states: &StepStates,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let roles = stored_roles(parts.plan);
     let copy = {
-        let mut copy = DtnAllInOneComputePass::new(&deaths_copy_wgsl(&roles)?, TextureReads::NONE)?;
+        let mut copy = HirAllInOneComputePass::new(&deaths_copy_wgsl(&roles)?, TextureReads::NONE)?;
         copy.label = Some("particle deaths Table".to_owned());
         let deaths_count = states.deaths_count.read(graph, 0);
         copy.invocation_count_x.connect(deaths_count);
@@ -812,7 +812,7 @@ fn deaths_table_output(
         for (role, (encoding, state)) in &states.deaths {
             let deaths = state.read(graph, 0);
             // Written up to the count of the deaths copied, which counts it.
-            let copied = graph.add_node(DtnUninitializedBuffer::new(
+            let copied = graph.add_node(HirUninitializedBuffer::new(
                 *encoding,
                 BufferLengthSlot::like(deaths.clone())?,
             )?);
@@ -832,7 +832,7 @@ fn deaths_table_output(
     };
     let deaths = {
         let table = deaths_table(parts.plan, parts.source.dimension)?;
-        let mut deaths = DtnBundle::new(Bundle::from(table));
+        let mut deaths = HirBundle::new(Bundle::from(table));
         for (role, _) in &roles {
             deaths
                 .input_pin(role.slot_id().as_str())?
@@ -873,7 +873,7 @@ struct KernelInputs<'a> {
 impl KernelInputs<'_> {
     /// A pass dispatching `kernel`, its `dt` and what seeds its random streams - unless no stage
     /// it runs reads them, which leaves it none - and its rules' inputs wired.
-    fn pass(&self, kernel: &Kernel, label: &str) -> Result<DtnAllInOneComputePass> {
+    fn pass(&self, kernel: &Kernel, label: &str) -> Result<HirAllInOneComputePass> {
         let mut pass = kernel.unwired_pass(label)?;
         if takes_field(&pass, "dt") {
             pass.input_pin("dt")?.connect(self.dt)?;
@@ -890,7 +890,7 @@ impl KernelInputs<'_> {
 struct FrameStates {
     /// What its steps grow it to: its initial capacity before its first frame.
     capacity: StateSpec<DtyInteger>,
-    /// An upper bound of the slots it needs (`DtnPoolSnapshot`'s `needed`).
+    /// An upper bound of the slots it needs (`HirPoolSnapshot`'s `needed`).
     needed: StateSpec<DtyInteger>,
     /// Every birth presized for so far, modulo 2^32.
     births_presized: StateSpec<DtyInteger>,
@@ -901,7 +901,7 @@ struct FrameStates {
 impl FrameStates {
     fn new(initial_capacity: NonZeroU32) -> Self {
         let depth = NonZeroUsize::MIN;
-        let integer = |value: i64| DataGraph::of_constant(Value::Integer(IntegerValue(value)));
+        let integer = |value: i64| HirGraph::of_constant(Value::Integer(IntegerValue(value)));
         Self {
             capacity: StateSpec::new(
                 StateId::named("capacity"),
@@ -913,12 +913,12 @@ impl FrameStates {
             finished: StateSpec::new(
                 StateId::named("finished"),
                 depth,
-                DataGraph::of_constant(Value::Bool(BoolValue(false))),
+                HirGraph::of_constant(Value::Bool(BoolValue(false))),
             ),
             just_finished: StateSpec::new(
                 StateId::named("just finished"),
                 depth,
-                DataGraph::of_constant(Value::Event(EventValue::default())),
+                HirGraph::of_constant(Value::Event(EventValue::default())),
             ),
         }
     }
@@ -953,17 +953,17 @@ impl StepStates {
     /// its first step grows to the capacity it is given.
     fn new(plan: &ParticleSystemPlan) -> Result<Self> {
         let count_seed = |value| {
-            let mut graph = DataGraph::new();
+            let mut graph = HirGraph::new();
             let count = constant_count(&mut graph, value);
             graph.set_output(count);
             graph
         };
         let buffer = |id, encoding, length| -> Result<StateSpecOfEncoding> {
-            let mut graph = DataGraph::new();
+            let mut graph = HirGraph::new();
             let zeroed = {
-                let zeroed = DtnZeroedBuffer::new(
+                let zeroed = HirZeroedBuffer::new(
                     encoding,
-                    BufferLengthSlot::count(graph.add_node(DtnConstant::new(IntegerValue(length)))),
+                    BufferLengthSlot::count(graph.add_node(HirConstant::new(IntegerValue(length)))),
                 )?;
                 graph.add_node(zeroed)
             };

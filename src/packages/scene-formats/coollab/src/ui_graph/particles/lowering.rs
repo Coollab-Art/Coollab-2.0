@@ -11,10 +11,10 @@ use crate::ui_graph::wiring::{
 use crate::ui_graph::{InputsFrom, UiNodeIndex};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use compiler::BoundSlots;
-use compiler::data_graph::DataGraph;
-use compiler::image::DtnAddedImages;
-use compiler::ir::{DtnConstant, argument_pin};
-use compiler::particles::DtnParticleSystem;
+use compiler::hir_graph::HirGraph;
+use compiler::image::HirAddedImages;
+use compiler::ir::{HirConstant, argument_pin};
+use compiler::particles::HirParticleSystem;
 use compiler::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, OutputPin, OutputPins,
     TypedAtConstruction,
@@ -31,20 +31,20 @@ use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_er
 /// What lowering a particle scene built: the graph, each output by id, and
 /// the warnings of its UiNodes' scenes and wires.
 struct LoweredParticles {
-    graph: DataGraph,
+    graph: HirGraph,
     outputs: Vec<(SlotId, OutputPin<TypedAtConstruction>)>,
     warnings: Vec<Error>,
 }
 
-/// The `DataGraph` of a particle scene of `interface` (its
+/// The `HirGraph` of a particle scene of `interface` (its
 /// `particle_scene_interface`), for `bound`: a parameter per input, in
 /// order; its outputs as `interface` lists them.
 pub(crate) fn build_particle_scene_graph(
     parts: ParticleSceneParts,
     interface: &Interface,
     bound: &BoundSlots,
-) -> Result<(DataGraph, Vec<Error>)> {
-    let mut graph = DataGraph::new();
+) -> Result<(HirGraph, Vec<Error>)> {
+    let mut graph = HirGraph::new();
     let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
     let mut parameters: BTreeMap<SlotId, OutputPin<TypedAtConstruction>> = interface
         .positional_inputs()
@@ -68,9 +68,9 @@ pub(crate) fn build_particle_scene_graph(
     Ok((lowered.graph, lowered.warnings))
 }
 
-/// The `DataGraph` showing a particle scene on its own, its Input UiNodes
+/// The `HirGraph` showing a particle scene on its own, its Input UiNodes
 /// and its minimum rate at their defaults: its renderers' images, added.
-pub fn build_particle_preview_graph(parts: ParticleSceneParts) -> Result<(DataGraph, Vec<Error>)> {
+pub fn build_particle_preview_graph(parts: ParticleSceneParts) -> Result<(HirGraph, Vec<Error>)> {
     let interface = particle_scene_interface(&ParticleSystemUiNodes::of(parts))?;
     let min_rate = interface
         .input(MIN_RATE_INPUT)
@@ -81,8 +81,8 @@ pub fn build_particle_preview_graph(parts: ParticleSceneParts) -> Result<(DataGr
             "a particle scene's minimum rate is no frequency"
         ));
     };
-    let mut graph = DataGraph::new();
-    let min_rate = graph.add_node(DtnConstant::new(min_rate));
+    let mut graph = HirGraph::new();
+    let min_rate = graph.add_node(HirConstant::new(min_rate));
     let mut lowered = lower_particles(parts, graph, InputsFrom::Defaults, min_rate)?;
     let shown = (lowered.outputs.iter())
         .find(|(id, _)| id.as_str() == IMAGE_OUTPUT)
@@ -96,7 +96,7 @@ pub fn build_particle_preview_graph(parts: ParticleSceneParts) -> Result<(DataGr
 /// `inputs` says and its system stepping at least at `min_rate`.
 fn lower_particles(
     parts: ParticleSceneParts,
-    mut graph: DataGraph,
+    mut graph: HirGraph,
     inputs: InputsFrom,
     min_rate: OutputPin<DtyFrequency>,
 ) -> Result<LoweredParticles> {
@@ -149,7 +149,7 @@ fn lower_particles(
 /// their images added; with none, the implicit renderer's image. Also their warnings.
 fn renderers_image(
     system_nodes: &ParticleSystemUiNodes,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     scenes: &LoweredScenes,
     system_outputs: &OutputPins,
     drawn_ids: &[SlotId],
@@ -201,7 +201,7 @@ fn lowered_scene<'s, 'a>(
 /// pack.
 fn lower_scenes<'a>(
     system_nodes: &'a ParticleSystemUiNodes,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     inputs: InputsFrom,
 ) -> Result<(LoweredScenes<'a>, Vec<Error>)> {
     let compiled = system_nodes.parts.ui_graph;
@@ -234,7 +234,7 @@ fn lower_scene<'a>(
     system_nodes: &ParticleSystemUiNodes,
     parts: ParticleSceneParts<'a>,
     enclosing: Vec<NodeId>,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     inputs: InputsFrom,
 ) -> Result<(SceneLowering<'a>, Vec<Error>)> {
     let read: HashSet<UiNodeIndex> = (system_nodes.ui_nodes_read(&enclosing).into_iter()).collect();
@@ -260,16 +260,16 @@ fn lower_scene<'a>(
 /// their wires, each named by its UiNode.
 fn connect_members(
     system_nodes: &ParticleSystemUiNodes,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     scenes: &LoweredScenes,
-    system: &mut DtnParticleSystem,
+    system: &mut HirParticleSystem,
 ) -> Result<Vec<Error>> {
     let compiled = system_nodes.parts.ui_graph;
     let mut warnings = Vec::new();
     for member in &system_nodes.members {
         let scene = lowered_scene(scenes, member.id().enclosing())?;
         let located = at_member(compiled, member);
-        let table_wired_into = |graph: &mut DataGraph| -> Result<OutputPin<TypedAtConstruction>> {
+        let table_wired_into = |graph: &mut HirGraph| -> Result<OutputPin<TypedAtConstruction>> {
             let wires = scene.wires_into(graph, member.index).map_err(&located)?;
             let wire = (wires.get(&SlotPath::of_slot(graph_ui_node_pin_id())))
                 .internal_context("a Table of particles has no wire into it")?;
@@ -305,7 +305,7 @@ type PackParameters = BTreeMap<SlotId, OutputPin<TypedAtConstruction>>;
 fn pack_parameters(
     pack: &Pack,
     host: &SceneLowering,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
 ) -> Result<(PackParameters, Vec<Error>)> {
     let pins = pack.pins;
     let node = host.ui_node(pack.ui_node)?;
@@ -342,8 +342,8 @@ fn pack_parameters(
 /// pack places.
 fn plug_unwired_rule_inputs(
     system_nodes: &ParticleSystemUiNodes,
-    graph: &mut DataGraph,
-    system: &mut DtnParticleSystem,
+    graph: &mut HirGraph,
+    system: &mut HirParticleSystem,
 ) -> Result<()> {
     let owners: HashMap<String, (UiNodePath, SlotId)> = (system.input_pins().iter())
         .filter_map(|pin| {
@@ -372,8 +372,8 @@ fn plug_unwired_rule_inputs(
 fn connect_rule_inputs(
     scene: &SceneLowering,
     member: &Member,
-    graph: &mut DataGraph,
-    system: &mut DtnParticleSystem,
+    graph: &mut HirGraph,
+    system: &mut HirParticleSystem,
 ) -> Result<Vec<Error>> {
     let node = scene.ui_node(member.index)?;
     let reflected = (node.kind.rule())
@@ -411,7 +411,7 @@ fn connect_rule_inputs(
 fn place_renderer(
     scene: &SceneLowering,
     index: UiNodeIndex,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     particles: OutputPin<TypedAtConstruction>,
 ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
     let ui_node = scene.ui_node(index)?;
@@ -435,13 +435,13 @@ fn place_renderer(
 
 /// The light of `images`, renderers' images, added into one.
 fn added_images(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     images: Vec<OutputPin<TypedAtConstruction>>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let mut images = images.into_iter();
     let first = images.next().internal_context("no image to add")?;
     images.try_fold(first, |sum, image| {
-        let mut added = DtnAddedImages::new();
+        let mut added = HirAddedImages::new();
         added.a.connect(sum.try_typed::<DtyColorImage>()?);
         added.b.connect(image.try_typed::<DtyColorImage>()?);
         Ok(graph.add_node(added).into_output_pin())
@@ -451,7 +451,7 @@ fn added_images(
 /// [`default_particle_renderer`] into the graph at all its defaults, drawing
 /// `particles`: its image.
 fn place_implicit_renderer(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     particles: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let renderer = default_particle_renderer();
@@ -469,7 +469,7 @@ fn place_implicit_renderer(
         }
     })?;
     // Its render size, playing an inherited role, it asks its graph for.
-    let mut node = renderer.data_node(&BoundSlots::of_types(placement.bound_types))?;
+    let mut node = renderer.hir_node(&BoundSlots::of_types(placement.bound_types))?;
     node.input_pin(particles_id.as_str())?.connect(particles)?;
     // Nothing edits them: each other input is its default, a constant.
     plug_unwired_value_inputs_with_constants(graph, &mut *node)?;

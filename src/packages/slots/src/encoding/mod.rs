@@ -186,7 +186,7 @@ impl AngleUnit {
     }
 }
 
-// TODO(Slots) the length units the DataNodes need (a fraction of the render size's height, as shaders measure?) are settled when the DataNodes' pins carry slot contracts.
+// TODO(Slots) the length units the HirNodes need (a fraction of the render size's height, as shaders measure?) are settled when the HirNodes' pins carry slot contracts.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum LengthUnit {
     Pixels,

@@ -9,7 +9,7 @@ use crate::ui_graph::place::is_wired;
 use crate::ui_graph::{UiGraph, UiNode, UiNodeIndex, at_node, node_at};
 use compiler::image::ADDED_LIGHT_ENCODING;
 use compiler::particles::{
-    AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ReflectedRule,
+    AttributeKey, Conflict, Dimension, HirParticleSystem, MinRateFrom, ReflectedRule,
     compile_time_toggle, drive_toggle, drive_toggle_id,
 };
 use compiler::pin::InputPinGroup;
@@ -68,23 +68,23 @@ pub(crate) fn driven_roles(system_nodes: &ParticleSystemUiNodes) -> Vec<ElementR
 }
 
 /// Its system, of `system_nodes` (verified), unwired. A user error on rules
-/// in conflict (`DtnParticleSystem::conflicts`), naming their UiNodes - a
+/// in conflict (`HirParticleSystem::conflicts`), naming their UiNodes - a
 /// pack's as the pack.
 pub(super) fn particle_system(
     parts: ParticleSceneParts,
     system_nodes: &ParticleSystemUiNodes,
-) -> Result<DtnParticleSystem> {
+) -> Result<HirParticleSystem> {
     let sources = system_nodes.sources();
     let located = |error| system_nodes.located(error);
     let conflicts =
-        DtnParticleSystem::conflicts(parts.settings.dimension, &sources).map_err(located)?;
+        HirParticleSystem::conflicts(parts.settings.dimension, &sources).map_err(located)?;
     if let Some(conflict) = conflicts.first() {
         return Err(match system_nodes.conflict_as_ui_nodes(conflict) {
             Some(between) => conflict_error(parts.ui_graph, &between),
             None => conflict_within_a_pack(parts.ui_graph, conflict),
         });
     }
-    let mut system = DtnParticleSystem::new(parts.settings.dimension, sources, MinRateFrom::Input)
+    let mut system = HirParticleSystem::new(parts.settings.dimension, sources, MinRateFrom::Input)
         .map_err(located)?;
     system.label = Some(PARTICLES_OUTPUT.to_owned());
     Ok(system)
@@ -207,7 +207,7 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
             .collect()
     } else {
         // Its renderers' images added into one: the first's alone as it is, several's in
-        // the light they add up to, with premultiplied alpha (`DtnAddedImages`).
+        // the light they add up to, with premultiplied alpha (`HirAddedImages`).
         let mut images = (renderers.iter())
             .map(|member| renderer_image(member.parts, member.index))
             .collect::<Result<Vec<_>>>()?;

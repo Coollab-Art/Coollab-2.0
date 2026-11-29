@@ -30,4 +30,4 @@ The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is 
 ## Pin-model overhaul follow-ups (see `108-Pin-Model Overhaul.md`)
 
 - Shorten the `input_pins` field name and rename the dynamic `input_pin("name")` accessor to match. Kept `input_pins` for now, decide later. Floated `inpin`/`outpin`. `in` is a Rust keyword => NO. `pins` doesn't read as *input* pins => leaning NO.
-- Add a per-field `#[data_node(description = "...")]` to the derive, feeding `InputPin::described(...)` - the editor metadata `89-Operation Pin Constructors.md` left as `None` until the editor lands. (A `name` override is *not* wanted: a pin's name is its field identifier, see `136-DataNode Derive.md`.)
+- Add a per-field `#[hir_node(description = "...")]` to the derive, feeding `InputPin::described(...)` - the editor metadata `89-Operation Pin Constructors.md` left as `None` until the editor lands. (A `name` override is *not* wanted: a pin's name is its field identifier, see `136-DataNode Derive.md`.)

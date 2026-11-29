@@ -9,7 +9,7 @@ use crate::reference_files::remove_stale_references;
 use crate::test_definition::{Authored, Source, TestDef, TestOutput};
 use crate::test_inputs::RootSignature;
 use compiler::compile_root;
-use compiler::data_graph::ErasedDataNode;
+use compiler::hir_graph::ErasedHirNode;
 use compiler::pin::{OutputPinSpec, connects};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::{DataType, Module};
@@ -119,7 +119,7 @@ fn run_single_source(
     // The source's node is built and compiled once, and the module reused for every
     // variant; variants differ only by the arguments the driver gives its
     // root. The phases are run separately so `--graph` can
-    // dump the pre-expansion DataGraph before compilation proceeds.
+    // dump the pre-expansion HirGraph before compilation proceeds.
     let root = match (source.build_root)() {
         Ok(root) => root,
         Err(message) => return ended_early(outcome_of_error(&message)),
@@ -205,14 +205,14 @@ pub(crate) struct CompiledSource {
 pub(crate) fn compile_source(
     tasks: &Tasks,
     test: &TestDef,
-    data_node: Box<dyn ErasedDataNode>,
+    hir_node: Box<dyn ErasedHirNode>,
     label: &str,
 ) -> Result<CompiledSource> {
-    let (output, table_header) = test_output(data_node.as_ref())?;
+    let (output, table_header) = test_output(hir_node.as_ref())?;
     verify_variants_suit_the_output(test, output)?;
-    let signature = RootSignature::of_root(data_node.as_ref())?;
+    let signature = RootSignature::of_root(hir_node.as_ref())?;
     let module = tasks.run_and_wait(format!("Compile {label}"), |task| async move {
-        Ok(compile_root(data_node, &task).await?.0)
+        Ok(compile_root(hir_node, &task).await?.0)
     })?;
     let signature = signature.with_roles_read_by(&module);
     Ok(CompiledSource {
@@ -226,7 +226,7 @@ pub(crate) fn compile_source(
 /// What a test's graph produces, from the data type of its root node's output
 /// pin, and the CSV header of a Table. Read before expanding, so nothing is
 /// compiled to find out.
-fn test_output(node: &dyn ErasedDataNode) -> Result<(TestOutput, Vec<String>)> {
+fn test_output(node: &dyn ErasedHirNode) -> Result<(TestOutput, Vec<String>)> {
     let specs = node.output_pin_specs();
     let data_types: Vec<DataType> = specs.iter().map(|spec| spec.data_type.clone()).collect();
     match (data_types.as_slice(), specs.as_slice()) {
@@ -240,7 +240,7 @@ fn test_output(node: &dyn ErasedDataNode) -> Result<(TestOutput, Vec<String>)> {
             "a test's graph must output exactly one Image (snapshotted as a .png), one String or \
          Event (snapshotted as a .txt) or one Table or column (snapshotted as a .csv); this one \
          outputs {data_types:?}. To snapshot a value that is none of them, format it into \
-         text with a conversion node such as DtnFloatToText."
+         text with a conversion node such as HirFloatToText."
         )),
     }
 }

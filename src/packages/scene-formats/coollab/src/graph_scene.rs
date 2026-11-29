@@ -7,7 +7,7 @@ use crate::ui_graph::{UiGraph, UiNodeIndex, at_node, build_scene_graph, upstream
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownKind, UiNodeKind};
 use compiler::BoundSlots;
-use compiler::data_graph::DataGraph;
+use compiler::hir_graph::HirGraph;
 use scene_format::{CallableScenes, SceneFormat};
 use slots::{
     InheritedRole, InputSlot, InputSlotContract, Interface, OutputSlot, Shape, LeafType, SlotId,
@@ -51,7 +51,7 @@ impl SceneFormat for GraphScene {
         _: &str,
         bound: &BoundSlots,
         _: &TaskContext,
-    ) -> Result<(DataGraph, Vec<Error>)> {
+    ) -> Result<(HirGraph, Vec<Error>)> {
         let interface = self.interface.as_ref().map_err(Error::clone)?;
         build_scene_graph(&self.graph, &self.scenes, interface, bound)
     }

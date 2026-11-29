@@ -109,7 +109,7 @@ A test has two independent axes:
 - **variants** - the same graph with different parameters. They *must* differ, so each gets its own reference (see *Custom Test Configuration*).
 - **sources** - different graphs expected to produce the *same* image. They *must* agree, so they share the variant's reference.
 
-Sources are how equivalence gets asserted rather than asserted-in-a-comment: the same model exported to glTF, PLY and STL (`model/core/unit_cube`), or the same picture reached through `DtnLoadFile`, `DtnEmbeddedFile` and a path read from the value store (`graph/atomic/load_image`). Declare them by dropping several entry files in the test folder (file-based kinds - the source is named after the extension), or with a braced list in `graph_tests!` (see *Adding a Graph Test*).
+Sources are how equivalence gets asserted rather than asserted-in-a-comment: the same model exported to glTF, PLY and STL (`model/core/unit_cube`), or the same picture reached through `HirLoadFile`, `HirEmbeddedFile` and a path read from the value store (`graph/atomic/load_image`). Declare them by dropping several entry files in the test folder (file-based kinds - the source is named after the extension), or with a braced list in `graph_tests!` (see *Adding a Graph Test*).
 
 The sharing is structural: a source cannot declare a reference of its own, and there is no per-source tolerance. A source that legitimately can't match is not a source of that test - it belongs to a sibling test whose subject is narrowed to what it *can* express, so the format keeps its coverage. `unit_cube` and `unit_cube_material` are that ladder: PLY and STL carry no material, so the colored cube is a separate test, with OBJ and glTF as its sources.
 
@@ -136,7 +136,7 @@ Output lines and `tmp/` files name the source (`model/core/unit_cube-obj`) so a 
 
 ## Adding a Graph Test
 
-A graph test is a Rust function that hand-builds a `DataGraph` and returns it as
+A graph test is a Rust function that hand-builds a `HirGraph` and returns it as
 an erased node, with no ISF in the loop. Use one when you want to exercise a
 runtime node (or combination of nodes) that isn't reachable via an ISF
 shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
@@ -162,8 +162,8 @@ shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
    use crate::Result;
    use compiler::ir::*;
 
-   pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-       let mut graph = DataGraph::new();
+   pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+       let mut graph = HirGraph::new();
        // …add nodes (graph.add_node(...)), set output…
        Ok(Box::new(graph))
    }
@@ -202,8 +202,8 @@ driver gives when a variant names none, and its editing spec how its JSON
 reads (an enum by label, among its options, or by value).
 
 ```rust
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let placement = graph.add_parameter_with_default::<DtyResizePlacement>(
         "placement",
         ResizePlacement::Fit.to_value(),
@@ -336,8 +336,8 @@ pin *before* expanding or compiling, so no test declares it:
 | `Event` | `.txt`, `triggered` or `untriggered` | exact equality | none, as for a String |
 
 A string test is how a node that draws nothing gets covered. Its graph formats
-its own text: `DtnFloatToText` spells a float (`Shortest` or `Decimals(n)`) and
-`DtnTextTemplate` assembles several with `{name}` placeholders. See
+its own text: `HirFloatToText` spells a float (`Shortest` or `Decimals(n)`) and
+`HirTextTemplate` assembles several with `{name}` placeholders. See
 `graph_tests/text/` and `graph_tests/math/`.
 
 An event test is how what fires on one frame gets covered, a pool's `finished` among them: no graph turns an Event into text, so the runner writes whether it fired that frame. Its frames are the ones around the frame it should fire on (`graph_tests/particles/finishing`).

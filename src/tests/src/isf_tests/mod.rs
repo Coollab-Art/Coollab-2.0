@@ -6,9 +6,9 @@ use crate::Result;
 use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
-use compiler::data_graph::{DataGraph, ErasedDataNode};
-use compiler::image::DtnLoadImage;
-use compiler::ir::DtnConstant;
+use compiler::hir_graph::{HirGraph, ErasedHirNode};
+use compiler::image::HirLoadImage;
+use compiler::ir::HirConstant;
 use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, forward_unwired_value_inputs, plug_unwired_image_inputs_with};
 use isf::IsfSource;
@@ -42,11 +42,11 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
 
 /// The ISF placed as the editor places a scene, a call of its own module,
 /// compiled as the editor compiles it. Every image input pin is wired to its
-/// own `DtnLoadImage` (see `test_image_for` for which picture); every value
+/// own `HirLoadImage` (see `test_image_for` for which picture); every value
 /// input pin is an input of the test's root, which its driver gives: a
 /// variant's `inputs` by the input's slot id, its default otherwise.
-fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
-    let mut parent = DataGraph::new();
+fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
+    let mut parent = HirGraph::new();
     let isf_stem = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -77,10 +77,10 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
             .input(pin_name)
             .and_then(|input| input.contract.role.as_ref());
         let image = test_image_for(role);
-        let mut load = DtnLoadImage::new();
+        let mut load = HirLoadImage::new();
         load.label = Some(format!("ISF test image for {pin_name}"));
         load.path
-            .connect(parent.add_node(DtnConstant::new(PathValue::new(image))));
+            .connect(parent.add_node(HirConstant::new(PathValue::new(image))));
         parent.add_node(load)
     })?;
     forward_unwired_value_inputs(&mut parent, &mut node)?;

@@ -12,7 +12,7 @@ use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, RenderSizeKey, compute_render_size_fields, render_size_key};
 use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
-use compiler::data_graph::DataGraph;
+use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -182,7 +182,7 @@ impl NamedBuffer {
 }
 
 /// A shared-group texture binding: the name it binds under in the shader and the
-/// DataNode producing the image (a `DtnParameterDyn` for an ISF INPUT, a `LoadImage` for
+/// HirNode producing the image (a `HirParameterDyn` for an ISF INPUT, a `LoadImage` for
 /// an IMPORTED image, a `ColumnsToImage` for audio). `create_pass_nodes`
 /// turns each into a render-pass input pin + `Connection`, which converts it to
 /// what `accepts` lists.
@@ -300,7 +300,7 @@ fn build_shader_code(
     files: &BTreeMap<String, FileOnDisk>,
     named_buffers: &[NamedBuffer],
     parameters: &IsfParameters,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
 ) -> Result<(ShaderCodeBuilder, GlslUniformBlock, SharedImages)> {
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniform_block = GlslUniformBlock::new();
@@ -350,7 +350,7 @@ fn build_shader_code(
 #[instrument(skip_all)]
 pub(crate) async fn add_isf_nodes(
     task: &TaskContext,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     isf: &isf::ParsedIsf<'_>,
     stages: ParsedStages,
     files: &BTreeMap<String, FileOnDisk>,

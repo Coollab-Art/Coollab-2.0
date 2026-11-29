@@ -6,10 +6,10 @@ use crate::ui_graph::tests::{PACK, with_pack, with_pack_of};
 use crate::ui_graph::{UiGraph, UiNodeIndex};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{BuiltInScene, ParticleRuleText, RuleCall, RuleId, SceneCall, TableUse, UiNodeKind};
-use compiler::data_graph::DataGraph;
+use compiler::hir_graph::HirGraph;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
-    ColumnOverride, Conflict, Dimension, DtnParticleSystem, drive_toggle_id,
+    ColumnOverride, Conflict, Dimension, HirParticleSystem, drive_toggle_id,
 };
 use runtime::{NodeId, UiNodePath, ValueKey};
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes, SceneId};
@@ -182,7 +182,7 @@ fn a_scene_with_no_renderer_draws_its_particles_as_sprites() {
     compile(graph);
 }
 
-fn compile(graph: DataGraph) -> runtime::operations::Module {
+fn compile(graph: HirGraph) -> runtime::operations::Module {
     let tasks = Tasks::new(Config {
         worker_stack_size: Some(NAGA_STACK_SIZE),
         ..Config::default()
@@ -754,7 +754,7 @@ fn a_conflict_names_a_pack_once() {
         }),
     ]);
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
-    let conflicts = DtnParticleSystem::conflicts(Dimension::Two, &system.sources()).unwrap();
+    let conflicts = HirParticleSystem::conflicts(Dimension::Two, &system.sources()).unwrap();
     let between: Vec<Conflict<NodeId>> = (conflicts.iter())
         .filter_map(|conflict| system.conflict_as_ui_nodes(conflict))
         .collect();
@@ -787,7 +787,7 @@ fn an_init_rule_in_a_pack_joins_only_its_pack_s_spawner() {
         UiNodeKind::Rule(RuleCall { entry: SPRAY }),
     ]);
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
-    let plan = DtnParticleSystem::plan_of(Dimension::Two, &system.sources()).unwrap();
+    let plan = HirParticleSystem::plan_of(Dimension::Two, &system.sources()).unwrap();
     let joined_by = |spawner: UiNodePath| {
         (plan.births.iter())
             .find(|birth| *birth.source.id() == spawner)
@@ -843,7 +843,7 @@ fn two_placements_of_a_pack_bring_two_renderer_calls() {
         build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     let sites: Vec<UiNodePath> = (graph.nodes().iter())
-        .filter_map(|node| node.as_any().downcast_ref::<compiler::ir::DtnCall>())
+        .filter_map(|node| node.as_any().downcast_ref::<compiler::ir::HirCall>())
         .filter_map(|call| call.call_site.clone())
         .collect();
     let pack_site = |pack| UiNodePath::inside(&[NodeId::new(0, pack)], NodeId::new(0, 2));
@@ -862,7 +862,7 @@ fn two_placements_of_a_pack_place_the_scene_it_reads_twice() {
     let (graph, _) =
         build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
     let sites: Vec<UiNodePath> = (graph.nodes().iter())
-        .filter_map(|node| node.as_any().downcast_ref::<compiler::ir::DtnCall>())
+        .filter_map(|node| node.as_any().downcast_ref::<compiler::ir::HirCall>())
         .filter_map(|call| call.call_site.clone())
         .collect();
     let pack_site = |pack| UiNodePath::inside(&[NodeId::new(0, pack)], NodeId::new(0, 1));

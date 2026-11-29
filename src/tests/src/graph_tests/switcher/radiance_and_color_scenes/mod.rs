@@ -6,18 +6,18 @@
 
 use crate::Result;
 use crate::graph_tests::load_horizontal_pattern;
-use compiler::data_graph::*;
-use compiler::image::DtnLoadImage;
+use compiler::hir_graph::*;
+use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::{DtyInteger, FilePixels};
 use slots::EditingSpec;
 use slots::prelude::*;
 use std::path::Path;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
-    let mut switcher = DtnSwitcher::new();
+    let mut switcher = HirSwitcher::new();
     switcher
         .active_scene
         .connect(graph.add_parameter_with_default::<DtyInteger>(
@@ -34,13 +34,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// The model tests' HDR photo, `Radiance`.
-fn hdr_photo_scene() -> DataGraph {
-    let mut scene = DataGraph::new();
-    let mut photo = DtnLoadImage::new();
+fn hdr_photo_scene() -> HirGraph {
+    let mut scene = HirGraph::new();
+    let mut photo = HirLoadImage::new();
     photo.pixels = FilePixels::Radiance;
     photo
         .path
-        .connect(scene.add_node(DtnConstant::new(PathValue::new(
+        .connect(scene.add_node(HirConstant::new(PathValue::new(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("src/model_tests/spruit_sunrise_1k_HDR.hdr"),
         ))));
     let photo = scene.add_node(photo);
@@ -49,8 +49,8 @@ fn hdr_photo_scene() -> DataGraph {
 }
 
 /// The PNG test pattern, a `Color`.
-fn test_pattern_scene() -> DataGraph {
-    let mut scene = DataGraph::new();
+fn test_pattern_scene() -> HirGraph {
+    let mut scene = HirGraph::new();
     let pattern = load_horizontal_pattern(&mut scene);
     scene.set_output(pattern);
     scene

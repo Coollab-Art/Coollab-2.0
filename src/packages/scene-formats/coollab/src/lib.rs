@@ -2,7 +2,7 @@
 //! (`ui_graph`, a scene of its own through `GraphScene`: its Input and
 //! Output UiNodes are its interface, so a graph places another, and its
 //! Value UiNodes values local to it), the scenes
-//! defined in Rust (`built_in`: a DataNode of `compiler` built against what
+//! defined in Rust (`built_in`: a HirNode of `compiler` built against what
 //! its placement binds - its generic inputs' types, the scenes picked for
 //! its function slots), the particle rule files (`particle_rule`: a json5
 //! and a wgsl block, read into what `compiler::particles` reflects), the
@@ -12,7 +12,7 @@
 //! graph of UiNodes (`AuthoredSceneKind`) decide which UiNodes each holds
 //! (`UiNodeKind::may_be_placed_in`).
 //! Each turns what the user authored, or what the build defines, into the
-//! `compiler::data_graph::DataGraph` that `compiler` compiles. Everything
+//! `compiler::hir_graph::HirGraph` that `compiler` compiles. Everything
 //! here is Coollab-specific by definition; what any app would want belongs
 //! in `compiler` or `scene-format`. See `214-Scene Formats.md`.
 

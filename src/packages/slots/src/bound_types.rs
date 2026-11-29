@@ -25,7 +25,7 @@ pub struct BoundTypes {
 
 impl BoundTypes {
     /// The one generic input `input` bound to `bound`, as `Interface::bind`
-    /// would bind it: for a DataNode checking a function against the Table
+    /// would bind it: for a HirNode checking a function against the Table
     /// it is placed on.
     pub fn binding(input: SlotId, bound: SlotType) -> Self {
         Self {

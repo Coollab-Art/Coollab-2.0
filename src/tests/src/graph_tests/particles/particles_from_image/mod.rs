@@ -1,5 +1,5 @@
 //! Particles from an image: the pixels of `test_pattern_small.png` (64x36), every other one of
-//! every other row (`DtnImagePixels`), a fixed population of 32x18 particles, each at its pixel
+//! every other row (`HirImagePixels`), a fixed population of 32x18 particles, each at its pixel
 //! in its colour, the image spanning the height of the render. The shipped Init Velocity at
 //! Random throws each in a direction of its own, Gravity pulls it down. Frame 0 shows the pattern
 //! as dots - its grey grid, white border and coloured corners - frame 30 the dots scattered and
@@ -7,11 +7,11 @@
 //! each particle draws the same random numbers on both runs.
 
 use crate::Result;
-use compiler::data_graph::*;
-use compiler::image::{DtnImagePixels, KeepPixelsBy};
+use compiler::hir_graph::*;
+use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -35,30 +35,30 @@ macro_rules! shipped {
     };
 }
 
-pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     particles_from_image()
 }
 
 /// The same system again, in the same process: it draws the same image.
-pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
     particles_from_image()
 }
 
-fn particles_from_image() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+fn particles_from_image() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let pixels = pixels(&mut graph)?;
     let velocity = rule(1, shipped!("Init Velocity at Random"))?;
     let gravity = rule(2, shipped!("Gravity"))?;
     let size = rule(3, shipped!("Init Size"))?;
     let population = NodeId::new(0, 4);
     let particles = {
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![velocity, gravity, size],
                 populations: vec![ParticlePopulation {
                     id: UiNodePath::of_ui_node(population),
-                    table: DtnImagePixels::table()?,
+                    table: HirImagePixels::table()?,
                 }],
                 ..ParticleSources::default()
             },
@@ -86,14 +86,14 @@ fn particles_from_image() -> Result<Box<dyn ErasedDataNode>> {
                     &UiNodePath::of_ui_node(NodeId::new(0, rule)),
                     &SlotId::new(slot)?,
                 )?
-                .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+                .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
@@ -103,28 +103,28 @@ fn particles_from_image() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// Every other pixel of every other row of the test pattern, as a Table.
-fn pixels(graph: &mut DataGraph) -> Result<OutputPin<TypedAtConstruction>> {
+fn pixels(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
     let image = {
-        let mut decode = DtnDecodeImage::new();
+        let mut decode = HirDecodeImage::new();
         decode
             .data
-            .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(
+            .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(
                 include_bytes!("../../../../test-images/test_pattern_small.png").to_vec(),
             ))));
         graph.add_node(decode)
     };
-    let mut pixels = DtnImagePixels::new()?;
+    let mut pixels = HirImagePixels::new()?;
     pixels.image.connect(image)?;
     // Every opaque pixel.
     pixels
         .keep_by
-        .connect(graph.add_node(DtnConstant::new(KeepPixelsBy::Alpha)));
+        .connect(graph.add_node(HirConstant::new(KeepPixelsBy::Alpha)));
     pixels
         .threshold
-        .connect(graph.add_node(DtnConstant::new(DtnImagePixels::DEFAULT_THRESHOLD)));
+        .connect(graph.add_node(HirConstant::new(HirImagePixels::DEFAULT_THRESHOLD)));
     pixels
         .stride
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(2))));
+        .connect(graph.add_node(HirConstant::new(IntegerValue(2))));
     Ok(graph.add_node(pixels))
 }
 

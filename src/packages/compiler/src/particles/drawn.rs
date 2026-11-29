@@ -9,11 +9,11 @@ use super::shape::{shape_member, shape_member_contract, shape_member_of};
 use super::{
     AttributeKey, Dimension, ParticleFilter, ParticleSystemPlan, attribute_wgsl_type, role_encoding,
 };
-use crate::data_graph::DataGraph;
-use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
+use crate::hir_graph::HirGraph;
+use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use crate::ir::*;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
-use crate::table::DtnRowCount;
+use crate::table::HirRowCount;
 use crate::wgsl_composer::{ComposedShader, WgslComposer};
 use slots::prelude::IntegerValue;
 use slots::{
@@ -124,7 +124,7 @@ pub(super) fn drawn_contract(
 /// told by `sources`, into a Table of [`drawn_columns`]: one invocation per particle, those passing
 /// appended, counted on the GPU.
 pub(super) fn drawn_particles(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     table: &Table,
     plan: &ParticleSystemPlan,
     particles: OutputPin<TypedAtConstruction>,
@@ -135,12 +135,12 @@ pub(super) fn drawn_particles(
     let columns = drawn_columns(table, plan, dimension);
     let kernel = drawn_kernel(&columns, plan, &sources, filter, dimension)?;
     let rows = {
-        let mut count = DtnRowCount::new(table.clone())?;
+        let mut count = HirRowCount::new(table.clone())?;
         count.table.connect(particles.clone())?;
         graph.add_node(count)
     };
     let drawn = {
-        let mut pass = DtnAllInOneComputePass::new(&kernel.wgsl, TextureReads::NONE)
+        let mut pass = HirAllInOneComputePass::new(&kernel.wgsl, TextureReads::NONE)
             .with_internal_context(|| format!("the drawn particles' kernel:\n{}", kernel.wgsl))?;
         pass.label = Some("drawn particles".to_owned());
         // The dispatch covers the capacity; the kernel stops at the count, known only on the GPU
@@ -148,14 +148,14 @@ pub(super) fn drawn_particles(
         pass.invocation_count_x.connect(rows);
         pass.input_pin(kernel.binding(ROW_COUNT)?)?.connect(rows)?;
         pass.input_pin(kernel.binding(DRAWN_COUNT)?)?
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(0))))?;
+            .connect(graph.add_node(HirConstant::new(IntegerValue(0))))?;
         if let DrawnSources::Column(column) = sources {
             pass.input_pin(kernel.binding(SOURCES)?)?.connect(column)?;
         }
         for (key, encoding) in &columns {
             let (id, _) = column_of(key)?;
             let member = {
-                let mut member = DtnBundleMember::new(Bundle::clone(table), &id)?;
+                let mut member = HirBundleMember::new(Bundle::clone(table), &id)?;
                 member.bundle.connect(particles.clone())?;
                 graph.add_node(member)
             };
@@ -165,7 +165,7 @@ pub(super) fn drawn_particles(
             declare_and_connect_array(&mut pass, particles_column, *encoding, member)?;
             // Written up to the count it counts.
             let zeroed = {
-                let zeroed = DtnZeroedBuffer::new(*encoding, BufferLengthSlot::count(rows))?;
+                let zeroed = HirZeroedBuffer::new(*encoding, BufferLengthSlot::count(rows))?;
                 graph.add_node(zeroed)
             };
             pass.input_pin(drawn_column)?.connect(zeroed)?;
@@ -175,7 +175,7 @@ pub(super) fn drawn_particles(
     };
     let bundle = {
         let drawn_table = drawn_table(&columns)?;
-        let mut bundle = DtnBundle::new(Bundle::clone(&drawn_table));
+        let mut bundle = HirBundle::new(Bundle::clone(&drawn_table));
         for (key, _) in &columns {
             let (id, _) = column_of(key)?;
             bundle
@@ -184,7 +184,7 @@ pub(super) fn drawn_particles(
         }
         // The particle Table's shape, which every Table drawn of it carries.
         let shape = shape_member_of(table).internal_context("a particle Table with no shape")?;
-        let mut shape_member = DtnBundleMember::new(Bundle::clone(table), &shape.id)?;
+        let mut shape_member = HirBundleMember::new(Bundle::clone(table), &shape.id)?;
         shape_member.bundle.connect(particles)?;
         bundle
             .input_pin(shape.id.as_str())?

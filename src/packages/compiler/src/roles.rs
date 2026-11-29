@@ -24,7 +24,7 @@ pub fn role_input(role: &InheritedRole) -> InputPin<TypedAtConstruction> {
 }
 
 /// One pin per inherited role `callees`' bodies read, playing it: a
-/// container's own pins, which its graph forwards (`DataGraph::add_node`).
+/// container's own pins, which its graph forwards (`HirGraph::add_node`).
 pub(crate) fn forwarded_role_inputs<'a>(
     callees: impl IntoIterator<Item = &'a Callee>,
 ) -> Vec<InputPin<TypedAtConstruction>> {

@@ -7,10 +7,10 @@
 //! population's 3D positions are no state yet.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+    Dimension, HirParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -21,11 +21,11 @@ use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let (points, table) = points(&mut graph)?;
     let particles = {
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![ParticleRuleInstance {
@@ -49,7 +49,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let particles_type = particles.data_type();
     let read_back = {
-        let mut read_back = DtnReadBack::new(particles_type.clone())?;
+        let mut read_back = HirReadBack::new(particles_type.clone())?;
         read_back.data.connect(particles)?;
         graph.add_node(read_back)
     };
@@ -67,7 +67,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     .expect("the system stores an id and what it drew");
     let drawn = {
         let drawn_table = Table::new(columns, Vec::new())?;
-        let mut drawn = DtnMatchOption::new(
+        let mut drawn = HirMatchOption::new(
             particles_type.clone(),
             DataType::Slot(drawn_table.slot_type()),
             Box::new(draws(&particle_table, particles_type, &drawn_table)?),
@@ -81,14 +81,14 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// The `drawn` columns of the particle Table it is called with.
-fn draws(particle_table: &Table, particles_type: DataType, drawn: &Table) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
+fn draws(particle_table: &Table, particles_type: DataType, drawn: &Table) -> Result<HirGraph> {
+    let mut graph = HirGraph::new();
     let particles = graph.add_parameter_dyn("particles", particles_type);
     let draws = {
-        let mut table = DtnBundle::new(slots::Bundle::clone(drawn));
+        let mut table = HirBundle::new(slots::Bundle::clone(drawn));
         for column in drawn.columns() {
             let mut member =
-                DtnBundleMember::new(slots::Bundle::clone(particle_table), &column.id)?;
+                HirBundleMember::new(slots::Bundle::clone(particle_table), &column.id)?;
             member.bundle.connect(particles.clone())?;
             table
                 .input_pin(column.id.as_str())?
@@ -102,7 +102,7 @@ fn draws(particle_table: &Table, particles_type: DataType, drawn: &Table) -> Res
 
 /// `table` with no row, which stands in until the readback lands: never in a test, which awaits
 /// it.
-fn empty(table: Table) -> Result<DataGraph> {
+fn empty(table: Table) -> Result<HirGraph> {
     super::no_rows(&table)
 }
 
@@ -146,7 +146,7 @@ fn init() -> InitOut {
 ";
 
 /// Four points, parsed from a CSV, and their Table's type.
-fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let table = Table::new(
         vec![Member {
             id: SlotId::new("position")?,
@@ -155,10 +155,10 @@ fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Tabl
         }],
         vec![],
     )?;
-    let mut parse = DtnParseCsv::new(table.clone())?;
+    let mut parse = HirParseCsv::new(table.clone())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
     Ok((graph.add_node(parse), table))
 }
 

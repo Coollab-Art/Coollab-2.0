@@ -1,4 +1,4 @@
-// A passthrough: `DtnTextMesher` already produced clip-space positions, with each
+// A passthrough: `HirTextMesher` already produced clip-space positions, with each
 // glyph's transform baked in. The attribute names here are what the composite
 // resolves its vertex buffer against, and their declared types are what the
 // buffer layout is reflected from - so this file is the single statement of the
@@ -18,7 +18,7 @@ fn main(
     var out: VertexOutput;
     out.clip_position = vec4f(position, 0.0, 1.0);
     out.uv = uv;
-    // Linear with straight alpha, as `DtnRenderText` declares it and the
+    // Linear with straight alpha, as `HirRenderText` declares it and the
     // mesher writes it.
     out.color = color;
     return out;

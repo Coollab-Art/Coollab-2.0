@@ -9,7 +9,7 @@
 
 use crate::Result;
 use compiler::Callee;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::{DataType, DtyFrequency, DtyNumber, FloatTextFormat, StateId};
@@ -21,14 +21,14 @@ use slots::{
 };
 use std::num::NonZeroUsize;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let min_rate = graph.add_parameter_with_default::<DtyFrequency>(
         "min_rate",
         Value::Frequency(FrequencyValue(240.0)),
         EditingSpec::default(),
     );
-    let call = DtnCall::new(
+    let call = HirCall::new(
         "spring",
         &interface()?,
         &BoundTypes::default(),
@@ -36,7 +36,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         UpdateRate::min_with_default_cap(min_rate),
     )?;
     let position = graph.add_node(call).output_pin()?;
-    let mut text = DtnFloatToText::new(FloatTextFormat::Decimals(4));
+    let mut text = HirFloatToText::new(FloatTextFormat::Decimals(4));
     text.float.connect(position)?;
     let text = graph.add_node(text);
     graph.set_output(text);
@@ -61,11 +61,11 @@ fn interface() -> Result<Interface> {
 /// x'' = -400 x - 4 x', from x = 1 at rest: each step moves the position by
 /// the velocity and the velocity by the acceleration, both as they were the
 /// step before.
-fn spring() -> DataGraph {
-    let mut spring = DataGraph::new();
+fn spring() -> HirGraph {
+    let mut spring = HirGraph::new();
     let frame_delta = {
         let frame_delta = spring.role_parameter(&InheritedRole::Clock(ClockRole::FrameDelta));
-        let mut in_seconds = DtnConvertTo::<DtyNumber>::new_from(DataType::DURATION);
+        let mut in_seconds = HirConvertTo::<DtyNumber>::new_from(DataType::DURATION);
         in_seconds.conversion =
             ResolvedConversion::of_reading(WireReading::DurationToNumber(TimeUnit::Seconds));
         in_seconds
@@ -79,7 +79,7 @@ fn spring() -> DataGraph {
     let position = read(&mut spring, &position_state, 1);
     let velocity = read(&mut spring, &velocity_state, 1);
     let mut step = |expression: &str| -> Result<OutputPin<DtyNumber>> {
-        let mut expression = DtnMathExpression::new(expression);
+        let mut expression = HirMathExpression::new(expression);
         expression.input_pin("x")?.connect(position)?;
         expression.input_pin("v")?.connect(velocity)?;
         expression.input_pin("dt")?.connect(frame_delta)?;
@@ -96,26 +96,26 @@ fn spring() -> DataGraph {
 }
 
 fn number_state(id: StateId, seed: f64) -> StateSpec<DtyNumber> {
-    let mut graph = DataGraph::new();
-    let seed = graph.add_node(DtnConstant::new(NumberValue(seed)));
+    let mut graph = HirGraph::new();
+    let seed = graph.add_node(HirConstant::new(NumberValue(seed)));
     graph.set_output(seed);
     StateSpec::new(id, NonZeroUsize::MIN, graph)
 }
 
 /// What `state` was written `steps_ago` steps back.
 fn read(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     state: &StateSpec<DtyNumber>,
     steps_ago: i64,
 ) -> OutputPin<DtyNumber> {
-    let mut read = DtnStateRead::new(state);
+    let mut read = HirStateRead::new(state);
     read.steps_ago
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(steps_ago))));
+        .connect(graph.add_node(HirConstant::new(IntegerValue(steps_ago))));
     graph.add_node(read)
 }
 
-fn write(graph: &mut DataGraph, state: &StateSpec<DtyNumber>, next: OutputPin<DtyNumber>) {
-    let mut write = DtnStateWrite::new(state);
+fn write(graph: &mut HirGraph, state: &StateSpec<DtyNumber>, next: OutputPin<DtyNumber>) {
+    let mut write = HirStateWrite::new(state);
     write.next.connect(next);
     graph.add_node(write);
 }

@@ -1,29 +1,29 @@
 //! A Table's points kept inside a circle by a compute pass appending each one it keeps through an
-//! atomic count (`DtnAllInOneComputePass::buffer_counted_by`): a Table whose rows only the GPU
+//! atomic count (`HirAllInOneComputePass::buffer_counted_by`): a Table whose rows only the GPU
 //! counts, drawn as sprites by an indirect draw of that count. Four of the eight points are kept,
 //! the four within 0.6 of the centre. The kept columns are as long as the Table, their slots past
 //! the count at the centre, with the sizes of the Table's last rows: a draw of every slot would
 //! add disks at the centre of the image, where no point is.
 
 use crate::Result;
-use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
+use compiler::hir_graph::*;
+use compiler::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use compiler::ir::*;
-use compiler::particles::DtnParticleSprites;
+use compiler::particles::HirParticleSprites;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::plug_unwired_value_inputs_with_constants;
-use compiler::table::DtnRowCount;
+use compiler::table::HirRowCount;
 use slots::prelude::*;
 use slots::{Bundle, ElementRole, Encoding, FloatWidth, IntWidth, Member, Role, SlotId, SlotType};
 use slots::{Table, ValueType};
 use std::sync::Arc;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let (points, table) = points(&mut graph)?;
     let kept = kept_in_a_circle(&mut graph, points, &table)?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(table)?;
+        let mut sprites = HirParticleSprites::new(table)?;
         sprites.particles.connect(kept)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
@@ -35,21 +35,21 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 /// The rows of `points`, a Table of type `table`, whose `position` is within 0.6 of the centre,
 /// in the order the GPU appends them: a Table of the same type, its rows counted on the GPU.
 pub(super) fn kept_in_a_circle(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     points: OutputPin<TypedAtConstruction>,
     table: &Table,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let rows = {
-        let mut rows = DtnRowCount::new(table.clone())?;
+        let mut rows = HirRowCount::new(table.clone())?;
         rows.table.connect(points.clone())?;
         graph.add_node(rows)
     };
     let pass = {
-        let mut pass = DtnAllInOneComputePass::new(KEEP_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(KEEP_WGSL, TextureReads::NONE)?;
         pass.label = Some("kept in a circle".to_owned());
         pass.invocation_count_x.connect(rows);
         for (column, element) in COLUMNS {
-            let mut member = DtnBundleMember::new(Bundle::clone(table), &SlotId::new(column)?)?;
+            let mut member = HirBundleMember::new(Bundle::clone(table), &SlotId::new(column)?)?;
             member.bundle.connect(points.clone())?;
             let member = graph.add_node(member);
             pass.input_pin(column)?.connect(member.clone())?;
@@ -58,7 +58,7 @@ pub(super) fn kept_in_a_circle(
             let kept = match column {
                 "size" => member,
                 _ => {
-                    let zeroed = DtnZeroedBuffer::new(element, BufferLengthSlot::count(rows))?;
+                    let zeroed = HirZeroedBuffer::new(element, BufferLengthSlot::count(rows))?;
                     graph.add_node(zeroed)
                 }
             };
@@ -66,10 +66,10 @@ pub(super) fn kept_in_a_circle(
             pass.buffer_counted_by(&format!("kept_{column}"), "kept_count")?;
         }
         pass.input_pin("kept_count")?
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(0))))?;
+            .connect(graph.add_node(HirConstant::new(IntegerValue(0))))?;
         graph.add_node(pass)
     };
-    let mut kept = DtnBundle::new(Bundle::clone(table));
+    let mut kept = HirBundle::new(Bundle::clone(table));
     for (column, _) in COLUMNS {
         kept.input_pin(column)?
             .connect(pass.output_pin_named(&format!("kept_{column}"))?)?;
@@ -85,7 +85,7 @@ const COLUMNS: [(&str, Encoding); 3] = [
 ];
 
 /// `CSV` parsed into a Table, its columns playing the roles they are named after, and its type.
-pub(super) fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+pub(super) fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |role: ElementRole, kind| -> Result<Member> {
         Ok(Member {
             id: role.slot_id(),
@@ -101,10 +101,10 @@ pub(super) fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruc
         ],
         vec![],
     )?;
-    let mut parse = DtnParseCsv::new(table.clone())?;
+    let mut parse = HirParseCsv::new(table.clone())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
     Ok((graph.add_node(parse), table))
 }
 

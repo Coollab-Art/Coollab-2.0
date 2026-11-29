@@ -1,9 +1,9 @@
 use super::place::SceneLowering;
 use super::{UiNode, UiNodeIndex, interface_of};
 use crate::ui_node_kind::image_working_encoding;
-use compiler::data_graph::DataGraph;
+use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
-use compiler::ir::{DtnBundle, DtnBundleMember};
+use compiler::ir::{HirBundle, HirBundleMember};
 use compiler::pin::{
     InputPinGroup, OutputPin, OutputPins, TypedAtConstruction, produced_slot_type,
 };
@@ -24,11 +24,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Connects the inputs of `node` as `wiring` wires them, then plugs those
-/// left unwired, but the roles it reads: `DataGraph::add_node` forwards
+/// left unwired, but the roles it reads: `HirGraph::add_node` forwards
 /// those. Also the warnings of its wires (a chosen conversion no longer
 /// offered).
 pub(super) fn connect_and_plug(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
     wiring: &NodeWires,
 ) -> Result<Vec<Error>> {
@@ -42,7 +42,7 @@ pub(super) fn connect_and_plug(
 
 /// What an image input nothing is wired into reads: transparent at the
 /// render size, as every scene's background is.
-pub(super) fn unwired_image(graph: &mut DataGraph) -> OutputPin<DtyColorImage> {
+pub(super) fn unwired_image(graph: &mut HirGraph) -> OutputPin<DtyColorImage> {
     let size = graph.render_size();
     flat_color_image(graph, size, ColorValue::TRANSPARENT)
 }
@@ -60,7 +60,7 @@ impl SceneLowering<'_> {
     /// What each wire into the UiNode at `index` carries, by the input or member it plugs into.
     pub(super) fn wires_into(
         &self,
-        graph: &mut DataGraph,
+        graph: &mut HirGraph,
         index: UiNodeIndex,
     ) -> Result<BTreeMap<SlotPath, Wire>> {
         let mut wired = BTreeMap::new();
@@ -91,7 +91,7 @@ impl SceneLowering<'_> {
 /// its rest. Errs on a wire into an input or member its scene no longer
 /// declares, or one `slots::plug` refuses; also the warnings of its wires.
 fn connect_inputs(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,
     wiring: &NodeWires,
 ) -> Result<Vec<Error>> {
@@ -224,7 +224,7 @@ pub(super) struct Target<'a> {
 /// is left to `insert_conversions`, as everywhere. A user error, naming its
 /// quick fixes, on a wire `plug` refuses.
 pub(super) fn converted_producer(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     wire: &Wire,
     target: &Target,
     path: &SlotPath,
@@ -281,7 +281,7 @@ pub(super) fn converted_producer(
 /// encoding `target` accepts first for its kind, or else a float one, so the
 /// encoding pass has nothing left to convert.
 fn converted_image(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     wire: &Wire,
     conversion: ResolvedConversion,
     to_simple: &LeafType,
@@ -311,7 +311,7 @@ fn converted_image(
 /// plugged with a read of its entry of the value store; any other is an
 /// error naming it.
 fn compose(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     wiring: &NodeWires,
     path: &SlotPath,
     bundle: &Bundle,
@@ -324,11 +324,11 @@ fn compose(
         .get(path)
         .map(|wire| wire.producer.clone())
         .or(rest);
-    let mut composed = DtnBundle::with_optional(bundle.clone(), optional);
+    let mut composed = HirBundle::with_optional(bundle.clone(), optional);
     for member in bundle.members() {
         let member_path = path.then(&member.id);
         let wire = wiring.wired.get(&member_path).cloned();
-        let rest_of_member = |graph: &mut DataGraph| {
+        let rest_of_member = |graph: &mut HirGraph| {
             rest.clone()
                 .map(|rest| member_of(graph, rest, member, path))
                 .transpose()
@@ -402,7 +402,7 @@ fn compose(
 /// pin finds it: by its role, else by its id. `path` is the split input the
 /// Bundle is the rest of.
 fn member_of(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     bundle: OutputPin<TypedAtConstruction>,
     member: &Member,
     path: &SlotPath,
@@ -417,7 +417,7 @@ fn member_of(
 /// The output at `path` of a UiNode whose outputs are `outputs`: one of them,
 /// or a member of one, at any depth.
 fn output_at(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     outputs: &OutputPins,
     path: &SlotPath,
 ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -451,7 +451,7 @@ fn output_at(
 /// Member `id` of what `producer` makes, read as a member of `bundle` -
 /// optional when the producer is.
 fn read_member(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     producer: OutputPin<TypedAtConstruction>,
     bundle: Bundle,
     id: &SlotId,
@@ -460,7 +460,7 @@ fn read_member(
         .data_type()
         .as_slot()
         .is_some_and(SlotType::is_optional);
-    let mut read = DtnBundleMember::with_optional(bundle, id, optional)?;
+    let mut read = HirBundleMember::with_optional(bundle, id, optional)?;
     read.bundle.connect(producer)?;
     Ok(graph.add_node(read))
 }

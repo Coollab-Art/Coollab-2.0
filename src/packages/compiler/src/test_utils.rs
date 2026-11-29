@@ -2,8 +2,8 @@
 //! their own - for a test, which runs outside any.
 
 use crate::compile::compile_expanded;
-use crate::data_graph::{ErasedDataNode, TypedDataNode};
-use crate::ir::{DtnParameterDyn, IrGraph};
+use crate::hir_graph::{ErasedHirNode, TypedHirNode};
+use crate::ir::{HirParameterDyn, IrGraph};
 use crate::pin::OutputPin;
 use crate::{RoleProducers, connect_role_inputs};
 use runtime::operations::Module;
@@ -42,7 +42,7 @@ pub(crate) fn codegen_with_warnings(graph: &IrGraph) -> Result<Vec<Error>> {
 }
 
 /// `crate::compile_unit`, its warnings dropped.
-pub(crate) fn compile_blocking(node: Box<dyn ErasedDataNode>) -> Result<Module> {
+pub(crate) fn compile_blocking(node: Box<dyn ErasedHirNode>) -> Result<Module> {
     TASKS.run_and_wait("compile", |task| async move {
         Ok(crate::compile_unit(node, &task).await?.0)
     })
@@ -53,13 +53,13 @@ impl IrGraph {
     /// other parameter.
     pub(crate) fn test_render_size_parameter(&mut self) -> OutputPin<DtyImageSize> {
         let role = Role::Inherited(InheritedRole::render_size());
-        let parameter = DtnParameterDyn::new(0, DataType::IMAGE_SIZE).with_role(role);
+        let parameter = HirParameterDyn::new(0, DataType::IMAGE_SIZE).with_role(role);
         OutputPin::new(self.add_node(parameter).address)
     }
 
     /// `node`, its render-size pins plugged into the unit's render size
-    /// first, as a `DataGraph` forwards them.
-    pub(crate) fn add_forwarding<N: TypedDataNode>(&mut self, mut node: N) -> N::Outputs {
+    /// first, as a `HirGraph` forwards them.
+    pub(crate) fn add_forwarding<N: TypedHirNode>(&mut self, mut node: N) -> N::Outputs {
         let producers = RoleProducers::new().with(
             InheritedRole::render_size(),
             self.test_render_size_parameter(),

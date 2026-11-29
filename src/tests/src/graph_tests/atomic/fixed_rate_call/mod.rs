@@ -6,11 +6,11 @@
 
 use crate::Result;
 use compiler::Callee;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use runtime::operations::prelude::{DtyColorImage, StateId};
-use shadertoy::DtnShadertoy;
+use shadertoy::HirShadertoy;
 use slots::prelude::*;
 use slots::{
     BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, OutputSlotContract,
@@ -18,10 +18,10 @@ use slots::{
 };
 use std::num::NonZeroUsize;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
-    let rate = graph.add_node(DtnConstant::new(FrequencyValue(10.0)));
-    let call = DtnCall::new(
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
+    let rate = graph.add_node(HirConstant::new(FrequencyValue(10.0)));
+    let call = HirCall::new(
         "ticking",
         &interface()?,
         &BoundTypes::default(),
@@ -52,25 +52,25 @@ fn interface() -> Result<Interface> {
 
 /// Writes a colour of its frame index into its state, and shows the state
 /// as that write left it.
-fn scene() -> DataGraph {
-    let mut scene = DataGraph::new();
+fn scene() -> HirGraph {
+    let mut scene = HirGraph::new();
     let state = StateSpec::<DtyColorImage>::new(
         StateId(0),
         NonZeroUsize::MIN,
         flat_color_initial(ColorValue::new(1., 0., 1., 1.)),
     );
     let image = scene.add_node(
-        DtnShadertoy::new(
+        HirShadertoy::new(
             "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.25, 0.3, 0.6, 1.0);}",
         )
         .expect("the shader compiles"),
     );
-    let mut write = DtnStateWrite::new(&state);
+    let mut write = HirStateWrite::new(&state);
     write.next.connect(image);
     scene.add_node(write);
-    let mut read = DtnStateRead::new(&state);
+    let mut read = HirStateRead::new(&state);
     read.steps_ago
-        .connect(scene.add_node(DtnConstant::new(IntegerValue(0))));
+        .connect(scene.add_node(HirConstant::new(IntegerValue(0))));
     let read = scene.add_node(read);
     scene.set_output(read);
     scene

@@ -1,6 +1,6 @@
 use crate::{SceneFormat, SceneId};
-use compiler::data_graph::ErasedDataNode;
-use compiler::ir::DtnCall;
+use compiler::hir_graph::ErasedHirNode;
+use compiler::ir::HirCall;
 use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee};
 use derivative::Derivative;
@@ -117,7 +117,7 @@ impl CallableScene {
                     Box::pin(async move {
                         let (graph, warnings) =
                             source.build_graph(&scene_name, &bound, task).await?;
-                        let graph: Box<dyn ErasedDataNode> = Box::new(graph);
+                        let graph: Box<dyn ErasedHirNode> = Box::new(graph);
                         Ok((graph, warnings))
                     })
                 },
@@ -211,7 +211,7 @@ impl CallableScene {
         callee
     }
 
-    /// A `DtnCall` placing it, labelled `label`, its generic slots bound as
+    /// A `HirCall` placing it, labelled `label`, its generic slots bound as
     /// `bound` says (`Interface::bind`, a scene picked per function slot):
     /// it compiles with the graph holding the call, once for those. Also
     /// what its interface loaded
@@ -222,8 +222,8 @@ impl CallableScene {
         label: impl Into<String>,
         bound: &BoundSlots,
         update_rate: UpdateRate,
-    ) -> Result<(DtnCall, Vec<Error>)> {
-        let call = DtnCall::new(
+    ) -> Result<(HirCall, Vec<Error>)> {
+        let call = HirCall::new(
             label,
             self.interface()?,
             &bound.types,
@@ -317,10 +317,10 @@ impl CallableScenes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler::data_graph::DataGraph;
-    use compiler::ir::DtnConstant;
+    use compiler::hir_graph::HirGraph;
+    use compiler::ir::HirConstant;
     use compiler::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
-    use compiler::table::{DtnKeepFirstRows, DtnLoadCsv};
+    use compiler::table::{HirKeepFirstRows, HirLoadCsv};
     use runtime::operations::prelude::DtyInteger;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
@@ -360,11 +360,11 @@ mod tests {
             _: &str,
             bound: &BoundSlots,
             _: &TaskContext,
-        ) -> Result<(DataGraph, Vec<Error>)> {
+        ) -> Result<(HirGraph, Vec<Error>)> {
             self.compiles.fetch_add(1, Ordering::Relaxed);
-            let mut graph = DataGraph::new();
+            let mut graph = HirGraph::new();
             if !self.keeps_first_rows {
-                let constant = graph.add_node(DtnConstant::new(NumberValue(1.0)));
+                let constant = graph.add_node(HirConstant::new(NumberValue(1.0)));
                 graph.set_output(constant);
                 return Ok((graph, Vec::new()));
             }
@@ -376,7 +376,7 @@ mod tests {
             let Some(bundle) = table.data_type().as_slot().and_then(SlotType::as_table) else {
                 panic!("the first rows are bound to a Table");
             };
-            let mut kept = DtnKeepFirstRows::new(bundle);
+            let mut kept = HirKeepFirstRows::new(bundle);
             kept.table.connect(table.clone())?;
             kept.count.connect(count.clone().try_typed::<DtyInteger>()?);
             let kept = graph.add_node(kept);
@@ -418,7 +418,7 @@ mod tests {
             worker_stack_size: None,
         })
         .unwrap();
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let first = graph.add_node(
             first
                 .place("first", &BoundSlots::default(), UpdateRate::EveryFrame)
@@ -454,7 +454,7 @@ mod tests {
     }
 
     /// A Table of `columns` numbers, loaded from a CSV.
-    fn numbers_table(graph: &mut DataGraph, columns: &[&str]) -> OutputPin<TypedAtConstruction> {
+    fn numbers_table(graph: &mut HirGraph, columns: &[&str]) -> OutputPin<TypedAtConstruction> {
         let table = Table::new(
             columns
                 .iter()
@@ -467,8 +467,8 @@ mod tests {
             vec![],
         )
         .unwrap();
-        let path = graph.add_node(DtnConstant::new(PathValue::new("rows.csv")));
-        let mut load = DtnLoadCsv::new(table).unwrap();
+        let path = graph.add_node(HirConstant::new(PathValue::new("rows.csv")));
+        let mut load = HirLoadCsv::new(table).unwrap();
         load.path.connect(path);
         graph.add_node(load)
     }
@@ -489,7 +489,7 @@ mod tests {
             source.clone(),
         );
         let interface = scene.interface().unwrap().clone();
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let tables = [
             numbers_table(&mut graph, &["x"]),
             numbers_table(&mut graph, &["x"]),
@@ -510,7 +510,7 @@ mod tests {
                 )
                 .unwrap();
             call.input_pin("table").unwrap().connect(table).unwrap();
-            let count = graph.add_node(DtnConstant::new(IntegerValue(1)));
+            let count = graph.add_node(HirConstant::new(IntegerValue(1)));
             call.input_pin("count").unwrap().connect(count).unwrap();
             placed.push(bound);
             let call = graph.add_node(call);

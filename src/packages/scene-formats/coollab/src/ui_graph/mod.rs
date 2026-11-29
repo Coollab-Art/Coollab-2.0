@@ -1,5 +1,5 @@
 //! The graph the user authored in the UI, in a form no UI framework appears in,
-//! and its translation into a `DataGraph` for `compiler` to compile.
+//! and its translation into a `HirGraph` for `compiler` to compile.
 //!
 //! The editor flattens its own node-graph widget into a [`UiGraph`]; everything
 //! from there on - placing each UiNode's scene as a call, wiring pins, deciding
@@ -20,8 +20,8 @@
 //!
 //! A Bundle pin the user split shows its members as pins of their own. A
 //! wire from a member of an output reads that member alone (a
-//! `DtnBundleMember`, which costs nothing at runtime: codegen picks the
-//! member's operand). A split input is composed (a `DtnBundle`) from what is
+//! `HirBundleMember`, which costs nothing at runtime: codegen picks the
+//! member's operand). A split input is composed (a `HirBundle`) from what is
 //! wired into each of its members, the others taken from what is wired into
 //! the input whole, its *rest*: wiring a member overrides that member of the
 //! rest.
@@ -34,7 +34,7 @@
 //! slots (`slots::FunctionSlot`), which must fit it, at the types bound.
 //!
 //! A Table, or one of its columns, wired into an input taking one value
-//! applies the UiNode to every row (an implicit map, `DtnForEachRow`): that
+//! applies the UiNode to every row (an implicit map, `HirForEachRow`): that
 //! input reads one row at a time, the inputs wired a single value give it
 //! to every row, and each output of the UiNode is a column, one value per
 //! row - a wire from it carries the column, which a next UiNode taking one
@@ -46,7 +46,7 @@
 //! converting it like every subtype (`insert_conversions`), a plug with
 //! several readings through the conversion the user chose on the wire
 //! (`UiConnection::conversion`), or each part's default, made an explicit
-//! conversion DataNode here. A wire `plug` refuses is an error naming the
+//! conversion HirNode here. A wire `plug` refuses is an error naming the
 //! UiNodes that could bridge it.
 
 mod particles;
@@ -70,7 +70,7 @@ pub(crate) use particles::{
 use crate::ui_node_kind::split_hashes;
 use crate::{AuthoredSceneKind, OutputDeclaration, UiNodeKind};
 use compiler::BoundSlots;
-use compiler::data_graph::DataGraph;
+use compiler::hir_graph::HirGraph;
 use compiler::ir::UpdateRate;
 use compiler::particles::ParticleFilter;
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -257,7 +257,7 @@ enum InputsFrom {
     Defaults,
 }
 
-/// The `DataGraph` of `ui_graph` as a scene of `interface` (its
+/// The `HirGraph` of `ui_graph` as a scene of `interface` (its
 /// `graph_interface`), compiled for `bound`: a parameter per input of
 /// `interface`, in order, read by its Input UiNode; an output per output, what is wired into its Output
 /// UiNode. UiNodes no output depends on are ignored rather than compiled and
@@ -277,8 +277,8 @@ pub fn build_scene_graph(
     scenes: &CallableScenes,
     interface: &Interface,
     bound: &BoundSlots,
-) -> Result<(DataGraph, Vec<Error>)> {
-    let mut graph = DataGraph::new();
+) -> Result<(HirGraph, Vec<Error>)> {
+    let mut graph = HirGraph::new();
     // Its inherited roles too, before any UiNode is lowered, in the
     // interface's order: what a call passes them by.
     let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
@@ -346,7 +346,7 @@ fn verify_shows_its_declared_kind(
 /// Errs, as our bug, when lowering an authored scene read an inherited role its
 /// `interface` does not list (`graph_interface`'s prediction missed it): the
 /// calls placing it would pass one argument fewer than its function takes.
-fn verify_reads_only_declared_roles(graph: &DataGraph, interface: &Interface) -> Result<()> {
+fn verify_reads_only_declared_roles(graph: &HirGraph, interface: &Interface) -> Result<()> {
     let declared: Vec<&InheritedRole> = interface
         .inputs
         .iter()
@@ -365,7 +365,7 @@ fn verify_reads_only_declared_roles(graph: &DataGraph, interface: &Interface) ->
     Ok(())
 }
 
-/// The `DataGraph` showing what the UiNode `previewed` of `ui_graph` gives,
+/// The `HirGraph` showing what the UiNode `previewed` of `ui_graph` gives,
 /// its Input UiNodes at their defaults: the graph shown on its own. Only
 /// what `previewed` depends on is built: its first image output is what the
 /// graph outputs, or its first output when it has no image. As
@@ -374,8 +374,8 @@ pub fn build_preview_graph(
     ui_graph: &UiGraph,
     previewed: UiNodeIndex,
     scenes: &CallableScenes,
-) -> Result<(DataGraph, Vec<Error>)> {
-    let mut graph = DataGraph::new();
+) -> Result<(HirGraph, Vec<Error>)> {
+    let mut graph = HirGraph::new();
     let mut lowering = SceneLowering::new(
         ui_graph,
         scenes,
@@ -423,7 +423,7 @@ fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
 }
 
 /// The UiNodes `wanted` depend on, dependency-first (a post-order walk up
-/// the wires). Errors on a cycle, which a `DataGraph` cannot express.
+/// the wires). Errors on a cycle, which a `HirGraph` cannot express.
 pub(crate) fn upstream_of(ui_graph: &UiGraph, wanted: &[UiNodeIndex]) -> Result<Vec<UiNodeIndex>> {
     let (order, cycle_at) = utils::producers_first(wanted.iter().copied(), |index| {
         ui_graph

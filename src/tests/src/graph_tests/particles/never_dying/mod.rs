@@ -3,8 +3,8 @@
 //! the pool whose particles live the default 5 seconds.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     super::finishing::stopping_spray(None, super::finishing::Death::Never)
 }

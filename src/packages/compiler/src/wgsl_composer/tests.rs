@@ -1,5 +1,5 @@
 use super::*;
-use crate::gpu_helpers::DtnAllInOneComputePass;
+use crate::gpu_helpers::HirAllInOneComputePass;
 use crate::ir::*;
 use crate::shader_interface::TextureReads;
 use crate::test_utils::codegen_blocking;
@@ -37,18 +37,18 @@ fn two_parts_declaring_the_same_names_compose() {
 fn the_composed_shader_codegens_through_a_compute_pass() {
     let wgsl = compose(&[GRAVITY, WIND]).unwrap();
     let mut graph = IrGraph::new();
-    let mut pass = DtnAllInOneComputePass::new(
+    let mut pass = HirAllInOneComputePass::new(
         &wgsl,
         TextureReads::All(Accepts::only(Encoding::SRGB_U8_STRAIGHT)),
     )
     .unwrap();
     pass.invocation_count_x
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(64))));
+        .connect(graph.add_node(HirConstant::new(IntegerValue(64))));
     for name in ["heights", "speeds"] {
         let buffer = {
-            let buffer = DtnZeroedBuffer::new(
+            let buffer = HirZeroedBuffer::new(
                 Encoding::Number(FloatWidth::F32),
-                BufferLengthSlot::count(graph.add_node(DtnConstant::new(IntegerValue(256)))),
+                BufferLengthSlot::count(graph.add_node(HirConstant::new(IntegerValue(256)))),
             )
             .unwrap();
             graph.add_node(buffer)
@@ -162,7 +162,7 @@ struct Parameters { scale2: f32 }
             ))
         })
         .unwrap();
-    let mut pass = DtnAllInOneComputePass::new(&composed.wgsl, TextureReads::NONE).unwrap();
+    let mut pass = HirAllInOneComputePass::new(&composed.wgsl, TextureReads::NONE).unwrap();
     assert!(pass.input_pin(composed.binding("phase2").unwrap()).is_ok());
     assert!(
         pass.input_pin(composed.member("Parameters", "scale2").unwrap())

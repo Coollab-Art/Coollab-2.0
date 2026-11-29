@@ -1,6 +1,6 @@
 use crate::BoundFunction;
-use crate::data_graph::{DataGraph, ErasedDataNode};
-use crate::ir::DtnParameterDyn;
+use crate::hir_graph::{HirGraph, ErasedHirNode};
+use crate::ir::HirParameterDyn;
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, OperationKind};
 use slots::{
@@ -34,34 +34,34 @@ pub(super) fn doubling_x() -> BoundFunction {
         functions: Vec::new(),
     };
     let callee = crate::Callee::new("doubling x", Some("doubling x".to_owned()), |_| {
-        let mut body = DataGraph::new();
-        let x = body.add_node(DtnParameterDyn::new(0, DataType::NUMBER));
+        let mut body = HirGraph::new();
+        let x = body.add_node(HirParameterDyn::new(0, DataType::NUMBER));
         let twice = {
-            let mut twice = crate::ir::DtnMathExpression::new("{x} * 2.0");
+            let mut twice = crate::ir::HirMathExpression::new("{x} * 2.0");
             twice.input_pin("x").unwrap().connect(x).unwrap();
             body.add_node(twice)
         };
         body.add_output("twice", twice);
-        let body: Box<dyn ErasedDataNode> = Box::new(body);
+        let body: Box<dyn ErasedHirNode> = Box::new(body);
         Box::pin(async move { Ok((body, Vec::new())) })
     });
     BoundFunction::new(Arc::new(interface), callee).unwrap()
 }
 
 /// A Table of the numbers `x` and `y`, as parameter 0 of `graph`.
-pub(super) fn x_and_y(graph: &mut DataGraph) -> (Table, OutputPin<TypedAtConstruction>) {
+pub(super) fn x_and_y(graph: &mut HirGraph) -> (Table, OutputPin<TypedAtConstruction>) {
     let table = Table::new(
         vec![column("x", ValueType::Number), column("y", ValueType::Number)],
         vec![],
     )
     .unwrap();
     let table_type = DataType::Slot(table.slot_type());
-    let parameter = graph.add_node(DtnParameterDyn::new(0, table_type));
+    let parameter = graph.add_node(HirParameterDyn::new(0, table_type));
     (table, parameter)
 }
 
 /// How many of `graph`'s ops, compiled, are of `kind`.
-pub(super) fn count_of(graph: DataGraph, kind: OperationKind) -> usize {
+pub(super) fn count_of(graph: HirGraph, kind: OperationKind) -> usize {
     let module = crate::test_utils::compile_blocking(Box::new(graph)).unwrap();
     module
         .entry_function()

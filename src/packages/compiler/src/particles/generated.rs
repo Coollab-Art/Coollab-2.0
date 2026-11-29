@@ -264,7 +264,7 @@ fn uv_in_{id}(position: vec2<f32>) -> vec2<f32> {{ return 0.5 * position + 0.5; 
 /// vec4<f32>`, its colour at `uv` - from (0, 0) at its bottom left to (1, 1) at its top right,
 /// as ISF's normalized coordinates, y going up as in the 2D space - bilinearly filtered in
 /// premultiplied light, clamped to its edges, and `uv_in_<id>(position: vec2<f32>) ->
-/// vec2<f32>`, the uv of a 2D position over the image placed as `DtnImagePixels` places its
+/// vec2<f32>`, the uv of a 2D position over the image placed as `HirImagePixels` places its
 /// pixels (`compiler::image::uv_of_position_wgsl`). Filtered by hand (`bilinear_filter_wgsl`)
 /// rather than by a sampler, whose filtering differs from one GPU to the next: a particle reads
 /// the same colour on every GPU (`284-Image Inputs and Image Pixels.md`).

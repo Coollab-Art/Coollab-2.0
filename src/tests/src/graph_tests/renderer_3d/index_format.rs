@@ -10,9 +10,9 @@
 //! depth, no blending, so a difference can only come from the indices.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
-use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
+use compiler::gpu_helpers::{HirInitialColorAttachment, HirMeshPass};
 use compiler::ir::*;
 use runtime::operations::prelude::IndexData;
 use runtime::operations::wgpu;
@@ -23,13 +23,13 @@ use slots::prelude::*;
 /// the format the buffer declares.
 const INDICES: [u32; 6] = [0, 1, 2, 2, 1, 3];
 
-pub fn test_u16() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_u16() -> Result<Box<dyn ErasedHirNode>> {
     indexed_quad(IndexData::U16(
         INDICES.iter().map(|index| *index as u16).collect(),
     ))
 }
 
-pub fn test_u32() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_u32() -> Result<Box<dyn ErasedHirNode>> {
     indexed_quad(IndexData::U32(INDICES.to_vec()))
 }
 
@@ -38,12 +38,12 @@ pub fn test_u32() -> Result<Box<dyn ErasedDataNode>> {
 /// twice), so a `narrowest` that mangled or deduplicated elements while still
 /// picking the right *width* would draw a broken quad here and still satisfy the
 /// unit test on `IndexData`.
-pub fn test_narrowest() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_narrowest() -> Result<Box<dyn ErasedHirNode>> {
     indexed_quad(IndexData::narrowest(INDICES.to_vec()))
 }
 
-fn indexed_quad(indices: IndexData) -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+fn indexed_quad(indices: IndexData) -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     // Four corners, drawn as two triangles by the six indices.
     let vertices = vec![
@@ -56,16 +56,16 @@ fn indexed_quad(indices: IndexData) -> Result<Box<dyn ErasedDataNode>> {
     let render_size = graph.render_size();
 
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
+            .connect(graph.add_node(HirConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
         graph.add_node(attachment)
     };
 
     let mesh_pass = {
-        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
+        let mut pass = HirMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
         pass.add_color_target(
             "color",
             wgpu::TextureFormat::Rgba8Unorm.into(),

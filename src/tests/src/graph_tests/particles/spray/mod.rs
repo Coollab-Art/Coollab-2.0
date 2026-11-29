@@ -6,10 +6,10 @@
 //! the particles born over the last 1.2 seconds, the oldest falling back, none older.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -21,20 +21,20 @@ use slots::prelude::*;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     spray()
 }
 
 /// The same pool again, in the same process: what the first run left in the cache store changes
 /// nothing of its image.
-pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
     spray()
 }
 
-fn spray() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+fn spray() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let particles = {
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![
@@ -70,14 +70,14 @@ fn spray() -> Result<Box<dyn ErasedDataNode>> {
                     &UiNodePath::of_ui_node(NodeId::new(0, rule)),
                     &SlotId::new(slot)?,
                 )?
-                .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+                .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)

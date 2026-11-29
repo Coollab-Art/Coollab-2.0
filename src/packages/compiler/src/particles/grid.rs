@@ -23,8 +23,8 @@ use super::{
     AttributeKey, Derived, Dimension, GridPlan, NeighborReach, RuleInstance, SystemSource,
     attribute_wgsl_type, constant_count,
 };
-use crate::data_graph::DataGraph;
-use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
+use crate::hir_graph::HirGraph;
+use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use crate::ir::*;
 use crate::pin::{IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
 use runtime::UiNodePath;
@@ -216,7 +216,7 @@ impl BuiltGrid {
     /// when `after_the_cut`.
     pub(super) fn connect(
         &self,
-        pass: &mut DtnAllInOneComputePass,
+        pass: &mut HirAllInOneComputePass,
         kernel: &Kernel,
         after_the_cut: bool,
     ) -> Result<()> {
@@ -240,7 +240,7 @@ impl BuiltGrid {
 /// and in a pool its `element_id` - sorted by them, then each cell's start and end marked in its
 /// table and what the traversal reads copied in that order.
 pub(super) fn build_grid(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     source: &SystemSource,
     grid: &GridPlan,
     rule_arguments: &RuleArguments,
@@ -251,7 +251,7 @@ pub(super) fn build_grid(
         (false, _) => LargestExtent::Unread,
         (true, Sizes::Folded) => LargestExtent::Folded,
         (true, Sizes::GivenOnce) => {
-            let zero = graph.add_node(DtnZeroedBuffer::new(U32, BufferLengthSlot::elements(1))?);
+            let zero = graph.add_node(HirZeroedBuffer::new(U32, BufferLengthSlot::elements(1))?);
             LargestExtent::Kept(largest_extent_pass(graph, source, zero, &particles)?)
         }
         (true, Sizes::Changing) => LargestExtent::EachStep,
@@ -270,7 +270,7 @@ pub(super) fn build_grid(
     }
     let keys = grid_keys(graph, dimension, &cell_size, &particles)?;
     let sorted = {
-        let mut sort = DtnSortByKeys::new(
+        let mut sort = HirSortByKeys::new(
             keys.output_pin_named(GRID_CELLS)?.try_typed()?,
             KeyBits::Low(GRID_TABLE_BITS),
             KeyWordOutput::Returned,
@@ -331,24 +331,24 @@ struct GridStart {
 /// `largest_extent` has it, never 0. Every pass of the grid and every kernel traversing it read
 /// that cell size.
 fn grid_start(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     source: &SystemSource,
     (rules, largest_extent): (&[UiNodePath], &LargestExtent),
     rule_arguments: &RuleArguments,
 ) -> Result<GridStart> {
     let (radii, wgsl) = grid_start_wgsl(source, rules, largest_extent)?;
-    let mut pass = DtnAllInOneComputePass::new(&wgsl, TextureReads::NONE)?;
+    let mut pass = HirAllInOneComputePass::new(&wgsl, TextureReads::NONE)?;
     pass.label = Some("particle grid start".to_owned());
     for radius in &radii {
         radius.connect(&mut pass, rule_argument(rule_arguments, radius)?)?;
     }
     pass.invocation_count_x
         .connect(constant_count(graph, (2 * GRID_TABLE_LENGTH).into()));
-    let cell_size = DtnUninitializedBuffer::new(U32, BufferLengthSlot::elements(1))?;
+    let cell_size = HirUninitializedBuffer::new(U32, BufferLengthSlot::elements(1))?;
     pass.input_pin(GRID_CELL_SIZE)?
         .connect(graph.add_node(cell_size))?;
     let ranges =
-        DtnUninitializedBuffer::new(U32, BufferLengthSlot::elements(2 * GRID_TABLE_LENGTH))?;
+        HirUninitializedBuffer::new(U32, BufferLengthSlot::elements(2 * GRID_TABLE_LENGTH))?;
     pass.input_pin(GRID_RANGES)?
         .connect(graph.add_node(ranges))?;
     if let LargestExtent::Kept(largest) = largest_extent {
@@ -443,7 +443,7 @@ fn radius_inputs<'a>(
 /// Each workgroup takes the largest of its particles', then the largest of its own and
 /// `largest`'s, atomically.
 fn largest_extent_pass(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     source: &SystemSource,
     largest: OutputPin<TypedAtConstruction>,
     particles: &GridParticles,
@@ -500,7 +500,7 @@ fn main(
         extent = extent_wgsl(source),
         bindings = bindings.wgsl(),
     );
-    let mut pass = DtnAllInOneComputePass::new(&wgsl, TextureReads::NONE)?;
+    let mut pass = HirAllInOneComputePass::new(&wgsl, TextureReads::NONE)?;
     pass.label = Some("particle largest extent".to_owned());
     let count = particles.alive.count();
     pass.invocation_count_x
@@ -538,14 +538,14 @@ fn extent_wgsl(source: &SystemSource) -> String {
 /// The pass giving each particle its cell's key - the hash of its cell - and its slot, in the
 /// grid's order before the sort: a pool's through its alive list, with its `element_id`.
 fn grid_keys(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     dimension: Dimension,
     cell_size: &OutputPin<TypedAtConstruction>,
     particles: &GridParticles,
 ) -> Result<OutputPins> {
     let position = particles.position()?;
     let mut keys =
-        DtnAllInOneComputePass::new(&keys_wgsl(dimension, &particles.alive)?, TextureReads::NONE)?;
+        HirAllInOneComputePass::new(&keys_wgsl(dimension, &particles.alive)?, TextureReads::NONE)?;
     keys.label = Some("particle grid keys".to_owned());
     let count = particles.alive.count();
     keys.invocation_count_x
@@ -566,7 +566,7 @@ fn grid_keys(
         written.push(GRID_ELEMENT_IDS);
     }
     for name in written {
-        let buffer = DtnUninitializedBuffer::new(U32, BufferLengthSlot::like(position.clone())?)?;
+        let buffer = HirUninitializedBuffer::new(U32, BufferLengthSlot::like(position.clone())?)?;
         keys.input_pin(name)?.connect(graph.add_node(buffer))?;
         keys.buffer_counted_by(name, GRID_COUNT)?;
     }
@@ -620,7 +620,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 /// particles sorted by cell - their cells and their slots - and copying in that order what the
 /// traversal reads of a neighbour.
 fn mark_cells(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     dimension: Dimension,
     (cells, slots): (
         &OutputPin<TypedAtConstruction>,
@@ -633,7 +633,7 @@ fn mark_cells(
         .map(|(_, encoding, _)| *encoding)
         .collect();
     let mut mark =
-        DtnAllInOneComputePass::new(&mark_wgsl(dimension, &encodings)?, TextureReads::NONE)?;
+        HirAllInOneComputePass::new(&mark_wgsl(dimension, &encodings)?, TextureReads::NONE)?;
     mark.label = Some("particle grid".to_owned());
     let count = particles.alive.count();
     mark.invocation_count_x
@@ -650,7 +650,7 @@ fn mark_cells(
         )?;
         mark.input_pin(&read)?.connect(attribute.clone())?;
         let copy =
-            DtnUninitializedBuffer::new(*encoding, BufferLengthSlot::like(attribute.clone())?)?;
+            HirUninitializedBuffer::new(*encoding, BufferLengthSlot::like(attribute.clone())?)?;
         mark.input_pin(&copied)?.connect(graph.add_node(copy))?;
     }
     mark.input_pin(GRID_RANGES)?.connect(ranges)?;

@@ -1,4 +1,4 @@
-//! A particle system as a DataNode: its rules and its population, if any, in; its particle
+//! A particle system as a HirNode: its rules and its population, if any, in; its particle
 //! Table out.
 
 use super::drawn::{
@@ -25,13 +25,13 @@ use super::{
 use super::{ParticleShape, RuleInputKind};
 use crate::Callee;
 use crate::connect_role_inputs;
-use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
-use crate::gpu_helpers::{DtnAllInOneComputePass, UniformFields};
+use crate::hir_graph::{HirGraph, HirNode, TypedHirNode};
+use crate::gpu_helpers::{HirAllInOneComputePass, UniformFields};
 use crate::ir::*;
 use crate::pin::{
     InputPin, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction,
 };
-use crate::table::DtnRowCount;
+use crate::table::HirRowCount;
 use runtime::UiNodePath;
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
@@ -59,7 +59,7 @@ pub struct ParticleRuleInstance {
 }
 
 /// Where a system's minimum rate comes from: the highest `min_rate` of its rules, or that and an
-/// input of its own (`DtnParticleSystem::min_rate_input`), which a particle scene's `min_rate`
+/// input of its own (`HirParticleSystem::min_rate_input`), which a particle scene's `min_rate`
 /// feeds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MinRateFrom {
@@ -107,7 +107,7 @@ pub struct ParticleSources {
     pub populations: Vec<ParticlePopulation>,
     pub table_spawners: Vec<ParticleTableSpawner>,
     /// The filters of the renderers drawing some of its particles alone, each giving the Table of
-    /// those (`DtnParticleSystem::drawn_output`).
+    /// those (`HirParticleSystem::drawn_output`).
     pub renderer_filters: Vec<ParticleFilter>,
 }
 
@@ -132,9 +132,9 @@ pub struct ParticleSources {
 /// called with the population's columns, so a new Table re-seeds it; one written only at birth is
 /// its seeding kernel's output, which runs again only when the population changes, or the
 /// population's column itself when it gives it as it is.
-#[derive(Debug, Clone, DataNode)]
-#[data_node(no_default)]
-pub struct DtnParticleSystem {
+#[derive(Debug, Clone, HirNode)]
+#[hir_node(no_default)]
+pub struct HirParticleSystem {
     pub label: Option<String>,
     /// The rules' run-time inputs, each named `rule<index>_<slot>` (`rule_input`).
     rule_inputs: Vec<InputPin<TypedAtConstruction>>,
@@ -145,7 +145,7 @@ pub struct DtnParticleSystem {
     role_pins: Vec<InputPin<TypedAtConstruction>>,
     /// How often its step half runs at least, with `MinRateFrom::Input` (`min_rate_input`), its
     /// rules' `min_rate` a floor under it.
-    #[data_node(no_setter)]
+    #[hir_node(no_setter)]
     min_rate_input: Option<InputPin<DtyFrequency>>,
     /// How many slots a pool starts with; a fixed population has as many particles as rows.
     pub initial_capacity: NonZeroU32,
@@ -163,7 +163,7 @@ pub struct DtnParticleSystem {
     /// By id.
     rules: Vec<ParticleRuleInstance>,
     plan: ParticleSystemPlan,
-    #[data_node(pin_group)]
+    #[hir_node(pin_group)]
     mode: SystemMode,
     /// The filters of the renderers drawing some of its particles alone.
     renderer_filters: Vec<ParticleFilter>,
@@ -173,7 +173,7 @@ pub struct DtnParticleSystem {
 #[derive(Debug, Clone, InputPinGroup)]
 #[expect(
     clippy::large_enum_variant,
-    reason = "one per DtnParticleSystem, which holds its plan and its rules beside it"
+    reason = "one per HirParticleSystem, which holds its plan and its rules beside it"
 )]
 enum SystemMode {
     Fixed {
@@ -205,7 +205,7 @@ pub(super) struct PoolTableSpawner {
     left_out: Vec<(SlotId, NotCopied)>,
 }
 
-impl DtnParticleSystem {
+impl HirParticleSystem {
     /// What keeps a system of `sources` from planning (`find_conflicts`), for its author to
     /// resolve before [`Self::new`], which refuses a system with any as our bug.
     pub fn conflicts(dimension: Dimension, sources: &ParticleSources) -> Result<Vec<Conflict>> {
@@ -601,7 +601,7 @@ impl DtnParticleSystem {
         ))
     }
 
-    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         (self.interface.outputs.iter())
             .map(|output| {
@@ -618,7 +618,7 @@ impl DtnParticleSystem {
     }
 
     /// The callee its call makes: a fixed population's, or a pool's.
-    fn callee_graph(&self) -> Result<DataGraph> {
+    fn callee_graph(&self) -> Result<HirGraph> {
         let source = match &self.mode {
             SystemMode::Fixed {
                 population, seeded, ..
@@ -680,7 +680,7 @@ impl DtnParticleSystem {
     }
 }
 
-impl TypedDataNode for DtnParticleSystem {
+impl TypedHirNode for HirParticleSystem {
     type Outputs = Result<OutputPins>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPins> {
         let callee_graph = self.callee_graph()?;
@@ -691,14 +691,14 @@ impl TypedDataNode for DtnParticleSystem {
                 floor,
             ),
             (SystemMode::Fixed { .. }, None, Some(min_rate)) => (
-                UpdateRate::min_with_default_cap(graph.add_node(DtnConstant::new(min_rate))),
+                UpdateRate::min_with_default_cap(graph.add_node(HirConstant::new(min_rate))),
                 None,
             ),
             (SystemMode::Fixed { .. }, None, None) | (SystemMode::Pool { .. }, _, _) => {
                 (UpdateRate::EveryFrame, None)
             }
         };
-        let mut call = DtnCall::new(
+        let mut call = HirCall::new(
             self.label.unwrap_or_else(|| "particle system".to_owned()),
             &self.interface,
             &self.bound_types,
@@ -706,7 +706,7 @@ impl TypedDataNode for DtnParticleSystem {
             update_rate,
         )?;
         if let Some(floor) = floor {
-            call.floor_min_rate(graph.add_node(DtnConstant::new(floor)))?;
+            call.floor_min_rate(graph.add_node(HirConstant::new(floor)))?;
         }
         if let SystemMode::Fixed { table, .. } = &self.mode {
             call.input_pin("population")?
@@ -758,7 +758,7 @@ fn table_roles(table: &Table, dimension: Dimension) -> Result<Vec<(ElementRole, 
 }
 
 /// A column of the Tables of a population or a Table spawner a rule's Set writes over at birth
-/// (`DtnParticleSystem::overridden_columns`), by its system's ids, or read at the UiNodes of the
+/// (`HirParticleSystem::overridden_columns`), by its system's ids, or read at the UiNodes of the
 /// scene compiled (`ColumnOverride<NodeId>`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColumnOverride<Id = UiNodePath> {
@@ -1027,7 +1027,7 @@ fn system_source<'a>(
 
 /// Whether `pass` takes the `parameters` uniform's field `name` - the step's duration, `dt`: the
 /// composed kernel drops the uniform where no stage reads it.
-pub(super) fn takes_field(pass: &DtnAllInOneComputePass, name: &str) -> bool {
+pub(super) fn takes_field(pass: &HirAllInOneComputePass, name: &str) -> bool {
     (pass.input_pins().iter()).any(|pin| pin.name() == name)
 }
 
@@ -1049,7 +1049,7 @@ pub(super) fn random_seed_roles(rules: &[ParticleRuleInstance]) -> Vec<Inherited
 /// value narrows to the field's `u32` (`Narrowing::for_role`): a step index wraps, a placement
 /// folds.
 pub(super) fn connect_random_seeds(
-    pass: &mut DtnAllInOneComputePass,
+    pass: &mut HirAllInOneComputePass,
     producer_of: impl Fn(&InheritedRole) -> Option<OutputPin<TypedAtConstruction>>,
 ) -> Result<()> {
     for (field, role) in [
@@ -1270,8 +1270,8 @@ struct CalleeParts<'a> {
 
 /// The callee: its step half reads each attribute's state 1 step ago, updates it with the update
 /// kernel and writes it; its output half reads each 0 steps ago into the particle Table.
-fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
+fn callee_graph(parts: CalleeParts) -> Result<HirGraph> {
+    let mut graph = HirGraph::new();
     let (positional, roles) =
         graph.declare_parameters(&parts.interface.inputs, parts.bound_types)?;
     let mut positional = positional.into_iter();
@@ -1285,8 +1285,8 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         .producer_of(&InheritedRole::Clock(ClockRole::FrameDelta))
         .internal_context("a particle system's callee reads its frame delta")?;
 
-    let member = |graph: &mut DataGraph, id: &SlotId| -> Result<OutputPin<TypedAtConstruction>> {
-        let mut member = DtnBundleMember::new(Bundle::clone(parts.population), id)?;
+    let member = |graph: &mut HirGraph, id: &SlotId| -> Result<OutputPin<TypedAtConstruction>> {
+        let mut member = HirBundleMember::new(Bundle::clone(parts.population), id)?;
         member.bundle.connect(population.clone())?;
         Ok(graph.add_node(member))
     };
@@ -1300,7 +1300,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         column_producers.push((key, member(&mut graph, id)?));
     }
     let row_count = {
-        let mut count = DtnRowCount::new(parts.population.clone())?;
+        let mut count = HirRowCount::new(parts.population.clone())?;
         count.table.connect(population.clone())?;
         graph.add_node(count)
     };
@@ -1369,7 +1369,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
 
     // The step half.
     let attribute_producer =
-        |graph: &mut DataGraph, key: &AttributeKey, steps_ago: i64| -> Result<_> {
+        |graph: &mut HirGraph, key: &AttributeKey, steps_ago: i64| -> Result<_> {
             let (_, column) = (parts.attributes.iter())
                 .find(|(attribute, _)| attribute.key == *key)
                 .with_internal_context(|| format!("{key:?} is not stored"))?;
@@ -1421,12 +1421,12 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
 
     // The output half.
     let particles = {
-        let mut bundle = DtnBundle::new(Bundle::clone(parts.output_table));
+        let mut bundle = HirBundle::new(Bundle::clone(parts.output_table));
         for member_type in parts.output_table.members() {
             if is_shape_member(member_type) {
                 bundle
                     .input_pin(member_type.id.as_str())?
-                    .connect(graph.add_node(DtnConstant::new(parts.source.shape)))?;
+                    .connect(graph.add_node(HirConstant::new(parts.source.shape)))?;
                 continue;
             }
             let holding = match member_type.role {
@@ -1494,12 +1494,12 @@ pub(super) fn attribute_buffer(
 /// `attributes`, which then hold what it wrote, and to the grid it traverses, built once a step
 /// of the particles `alive` gives. Returns the last pass.
 pub(super) fn add_update(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     (source, plan): (&SystemSource, &ParticleSystemPlan),
     kernels: &UpdateKernels,
     rule_arguments: &RuleArguments,
     (attributes, alive): (&mut AttributeBuffers, &Alive),
-    mut new_pass: impl FnMut(&mut DataGraph, &Kernel, UpdatePart) -> Result<DtnAllInOneComputePass>,
+    mut new_pass: impl FnMut(&mut HirGraph, &Kernel, UpdatePart) -> Result<HirAllInOneComputePass>,
 ) -> Result<OutputPins> {
     // The constraints' passes share the grid the first of them builds, its cells as the
     // prediction left the particles, each particle walking the cells around the one it was
@@ -1509,7 +1509,7 @@ pub(super) fn add_update(
     // multiply the sort's cost by the passes.
     let mut grids: PerGrid<Option<BuiltGrid>> = PerGrid::default();
     // Wired alike but for what the pass before wrote: made once, its shader reflected once.
-    let mut intermediate_constraints: Option<DtnAllInOneComputePass> = None;
+    let mut intermediate_constraints: Option<HirAllInOneComputePass> = None;
     let mut last = None;
     for (part, kernel) in kernels.passes() {
         let mut pass = match (part, &intermediate_constraints) {
@@ -1582,16 +1582,16 @@ fn sizes(plan: &ParticleSystemPlan, alive: &Alive) -> Sizes {
 /// attribute it writes for the next pass to read of its neighbours
 /// (`Kernel::next_neighbor_bindings`).
 fn connect_grid(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     plan: &ParticleSystemPlan,
     grid: &BuiltGrid,
     (kernel, part): (&Kernel, UpdatePart),
-    pass: &mut DtnAllInOneComputePass,
+    pass: &mut HirAllInOneComputePass,
 ) -> Result<()> {
     grid.connect(pass, kernel, part.is_after_the_cut())?;
     // Written up to the count: no need to clear them.
     for (key, name) in &kernel.next_neighbor_bindings {
-        let next = DtnUninitializedBuffer::new(
+        let next = HirUninitializedBuffer::new(
             plan.attribute(key)?.encoding,
             BufferLengthSlot::like(grid.copy(key)?.clone())?,
         )?;
@@ -1643,10 +1643,10 @@ pub(super) fn rule_argument(
 
 /// A duration as a number of seconds, what a kernel's `dt` holds.
 pub(super) fn seconds(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     duration: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<DtyNumber>> {
-    let mut in_seconds = DtnConvertTo::<DtyNumber>::as_a_wire_reads(DataType::DURATION)?;
+    let mut in_seconds = HirConvertTo::<DtyNumber>::as_a_wire_reads(DataType::DURATION)?;
     in_seconds.input.connect(duration)?;
     Ok(graph.add_node(in_seconds))
 }
@@ -1657,8 +1657,8 @@ fn seed_graph(
     kernel: &Kernel,
     encoding: Encoding,
     arguments: &[(String, OutputPin<TypedAtConstruction>)],
-) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
+) -> Result<HirGraph> {
+    let mut graph = HirGraph::new();
     let parameters: Vec<(String, OutputPin<TypedAtConstruction>)> = (arguments.iter())
         .map(|(name, argument)| {
             let parameter = graph.add_parameter_dyn(name.clone(), argument.data_type());
@@ -1673,7 +1673,7 @@ fn seed_graph(
     };
     let row_count = parameter(ROW_COUNT)?.try_typed::<DtyCount>()?;
     let zeroed = {
-        let zeroed = DtnZeroedBuffer::new(encoding, BufferLengthSlot::count(row_count))?;
+        let zeroed = HirZeroedBuffer::new(encoding, BufferLengthSlot::count(row_count))?;
         graph.add_node(zeroed)
     };
     let (_, binding) = (kernel.attribute_bindings.first())
@@ -1702,7 +1702,7 @@ fn seed_graph(
 pub(super) fn buffer_state(
     id: StateId,
     encoding: Encoding,
-    seed: DataGraph,
+    seed: HirGraph,
     arguments: &[(String, OutputPin<TypedAtConstruction>)],
     seeded_together_with: &[StateId],
 ) -> Result<StateSpecOfEncoding> {
@@ -1750,10 +1750,10 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
     /// update kernel over states seeded by their own kernels.
     #[test]
     fn a_system_compiles_into_one_call_of_its_callee() {
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let table = words();
         let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![
@@ -1774,7 +1774,7 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
             system
                 .rule_input(&ui_node_path(0, rule), &SlotId::new(slot).unwrap())
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+                .connect(graph.add_node(HirConstant::new(NumberValue(1.0))))
                 .unwrap();
         }
         let particles = graph
@@ -1809,9 +1809,9 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.color * amount() * p.op
             vec![],
         )
         .unwrap();
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![instance(1, DARKEN, "amount", None)],
@@ -1828,14 +1828,14 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.color * amount() * p.op
         system
             .rule_input(&ui_node_path(0, 1), &SlotId::new("amount").unwrap())
             .unwrap()
-            .connect(graph.add_node(DtnConstant::new(NumberValue(0.5))))
+            .connect(graph.add_node(HirConstant::new(NumberValue(0.5))))
             .unwrap();
         let output_table = system.output_table().clone();
         let particles = graph
             .add_node(system)
             .output_pin_named("particles")
             .unwrap();
-        let mut sprites = crate::particles::DtnParticleSprites::new(output_table).unwrap();
+        let mut sprites = crate::particles::HirParticleSprites::new(output_table).unwrap();
         sprites.particles.connect(particles).unwrap();
         crate::plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites).unwrap();
         let image = graph.add_node(sprites);
@@ -1853,7 +1853,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(
     /// kernel calling its stage: the system compiles, a pass binding the image.
     #[test]
     fn a_rule_sampling_an_image_binds_it_in_its_kernel() {
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let table = words();
         let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
         let image = graph.add_parameter_dyn("image", DataType::COLOR_IMAGE);
@@ -1880,7 +1880,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(
             undriven: HashSet::new(),
             filter: Default::default(),
         };
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![rule],
@@ -1930,8 +1930,8 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
     /// function both calls share, which takes the placement as a parameter.
     #[test]
     fn two_placements_of_a_scene_drawing_random_numbers_share_its_function() {
-        let mut scene = DataGraph::new();
-        let mut system = DtnParticleSystem::new(
+        let mut scene = HirGraph::new();
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![instance(1, RANDOM_SPRAY, "speed", None)],
@@ -1943,7 +1943,7 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
         system
             .rule_input(&ui_node_path(0, 1), &SlotId::new("speed").unwrap())
             .unwrap()
-            .connect(scene.add_node(DtnConstant::new(NumberValue(1.0))))
+            .connect(scene.add_node(HirConstant::new(NumberValue(1.0))))
             .unwrap();
         let outputs = system.readable_outputs().to_vec();
         let particles = scene
@@ -1960,10 +1960,10 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
             functions: Vec::new(),
         };
         let callee = Callee::compiling("a particle scene", scene);
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let mut placed = Vec::new();
         for counter in [7, 8] {
-            let mut call = DtnCall::new(
+            let mut call = HirCall::new(
                 "particles",
                 &interface,
                 &BoundTypes::default(),
@@ -2008,7 +2008,7 @@ fn init() -> InitOut { var at = Vec(); at.x = offset(); return InitOut(at); }
             ..ParticleSources::default()
         };
         assert_eq!(
-            DtnParticleSystem::overridden_columns(Dimension::Two, &sources).unwrap(),
+            HirParticleSystem::overridden_columns(Dimension::Two, &sources).unwrap(),
             [ColumnOverride {
                 ui_node: ui_node_path(0, 3),
                 column: SlotId::new("position").unwrap(),
@@ -2020,19 +2020,19 @@ fn init() -> InitOut { var at = Vec(); at.x = offset(); return InitOut(at); }
             ..sources.clone()
         };
         assert_eq!(
-            DtnParticleSystem::overridden_columns(Dimension::Two, &untouched).unwrap(),
+            HirParticleSystem::overridden_columns(Dimension::Two, &untouched).unwrap(),
             []
         );
 
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let parameter = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
         let mut system =
-            DtnParticleSystem::new(Dimension::Two, sources, MinRateFrom::Rules).unwrap();
+            HirParticleSystem::new(Dimension::Two, sources, MinRateFrom::Rules).unwrap();
         system.population().unwrap().connect(parameter).unwrap();
         system
             .rule_input(&ui_node_path(0, 1), &SlotId::new("offset").unwrap())
             .unwrap()
-            .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+            .connect(graph.add_node(HirConstant::new(NumberValue(1.0))))
             .unwrap();
         let particles = graph
             .add_node(system)
@@ -2054,8 +2054,8 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
     /// pool, gives birth and updates, outputting its Table and the event of its finishing.
     #[test]
     fn a_pool_compiles_into_one_call_with_its_finished_event() {
-        let mut graph = DataGraph::new();
-        let mut system = DtnParticleSystem::new(
+        let mut graph = HirGraph::new();
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![
@@ -2072,7 +2072,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
             system
                 .rule_input(&ui_node_path(0, rule), &SlotId::new(slot).unwrap())
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+                .connect(graph.add_node(HirConstant::new(NumberValue(1.0))))
                 .unwrap();
         }
         let table = system.output_table().clone();
@@ -2098,7 +2098,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
             sources,
             condition: Some("position.y > 0.0".to_owned()),
         };
-        let pool = DtnParticleSystem::new(
+        let pool = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![instance(1, SPRAY, "speed", None)],
@@ -2109,7 +2109,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
         )
         .unwrap();
         let table = words();
-        let fixed = DtnParticleSystem::new(
+        let fixed = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![instance(1, GRAVITY, "strength", None)],
@@ -2124,7 +2124,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
         )
         .unwrap();
         for (mut system, rule, slot) in [(pool, 1, "speed"), (fixed, 1, "strength")] {
-            let mut graph = DataGraph::new();
+            let mut graph = HirGraph::new();
             if let Ok(population) = system.population() {
                 population
                     .connect(
@@ -2135,7 +2135,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
             system
                 .rule_input(&ui_node_path(0, rule), &SlotId::new(slot).unwrap())
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+                .connect(graph.add_node(HirConstant::new(NumberValue(1.0))))
                 .unwrap();
             let (drawn, _) = system.drawn_output(0).unwrap();
             assert!(!(system.readable_outputs().iter()).any(|output| output.contract.id == drawn));
@@ -2155,7 +2155,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
     /// nothing moving them - codegens: a kernel with no `dt` is given none.
     #[test]
     fn a_pool_whose_kernels_read_no_step_duration_compiles() {
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let rule = reflect_rule(&ParticleRuleSource {
             wgsl: CLICK.to_owned(),
             inputs: PerDimension::same(Vec::new()),
@@ -2168,7 +2168,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             iterations: None,
         })
         .unwrap();
-        let system = DtnParticleSystem::new(
+        let system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![ParticleRuleInstance {
@@ -2192,7 +2192,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
     #[test]
     fn a_rate_input_steps_both_modes() {
         for population in [false, true] {
-            let mut graph = DataGraph::new();
+            let mut graph = HirGraph::new();
             let table = words();
             let population = population.then(|| ParticlePopulation {
                 id: ui_node_path(0, 3),
@@ -2215,7 +2215,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
                 ..ParticleSources::default()
             };
             let mut system =
-                DtnParticleSystem::new(Dimension::Two, sources, MinRateFrom::Input).unwrap();
+                HirParticleSystem::new(Dimension::Two, sources, MinRateFrom::Input).unwrap();
             if fixed {
                 let population =
                     graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
@@ -2230,13 +2230,13 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
                 system
                     .rule_input(&ui_node_path(0, *rule), &SlotId::new(*slot).unwrap())
                     .unwrap()
-                    .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+                    .connect(graph.add_node(HirConstant::new(NumberValue(1.0))))
                     .unwrap();
             }
             system
                 .min_rate_input()
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(FrequencyValue(90.0))));
+                .connect(graph.add_node(HirConstant::new(FrequencyValue(90.0))));
             let particles = graph
                 .add_node(system)
                 .output_pin_named("particles")
@@ -2251,8 +2251,8 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
     #[test]
     fn a_fixed_populations_states_are_seeded_together() {
         let table = words();
-        let mut graph = DataGraph::new();
-        let mut system = DtnParticleSystem::new(
+        let mut graph = HirGraph::new();
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![instance(2, GRAVITY, "strength", None)],
@@ -2270,7 +2270,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         system
             .rule_input(&ui_node_path(0, 2), &SlotId::new("strength").unwrap())
             .unwrap()
-            .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+            .connect(graph.add_node(HirConstant::new(NumberValue(1.0))))
             .unwrap();
         let particles = graph
             .add_node(system)
@@ -2313,13 +2313,13 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             }],
             ..ParticleSources::default()
         };
-        let copied: Vec<String> = (DtnParticleSystem::copied_columns(Dimension::Two, &sources)
+        let copied: Vec<String> = (HirParticleSystem::copied_columns(Dimension::Two, &sources)
             .unwrap()
             .into_iter())
         .map(|(id, _)| id.to_string())
         .collect();
         assert_eq!(copied, ["weight"]);
-        let system = DtnParticleSystem::new(Dimension::Two, sources, MinRateFrom::Rules).unwrap();
+        let system = HirParticleSystem::new(Dimension::Two, sources, MinRateFrom::Rules).unwrap();
         assert_eq!(system.left_out_columns().len(), 1);
     }
 
@@ -2348,7 +2348,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             ..ParticleSources::default()
         };
         assert_eq!(
-            DtnParticleSystem::overridden_columns(Dimension::Two, &overriding).unwrap(),
+            HirParticleSystem::overridden_columns(Dimension::Two, &overriding).unwrap(),
             [ColumnOverride {
                 ui_node: ui_node_path(0, 3),
                 column: SlotId::new("position").unwrap(),
@@ -2356,9 +2356,9 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             }]
         );
 
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let parameter = graph.add_parameter_dyn("table", DataType::Slot(table.slot_type()));
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![instance(2, GRAVITY, "strength", None)],
@@ -2376,7 +2376,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         system
             .rule_input(&ui_node_path(0, 2), &SlotId::new("strength").unwrap())
             .unwrap()
-            .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+            .connect(graph.add_node(HirConstant::new(NumberValue(1.0))))
             .unwrap();
         let members = system.output_table().members();
         assert!(members.iter().any(|member| member.id.as_str() == "weight"));
@@ -2433,12 +2433,12 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             renderer_filters: vec![weighted.clone()],
             ..ParticleSources::default()
         };
-        let columns = DtnParticleSystem::copied_columns(Dimension::Two, &sources).unwrap();
+        let columns = HirParticleSystem::copied_columns(Dimension::Two, &sources).unwrap();
         weighted.verify(&columns, Dimension::Two).unwrap();
 
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let mut system =
-            DtnParticleSystem::new(Dimension::Two, sources.clone(), MinRateFrom::Rules).unwrap();
+            HirParticleSystem::new(Dimension::Two, sources.clone(), MinRateFrom::Rules).unwrap();
         for (index, spawner) in sources.table_spawners.iter().enumerate() {
             let parameter = graph.add_parameter_dyn(
                 format!("table{index}"),
@@ -2453,7 +2453,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         system
             .rule_input(&ui_node_path(0, 2), &SlotId::new("strength").unwrap())
             .unwrap()
-            .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+            .connect(graph.add_node(HirConstant::new(NumberValue(1.0))))
             .unwrap();
         let has = |table: &Table, id: &str, kind: ValueType| {
             (table.members().iter()).any(|member| {
@@ -2483,7 +2483,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
     /// With neither a population nor a spawner, nothing would ever live in it.
     #[test]
     fn a_pool_without_a_spawner_is_refused() {
-        let system = DtnParticleSystem::new(
+        let system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![instance(1, GRAVITY, "strength", None)],
@@ -2497,7 +2497,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
     /// Its Table: a column per stored role, the population's role-less columns forwarded.
     #[test]
     fn the_particle_table_holds_the_roles_and_forwards_the_other_columns() {
-        let system = DtnParticleSystem::new(
+        let system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![instance(1, GRAVITY, "strength", Some(FrequencyValue(60.0)))],
@@ -2529,7 +2529,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         let words = words();
         let columns = words.members().to_vec();
         let population = Table::new(columns, vec![shape_member().unwrap()]).unwrap();
-        let system = DtnParticleSystem::new(
+        let system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 shape: ParticleShape::Box,
@@ -2565,7 +2565,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             vec![],
         )
         .unwrap();
-        let system = DtnParticleSystem::new(
+        let system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![instance(1, GRAVITY, "strength", None)],
@@ -2632,7 +2632,7 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
     #[test]
     fn neighbor_rules_share_one_grid_sorted_by_one_key_word_or_two() {
         for pool in [false, true] {
-            let mut graph = DataGraph::new();
+            let mut graph = HirGraph::new();
             let mut rules = vec![neighbor_rule(1), neighbor_rule(2)];
             let mut populations = Vec::new();
             if pool {
@@ -2643,7 +2643,7 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
                     table: words(),
                 });
             }
-            let mut system = DtnParticleSystem::new(
+            let mut system = HirParticleSystem::new(
                 Dimension::Two,
                 ParticleSources {
                     rules,
@@ -2666,7 +2666,7 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
                 system
                     .rule_input(&ui_node_path(0, rule), &SlotId::new(slot).unwrap())
                     .unwrap()
-                    .connect(graph.add_node(DtnConstant::new(NumberValue(0.2))))
+                    .connect(graph.add_node(HirConstant::new(NumberValue(0.2))))
                     .unwrap();
             }
             let particles = graph
@@ -2731,7 +2731,7 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
             for (forces, constraints, sorts) in
                 [(true, false, 1), (false, true, 1), (true, true, 2)]
             {
-                let mut graph = DataGraph::new();
+                let mut graph = HirGraph::new();
                 let mut rules = Vec::new();
                 let mut inputs = Vec::new();
                 if forces {
@@ -2751,7 +2751,7 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
                         table: words(),
                     });
                 }
-                let mut system = DtnParticleSystem::new(
+                let mut system = HirParticleSystem::new(
                     Dimension::Two,
                     ParticleSources {
                         rules,
@@ -2770,7 +2770,7 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
                     system
                         .rule_input(&ui_node_path(0, rule), &SlotId::new(slot).unwrap())
                         .unwrap()
-                        .connect(graph.add_node(DtnConstant::new(NumberValue(0.2))))
+                        .connect(graph.add_node(HirConstant::new(NumberValue(0.2))))
                         .unwrap();
                 }
                 let particles = graph

@@ -1,7 +1,7 @@
 //! An Enum pin a shader reads: the position of its option, an integer uniform, which the shader
 //! matches against constants numbered the same way.
 
-use crate::ir::{DtnConvertTo, IrGraph};
+use crate::ir::{HirConvertTo, IrGraph};
 use crate::pin::{IntoOutputPin, OutputPin};
 use runtime::operations::prelude::{DataType, DtyInteger};
 use slots::{EnumValueBridge, KindStep, ResolvedConversion};
@@ -13,7 +13,7 @@ pub(crate) fn enum_position_pin<E: EnumValueBridge>(
     graph: &mut IrGraph,
     enum_value: impl IntoOutputPin,
 ) -> Result<OutputPin<DtyInteger>> {
-    let mut position = DtnConvertTo::<DtyInteger>::new_from(DataType::ENUM);
+    let mut position = HirConvertTo::<DtyInteger>::new_from(DataType::ENUM);
     position.conversion = ResolvedConversion::of_kind_step(KindStep::enum_position::<E>());
     position.input.connect(enum_value.into_output_pin())?;
     Ok(graph.add_node(position))

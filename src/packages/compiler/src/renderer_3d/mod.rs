@@ -1,9 +1,9 @@
-mod dtn_scene;
+mod hir_scene;
 pub mod model_parsing;
 pub mod pbr_deferred;
 pub mod wireframe;
 
-pub use dtn_scene::DtnScene;
+pub use hir_scene::HirScene;
 
 use crate::gpu_helpers::UniformFields;
 use crate::pin::{InputPinGroup, OutputPin};

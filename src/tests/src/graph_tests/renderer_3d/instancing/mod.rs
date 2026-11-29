@@ -1,20 +1,20 @@
-//! Covers what `DtnMeshPass` cannot get from reflection: a per-instance step
+//! Covers what `HirMeshPass` cannot get from reflection: a per-instance step
 //! mode, and the `instance_start`/`instance_end` pins, inputs of the test's root.
 //! One triangle in slot 0 and three per-instance offsets in slot 1 give three
 //! magenta triangles; the config's sub-ranges hide some of them.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
-use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
+use compiler::gpu_helpers::{HirInitialColorAttachment, HirMeshPass};
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::{prelude::DtyInteger, wgpu};
 use slots::prelude::*;
 use slots::{EditingSpec, Encoding};
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     let vertices = vec![
         0.0f32, 0.2, // top
@@ -31,16 +31,16 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let render_size = graph.render_size();
 
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
+            .connect(graph.add_node(HirConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
         graph.add_node(attachment)
     };
 
     let mesh_pass = {
-        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
+        let mut pass = HirMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
         pass.add_color_target(
             "color",
             wgpu::TextureFormat::Rgba8Unorm.into(),
@@ -71,7 +71,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// The json5 config gives these per variant to render a sub-range.
-fn integer_input(graph: &mut DataGraph, name: &str, default: u32) -> OutputPin<DtyInteger> {
+fn integer_input(graph: &mut HirGraph, name: &str, default: u32) -> OutputPin<DtyInteger> {
     graph.add_parameter_with_default(
         name,
         Value::Integer(IntegerValue(default.into())),

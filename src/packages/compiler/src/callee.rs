@@ -1,11 +1,11 @@
 //! What a compilation unit calls: a unit compiled on its own, once, in a task
-//! of its own, and linked by whoever calls it - a scene a `DtnCall` places,
+//! of its own, and linked by whoever calls it - a scene a `HirCall` places,
 //! a gated container's body, a state's seed. A callee only builds
-//! the DataNode it is: the compiler compiles it, through `compile_unit` like
+//! the HirNode it is: the compiler compiles it, through `compile_unit` like
 //! every unit. See `231-Callees Compiled by the Compiler.md`.
 
 use crate::compile::{BodySignature, compile_body, compile_unit, verify_signature};
-use crate::data_graph::ErasedDataNode;
+use crate::hir_graph::ErasedHirNode;
 use derivative::Derivative;
 use runtime::operations::Module;
 use slots::{InheritedRole, Role};
@@ -19,7 +19,7 @@ use tasks::{
 };
 use utils::{Error, OptionExt, Result};
 
-/// A unit compiled on its own: how its DataNode is built, and the cell its
+/// A unit compiled on its own: how its HirNode is built, and the cell its
 /// first [`Self::start`] fills with what it compiles to, which every clone
 /// shares. The compile's error is cached with it like its module, and read
 /// by whoever links it.
@@ -38,7 +38,7 @@ pub struct Callee {
     #[derivative(Debug(format_with = "debug_whether_compiled"))]
     compiled: Arc<OnceLock<Result<Compiled>>>,
     /// What a gated container's body is passed and returns; `None` for any
-    /// other callee, whose `DtnCall` passes its pins and reads its outputs as
+    /// other callee, whose `HirCall` passes its pins and reads its outputs as
     /// they are.
     body: Option<Arc<Body>>,
 }
@@ -61,10 +61,10 @@ pub struct Compiled {
     pub warnings: Vec<Error>,
 }
 
-/// What building a callee returns: the DataNode it compiles, and what built
+/// What building a callee returns: the HirNode it compiles, and what built
 /// degraded (an ISF pass reading a buffer no pass wrote yet).
 pub type BuildFuture<'a> =
-    Pin<Box<dyn Future<Output = Result<(Box<dyn ErasedDataNode>, Vec<Error>)>> + Send + 'a>>;
+    Pin<Box<dyn Future<Output = Result<(Box<dyn ErasedHirNode>, Vec<Error>)>> + Send + 'a>>;
 type BuildFn = dyn for<'a> Fn(&'a TaskContext) -> BuildFuture<'a> + Send + Sync;
 
 impl Callee {
@@ -90,8 +90,8 @@ impl Callee {
 
     /// `node` compiled as a scene of its own, unkeyed: a graph built in code
     /// and placed as a scene.
-    pub fn compiling(name: impl Into<String>, node: impl ErasedDataNode + 'static) -> Self {
-        let node: Arc<dyn ErasedDataNode> = Arc::new(node);
+    pub fn compiling(name: impl Into<String>, node: impl ErasedHirNode + 'static) -> Self {
+        let node: Arc<dyn ErasedHirNode> = Arc::new(node);
         Self::new(name, None, move |_| {
             let node = node.clone_box();
             Box::pin(async move { Ok((node, Vec::new())) })
@@ -103,7 +103,7 @@ impl Callee {
     /// returning what its container reads (`compile_body`).
     pub(crate) fn body(
         name: impl Into<String>,
-        node: Box<dyn ErasedDataNode>,
+        node: Box<dyn ErasedHirNode>,
         signature: BodySignature,
     ) -> Self {
         let roles = node
@@ -112,7 +112,7 @@ impl Callee {
             .skip(signature.parameters.len())
             .filter_map(|pin| pin.role().and_then(Role::inherited).cloned())
             .collect();
-        let node: Arc<dyn ErasedDataNode> = node.into();
+        let node: Arc<dyn ErasedHirNode> = node.into();
         let callee = Self::new(name, None, move |_| {
             let node = node.clone_box();
             Box::pin(async move { Ok((node, Vec::new())) })
@@ -172,7 +172,7 @@ impl Callee {
         Arc::ptr_eq(&self.compiled, &other.compiled)
     }
 
-    /// Its DataNode built, then compiled like every unit, and what both
+    /// Its HirNode built, then compiled like every unit, and what both
     /// degraded.
     async fn build_and_compile(&self, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
         let (node, mut warnings) = (self.build)(task).await?;

@@ -4,19 +4,19 @@
 //! linear light, a subtype the compiler converts on its own.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::IntoOutputPin;
 use runtime::operations::prelude::*;
 use slots::prelude::*;
 use slots::{NormalizedToNumber, ResolvedConversion, ValueRange, WireReading};
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
-    let level = graph.add_node(DtnConstant::new(NormalizedValue(0.25)));
+    let level = graph.add_node(HirConstant::new(NormalizedValue(0.25)));
     let remapped = {
-        let mut remapped = DtnConvertTo::<DtyNumber>::new_from(DataType::NORMALIZED);
+        let mut remapped = HirConvertTo::<DtyNumber>::new_from(DataType::NORMALIZED);
         remapped.conversion = ResolvedConversion::of_reading(WireReading::NormalizedToNumber(
             NormalizedToNumber::Remap(ValueRange::new(0.2, 1.)),
         ));
@@ -24,7 +24,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(remapped)
     };
     let grey = {
-        let mut grey = DtnFlatColorImage::new();
+        let mut grey = HirFlatColorImage::new();
         grey.color.connect(remapped.into_output_pin())?;
         grey.size.connect(graph.render_size());
         graph.add_node(grey)

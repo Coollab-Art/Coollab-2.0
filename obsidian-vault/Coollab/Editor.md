@@ -15,7 +15,7 @@ The Coollab app itself - the node-graph authoring UI. We are starting the first 
 	- How does this interact with the [[Task]] system, which wants GPU access for [[Thumbnail]]s at the same time as rendering?
 	- Ties into [[Incremental compilation]] and [[Graph Warm-Up]].
 	- The first pass answered this only *provisionally*, to get a preview on screen: the `Runtime` sits in the editor's own state, shares the wgpu device egui draws with, and the graph's render runs on the UI thread right before egui (compiling it is a [[Task]] on the Cpu lane since `192-Task System.md`). None of the questions above are settled by that - it is the simplest shape that works; the shared-`Runtime` direction is in [[Runtime]]. Rationale in `173-Editor Graph Preview.md`.
-- **Pin semantic** - see the section of the same name in `Roadmap Dev.md`, which is the densest existing material. Scene slots and compiler pins carry roles now (`248-Scenes Declare Slots.md`, `249-Role Parameters.md`); what is still open is gathered in [[Pin Semantic]]. Covers [[Time]], [[Render Size]], the `progress` pin of a [[Transitions]] node, and effect roles generally. Sub-questions already written up: Ambient (auto-filled) pins vs Role pins, and whether semantics live on the DataGraph only or also on the IrGraph.
+- **Pin semantic** - see the section of the same name in `Roadmap Dev.md`, which is the densest existing material. Scene slots and compiler pins carry roles now (`248-Scenes Declare Slots.md`, `249-Role Parameters.md`); what is still open is gathered in [[Pin Semantic]]. Covers [[Time]], [[Render Size]], the `progress` pin of a [[Transitions]] node, and effect roles generally. Sub-questions already written up: Ambient (auto-filled) pins vs Role pins, and whether semantics live on the HirGraph only or also on the IrGraph.
 - **[[Node Identity]]** - a release blocker for what is left of it: the variable ids of unwired pins, still scoped by a label.
 - **[[Variable]]** - clunky in places. Refine it against real usage rather than in the abstract; the roadmap already lists the known pain points and the three-tab view.
 
@@ -52,9 +52,9 @@ These exist in the [[Compiler]] but need review and tests before they reach the 
 - [[Video Playback]] and [[Webcam]].
 - Audio reactivity: audio input, FFT, volume, per-channel - see [[Audio]] and [[Audio Analysis]].
 - [[ShaderToy]] import.
-- The [[Layer]] stack: a Coollab scene format (`coollab-formats`, `214-Scene Formats.md`) that lowers to a `DataGraph`; the old linker (`link.rs`) is deleted. Blocked on the question in [[Layer]] being settled first. (The [[Image Switcher (Launchpad Node)]] half is no longer: `compile_switcher.rs` is gone, replaced by `NodeConfig::Switcher` in `ui_graph` - see [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md) - itself gone since the switcher left the editor until its [[Pin Semantic]] redesign.)
+- The [[Layer]] stack: a Coollab scene format (`coollab-formats`, `214-Scene Formats.md`) that lowers to a `HirGraph`; the old linker (`link.rs`) is deleted. Blocked on the question in [[Layer]] being settled first. (The [[Image Switcher (Launchpad Node)]] half is no longer: `compile_switcher.rs` is gone, replaced by `NodeConfig::Switcher` in `ui_graph` - see [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md) - itself gone since the switcher left the editor until its [[Pin Semantic]] redesign.)
 - Date, [[Frame Index]] and [[Render Size]] as user-visible source nodes - which is entangled with the Pin semantic question above, so it may not stay a node at all.
-- The [[Text]] extras: the per-character animators have no graph tests and no composite that reaches them (`DtnText` exposes no rich-text input pin), and only float-to-text exists among the value-to-text conversions.
+- The [[Text]] extras: the per-character animators have no graph tests and no composite that reaches them (`HirText` exposes no rich-text input pin), and only float-to-text exists among the value-to-text conversions.
 
 ## Window layout
 

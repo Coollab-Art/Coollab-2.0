@@ -1,8 +1,8 @@
-//! A Shadertoy shader (`mainImage`) as a DataNode, [`DtnShadertoy`], a call of
+//! A Shadertoy shader (`mainImage`) as a HirNode, [`HirShadertoy`], a call of
 //! the shader compiled with the graph; not yet a `SceneFormat`.
 
-use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode, TypedDataNode};
-use compiler::ir::{DtnCall, DtnConstant, IrGraph, UpdateRate, argument_pin, callee_output_spec};
+use compiler::hir_graph::{HirGraph, HirNode, ErasedHirNode, TypedHirNode};
+use compiler::ir::{HirCall, HirConstant, IrGraph, UpdateRate, argument_pin, callee_output_spec};
 use compiler::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction};
 use compiler::{BuiltinUniform, Callee, GlslUniformBlock, RoleProducers, builtin_roles_read};
 use runtime::operations::prelude::{
@@ -17,7 +17,7 @@ use tasks::TaskContext;
 use utils::{OptionExt, Result};
 
 use compiler::gpu_helpers::{
-    ColorTarget, DtnConstantSampler, DtnFullscreenPass, NO_ANISOTROPY, TextureReads,
+    ColorTarget, HirConstantSampler, HirFullscreenPass, NO_ANISOTROPY, TextureReads,
 };
 use shader_utils::{
     FOREIGN_GENERATOR_FORMAT, ForeignGlslFixes, InitializerScope, VaryingRewrite,
@@ -27,7 +27,7 @@ use shader_utils::{
 };
 
 /// The uniform block the Shadertoy codegen declares. Emitted into the GLSL, then
-/// reflected back out of the compiled fragment by `DtnFullscreenPass`,
+/// reflected back out of the compiled fragment by `HirFullscreenPass`,
 /// which turns each field into a pin the uniform producers connect to by name.
 const UBO_NAME: &str = "_coollab_UniformBufferObject";
 const BIND_GROUP_INDEX: u32 = 0;
@@ -44,13 +44,13 @@ const SHADERTOY_BUILTINS: &[(BuiltinUniform, &str)] = &[
 ];
 
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
-/// a DataNode: its pins are the channels it reads (`channel_0` for
+/// a HirNode: its pins are the channels it reads (`channel_0` for
 /// `iChannel0`...), then the roles it reads (the render size, the date for
 /// `iDate`, the clock for `iTime`/`iFrame`/...), which its graph forwards;
 /// one image output.
-#[derive(Debug, Clone, DataNode)]
-#[data_node(no_default)]
-pub struct DtnShadertoy {
+#[derive(Debug, Clone, HirNode)]
+#[hir_node(no_default)]
+pub struct HirShadertoy {
     label: String,
     shader_code: String,
     /// What it takes and gives, read from what its code reads.
@@ -60,7 +60,7 @@ pub struct DtnShadertoy {
     output: OutputPinSpec,
 }
 
-impl DtnShadertoy {
+impl HirShadertoy {
     /// Errs when `shader_code` does not parse: its pins depend on what it
     /// reads.
     pub fn new(shader_code: impl Into<String>) -> Result<Self> {
@@ -82,7 +82,7 @@ impl DtnShadertoy {
         })
     }
 
-    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![self.output.clone()]
     }
@@ -171,7 +171,7 @@ fn add_builtin_shadertoy_uniforms(
     variables_read: &HashSet<String>,
     roles: &RoleProducers,
     uniform_block: &mut GlslUniformBlock,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
 ) -> Result<()> {
     // TODO(Shadertoy) support all these inputs:
     // uniform float     iChannelTime[4];       // channel playback time (in seconds)
@@ -183,7 +183,7 @@ fn add_builtin_shadertoy_uniforms(
     uniform_block.add_builtins(variables_read, SHADERTOY_BUILTINS, roles)?;
 
     if variables_read.contains("iMouse") {
-        let producer = graph.add_node(DtnConstant::new(Vector4Value::new(0., 0., 0., 0.)));
+        let producer = graph.add_node(HirConstant::new(Vector4Value::new(0., 0., 0., 0.)));
         uniform_block.add_field(Encoding::Vector4(FloatWidth::F32), "iMouse", producer, None)?;
     }
 
@@ -238,7 +238,7 @@ void main()
     )
 }
 
-impl TypedDataNode for DtnShadertoy {
+impl TypedHirNode for HirShadertoy {
     type Outputs = Result<OutputPin<DtyColorImage>>;
     /// Appends a call of the shader, compiled with the graph: its GLSL
     /// compiles on a slice of the task building it, not here.
@@ -247,12 +247,12 @@ impl TypedDataNode for DtnShadertoy {
         let callee = Callee::new("the Shadertoy shader", None, move |task| {
             let shader_code = shader_code.clone();
             Box::pin(async move {
-                let graph: Box<dyn ErasedDataNode> =
+                let graph: Box<dyn ErasedHirNode> =
                     Box::new(build_graph(&shader_code, task).await?);
                 Ok((graph, Vec::new()))
             })
         });
-        let mut call = DtnCall::new(
+        let mut call = HirCall::new(
             self.label,
             &self.interface,
             &BoundTypes::default(),
@@ -272,9 +272,9 @@ impl TypedDataNode for DtnShadertoy {
 /// The graph of `shader_code`, which the compiler compiles as a unit of its
 /// own: the fullscreen pass rendering it, its GLSL compiled on a slice of
 /// `task`, to reflect what it binds.
-async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<DataGraph> {
-    let scene_name = "some_shadertoy"; // TODO(Shadertoy) every Shadertoy's pass is labelled alike; give DtnShadertoy a name
-    let mut graph = DataGraph::new();
+async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<HirGraph> {
+    let scene_name = "some_shadertoy"; // TODO(Shadertoy) every Shadertoy's pass is labelled alike; give HirShadertoy a name
+    let mut graph = HirGraph::new();
     // Parse once and apply the foreign-GLSL fixes.
     let mut fragment_unit =
         parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
@@ -328,7 +328,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<DataGraph>
     // A Shadertoy reads the raw values of its channels, as WebGL uploads them.
     // The composite reflects the same UBO block out of the fragment WGSL and
     // builds it, so each `uniform_block` producer connects to its field by name.
-    let mut pass = DtnFullscreenPass::new(
+    let mut pass = HirFullscreenPass::new(
         &fragment_wgsl,
         target.clone(),
         TextureReads::All(foreign_image_accepts()),
@@ -339,7 +339,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<DataGraph>
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
         graph.add_node(attachment)
     };
     pass.color_attachment.connect(color_attachment);
@@ -347,7 +347,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<DataGraph>
     if !channels.is_empty() {
         // TODO(Shadertoy) a channel's filter and wrap, which Shadertoy sets
         // per channel (mipmapped and repeating by default)
-        let sampler = graph.add_node(DtnConstantSampler::new(
+        let sampler = graph.add_node(HirConstantSampler::new(
             SamplerFilter::Linear,
             MipmapMode::Off,
             NO_ANISOTROPY,

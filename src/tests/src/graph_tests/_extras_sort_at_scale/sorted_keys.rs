@@ -1,4 +1,4 @@
-//! A million random keys sorted on the GPU each frame (`DtnSortByKeys`), new keys every frame so
+//! A million random keys sorted on the GPU each frame (`HirSortByKeys`), new keys every frame so
 //! every steady frame sorts: what the benchmark times. The image shows the sorted keys, each
 //! pixel the key at its share of the way through them, row by row: a ramp from black to white,
 //! smooth since the keys are uniform. A pixel whose key is above the next one is red, so a sort
@@ -6,8 +6,8 @@
 
 use crate::Result;
 use crate::graph_tests::one_invocation_per_pixel;
-use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
+use compiler::hir_graph::*;
+use compiler::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use compiler::ir::*;
 use runtime::operations::prelude::*;
 use slots::prelude::IntegerValue;
@@ -15,24 +15,24 @@ use slots::{ClockRole, Encoding, InheritedRole, IntWidth};
 
 const KEYS: i64 = 1_000_000;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let count = {
-        let mut count = DtnCountFromInteger::new("keys");
+        let mut count = HirCountFromInteger::new("keys");
         count
             .integer
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(KEYS))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(KEYS))));
         graph.add_node(count)
     };
-    let zeroed = |graph: &mut DataGraph| -> Result<_> {
-        let zeroed = DtnZeroedBuffer::new(
+    let zeroed = |graph: &mut HirGraph| -> Result<_> {
+        let zeroed = HirZeroedBuffer::new(
             Encoding::Integer(IntWidth::U32),
             BufferLengthSlot::count(count),
         )?;
         Ok(graph.add_node(zeroed))
     };
     let keys = {
-        let mut keys = DtnAllInOneComputePass::new(KEYS_WGSL, TextureReads::NONE)?;
+        let mut keys = HirAllInOneComputePass::new(KEYS_WGSL, TextureReads::NONE)?;
         keys.invocation_count_x.connect(count);
         keys.input_pin("frame")?
             .connect(graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex)))?;
@@ -41,7 +41,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(keys)
     };
     let sorted = {
-        let mut sort = DtnSortByKeys::new(
+        let mut sort = HirSortByKeys::new(
             keys.output_pin_named("keys")?.try_typed()?,
             KeyBits::All,
             KeyWordOutput::Returned,
@@ -54,7 +54,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
     let render_size = graph.render_size();
     let drawn = {
-        let mut draw = DtnAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
+        let mut draw = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
         draw.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut draw, render_size);
         draw.input_pin("sorted_keys")?

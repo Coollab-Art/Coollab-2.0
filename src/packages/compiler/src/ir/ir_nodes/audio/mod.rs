@@ -1,9 +1,9 @@
-mod dtn_audio_input;
-mod dtn_audio_volume;
-mod dtn_columns_to_image;
-mod dtn_fft;
+mod hir_audio_input;
+mod hir_audio_volume;
+mod hir_columns_to_image;
+mod hir_fft;
 
-pub use dtn_audio_input::*;
-pub use dtn_audio_volume::*;
-pub use dtn_columns_to_image::*;
-pub use dtn_fft::*;
+pub use hir_audio_input::*;
+pub use hir_audio_volume::*;
+pub use hir_columns_to_image::*;
+pub use hir_fft::*;

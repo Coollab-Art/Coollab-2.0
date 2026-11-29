@@ -20,7 +20,7 @@ use super::{
     NeighborReach, ParticleSystemPlan, RuleInstance, SpawnSource, Stage, StageKind, StageStruct,
     Storage, SystemSource, WriteMode, Writer, attribute_wgsl_type, force_encoding, role_encoding,
 };
-use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
+use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::{PartNames, WgslComposer, WrittenNames};
 use runtime::UiNodePath;
@@ -100,7 +100,7 @@ impl BoundInput {
     /// type alone does not say it, then connects its pin to `value`.
     pub fn connect(
         &self,
-        pass: &mut DtnAllInOneComputePass,
+        pass: &mut HirAllInOneComputePass,
         value: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
         if let InputBinding::Uniform {
@@ -116,14 +116,14 @@ impl BoundInput {
 impl Kernel {
     /// A pass dispatching it, labelled `label`, reading each image its rules sample as they
     /// accept it. Its pins are left to connect.
-    pub fn unwired_pass(&self, label: &str) -> Result<DtnAllInOneComputePass> {
+    pub fn unwired_pass(&self, label: &str) -> Result<HirAllInOneComputePass> {
         let reads = (self.bound_inputs.iter())
             .filter_map(|input| match &input.binding {
                 InputBinding::Texture { accepts } => Some((input.name.clone(), accepts.clone())),
                 InputBinding::Uniform { .. } => None,
             })
             .collect();
-        let mut pass = DtnAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads))
+        let mut pass = HirAllInOneComputePass::new(&self.wgsl, TextureReads::ByName(reads))
             .with_internal_context(|| format!("the {label} kernel:\n{}", self.wgsl))?;
         pass.label = Some(label.to_owned());
         declare_elements(
@@ -138,7 +138,7 @@ impl Kernel {
     /// a number stands for (`declare_and_connect_array`).
     pub fn connect_array(
         &self,
-        pass: &mut DtnAllInOneComputePass,
+        pass: &mut HirAllInOneComputePass,
         name: &str,
         buffer: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
@@ -154,7 +154,7 @@ impl Kernel {
         &self,
         label: &str,
         row_count: OutputPin<DtyCount>,
-    ) -> Result<DtnAllInOneComputePass> {
+    ) -> Result<HirAllInOneComputePass> {
         let mut pass = self.unwired_pass(label)?;
         // The dispatch covers the capacity; the kernel stops at the count, known only on the GPU
         // for a GPU-counted Table.
@@ -1058,7 +1058,7 @@ impl Entry<'_> {
 
     /// The compute entry point running `body` once per particle of a fixed population, `index`
     /// being the particle's: the invocations past the last particle return at once. Bound by the
-    /// population's count, which a Table counted on the GPU (`DtnImagePixels`'s) knows only
+    /// population's count, which a Table counted on the GPU (`HirImagePixels`'s) knows only
     /// there: its buffers' lengths are then their capacity.
     fn entry_point(&self, body: &str) -> Result<String> {
         Ok(format!(

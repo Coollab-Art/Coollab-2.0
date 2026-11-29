@@ -7,16 +7,16 @@
 //! mapped to it must not black the output out. See `54-Switcher Node.md`.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::DtyInteger;
 use slots::EditingSpec;
 use slots::prelude::*;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
-    let mut switcher = DtnSwitcher::new();
+    let mut switcher = HirSwitcher::new();
     switcher
         .active_scene
         .connect(graph.add_parameter_with_default::<DtyInteger>(
@@ -38,12 +38,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// One scene: a single colour filling the render size.
-fn flat_color_scene(color: ColorValue) -> DataGraph {
-    let mut scene = DataGraph::new();
-    let mut flat_color = DtnFlatColorImage::new();
+fn flat_color_scene(color: ColorValue) -> HirGraph {
+    let mut scene = HirGraph::new();
+    let mut flat_color = HirFlatColorImage::new();
     flat_color
         .color
-        .connect(scene.add_node(DtnConstant::new(color)));
+        .connect(scene.add_node(HirConstant::new(color)));
     flat_color.size.connect(scene.render_size());
     let image = scene.add_node(flat_color);
     scene.set_output(image);

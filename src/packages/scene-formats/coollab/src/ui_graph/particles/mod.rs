@@ -1,5 +1,5 @@
 //! A particle scene's UiGraph lowered (`ParticleScene`): its Rule UiNodes,
-//! its population and its Table spawners into one `DtnParticleSystem`, with
+//! its population and its Table spawners into one `HirParticleSystem`, with
 //! those of each particle scene placed in it, a pack, inlined (`Pack`),
 //! every UiNode they read through the graph lowering, and its renderers - a
 //! pack's too - fed the system's particle Table - or a filtered renderer, its

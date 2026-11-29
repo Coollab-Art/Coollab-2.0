@@ -1,4 +1,4 @@
-//! `DtnImagePixels` on the eight pixels of `test_pixels.png` (4x2: opaque white, red, yellow and
+//! `HirImagePixels` on the eight pixels of `test_pixels.png` (4x2: opaque white, red, yellow and
 //! transparent black on top; opaque green, blue, black and transparent white below), each variant
 //! keeping them another way: those with any opacity by default, the bright ones and those that are
 //! not dark, all of them, every other pixel of every other row, and none - nothing is more opaque
@@ -10,8 +10,8 @@
 //! is read back whole, so its rows are known on the CPU.
 
 use crate::Result;
-use compiler::data_graph::*;
-use compiler::image::{DtnImagePixels, DtyKeepPixelsBy, KeepPixelsBy};
+use compiler::hir_graph::*;
+use compiler::image::{HirImagePixels, DtyKeepPixelsBy, KeepPixelsBy};
 use compiler::ir::*;
 use runtime::operations::csv_header;
 use runtime::operations::prelude::*;
@@ -19,8 +19,8 @@ use slots::prelude::*;
 use slots::{EditingSpec, EnumValueBridge};
 use std::sync::Arc;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let keep_by = graph.add_parameter_with_default::<DtyKeepPixelsBy>(
         "keep_by",
         KeepPixelsBy::default_value().unwrap(),
@@ -28,25 +28,25 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     );
     let threshold = graph.add_parameter_with_default::<DtyNumber>(
         "threshold",
-        Value::Number(DtnImagePixels::DEFAULT_THRESHOLD),
+        Value::Number(HirImagePixels::DEFAULT_THRESHOLD),
         EditingSpec::default(),
     );
     let stride = graph.add_parameter_with_default::<DtyInteger>(
         "stride",
-        Value::Integer(DtnImagePixels::DEFAULT_STRIDE),
+        Value::Integer(HirImagePixels::DEFAULT_STRIDE),
         EditingSpec::default(),
     );
     let image = {
-        let mut decode = DtnDecodeImage::new();
+        let mut decode = HirDecodeImage::new();
         decode
             .data
-            .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(
+            .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(
                 include_bytes!("../../../../test-images/test_pixels.png").to_vec(),
             ))));
         graph.add_node(decode)
     };
     let pixels = {
-        let mut pixels = DtnImagePixels::new()?;
+        let mut pixels = HirImagePixels::new()?;
         pixels.image.connect(image)?;
         pixels.keep_by.connect(keep_by);
         pixels.threshold.connect(threshold);
@@ -55,12 +55,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
     let table_type = pixels.data_type();
     let read_back = {
-        let mut read_back = DtnReadBack::new(table_type.clone())?;
+        let mut read_back = HirReadBack::new(table_type.clone())?;
         read_back.data.connect(pixels)?;
         graph.add_node(read_back)
     };
     let read = {
-        let mut read = DtnMatchOption::new(
+        let mut read = HirMatchOption::new(
             table_type.clone(),
             table_type.clone(),
             Box::new(identity(table_type)),
@@ -74,8 +74,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// The Table it is called with.
-fn identity(table_type: DataType) -> DataGraph {
-    let mut graph = DataGraph::new();
+fn identity(table_type: DataType) -> HirGraph {
+    let mut graph = HirGraph::new();
     let table = graph.add_parameter_dyn("table", table_type);
     graph.set_output(table);
     graph
@@ -83,13 +83,13 @@ fn identity(table_type: DataType) -> DataGraph {
 
 /// What the Table reads as before its readback lands; a test waits for the readback, so it
 /// never shows this.
-fn empty() -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
-    let mut parse = DtnParseCsv::new(DtnImagePixels::table()?)?;
+fn empty() -> Result<HirGraph> {
+    let mut graph = HirGraph::new();
+    let mut parse = HirParseCsv::new(HirImagePixels::table()?)?;
     let header = csv_header(parse.schema())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(header.into_bytes()))));
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(header.into_bytes()))));
     let empty = graph.add_node(parse);
     graph.set_output(empty);
     Ok(graph)

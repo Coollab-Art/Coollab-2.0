@@ -481,7 +481,7 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
 fn a_kernel_takes_the_step_index_when_it_draws_random_numbers_in_a_step() {
     let takes_step = |kernel: &Kernel| {
         verify_valid(kernel);
-        (DtnAllInOneComputePass::new(&kernel.wgsl, crate::gpu_helpers::TextureReads::NONE)
+        (HirAllInOneComputePass::new(&kernel.wgsl, crate::gpu_helpers::TextureReads::NONE)
             .unwrap()
             .input_pins()
             .iter())
@@ -538,7 +538,7 @@ fn a_kernel_takes_the_step_index_when_it_draws_random_numbers_in_a_step() {
 fn a_kernel_takes_only_what_the_stages_it_calls_need() {
     let names = |kernel: &Kernel| -> Vec<String> {
         verify_valid(kernel);
-        (DtnAllInOneComputePass::new(&kernel.wgsl, crate::gpu_helpers::TextureReads::NONE)
+        (HirAllInOneComputePass::new(&kernel.wgsl, crate::gpu_helpers::TextureReads::NONE)
             .unwrap()
             .input_pins()
             .iter())

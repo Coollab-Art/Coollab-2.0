@@ -1,0 +1,102 @@
+use crate::hir_graph::{HirNode, TypedHirNode};
+use crate::ir::{IntoIrNode, IrGraph, IrNode};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
+use derivative::Derivative;
+use runtime::operations::prelude::*;
+use slots::{Accepts, KindStep, ResolvedConversion, SlotType};
+use std::marker::PhantomData;
+use utils::{OptionExt, Result};
+
+/// The erased `Convert` payload stored in the graph: converts its input value to
+/// `to`, as `OpConvert` does. Built via the typed `HirConvertTo<To>`.
+#[derive(Debug, Clone, HirNode)]
+#[hir_node(no_default)]
+pub struct ConvertNode {
+    pub input: InputPin<TypedAtConstruction>,
+    pub to: DataType,
+    pub conversion: ResolvedConversion,
+}
+
+impl ConvertNode {
+    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", self.to.clone()).producing_cpu_values()]
+    }
+}
+
+/// Converts a value to `To`: its alpha removed, its kind converted, fitted
+/// into a domain, as its `conversion` says. Build like any HirNode -
+/// `new_from` takes the input's data type (a convert has no fixed `From`; it
+/// accepts whatever it's given) and converts the one way the compiler does
+/// by itself, a subtype's or into the kind a shader stores it as; set
+/// `conversion` for any other, then wire the `input` pin:
+/// ```ignore
+/// let mut rounded = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
+/// rounded.conversion = ResolvedConversion::of_reading(WireReading::NumberToInteger(Rounding::Ceil));
+/// rounded.input.connect(producer)?;
+/// let rounded = graph.add_node(rounded);
+/// ```
+/// Whether its kind step converts between the two types is validated at
+/// codegen time (`verify_kind_step`). When the target type is only known at
+/// runtime, reify it with `convert_with`. See `120-Convert Redesign.md`.
+#[derive(Derivative, HirNode)]
+#[derivative(Debug, Clone)]
+#[hir_node(no_default)]
+pub struct HirConvertTo<To: WithDataType> {
+    pub input: InputPin<TypedAtConstruction>,
+    pub conversion: ResolvedConversion,
+    to: PhantomData<To>,
+}
+
+impl<To: WithDataType> HirConvertTo<To> {
+    /// Converts a value of `from` as a new wire does (`KindStep::between`): a
+    /// time in seconds, a number true above a half. An internal error where
+    /// no wire converts the one into the other.
+    pub fn as_a_wire_reads(from: DataType) -> Result<Self> {
+        let to = To::data_type();
+        let step = (from.as_slot().and_then(SlotType::single_kind))
+            .zip(to.as_slot().and_then(SlotType::single_kind))
+            .and_then(|(from_kind, to_kind)| KindStep::between(from_kind, to_kind))
+            .with_internal_context(|| format!("no wire reads a {from:?} as a {to:?}"))?;
+        Ok(Self {
+            conversion: ResolvedConversion::of_kind_step(step),
+            ..Self::new_from(from)
+        })
+    }
+
+    pub fn new_from(from: DataType) -> Self {
+        let step = implicit_kind_step(&from, &To::data_type());
+        Self {
+            // It converts whatever arrives.
+            input: InputPin::new_typed("input", from).with_part_accepts(Accepts::Any),
+            conversion: ResolvedConversion::of_kind_step(step),
+            to: PhantomData,
+        }
+    }
+}
+
+/// One producer pin in, one `To`-typed output - the same `To::data_type()`
+/// `into_node` bakes into the erased `ConvertNode`.
+impl<To: WithDataType> HirConvertTo<To> {
+    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", To::data_type()).producing_cpu_values()]
+    }
+}
+
+impl<To: WithDataType + StaticPinKind> IntoIrNode for HirConvertTo<To> {
+    fn into_node(self) -> IrNode {
+        IrNode::Convert(ConvertNode {
+            input: self.input,
+            to: To::data_type(),
+            conversion: self.conversion,
+        })
+    }
+}
+
+impl<To: WithDataType + StaticPinKind> TypedHirNode for HirConvertTo<To> {
+    type Outputs = OutputPin<To>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        graph.add_atomic(self)
+    }
+}

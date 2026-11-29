@@ -8,10 +8,10 @@
 //! be white; a pattern upside down or squashed would show `sample_` or `uv_in_` reading it wrong.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRuleInstance,
     ParticleSources, reflect_rule,
 };
 use compiler::plug_unwired_value_inputs_with_constants;
@@ -35,22 +35,22 @@ macro_rules! shipped {
     };
 }
 
-pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     color_from_image()
 }
 
 /// The same system again, in the same process: it draws the same image.
-pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
     color_from_image()
 }
 
-fn color_from_image() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+fn color_from_image() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let image = {
-        let mut decode = DtnDecodeImage::new();
+        let mut decode = HirDecodeImage::new();
         decode
             .data
-            .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(
+            .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(
                 include_bytes!("../../../../test-images/test_pattern_small.png").to_vec(),
             ))));
         graph.add_node(decode)
@@ -61,7 +61,7 @@ fn color_from_image() -> Result<Box<dyn ErasedDataNode>> {
     let position = rule(4, shipped!("Init Position in Box"))?;
     let velocity = rule(5, shipped!("Init Velocity at Random"))?;
     let particles = {
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![spawn, color, size, position, velocity],
@@ -98,14 +98,14 @@ fn color_from_image() -> Result<Box<dyn ErasedDataNode>> {
                     &UiNodePath::of_ui_node(NodeId::new(0, rule)),
                     &SlotId::new(slot)?,
                 )?
-                .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+                .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)

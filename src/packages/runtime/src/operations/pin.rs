@@ -311,7 +311,7 @@ macro_rules! value_kind_data_type {
 macro_rules! define_pin_data_types {
     ($($variant:ident => $value:ty;)*) => {
         // Data types that are not CPU `Value`s.
-        // An image of any kind but depth: only an input's type, a DataNode
+        // An image of any kind but depth: only an input's type, a HirNode
         // reading whatever image arrives (a resize, a conversion, an image
         // size). It has no `WithDataType`, so no output can be typed with it:
         // what outputs an image declares its kind (`DtyColorImage`, ...).
@@ -362,7 +362,7 @@ macro_rules! define_pin_data_types {
             Slot(SlotType),
             Plumbing { kind: Plumbing, optional: bool },
             /// An image of any kind but depth (`DtyAnyImage`): only an input's
-            /// type, a DataNode reading whatever image arrives - a resize, a
+            /// type, a HirNode reading whatever image arrives - a resize, a
             /// conversion, an attachment, a texture binding. No slot type, so
             /// an image of one kind is never typed as it: a pin of `Radiance`
             /// takes no normal map.

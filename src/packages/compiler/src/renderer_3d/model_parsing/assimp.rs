@@ -75,7 +75,7 @@ fn extract_texture(
                 let data = embedded.data().ok()?;
                 let bytes = match data {
                     asset_importer::texture::TextureData::Compressed(b) => b,
-                    // TODO(3D) Raw texels have no header for `DtnDecodeImage` to read
+                    // TODO(3D) Raw texels have no header for `HirDecodeImage` to read
                     // their size from, so such a texture never decodes: build the
                     // image from them and `embedded.width()` / `height()` instead.
                     asset_importer::texture::TextureData::Texels(t) => t

@@ -6,7 +6,7 @@ use crate::particle_scene::ParticleScene;
 use crate::ui_graph::{UiGraph, UiNode, UiNodeIndex, at_node};
 use crate::{RuleId, TableUse};
 use compiler::particles::{
-    Conflict, DtnParticleSystem, ParticleFilter, ParticlePopulation, ParticleRuleInstance,
+    Conflict, HirParticleSystem, ParticleFilter, ParticlePopulation, ParticleRuleInstance,
     ParticleSources, ParticleTableSpawner, drive_toggle_id, highest_min_rate, toggle_is_off,
 };
 use runtime::{NodeId, UiNodePath};
@@ -60,7 +60,7 @@ pub(crate) enum MemberKind {
 pub(crate) struct Renderer {
     pub id: UiNodePath,
     pub filter: ParticleFilter,
-    /// Which of its system's drawn Tables it draws (`DtnParticleSystem::drawn_output`), when its
+    /// Which of its system's drawn Tables it draws (`HirParticleSystem::drawn_output`), when its
     /// filter lets some particles out; `None` while it draws them all.
     pub drawn_table: Option<usize>,
 }
@@ -431,7 +431,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
         // A Table whose column does not hold its role copies none: the system refuses it, with
         // the Table's own error, which a filter naming one of its columns would only hide.
         let Ok(columns) =
-            DtnParticleSystem::copied_columns(parts.settings.dimension, &self.sources())
+            HirParticleSystem::copied_columns(parts.settings.dimension, &self.sources())
         else {
             return;
         };
@@ -530,7 +530,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// ([`place_implicit_renderer`]).
     // TODO(Particles) alpha blending composed in any order, once step 11's forward pass brings
     // order-independent transparency: the images' light is added, which only additive renderers
-    // draw, and their alphas combine as coverage (`DtnAddedImages`).
+    // draw, and their alphas combine as coverage (`HirAddedImages`).
     pub(super) fn renderers(&self) -> impl Iterator<Item = (&Member<'a>, &Renderer)> {
         self.members.iter().filter_map(|member| match &member.kind {
             MemberKind::Renderer(renderer) => Some((member, renderer)),

@@ -9,7 +9,7 @@
 //! Two sources, one per kind of shared image, sharing one reference since
 //! both must render the same picture. The graph is static, so only frame 0
 //! runs the passes; frame 5 is served from the cache.
-//! - `test_cpu_image`: the blue is a CPU image (`DtnFlatColorImage`). The
+//! - `test_cpu_image`: the blue is a CPU image (`HirFlatColorImage`). The
 //!   side-by-side also holds it, so the pass goes through its shared upload
 //!   and writes a copy of it; the side-by-side then finds that upload, so the
 //!   pixels are uploaded once. This source fails if the pass writes into the
@@ -19,24 +19,24 @@
 //!   if the runtime ever does while someone else still holds it.
 
 use crate::Result;
-use compiler::data_graph::*;
-use compiler::gpu_helpers::DtnInitialColorAttachment;
-use compiler::image::DtnSquareRenderSize;
+use compiler::hir_graph::*;
+use compiler::gpu_helpers::HirInitialColorAttachment;
+use compiler::image::HirSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
-use isf::DtnSideBySide;
+use isf::HirSideBySide;
 use runtime::operations::prelude::{DtyColorImage, DtyImageSize, DtyRenderPipeline, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::*;
 use slots::{Encoding, LeafType};
 
-pub fn test_cpu_image() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
-    let render_size = graph.add_node(DtnSquareRenderSize::new());
+pub fn test_cpu_image() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
+    let render_size = graph.add_node(HirSquareRenderSize::new());
     let pipeline = yellow_triangle_pipeline(&mut graph);
     let blue = {
-        let mut blue = DtnFlatColorImage::new();
-        blue.color.connect(graph.add_node(DtnConstant::new(BLUE)));
+        let mut blue = HirFlatColorImage::new();
+        blue.color.connect(graph.add_node(HirConstant::new(BLUE)));
         blue.size.connect(render_size);
         graph.add_node(blue)
     };
@@ -45,9 +45,9 @@ pub fn test_cpu_image() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-pub fn test_gpu_image() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
-    let render_size = graph.add_node(DtnSquareRenderSize::new());
+pub fn test_gpu_image() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
+    let render_size = graph.add_node(HirSquareRenderSize::new());
     let pipeline = yellow_triangle_pipeline(&mut graph);
     let blue = cleared_to_blue(&mut graph, render_size, pipeline)?;
     let side_by_side = blue_beside_triangle_over_it(&mut graph, blue, pipeline)?;
@@ -66,24 +66,24 @@ const BLUE: ColorValue = ColorValue {
 /// the triangle drawn over `blue` (`LoadOp::Load` - no clear color on the
 /// attachment - so the blue background must survive).
 fn blue_beside_triangle_over_it(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     blue: OutputPin<DtyColorImage>,
     pipeline: OutputPin<DtyRenderPipeline>,
 ) -> Result<OutputPin<DtyColorImage>> {
     let triangle_over_blue = {
         let attachment = {
-            let mut attachment = DtnColorAttachment::new();
+            let mut attachment = HirColorAttachment::new();
             attachment.image.connect(blue);
             graph.add_node(attachment)
         };
-        let mut pass = DtnRenderPass::new();
+        let mut pass = HirRenderPass::new();
         pass.label = Some("triangle over blue".into());
         pass.pipeline.connect(pipeline);
-        pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
+        pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(3))));
         pass.add_color_attachment("color", attachment, LeafType::COLOR_IMAGE);
         graph.add_node(pass).output_pin_named("color")?
     };
-    let mut side_by_side = DtnSideBySide::new();
+    let mut side_by_side = HirSideBySide::new();
     side_by_side.add_image(blue);
     side_by_side.add_image(triangle_over_blue)?;
     Ok(graph.add_node(side_by_side))
@@ -91,22 +91,22 @@ fn blue_beside_triangle_over_it(
 
 /// A texture from a pass that clears it to blue and draws nothing.
 fn cleared_to_blue(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     render_size: OutputPin<DtyImageSize>,
     pipeline: OutputPin<DtyRenderPipeline>,
 ) -> Result<OutputPin<DtyColorImage>> {
     let attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(BLUE)));
+            .connect(graph.add_node(HirConstant::new(BLUE)));
         graph.add_node(attachment)
     };
-    let mut pass = DtnRenderPass::new();
+    let mut pass = HirRenderPass::new();
     pass.label = Some("blue".into());
     pass.pipeline.connect(pipeline);
-    pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(0))));
+    pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(0))));
     pass.add_color_attachment("color", attachment, LeafType::COLOR_IMAGE);
     graph
         .add_node(pass)
@@ -115,8 +115,8 @@ fn cleared_to_blue(
 }
 
 /// A yellow triangle, its positions hardcoded in the vertex shader.
-fn yellow_triangle_pipeline(graph: &mut DataGraph) -> OutputPin<DtyRenderPipeline> {
-    let vertex = graph.add_node(DtnShaderModule::wgsl(
+fn yellow_triangle_pipeline(graph: &mut HirGraph) -> OutputPin<DtyRenderPipeline> {
+    let vertex = graph.add_node(HirShaderModule::wgsl(
         r"
 @vertex
 fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -129,7 +129,7 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 }",
         ShaderStage::Vertex,
     ));
-    let fragment = graph.add_node(DtnShaderModule::wgsl(
+    let fragment = graph.add_node(HirShaderModule::wgsl(
         r"
 @fragment
 fn main() -> @location(0) vec4f {
@@ -137,7 +137,7 @@ fn main() -> @location(0) vec4f {
 }",
         ShaderStage::Fragment,
     ));
-    let mut pipeline = DtnRenderPipeline::new();
+    let mut pipeline = HirRenderPipeline::new();
     pipeline.add_color_target(wgpu::TextureFormat::Rgba8Unorm);
     pipeline.vertex_shader.connect(vertex);
     pipeline.fragment_shader.connect(fragment);

@@ -27,7 +27,7 @@ If you spot one of those in the user's input, redirect them - don't write to the
    - Concrete topic, no filler words ("Webcam.md" not "Webcam Support.md", "Switcher Node.md" not "Switcher Node Architecture.md").
    - **Prefer the shortest evergreen form** - for concept-hub notes that other notes will wikilink to, drop descriptive suffixes when the bare noun is unambiguous ("Command.md" not "Command System.md", "Plugin.md" not "Plugin System.md"). Matches the existing pattern of "Variable.md", "Compiler.md", "Runtime.md", "Layer.md".
    - **Singular** over plural ("Plugin.md" not "Plugins.md") - matches the existing concept-hub notes.
-4. **Design friction goes under what caused it**, not under what you happened to be building - a `DataGraph` API that fought you belongs with [[Compiler]], even when you met it while writing UI. That is what makes it findable by whoever redesigns that area.
+4. **Design friction goes under what caused it**, not under what you happened to be building - a `HirGraph` API that fought you belongs with [[Compiler]], even when you met it while writing UI. That is what makes it findable by whoever redesigns that area.
 5. If the user explicitly names a target file, use it.
 
 ## Writing style

@@ -1,8 +1,8 @@
 //! `Lower` for the IrNodes whose lowering has logic of its own, and for the
-//! sources. The others derive it (`#[data_node(op = OpX)]`).
+//! sources. The others derive it (`#[hir_node(op = OpX)]`).
 
 use super::*;
-use crate::data_graph::DynOutputNode;
+use crate::hir_graph::DynOutputNode;
 use crate::pin::InputPin as GraphInputPin;
 use runtime::operations::wgpu;
 use runtime::operations::{CallRate, FixedRate, MinRate};
@@ -10,7 +10,7 @@ use runtime::{Placeholder, UiNodePath, attached_to_ui_node};
 use slots::{Narrowing, SlotType, Table, ValueType};
 use utils::unsupported_error;
 
-impl Lower for DtnRenderPass {
+impl Lower for HirRenderPass {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -41,7 +41,7 @@ impl Lower for DtnRenderPass {
     }
 }
 
-impl Lower for DtnComputePass {
+impl Lower for HirComputePass {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -64,7 +64,7 @@ impl Lower for DtnComputePass {
     }
 }
 
-impl Lower for DtnRenderPipeline {
+impl Lower for HirRenderPipeline {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -95,7 +95,7 @@ impl Lower for DtnRenderPipeline {
     }
 }
 
-impl Lower for DtnComputePipeline {
+impl Lower for HirComputePipeline {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -113,7 +113,7 @@ impl Lower for DtnComputePipeline {
     }
 }
 
-impl Lower for DtnStateWriteDyn {
+impl Lower for HirStateWriteDyn {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -135,7 +135,7 @@ impl Lower for DtnStateWriteDyn {
     }
 }
 
-impl Lower for DtnStateReadDyn {
+impl Lower for HirStateReadDyn {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -151,7 +151,7 @@ impl Lower for DtnStateReadDyn {
     }
 }
 
-impl Lower for DtnUniformBuffer {
+impl Lower for HirUniformBuffer {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -192,7 +192,7 @@ impl Lower for DtnUniformBuffer {
     }
 }
 
-impl Lower for DtnUninitializedImage {
+impl Lower for HirUninitializedImage {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -212,7 +212,7 @@ impl Lower for DtnUninitializedImage {
     }
 }
 
-impl Lower for DtnFlatImage {
+impl Lower for HirFlatImage {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -231,7 +231,7 @@ impl Lower for DtnFlatImage {
     }
 }
 
-impl Lower for DtnMathExpression {
+impl Lower for HirMathExpression {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -253,7 +253,7 @@ impl Lower for DtnMathExpression {
     }
 }
 
-impl Lower for DtnTextTemplate {
+impl Lower for HirTextTemplate {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -271,7 +271,7 @@ impl Lower for DtnTextTemplate {
     }
 }
 
-impl Lower for DtnImageSize {
+impl Lower for HirImageSize {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -313,7 +313,7 @@ impl Lower for ConvertNode {
     }
 }
 
-impl Lower for DtnSwitcher {
+impl Lower for HirSwitcher {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -351,7 +351,7 @@ impl Lower for DtnSwitcher {
 
 /// One output per column of its Table, then the sample rate: the Table's
 /// parts (`SlotType::leaves`).
-impl Lower for DtnAudioInput {
+impl Lower for HirAudioInput {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -372,7 +372,7 @@ impl Lower for DtnAudioInput {
 
 /// Outputs the Table, a Bundle of one column per schema entry (lowered to
 /// one operand per column).
-impl Lower for DtnParseCsv {
+impl Lower for HirParseCsv {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -392,7 +392,7 @@ impl Lower for DtnParseCsv {
 
 /// Outputs the Table, a Bundle of one column per schema entry (lowered to
 /// one operand per column).
-impl Lower for DtnReadTable {
+impl Lower for HirReadTable {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -410,7 +410,7 @@ impl Lower for DtnReadTable {
     }
 }
 
-impl Lower for DtnKeepFirstElements {
+impl Lower for HirKeepFirstElements {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -428,7 +428,7 @@ impl Lower for DtnKeepFirstElements {
     }
 }
 
-impl Lower for DtnElementCount {
+impl Lower for HirElementCount {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -445,7 +445,7 @@ impl Lower for DtnElementCount {
     }
 }
 
-impl Lower for DtnGatherElements {
+impl Lower for HirGatherElements {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -463,7 +463,7 @@ impl Lower for DtnGatherElements {
     }
 }
 
-impl Lower for DtnSortByKeys {
+impl Lower for HirSortByKeys {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -491,7 +491,7 @@ impl Lower for DtnSortByKeys {
     }
 }
 
-impl Lower for DtnGrowBuffer {
+impl Lower for HirGrowBuffer {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -509,7 +509,7 @@ impl Lower for DtnGrowBuffer {
     }
 }
 
-impl Lower for DtnUninitializedBuffer {
+impl Lower for HirUninitializedBuffer {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -527,7 +527,7 @@ impl Lower for DtnUninitializedBuffer {
     }
 }
 
-impl Lower for DtnZeroedBuffer {
+impl Lower for HirZeroedBuffer {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -547,7 +547,7 @@ impl Lower for DtnZeroedBuffer {
 
 /// Each column of the Table passes the operand of its part, named by its
 /// id: any of them may be the key.
-impl Lower for DtnSortOrder {
+impl Lower for HirSortOrder {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -579,7 +579,7 @@ impl Lower for DtnSortOrder {
 
 /// Each Table passes the operand of its first column, which counts its
 /// rows, and of its element ids when it has them.
-impl Lower for DtnPairRows {
+impl Lower for HirPairRows {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -620,7 +620,7 @@ fn column_part(table: &Table, parts: &[Operand], column: &slots::Member) -> Resu
         .with_internal_context(|| format!("the column `{}` has no operand", column.id))
 }
 
-impl Lower for DtnConvertImage {
+impl Lower for HirConvertImage {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -650,7 +650,7 @@ impl Lower for DtnConvertImage {
     }
 }
 
-impl Lower for DtnColumnsToImage {
+impl Lower for HirColumnsToImage {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -670,7 +670,7 @@ impl Lower for DtnColumnsToImage {
     }
 }
 
-impl Lower for DtnCall {
+impl Lower for HirCall {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -702,7 +702,7 @@ impl Lower for DtnCall {
     }
 }
 
-impl DtnCall {
+impl HirCall {
     /// Its callee compiled, checked against what it is called with, its
     /// warnings added to the unit's - each, like its errors, the UiNode's
     /// that placed the call.
@@ -817,7 +817,7 @@ impl DtnCall {
 /// each argument reading rows passes the operand of its column, the tables
 /// they read told apart by their parts, so two arguments wired from one
 /// Table read one row of it.
-impl Lower for DtnForEachRow {
+impl Lower for HirForEachRow {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -897,7 +897,7 @@ impl Lower for DtnForEachRow {
     }
 }
 
-impl Lower for DtnMatchOption {
+impl Lower for HirMatchOption {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -925,7 +925,7 @@ impl Lower for DtnMatchOption {
 }
 
 /// Its members' parts, one after the other: nothing runs.
-impl Lower for DtnBundle {
+impl Lower for HirBundle {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operand
     }
@@ -939,7 +939,7 @@ impl Lower for DtnBundle {
 }
 
 /// The parts of its member among those of the Bundle it reads: nothing runs.
-impl Lower for DtnBundleMember {
+impl Lower for HirBundleMember {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operand
     }
@@ -964,7 +964,7 @@ impl Lower for DtnBundleMember {
     }
 }
 
-impl Lower for DtnConstantDyn {
+impl Lower for HirConstantDyn {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operand
     }
@@ -975,14 +975,14 @@ impl Lower for DtnConstantDyn {
     }
 }
 
-impl Lower for DtnStoredReadDyn {
+impl Lower for HirStoredReadDyn {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         // Two IrNodes reading one value in one unit is our bug: a producer
         // fans out to many consumers, and a graph hands out one read per key
-        // (`DataGraph::stored_read`). Across units it is legitimate - each has
+        // (`HirGraph::stored_read`). Across units it is legitimate - each has
         // its own function - so this only checks within one.
         if (codegen.out.code.stored_reads.iter()).any(|read| read.key == self.read.key) {
             return Err(internal_error!(
@@ -998,7 +998,7 @@ impl Lower for DtnStoredReadDyn {
 
 /// This unit's parameter, which the container supplies per call
 /// (`Operand::Parameter`). See `85-IrGraph and OpList.md`.
-impl Lower for DtnParameterDyn {
+impl Lower for HirParameterDyn {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operand
     }
@@ -1053,7 +1053,7 @@ impl RatePins {
     }
 }
 
-impl Lower for DtnReadBack {
+impl Lower for HirReadBack {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }

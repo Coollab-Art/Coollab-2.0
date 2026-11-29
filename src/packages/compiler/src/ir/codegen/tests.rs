@@ -1,7 +1,7 @@
 use super::*;
-use crate::data_graph::DataGraph;
-use crate::data_graph::ErasedDataNode;
-use crate::gpu_helpers::DtnInitialColorAttachment;
+use crate::hir_graph::HirGraph;
+use crate::hir_graph::ErasedHirNode;
+use crate::gpu_helpers::HirInitialColorAttachment;
 use crate::image::{flat_color_image, flat_color_initial};
 use crate::ir::UpdateRate;
 use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
@@ -30,10 +30,10 @@ fn add_render_pass(
     graph: &mut IrGraph,
     attachment_images: Vec<OutputPin<TypedAtConstruction>>,
 ) -> OutputPins {
-    let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
-    let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+    let vertex = graph.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+    let fragment = graph.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
     let pipeline = {
-        let mut pipeline = DtnRenderPipeline::new();
+        let mut pipeline = HirRenderPipeline::new();
         for _ in &attachment_images {
             pipeline.add_color_target(wgpu::TextureFormat::Rgba8Unorm);
         }
@@ -42,11 +42,11 @@ fn add_render_pass(
         graph.add_node(pipeline)
     };
 
-    let mut render_pass = DtnRenderPass::new();
+    let mut render_pass = HirRenderPass::new();
     render_pass.pipeline.connect(pipeline);
-    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
+    render_pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(3))));
     for (index, image) in attachment_images.into_iter().enumerate() {
-        let mut color_attachment = DtnColorAttachment::new();
+        let mut color_attachment = HirColorAttachment::new();
         color_attachment.image.connect(image).unwrap();
         render_pass.add_color_attachment(
             format!("attachment_{index}"),
@@ -58,16 +58,16 @@ fn add_render_pass(
 }
 
 fn add_uninitialized_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
-    let mut uninit = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+    let mut uninit = HirUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
     uninit.size.connect(graph.test_render_size_parameter());
     graph.add_node(uninit).into_output_pin()
 }
 
 /// Give a hand-built test pass one color attachment (a scratch image) so it
 /// has an output to expose.
-fn attach_color_attachment(graph: &mut IrGraph, render_pass: &mut DtnRenderPass) {
+fn attach_color_attachment(graph: &mut IrGraph, render_pass: &mut HirRenderPass) {
     let image = add_uninitialized_image(graph);
-    let mut color_attachment = DtnColorAttachment::new();
+    let mut color_attachment = HirColorAttachment::new();
     color_attachment.image.connect(image).unwrap();
     render_pass.add_color_attachment(
         "color",
@@ -82,16 +82,16 @@ fn attach_color_attachment(graph: &mut IrGraph, render_pass: &mut DtnRenderPass)
 #[test]
 fn render_pass_with_unplugged_vertex_end_errors() {
     let mut graph = IrGraph::new();
-    let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
-    let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+    let vertex = graph.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+    let fragment = graph.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
     let pipeline = {
-        let mut pipeline = DtnRenderPipeline::new();
+        let mut pipeline = HirRenderPipeline::new();
         pipeline.add_color_target(wgpu::TextureFormat::Rgba8Unorm);
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
         graph.add_node(pipeline)
     };
-    let mut render_pass = DtnRenderPass::new();
+    let mut render_pass = HirRenderPass::new();
     render_pass.pipeline.connect(pipeline);
     attach_color_attachment(&mut graph, &mut render_pass);
     render_pass.vertex_end = Some(crate::pin::InputPin::new("vertex_end"));
@@ -107,16 +107,16 @@ fn render_pass_with_unplugged_vertex_end_errors() {
 fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
     let mut graph = IrGraph::new();
     let join = {
-        let mut join = DtnJoinImageEncodings::new();
+        let mut join = HirJoinImageEncodings::new();
         for _ in 0..2 {
             join.add_image(add_uninitialized_image(&mut graph)).unwrap();
         }
         graph.add_node(join)
     };
-    let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
-    let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+    let vertex = graph.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+    let fragment = graph.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
     let pipeline = {
-        let mut pipeline = DtnRenderPipeline::new();
+        let mut pipeline = HirRenderPipeline::new();
         pipeline.add_color_target_from_pin(join, None);
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
@@ -124,16 +124,16 @@ fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
     };
     let color_attachment = {
         let mut attachment =
-            DtnInitialColorAttachment::encoded_from_pin(LeafType::COLOR_IMAGE, join).unwrap();
+            HirInitialColorAttachment::encoded_from_pin(LeafType::COLOR_IMAGE, join).unwrap();
         attachment.size.connect(graph.test_render_size_parameter());
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
         graph.add_node(attachment).unwrap()
     };
-    let mut render_pass = DtnRenderPass::new();
+    let mut render_pass = HirRenderPass::new();
     render_pass.pipeline.connect(pipeline);
-    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
+    render_pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(3))));
     render_pass.add_color_attachment("color", color_attachment, LeafType::COLOR_IMAGE);
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
@@ -176,7 +176,7 @@ fn op_index_where(function: &Function, matches: impl Fn(&Operation) -> bool) -> 
     indices[0]
 }
 
-/// Consuming a multi-output DataNode's second output resolves to the generated
+/// Consuming a multi-output HirNode's second output resolves to the generated
 /// op's output index 1 (guards `OutputPins::producer` + `resolve_pin_ref`).
 #[test]
 fn consuming_a_second_output_addresses_output_index_1() {
@@ -210,7 +210,7 @@ fn shared_producer_feeds_all_consumers_directly() {
     let image = add_uninitialized_image(&mut graph);
     let pass = add_render_pass(&mut graph, vec![image.clone()]);
     // Another reader of the same image.
-    graph.add_node(DtnImageSize::new(image));
+    graph.add_node(HirImageSize::new(image));
     graph.set_output(pass.output_pin_named("attachment_0").unwrap());
 
     let module = codegen_blocking(&graph).unwrap();
@@ -241,7 +241,7 @@ fn shared_producer_feeds_all_consumers_directly() {
 fn convert_node_codegens_with_its_target_type() {
     let mut graph = IrGraph::new();
     let producer = graph.add_node(test_read("s", DataType::IMAGE_SIZE));
-    let mut convert = DtnConvertTo::<DtyVector2>::new_from(DataType::IMAGE_SIZE);
+    let mut convert = HirConvertTo::<DtyVector2>::new_from(DataType::IMAGE_SIZE);
     convert.input.connect(producer).unwrap();
     let converted: OutputPin<DtyVector2> = graph.add_node(convert);
     graph.set_output(converted);
@@ -264,7 +264,7 @@ fn convert_node_codegens_with_its_target_type() {
 fn unsupported_conversion_fails_to_codegen() {
     let mut graph = IrGraph::new();
     let producer = graph.add_node(test_read("x", DataType::NUMBER));
-    let mut convert = DtnConvertTo::<DtyMatrix4>::new_from(DataType::NUMBER);
+    let mut convert = HirConvertTo::<DtyMatrix4>::new_from(DataType::NUMBER);
     convert.input.connect(producer).unwrap();
     let converted = graph.add_node(convert);
     graph.set_output(converted);
@@ -272,15 +272,15 @@ fn unsupported_conversion_fails_to_codegen() {
 }
 
 /// A read of the stored value `id`, of `data_type`, at its type's default
-/// value - for tests that just need a value producer. Returns the DataNode
+/// value - for tests that just need a value producer. Returns the HirNode
 /// rather than inserting it, so either graph type can take it.
-fn test_read(id: &str, data_type: DataType) -> DtnStoredReadDyn {
+fn test_read(id: &str, data_type: DataType) -> HirStoredReadDyn {
     let declaration = EntryDeclaration {
         default: data_type.default_value().expect("a value data type"),
         data_type,
         label: id.to_owned(),
     };
-    DtnStoredReadDyn::new(test_key(id), declaration)
+    HirStoredReadDyn::new(test_key(id), declaration)
 }
 
 /// What a test names the stored value `id` by.
@@ -292,9 +292,9 @@ fn test_key(id: &str) -> ValueKey {
     }
 }
 
-/// The point of `AddressedOutputs` taking the DataNode: a dynamically-typed
+/// The point of `AddressedOutputs` taking the HirNode: a dynamically-typed
 /// source hands back the *same* single typed producer whichever graph it
-/// goes into - the `DataGraph` rebuilds it from the DataNode, since the address
+/// goes into - the `HirGraph` rebuilds it from the HirNode, since the address
 /// alone can't say what type it is.
 #[test]
 fn a_dyn_source_gets_the_same_handle_from_either_graph() {
@@ -303,31 +303,31 @@ fn a_dyn_source_gets_the_same_handle_from_either_graph() {
     let mut ir_graph = IrGraph::new();
     let from_ir_graph = ir_graph.add_node(node.clone());
 
-    let mut data_graph = DataGraph::new();
-    let from_data_graph = data_graph.add_node(node);
+    let mut hir_graph = HirGraph::new();
+    let from_hir_graph = hir_graph.add_node(node);
 
     assert_eq!(from_ir_graph.data_type(), DataType::COLOR);
-    assert_eq!(from_data_graph.data_type(), DataType::COLOR);
-    assert_eq!(from_ir_graph.address, from_data_graph.address);
+    assert_eq!(from_hir_graph.data_type(), DataType::COLOR);
+    assert_eq!(from_ir_graph.address, from_hir_graph.address);
 }
 
 /// A constant is the odd one out of the three dynamic sources: it stores no
 /// `data_type`, deriving it from the `Value` instead - so it is the case
 /// where `DynOutputNode` earns its keep, and it still codegens to the same
-/// `Operand::Constant` the typed `DtnConstant<V>` produces.
+/// `Operand::Constant` the typed `HirConstant<V>` produces.
 #[test]
 fn a_dyn_constant_matches_its_typed_form() {
     let value = ColorValue::new(1., 0., 1., 1.);
 
     let typed = {
         let mut graph = IrGraph::new();
-        let constant = graph.add_node(DtnConstant::new(value));
+        let constant = graph.add_node(HirConstant::new(value));
         graph.set_output(constant);
         graph
     };
     let dynamic = {
         let mut graph = IrGraph::new();
-        let constant = graph.add_node(DtnConstantDyn::new(value.into_value()));
+        let constant = graph.add_node(HirConstantDyn::new(value.into_value()));
         assert_eq!(constant.data_type(), DataType::COLOR);
         graph.set_output(constant);
         graph
@@ -348,9 +348,9 @@ fn a_dyn_constant_matches_its_typed_form() {
 }
 
 /// A scene: a flat colour of the named stored value, filling the render size.
-fn scene_declaring(value: &str) -> DataGraph {
-    let mut scene = DataGraph::new();
-    let mut flat_color = DtnFlatColorImage::new();
+fn scene_declaring(value: &str) -> HirGraph {
+    let mut scene = HirGraph::new();
+    let mut flat_color = HirFlatColorImage::new();
     flat_color.size.connect(scene.render_size());
     flat_color.color.connect(
         scene
@@ -367,25 +367,25 @@ fn scene_declaring(value: &str) -> DataGraph {
 /// scenes and a transition. The pins are constants rather than stored values:
 /// what a graph wires into them is the frontend's business, and a test of
 /// codegen should not depend on that policy.
-fn switcher_in(graph: &mut DataGraph) -> DtnSwitcher {
-    let mut switcher = DtnSwitcher::new();
+fn switcher_in(graph: &mut HirGraph) -> HirSwitcher {
+    let mut switcher = HirSwitcher::new();
     switcher
         .active_scene
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(0))));
+        .connect(graph.add_node(HirConstant::new(IntegerValue(0))));
     switcher
 }
 
 /// A switcher with a transition, and the two pins that came with it wired.
-/// They are reached by name because the DataNode builds them rather than
-/// declaring them as fields - see `DtnSwitcher::set_transition`.
+/// They are reached by name because the HirNode builds them rather than
+/// declaring them as fields - see `HirSwitcher::set_transition`.
 fn with_transition(
-    switcher: &mut DtnSwitcher,
-    graph: &mut DataGraph,
-    transition: Box<dyn ErasedDataNode>,
+    switcher: &mut HirSwitcher,
+    graph: &mut HirGraph,
+    transition: Box<dyn ErasedHirNode>,
 ) -> Result<()> {
     switcher.set_transition(Some(transition));
-    let time = graph.add_node(DtnConstant::new(TimePointValue(0)));
-    let duration = graph.add_node(DtnConstant::new(NumberValue(1.0)));
+    let time = graph.add_node(HirConstant::new(TimePointValue(0)));
+    let duration = graph.add_node(HirConstant::new(NumberValue(1.0)));
     switcher.input_pin("current_time")?.connect(time)?;
     switcher
         .input_pin("transition_duration")?
@@ -397,7 +397,7 @@ fn with_transition(
 /// graph forwards to the root's parameter: the switcher passes it on.
 #[test]
 fn a_scene_reading_the_render_size_makes_its_caller_declare_it() {
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
     switcher.add_scene(Box::new(scene_declaring("first")));
     let switcher = graph.add_node(switcher);
@@ -440,7 +440,7 @@ fn a_scene_reading_the_render_size_makes_its_caller_declare_it() {
 /// It reads it through its pin, which its graph forwards to its caller.
 #[test]
 fn an_empty_switcher_reads_the_render_size_through_a_pin() {
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let switcher = switcher_in(&mut graph);
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
@@ -470,15 +470,15 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
 #[test]
 fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     let scene_of = |encoding| {
-        let mut scene = DataGraph::new();
+        let mut scene = HirGraph::new();
         let size = scene.render_size();
-        let mut image = DtnUninitializedImage::new(encoding).unwrap();
+        let mut image = HirUninitializedImage::new(encoding).unwrap();
         image.size.connect(size);
         let image = scene.add_node(image);
         scene.set_output(image);
         scene
     };
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
     switcher.add_scene(Box::new(scene_of(Encoding::radiance(
         FloatWidth::F16,
@@ -518,10 +518,10 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     assert_eq!(shown(scenes[1]), (DataType::COLOR_IMAGE, false, false));
 }
 
-/// Two DataNodes reading one value in one unit are our bug: a producer fans out.
+/// Two HirNodes reading one value in one unit are our bug: a producer fans out.
 #[test]
-fn a_value_read_by_two_data_nodes_in_one_unit_is_refused() {
-    let mut graph = DataGraph::new();
+fn a_value_read_by_two_hir_nodes_in_one_unit_is_refused() {
+    let mut graph = HirGraph::new();
     let first = graph.add_node(test_read("x", DataType::NUMBER));
     let second = graph.add_node(test_read("x", DataType::NUMBER));
     graph.add_output("first", first);
@@ -536,7 +536,7 @@ fn a_graph_reads_a_value_once() {
     let read = *test_read("x", DataType::NUMBER).read;
     let mut relabelled = read.declaration.clone();
     relabelled.label = "another label".to_owned();
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let first = (graph.stored_read(read.key.clone(), read.declaration.clone())).unwrap();
     let second = graph.stored_read(read.key.clone(), relabelled).unwrap();
     graph.add_output("first", first);
@@ -544,18 +544,18 @@ fn a_graph_reads_a_value_once() {
     let module = compile_blocking(Box::new(graph)).unwrap();
     assert_eq!(module.entry_function().code.stored_reads.len(), 1);
 
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     (graph.stored_read(read.key.clone(), read.declaration)).unwrap();
     let integer = *test_read("x", DataType::INTEGER).read;
     assert!(graph.stored_read(read.key, integer.declaration).is_err());
 }
 
-/// The regression the declaration-on-the-DataNode design exists to prevent: a
+/// The regression the declaration-on-the-HirNode design exists to prevent: a
 /// *gated* unit's body may read stored values, and they land on that unit's
 /// own function - reachable from the root, but not hoisted into it.
 #[test]
 fn a_gated_units_stored_reads_land_on_its_own_function() {
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
     switcher.add_scene(Box::new(scene_declaring("scene_color")));
     let switcher = graph.add_node(switcher);
@@ -588,7 +588,7 @@ fn a_gated_units_stored_reads_land_on_its_own_function() {
 /// by `verify_signature`, which the next test covers.
 #[test]
 fn a_transition_compiles_to_its_own_unit() {
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
     switcher.add_scene(Box::new(scene_declaring("first")));
     switcher.add_scene(Box::new(scene_declaring("second")));
@@ -623,7 +623,7 @@ fn a_transition_compiles_to_its_own_unit() {
 /// failing per-frame.
 #[test]
 fn a_transition_with_the_wrong_signature_is_rejected() {
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
     switcher.add_scene(Box::new(scene_declaring("only_scene")));
     // A scene, not a transition: it takes no parameters at all.
@@ -642,26 +642,26 @@ fn a_transition_with_the_wrong_signature_is_rejected() {
 /// `(from, to, progress) -> image`, a placeholder pass drawing over `from`:
 /// enough to exercise the unit boundary, where the picture is the snapshot
 /// suite's business.
-fn transition_body() -> DataGraph {
-    let mut transition = DataGraph::new();
+fn transition_body() -> HirGraph {
+    let mut transition = HirGraph::new();
     let from = transition.add_parameter::<DtyColorImage>("from");
     transition.add_parameter::<DtyColorImage>("to");
     transition.add_parameter::<DtyNumber>("progress");
-    let vertex = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
-    let fragment = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+    let vertex = transition.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+    let fragment = transition.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
     let pipeline = {
-        let mut pipeline = DtnRenderPipeline::new();
+        let mut pipeline = HirRenderPipeline::new();
         pipeline.add_color_target(wgpu::TextureFormat::Rgba8Unorm);
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
         transition.add_node(pipeline)
     };
-    let mut color_attachment = DtnColorAttachment::new();
+    let mut color_attachment = HirColorAttachment::new();
     color_attachment.image.connect(from);
     let color_attachment = transition.add_node(color_attachment);
-    let mut render_pass = DtnRenderPass::new();
+    let mut render_pass = HirRenderPass::new();
     render_pass.pipeline.connect(pipeline);
-    render_pass.set_vertex_end(transition.add_node(DtnConstant::new(IntegerValue(3))));
+    render_pass.set_vertex_end(transition.add_node(HirConstant::new(IntegerValue(3))));
     render_pass.add_color_attachment("attachment_0", color_attachment, LeafType::COLOR_IMAGE);
     let drawn = transition.add_node(render_pass);
     transition.set_output(drawn.output_pin().unwrap());
@@ -670,7 +670,7 @@ fn transition_body() -> DataGraph {
 
 /// A generator unit (no parameters, one Image out) - what an image
 /// state's argumentless seed needs.
-fn transparent_generator() -> DataGraph {
+fn transparent_generator() -> HirGraph {
     flat_color_initial(ColorValue::TRANSPARENT)
 }
 
@@ -688,16 +688,16 @@ fn codegens_a_state_read_and_write() {
     let state = image_state(StateId(0));
 
     let read = {
-        let mut read = DtnStateRead::new(&state);
+        let mut read = HirStateRead::new(&state);
         read.steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
         graph.add_forwarding(read)
     };
 
     let size = graph.test_render_size_parameter();
     let produced = flat_color_image(&mut graph, size, ColorValue::new(1., 0., 0., 1.));
 
-    let mut write = DtnStateWrite::new(&state);
+    let mut write = HirStateWrite::new(&state);
     write.next.connect(produced);
     graph.add_node(write); // a sink; force-resolved as an operation
 
@@ -743,10 +743,10 @@ fn codegens_a_state_read_and_write() {
 #[test]
 fn a_state_s_read_and_write_carry_its_seed_arguments() {
     let mut graph = IrGraph::new();
-    let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 0., 1.)));
-    let seed = DataGraph::of_one_parameter::<DtyColor, _>("color", |graph, color| {
+    let color = graph.add_node(HirConstant::new(ColorValue::new(1., 0., 0., 1.)));
+    let seed = HirGraph::of_one_parameter::<DtyColor, _>("color", |graph, color| {
         let size = graph.render_size();
-        let mut flat_color = DtnFlatColorImage::new();
+        let mut flat_color = HirFlatColorImage::new();
         flat_color.color.connect(color);
         flat_color.size.connect(size);
         graph.add_node(flat_color)
@@ -758,12 +758,12 @@ fn a_state_s_read_and_write_carry_its_seed_arguments() {
         vec![color.into_output_pin()],
     );
     let read = {
-        let mut read = DtnStateRead::new(&state);
+        let mut read = HirStateRead::new(&state);
         read.steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
         graph.add_forwarding(read)
     };
-    let mut write = DtnStateWrite::new(&state);
+    let mut write = HirStateWrite::new(&state);
     write.next.connect(read);
     graph.add_node(write);
     graph.set_output(read);
@@ -796,20 +796,20 @@ fn a_state_s_read_and_write_carry_its_seed_arguments() {
 }
 
 /// State ids are unique per function: two states named distinctly stay
-/// distinct when a `DataGraph` is expanded into its parent.
+/// distinct when a `HirGraph` is expanded into its parent.
 #[test]
-fn state_ids_stay_distinct_across_a_nested_data_graph() {
+fn state_ids_stay_distinct_across_a_nested_hir_graph() {
     // Inner generator: owns a state and writes to it.
     let inner_state = image_state(StateId::named("inner"));
-    let mut inner = DataGraph::new();
+    let mut inner = HirGraph::new();
     let inner_read = {
-        let mut inner_read = DtnStateRead::new(&inner_state);
+        let mut inner_read = HirStateRead::new(&inner_state);
         inner_read
             .steps_ago
-            .connect(inner.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(inner.add_node(HirConstant::new(IntegerValue(1))));
         inner.add_node(inner_read)
     };
-    let mut inner_write = DtnStateWrite::new(&inner_state);
+    let mut inner_write = HirStateWrite::new(&inner_state);
     inner_write.next.connect(inner_read);
     inner.add_node(inner_write);
     inner.set_output(inner_read);
@@ -819,13 +819,13 @@ fn state_ids_stay_distinct_across_a_nested_data_graph() {
     assert_ne!(inner_state.id, parent_state.id);
     let mut parent = IrGraph::new();
     let parent_read = {
-        let mut parent_read = DtnStateRead::new(&parent_state);
+        let mut parent_read = HirStateRead::new(&parent_state);
         parent_read
             .steps_ago
-            .connect(parent.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(parent.add_node(HirConstant::new(IntegerValue(1))));
         parent.add_forwarding(parent_read)
     };
-    let mut parent_write = DtnStateWrite::new(&parent_state);
+    let mut parent_write = HirStateWrite::new(&parent_state);
     parent_write.next.connect(parent_read);
     parent.add_node(parent_write);
     let subgraph = parent.add_node(inner).unwrap();
@@ -840,14 +840,14 @@ fn state_ids_stay_distinct_across_a_nested_data_graph() {
 #[test]
 fn a_stateful_graph_placed_twice_in_one_function_is_refused() {
     let state = image_state(StateId::named("inner"));
-    let mut inner = DataGraph::new();
+    let mut inner = HirGraph::new();
     let read = {
-        let mut read = DtnStateRead::new(&state);
+        let mut read = HirStateRead::new(&state);
         read.steps_ago
-            .connect(inner.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(inner.add_node(HirConstant::new(IntegerValue(1))));
         inner.add_node(read)
     };
-    let mut write = DtnStateWrite::new(&state);
+    let mut write = HirStateWrite::new(&state);
     write.next.connect(read);
     inner.add_node(write);
     inner.set_output(read);
@@ -859,22 +859,22 @@ fn a_stateful_graph_placed_twice_in_one_function_is_refused() {
     assert!(codegen_blocking(&parent).is_err());
 }
 
-/// Each DataNode reaching a state declares it; two disagreeing - here on its
+/// Each HirNode reaching a state declares it; two disagreeing - here on its
 /// depth - would leave the depth to whichever codegen met first.
 #[test]
 fn two_nodes_declaring_one_state_differently_are_refused() {
     let mut graph = IrGraph::new();
     let read = {
-        let mut read = DtnStateRead::new(&StateSpec::<DtyColorImage>::new(
+        let mut read = HirStateRead::new(&StateSpec::<DtyColorImage>::new(
             StateId(0),
             NonZeroUsize::MIN,
             transparent_generator(),
         ));
         read.steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
         graph.add_forwarding(read)
     };
-    let mut write = DtnStateWrite::new(&image_state(StateId(0)));
+    let mut write = HirStateWrite::new(&image_state(StateId(0)));
     write.next.connect(read);
     graph.add_node(write);
     graph.set_output(read);
@@ -887,13 +887,13 @@ fn a_state_written_twice_is_refused() {
     let mut graph = IrGraph::new();
     let state = image_state(StateId(0));
     let read = {
-        let mut read = DtnStateRead::new(&state);
+        let mut read = HirStateRead::new(&state);
         read.steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
         graph.add_forwarding(read)
     };
     for _ in 0..2 {
-        let mut write = DtnStateWrite::new(&state);
+        let mut write = HirStateWrite::new(&state);
         write.next.connect(read);
         graph.add_node(write);
     }
@@ -901,22 +901,22 @@ fn a_state_written_twice_is_refused() {
     assert!(codegen_blocking(&graph).is_err());
 }
 
-/// Two DataNodes of one state agreeing on everything but their
+/// Two HirNodes of one state agreeing on everything but their
 /// seeds are refused too.
 #[test]
 fn two_nodes_declaring_one_state_with_two_seeds_are_refused() {
     let mut graph = IrGraph::new();
     let read = {
-        let mut read = DtnStateRead::new(&StateSpec::<DtyColorImage>::new(
+        let mut read = HirStateRead::new(&StateSpec::<DtyColorImage>::new(
             StateId(0),
             NonZeroUsize::new(2).unwrap(),
             flat_color_initial(ColorValue::new(1., 0., 0., 1.)),
         ));
         read.steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
         graph.add_forwarding(read)
     };
-    let mut write = DtnStateWrite::new(&image_state(StateId(0)));
+    let mut write = HirStateWrite::new(&image_state(StateId(0)));
     write.next.connect(read);
     graph.add_node(write);
     graph.set_output(read);
@@ -931,9 +931,9 @@ fn a_state_read_but_not_written_in_its_graph_is_refused() {
     let mut graph = IrGraph::new();
     let state = image_state(StateId(0));
     let read = {
-        let mut read = DtnStateRead::new(&state);
+        let mut read = HirStateRead::new(&state);
         read.steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
         graph.add_forwarding(read)
     };
     graph.set_output(read);
@@ -944,9 +944,9 @@ fn a_state_read_but_not_written_in_its_graph_is_refused() {
 #[test]
 fn codegens_a_constant_fed_load_file() {
     let mut graph = IrGraph::new();
-    let path = graph.add_node(DtnConstant::new(PathValue::new("a.png")));
+    let path = graph.add_node(HirConstant::new(PathValue::new("a.png")));
     let file = {
-        let mut load_file = DtnLoadFile::new();
+        let mut load_file = HirLoadFile::new();
         load_file.label = Some("load".to_owned());
         load_file.path.connect(path);
         graph.add_node(load_file)
@@ -972,12 +972,12 @@ fn codegens_a_constant_fed_load_file() {
 /// read bytes for the decode, nothing for the image standing in.
 #[test]
 fn a_load_image_codegens_both_its_cases() {
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let image = {
-        let mut image = crate::image::DtnLoadImage::new();
+        let mut image = crate::image::HirLoadImage::new();
         image
             .path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new("a.png"))));
+            .connect(graph.add_node(HirConstant::new(PathValue::new("a.png"))));
         graph.add_node(image)
     };
     graph.set_output(image);
@@ -998,21 +998,21 @@ fn a_load_image_codegens_both_its_cases() {
 fn a_match_whose_case_returns_another_type_is_an_error() {
     let mut graph = IrGraph::new();
     let file = {
-        let mut file = DtnLoadFile::new();
+        let mut file = HirLoadFile::new();
         file.path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new("a.png"))));
+            .connect(graph.add_node(HirConstant::new(PathValue::new("a.png"))));
         graph.add_node(file)
     };
-    let decoded = DataGraph::of_one_parameter::<DtyBytes, _>("bytes", |graph, bytes| {
-        let mut decode = DtnDecodeImage::new();
+    let decoded = HirGraph::of_one_parameter::<DtyBytes, _>("bytes", |graph, bytes| {
+        let mut decode = HirDecodeImage::new();
         decode.data.connect(bytes);
         graph.add_node(decode)
     });
-    let mut match_option = DtnMatchOption::new(
+    let mut match_option = HirMatchOption::new(
         DataType::BYTES,
         DataType::COLOR_IMAGE,
         Box::new(decoded),
-        Box::new(DtnDefaultFont::new()),
+        Box::new(HirDefaultFont::new()),
     );
     match_option.option.connect(file).unwrap();
     let image = graph.add_node(match_option);
@@ -1026,24 +1026,24 @@ fn a_match_whose_case_returns_another_type_is_an_error() {
 fn a_match_case_reading_the_render_size_gets_the_match_s() {
     let mut graph = IrGraph::new();
     let file = {
-        let mut file = DtnLoadFile::new();
+        let mut file = HirLoadFile::new();
         file.path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new("a.png"))));
+            .connect(graph.add_node(HirConstant::new(PathValue::new("a.png"))));
         graph.add_node(file)
     };
-    let decoded = DataGraph::of_one_parameter::<DtyBytes, _>("bytes", |graph, bytes| {
-        let mut decode = DtnDecodeImage::new();
+    let decoded = HirGraph::of_one_parameter::<DtyBytes, _>("bytes", |graph, bytes| {
+        let mut decode = HirDecodeImage::new();
         decode.data.connect(bytes);
         graph.add_node(decode)
     });
     let missing = {
-        let mut missing = DataGraph::new();
+        let mut missing = HirGraph::new();
         let size = missing.render_size();
         let image = flat_color_image(&mut missing, size, ColorValue::TRANSPARENT);
         missing.set_output(image);
         missing
     };
-    let mut match_option = DtnMatchOption::new(
+    let mut match_option = HirMatchOption::new(
         DataType::BYTES,
         DataType::COLOR_IMAGE,
         Box::new(decoded),
@@ -1058,7 +1058,7 @@ fn a_match_case_reading_the_render_size_gets_the_match_s() {
 #[test]
 fn unplugged_pin_is_an_error() {
     let mut graph = IrGraph::new();
-    let load = graph.add_node(DtnLoadFile::new());
+    let load = graph.add_node(HirLoadFile::new());
     graph.set_output(load);
     assert!(codegen_blocking(&graph).is_err());
 }
@@ -1072,20 +1072,20 @@ fn codegens_shader_pipeline_render_pass_chain() {
     use runtime::operations::wgpu;
 
     let mut graph = IrGraph::new();
-    let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
-    let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+    let vertex = graph.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+    let fragment = graph.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
 
     let pipeline = {
-        let mut pipeline = DtnRenderPipeline::new();
+        let mut pipeline = HirRenderPipeline::new();
         pipeline.add_color_target(wgpu::TextureFormat::Rgba8Unorm);
         pipeline.vertex_shader.connect(vertex);
         pipeline.fragment_shader.connect(fragment);
         graph.add_node(pipeline)
     };
 
-    let mut render_pass = DtnRenderPass::new();
+    let mut render_pass = HirRenderPass::new();
     render_pass.pipeline.connect(pipeline);
-    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
+    render_pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(3))));
     attach_color_attachment(&mut graph, &mut render_pass);
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
@@ -1158,10 +1158,10 @@ fn texture_layout_entry(
     }
 }
 
-/// An empty-block uniform-buffer DataNode - a minimal `UniformBuffer` producer to
+/// An empty-block uniform-buffer HirNode - a minimal `UniformBuffer` producer to
 /// bind at a UBO binding.
 fn empty_ubo(graph: &mut IrGraph) -> OutputPin<DtyUniformBuffer> {
-    graph.add_node(DtnUniformBuffer::new(UboLayout {
+    graph.add_node(HirUniformBuffer::new(UboLayout {
         size: 16,
         fields: vec![],
     }))
@@ -1177,18 +1177,18 @@ fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyColorImage> {
 /// pair, with `bind` adding its bindings - the pass's codegen result.
 fn codegen_pass_over_layouts(
     layouts: &[(u32, Vec<wgpu::BindGroupLayoutEntry>)],
-    bind: impl FnOnce(&mut IrGraph, &mut DtnRenderPass),
+    bind: impl FnOnce(&mut IrGraph, &mut HirRenderPass),
 ) -> Result<Module> {
     use runtime::operations::prelude::ShaderStage;
 
     let mut graph = IrGraph::new();
-    let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
-    let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+    let vertex = graph.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+    let fragment = graph.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
     let pipeline = {
-        let mut pipeline = DtnRenderPipeline::new();
+        let mut pipeline = HirRenderPipeline::new();
         pipeline.add_color_target(wgpu::TextureFormat::Rgba8Unorm);
         for (group_index, entries) in layouts {
-            let layout = graph.add_node(DtnBindGroupLayout {
+            let layout = graph.add_node(HirBindGroupLayout {
                 label: None,
                 layout: BindGroupLayoutDesc {
                     entries: entries.clone(),
@@ -1200,10 +1200,10 @@ fn codegen_pass_over_layouts(
         pipeline.fragment_shader.connect(fragment);
         graph.add_node(pipeline)
     };
-    let mut render_pass = DtnRenderPass::new();
+    let mut render_pass = HirRenderPass::new();
     bind(&mut graph, &mut render_pass);
     render_pass.pipeline.connect(pipeline);
-    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
+    render_pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(3))));
     attach_color_attachment(&mut graph, &mut render_pass);
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
@@ -1311,30 +1311,30 @@ fn a_binding_whose_access_mismatches_its_layout_errors() {
 /// `access`, a fresh image.
 fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Module> {
     let mut graph = IrGraph::new();
-    let layout = graph.add_node(DtnBindGroupLayout {
+    let layout = graph.add_node(HirBindGroupLayout {
         label: None,
         layout: BindGroupLayoutDesc {
             entries: vec![storage_texture_layout_entry(access)],
         },
     });
     let pipeline = {
-        let mut pipeline = DtnComputePipeline::new();
+        let mut pipeline = HirComputePipeline::new();
         pipeline
             .compute_shader
-            .connect(graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Compute)));
+            .connect(graph.add_node(HirShaderModule::wgsl("// wgsl", ShaderStage::Compute)));
         pipeline.add_bind_group_layout(0, layout);
         graph.add_node(pipeline)
     };
     let image = {
-        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        let mut image = HirUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
         image.size.connect(graph.test_render_size_parameter());
         graph.add_node(image)
     };
     let compute_pass = {
-        let mut pass = DtnComputePass::new([1, 1, 1]).unwrap();
+        let mut pass = HirComputePass::new([1, 1, 1]).unwrap();
         pass.pipeline.connect(pipeline);
         pass.invocation_count_x
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
         pass.add_bindings(vec![binding_slot(
             "image",
             location(0, 0),
@@ -1465,7 +1465,7 @@ fn binding_depth_vs_color_texture_kind_is_checked() {
                     render_pass.add_read_binding("tex", location(0, 0), image);
                 }
                 Producer::Depth => {
-                    let mut depth = DtnUninitializedDepth::new(wgpu::TextureFormat::Depth32Float);
+                    let mut depth = HirUninitializedDepth::new(wgpu::TextureFormat::Depth32Float);
                     depth.size.connect(graph.test_render_size_parameter());
                     let depth = graph.add_node(depth);
                     render_pass.add_read_binding("tex", location(0, 0), depth);
@@ -1516,7 +1516,7 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
         ],
     };
     let ubo = {
-        let mut ubo = DtnUniformBuffer::new(layout);
+        let mut ubo = HirUniformBuffer::new(layout);
         ubo.label = Some("ubo".to_owned());
         // Wired in the reverse of the field order.
         ubo.input_pin("b").unwrap().connect(vec4_var).unwrap();
@@ -1582,7 +1582,7 @@ fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
         )
         .unwrap();
     let ubo = {
-        let mut ubo = DtnUniformBuffer::new(layout);
+        let mut ubo = HirUniformBuffer::new(layout);
         ubo.input_pin("date").unwrap().connect(date).unwrap();
         graph.add_node(ubo)
     };
@@ -1618,17 +1618,17 @@ fn codegens_math_expression_to_source_fed_pins() {
     let mut graph = IrGraph::new();
 
     let width = {
-        let mut size = DtnSplitImageSize::new();
+        let mut size = HirSplitImageSize::new();
         size.size.connect(graph.test_render_size_parameter());
         let pixels = graph.add_node(size).width;
-        let mut as_float = DtnConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
+        let mut as_float = HirConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
         as_float.input.connect(pixels).unwrap();
         graph.add_node(as_float)
     };
     let scale = graph.add_node(test_read("scale", DataType::NUMBER));
 
     let expression = {
-        let mut expression = DtnMathExpression::new("{WIDTH} * {scale}");
+        let mut expression = HirMathExpression::new("{WIDTH} * {scale}");
         expression.label = Some("size".to_owned());
         expression
             .input_pin("WIDTH")
@@ -1676,7 +1676,7 @@ fn codegens_math_expression_to_source_fed_pins() {
 #[test]
 fn a_malformed_template_fails_codegen() {
     let mut graph = IrGraph::new();
-    let template = graph.add_node(DtnTextTemplate::new("{width"));
+    let template = graph.add_node(HirTextTemplate::new("{width"));
     graph.set_output(template);
     assert!(codegen_blocking(&graph).is_err());
 }
@@ -1689,13 +1689,13 @@ fn codegens_an_image_size_split_and_rebuilt() {
 
     let render_size = graph.test_render_size_parameter();
     let split = {
-        let mut split = DtnSplitImageSize::new();
+        let mut split = HirSplitImageSize::new();
         split.size.connect(render_size);
         graph.add_node(split)
     };
 
     let size = {
-        let mut size = DtnImageSizeFromComponents::new();
+        let mut size = HirImageSizeFromComponents::new();
         size.width.connect(split.width);
         size.height.connect(split.height);
         graph.add_node(size)
@@ -1735,7 +1735,7 @@ fn a_subtype_connects_and_is_converted_explicitly() {
     let mut graph = IrGraph::new();
     let count = graph.add_node(test_read("count", DataType::INTEGER));
     let halved = {
-        let mut halved = DtnMathExpression::new("{count} / 2");
+        let mut halved = HirMathExpression::new("{count} / 2");
         halved.input_pin("count").unwrap().connect(count).unwrap();
         graph.add_node(halved)
     };
@@ -1764,7 +1764,7 @@ fn a_subtype_connects_and_is_converted_explicitly() {
 fn a_number_does_not_connect_into_an_integer() {
     let mut graph = IrGraph::new();
     let scale = graph.add_node(test_read("scale", DataType::NUMBER));
-    let mut split = DtnImageSizeFromComponents::new();
+    let mut split = HirImageSizeFromComponents::new();
     let refused = split.width.connect(scale);
     assert!(refused.is_err());
 }
@@ -1812,7 +1812,7 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     let codegen_call = |interface: &Interface| {
         let mut graph = IrGraph::new();
         let call = graph.add_forwarding(
-            DtnCall::new(
+            HirCall::new(
                 "red",
                 interface,
                 &BoundTypes::default(),
@@ -1833,13 +1833,13 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     assert!(codegen_call(&wrong_output).is_err());
 
     let reads_a_float = {
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let progress = graph.add_parameter::<DtyNumber>("progress");
         graph.set_output(progress);
         Callee::compiling("a scene", graph)
     };
     let mut graph = IrGraph::new();
-    let mut call = DtnCall::new(
+    let mut call = HirCall::new(
         "reads a float",
         &Interface {
             inputs: vec![input_slot(
@@ -1857,7 +1857,7 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     .unwrap();
     call.input_pin("progress")
         .unwrap()
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(1))))
+        .connect(graph.add_node(HirConstant::new(IntegerValue(1))))
         .unwrap();
     let call = graph.add_node(call);
     graph.set_output(call.output_pin().unwrap());
@@ -1871,9 +1871,9 @@ fn a_call_disagreeing_with_its_module_is_refused() {
 fn a_call_at_a_rate_of_its_own_reads_its_rate_from_its_pin() {
     let (scene, interface) = red_scene();
     let codegen_call = |update_rate: fn(OutputPin<DtyFrequency>) -> UpdateRate| {
-        let mut graph = DataGraph::new();
-        let rate = graph.add_node(DtnConstant::new(FrequencyValue(240.0)));
-        let call = DtnCall::new(
+        let mut graph = HirGraph::new();
+        let rate = graph.add_node(HirConstant::new(FrequencyValue(240.0)));
+        let call = HirCall::new(
             "red",
             &interface,
             &BoundTypes::default(),
@@ -1921,9 +1921,9 @@ fn a_call_pins_of_its_own_never_share_a_name_with_its_arguments() {
             Encoding::Number(FloatWidth::F32),
         ));
     }
-    let mut graph = DataGraph::new();
-    let rate = graph.add_node(DtnConstant::new(FrequencyValue(240.0)));
-    let call = DtnCall::new(
+    let mut graph = HirGraph::new();
+    let rate = graph.add_node(HirConstant::new(FrequencyValue(240.0)));
+    let call = HirCall::new(
         "red",
         &interface,
         &BoundTypes::default(),
@@ -1944,9 +1944,9 @@ fn a_call_pins_of_its_own_never_share_a_name_with_its_arguments() {
 #[test]
 fn a_callee_returning_an_image_fits_a_call_declaring_its_colour_kind() {
     let color_image = {
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let size = graph.render_size();
-        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        let mut image = HirUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
         image.size.connect(size);
         let image = graph.add_node(image);
         graph.set_output(image);
@@ -1960,7 +1960,7 @@ fn a_callee_returning_an_image_fits_a_call_declaring_its_colour_kind() {
         };
         let mut graph = IrGraph::new();
         let call = graph.add_forwarding(
-            DtnCall::new(
+            HirCall::new(
                 "a Color image",
                 &interface,
                 &BoundTypes::default(),
@@ -1983,9 +1983,9 @@ fn a_callee_returning_an_image_fits_a_call_declaring_its_colour_kind() {
 #[test]
 fn two_calls_of_one_module_link_it_once() {
     let (scene, interface) = red_scene();
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let first = graph.add_node(
-        DtnCall::new(
+        HirCall::new(
             "first",
             &interface,
             &BoundTypes::default(),
@@ -1995,7 +1995,7 @@ fn two_calls_of_one_module_link_it_once() {
         .unwrap(),
     );
     graph.add_node(
-        DtnCall::new(
+        HirCall::new(
             "second",
             &interface,
             &BoundTypes::default(),
@@ -2010,10 +2010,10 @@ fn two_calls_of_one_module_link_it_once() {
 }
 
 /// A number and an integer, as two outputs.
-fn two_outputs() -> DataGraph {
-    let mut graph = DataGraph::new();
-    let number = graph.add_node(DtnConstant::new(NumberValue(1.0)));
-    let integer = graph.add_node(DtnConstant::new(IntegerValue(2)));
+fn two_outputs() -> HirGraph {
+    let mut graph = HirGraph::new();
+    let number = graph.add_node(HirConstant::new(NumberValue(1.0)));
+    let integer = graph.add_node(HirConstant::new(IntegerValue(2)));
     graph.add_output("number", number);
     graph.add_output("integer", integer);
     graph
@@ -2044,9 +2044,9 @@ fn a_call_outputs_each_output_of_its_callee() {
         ],
         functions: Vec::new(),
     };
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let call = graph.add_node(
-        DtnCall::new(
+        HirCall::new(
             "two outputs",
             &interface,
             &BoundTypes::default(),
@@ -2073,7 +2073,7 @@ fn a_call_outputs_each_output_of_its_callee() {
 fn two_calls_placed_by_one_node_are_refused() {
     let (scene, interface) = red_scene();
     let placed_by_one_node = |label: &str, scene: Callee| {
-        let mut call = DtnCall::new(
+        let mut call = HirCall::new(
             label,
             &interface,
             &BoundTypes::default(),
@@ -2084,7 +2084,7 @@ fn two_calls_placed_by_one_node_are_refused() {
         call.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 1)));
         call
     };
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let first = graph.add_node(placed_by_one_node("first", scene.clone()));
     graph.add_node(placed_by_one_node("second", scene));
     graph.set_output(first.output_pin().unwrap());
@@ -2099,7 +2099,7 @@ fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
     let broken = Callee::new("a broken scene", None, |_| {
         Box::pin(async { Err(utils::user_error!("the scene is broken")) })
     });
-    let mut call = DtnCall::new(
+    let mut call = HirCall::new(
         "broken",
         &interface,
         &BoundTypes::default(),
@@ -2108,7 +2108,7 @@ fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
     )
     .unwrap();
     call.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 7)));
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let call = graph.add_node(call);
     graph.set_output(call.output_pin().unwrap());
     let error = compile_blocking(Box::new(graph)).unwrap_err();
@@ -2123,11 +2123,11 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
     let degraded = Callee::new("a degraded scene", None, |_| {
         Box::pin(async move {
             let graph = flat_color_initial(ColorValue::new(1., 0., 0., 1.));
-            let graph: Box<dyn ErasedDataNode> = Box::new(graph);
+            let graph: Box<dyn ErasedHirNode> = Box::new(graph);
             Ok((graph, vec![utils::user_error!("it built degraded")]))
         })
     });
-    let mut call = DtnCall::new(
+    let mut call = HirCall::new(
         "degraded",
         &interface,
         &BoundTypes::default(),
@@ -2150,9 +2150,9 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
 /// outer body expands: a switcher whose scene is itself a switcher.
 #[test]
 fn a_body_nested_in_a_body_compiles() {
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let inner = {
-        let mut inner_graph = DataGraph::new();
+        let mut inner_graph = HirGraph::new();
         let mut inner = switcher_in(&mut inner_graph);
         inner.add_scene(Box::new(scene_declaring("inner_scene")));
         let inner = inner_graph.add_node(inner);
@@ -2180,24 +2180,24 @@ fn a_body_nested_in_a_body_compiles() {
 #[test]
 fn a_gated_body_gets_its_conversions() {
     let body = {
-        let mut body = DataGraph::new();
+        let mut body = HirGraph::new();
         let size = body.render_size();
-        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        let mut image = HirUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
         image.size.connect(size);
         let image = body.add_node(image);
-        let mut resized = DtnResizeImage::new(image).unwrap();
+        let mut resized = HirResizeImage::new(image).unwrap();
         resized
             .placement
-            .connect(body.add_node(DtnConstant::new(ResizePlacement::Fit)));
+            .connect(body.add_node(HirConstant::new(ResizePlacement::Fit)));
         resized
             .filter
-            .connect(body.add_node(DtnConstant::new(InterpolationFilter::Linear)));
+            .connect(body.add_node(HirConstant::new(InterpolationFilter::Linear)));
         resized.target_size.connect(size);
         let resized = body.add_node(resized);
         body.set_output(resized);
         body
     };
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let mut switcher = switcher_in(&mut graph);
     switcher.add_scene(Box::new(body));
     let switcher = graph.add_node(switcher);
@@ -2244,15 +2244,15 @@ fn number_and_integer() -> Bundle {
 }
 
 /// `number_and_integer`, of 1.0 and 2.
-fn add_pair(graph: &mut DataGraph) -> OutputPin<TypedAtConstruction> {
-    let mut pair = DtnBundle::new(number_and_integer());
+fn add_pair(graph: &mut HirGraph) -> OutputPin<TypedAtConstruction> {
+    let mut pair = HirBundle::new(number_and_integer());
     pair.input_pin("a")
         .unwrap()
-        .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+        .connect(graph.add_node(HirConstant::new(NumberValue(1.0))))
         .unwrap();
     pair.input_pin("b")
         .unwrap()
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(2))))
+        .connect(graph.add_node(HirConstant::new(IntegerValue(2))))
         .unwrap();
     graph.add_node(pair)
 }
@@ -2260,7 +2260,7 @@ fn add_pair(graph: &mut DataGraph) -> OutputPin<TypedAtConstruction> {
 /// A scene outputting `add_pair` as its Bundle output `pair`, and its
 /// interface.
 fn pair_scene() -> (Callee, Interface) {
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let pair = add_pair(&mut graph);
     graph.add_output("pair", pair);
     let members = vec![
@@ -2293,7 +2293,7 @@ fn constant_outputs(function: &Function) -> Vec<Value> {
 /// A Bundle output is one function output per member, in order.
 #[test]
 fn a_bundle_output_codegens_to_one_output_per_member() {
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let pair = add_pair(&mut graph);
     graph.set_output(pair);
     let module = compile_blocking(Box::new(graph)).unwrap();
@@ -2308,9 +2308,9 @@ fn a_bundle_output_codegens_to_one_output_per_member() {
 #[test]
 fn reading_one_member_of_a_call_reads_its_output_alone() {
     let (scene, interface) = pair_scene();
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let call = graph.add_node(
-        DtnCall::new(
+        HirCall::new(
             "pair",
             &interface,
             &BoundTypes::default(),
@@ -2320,7 +2320,7 @@ fn reading_one_member_of_a_call_reads_its_output_alone() {
         .unwrap(),
     );
     let b = {
-        let mut b = DtnBundleMember::new(number_and_integer(), &slot_id("b")).unwrap();
+        let mut b = HirBundleMember::new(number_and_integer(), &slot_id("b")).unwrap();
         b.bundle.connect(call.output_pin().unwrap()).unwrap();
         graph.add_node(b)
     };
@@ -2341,13 +2341,13 @@ fn reading_one_member_of_a_call_reads_its_output_alone() {
 /// outputs, and its interface.
 fn reads_b() -> (Callee, Interface) {
     let only_b = Bundle::new(vec![member("b", DataType::INTEGER)], false).unwrap();
-    let mut graph = DataGraph::new();
-    let parameter = graph.add_node(DtnParameterDyn::new(
+    let mut graph = HirGraph::new();
+    let parameter = graph.add_node(HirParameterDyn::new(
         0,
         DataType::Slot(SlotType::bundle(only_b.clone())),
     ));
     let b = {
-        let mut b = DtnBundleMember::new(only_b, &slot_id("b")).unwrap();
+        let mut b = HirBundleMember::new(only_b, &slot_id("b")).unwrap();
         b.bundle.connect(parameter).unwrap();
         graph.add_node(b)
     };
@@ -2373,9 +2373,9 @@ fn reads_b() -> (Callee, Interface) {
 #[test]
 fn a_bundle_with_an_extra_member_plugs_into_a_slot_asking_fewer() {
     let (scene, interface) = reads_b();
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let pair = add_pair(&mut graph);
-    let mut call = DtnCall::new(
+    let mut call = HirCall::new(
         "reads b",
         &interface,
         &BoundTypes::default(),
@@ -2388,7 +2388,7 @@ fn a_bundle_with_an_extra_member_plugs_into_a_slot_asking_fewer() {
     let call = graph.add_node(call);
     graph.set_output(call.output_pin().unwrap());
 
-    let mut asks_more = DtnBundleMember::new(number_and_integer(), &slot_id("a")).unwrap();
+    let mut asks_more = HirBundleMember::new(number_and_integer(), &slot_id("a")).unwrap();
     let fewer = OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), only_b);
     assert!(asks_more.bundle.connect(fewer).is_err());
 
@@ -2431,15 +2431,15 @@ fn a_nested_bundle_flattens_by_member_path() {
         false,
     )
     .unwrap();
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let pair = add_pair(&mut graph);
     let outer = {
-        let mut outer = DtnBundle::new(pair_and_c);
+        let mut outer = HirBundle::new(pair_and_c);
         outer.input_pin("pair").unwrap().connect(pair).unwrap();
         outer
             .input_pin("c")
             .unwrap()
-            .connect(graph.add_node(DtnConstant::new(NumberValue(3.0))))
+            .connect(graph.add_node(HirConstant::new(NumberValue(3.0))))
             .unwrap();
         graph.add_node(outer)
     };
@@ -2474,11 +2474,11 @@ fn a_bundle_parameters_parts_play_their_members_roles() {
         false,
     )
     .unwrap();
-    let mut graph = DataGraph::new();
+    let mut graph = HirGraph::new();
     let parameter =
         graph.add_parameter_dyn("clock", DataType::Slot(SlotType::bundle(clock.clone())));
     let other = {
-        let mut other = DtnBundleMember::new(clock, &slot_id("other")).unwrap();
+        let mut other = HirBundleMember::new(clock, &slot_id("other")).unwrap();
         other.bundle.connect(parameter).unwrap();
         graph.add_node(other)
     };

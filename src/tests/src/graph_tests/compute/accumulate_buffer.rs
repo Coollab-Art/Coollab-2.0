@@ -7,8 +7,8 @@
 
 use crate::Result;
 use crate::graph_tests::one_invocation_per_pixel;
-use compiler::data_graph::*;
-use compiler::gpu_helpers::DtnAllInOneComputePass;
+use compiler::hir_graph::*;
+use compiler::gpu_helpers::HirAllInOneComputePass;
 use compiler::gpu_helpers::TextureReads;
 use compiler::ir::*;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
@@ -17,8 +17,8 @@ use slots::{Encoding, FloatWidth};
 
 const VALUE_COUNT: i64 = 64;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let values = zeroed_values(&mut graph)?;
     let ramp = dispatch_adding_into(&mut graph, ADD_RAMP_WGSL, values)?;
     let striped_ramp = dispatch_adding_into(&mut graph, ADD_STRIPES_WGSL, ramp)?;
@@ -28,21 +28,21 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// `VALUE_COUNT` zeroed `f32`s.
-fn zeroed_values(graph: &mut DataGraph) -> Result<OutputPin<TypedAtConstruction>> {
-    let values = DtnZeroedBuffer::new(
+fn zeroed_values(graph: &mut HirGraph) -> Result<OutputPin<TypedAtConstruction>> {
+    let values = HirZeroedBuffer::new(
         Encoding::Number(FloatWidth::F32),
-        BufferLengthSlot::count(graph.add_node(DtnConstant::new(IntegerValue(VALUE_COUNT)))),
+        BufferLengthSlot::count(graph.add_node(HirConstant::new(IntegerValue(VALUE_COUNT)))),
     )?;
     Ok(graph.add_node(values))
 }
 
 /// `values` drawn as column bands, one invocation per pixel.
 fn draw(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     values: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let render_size = graph.render_size();
-    let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
+    let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
     pass.output_size()?.connect(render_size);
     one_invocation_per_pixel(graph, &mut pass, render_size);
     pass.input_pin("values")?.connect(values)?;
@@ -52,13 +52,13 @@ fn draw(
 /// One dispatch of `wgsl` over every value, adding to `values` - the
 /// buffer it writes.
 fn dispatch_adding_into(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     wgsl: &str,
     values: impl IntoOutputPin,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut pass = DtnAllInOneComputePass::new(wgsl, TextureReads::NONE)?;
+    let mut pass = HirAllInOneComputePass::new(wgsl, TextureReads::NONE)?;
     pass.invocation_count_x
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(VALUE_COUNT))));
+        .connect(graph.add_node(HirConstant::new(IntegerValue(VALUE_COUNT))));
     pass.input_pin("values")?.connect(values)?;
     graph.add_node(pass).output_pin_named("values")
 }

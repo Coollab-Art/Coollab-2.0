@@ -3,7 +3,7 @@ use realfft::{RealFftPlanner, RealToComplex};
 
 /// The magnitudes of a buffer's FFT, `output_bin_count` of them, in F32.
 /// One column at a time: a Table's columns each get their own
-/// (`DtnForEachColumn`).
+/// (`HirForEachColumn`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpFft {
     pub audio: InputPin<DtyBuffer<DtyNumber>>,

@@ -1,12 +1,12 @@
 //! The only test where a **mesh pass samples a texture** - so the only one where
-//! `DtnMeshPass::new` reflects a texture/sampler bind group *and* vertex
+//! `HirMeshPass::new` reflects a texture/sampler bind group *and* vertex
 //! attributes out of the same shader pair.
 
 use crate::Result;
 use crate::graph_tests::load_horizontal_pattern;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
-use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
+use compiler::gpu_helpers::{HirInitialColorAttachment, HirMeshPass};
 use compiler::ir::*;
 use runtime::operations::{
     prelude::{IndexData, MipmapMode, SamplerFilter},
@@ -15,8 +15,8 @@ use runtime::operations::{
 use slots::prelude::*;
 use slots::{Accepts, Encoding};
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     let vertices = vec![
         -0.5f32, -0.5, 0.0, 1.0, // bottom left (pos, uv)
@@ -28,29 +28,29 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     // Textured geometry can minify, so it wants the mip chain.
     let sampler = {
-        let mut sampler = DtnSampler::new();
-        let linear = graph.add_node(DtnConstant::new(SamplerFilter::Linear));
+        let mut sampler = HirSampler::new();
+        let linear = graph.add_node(HirConstant::new(SamplerFilter::Linear));
         sampler.magnification.connect(linear);
         sampler.minification.connect(linear);
         sampler
             .mipmap_mode
-            .connect(graph.add_node(DtnConstant::new(MipmapMode::Linear)));
+            .connect(graph.add_node(HirConstant::new(MipmapMode::Linear)));
         graph.add_node(sampler)
     };
 
     let render_size = graph.render_size();
 
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
+            .connect(graph.add_node(HirConstant::new(ColorValue::new(0.1, 0.1, 0.1, 1.0))));
         graph.add_node(attachment)
     };
 
     let mesh_pass = {
-        let mut pass = DtnMeshPass::new(
+        let mut pass = HirMeshPass::new(
             VERTEX_WGSL,
             FRAGMENT_WGSL,
             TextureReads::All(Accepts::only(Encoding::SRGB_U8_STRAIGHT)),

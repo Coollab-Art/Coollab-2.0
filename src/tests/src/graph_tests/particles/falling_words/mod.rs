@@ -7,10 +7,10 @@
 //! Table's layout forever.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -23,13 +23,13 @@ use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let (words, table) = words(&mut graph)?;
     let gravity = rule(1, include_str!("../rules/gravity.clbparticlerule"))?;
     let drag = rule(2, include_str!("../rules/drag.clbparticlerule"))?;
     let particles = {
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![gravity, drag],
@@ -42,14 +42,14 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             MinRateFrom::Rules,
         )?;
         system.population()?.connect(words)?;
-        let strength = graph.add_node(DtnConstant::new(NumberValue(9.81)));
+        let strength = graph.add_node(HirConstant::new(NumberValue(9.81)));
         system
             .rule_input(
                 &UiNodePath::of_ui_node(NodeId::new(0, 1)),
                 &SlotId::new("strength")?,
             )?
             .connect(strength)?;
-        let down = graph.add_node(DtnConstantDyn::new(Value::Direction2D(Direction2DValue(
+        let down = graph.add_node(HirConstantDyn::new(Value::Direction2D(Direction2DValue(
             DVec2::new(0.0, -1.0),
         ))));
         system
@@ -58,7 +58,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                 &SlotId::new("direction")?,
             )?
             .connect(down)?;
-        let amount = graph.add_node(DtnConstant::new(NumberValue(0.5)));
+        let amount = graph.add_node(HirConstant::new(NumberValue(0.5)));
         system
             .rule_input(
                 &UiNodePath::of_ui_node(NodeId::new(0, 2)),
@@ -70,7 +70,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
@@ -90,7 +90,7 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
 }
 
 /// `CSV` parsed into a Table, and its type.
-fn words(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+fn words(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |id: &str, kind| -> Result<Member> {
         Ok(Member {
             id: SlotId::new(id)?,
@@ -106,10 +106,10 @@ fn words(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         ],
         vec![],
     )?;
-    let mut parse = DtnParseCsv::new(table.clone())?;
+    let mut parse = HirParseCsv::new(table.clone())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
     Ok((graph.add_node(parse), table))
 }
 

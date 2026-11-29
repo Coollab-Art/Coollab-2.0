@@ -7,7 +7,7 @@
 //! scene.
 
 use compiler::BoundSlots;
-use compiler::data_graph::DataGraph;
+use compiler::hir_graph::HirGraph;
 use coollab_formats::{BuiltInSource, EntryKind, ParticleRuleText};
 use image_file::ImageSource;
 use isf::IsfSource;
@@ -312,7 +312,7 @@ impl SceneFormat for SceneCopySource<FileOnDisk> {
         scene_name: &str,
         bound: &BoundSlots,
         task: &TaskContext,
-    ) -> Result<(DataGraph, Vec<Error>)> {
+    ) -> Result<(HirGraph, Vec<Error>)> {
         match self {
             SceneCopySource::Isf(isf) => isf.build_graph(scene_name, bound, task).await,
             SceneCopySource::Image(image) => image.build_graph(scene_name, bound, task).await,

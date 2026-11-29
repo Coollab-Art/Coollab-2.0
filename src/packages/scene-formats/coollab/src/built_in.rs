@@ -1,4 +1,4 @@
-//! Scenes defined in Rust, each a DataNode of `compiler` built against what
+//! Scenes defined in Rust, each a HirNode of `compiler` built against what
 //! its placement binds (the table operations - Keep the first rows, Sort,
 //! Filter, Add columns - work on any Table, and so does the sprite renderer,
 //! drawing its rows; Image pixels makes a Table of an image's pixels; Every
@@ -19,10 +19,10 @@
 mod events;
 
 use compiler::BoundSlots;
-use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
-use compiler::image::{DtnImagePixels, KeepPixelsBy};
-use compiler::particles::{DtnParticleSprites, SpriteShape};
-use compiler::table::{DtnAddColumns, DtnFilterRows, DtnKeepFirstRows, DtnSortRows};
+use compiler::hir_graph::{HirGraph, HirNode, ErasedHirNode};
+use compiler::image::{HirImagePixels, KeepPixelsBy};
+use compiler::particles::{HirParticleSprites, SpriteShape};
+use compiler::table::{HirAddColumns, HirFilterRows, HirKeepFirstRows, HirSortRows};
 use scene_format::{EntryMetadata, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::EditingSpec;
@@ -53,7 +53,7 @@ pub enum Audience {
 }
 
 /// A scene this build defines in Rust: what the library lists it as, its
-/// interface, and the DataNode it is for what a placement binds.
+/// interface, and the HirNode it is for what a placement binds.
 pub struct BuiltInScene {
     /// What a project names it by: never changed once released, or the
     /// projects naming it no longer find it.
@@ -72,7 +72,7 @@ pub struct BuiltInScene {
     pub audience: Audience,
     /// Its input pins are named as the interface's inputs, its outputs in
     /// the interface's order; each function picked for it, it calls.
-    data_node: fn(&BoundSlots) -> Result<Box<dyn ErasedDataNode>>,
+    hir_node: fn(&BoundSlots) -> Result<Box<dyn ErasedHirNode>>,
 }
 
 const KEEP_FIRST_ROWS: BuiltInScene = BuiltInScene {
@@ -83,8 +83,8 @@ const KEEP_FIRST_ROWS: BuiltInScene = BuiltInScene {
     interface: keep_first_rows_interface,
     quick_fixes: &[],
     audience: Audience::Users,
-    data_node: |bound| {
-        Ok(Box::new(DtnKeepFirstRows::new(bound_table(
+    hir_node: |bound| {
+        Ok(Box::new(HirKeepFirstRows::new(bound_table(
             bound, "table",
         )?)))
     },
@@ -98,7 +98,7 @@ const SORT: BuiltInScene = BuiltInScene {
     interface: sort_interface,
     quick_fixes: &[],
     audience: Audience::Users,
-    data_node: |bound| Ok(Box::new(DtnSortRows::new(bound_table(bound, "table")?))),
+    hir_node: |bound| Ok(Box::new(HirSortRows::new(bound_table(bound, "table")?))),
 };
 
 const FILTER: BuiltInScene = BuiltInScene {
@@ -109,9 +109,9 @@ const FILTER: BuiltInScene = BuiltInScene {
     interface: filter_interface,
     quick_fixes: &[],
     audience: Audience::Users,
-    data_node: |bound| {
+    hir_node: |bound| {
         let predicate = bound.picked_function(&SlotId::new("predicate")?)?;
-        Ok(Box::new(DtnFilterRows::new(
+        Ok(Box::new(HirFilterRows::new(
             bound_table(bound, "table")?,
             predicate,
         )?))
@@ -126,8 +126,8 @@ const ADD_COLUMNS: BuiltInScene = BuiltInScene {
     interface: add_columns_interface,
     quick_fixes: &[],
     audience: Audience::Users,
-    data_node: |bound| {
-        Ok(Box::new(DtnAddColumns::new(
+    hir_node: |bound| {
+        Ok(Box::new(HirAddColumns::new(
             bound_table(bound, "table")?,
             bound_table(bound, "added")?,
         )?))
@@ -142,7 +142,7 @@ const IMAGE_PIXELS: BuiltInScene = BuiltInScene {
     interface: image_pixels_interface,
     quick_fixes: &[],
     audience: Audience::Users,
-    data_node: |_| Ok(Box::new(DtnImagePixels::new()?)),
+    hir_node: |_| Ok(Box::new(HirImagePixels::new()?)),
 };
 
 const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
@@ -153,8 +153,8 @@ const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
     interface: particle_sprites_interface,
     quick_fixes: &[],
     audience: Audience::Users,
-    data_node: |bound| {
-        Ok(Box::new(DtnParticleSprites::new(bound_table(
+    hir_node: |bound| {
+        Ok(Box::new(HirParticleSprites::new(bound_table(
             bound,
             PARTICLES_INPUT,
         )?)?))
@@ -218,9 +218,9 @@ impl BuiltInScene {
         (self.interface)()
     }
 
-    /// Its DataNode, for what a placement binds (`data_node`).
-    pub(crate) fn data_node(&self, bound: &BoundSlots) -> Result<Box<dyn ErasedDataNode>> {
-        (self.data_node)(bound)
+    /// Its HirNode, for what a placement binds (`hir_node`).
+    pub(crate) fn hir_node(&self, bound: &BoundSlots) -> Result<Box<dyn ErasedHirNode>> {
+        (self.hir_node)(bound)
     }
 
     /// What it says of itself.
@@ -259,21 +259,21 @@ impl SceneFormat for BuiltInSource {
         Ok((self.scene()?.interface()?, Vec::new()))
     }
 
-    /// One parameter per input, each wired into the DataNode's input pin
+    /// One parameter per input, each wired into the HirNode's input pin
     /// of its id; its outputs are the graph's.
     async fn build_graph(
         &self,
         scene_name: &str,
         bound: &BoundSlots,
         _: &TaskContext,
-    ) -> Result<(DataGraph, Vec<Error>)> {
+    ) -> Result<(HirGraph, Vec<Error>)> {
         let scene = self.scene()?;
         let interface = scene.interface()?;
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
-        let mut node = scene.data_node(bound)?;
+        let mut node = scene.hir_node(bound)?;
         node.set_label(scene_name.to_owned());
-        // An input playing an inherited role is no parameter: the DataNode
+        // An input playing an inherited role is no parameter: the HirNode
         // asks its graph for that role itself.
         for (input, parameter) in interface.positional_inputs().zip(parameters) {
             node.input_pin(input.contract.id.as_str())?
@@ -324,7 +324,7 @@ fn keep_first_rows_interface() -> Result<Interface> {
         Accepts::only(Encoding::Integer(IntWidth::I64)),
     ))
     .with_default(
-        Value::Integer(DtnKeepFirstRows::DEFAULT_COUNT),
+        Value::Integer(HirKeepFirstRows::DEFAULT_COUNT),
         EditingSpec::default(),
     );
     Ok(Interface {
@@ -371,7 +371,7 @@ fn filter_interface() -> Result<Interface> {
     let kept = as_modifier_output(OutputSlotContract::same_as(SlotId::new("kept")?, &table));
     let predicate = FunctionSlot::new(
         SlotId::new("predicate")?,
-        DtnFilterRows::predicate_constraint()?,
+        HirFilterRows::predicate_constraint()?,
     );
     Ok(Interface {
         inputs: vec![InputSlot::new(table)],
@@ -402,7 +402,7 @@ fn image_pixels_interface() -> Result<Interface> {
     let image = InputSlot::new(InputSlotContract::new(
         SlotId::new("image")?,
         LeafType::COLOR_IMAGE,
-        DtnImagePixels::image_accepts(),
+        HirImagePixels::image_accepts(),
     ));
     let keep_by = InputSlot::new(InputSlotContract::new(
         SlotId::new("keep_by")?,
@@ -420,7 +420,7 @@ fn image_pixels_interface() -> Result<Interface> {
         Accepts::only(Encoding::Number(FloatWidth::F64)),
     ))
     .with_default(
-        Value::Number(DtnImagePixels::DEFAULT_THRESHOLD),
+        Value::Number(HirImagePixels::DEFAULT_THRESHOLD),
         EditingSpec::default(),
     );
     let stride = InputSlot::new(InputSlotContract::new(
@@ -429,12 +429,12 @@ fn image_pixels_interface() -> Result<Interface> {
         Accepts::only(Encoding::Integer(IntWidth::I64)),
     ))
     .with_default(
-        Value::Integer(DtnImagePixels::DEFAULT_STRIDE),
+        Value::Integer(HirImagePixels::DEFAULT_STRIDE),
         EditingSpec::default(),
     );
     Ok(Interface {
         inputs: vec![image, keep_by, threshold, stride],
-        outputs: vec![OutputSlot::new(DtnImagePixels::output_contract()?)],
+        outputs: vec![OutputSlot::new(HirImagePixels::output_contract()?)],
         functions: Vec::new(),
     })
 }
@@ -452,7 +452,7 @@ fn particle_sprites_interface() -> Result<Interface> {
         Accepts::only(Encoding::Normalized(NormalizedWidth::F64)),
     ))
     .with_default(
-        Value::Normalized(DtnParticleSprites::DEFAULT_HARDNESS),
+        Value::Normalized(HirParticleSprites::DEFAULT_HARDNESS),
         EditingSpec::default(),
     );
     let shape = InputSlot::new(InputSlotContract::new(
@@ -466,8 +466,8 @@ fn particle_sprites_interface() -> Result<Interface> {
     );
     let image = OutputSlotContract::new(
         SlotId::new("image")?,
-        LeafType::storing(&DtnParticleSprites::IMAGE_ENCODING, Shape::Image),
-        Produces::Fixed(DtnParticleSprites::IMAGE_ENCODING),
+        LeafType::storing(&HirParticleSprites::IMAGE_ENCODING, Shape::Image),
+        Produces::Fixed(HirParticleSprites::IMAGE_ENCODING),
     )
     .with_role(Role::Archetype(ArchetypePart::RendererOutput));
     Ok(Interface {
@@ -491,9 +491,9 @@ fn particle_sprites_interface() -> Result<Interface> {
 mod test_scenes {
     use super::{Audience, BuiltInScene, any_table, bound_table};
     use compiler::BoundSlots;
-    use compiler::data_graph::ErasedDataNode;
-    use compiler::ir::{DtnCompareNumbers, DtnMathExpression};
-    use compiler::table::DtnCallOnEachRow;
+    use compiler::hir_graph::ErasedHirNode;
+    use compiler::ir::{HirCompareNumbers, HirMathExpression};
+    use compiler::table::HirCallOnEachRow;
     use runtime::operations::Comparison;
     use slots::{
         Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
@@ -532,7 +532,7 @@ mod test_scenes {
         interface: on_each_row_interface,
         quick_fixes: &[],
         audience: Audience::Tests,
-        data_node: on_each_row,
+        hir_node: on_each_row,
     };
 
     pub const DOUBLE_X: BuiltInScene = BuiltInScene {
@@ -543,7 +543,7 @@ mod test_scenes {
         interface: || doubling_interface("x"),
         quick_fixes: &[],
         audience: Audience::Tests,
-        data_node: |_| Ok(Box::new(DtnMathExpression::new("{x} * 2.0"))),
+        hir_node: |_| Ok(Box::new(HirMathExpression::new("{x} * 2.0"))),
     };
 
     pub const DOUBLE_Z: BuiltInScene = BuiltInScene {
@@ -554,7 +554,7 @@ mod test_scenes {
         interface: || doubling_interface("z"),
         quick_fixes: &[],
         audience: Audience::Tests,
-        data_node: |_| Ok(Box::new(DtnMathExpression::new("{z} * 2.0"))),
+        hir_node: |_| Ok(Box::new(HirMathExpression::new("{z} * 2.0"))),
     };
 
     pub const X_GREATER_THAN_Y: BuiltInScene = BuiltInScene {
@@ -565,7 +565,7 @@ mod test_scenes {
         interface: x_greater_than_y_interface,
         quick_fixes: &[],
         audience: Audience::Tests,
-        data_node: |_| Ok(Box::new(DtnCompareNumbers::new(Comparison::Greater))),
+        hir_node: |_| Ok(Box::new(HirCompareNumbers::new(Comparison::Greater))),
     };
 
     /// A stand-in for the Sample Image quick fix, which no build has yet:
@@ -579,7 +579,7 @@ mod test_scenes {
         interface: sample_image_interface,
         quick_fixes: &[QuickFix::SampleImage],
         audience: Audience::Tests,
-        data_node: |_| Err(unsupported_error!("the Sample Image stand-in of the tests")),
+        hir_node: |_| Err(unsupported_error!("the Sample Image stand-in of the tests")),
     };
 
     fn number() -> LeafType {
@@ -609,9 +609,9 @@ mod test_scenes {
         })
     }
 
-    fn on_each_row(bound: &BoundSlots) -> Result<Box<dyn ErasedDataNode>> {
+    fn on_each_row(bound: &BoundSlots) -> Result<Box<dyn ErasedHirNode>> {
         let function = bound.picked_function(&SlotId::new("function")?)?;
-        Ok(Box::new(DtnCallOnEachRow::new(
+        Ok(Box::new(HirCallOnEachRow::new(
             bound_table(bound, "table")?,
             function,
         )?))
@@ -659,9 +659,9 @@ mod test_scenes {
 mod tests {
     use super::*;
     use compiler::ir::UpdateRate;
-    use compiler::ir::{DtnConstant, DtnConstantDyn};
+    use compiler::ir::{HirConstant, HirConstantDyn};
     use compiler::pin::InputPinGroup;
-    use compiler::table::DtnLoadCsv;
+    use compiler::table::HirLoadCsv;
     use scene_format::{CallableScene, SceneHashes, SceneId};
     use slots::prelude::{BoolValue, IntegerValue, PathValue, TextValue, Value};
     use slots::{Member, SlotType};
@@ -692,13 +692,13 @@ mod tests {
         }
     }
 
-    /// A built-in declares its inputs apart from its DataNode's pins: each
+    /// A built-in declares its inputs apart from its HirNode's pins: each
     /// positional input names a pin, at the same default, or the scene's
     /// parameters wire nothing and the implicit renderer, plugging the
-    /// DataNode's defaults, draws at others than the library shows. Filter
-    /// is left out: its DataNode needs a scene picked for its predicate.
+    /// HirNode's defaults, draws at others than the library shows. Filter
+    /// is left out: its HirNode needs a scene picked for its predicate.
     #[test]
-    fn each_input_of_a_built_in_scene_is_a_pin_of_its_data_node_at_its_default() {
+    fn each_input_of_a_built_in_scene_is_a_pin_of_its_hir_node_at_its_default() {
         let shipped = built_in_scenes()
             .iter()
             .filter(|scene| scene.audience == Audience::Users);
@@ -720,7 +720,7 @@ mod tests {
                     })
                     .unwrap(),
             );
-            let node = scene.data_node(&bound).unwrap();
+            let node = scene.hir_node(&bound).unwrap();
             let pins = node.input_pins();
             for input in interface.positional_inputs() {
                 let id = input.contract.id.as_str();
@@ -799,7 +799,7 @@ mod tests {
             source,
         );
         let interface = scene.interface().unwrap().clone();
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let table = {
             let table_type = Table::new(
                 vec![Member {
@@ -810,8 +810,8 @@ mod tests {
                 vec![],
             )
             .unwrap();
-            let path = graph.add_node(DtnConstant::new(PathValue::new("rows.csv")));
-            let mut load = DtnLoadCsv::new(table_type).unwrap();
+            let path = graph.add_node(HirConstant::new(PathValue::new("rows.csv")));
+            let mut load = HirLoadCsv::new(table_type).unwrap();
             load.path.connect(path);
             graph.add_node(load)
         };
@@ -832,7 +832,7 @@ mod tests {
                 .unwrap();
         }
         for (input, value) in values {
-            let value = graph.add_node(DtnConstantDyn::new(value));
+            let value = graph.add_node(HirConstantDyn::new(value));
             call.input_pin(input).unwrap().connect(value).unwrap();
         }
         let call = graph.add_node(call);

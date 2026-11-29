@@ -4,23 +4,23 @@
 //! burning out to white, and the midtones are darker and more contrasted.
 
 use crate::Result;
-use compiler::data_graph::*;
-use compiler::image::DtnLoadImage;
+use compiler::hir_graph::*;
+use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::FilePixels;
 use slots::prelude::*;
 use slots::{Encoding, RadianceToColor, LeafType};
 use std::path::Path;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     let photo =
         {
-            let mut photo = DtnLoadImage::new();
+            let mut photo = HirLoadImage::new();
             photo.pixels = FilePixels::Radiance;
             photo.path.connect(
-                graph.add_node(DtnConstant::new(PathValue::new(
+                graph.add_node(HirConstant::new(PathValue::new(
                     Path::new(env!("CARGO_MANIFEST_DIR"))
                         .join("src/model_tests/spruit_sunrise_1k_HDR.hdr"),
                 ))),
@@ -28,11 +28,11 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             graph.add_node(photo)
         };
     let tonemapped = {
-        let mut tonemapped = DtnConvertImage::new();
+        let mut tonemapped = HirConvertImage::new();
         tonemapped.image.connect(photo)?;
         tonemapped
             .target
-            .connect(graph.add_node(DtnConstant::new(ImageEncodingValue(
+            .connect(graph.add_node(HirConstant::new(ImageEncodingValue(
                 Encoding::SRGB_U8_STRAIGHT,
             ))));
         tonemapped.losses.radiance = Some(RadianceToColor::Tonemap);

@@ -9,8 +9,8 @@
 
 mod buffer_reads;
 mod compile;
-mod dtn_isf_render_size_expression;
-mod dtn_side_by_side;
+mod hir_isf_render_size_expression;
+mod hir_side_by_side;
 mod glsl_transforms;
 mod inputs;
 mod interface;
@@ -20,6 +20,6 @@ mod pass_shaders;
 mod shader_code;
 mod source;
 
-pub use dtn_side_by_side::DtnSideBySide;
+pub use hir_side_by_side::HirSideBySide;
 pub use parse::{ParsedIsf, parse_isf};
 pub use source::IsfSource;

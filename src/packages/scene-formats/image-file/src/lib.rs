@@ -3,9 +3,9 @@
 //! an interface (`208-Project Assets.md`).
 
 use compiler::BoundSlots;
-use compiler::data_graph::DataGraph;
-use compiler::image::DtnLoadImage;
-use compiler::ir::DtnConstant;
+use compiler::hir_graph::HirGraph;
+use compiler::image::HirLoadImage;
+use compiler::ir::HirConstant;
 use runtime::operations::image_file_extensions;
 use runtime::operations::prelude::FilePixels;
 use scene_format::{EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
@@ -80,10 +80,10 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         scene_name: &str,
         _: &BoundSlots,
         _: &TaskContext,
-    ) -> Result<(DataGraph, Vec<Error>)> {
-        let mut graph = DataGraph::new();
-        let path = graph.add_node(DtnConstant::new(PathValue::new(self.image.path.clone())));
-        let mut load = DtnLoadImage::new();
+    ) -> Result<(HirGraph, Vec<Error>)> {
+        let mut graph = HirGraph::new();
+        let path = graph.add_node(HirConstant::new(PathValue::new(self.image.path.clone())));
+        let mut load = HirLoadImage::new();
         load.label = Some(scene_name.to_owned());
         load.content_hash = self.image.content_hash;
         load.pixels = pixels_of_format(&self.image.path);

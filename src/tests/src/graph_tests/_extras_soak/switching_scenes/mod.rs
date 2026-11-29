@@ -4,8 +4,8 @@
 
 use crate::Result;
 use crate::graph_tests::switcher::selects_scene;
-use compiler::data_graph::ErasedDataNode;
+use compiler::hir_graph::ErasedHirNode;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     selects_scene::test()
 }

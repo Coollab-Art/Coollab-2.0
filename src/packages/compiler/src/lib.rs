@@ -1,7 +1,7 @@
-//! The app-agnostic compiler: it turns a graph of DataNodes into the `Module` the
+//! The app-agnostic compiler: it turns a graph of HirNodes into the `Module` the
 //! `runtime` crate runs. A pure backend: it
-//! takes a `DataGraph` and knows no scene format - the ISF and Shadertoy
-//! importers are the `isf` and `shadertoy` crates, built on the DataNode
+//! takes a `HirGraph` and knows no scene format - the ISF and Shadertoy
+//! importers are the `isf` and `shadertoy` crates, built on the HirNode
 //! vocabulary this crate exports. Nothing in this crate knows about Coollab;
 //! the app-specific side (the scene library, the graph the user authors) is
 //! `coollab-scenes` and `coollab-formats`.
@@ -10,11 +10,11 @@
 //!
 //! ```text
 //!                     compiler                      |            runtime
-//! DataGraph --expand--> IrGraph --codegen--> Module --instantiate--> Simulation
+//! HirGraph --expand--> IrGraph --codegen--> Module --instantiate--> Simulation
 //! ```
 //!
-//! **expand** turns a DataNode into IrNodes in an `IrGraph` (a composite becomes
-//! atomics) - that is what `graph.add_node(node)` does, for every DataNode;
+//! **expand** turns a HirNode into IrNodes in an `IrGraph` (a composite becomes
+//! atomics) - that is what `graph.add_node(node)` does, for every HirNode;
 //! **codegen** turns one built graph into a `Function` of the `Module`;
 //! **`compile_unit`** is the composition, run once per unit, and the only way
 //! to a module (codegen is not exported): it runs the passes between the two
@@ -24,38 +24,38 @@
 //! root - through `compile_root`, which first fits its image to the render
 //! size - and each
 //! [`Callee`] the root reaches - a gated container's body, a scene a
-//! `DtnCall` places - each built, then compiled on its own, in a task of its
+//! `HirCall` places - each built, then compiled on its own, in a task of its
 //! own, and linked in as a function the caller calls. Expansion is
-//! synchronous, so any DataNode can be added anywhere; the asynchrony is
+//! synchronous, so any HirNode can be added anywhere; the asynchrony is
 //! codegen's, which starts every callee before awaiting any. **Compilation
 //! ends at the module** - instantiation is the runtime's side, not a compiler
 //! phase.
 //!
-//! DataNodes come in four families:
+//! HirNodes come in four families:
 //! - `ir::ir_nodes` - the atomics, one per `IrNode` variant, mirroring
 //!   `runtime`'s `operations`. These *are* the IR.
 //! - `gpu_helpers` / `image` - composites standing for a piece of GPU rendering
-//!   plumbing (`DtnFullscreenPass`, `DtnMeshPass`, `DtnInitialColorAttachment`,
-//!   ...) or for an image-domain operation (`DtnLoadImage`,
-//!   `DtnSquareRenderSize`). They expand away.
+//!   plumbing (`HirFullscreenPass`, `HirMeshPass`, `HirInitialColorAttachment`,
+//!   ...) or for an image-domain operation (`HirLoadImage`,
+//!   `HirSquareRenderSize`). They expand away.
 //! - `renderer_3d` / `text` - composites standing for a whole renderer. They
 //!   expand away too.
-//! - `table` - composites over a Table's columns (`DtnForEachColumn`, and
-//!   the table operations `DtnKeepFirstRows`, `DtnSortRows`, `DtnFilterRows`,
-//!   `DtnAddColumns`), unrolled per column as they expand, each built
+//! - `table` - composites over a Table's columns (`HirForEachColumn`, and
+//!   the table operations `HirKeepFirstRows`, `HirSortRows`, `HirFilterRows`,
+//!   `HirAddColumns`), unrolled per column as they expand, each built
 //!   against the Table it is given, whatever its columns, and
-//!   `DtnCallOnEachRow`, a function picked for a function slot called per
+//!   `HirCallOnEachRow`, a function picked for a function slot called per
 //!   row. An operation choosing rows chooses them once, as indices, then
-//!   gathers each column at them (`DtnGatherElements`).
+//!   gathers each column at them (`HirGatherElements`).
 //!
 //! A scene - an ISF, an image file - is not a composite: its format builds
-//! its graph, a `DataGraph`, which compiles to a `Module` of its own, once -
+//! its graph, a `HirGraph`, which compiles to a `Module` of its own, once -
 //! once per [`BoundSlots`]: the types its generic inputs are bound to, the
-//! scenes picked for its function slots - and a `DtnCall`
+//! scenes picked for its function slots - and a `HirCall`
 //! placing it links that module in, each call keeping its own state; a
-//! `DtnForEachRow` calls it once per row of a Table, each row keeping its
-//! own. A DataNode generating code it must compile (`DtnShadertoy`'s GLSL,
-//! `DtnSideBySide`'s ISF) is a call too, of a [`Callee`] of its own, so that
+//! `HirForEachRow` calls it once per row of a Table, each row keeping its
+//! own. A HirNode generating code it must compile (`HirShadertoy`'s GLSL,
+//! `HirSideBySide`'s ISF) is a call too, of a [`Callee`] of its own, so that
 //! build runs in a task rather than within `expand`.
 //!
 //! `shader_interface` is what connects the two halves: it reflects a
@@ -68,7 +68,7 @@
 //! `135-Dtn Nodes and Compiler Phases.md`, and `145-Compiler Crate Merge.md`
 //! (why one crate, and why the module tree is shaped this way).
 
-// So the absolute `::compiler::` paths the `DataNode` derive emits
+// So the absolute `::compiler::` paths the `HirNode` derive emits
 // resolve here too, not only in the crates that depend on us.
 extern crate self as compiler;
 
@@ -87,7 +87,7 @@ mod test_utils;
 mod uniform_field;
 mod wgsl_composer;
 
-pub mod data_graph;
+pub mod hir_graph;
 pub mod gpu_helpers;
 pub mod image;
 pub mod ir;

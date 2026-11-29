@@ -4,8 +4,8 @@
 //! `303-Every and Flip Flop.md`.
 
 use super::{Audience, BuiltInScene};
-use compiler::data_graph::{DataGraph, ErasedDataNode};
-use compiler::ir::{DtnConvertTo, DtnEventWhen, DtnMathExpression, StateSpec};
+use compiler::hir_graph::{HirGraph, ErasedHirNode};
+use compiler::ir::{HirConvertTo, HirEventWhen, HirMathExpression, StateSpec};
 use compiler::pin::{InputPinGroup, OutputPin};
 use runtime::operations::prelude::*;
 use slots::prelude::{BoolValue, DurationValue, EventValue, NumberValue, Value};
@@ -25,7 +25,7 @@ pub(super) const EVERY: BuiltInScene = BuiltInScene {
     interface: every_interface,
     quick_fixes: &[],
     audience: Audience::Users,
-    data_node: |_| every(),
+    hir_node: |_| every(),
 };
 
 pub(super) const FLIP_FLOP: BuiltInScene = BuiltInScene {
@@ -36,7 +36,7 @@ pub(super) const FLIP_FLOP: BuiltInScene = BuiltInScene {
     interface: flip_flop_interface,
     quick_fixes: &[],
     audience: Audience::Users,
-    data_node: |_| flip_flop(),
+    hir_node: |_| flip_flop(),
 };
 
 const DEFAULT_PERIOD_IN_SECONDS: f64 = 1.0;
@@ -64,8 +64,8 @@ fn every_interface() -> Result<Interface> {
 /// Counts the periods the time is into, and fires when the count is not
 /// the one the last step kept: on the first step (the state is seeded
 /// below any count), at each new period, and on a jump of the time.
-fn every() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+fn every() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let time = graph.role_parameter(&InheritedRole::Clock(ClockRole::CurrentTime));
     let time = in_seconds(&mut graph, DataType::TIME_POINT, time)?;
     let period = {
@@ -76,7 +76,7 @@ fn every() -> Result<Box<dyn ErasedDataNode>> {
     };
     let count = {
         // A period of 0 or less fires at the shortest one a step can tell.
-        let mut count = DtnMathExpression::new("floor({time} / max({period}, 0.001))");
+        let mut count = HirMathExpression::new("floor({time} / max({period}, 0.001))");
         count.input_pin("time")?.connect(time)?;
         count.input_pin("period")?.connect(period)?;
         graph.add_node(count)
@@ -84,12 +84,12 @@ fn every() -> Result<Box<dyn ErasedDataNode>> {
     let state = StateSpec::<DtyNumber>::new(
         StateId::named("period count"),
         NonZeroUsize::MIN,
-        DataGraph::of_constant(Value::Number(NumberValue(-1.0))),
+        HirGraph::of_constant(Value::Number(NumberValue(-1.0))),
     );
     let previous = state.read(&mut graph, 1);
     state.write(&mut graph, count);
     let count_change = {
-        let mut count_change = DtnMathExpression::new("abs({count} - {previous})");
+        let mut count_change = HirMathExpression::new("abs({count} - {previous})");
         count_change.input_pin("count")?.connect(count)?;
         count_change.input_pin("previous")?.connect(previous)?;
         graph.add_node(count_change)
@@ -127,32 +127,32 @@ fn flip_flop_interface() -> Result<Interface> {
 
 /// Keeps Is A, flipped on each step the event fires: A fires when it turns
 /// true, B when it turns false. Its logic is arithmetic on 0 and 1.
-fn flip_flop() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+fn flip_flop() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let event = graph.add_parameter::<DtyEvent>("event");
     let fired = {
-        let mut fired = DtnConvertTo::<DtyInteger>::new_from(DataType::EVENT);
+        let mut fired = HirConvertTo::<DtyInteger>::new_from(DataType::EVENT);
         fired.input.connect(event)?;
         graph.add_node(fired)
     };
     let state = StateSpec::<DtyBool>::new(
         StateId::named("is a"),
         NonZeroUsize::MIN,
-        DataGraph::of_constant(Value::Bool(BoolValue(false))),
+        HirGraph::of_constant(Value::Bool(BoolValue(false))),
     );
     let was_a = state.read(&mut graph, 1);
     // Flipped when the event fired.
     let is_a_number = {
-        let mut is_a_number = DtnMathExpression::new("abs({was_a} - {fired})");
+        let mut is_a_number = HirMathExpression::new("abs({was_a} - {fired})");
         is_a_number.input_pin("was_a")?.connect(was_a)?;
         is_a_number.input_pin("fired")?.connect(fired)?;
         graph.add_node(is_a_number)
     };
     let is_a = truth_of(&mut graph, is_a_number)?;
     state.write(&mut graph, is_a);
-    let event_where = |graph: &mut DataGraph, expression: &str| -> Result<_> {
+    let event_where = |graph: &mut HirGraph, expression: &str| -> Result<_> {
         let condition = {
-            let mut condition = DtnMathExpression::new(expression);
+            let mut condition = HirMathExpression::new(expression);
             condition.input_pin("fired")?.connect(fired)?;
             condition.input_pin("is_a")?.connect(is_a_number)?;
             graph.add_node(condition)
@@ -190,25 +190,25 @@ fn period_default_and_editing_spec() -> (Value, EditingSpec) {
 
 /// `time`, of the time type `from`, as a number of seconds.
 fn in_seconds<K: PinKind>(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     from: DataType,
     time: OutputPin<K>,
 ) -> Result<OutputPin<DtyNumber>> {
-    let mut seconds = DtnConvertTo::<DtyNumber>::as_a_wire_reads(from)?;
+    let mut seconds = HirConvertTo::<DtyNumber>::as_a_wire_reads(from)?;
     seconds.input.connect(time)?;
     Ok(graph.add_node(seconds))
 }
 
 /// Whether `number` is above a half: true for a 1, false for a 0.
-fn truth_of(graph: &mut DataGraph, number: OutputPin<DtyNumber>) -> Result<OutputPin<DtyBool>> {
-    let mut truth = DtnConvertTo::<DtyBool>::as_a_wire_reads(DataType::NUMBER)?;
+fn truth_of(graph: &mut HirGraph, number: OutputPin<DtyNumber>) -> Result<OutputPin<DtyBool>> {
+    let mut truth = HirConvertTo::<DtyBool>::as_a_wire_reads(DataType::NUMBER)?;
     truth.input.connect(number)?;
     Ok(graph.add_node(truth))
 }
 
 /// An event firing on each step `condition` holds.
-fn event_when(graph: &mut DataGraph, condition: OutputPin<DtyBool>) -> OutputPin<DtyEvent> {
-    let mut when = DtnEventWhen::new();
+fn event_when(graph: &mut HirGraph, condition: OutputPin<DtyBool>) -> OutputPin<DtyEvent> {
+    let mut when = HirEventWhen::new();
     when.condition.connect(condition);
     graph.add_node(when)
 }

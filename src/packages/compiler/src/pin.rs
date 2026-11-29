@@ -1,4 +1,4 @@
-//! The compiler's pin vocabulary, shared by every DataNode - IR atomic and composite
+//! The compiler's pin vocabulary, shared by every HirNode - IR atomic and composite
 //! alike: the input pin and the object-safe `InputPinView` trait the editor
 //! iterates over, the `OutputPin` producer handles, and the `OutputPins` /
 //! `OutputPinSpec` output descriptions.
@@ -17,7 +17,7 @@
 //! `116-Ir Prefix and Pin Type Naming.md`, `117-Typed Producers.md`, and
 //! `119-Unified Pin Connect.md`.
 
-use crate::data_graph::DataNode;
+use crate::hir_graph::HirNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{
     DataType, DeclaredAtConstruction, DeclaresEncoding, DtyAnyImage, DtyColorImage, DtyCount,
@@ -274,7 +274,7 @@ fn connect_checked<K: PinKind>(
 /// an image of `Radiance` into one reading a `Color`
 /// (`is_radiance_image_into_color_image`), or an integer into a count
 /// (`is_integer_into_count`). The compiler's
-/// half of `slots::plug`: what it connects without a conversion DataNode
+/// half of `slots::plug`: what it connects without a conversion HirNode
 /// spelled out, an `Offer::is_implicit` choice.
 pub fn connects(produced: &DataType, expected: &DataType) -> bool {
     produced.plugs_into(expected)
@@ -284,7 +284,7 @@ pub fn connects(produced: &DataType, expected: &DataType) -> bool {
 }
 
 /// Whether `produced` is an integer going into a count, which
-/// `insert_conversions` converts (`DtnCountFromInteger`): a count known on
+/// `insert_conversions` converts (`HirCountFromInteger`): a count known on
 /// the CPU.
 pub(crate) fn is_integer_into_count(produced: &DataType, expected: &DataType) -> bool {
     *produced == DataType::INTEGER && *expected == DataType::COUNT
@@ -309,12 +309,12 @@ fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) 
 
 /// The type of what `producer` outputs, which a placement binds a generic
 /// input wired to it to (`slots::Interface::placement`): its pin's type, an
-/// image of the kind its DataNode declares.
+/// image of the kind its HirNode declares.
 pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<SlotType> {
     producer.data_type().as_slot().cloned()
 }
 
-/// The type of the image `producer` outputs, which a DataNode passing it
+/// The type of the image `producer` outputs, which a HirNode passing it
 /// through outputs too: our bug for anything but an image.
 pub(crate) fn image_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result<LeafType> {
     let data_type = producer.data_type();
@@ -355,7 +355,7 @@ pub(crate) fn is_subtype_conversion(produced: &DataType, expected: &DataType) ->
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
 pub struct InputPin<K: PinKind> {
     pub from: Option<OutputPinAddress>,
-    /// Wiring identity: unique within the DataNode, what `input_pin(name)` looks up.
+    /// Wiring identity: unique within the HirNode, what `input_pin(name)` looks up.
     pub name: String,
     /// Human-readable display text (e.g. an ISF `LABEL`); not necessarily unique.
     pub label: Option<String>,
@@ -365,7 +365,7 @@ pub struct InputPin<K: PinKind> {
     pub default: Option<Value>,
     pub editing_spec: EditingSpec,
     /// What part it plays: left unplugged, its graph forwards it to its own
-    /// parameter of that role (`DataGraph::add_node`).
+    /// parameter of that role (`HirGraph::add_node`).
     pub role: Option<Role>,
     /// The encodings each of its leaf parts accepts, best first, by its
     /// path (`SlotType::leaves`): the pin itself, at the root, unless it is a
@@ -527,13 +527,13 @@ impl<K: StaticPinKind> InputPin<K> {
 impl<K: StaticPinKind + WithDataType> InputPin<K> {
     /// The producer wired into this pin, if any - the inverse of `connect`. Lets
     /// a holder of a pin forward its connection into an API that takes a
-    /// producer (e.g. a composite DataNode handing its `color_attachment` pin's producer
-    /// to `DtnRenderPass::add_color_attachment`).
+    /// producer (e.g. a composite HirNode handing its `color_attachment` pin's producer
+    /// to `HirRenderPass::add_color_attachment`).
     pub fn producer(&self) -> Option<OutputPin<K>> {
         self.from.map(OutputPin::new)
     }
 
-    /// `producer()` for a pin the DataNode cannot expand without. Prefer it over
+    /// `producer()` for a pin the HirNode cannot expand without. Prefer it over
     /// spelling the message by hand: the pin already knows its name, so a
     /// hand-written one is a copy that can drift from the field identifier the
     /// derive named it after. See `157-Shared Compiler Helpers.md`.
@@ -602,7 +602,7 @@ impl InputPin<TypedAtConstruction> {
 
 /// An `Option` pin spells absence as `None`, so a pin that exists and is
 /// unplugged is a forgotten connection rather than a default - a bug in the
-/// code that built the DataNode, since a UI plugs every pin the user leaves alone.
+/// code that built the HirNode, since a UI plugs every pin the user leaves alone.
 /// See `guidelines/ir-architecture.md`.
 fn unplugged(pin_name: &str) -> Error {
     internal_error!("the '{pin_name}' pin is unplugged - connect it before expanding the node")
@@ -622,9 +622,9 @@ where
 }
 
 /// Input pins, whatever holds them:
-/// - a DataNode, derived with `#[derive(DataNode)]`;
-/// - a `#[data_node(pin_group)]` field of one, an enum whose variants hold their own pins;
-/// - a bare `Vec<InputPin>`, pins wired as a DataNode's with no DataNode to hold them.
+/// - a HirNode, derived with `#[derive(HirNode)]`;
+/// - a `#[hir_node(pin_group)]` field of one, an enum whose variants hold their own pins;
+/// - a bare `Vec<InputPin>`, pins wired as a HirNode's with no HirNode to hold them.
 pub trait InputPinGroup {
     fn input_pins(&self) -> Vec<&dyn InputPinView>;
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
@@ -666,7 +666,7 @@ impl<K: PinKind> InputPinGroup for Vec<InputPin<K>> {
 
 pub use ir_derive::InputPinGroup;
 
-/// Object-safe view of an IR input pin, so the editor can iterate a DataNode's pins
+/// Object-safe view of an IR input pin, so the editor can iterate a HirNode's pins
 /// uniformly (`Vec<&dyn InputPinView>` / `&mut`) regardless of their data types.
 /// Wire through the view with `connect` (the generic method on `dyn
 /// InputPinView` below), checked like everywhere else - there is no unchecked setter.
@@ -749,7 +749,7 @@ impl<K: PinKind> InputPinView for InputPin<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data_graph::DataNode;
+    use crate::hir_graph::HirNode;
     use runtime::operations::prelude::DtyNumber;
 
     /// `connect` accepts a matching producer and rejects a `DataType` mismatch.
@@ -867,20 +867,20 @@ mod tests {
     }
 
     /// One of each pin shape, so the derive's handling of all three is observable.
-    #[derive(Debug, DataNode)]
-    struct DtnPinShapes {
+    #[derive(Debug, HirNode)]
+    struct HirPinShapes {
         plain: InputPin<DtyNumber>,
         optional: Option<InputPin<DtyNumber>>,
         many: Vec<InputPin<DtyNumber>>,
     }
 
-    impl DtnPinShapes {
+    impl HirPinShapes {
         fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
             Vec::new()
         }
     }
 
-    /// What lets a DataNode reflecting a shader hand `DECLARED_PIN_NAMES` to the
+    /// What lets a HirNode reflecting a shader hand `DECLARED_PIN_NAMES` to the
     /// reflection as its reserved-name list: it holds the pins named after a field
     /// and *only* those. A `Vec` pin's names come from data the shader supplies, so
     /// reserving one would reject an input that legitimately bears that name; an
@@ -888,14 +888,14 @@ mod tests {
     /// shadow the pin.
     #[test]
     fn declared_pin_names_holds_the_field_named_pins_and_not_the_data_named_ones() {
-        assert_eq!(DtnPinShapes::DECLARED_PIN_NAMES, ["plain", "optional"]);
+        assert_eq!(HirPinShapes::DECLARED_PIN_NAMES, ["plain", "optional"]);
     }
 
     /// `_with_pins!` supplies every field-named pin, so a constructor only writes
     /// the fields the derive can't know - a `Vec` pin's contents included.
     #[test]
     fn with_pins_supplies_the_plain_and_optional_pins() {
-        let node = dtn_pin_shapes_with_pins!({ many: Vec::new() });
+        let node = hir_pin_shapes_with_pins!({ many: Vec::new() });
         assert_eq!(node.plain.name, "plain");
         assert!(node.optional.is_none());
     }
@@ -961,7 +961,7 @@ pub(crate) fn named_by_pin(name: &str) -> Produces {
     SlotId::new(name).map_or(Produces::AtRuntime, Produces::NamedBy)
 }
 
-/// A DataNode's outputs as a named producer set - what inserting a DataNode whose
+/// A HirNode's outputs as a named producer set - what inserting a HirNode whose
 /// output set is only known at build time hands back (a render pass, one image
 /// per color attachment added; a graph; a composite whose outputs depend on its
 /// input data). Address-free by construction: each entry is already a producer,
@@ -973,8 +973,8 @@ pub(crate) fn named_by_pin(name: &str) -> Produces {
 pub struct OutputPins(Vec<(String, OutputPin<TypedAtConstruction>)>);
 
 impl OutputPins {
-    /// The outputs of a just-inserted DataNode, in declaration order.
-    pub fn of_node(node: NodeIndex, added: &dyn DataNode) -> Self {
+    /// The outputs of a just-inserted HirNode, in declaration order.
+    pub fn of_node(node: NodeIndex, added: &dyn HirNode) -> Self {
         Self::at_node(node, &added.output_pin_specs())
     }
 
@@ -1001,7 +1001,7 @@ impl OutputPins {
         Self(outputs)
     }
 
-    /// The DataNode's one output pin. A DataNode exposing several must select one by
+    /// The HirNode's one output pin. A HirNode exposing several must select one by
     /// name (`output_pin_named`); this errs unless there is exactly one.
     pub fn output_pin(&self) -> Result<OutputPin<TypedAtConstruction>> {
         match self.0.as_slice() {
@@ -1050,7 +1050,7 @@ impl OutputPins {
             .map(|(name, producer)| (name.as_str(), producer))
     }
 
-    /// Names and data types, for checking against a DataNode's declared `output_pin_specs()`.
+    /// Names and data types, for checking against a HirNode's declared `output_pin_specs()`.
     pub fn specs(&self) -> Vec<OutputPinSpec> {
         self.0
             .iter()
@@ -1061,7 +1061,7 @@ impl OutputPins {
 
 /// A located input pin, handed out by `InputPinGroup::input_pin` for fluent
 /// by-name wiring: `node.input_pin("x")?.connect(producer)`. The dynamic
-/// mirror of a fixed-arity DataNode's typed pin field - always a valid pin
+/// mirror of a fixed-arity HirNode's typed pin field - always a valid pin
 /// (existence is checked at lookup), so only the connect-time type check can
 /// fail. See `106-Compile Functions Return IrNode.md`.
 pub struct PinConnector<'a> {

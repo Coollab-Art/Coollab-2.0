@@ -35,7 +35,7 @@ use crate::Result;
 use crate::fs::{display_relative_path, extension, has_extension, sorted_dir_entries};
 use crate::load_variants::load_variants;
 use crate::test_definition::{Source, Variant};
-use compiler::data_graph::ErasedDataNode;
+use compiler::hir_graph::ErasedHirNode;
 use std::path::{Path, PathBuf};
 use utils::{ResultExt, user_error};
 
@@ -72,7 +72,7 @@ pub struct DiscoveredTest {
 /// entry files carry the same fixed stem and differ only by extension.
 pub fn sources_from_entries(
     entries: Vec<PathBuf>,
-    build_node: fn(&Path) -> Result<Box<dyn ErasedDataNode>>,
+    build_node: fn(&Path) -> Result<Box<dyn ErasedHirNode>>,
 ) -> Vec<Source> {
     let has_several = entries.len() > 1;
     entries

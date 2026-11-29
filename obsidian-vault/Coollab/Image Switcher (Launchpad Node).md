@@ -1,4 +1,4 @@
-Out of the editor and the library until its [[Pin Semantic]] redesign brings it back: `DtnSwitcher` and `OpSwitcher` stay, with their graph tests, but no node places one.
+Out of the editor and the library until its [[Pin Semantic]] redesign brings it back: `HirSwitcher` and `OpSwitcher` stay, with their graph tests, but no node places one.
 
 ![[{4BFFEB1F-6A6D-4489-8451-AD5CF882E586}.png]]
 

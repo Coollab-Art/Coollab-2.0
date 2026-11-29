@@ -1,5 +1,5 @@
-//! `columns_positioning_discs`'s Table filtered by a DataNode built against
-//! whatever Table it is given (`DtnFilterRows`), its predicate - `x` greater
+//! `columns_positioning_discs`'s Table filtered by a HirNode built against
+//! whatever Table it is given (`HirFilterRows`), its predicate - `x` greater
 //! than 0.6 - called on each row: only the moon and the comet are drawn,
 //! the second and the last of the four rows, so a filter that kept the
 //! first rows, or every row, would draw others. Each kept row is gray the
@@ -8,11 +8,11 @@
 
 use crate::Result;
 use crate::graph_tests::one_invocation_per_pixel;
-use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
+use compiler::hir_graph::*;
+use compiler::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::table::DtnFilterRows;
+use compiler::table::HirFilterRows;
 use compiler::{BoundFunction, Callee};
 use runtime::operations::Comparison;
 use runtime::operations::prelude::DataType;
@@ -23,22 +23,22 @@ use slots::{
 };
 use std::sync::Arc;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let (table, table_type) = table(&mut graph)?;
     let kept = {
-        let mut kept = DtnFilterRows::new(table_type.clone(), &x_past_six_tenths()?)?;
+        let mut kept = HirFilterRows::new(table_type.clone(), &x_past_six_tenths()?)?;
         kept.table.connect(table)?;
         graph.add_node(kept)
     };
     let render_size = graph.render_size();
     let discs = {
-        let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
         pass.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         for (binding, column) in [("xs", "x"), ("ys", "y"), ("radii", "radius")] {
             let mut member =
-                DtnBundleMember::new(Bundle::clone(&table_type), &SlotId::new(column)?)?;
+                HirBundleMember::new(Bundle::clone(&table_type), &SlotId::new(column)?)?;
             member.bundle.connect(kept.clone())?;
             pass.input_pin(binding)?.connect(graph.add_node(member))?;
         }
@@ -64,28 +64,28 @@ fn x_past_six_tenths() -> Result<BoundFunction> {
         functions: Vec::new(),
     };
     let predicate = {
-        let mut predicate = DataGraph::new();
-        let x = predicate.add_node(DtnParameterDyn::new(0, DataType::NUMBER));
+        let mut predicate = HirGraph::new();
+        let x = predicate.add_node(HirParameterDyn::new(0, DataType::NUMBER));
         let passes = {
-            let mut passes = DtnCompareNumbers::new(Comparison::Greater);
+            let mut passes = HirCompareNumbers::new(Comparison::Greater);
             passes.x.connect(x)?;
             passes
                 .y
-                .connect(predicate.add_node(DtnConstant::new(NumberValue(0.6))));
+                .connect(predicate.add_node(HirConstant::new(NumberValue(0.6))));
             predicate.add_node(passes)
         };
         predicate.add_output("passes", passes);
         predicate
     };
     let callee = Callee::new("x past 0.6", Some("x past 0.6".to_owned()), move |_| {
-        let predicate: Box<dyn ErasedDataNode> = Box::new(predicate.clone());
+        let predicate: Box<dyn ErasedHirNode> = Box::new(predicate.clone());
         Box::pin(async move { Ok((predicate, Vec::new())) })
     });
     BoundFunction::new(Arc::new(interface), callee)
 }
 
 /// `CSV` parsed into a Table, and its type.
-fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+fn table(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |id: &str, kind| -> Result<Member> {
         Ok(Member {
             id: SlotId::new(id)?,
@@ -102,10 +102,10 @@ fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         ],
         vec![],
     )?;
-    let mut parse = DtnParseCsv::new(table_type.clone())?;
+    let mut parse = HirParseCsv::new(table_type.clone())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
     Ok((graph.add_node(parse), table_type))
 }
 

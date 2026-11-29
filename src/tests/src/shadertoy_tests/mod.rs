@@ -2,8 +2,8 @@ use crate::Result;
 use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
-use compiler::data_graph::{DataGraph, ErasedDataNode};
-use shadertoy::DtnShadertoy;
+use compiler::hir_graph::{HirGraph, ErasedHirNode};
+use shadertoy::HirShadertoy;
 use std::path::Path;
 use utils::ResultExt;
 
@@ -32,11 +32,11 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
     })
 }
 
-fn build_shadertoy_node(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
+fn build_shadertoy_node(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
     let shader_code = std::fs::read_to_string(path).context("Failed to read Shadertoy file")?;
 
-    let mut graph = DataGraph::new();
-    let image = graph.add_node(DtnShadertoy::new(shader_code)?);
+    let mut graph = HirGraph::new();
+    let image = graph.add_node(HirShadertoy::new(shader_code)?);
     graph.set_output(image);
     Ok(Box::new(graph))
 }

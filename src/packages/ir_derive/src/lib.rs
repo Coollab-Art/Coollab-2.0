@@ -1,8 +1,8 @@
-//! Derive macros for the DataNode model: `DataNode` (a DataNode's input-pin surface and pin
-//! constructors) and `StaticOutputs` (a DataNode's fixed output set). Split into its own
+//! Derive macros for the HirNode model: `HirNode` (a HirNode's input-pin surface and pin
+//! constructors) and `StaticOutputs` (a HirNode's fixed output set). Split into its own
 //! crate because proc-macro code must live in a `proc-macro = true` crate; the
 //! `InputPin`/`InputPinView` types they reference live in `compiler::pin` and the
-//! `DataNode`/`StaticOutputs` traits in `compiler::data_graph` (reached through
+//! `HirNode`/`StaticOutputs` traits in `compiler::hir_graph` (reached through
 //! `::compiler`, which works inside that crate too via its
 //! `extern crate self as compiler`).
 
@@ -11,22 +11,22 @@ use quote::{format_ident, quote};
 use syn::punctuated::Punctuated;
 use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse_macro_input};
 
-/// Generates everything a DataNode needs beyond its own `expand_into`: its whole
-/// `DataNode` and `InputPinGroup` impls, plus the pin constructors that keep a
+/// Generates everything a HirNode needs beyond its own `expand_into`: its whole
+/// `HirNode` and `InputPinGroup` impls, plus the pin constructors that keep a
 /// pin's name equal to its field identifier.
 ///
-/// The `DataNode` impl comes from scanning the struct's own fields. Pin fields -
+/// The `HirNode` impl comes from scanning the struct's own fields. Pin fields -
 /// `InputPin<T>`, `Option<InputPin<T>>` and `Vec<InputPin<T>>` - become the pin
 /// enumeration; a `label` field becomes `label()` and `set_label()`
 /// (`Option<String>` derefs, a plain `String` is always `Some`, no field means
 /// no label and a `set_label` that swallows it); `output_pin_specs()`
 /// delegates to an inherent `output_pin_specs_impl(&self)`, which `impl_ir_node!`
-/// supplies for a single-output atomic and a multi-output or composite DataNode
+/// supplies for a single-output atomic and a multi-output or composite HirNode
 /// writes itself.
 ///
 /// A `Vec` whose *elements* pair a pin with per-element config (a binding with
 /// its `@group(N) @binding(M)`, a color target with its state) declares where the pin lives
-/// with `#[data_node(pin_in = "field")]` - an attribute because a proc macro only
+/// with `#[hir_node(pin_in = "field")]` - an attribute because a proc macro only
 /// sees this struct's tokens and cannot look inside the element type for the
 /// `InputPin` field. Mind the failure mode: a pin-holding `Vec` *without* the
 /// attribute is silently not a pin field (indistinguishable from a plain config
@@ -34,47 +34,47 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 /// experience as the pins not existing. See `149-Bind Group Slots on Pins.md`.
 ///
 /// A field whose pins depend on its value - an enum, each variant its own
-/// pins - is marked `#[data_node(pin_group)]`, its type deriving
+/// pins - is marked `#[hir_node(pin_group)]`, its type deriving
 /// `InputPinGroup`; its pins are named where it builds them.
 ///
 /// So that no pin name is ever written by hand, it also generates:
 /// - a `Default` naming each plain pin from its field identifier
-///   (`color: InputPin::new("color")`), for any DataNode that has such a pin - opt
-///   out with `#[data_node(no_default)]` when another field has no `Default` of its
+///   (`color: InputPin::new("color")`), for any HirNode that has such a pin - opt
+///   out with `#[hir_node(no_default)]` when another field has no `Default` of its
 ///   own or wants a non-default value;
-/// - a pin field marked `#[data_node(inherited_role = <InheritedRole expression>)]`
-///   plays that role in both, which its graph forwards (`DataGraph::add_node`);
+/// - a pin field marked `#[hir_node(inherited_role = <InheritedRole expression>)]`
+///   plays that role in both, which its graph forwards (`HirGraph::add_node`);
 /// - a pin field of a kind whose encoding has a choice beyond its width (a
 ///   colour, an image, a time) is built by `InputPin::new_accepting` with its
-///   `#[data_node(accepts = <Accepts expression>)]`, which it cannot be built
+///   `#[hir_node(accepts = <Accepts expression>)]`, which it cannot be built
 ///   without: `InputPin::new` refuses such a kind. A CPU op's pin takes
-///   `#[data_node(accepts_cpu_value)]`, what a value of its kind holds
+///   `#[hir_node(accepts_cpu_value)]`, what a value of its kind holds
 ///   (`InputPin::new_accepting_cpu_value`); a pin generic over its kind
-///   `#[data_node(accepts_parts = ..)]` (`InputPin::new_accepting_parts`);
+///   `#[hir_node(accepts_parts = ..)]` (`InputPin::new_accepting_parts`);
 /// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
 ///   a struct literal, plus `None` for every optional pin, for exactly those
-///   hand-written constructors: `dtn_fft_with_pins!({ label: None, output_bin_count })`;
+///   hand-written constructors: `hir_fft_with_pins!({ label: None, output_bin_count })`;
 /// - a `set_<field>` per `Option<InputPin<T>>` field, which is the only way such a
 ///   pin comes into being - so those names are field identifiers too. Opt out
-///   with `#[data_node(no_setter)]` on the field, for a pin the DataNode creates
+///   with `#[hir_node(no_setter)]` on the field, for a pin the HirNode creates
 ///   itself together with whatever makes it meaningful;
-/// - a `DECLARED_PIN_NAMES` const listing those same field-named pins, for a DataNode
+/// - a `DECLARED_PIN_NAMES` const listing those same field-named pins, for a HirNode
 ///   whose remaining pins are built from data and must not collide with them
-///   (`DtnFullscreenPass` and `DtnMeshPass`, reflecting a shader's interface).
+///   (`HirFullscreenPass` and `HirMeshPass`, reflecting a shader's interface).
 ///
-/// With `#[data_node(op = OpX)]` on an atomic whose fields map one for one onto
+/// With `#[hir_node(op = OpX)]` on an atomic whose fields map one for one onto
 /// `OpX`'s, but its label, which names the op (`OpOrigin`) - same names, a pin onto the generated pin of the same data type,
-/// any other field onto a field of its own type - it also derives the DataNode's
+/// any other field onto a field of its own type - it also derives the HirNode's
 /// `Lower`, so codegen needs nothing written for it, and a field added to one
 /// side only fails to compile. A field only the compiler reads (the type of an
-/// output, which the op does not carry) is marked `#[data_node(ir_only)]` and
-/// left out. A DataNode whose lowering has logic implements `Lower` by hand, in
+/// output, which the op does not carry) is marked `#[hir_node(ir_only)]` and
+/// left out. A HirNode whose lowering has logic implements `Lower` by hand, in
 /// `codegen/lower.rs`.
 ///
 /// See `136-DataNode Derive.md`, `135-Dtn Nodes and Compiler Phases.md` and
 /// `108-Pin-Model Overhaul.md`.
-#[proc_macro_derive(DataNode, attributes(data_node))]
-pub fn derive_data_node(input: TokenStream) -> TokenStream {
+#[proc_macro_derive(HirNode, attributes(hir_node))]
+pub fn derive_hir_node(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let name = &input.ident;
 
@@ -116,7 +116,7 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
     // `Default::default()` - duplicating `#[derive(Default)]`, or failing on a field
     // that has none. The macro has the weaker requirement of anything to inject,
     // since an optional pin contributes its `None` without needing a `Default`.
-    let generated_default = if !has_plain_pin || has_data_node_flag(&input.attrs, "no_default") {
+    let generated_default = if !has_plain_pin || has_hir_node_flag(&input.attrs, "no_default") {
         quote! {}
     } else {
         generated_default(name, &input.generics, fields)
@@ -137,8 +137,8 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
             /// The name of every pin the struct declares as a field of its own -
             /// plain and optional alike, since both are named after their field.
             /// `Vec` pins are absent: their names are computed per element, from
-            /// data the DataNode only has at construction. So this is exactly the set
-            /// a DataNode building data-driven pins must not collide with.
+            /// data the HirNode only has at construction. So this is exactly the set
+            /// a HirNode building data-driven pins must not collide with.
             pub const DECLARED_PIN_NAMES: &'static [&'static str] = &[#( #declared_pin_names ),*];
 
             /// Every input pin, in field-declaration order (feeds `InputPinGroup::input_pins`).
@@ -166,7 +166,7 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
                 self.input_pins_mut_impl()
             }
         }
-        impl #impl_generics ::compiler::data_graph::DataNode for #name #ty_generics #where_clause {
+        impl #impl_generics ::compiler::hir_graph::HirNode for #name #ty_generics #where_clause {
             fn label(&self) -> ::core::option::Option<&str> {
                 #label
             }
@@ -256,7 +256,7 @@ fn plain_pin_initializer(field: &syn::Field) -> proc_macro2::TokenStream {
         Ok(pin) => pin,
         Err(error) => return error.to_compile_error(),
     };
-    match data_node_value(&field.attrs, "inherited_role") {
+    match hir_node_value(&field.attrs, "inherited_role") {
         Ok(Some(role)) => quote! { #ident: #pin.with_role(::slots::Role::Inherited(#role)) },
         Ok(None) => quote! { #ident: #pin },
         Err(error) => error.to_compile_error(),
@@ -267,9 +267,9 @@ fn plain_pin_initializer(field: &syn::Field) -> proc_macro2::TokenStream {
 /// `accepts`, `accepts_parts` or `accepts_cpu_value` attribute says, if any.
 fn fresh_pin(field: &syn::Field) -> syn::Result<proc_macro2::TokenStream> {
     let ident = &field.ident;
-    let accepts = data_node_value(&field.attrs, "accepts")?;
-    let accepts_parts = data_node_value(&field.attrs, "accepts_parts")?;
-    let accepts_cpu_value = has_data_node_flag(&field.attrs, "accepts_cpu_value");
+    let accepts = hir_node_value(&field.attrs, "accepts")?;
+    let accepts_parts = hir_node_value(&field.attrs, "accepts_parts")?;
+    let accepts_cpu_value = has_hir_node_flag(&field.attrs, "accepts_cpu_value");
     Ok(match (accepts, accepts_parts, accepts_cpu_value) {
         (None, None, false) => quote! { ::compiler::pin::InputPin::new(stringify!(#ident)) },
         (Some(accepts), None, false) => {
@@ -290,9 +290,9 @@ fn fresh_pin(field: &syn::Field) -> syn::Result<proc_macro2::TokenStream> {
     })
 }
 
-/// The expression of a `#[data_node(<name> = ..)]` attribute, if present.
-fn data_node_value(attrs: &[syn::Attribute], name: &str) -> syn::Result<Option<syn::Expr>> {
-    attribute_value(attrs, "data_node", name)
+/// The expression of a `#[hir_node(<name> = ..)]` attribute, if present.
+fn hir_node_value(attrs: &[syn::Attribute], name: &str) -> syn::Result<Option<syn::Expr>> {
+    attribute_value(attrs, "hir_node", name)
 }
 
 /// The expression of a `#[<attribute>(<name> = ..)]` attribute, if present;
@@ -365,9 +365,9 @@ fn optional_pin_setters(
         .iter()
         .filter_map(|field| {
             let ident = field.ident.as_ref()?;
-            // The DataNode brings this pin into being itself, alongside whatever
+            // The HirNode brings this pin into being itself, alongside whatever
             // makes it meaningful - a free setter would let the two desync.
-            if has_data_node_flag(&field.attrs, "no_setter") {
+            if has_hir_node_flag(&field.attrs, "no_setter") {
                 return None;
             }
             let inner = optional_pin_inner_type(&field.ty)?;
@@ -421,16 +421,16 @@ fn with_pins_macro(
     }
 }
 
-/// The `OpX` of a `#[data_node(op = OpX)]` attribute, if present.
+/// The `OpX` of a `#[hir_node(op = OpX)]` attribute, if present.
 fn op_path(attrs: &[syn::Attribute]) -> syn::Result<Option<syn::Path>> {
-    match data_node_value(attrs, "op")? {
+    match hir_node_value(attrs, "op")? {
         None => Ok(None),
         Some(syn::Expr::Path(op)) => Ok(Some(op.path)),
         Some(other) => Err(syn::Error::new_spanned(other, "expected `op = OpX`")),
     }
 }
 
-/// `Lower` for a DataNode mapping field for field onto `op`: each pin lowered to
+/// `Lower` for a HirNode mapping field for field onto `op`: each pin lowered to
 /// the op's pin of the same name, every other field but its label - which
 /// becomes the op's origin - cloned into it. A field
 /// the two do not share, or share with different types, is a compile error.
@@ -452,7 +452,7 @@ fn lowering_impl(
     for field in fields {
         let Some(ident) = &field.ident else { continue };
         // Its label names the op (`OpOrigin`), not one of its fields.
-        if has_data_node_flag(&field.attrs, "ir_only") || ident == "label" {
+        if has_hir_node_flag(&field.attrs, "ir_only") || ident == "label" {
             continue;
         }
         let value = match field_pin_shape(field) {
@@ -482,7 +482,7 @@ fn lowering_impl(
             ) -> ::utils::Result<::compiler::ir::GeneratedNode> {
                 let operation = #op { #( #initializers, )* };
                 let origin = ::runtime::operations::prelude::OpOrigin {
-                    label: ::compiler::data_graph::DataNode::label(self)
+                    label: ::compiler::hir_graph::HirNode::label(self)
                         .map(::std::borrow::ToOwned::to_owned),
                 };
                 ::core::result::Result::Ok(codegen.add_operation(
@@ -494,8 +494,8 @@ fn lowering_impl(
     }
 }
 
-/// `DataNode::label`'s body, from the `label` field's type: an `Option<String>`
-/// derefs, a plain `String` is always `Some`, and a DataNode without the field has
+/// `HirNode::label`'s body, from the `label` field's type: an `Option<String>`
+/// derefs, a plain `String` is always `Some`, and a HirNode without the field has
 /// no label.
 fn label_body(fields: &Punctuated<syn::Field, syn::token::Comma>) -> proc_macro2::TokenStream {
     match label_is_optional(fields) {
@@ -505,7 +505,7 @@ fn label_body(fields: &Punctuated<syn::Field, syn::token::Comma>) -> proc_macro2
     }
 }
 
-/// `DataNode::set_label`'s body, mirroring `label_body`. A DataNode without the
+/// `HirNode::set_label`'s body, mirroring `label_body`. A HirNode without the
 /// field swallows the label rather than refusing it: it has no identity to
 /// name, so there is nothing for a caller to do differently.
 fn set_label_body(fields: &Punctuated<syn::Field, syn::token::Comma>) -> proc_macro2::TokenStream {
@@ -524,17 +524,17 @@ fn label_is_optional(fields: &Punctuated<syn::Field, syn::token::Comma>) -> Opti
     Some(last_segment_ident(&label.ty).as_deref() == Some("Option"))
 }
 
-/// Generates the three impls a DataNode's fixed output set needs - `StaticOutputs`,
+/// Generates the three impls a HirNode's fixed output set needs - `StaticOutputs`,
 /// `ErasedOutputs` and `AddressedOutputs` - from the struct's fields alone, so a
 /// name, a data type and an output slot are each declared exactly once: the
 /// field's identifier, its type, its position. Every field must be an
 /// `OutputPin<Dty*>` (anything implementing `StaticOutputPin`).
 ///
-/// Field naming matches `DataNode`'s input pins: the pin's name *is* the field
+/// Field naming matches `HirNode`'s input pins: the pin's name *is* the field
 /// identifier, so the two can never drift. A field of a kind whose encoding has
 /// a choice declares what it produces with `#[output(produces = <Produces
 /// expression>)]`. Reach these through
-/// `impl_ir_node!`'s multi-output form for an atomic DataNode; a composite with a
+/// `impl_ir_node!`'s multi-output form for an atomic HirNode; a composite with a
 /// fixed output set derives this and builds the struct itself in `expand_into`.
 ///
 /// See `142-Typed Multi-Output Nodes.md`.
@@ -595,7 +595,7 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
     }
 
     quote! {
-        impl ::compiler::data_graph::StaticOutputs for #name {
+        impl ::compiler::hir_graph::StaticOutputs for #name {
             fn descriptors() -> ::std::vec::Vec<::compiler::pin::OutputPinSpec> {
                 ::std::vec![#( #descriptors ),*]
             }
@@ -604,7 +604,7 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
             }
         }
 
-        impl ::compiler::data_graph::ErasedOutputs for #name {
+        impl ::compiler::hir_graph::ErasedOutputs for #name {
             fn erase(self) -> ::utils::Result<::compiler::pin::OutputPins> {
                 ::core::result::Result::Ok(
                     ::compiler::pin::OutputPins::new(::std::vec![#( #erased ),*]),
@@ -612,15 +612,15 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
             }
         }
 
-        /// Generic over the DataNode: rebuilding the handle needs only the address,
-        /// since every output sits at a slot of the one DataNode.
-        impl<N> ::compiler::data_graph::AddressedOutputs<N> for #name {
+        /// Generic over the HirNode: rebuilding the handle needs only the address,
+        /// since every output sits at a slot of the one HirNode.
+        impl<N> ::compiler::hir_graph::AddressedOutputs<N> for #name {
             type Handle = Self;
             fn at_address(
                 index: ::compiler::pin::NodeIndex,
                 _node: &N,
             ) -> Self::Handle {
-                <Self as ::compiler::data_graph::StaticOutputs>::at_node(index)
+                <Self as ::compiler::hir_graph::StaticOutputs>::at_node(index)
             }
         }
     }
@@ -716,11 +716,11 @@ enum PinShape {
     Many,
     /// A `Vec` of elements each pairing a pin with per-element config; `pin_field`
     /// is the element field holding the `InputPin`, named by
-    /// `#[data_node(pin_in = "...")]` (the macro can't see the element type's fields).
+    /// `#[hir_node(pin_in = "...")]` (the macro can't see the element type's fields).
     ManyNested {
         pin_field: syn::Ident,
     },
-    /// A value holding pins of its own, marked `#[data_node(pin_group)]`,
+    /// A value holding pins of its own, marked `#[hir_node(pin_group)]`,
     /// whose type implements `InputPinGroup`.
     Group,
 }
@@ -732,7 +732,7 @@ fn field_pin_shape(field: &syn::Field) -> Option<PinShape> {
     if let Some(pin_field) = nested_pin_field(&field.attrs) {
         return Some(PinShape::ManyNested { pin_field });
     }
-    if has_data_node_flag(&field.attrs, "pin_group") {
+    if has_hir_node_flag(&field.attrs, "pin_group") {
         return Some(PinShape::Group);
     }
     pin_shape(&field.ty)
@@ -747,11 +747,11 @@ fn pin_shape(ty: &Type) -> Option<PinShape> {
     }
 }
 
-/// The `pin_in = "field"` value of a `#[data_node(..)]` attribute, if present.
+/// The `pin_in = "field"` value of a `#[hir_node(..)]` attribute, if present.
 fn nested_pin_field(attrs: &[syn::Attribute]) -> Option<syn::Ident> {
     let mut found = None;
     for attr in attrs {
-        if !attr.path().is_ident("data_node") {
+        if !attr.path().is_ident("hir_node") {
             continue;
         }
         let _ = attr.parse_nested_meta(|meta| {
@@ -798,9 +798,9 @@ fn inner_type_is_pin(ty: &Type) -> bool {
         == Some("InputPin")
 }
 
-fn has_data_node_flag(attrs: &[syn::Attribute], flag: &str) -> bool {
+fn has_hir_node_flag(attrs: &[syn::Attribute], flag: &str) -> bool {
     attrs.iter().any(|attr| {
-        if !attr.path().is_ident("data_node") {
+        if !attr.path().is_ident("hir_node") {
             return false;
         }
         let mut found = false;
@@ -818,7 +818,7 @@ fn has_data_node_flag(attrs: &[syn::Attribute], flag: &str) -> bool {
     })
 }
 
-/// `DtnFlatColorImage` -> `dtn_flat_color_image`, for the generated macro's name.
+/// `HirFlatColorImage` -> `hir_flat_color_image`, for the generated macro's name.
 fn to_snake_case(name: &str) -> String {
     let mut out = String::new();
     for (index, character) in name.char_indices() {

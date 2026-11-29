@@ -3,7 +3,7 @@
 
 use crate::Result;
 use compiler::Callee;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::image::flat_color_image;
 use compiler::ir::UpdateRate;
 use compiler::ir::*;
@@ -13,7 +13,7 @@ use slots::{
     OutputSlotContract, Produces, LeafType, SlotId, SlotType,
 };
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let images = images()?;
     let SlotType::Bundle { bundle, .. } = images.slot_type() else {
         unreachable!("a Bundle contract is a Bundle");
@@ -26,8 +26,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         ))],
         functions: Vec::new(),
     };
-    let mut graph = DataGraph::new();
-    let call = graph.add_node(DtnCall::new(
+    let mut graph = HirGraph::new();
+    let call = graph.add_node(HirCall::new(
         "two colours",
         &interface,
         &BoundTypes::default(),
@@ -35,7 +35,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         UpdateRate::EveryFrame,
     )?);
     let blue = {
-        let mut blue = DtnBundleMember::new(bundle, &SlotId::new("blue")?)?;
+        let mut blue = HirBundleMember::new(bundle, &SlotId::new("blue")?)?;
         blue.bundle.connect(call.output_pin()?)?;
         graph.add_node(blue)
     };
@@ -56,9 +56,9 @@ fn images() -> Result<BundleContract<OutputSlotContract>> {
 }
 
 /// Fills the render size with red and with blue, as the members of `bundle`.
-fn scene(bundle: Bundle) -> DataGraph {
-    let mut scene = DataGraph::new();
-    let mut images = DtnBundle::new(bundle);
+fn scene(bundle: Bundle) -> HirGraph {
+    let mut scene = HirGraph::new();
+    let mut images = HirBundle::new(bundle);
     for (id, color) in [
         ("red", ColorValue::new(1., 0., 0., 1.)),
         ("blue", ColorValue::new(0., 0., 1., 1.)),

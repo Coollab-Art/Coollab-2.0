@@ -3,7 +3,7 @@ use crate::shader_interface::ShaderInterface;
 use slots::{Encoding, Role, SlotType};
 use utils::Result;
 
-/// A pass DataNode whose pins are reflected from its shader, one per uniform field among them.
+/// A pass HirNode whose pins are reflected from its shader, one per uniform field among them.
 // Crate-private: its accessor hands out the crate-private `ShaderInterface`.
 pub(crate) trait UniformFields {
     fn interface_and_inputs(

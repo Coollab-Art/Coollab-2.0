@@ -1,5 +1,5 @@
 //! Push by Image: a grid of white particles over `test_pattern_small.png` - every other of its
-//! pixels, every other row (`DtnImagePixels`) - each pushed by the shipped Push by Image, reading
+//! pixels, every other row (`HirImagePixels`) - each pushed by the shipped Push by Image, reading
 //! the same pattern, and slowed by Drag. Frame 0 shows the even grid. By frame 60 the particles
 //! near the pattern's white circle have run up the brightness onto it, drawing a ring of dots,
 //! while those over the flat dark grey, where the brightness does not rise, stay in their grid.
@@ -8,11 +8,11 @@
 //! - upside down, squashed - would draw its ring elsewhere.
 
 use crate::Result;
-use compiler::data_graph::*;
-use compiler::image::{DtnImagePixels, KeepPixelsBy};
+use compiler::hir_graph::*;
+use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticlePopulation,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticlePopulation,
     ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -37,18 +37,18 @@ macro_rules! shipped {
     };
 }
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let strength = graph.add_parameter_with_default::<DtyNumber>(
         "strength",
         Value::Number(NumberValue(1.0)),
         EditingSpec::default(),
     );
     let image = {
-        let mut decode = DtnDecodeImage::new();
+        let mut decode = HirDecodeImage::new();
         decode
             .data
-            .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(
+            .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(
                 include_bytes!("../../../../test-images/test_pattern_small.png").to_vec(),
             ))));
         graph.add_node(decode)
@@ -59,13 +59,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let color = rule(3, shipped!("Init Color"))?;
     let size = rule(4, shipped!("Init Size"))?;
     let particles = {
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: vec![push, drag, color, size],
                 populations: vec![ParticlePopulation {
                     id: UiNodePath::of_ui_node(NodeId::new(0, 5)),
-                    table: DtnImagePixels::table()?,
+                    table: HirImagePixels::table()?,
                 }],
                 ..ParticleSources::default()
             },
@@ -100,14 +100,14 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                     &UiNodePath::of_ui_node(NodeId::new(0, rule)),
                     &SlotId::new(slot)?,
                 )?
-                .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+                .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
         system
     };
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
@@ -118,20 +118,20 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
 /// Every other pixel of every other row of `image`, whatever its colour: an even grid over it.
 fn grid(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     image: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut pixels = DtnImagePixels::new()?;
+    let mut pixels = HirImagePixels::new()?;
     pixels.image.connect(image)?;
     pixels
         .keep_by
-        .connect(graph.add_node(DtnConstant::new(KeepPixelsBy::All)));
+        .connect(graph.add_node(HirConstant::new(KeepPixelsBy::All)));
     pixels
         .threshold
-        .connect(graph.add_node(DtnConstant::new(DtnImagePixels::DEFAULT_THRESHOLD)));
+        .connect(graph.add_node(HirConstant::new(HirImagePixels::DEFAULT_THRESHOLD)));
     pixels
         .stride
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(2))));
+        .connect(graph.add_node(HirConstant::new(IntegerValue(2))));
     Ok(graph.add_node(pixels))
 }
 

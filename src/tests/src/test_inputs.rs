@@ -5,7 +5,7 @@
 //! variant's `clock`.
 
 use crate::test_definition::TestClock;
-use compiler::data_graph::ErasedDataNode;
+use compiler::hir_graph::ErasedHirNode;
 use runtime::operations::prelude::{DataType, Module};
 use runtime::{Clock, EntryParameter};
 use slots::prelude::*;
@@ -34,7 +34,7 @@ impl RootSignature {
     /// playing no inherited role, which its entry function names its
     /// parameter after (`EntryParameter::Input`). Each needs a default: no
     /// driver can make one up.
-    pub fn of_root(root: &dyn ErasedDataNode) -> utils::Result<Self> {
+    pub fn of_root(root: &dyn ErasedHirNode) -> utils::Result<Self> {
         let mut inputs = Vec::new();
         for pin in root.input_pins() {
             if pin.is_inherited() || pin.from().is_some() {

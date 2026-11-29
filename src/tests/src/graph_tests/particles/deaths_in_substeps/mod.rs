@@ -10,12 +10,12 @@
 //! `element_id`, since the GPU appends them in no fixed order.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
+    Dimension, HirParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
 };
-use compiler::table::DtnSortRows;
+use compiler::table::HirSortRows;
 use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
@@ -24,11 +24,11 @@ use slots::{SlotId, Table};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let spawner = rule(1, include_str!("../rules/three_a_step.clbparticlerule"))?;
     let kill = rule(2, include_str!("../rules/kill_old.clbparticlerule"))?;
-    let mut system = DtnParticleSystem::new(
+    let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
             rules: vec![spawner, kill],
@@ -38,13 +38,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     )?;
     system
         .min_rate_input()?
-        .connect(graph.add_node(DtnConstant::new(FrequencyValue(240.0))));
+        .connect(graph.add_node(HirConstant::new(FrequencyValue(240.0))));
     system
         .rule_input(
             &UiNodePath::of_ui_node(NodeId::new(0, 2)),
             &SlotId::new("lifetime")?,
         )?
-        .connect(graph.add_node(DtnConstant::new(NumberValue(0.011))))?;
+        .connect(graph.add_node(HirConstant::new(NumberValue(0.011))))?;
     let deaths_table = (system.readable_outputs().iter())
         .find(|output| output.contract.id.as_str() == "deaths")
         .and_then(|output| output.contract.slot_type().as_table())
@@ -52,12 +52,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let deaths = graph.add_node(system).output_pin_named("deaths")?;
     let table_type = deaths.data_type();
     let read_back = {
-        let mut read_back = DtnReadBack::new(table_type.clone())?;
+        let mut read_back = HirReadBack::new(table_type.clone())?;
         read_back.data.connect(deaths)?;
         graph.add_node(read_back)
     };
     let sorted = {
-        let mut sorted = DtnMatchOption::new(
+        let mut sorted = HirMatchOption::new(
             table_type.clone(),
             table_type.clone(),
             Box::new(sorted_by_id(&deaths_table, table_type)?),
@@ -81,18 +81,18 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
 }
 
 /// The Table it is called with, sorted by `element_id`.
-fn sorted_by_id(table: &Table, table_type: DataType) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
+fn sorted_by_id(table: &Table, table_type: DataType) -> Result<HirGraph> {
+    let mut graph = HirGraph::new();
     let read_back = graph.add_parameter_dyn("table", table_type);
     let sorted = {
-        let mut sorted = DtnSortRows::new(table.clone());
+        let mut sorted = HirSortRows::new(table.clone());
         sorted.table.connect(read_back)?;
         sorted
             .key
-            .connect(graph.add_node(DtnConstant::new(TextValue("element_id".to_owned()))));
+            .connect(graph.add_node(HirConstant::new(TextValue("element_id".to_owned()))));
         sorted
             .descending
-            .connect(graph.add_node(DtnConstant::new(BoolValue(false))));
+            .connect(graph.add_node(HirConstant::new(BoolValue(false))));
         graph.add_node(sorted)
     };
     graph.set_output(sorted);
@@ -100,6 +100,6 @@ fn sorted_by_id(table: &Table, table_type: DataType) -> Result<DataGraph> {
 }
 
 /// A `table` of no row.
-fn empty(table: &Table) -> Result<DataGraph> {
+fn empty(table: &Table) -> Result<HirGraph> {
     super::no_rows(table)
 }

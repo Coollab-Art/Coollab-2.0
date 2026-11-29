@@ -570,7 +570,7 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
 }
 
 /// A conflict left is an internal error: its author asks for them first
-/// (`DtnParticleSystem::conflicts`) - the editor resolves each change's, and reports as the user's
+/// (`HirParticleSystem::conflicts`) - the editor resolves each change's, and reports as the user's
 /// error what it does not: what two sessions' edits merge into. A user error on a rule that does
 /// not work in the system's dimension, and on a pool with no spawner, in which nothing would ever
 /// live.

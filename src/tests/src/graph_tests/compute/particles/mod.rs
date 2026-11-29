@@ -9,8 +9,8 @@
 
 use crate::Result;
 use crate::graph_tests::one_invocation_per_pixel;
-use compiler::data_graph::*;
-use compiler::gpu_helpers::DtnAllInOneComputePass;
+use compiler::hir_graph::*;
+use compiler::gpu_helpers::HirAllInOneComputePass;
 use compiler::gpu_helpers::TextureReads;
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -21,8 +21,8 @@ use std::num::NonZeroUsize;
 
 const PARTICLE_COUNT: i64 = 64;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let positions = StateSpec::<DtyBuffer<DtyVector2>>::new(
         StateId(0),
         NonZeroUsize::MIN,
@@ -37,24 +37,24 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 /// The positions of the step before, advanced, and written to `positions`
 /// for the next step to read.
 fn advance(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     positions: &StateSpec<DtyBuffer<DtyVector2>>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let previous_positions = {
-        let mut previous_positions = DtnStateRead::new(positions);
+        let mut previous_positions = HirStateRead::new(positions);
         previous_positions
             .steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
         graph.add_node(previous_positions)
     };
     let advanced_positions = {
-        let mut pass = DtnAllInOneComputePass::new(ADVANCE_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(ADVANCE_WGSL, TextureReads::NONE)?;
         pass.invocation_count_x
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(PARTICLE_COUNT))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(PARTICLE_COUNT))));
         pass.input_pin("positions")?.connect(previous_positions)?;
         graph.add_node(pass).output_pin_named("positions")?
     };
-    let mut write = DtnStateWrite::new(positions);
+    let mut write = HirStateWrite::new(positions);
     write.next.connect(advanced_positions.clone())?;
     graph.add_node(write);
     Ok(advanced_positions)
@@ -62,11 +62,11 @@ fn advance(
 
 /// The particles at `positions` drawn as disks, one invocation per pixel.
 fn draw(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     positions: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let render_size = graph.render_size();
-    let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
+    let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
     pass.output_size()?.connect(render_size);
     one_invocation_per_pixel(graph, &mut pass, render_size);
     pass.input_pin("positions")?.connect(positions)?;
@@ -74,19 +74,19 @@ fn draw(
 }
 
 /// The state's seed: the particles on an 8x8 grid.
-fn initial_positions() -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
+fn initial_positions() -> Result<HirGraph> {
+    let mut graph = HirGraph::new();
     let zeroed = {
-        let zeroed = DtnZeroedBuffer::new(
+        let zeroed = HirZeroedBuffer::new(
             Encoding::Vector2(FloatWidth::F32),
-            BufferLengthSlot::count(graph.add_node(DtnConstant::new(IntegerValue(PARTICLE_COUNT)))),
+            BufferLengthSlot::count(graph.add_node(HirConstant::new(IntegerValue(PARTICLE_COUNT)))),
         )?;
         graph.add_node(zeroed)
     };
     let grid = {
-        let mut pass = DtnAllInOneComputePass::new(GRID_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(GRID_WGSL, TextureReads::NONE)?;
         pass.invocation_count_x
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(PARTICLE_COUNT))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(PARTICLE_COUNT))));
         pass.input_pin("positions")?.connect(zeroed)?;
         graph.add_node(pass)
     };

@@ -1,5 +1,5 @@
 use super::roles::read_encoding_of_column;
-use crate::gpu_helpers::{DtnAllInOneComputePass, UniformFields};
+use crate::gpu_helpers::{HirAllInOneComputePass, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::shader_interface::shader_layout_of;
 use runtime::operations::prelude::DataType;
@@ -63,7 +63,7 @@ impl Bindings {
 /// colour's space, a duration's unit) as holding that encoding, so what is bound into it is
 /// converted into it (`UniformFields::declare_storage_element`).
 pub(super) fn declare_elements<'a>(
-    pass: &mut DtnAllInOneComputePass,
+    pass: &mut HirAllInOneComputePass,
     elements: impl IntoIterator<Item = (&'a str, Encoding)>,
 ) -> Result<()> {
     for (name, element) in elements {
@@ -79,7 +79,7 @@ pub(super) fn declare_elements<'a>(
 /// opacity, a duration in seconds, a 2D rotation in radians: a CSV's columns), as numbers, read as
 /// they are (`column_read_encoding`).
 pub(super) fn declare_and_connect_array(
-    pass: &mut DtnAllInOneComputePass,
+    pass: &mut HirAllInOneComputePass,
     name: &str,
     element: Encoding,
     buffer: OutputPin<TypedAtConstruction>,

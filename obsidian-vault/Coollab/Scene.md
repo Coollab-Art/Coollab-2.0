@@ -60,7 +60,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 ## Design friction, from [224-Scenes as Called Functions](../../post-mortems/224-Scenes%20as%20Called%20Functions.md)
 
-- An ISF's signature is computed twice per compile: `IsfSource::compile` parses the header for the signature, then the ISF's nodes parse it again; `SceneFormat::build_graph` gets no `&Signature`, so the parameter slots match the call's pins only because both sides call the same `signature()` - `DtnCall`'s codegen check is the backstop. Pass the signature to `compile`?
+- An ISF's signature is computed twice per compile: `IsfSource::compile` parses the header for the signature, then the ISF's nodes parse it again; `SceneFormat::build_graph` gets no `&Signature`, so the parameter slots match the call's pins only because both sides call the same `signature()` - `HirCall`'s codegen check is the backstop. Pass the signature to `compile`?
 - A library entry holds its source twice: `LibraryEntry::source` (what a project copies) and a clone captured by its `CallableScene`'s compile closure.
 - A source does two jobs: what the scene is (its identity, what an update compares) and where its files are. `content_hash` has to map the files to their hashes to hash only the first; moving a library must not change a scene's version.
 - Matching an asset by name forced a name on an image scene's one file (a private `"image"`): a zip of two versions of the same source shape would need no names.
@@ -74,7 +74,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 ## Design friction, from step 10b of the slots plan (graph scenes)
 
-- A graph scene's interface lists the inherited roles its graph will read (`graph_scene.rs`'s `inherited_roles`), predicted from its UiNodes' scenes, the image inputs left to black and the update rates of their own (fixed or substepped): a call's arguments come from the interface before the callee compiles, and role parameters are positional. The lowering knows the same thing again (`DataGraph::forward_roles`); a role it reads that the prediction misses is an internal error at codegen. Read the roles off the built graph, or let a call forward its callee's roles by role rather than by position? [[Compiler]]
+- A graph scene's interface lists the inherited roles its graph will read (`graph_scene.rs`'s `inherited_roles`), predicted from its UiNodes' scenes, the image inputs left to black and the update rates of their own (fixed or substepped): a call's arguments come from the interface before the callee compiles, and role parameters are positional. The lowering knows the same thing again (`HirGraph::forward_roles`); a role it reads that the prediction misses is an internal error at codegen. Read the roles off the built graph, or let a call forward its callee's roles by role rather than by position? [[Compiler]]
 - A graph scene's `CallableScene` is derived after the projection, from the projected graph (`Document::refresh_authored_scenes`), in a second pass, scenes placed first, with a fix-up pass for a cycle: a wire is stored by the hash of its pin's path (`InputId`), so turning a graph into a `UiGraph` needs the pins its UiNodes' scenes give, which are the projection's. Wires stored by `SlotPath` would make a `UiGraph` readable from the document alone.
 - Deriving one builds the whole `UiGraph` of the scene to hash it, at every commit rewiring it (`TODO(Editor)` in `projection.rs`).
 - A `GraphScene` holds a clone of every `CallableScene` of the project, to build against: it needs only those its UiNodes place.

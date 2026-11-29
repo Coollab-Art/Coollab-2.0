@@ -4,15 +4,15 @@ use super::bindings::{Access, Bindings};
 use super::roles::column_playing;
 use super::shape::shape_member_of;
 use super::{Dimension, ParticleShape, attribute_wgsl_type, role_default_wgsl};
-use crate::data_graph::{DataNode, TypedDataNode};
+use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::gpu_helpers::{
-    DtnInitialColorAttachment, DtnMeshPass, TextureReads, UniformFields, enum_position_constant,
+    HirInitialColorAttachment, HirMeshPass, TextureReads, UniformFields, enum_position_constant,
     enum_position_constants_wgsl, enum_position_pin,
 };
 use crate::image::ADDED_LIGHT_ENCODING;
 use crate::ir::*;
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
-use crate::table::DtnRowCount;
+use crate::table::HirRowCount;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
@@ -32,7 +32,7 @@ const READ_ROLES: [ElementRole; 4] = [
     ElementRole::Size,
 ];
 
-/// What [`DtnParticleSprites`] draws each row as.
+/// What [`HirParticleSprites`] draws each row as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, EnumValueBridge, EnumDataType)]
 pub enum SpriteShape {
     /// The shape its Table carries - a particle Table its system's - else a disk.
@@ -55,9 +55,9 @@ pub enum SpriteShape {
 /// size.
 // TODO(Particles) 3D, through a camera pin, once a storage array of `vec3` binds.
 // TODO(Particles) a rectangle turned by its `rotation`, once something writes it.
-#[derive(Debug, Clone, DataNode)]
-#[data_node(no_default)]
-pub struct DtnParticleSprites {
+#[derive(Debug, Clone, HirNode)]
+#[hir_node(no_default)]
+pub struct HirParticleSprites {
     pub label: Option<String>,
     /// The Table of what it draws.
     pub particles: InputPin<TypedAtConstruction>,
@@ -72,7 +72,7 @@ pub struct DtnParticleSprites {
     table: Table,
 }
 
-impl DtnParticleSprites {
+impl HirParticleSprites {
     /// Crisp enough that small particles no longer look blurry, yet short of 1 on purpose, to keep
     /// a thin soft rim.
     pub const DEFAULT_HARDNESS: NormalizedValue = NormalizedValue(0.9);
@@ -103,20 +103,20 @@ impl DtnParticleSprites {
         })
     }
 
-    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", DataType::COLOR_IMAGE)]
     }
 }
 
-impl TypedDataNode for DtnParticleSprites {
+impl TypedHirNode for HirParticleSprites {
     type Outputs = Result<OutputPin<DtyColorImage>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
         let particles = self.particles.require_producer()?;
         let render_size = self.render_size.require_producer()?;
         let hardness = self.hardness.require_producer()?;
         let member = |graph: &mut IrGraph, id| -> Result<OutputPin<TypedAtConstruction>> {
-            let mut member = DtnBundleMember::new(Bundle::clone(&self.table), id)?;
+            let mut member = HirBundleMember::new(Bundle::clone(&self.table), id)?;
             member.bundle.connect(particles.clone())?;
             Ok(graph.add_node(member))
         };
@@ -126,7 +126,7 @@ impl TypedDataNode for DtnParticleSprites {
             let carried = match shape_member_of(&self.table) {
                 Some(carried) => member(graph, &carried.id)?,
                 None => graph
-                    .add_node(DtnConstant::new(ParticleShape::default()))
+                    .add_node(HirConstant::new(ParticleShape::default()))
                     .into_output_pin(),
             };
             enum_position_pin::<ParticleShape>(graph, carried)?
@@ -138,26 +138,26 @@ impl TypedDataNode for DtnParticleSprites {
             }
         }
         let rows = {
-            let mut count = DtnRowCount::new(self.table.clone())?;
+            let mut count = HirRowCount::new(self.table.clone())?;
             count.table.connect(particles.clone())?;
             graph.add_node(count)?
         };
         let size = {
-            let mut split = DtnSplitImageSize::new();
+            let mut split = HirSplitImageSize::new();
             split.size.connect(render_size);
             graph.add_node(split)
         };
         let color_attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(Self::IMAGE_ENCODING)?;
+            let mut attachment = HirInitialColorAttachment::new(Self::IMAGE_ENCODING)?;
             attachment.size.connect(render_size);
             attachment
                 .clear_color
-                .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+                .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
         let mesh_pass = {
             let mut pass =
-                DtnMeshPass::new(&vertex_wgsl(&read)?, &fragment_wgsl(), TextureReads::NONE)?;
+                HirMeshPass::new(&vertex_wgsl(&read)?, &fragment_wgsl(), TextureReads::NONE)?;
             pass.label = self.label.or(Some("particle sprites".to_owned()));
             pass.add_color_target(
                 "color",
@@ -189,7 +189,7 @@ impl TypedDataNode for DtnParticleSprites {
                 pass.declare_storage_element(name.as_str(), *read_as)?;
                 pass.input_pin(name.as_str())?.connect(member(graph, id)?)?;
             }
-            pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(6))));
+            pass.set_vertex_end(graph.add_node(HirConstant::new(IntegerValue(6))));
             pass.set_instance_end(rows);
             graph.add_node(pass)?
         };
@@ -346,7 +346,7 @@ fn main(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data_graph::DataGraph;
+    use crate::hir_graph::HirGraph;
     use crate::plug_unwired_value_inputs_with_constants;
     use crate::test_utils::compile_blocking;
     use slots::{Member, SlotId, SlotType, ValueType};
@@ -363,9 +363,9 @@ mod tests {
             vec![],
         )
         .unwrap();
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let rows = graph.add_parameter_dyn("rows", DataType::Slot(table.slot_type()));
-        let mut sprites = DtnParticleSprites::new(table).unwrap();
+        let mut sprites = HirParticleSprites::new(table).unwrap();
         sprites.particles.connect(rows).unwrap();
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites).unwrap();
         let image = graph.add_node(sprites);
@@ -376,7 +376,7 @@ mod tests {
     #[test]
     fn a_column_not_holding_the_role_it_plays_is_refused() {
         let table = Table::new(vec![column("size", ValueType::Number)], vec![]).unwrap();
-        assert!(DtnParticleSprites::new(table).is_err());
+        assert!(HirParticleSprites::new(table).is_err());
     }
 
     fn column(id: &str, kind: ValueType) -> Member {

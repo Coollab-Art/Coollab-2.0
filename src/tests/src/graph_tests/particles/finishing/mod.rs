@@ -7,10 +7,10 @@
 //! event fires then, and on no other frame.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
+    Dimension, HirParticleSystem, MinRateFrom, ParticleRuleInstance, ParticleSources, reflect_rule,
 };
 use coollab_formats::read_particle_rule;
 use glam::DVec2;
@@ -21,7 +21,7 @@ use slots::{ClockRole, InheritedRole, SlotId};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     stopping_spray(None, Death::KillRule)
 }
 
@@ -40,13 +40,13 @@ pub(super) enum Death {
 pub(super) fn stopping_spray(
     min_rate: Option<FrequencyValue>,
     death: Death,
-) -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+) -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let stopped = {
-        let mut after_frame_0 = DtnCompareNumbers::new(Comparison::Less);
+        let mut after_frame_0 = HirCompareNumbers::new(Comparison::Less);
         after_frame_0
             .x
-            .connect(graph.add_node(DtnConstant::new(NumberValue(0.5))));
+            .connect(graph.add_node(HirConstant::new(NumberValue(0.5))));
         after_frame_0
             .y
             .connect(graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex)))?;
@@ -65,7 +65,7 @@ pub(super) fn stopping_spray(
             ),
         )?),
     }
-    let mut system = DtnParticleSystem::new(
+    let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
             rules,
@@ -89,7 +89,7 @@ pub(super) fn stopping_spray(
                 &UiNodePath::of_ui_node(NodeId::new(0, rule)),
                 &SlotId::new(slot)?,
             )?
-            .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+            .connect(graph.add_node(HirConstantDyn::new(value)))?;
     }
     system
         .rule_input(
@@ -103,7 +103,7 @@ pub(super) fn stopping_spray(
                 &UiNodePath::of_ui_node(NodeId::new(0, 3)),
                 &SlotId::new("lifetime")?,
             )?
-            .connect(graph.add_node(DtnConstant::new(NumberValue(0.11))))?;
+            .connect(graph.add_node(HirConstant::new(NumberValue(0.11))))?;
     }
     let finished = graph.add_node(system).output_pin_named("finished")?;
     graph.set_output(finished);

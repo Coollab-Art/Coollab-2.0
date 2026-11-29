@@ -6,10 +6,10 @@
 //! background. See `128-Depth-Stencil Attachment.md`.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{
-    DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnMeshPass,
+    HirInitialColorAttachment, HirInitialDepthStencilAttachment, HirMeshPass,
 };
 use compiler::ir::*;
 use compiler::pin::*;
@@ -18,8 +18,8 @@ use runtime::operations::wgpu;
 use slots::Encoding;
 use slots::prelude::*;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     let render_size = graph.render_size();
     let near_triangle_pass = near_yellow_triangle(&mut graph, render_size)?;
@@ -31,25 +31,25 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
 /// Clears depth and color, then draws a near triangle (z = 0.3).
 fn near_yellow_triangle(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     render_size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPins> {
     let depth_stencil_attachment = {
-        let mut attachment = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);
+        let mut attachment = HirInitialDepthStencilAttachment::new(DEPTH_FORMAT);
         attachment.size.connect(render_size);
         graph.add_node(attachment)
     };
 
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
+        let mut attachment = HirInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT)?;
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::BLACK)));
+            .connect(graph.add_node(HirConstant::new(ColorValue::BLACK)));
         graph.add_node(attachment)
     };
 
-    let mut pass = DtnMeshPass::new(
+    let mut pass = HirMeshPass::new(
         include_str!("./vertex.wgsl"),
         include_str!("./yellow.wgsl"),
         TextureReads::NONE,
@@ -78,9 +78,9 @@ fn near_yellow_triangle(
 
 /// Loads the previous pass's depth *and* color rather than clearing either, then
 /// draws a full-screen quad behind the triangle (z = 0.6).
-fn far_blue_quad(graph: &mut DataGraph, previous_pass: &OutputPins) -> Result<OutputPins> {
+fn far_blue_quad(graph: &mut HirGraph, previous_pass: &OutputPins) -> Result<OutputPins> {
     let depth_stencil_attachment = {
-        let mut attachment = DtnDepthStencilAttachment::new();
+        let mut attachment = HirDepthStencilAttachment::new();
         attachment
             .depth
             .connect(previous_pass.output_pin_named("depth")?)?;
@@ -88,14 +88,14 @@ fn far_blue_quad(graph: &mut DataGraph, previous_pass: &OutputPins) -> Result<Ou
     };
 
     let color_attachment = {
-        let mut attachment = DtnColorAttachment::new();
+        let mut attachment = HirColorAttachment::new();
         attachment
             .image
             .connect(previous_pass.output_pin_named("color")?)?;
         graph.add_node(attachment)
     };
 
-    let mut pass = DtnMeshPass::new(
+    let mut pass = HirMeshPass::new(
         include_str!("./vertex.wgsl"),
         include_str!("./blue.wgsl"),
         TextureReads::NONE,

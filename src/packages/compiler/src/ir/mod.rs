@@ -2,18 +2,18 @@
 //! `Vec<IrNode>`, operations and sources alike, with no distinction between
 //! them (that is `codegen`'s job). It is **terminal**: produced by expansion,
 //! consumed by codegen, never nested in another graph and never expanded again -
-//! the nestable, editable form is `data_graph::DataGraph`.
+//! the nestable, editable form is `hir_graph::HirGraph`.
 //!
 //! An `IrNode` is one of the `ir_nodes` atomics, erased into this enum; nothing
 //! else reaches an `IrGraph`, which is why the composites (`gpu_helpers`,
 //! `image`, `renderer_3d` and `text`) live outside this module. An `IrGraph`'s
-//! `DtnParameterDyn`s are its `Function`'s **parameters**, read through
+//! `HirParameterDyn`s are its `Function`'s **parameters**, read through
 //! `Operand::Parameter`, which the container supplies per call.
 //!
 //! See `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`,
-//! `105-Graph as Node and Ir Wrapper.md` (the graph-as-DataNode model; its `Ir`
+//! `105-Graph as Node and Ir Wrapper.md` (the graph-as-HirNode model; its `Ir`
 //! wrapper is gone - a unit's stored values are declared by the
-//! stored reads that read them (`DataGraph::stored_read`), and land on its `Function`),
+//! stored reads that read them (`HirGraph::stored_read`), and land on its `Function`),
 //! `108-Pin-Model Overhaul.md`, and `125-Multi-Output Operations.md`.
 
 mod codegen;
@@ -27,14 +27,14 @@ pub(crate) use codegen::{Codegen, GeneratedNode, Lower, LowersTo};
 // With the runtime prelude glob-imported below, a name defined on both sides is
 // ambiguous and silently unreachable as `crate::ir::X`: a support type mirrored
 // on both sides needs a different name on each.
-/// With the DataNodes `compiler::ir::*` brings, what reaches their pins (`input_pin`).
+/// With the HirNodes `compiler::ir::*` brings, what reaches their pins (`input_pin`).
 pub use crate::pin::InputPinGroup;
 pub use ir_nodes::*;
 pub(crate) use mip_chains::place_mip_chains;
 pub use ubo_layout::*;
 
 use crate::Callee;
-use crate::data_graph::{AddressedOutputs, DataNode, TypedDataNode};
+use crate::hir_graph::{AddressedOutputs, HirNode, TypedHirNode};
 use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec, OutputPins,
 };
@@ -49,110 +49,110 @@ use utils::{OptionExt, Result};
 #[derive(Debug, Clone, strum::IntoStaticStr)]
 pub enum IrNode {
     // Operations.
-    RenderPass(Box<DtnRenderPass>),
+    RenderPass(Box<HirRenderPass>),
     // Boxed: same reason as `RenderPass` - it carries several fat IR pin vectors.
-    ComputePass(Box<DtnComputePass>),
-    StateRead(DtnStateReadDyn),
-    StateWrite(DtnStateWriteDyn),
+    ComputePass(Box<HirComputePass>),
+    StateRead(HirStateReadDyn),
+    StateWrite(HirStateWriteDyn),
     // Boxed: the inline shader source / fat IR pins make them much larger than
     // the other variants.
-    ShaderModule(Box<DtnShaderModule>),
-    BindGroupLayout(DtnBindGroupLayout),
+    ShaderModule(Box<HirShaderModule>),
+    BindGroupLayout(HirBindGroupLayout),
     // Boxed: 4 fat IR pins make it much larger than the other variants.
-    Sampler(Box<DtnSampler>),
-    RenderPipeline(Box<DtnRenderPipeline>),
-    ComputePipeline(Box<DtnComputePipeline>),
-    FlatColorImage(DtnFlatColorImage),
-    FlatImage(DtnFlatImage),
-    UninitializedDepth(DtnUninitializedDepth),
-    UninitializedImage(DtnUninitializedImage),
-    ZeroedBuffer(DtnZeroedBuffer),
-    GrowBuffer(DtnGrowBuffer),
-    UninitializedBuffer(DtnUninitializedBuffer),
-    ColorAttachment(DtnColorAttachment),
-    DepthStencilAttachment(DtnDepthStencilAttachment),
-    LoadFile(DtnLoadFile),
-    EmbeddedFile(DtnEmbeddedFile),
-    DecodeImage(DtnDecodeImage),
-    VertexBuffer(DtnVertexBuffer),
-    IndexBuffer(DtnIndexBuffer),
-    UniformBuffer(DtnUniformBuffer),
-    MathExpression(DtnMathExpression),
-    CompareNumbers(DtnCompareNumbers),
-    EventWhen(DtnEventWhen),
-    FloatToText(DtnFloatToText),
-    TextTemplate(DtnTextTemplate),
-    ParseFont(DtnParseFont),
-    DefaultFont(DtnDefaultFont),
-    ParseString(DtnParseString),
+    Sampler(Box<HirSampler>),
+    RenderPipeline(Box<HirRenderPipeline>),
+    ComputePipeline(Box<HirComputePipeline>),
+    FlatColorImage(HirFlatColorImage),
+    FlatImage(HirFlatImage),
+    UninitializedDepth(HirUninitializedDepth),
+    UninitializedImage(HirUninitializedImage),
+    ZeroedBuffer(HirZeroedBuffer),
+    GrowBuffer(HirGrowBuffer),
+    UninitializedBuffer(HirUninitializedBuffer),
+    ColorAttachment(HirColorAttachment),
+    DepthStencilAttachment(HirDepthStencilAttachment),
+    LoadFile(HirLoadFile),
+    EmbeddedFile(HirEmbeddedFile),
+    DecodeImage(HirDecodeImage),
+    VertexBuffer(HirVertexBuffer),
+    IndexBuffer(HirIndexBuffer),
+    UniformBuffer(HirUniformBuffer),
+    MathExpression(HirMathExpression),
+    CompareNumbers(HirCompareNumbers),
+    EventWhen(HirEventWhen),
+    FloatToText(HirFloatToText),
+    TextTemplate(HirTextTemplate),
+    ParseFont(HirParseFont),
+    DefaultFont(HirDefaultFont),
+    ParseString(HirParseString),
     // Boxed: it holds the Table it outputs, any number of columns.
-    ParseCsv(Box<DtnParseCsv>),
+    ParseCsv(Box<HirParseCsv>),
     // Boxed: it holds the Table it outputs, any number of columns.
-    ReadTable(Box<DtnReadTable>),
-    KeepFirstElements(DtnKeepFirstElements),
-    ElementCount(DtnElementCount),
-    PoolSnapshot(Box<DtnPoolSnapshot>),
-    PresizePool(Box<DtnPresizePool>),
-    ReadBack(DtnReadBack),
-    GatherElements(DtnGatherElements),
-    SortByKeys(DtnSortByKeys),
+    ReadTable(Box<HirReadTable>),
+    KeepFirstElements(HirKeepFirstElements),
+    ElementCount(HirElementCount),
+    PoolSnapshot(Box<HirPoolSnapshot>),
+    PresizePool(Box<HirPresizePool>),
+    ReadBack(HirReadBack),
+    GatherElements(HirGatherElements),
+    SortByKeys(HirSortByKeys),
     // Boxed: it holds the Table it sorts, any number of columns.
-    SortOrder(Box<DtnSortOrder>),
-    IndicesOfTrue(DtnIndicesOfTrue),
+    SortOrder(Box<HirSortOrder>),
+    IndicesOfTrue(HirIndicesOfTrue),
     // Boxed: it holds the Tables it pairs, any number of them.
-    PairRows(Box<DtnPairRows>),
+    PairRows(Box<HirPairRows>),
     // Boxed: its pins are a scene's, any number of them, and it holds the
     // Table it outputs.
-    ForEachRow(Box<DtnForEachRow>),
+    ForEachRow(Box<HirForEachRow>),
     // Boxed: 5+ fat IR pins make them much larger than the other variants.
-    PlainTextToRichText(Box<DtnPlainTextToRichText>),
-    MarkdownToRichText(Box<DtnMarkdownToRichText>),
-    AnimateTextFall(Box<DtnAnimateTextFall>),
-    AnimateTextRotate(Box<DtnAnimateTextRotate>),
-    AnimateTextScale(Box<DtnAnimateTextScale>),
-    ShapeText(Box<DtnShapeText>),
-    GenerateGlyphAtlas(Box<DtnGenerateGlyphAtlas>),
-    TextMesher(Box<DtnTextMesher>),
+    PlainTextToRichText(Box<HirPlainTextToRichText>),
+    MarkdownToRichText(Box<HirMarkdownToRichText>),
+    AnimateTextFall(Box<HirAnimateTextFall>),
+    AnimateTextRotate(Box<HirAnimateTextRotate>),
+    AnimateTextScale(Box<HirAnimateTextScale>),
+    ShapeText(Box<HirShapeText>),
+    GenerateGlyphAtlas(Box<HirGenerateGlyphAtlas>),
+    TextMesher(Box<HirTextMesher>),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
-    ResizeImage(Box<DtnResizeImage>),
-    ConvertImage(Box<DtnConvertImage>),
-    Mipmapped(Box<DtnMipmapped>),
-    JoinImageEncodings(DtnJoinImageEncodings),
-    ImageSize(DtnImageSize),
-    SplitImageSize(DtnSplitImageSize),
-    ImageSizeFromComponents(DtnImageSizeFromComponents),
-    ColumnsToImage(DtnColumnsToImage),
+    ResizeImage(Box<HirResizeImage>),
+    ConvertImage(Box<HirConvertImage>),
+    Mipmapped(Box<HirMipmapped>),
+    JoinImageEncodings(HirJoinImageEncodings),
+    ImageSize(HirImageSize),
+    SplitImageSize(HirSplitImageSize),
+    ImageSizeFromComponents(HirImageSizeFromComponents),
+    ColumnsToImage(HirColumnsToImage),
     Convert(ConvertNode),
-    CountFromInteger(DtnCountFromInteger),
+    CountFromInteger(HirCountFromInteger),
     // Boxed: the pins plus the held scenes and transition make it the largest
     // variant by far.
-    Switcher(Box<DtnSwitcher>),
+    Switcher(Box<HirSwitcher>),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
-    OrbitCamera(Box<DtnOrbitCamera>),
+    OrbitCamera(Box<HirOrbitCamera>),
     // Boxed: it holds the Table it outputs, any number of columns.
-    AudioInput(Box<DtnAudioInput>),
-    Fft(DtnFft),
-    AudioVolume(DtnAudioVolume),
+    AudioInput(Box<HirAudioInput>),
+    Fft(HirFft),
+    AudioVolume(HirAudioVolume),
     // Boxed: a call's pins are a scene's, any number of them.
-    Call(Box<DtnCall>),
+    Call(Box<HirCall>),
     // Boxed: it holds its two bodies.
-    MatchOption(Box<DtnMatchOption>),
+    MatchOption(Box<HirMatchOption>),
     // Boxed: a Bundle's members are any number of pins.
-    Bundle(Box<DtnBundle>),
+    Bundle(Box<HirBundle>),
     // Boxed: its pin's type is the whole Bundle it reads a member of.
-    BundleMember(Box<DtnBundleMember>),
-    VideoPlayer(DtnVideoPlayer),
+    BundleMember(Box<HirBundleMember>),
+    VideoPlayer(HirVideoPlayer),
     // What enters the function from elsewhere, lowered to an `Operand`. The
-    // varying-data-type ones pair a typed `Dtn*<T>` builder with a
-    // `Dtn*Dyn` form that is both the erased payload stored here *and* a DataNode
+    // varying-data-type ones pair a typed `Hir*<T>` builder with a
+    // `Hir*Dyn` form that is both the erased payload stored here *and* a HirNode
     // you can `add_node` when the data type is only known at runtime.
     // See `139-Dynamically-Typed Source Nodes.md`.
-    Constant(DtnConstantDyn),
-    StoredRead(DtnStoredReadDyn),
-    Parameter(DtnParameterDyn),
+    Constant(HirConstantDyn),
+    StoredRead(HirStoredReadDyn),
+    Parameter(HirParameterDyn),
 }
 
-/// Run `$body` against the inner concrete DataNode of any `IrNode` variant.
+/// Run `$body` against the inner concrete HirNode of any `IrNode` variant.
 macro_rules! with_node {
     ($self:expr, $node:ident => $body:expr) => {
         match $self {
@@ -347,7 +347,7 @@ impl InputPinGroup for IrNode {
     }
 }
 
-impl DataNode for IrNode {
+impl HirNode for IrNode {
     fn label(&self) -> Option<&str> {
         with_node!(self, node => node.label())
     }
@@ -370,40 +370,40 @@ pub(crate) fn output_spec(nodes: &[IrNode], from: OutputPinAddress) -> Result<Ou
         .with_internal_context(|| format!("no output {} at {:?}", from.output, from.node))
 }
 
-/// Erasure into the `IrNode` enum - how an *atomic* DataNode reaches the graph's
+/// Erasure into the `IrNode` enum - how an *atomic* HirNode reaches the graph's
 /// `Vec<IrNode>`. Generated by `impl_ir_node!`; a composite has none (it has no
 /// single variant to be).
 pub trait IntoIrNode {
     fn into_node(self) -> IrNode;
 }
 
-/// For an atomic DataNode: implements `IntoIrNode` (its `IrNode` enum variant),
-/// `TypedDataNode` (the typed `add_node` handle) *and* the DataNode's
+/// For an atomic HirNode: implements `IntoIrNode` (its `IrNode` enum variant),
+/// `TypedHirNode` (the typed `add_node` handle) *and* the HirNode's
 /// `output_pin_specs` descriptors, all from one output declaration - so the data
-/// types are declared once, in the DataNode's own file. `boxed` wraps the enum
+/// types are declared once, in the HirNode's own file. `boxed` wraps the enum
 /// payload in a `Box`. Invoke it next to the struct, iff the type is an atomic
-/// DataNode: that invocation *is* the atomic/composite distinction.
+/// HirNode: that invocation *is* the atomic/composite distinction.
 ///
 /// Two forms, by output shape:
 /// - single output, from its pin type:
-///   `impl_ir_node!(DtnImageSize => DtyImageSize, ImageSize);`
+///   `impl_ir_node!(HirImageSize => DtyImageSize, ImageSize);`
 /// - several outputs, all statically typed and always present, from a
 ///   `#[derive(StaticOutputs)]` struct:
-///   `impl_ir_node!(boxed DtnOrbitCamera => outputs OrbitCameraOutputs, OrbitCamera);`
+///   `impl_ir_node!(boxed HirOrbitCamera => outputs OrbitCameraOutputs, OrbitCamera);`
 ///
 /// A single output may add the encoding it produces, from a method of the
-/// DataNode returning a `slots::Produces`, which the conversion pass reads
+/// HirNode returning a `slots::Produces`, which the conversion pass reads
 /// along the wires (`encodings::produced_encoding`):
-/// `impl_ir_node!(DtnFlatColorImage => DtyColorImage, FlatColorImage, produces Self::produces);`
+/// `impl_ir_node!(HirFlatColorImage => DtyColorImage, FlatColorImage, produces Self::produces);`
 ///
-/// A single output typed when the DataNode is built - an image of its input's
-/// kind, of its encoding's - is `typed`, its type the DataNode's
+/// A single output typed when the HirNode is built - an image of its input's
+/// kind, of its encoding's - is `typed`, its type the HirNode's
 /// `DynOutputNode::data_type`:
-/// `impl_ir_node!(DtnFlatImage => typed, FlatImage, produces Self::produces);`
+/// `impl_ir_node!(HirFlatImage => typed, FlatImage, produces Self::produces);`
 ///
 /// The pin type must carry `WithDataType`, so no output is an image of no
-/// kind (`DtyAnyImage`). A DataNode whose output *set* varies with its config
-/// (`DtnRenderPass`) hand-writes these instead. See `108-Pin-Model Overhaul.md`.
+/// kind (`DtyAnyImage`). A HirNode whose output *set* varies with its config
+/// (`HirRenderPass`) hand-writes these instead. See `108-Pin-Model Overhaul.md`.
 macro_rules! impl_ir_node {
     ($ty:ident => typed, $variant:ident, produces $produces:path) => {
         impl_ir_node!(@typed $ty, self => $crate::ir::IrNode::$variant(self), $produces);
@@ -420,18 +420,18 @@ macro_rules! impl_ir_node {
                 $into
             }
         }
-        impl $crate::data_graph::TypedDataNode for $ty {
+        impl $crate::hir_graph::TypedHirNode for $ty {
             type Outputs = $crate::pin::OutputPin<$crate::pin::TypedAtConstruction>;
             fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
                 graph.add_atomic(self)
             }
         }
         impl $ty {
-            /// The DataNode's single output pin descriptor (feeds `DataNode::output_pin_specs`).
+            /// The HirNode's single output pin descriptor (feeds `HirNode::output_pin_specs`).
             pub(crate) fn output_pin_specs_impl(&self) -> Vec<$crate::pin::OutputPinSpec> {
                 let spec = $crate::pin::OutputPinSpec::new(
                     "output",
-                    $crate::data_graph::DynOutputNode::data_type(self),
+                    $crate::hir_graph::DynOutputNode::data_type(self),
                 );
                 $(
                     let spec = spec.with_produces(vec![(::slots::MemberPath::root(), $produces(self))]);
@@ -452,18 +452,18 @@ macro_rules! impl_ir_node {
                 $into
             }
         }
-        impl $crate::data_graph::TypedDataNode for $ty {
+        impl $crate::hir_graph::TypedHirNode for $ty {
             type Outputs = $outputs;
             fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
                 graph.add_atomic(self)
             }
         }
         impl $ty {
-            /// The DataNode's output pin descriptors, straight off its `Outputs`
-            /// struct (feeds `DataNode::output_pin_specs`) - so the descriptors
+            /// The HirNode's output pin descriptors, straight off its `Outputs`
+            /// struct (feeds `HirNode::output_pin_specs`) - so the descriptors
             /// and the typed handle cannot disagree.
             pub(crate) fn output_pin_specs_impl(&self) -> Vec<$crate::pin::OutputPinSpec> {
-                <$outputs as $crate::data_graph::StaticOutputs>::descriptors()
+                <$outputs as $crate::hir_graph::StaticOutputs>::descriptors()
             }
         }
     };
@@ -485,14 +485,14 @@ macro_rules! impl_ir_node {
                 $into
             }
         }
-        impl $crate::data_graph::TypedDataNode for $ty {
+        impl $crate::hir_graph::TypedHirNode for $ty {
             type Outputs = $crate::pin::OutputPin<$pin>;
             fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
                 graph.add_atomic(self)
             }
         }
         impl $ty {
-            /// The DataNode's single output pin descriptor (feeds `DataNode::output_pin_specs`).
+            /// The HirNode's single output pin descriptor (feeds `HirNode::output_pin_specs`).
             pub(crate) fn output_pin_specs_impl(&self) -> Vec<$crate::pin::OutputPinSpec> {
                 let spec = $crate::pin::OutputPinSpec::new(
                     "output",
@@ -521,9 +521,9 @@ pub struct GraphOutput {
     pub accepts: Option<Accepts>,
 }
 
-/// A trait for intercepting the DataNode expansion lifecycle, allowing external
+/// A trait for intercepting the HirNode expansion lifecycle, allowing external
 /// tools (like `tests/src/graph_dump.rs`) to trace which `IrNode`s came from which
-/// composite `TypedDataNode`s. This keeps test-only visualization state out of
+/// composite `TypedHirNode`s. This keeps test-only visualization state out of
 /// the compiler's production `IrGraph`.
 pub trait IrGraphDebugger: std::any::Any + Send {
     fn push_group(&mut self, name: String, label: Option<String>, start_index: usize);
@@ -546,13 +546,13 @@ pub struct IrGraph {
     pub nodes: Vec<IrNode>,
     /// Named outputs; the first is the unit's primary output.
     pub outputs: Vec<GraphOutput>,
-    /// Optional hook to track composite DataNode expansion boundaries (used by
+    /// Optional hook to track composite HirNode expansion boundaries (used by
     /// `tests` for graph visualization). `Arc<Mutex>` rather than `Rc<RefCell>` only so
     /// the graph stays `Send`, which handing it to a compile task needs.
     pub debugger: Option<std::sync::Arc<std::sync::Mutex<dyn IrGraphDebugger>>>,
 }
 
-/// A pre-erased DataNode nests via `add_node` like any other; its output set is not
+/// A pre-erased HirNode nests via `add_node` like any other; its output set is not
 /// statically known, so the handle is the runtime-typed `OutputPins`.
 impl IntoIrNode for IrNode {
     fn into_node(self) -> IrNode {
@@ -560,7 +560,7 @@ impl IntoIrNode for IrNode {
     }
 }
 
-impl TypedDataNode for IrNode {
+impl TypedHirNode for IrNode {
     type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         graph.add_atomic(self)
@@ -574,15 +574,15 @@ impl IrGraph {
         Self::default()
     }
 
-    /// Expand `node` into this graph - **one syntax for every DataNode**, atomic or
-    /// composite - returning that DataNode's own `Outputs`: an `OutputPin<T>` for a
+    /// Expand `node` into this graph - **one syntax for every HirNode**, atomic or
+    /// composite - returning that HirNode's own `Outputs`: an `OutputPin<T>` for a
     /// single statically-typed output, `()` for a sink, `OutputPins` when the
     /// output set is build-time-variable, `Result<..>` for a composite. Sources
-    /// whose data type is value-dependent are built with `DtnParameterDyn::new` or
-    /// `DtnConstant::new`, a stored value's read by `DataGraph::stored_read` - never by hand-rolling the
+    /// whose data type is value-dependent are built with `HirParameterDyn::new` or
+    /// `HirConstant::new`, a stored value's read by `HirGraph::stored_read` - never by hand-rolling the
     /// erased `IrNode::*Source` payload. See `94-Typed Node Creation.md` and
     /// `108-Pin-Model Overhaul.md`.
-    pub fn add_node<N: TypedDataNode>(&mut self, node: N) -> N::Outputs {
+    pub fn add_node<N: TypedHirNode>(&mut self, node: N) -> N::Outputs {
         let name = utils::short_type_name::<N>();
         // Do not wrap atomic IrNodes in their own groups.
         let is_atomic = name == "IrNode";
@@ -601,10 +601,10 @@ impl IrGraph {
     }
 
     /// Append the atomic `node`, handing back its outputs as
-    /// `DataGraph::add_node` does: what every atomic's `expand_into` is.
+    /// `HirGraph::add_node` does: what every atomic's `expand_into` is.
     pub(crate) fn add_atomic<N>(&mut self, node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
     where
-        N: IntoIrNode + TypedDataNode,
+        N: IntoIrNode + TypedHirNode,
         N::Outputs: AddressedOutputs<N>,
     {
         let outputs = N::Outputs::at_address(NodeIndex(self.nodes.len()), &node);

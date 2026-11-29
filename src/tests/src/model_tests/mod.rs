@@ -26,9 +26,9 @@ use crate::load_variants::load_variants;
 use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
-use compiler::data_graph::{DataGraph, ErasedDataNode};
+use compiler::hir_graph::{HirGraph, ErasedHirNode};
 use compiler::forward_unwired_value_inputs;
-use compiler::renderer_3d::DtnScene;
+use compiler::renderer_3d::HirScene;
 use compiler::renderer_3d::model_parsing::importable_model_extensions;
 use slots::prelude::{NumberValue, Position3DValue, Value};
 use std::path::Path;
@@ -59,11 +59,11 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
 /// `config.json5` frames the model by giving its camera's `distance`,
 /// `azimuth`, `elevation` or `target`. A model none of whose variants does is
 /// framed by its bounding box.
-fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
-    let mut parent = DataGraph::new();
+fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
+    let mut parent = HirGraph::new();
     let render_size = parent.render_size();
 
-    let mut scene = DtnScene::new(path);
+    let mut scene = HirScene::new(path);
     let has_camera_config = load_variants(&path.with_file_name("config.json5"))?
         .iter()
         .any(|variant| {

@@ -1,8 +1,8 @@
 use super::produced::{ProducedEncodings, produced_encoding};
 use crate::convert::target_showing;
-use crate::data_graph::DataNode;
+use crate::hir_graph::HirNode;
 use crate::image::image_type_of;
-use crate::ir::{DtnConstant, DtnConvertImage, GraphOutput, IrGraph, IrNode, output_spec};
+use crate::ir::{HirConstant, HirConvertImage, GraphOutput, IrGraph, IrNode, output_spec};
 use crate::pin::{
     InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction,
     image_leaf_type,
@@ -62,10 +62,10 @@ pub(super) fn add_conversion(
         pending.from,
         output_spec(&graph.nodes, pending.from)?.data_type,
     );
-    let target = graph.add_atomic(DtnConstant::new(ImageEncodingValue(
+    let target = graph.add_atomic(HirConstant::new(ImageEncodingValue(
         pending.conversion.target,
     )));
-    let mut conversion = DtnConvertImage::new();
+    let mut conversion = HirConvertImage::new();
     conversion.image.connect_dyn(image)?;
     conversion.target.connect(target);
     conversion.also_accepted = pending.conversion.also_accepted.clone();
@@ -418,7 +418,7 @@ pub(crate) fn clamped_reading(
         reader: reader.label().map(ToOwned::to_owned),
         input: input.to_owned(),
         producer: (graph.nodes.get(from.node.0))
-            .and_then(DataNode::label)
+            .and_then(HirNode::label)
             .map(ToOwned::to_owned),
         placed_by: reader.placed_by(),
     }

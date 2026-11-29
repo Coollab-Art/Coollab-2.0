@@ -1,4 +1,4 @@
-use compiler::data_graph::{DataNode, ErasedDataNode};
+use compiler::hir_graph::{HirNode, ErasedHirNode};
 use compiler::ir::{IrGraph, IrGraphDebugger, IrNode};
 use compiler::pin::InputPinGroup;
 use std::collections::HashSet;
@@ -59,7 +59,7 @@ impl IrGraphDebugger for GraphTracker {
 // own (`224-Scenes as Called Functions.md`), so an ISF test's passes are not in
 // the graph dumped here. Dump the callees' graphs too.
 pub fn dump_graph(
-    root_node: &dyn ErasedDataNode,
+    root_node: &dyn ErasedHirNode,
     max_depth: usize,
     ignore_list: &[String],
 ) -> String {

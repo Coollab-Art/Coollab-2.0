@@ -17,9 +17,9 @@ pub use authored::{AuthoredTable, Column, Row, RowId};
 pub use cells::CsvCells;
 
 use compiler::BoundSlots;
-use compiler::data_graph::DataGraph;
-use compiler::ir::{DtnConstant, DtnReadTable};
-use compiler::table::DtnLoadCsv;
+use compiler::hir_graph::HirGraph;
+use compiler::ir::{HirConstant, HirReadTable};
+use compiler::table::HirLoadCsv;
 use proposal::propose_columns;
 use runtime::{ColumnId, TableId};
 use scene_format::{EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
@@ -280,17 +280,17 @@ impl SceneFormat for TableSource<FileOnDisk> {
         scene_name: &str,
         _: &BoundSlots,
         _: &TaskContext,
-    ) -> Result<(DataGraph, Vec<Error>)> {
+    ) -> Result<(HirGraph, Vec<Error>)> {
         let (table, kept, _) = self.output_contract_and_kept_columns()?;
         let table_type = table
             .slot_type()
             .as_table()
             .internal_context("a table scene outputs no Table")?;
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let table = match &self.rows {
             RowsLocation::Csv(file) => {
-                let path = graph.add_node(DtnConstant::new(PathValue::new(file.path.clone())));
-                let mut load = DtnLoadCsv::new(table_type)?;
+                let path = graph.add_node(HirConstant::new(PathValue::new(file.path.clone())));
+                let mut load = HirLoadCsv::new(table_type)?;
                 load.label = Some(scene_name.to_owned());
                 load.content_hash = file.content_hash;
                 load.path.connect(path);
@@ -307,7 +307,7 @@ impl SceneFormat for TableSource<FileOnDisk> {
                         Ok((*id, name.to_owned()))
                     })
                     .collect::<Result<Vec<_>>>()?;
-                let mut read = DtnReadTable::new(*table, table_type, &read_as)?;
+                let mut read = HirReadTable::new(*table, table_type, &read_as)?;
                 read.label = Some(scene_name.to_owned());
                 graph.add_node(read)
             }

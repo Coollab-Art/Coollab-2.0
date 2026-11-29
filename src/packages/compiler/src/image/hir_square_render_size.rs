@@ -1,0 +1,45 @@
+use crate::hir_graph::*;
+use crate::ir::*;
+use crate::pin::*;
+use runtime::operations::prelude::{DataType, DtyImageSize};
+use slots::InheritedRole;
+use utils::Result;
+
+/// A render size of height x height
+#[derive(Debug, Clone, HirNode)]
+pub struct HirSquareRenderSize {
+    pub label: Option<String>,
+    #[hir_node(inherited_role = InheritedRole::render_size())]
+    pub render_size: InputPin<DtyImageSize>,
+}
+
+impl HirSquareRenderSize {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("size", DataType::IMAGE_SIZE)]
+    }
+}
+
+impl TypedHirNode for HirSquareRenderSize {
+    type Outputs = Result<OutputPin<DtyImageSize>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let render_size = self.render_size.require_producer()?;
+        let height = {
+            let mut height = HirSplitImageSize::new();
+            height.size.connect(render_size);
+            graph.add_node(height).height
+        };
+        let mut size = HirImageSizeFromComponents::new();
+        size.label = Some(
+            self.label
+                .unwrap_or_else(|| "Square (height x height)".into()),
+        );
+        size.width.connect(height);
+        size.height.connect(height);
+        Ok(graph.add_node(size))
+    }
+}

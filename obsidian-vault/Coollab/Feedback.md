@@ -5,7 +5,7 @@ Take inspiration from TouchDesigner's feedback loop?
 
 - The plan's "stabilize when frozen" caching doesn't actually fire: a read is keyed by the entry it samples (`223-Step and Render.md`), whose key is the render pass's that wrote it, which chains through the previous read's - so a feedback loop churns every frame even on frozen pixels. Not a regression (old ping-pong always re-rendered too). A key derived from the pixels is the only thing that would stabilize a frozen producer.
 
-- make the history depth a pin on `DtnStateRead` / `DtnStateWrite` ? (probably not, since we can't easily change that value at runtime ? or maybe we can ?)
+- make the history depth a pin on `HirStateRead` / `HirStateWrite` ? (probably not, since we can't easily change that value at runtime ? or maybe we can ?)
 ## Implementation idea:
 
 Add a new kink of "input" (called REQUIRES because it is not an INPUT because it will not show up as an input pin on the node):

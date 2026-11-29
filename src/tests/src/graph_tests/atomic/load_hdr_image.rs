@@ -5,8 +5,8 @@
 //! the same light tonemapped, the root's default.
 
 use crate::Result;
-use compiler::data_graph::*;
-use compiler::image::DtnLoadImage;
+use compiler::hir_graph::*;
+use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::{
     FilePixels, InterpolationFilter, ResizeBehaviour, ResizePlacement,
@@ -15,15 +15,15 @@ use slots::prelude::*;
 use slots::{Encoding, RadianceToColor, LeafType};
 use std::path::Path;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
 
     let load_image =
         {
-            let mut load_image = DtnLoadImage::new();
+            let mut load_image = HirLoadImage::new();
             load_image.pixels = FilePixels::Radiance;
             load_image.path.connect(
-                graph.add_node(DtnConstant::new(PathValue::new(
+                graph.add_node(HirConstant::new(PathValue::new(
                     Path::new(env!("CARGO_MANIFEST_DIR"))
                         .join("src/model_tests/spruit_sunrise_1k_HDR.hdr"),
                 ))),
@@ -34,7 +34,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     // clipped, as the root's fit would.
     let clipped = {
         let size = graph.render_size();
-        let mut clipped = DtnConvertImage::fitted(
+        let mut clipped = HirConvertImage::fitted(
             size,
             ResizeBehaviour {
                 placement: ResizePlacement::Fit,
@@ -44,7 +44,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         clipped.image.connect(load_image)?;
         clipped
             .target
-            .connect(graph.add_node(DtnConstant::new(ImageEncodingValue(
+            .connect(graph.add_node(HirConstant::new(ImageEncodingValue(
                 Encoding::SRGB_U8_STRAIGHT,
             ))));
         clipped.losses.radiance = Some(RadianceToColor::Clamp);

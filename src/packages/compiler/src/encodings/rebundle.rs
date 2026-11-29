@@ -1,6 +1,6 @@
 use super::conversions::leaf_conversion;
 use super::produced::{ProducedEncodings, produced_encoding_read_as};
-use crate::ir::{DtnBundle, DtnBundleMember, IrGraph, output_spec};
+use crate::ir::{HirBundle, HirBundleMember, IrGraph, output_spec};
 use crate::pin::{InputPinGroup, InputPinView, OutputPin, OutputPinAddress, TypedAtConstruction};
 use slots::{Accepts, MatchedLeafPath, MemberPath, SlotType};
 use utils::{OptionExt, Result, internal_error};
@@ -108,7 +108,7 @@ fn a_leaf_needs_a_conversion(
 }
 
 /// `wanted`, a Bundle, rebuilt from the members of `producer` standing for
-/// its own (`DtnBundleMember`) as `matched` found them, a leaf one
+/// its own (`HirBundleMember`) as `matched` found them, a leaf one
 /// accepting what `accepts` lists at its path under `path`. A part of an
 /// optional Bundle is optional.
 fn rebuilt_bundle(
@@ -135,7 +135,7 @@ fn rebuilt_bundle(
             "a {produced_type:?} plugged into a {wanted:?}"
         ));
     };
-    let mut rebuilt = DtnBundle::with_optional(wanted_bundle.clone(), *optional);
+    let mut rebuilt = HirBundle::with_optional(wanted_bundle.clone(), *optional);
     let depth = path.ids().len();
     for (pin, wanted_member) in rebuilt.members.iter_mut().zip(wanted_bundle.members()) {
         let member_path = path.then(&wanted_member.id);
@@ -151,7 +151,7 @@ fn rebuilt_bundle(
                 )
             })?;
         let mut member =
-            DtnBundleMember::with_optional(produced.clone(), found, *produced_optional)?;
+            HirBundleMember::with_optional(produced.clone(), found, *produced_optional)?;
         member.bundle.connect(producer.clone())?;
         let member = graph.add_node(member);
         match &wanted_member.slot_type {

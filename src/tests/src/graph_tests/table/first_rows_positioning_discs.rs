@@ -1,38 +1,38 @@
 //! `columns_positioning_discs`'s Table cut to its first two rows by a
-//! DataNode built against whatever Table it is given (`DtnKeepFirstRows`):
+//! HirNode built against whatever Table it is given (`HirKeepFirstRows`):
 //! only the sun and the moon are drawn, from columns of the same type, the
 //! text column cut along with the others.
 
 use crate::Result;
 use crate::graph_tests::one_invocation_per_pixel;
-use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
+use compiler::hir_graph::*;
+use compiler::gpu_helpers::{HirAllInOneComputePass, TextureReads};
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use compiler::table::DtnKeepFirstRows;
+use compiler::table::HirKeepFirstRows;
 use slots::prelude::IntegerValue;
 use slots::{Bundle, Member, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let (table, table_type) = table(&mut graph)?;
     let first_rows = {
-        let mut first_rows = DtnKeepFirstRows::new(table_type.clone());
+        let mut first_rows = HirKeepFirstRows::new(table_type.clone());
         first_rows.table.connect(table)?;
         first_rows
             .count
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(2))));
+            .connect(graph.add_node(HirConstant::new(IntegerValue(2))));
         graph.add_node(first_rows)
     };
     let render_size = graph.render_size();
     let discs = {
-        let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
+        let mut pass = HirAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
         pass.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         for (binding, column) in [("xs", "x"), ("ys", "y"), ("radii", "radius")] {
             let mut member =
-                DtnBundleMember::new(Bundle::clone(&table_type), &SlotId::new(column)?)?;
+                HirBundleMember::new(Bundle::clone(&table_type), &SlotId::new(column)?)?;
             member.bundle.connect(first_rows.clone())?;
             pass.input_pin(binding)?.connect(graph.add_node(member))?;
         }
@@ -43,7 +43,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// `CSV` parsed into a Table, and its type.
-fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+fn table(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |id: &str, kind| -> Result<Member> {
         Ok(Member {
             id: SlotId::new(id)?,
@@ -60,10 +60,10 @@ fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         ],
         vec![],
     )?;
-    let mut parse = DtnParseCsv::new(table_type.clone())?;
+    let mut parse = HirParseCsv::new(table_type.clone())?;
     parse
         .bytes
-        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+        .connect(graph.add_node(HirEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
     Ok((graph.add_node(parse), table_type))
 }
 

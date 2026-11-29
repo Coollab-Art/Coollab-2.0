@@ -11,10 +11,10 @@
 //! from where the rockets keep dying.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::particles::{
-    Dimension, DtnParticleSprites, DtnParticleSystem, MinRateFrom, ParticleRuleInstance,
+    Dimension, HirParticleSprites, HirParticleSystem, MinRateFrom, ParticleRuleInstance,
     ParticleSources, ParticleTableSpawner, reflect_rule,
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -38,17 +38,17 @@ macro_rules! shipped {
     };
 }
 
-pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_first_run() -> Result<Box<dyn ErasedHirNode>> {
     fireworks()
 }
 
 /// The same systems again, in the same process: they draw the same image.
-pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_second_run() -> Result<Box<dyn ErasedHirNode>> {
     fireworks()
 }
 
-fn fireworks() -> Result<Box<dyn ErasedDataNode>> {
-    let mut graph = DataGraph::new();
+fn fireworks() -> Result<Box<dyn ErasedHirNode>> {
+    let mut graph = HirGraph::new();
     let (deaths, deaths_table) = rockets_deaths(&mut graph)?;
     let velocity = rule(11, shipped!("Init Velocity at Random"))?;
     let color = rule(12, shipped!("Init Color"))?;
@@ -57,7 +57,7 @@ fn fireworks() -> Result<Box<dyn ErasedDataNode>> {
     let rules = vec![velocity, color, gravity, lifetime];
     let spawner = NodeId::new(0, 15);
     let sparks = {
-        let mut system = DtnParticleSystem::new(
+        let mut system = HirParticleSystem::new(
             Dimension::Two,
             ParticleSources {
                 rules: rules.clone(),
@@ -93,7 +93,7 @@ fn fireworks() -> Result<Box<dyn ErasedDataNode>> {
     let particle_table = sparks.output_table().clone();
     let sparks = graph.add_node(sparks).output_pin_named("particles")?;
     let sprites = {
-        let mut sprites = DtnParticleSprites::new(particle_table)?;
+        let mut sprites = HirParticleSprites::new(particle_table)?;
         sprites.particles.connect(sparks)?;
         plug_unwired_value_inputs_with_constants(&mut graph, &mut sprites)?;
         graph.add_node(sprites)
@@ -104,12 +104,12 @@ fn fireworks() -> Result<Box<dyn ErasedDataNode>> {
 
 /// The rockets' deaths Table, and its type: a Spray throwing forty a second up from the bottom,
 /// Gravity pulling them, each dying after 0.7 seconds, stepped at 240 Hz.
-fn rockets_deaths(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, slots::Table)> {
+fn rockets_deaths(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, slots::Table)> {
     let spray = rule(1, shipped!("Spray"))?;
     let gravity = rule(2, shipped!("Gravity"))?;
     let lifetime = rule(3, shipped!("Init Lifetime"))?;
     let rules = vec![spray, gravity, lifetime];
-    let mut system = DtnParticleSystem::new(
+    let mut system = HirParticleSystem::new(
         Dimension::Two,
         ParticleSources {
             rules: rules.clone(),
@@ -119,7 +119,7 @@ fn rockets_deaths(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstructio
     )?;
     system
         .min_rate_input()?
-        .connect(graph.add_node(DtnConstant::new(FrequencyValue(240.0))));
+        .connect(graph.add_node(HirConstant::new(FrequencyValue(240.0))));
     feed_inputs(
         graph,
         &mut system,
@@ -160,8 +160,8 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
 /// Each value input of each rule of `system` fed its value in `values`, by its rule and its
 /// slot, else its default.
 fn feed_inputs(
-    graph: &mut DataGraph,
-    system: &mut DtnParticleSystem,
+    graph: &mut HirGraph,
+    system: &mut HirParticleSystem,
     rules: &[ParticleRuleInstance],
     values: &[(u64, &str, Value)],
 ) -> Result<()> {
@@ -179,7 +179,7 @@ fn feed_inputs(
                 .expect("a rule's value input has a default");
             system
                 .rule_input(&rule.id, slot)?
-                .connect(graph.add_node(DtnConstantDyn::new(value)))?;
+                .connect(graph.add_node(HirConstantDyn::new(value)))?;
         }
     }
     Ok(())

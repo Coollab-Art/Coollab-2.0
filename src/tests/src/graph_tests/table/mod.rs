@@ -1,4 +1,4 @@
-//! Tables: a Table's columns read by the DataNodes that take them, a scene
+//! Tables: a Table's columns read by the HirNodes that take them, a scene
 //! applied to each of its rows, the table operations, and the Table of an
 //! image's pixels.
 

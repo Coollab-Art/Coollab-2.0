@@ -6,7 +6,7 @@ use crate::compile::{IsfParameters, ParsedStages, add_isf_nodes};
 use crate::interface::interface_of;
 use crate::parse_isf;
 use compiler::BoundSlots;
-use compiler::data_graph::DataGraph;
+use compiler::hir_graph::HirGraph;
 use runtime::operations::image_file_extensions;
 use scene_format::{EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
@@ -172,11 +172,11 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         scene_name: &str,
         bound: &BoundSlots,
         task: &TaskContext,
-    ) -> Result<(DataGraph, Vec<Error>)> {
+    ) -> Result<(HirGraph, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
         let stages = ParsedStages::parse(isf.code, self.vertex.as_deref())?;
         let (interface, isf_names) = interface_of(&isf, &stages.variables_read)?;
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         // Parameter `i` reads the interface's `i`th input, which a call passes as
         // its `i`th argument; the shader reads an ISF input by its ISF name, the
         // passes and the builtins a role by its role.

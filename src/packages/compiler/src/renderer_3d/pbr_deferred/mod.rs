@@ -1,12 +1,12 @@
-use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
+use crate::hir_graph::{HirNode, DynOutputNode, TypedHirNode};
 use crate::gpu_helpers::{
-    DtnAllInOneComputePass, DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY, TextureReads, UniformFields,
+    HirAllInOneComputePass, HirConstantSampler, HirFullscreenPass, HirInitialColorAttachment,
+    HirInitialDepthStencilAttachment, HirMeshPass, NO_ANISOTROPY, TextureReads, UniformFields,
 };
-use crate::image::DtnLoadImage;
+use crate::image::HirLoadImage;
 use crate::ir::{
-    DtnColorAttachment, DtnConstant, DtnDecodeImage, DtnDepthStencilAttachment, DtnEmbeddedFile,
-    DtnFlatColorImage, DtnFlatImage, DtnUninitializedImage, IrGraph, default_depth_stencil_state,
+    HirColorAttachment, HirConstant, HirDecodeImage, HirDepthStencilAttachment, HirEmbeddedFile,
+    HirFlatColorImage, HirFlatImage, HirUninitializedImage, IrGraph, default_depth_stencil_state,
 };
 use crate::pin::{
     InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins,
@@ -72,7 +72,7 @@ const IBL_ENCODING: Encoding = Encoding::Radiance {
 };
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
-/// What the pre-`DtnSampler` `TextureSampling::Trilinear` used for model
+/// What the pre-`HirSampler` `TextureSampling::Trilinear` used for model
 /// textures, kept so the sampling matches what the reference images were
 /// rendered with.
 const MODEL_TEXTURE_ANISOTROPY: u16 = 16;
@@ -87,18 +87,18 @@ struct IblResources {
     brdf_lut_sampler: OutputPin<DtySampler>,
 }
 
-/// Deferred PBR: one G-buffer `DtnMeshPass` per mesh writing its targets
+/// Deferred PBR: one G-buffer `HirMeshPass` per mesh writing its targets
 /// (`TARGETS`) plus depth, followed by SSAO compute and blur passes, then a single
-/// `DtnFullscreenPass` accumulating light into the composite target, and the
+/// `HirFullscreenPass` accumulating light into the composite target, and the
 /// skybox. Outputs the lit image, `Radiance`.
-#[derive(Debug, Clone, DataNode)]
-pub struct DtnPbrDeferredRenderer {
+#[derive(Debug, Clone, HirNode)]
+pub struct HirPbrDeferredRenderer {
     pub label: Option<String>,
-    #[data_node(inherited_role = InheritedRole::render_size())]
+    #[hir_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
     pub view_proj: InputPin<DtyMatrix4>,
     // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
-    #[data_node(accepts = Accepts::Any)]
+    #[hir_node(accepts = Accepts::Any)]
     pub eye_pos: InputPin<DtyPosition3D>,
     pub inv_view_proj: InputPin<DtyMatrix4>,
     pub lighting: InputPin<DtyPath>,
@@ -109,7 +109,7 @@ pub struct DtnPbrDeferredRenderer {
     model_data: ModelData,
 }
 
-impl DtnPbrDeferredRenderer {
+impl HirPbrDeferredRenderer {
     pub fn new(model_data: ModelData) -> Self {
         Self {
             model_data,
@@ -117,13 +117,13 @@ impl DtnPbrDeferredRenderer {
         }
     }
 
-    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("image", self.data_type())]
     }
 }
 
-impl DynOutputNode for DtnPbrDeferredRenderer {
+impl DynOutputNode for HirPbrDeferredRenderer {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::storing(
             &COMPOSITE_ENCODING,
@@ -132,7 +132,7 @@ impl DynOutputNode for DtnPbrDeferredRenderer {
     }
 }
 
-impl TypedDataNode for DtnPbrDeferredRenderer {
+impl TypedHirNode for HirPbrDeferredRenderer {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
         let render_size = self.render_size.require_producer()?;
@@ -149,13 +149,13 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
         // --- IBL Resources Setup ---
         let env_image = {
-            let mut load = DtnLoadImage::new();
+            let mut load = HirLoadImage::new();
             // The environment's `Radiance`, whatever file holds it.
             load.pixels = FilePixels::Radiance;
             load.path.connect(lighting);
             graph.add_node(load)?
         };
-        let env_sampler = graph.add_node(DtnConstantSampler::new(
+        let env_sampler = graph.add_node(HirConstantSampler::new(
             SamplerFilter::Linear,
             MipmapMode::Linear,
             NO_ANISOTROPY,
@@ -167,20 +167,20 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         ));
 
         let irradiance_image = {
-            let mut pass = DtnAllInOneComputePass::new(
+            let mut pass = HirAllInOneComputePass::new(
                 include_str!("./irradiance_compute.wgsl"),
                 TextureReads::All(linear_light()),
             )?;
             pass.label = Some("IBL Irradiance Compute".into());
-            let irr_size = graph.add_node(DtnConstant::new(ImageSizeValue(utils::ImageSize::new(
+            let irr_size = graph.add_node(HirConstant::new(ImageSizeValue(utils::ImageSize::new(
                 64, 32,
             )?)));
             pass.output_size()?.connect(irr_size);
             pass.input_pin("output_irradiance")?
                 .connect(ibl_target(graph, irr_size)?)?;
             pass.declare_radiance_target("output_irradiance")?;
-            let count_x = graph.add_node(DtnConstant::new(IntegerValue(64)));
-            let count_y = graph.add_node(DtnConstant::new(IntegerValue(32)));
+            let count_x = graph.add_node(HirConstant::new(IntegerValue(64)));
+            let count_y = graph.add_node(HirConstant::new(IntegerValue(32)));
             pass.invocation_count_x.connect(count_x);
             pass.set_invocation_count_y(count_y);
             pass.input_pin("t_environment")?
@@ -190,7 +190,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 .add_node(pass)?
                 .output_pin_named("output_irradiance")?
         };
-        let irradiance_sampler = graph.add_node(DtnConstantSampler::new(
+        let irradiance_sampler = graph.add_node(HirConstantSampler::new(
             SamplerFilter::Linear,
             MipmapMode::Off,
             NO_ANISOTROPY,
@@ -203,16 +203,16 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
         let mut prefiltered_images = Vec::new();
         let prefilter_wgsl = include_str!("./prefilter_compute.wgsl");
-        let prefilter_size = graph.add_node(DtnConstant::new(ImageSizeValue(
+        let prefilter_size = graph.add_node(HirConstant::new(ImageSizeValue(
             utils::ImageSize::new(256, 128)?,
         )));
-        let pf_count_x = graph.add_node(DtnConstant::new(IntegerValue(256)));
-        let pf_count_y = graph.add_node(DtnConstant::new(IntegerValue(128)));
+        let pf_count_x = graph.add_node(HirConstant::new(IntegerValue(256)));
+        let pf_count_y = graph.add_node(HirConstant::new(IntegerValue(128)));
 
         for i in 0..5 {
             let roughness = (i as f64) / 4.0;
             let mut pass =
-                DtnAllInOneComputePass::new(prefilter_wgsl, TextureReads::All(linear_light()))?;
+                HirAllInOneComputePass::new(prefilter_wgsl, TextureReads::All(linear_light()))?;
             pass.label = Some(format!("IBL Prefilter Roughness {roughness:.2}"));
             pass.output_size()?.connect(prefilter_size);
             pass.input_pin("output_prefiltered")?
@@ -223,7 +223,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             pass.input_pin("t_environment")?
                 .connect(env_image.clone())?;
             pass.input_pin("s_environment")?.connect(env_sampler)?;
-            let roughness_const = graph.add_node(DtnConstant::new(NumberValue(roughness)));
+            let roughness_const = graph.add_node(HirConstant::new(NumberValue(roughness)));
             pass.input_pin("roughness")?.connect(roughness_const)?;
             let out = graph
                 .add_node(pass)?
@@ -231,7 +231,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             prefiltered_images.push(out);
         }
 
-        let prefiltered_sampler = graph.add_node(DtnConstantSampler::new(
+        let prefiltered_sampler = graph.add_node(HirConstantSampler::new(
             SamplerFilter::Linear,
             MipmapMode::Off,
             NO_ANISOTROPY,
@@ -243,16 +243,16 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         ));
 
         let brdf_lut_image = {
-            let bytes = graph.add_node(DtnEmbeddedFile::new(std::sync::Arc::new(
+            let bytes = graph.add_node(HirEmbeddedFile::new(std::sync::Arc::new(
                 include_bytes!("./brdf_lut.png").to_vec(),
             )));
-            let mut decode = DtnDecodeImage::new();
+            let mut decode = HirDecodeImage::new();
             // Two numbers per texel, a scale and a bias, in its red and green.
             decode.pixels = FilePixels::Vector4;
             decode.data.connect(bytes);
             graph.add_node(decode)
         };
-        let brdf_lut_sampler = graph.add_node(DtnConstantSampler::new(
+        let brdf_lut_sampler = graph.add_node(HirConstantSampler::new(
             SamplerFilter::Linear,
             MipmapMode::Off,
             NO_ANISOTROPY,
@@ -286,8 +286,8 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         // One per way the base colour is read: a masked material's alpha
         // cuts it out, an opaque one's is none, so its colour is never lost
         // where the texture's alpha is 0 (its mip chain filters it plainly).
-        let gbuffer_template = |base_color: Accepts| -> Result<DtnMeshPass> {
-            let mut template = DtnMeshPass::new(
+        let gbuffer_template = |base_color: Accepts| -> Result<HirMeshPass> {
+            let mut template = HirMeshPass::new(
                 include_str!("./gbuffer_vertex.wgsl"),
                 include_str!("./gbuffer_fragment.wgsl"),
                 material_texture_reads(base_color, Vec::new()),
@@ -316,7 +316,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 &mut without_alpha_template
             };
             let mut pass = match template {
-                Some(template) => DtnMeshPass::clone(template),
+                Some(template) => HirMeshPass::clone(template),
                 None => {
                     let base_color = if material.is_masked {
                         linear_light()
@@ -337,14 +337,14 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 Some(previous) => {
                     for (target, encoding) in TARGETS {
                         let attachment = {
-                            let mut color = DtnColorAttachment::new();
+                            let mut color = HirColorAttachment::new();
                             color.image.connect(previous.output_pin_named(target)?)?;
                             graph.add_node(color)
                         };
                         add_target(&mut pass, target, &encoding, attachment)?;
                     }
                     let depth_attachment = {
-                        let mut depth = DtnDepthStencilAttachment::new();
+                        let mut depth = HirDepthStencilAttachment::new();
                         depth.depth.connect(previous.output_pin_named("depth")?)?;
                         graph.add_node(depth)
                     };
@@ -360,17 +360,17 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                             ColorValue::TRANSPARENT
                         };
                         let attachment = {
-                            let mut attachment = DtnInitialColorAttachment::new(encoding)?;
+                            let mut attachment = HirInitialColorAttachment::new(encoding)?;
                             attachment.size.connect(render_size);
                             attachment
                                 .clear_color
-                                .connect(graph.add_node(DtnConstant::new(clear_color)));
+                                .connect(graph.add_node(HirConstant::new(clear_color)));
                             graph.add_node(attachment)?
                         };
                         add_target(&mut pass, target, &encoding, attachment)?;
                     }
                     let depth_attachment = {
-                        let mut depth = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);
+                        let mut depth = HirInitialDepthStencilAttachment::new(DEPTH_FORMAT);
                         depth.size.connect(render_size);
                         graph.add_node(depth)?
                     };
@@ -456,7 +456,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         let ssao_frag = include_str!("./ssao_fragment.wgsl")
             .replace("// {SSAO_KERNEL}", &kernel_str)
             .replace("// {SSAO_NOISE}", &noise_str);
-        let mut ssao_pass = DtnFullscreenPass::new(
+        let mut ssao_pass = HirFullscreenPass::new(
             &ssao_frag,
             texture_format_of(&AMBIENT_OCCLUSION_ENCODING)?,
             TextureReads::ByName(vec![
@@ -471,7 +471,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             .connect(gbuffer.output_pin_named("world_position")?)?;
         ssao_pass
             .input_pin("s_world_position")?
-            .connect(graph.add_node(DtnConstantSampler::new(
+            .connect(graph.add_node(HirConstantSampler::new(
                 SamplerFilter::Nearest,
                 MipmapMode::Off,
                 NO_ANISOTROPY,
@@ -485,7 +485,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             .connect(gbuffer.output_pin_named("occlusion")?)?;
         ssao_pass
             .input_pin("s_normal")?
-            .connect(graph.add_node(DtnConstantSampler::new(
+            .connect(graph.add_node(HirConstantSampler::new(
                 SamplerFilter::Nearest,
                 MipmapMode::Off,
                 NO_ANISOTROPY,
@@ -497,22 +497,22 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         ssao_pass.input_pin("bias")?.connect(ao_bias)?;
         ssao_pass.input_pin("intensity")?.connect(ao_intensity)?;
         let kernel_size_val =
-            graph.add_node(DtnConstant::new(IntegerValue(ssao_kernel_size as i64)));
+            graph.add_node(HirConstant::new(IntegerValue(ssao_kernel_size as i64)));
         ssao_pass
             .input_pin("kernel_size")?
             .connect(kernel_size_val)?;
         let ssao_attachment = {
-            let mut initial = DtnInitialColorAttachment::new(AMBIENT_OCCLUSION_ENCODING)?;
+            let mut initial = HirInitialColorAttachment::new(AMBIENT_OCCLUSION_ENCODING)?;
             initial.size.connect(render_size);
             initial
                 .clear_color
-                .connect(graph.add_node(DtnConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
+                .connect(graph.add_node(HirConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
             graph.add_node(initial)?
         };
         ssao_pass.color_attachment.connect(ssao_attachment);
         let ssao_image = graph.add_node(ssao_pass)?;
 
-        let mut blur_pass = DtnFullscreenPass::new(
+        let mut blur_pass = HirFullscreenPass::new(
             include_str!("./ssao_blur_fragment.wgsl"),
             texture_format_of(&AMBIENT_OCCLUSION_ENCODING)?,
             TextureReads::ByName(vec![
@@ -526,7 +526,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         blur_pass.input_pin("t_ao")?.connect(ssao_image)?;
         blur_pass
             .input_pin("s_ao")?
-            .connect(graph.add_node(DtnConstantSampler::new(
+            .connect(graph.add_node(HirConstantSampler::new(
                 SamplerFilter::Linear,
                 MipmapMode::Off,
                 NO_ANISOTROPY,
@@ -537,7 +537,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             .connect(gbuffer.output_pin_named("world_position")?)?;
         blur_pass
             .input_pin("s_world_position")?
-            .connect(graph.add_node(DtnConstantSampler::new(
+            .connect(graph.add_node(HirConstantSampler::new(
                 SamplerFilter::Nearest,
                 MipmapMode::Off,
                 NO_ANISOTROPY,
@@ -551,18 +551,18 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             .connect(gbuffer.output_pin_named("occlusion")?)?;
         blur_pass
             .input_pin("s_normal")?
-            .connect(graph.add_node(DtnConstantSampler::new(
+            .connect(graph.add_node(HirConstantSampler::new(
                 SamplerFilter::Nearest,
                 MipmapMode::Off,
                 NO_ANISOTROPY,
                 SamplerAddressModes::default(),
             )))?;
         let blur_attachment = {
-            let mut initial = DtnInitialColorAttachment::new(AMBIENT_OCCLUSION_ENCODING)?;
+            let mut initial = HirInitialColorAttachment::new(AMBIENT_OCCLUSION_ENCODING)?;
             initial.size.connect(render_size);
             initial
                 .clear_color
-                .connect(graph.add_node(DtnConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
+                .connect(graph.add_node(HirConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
             graph.add_node(initial)?
         };
         blur_pass.color_attachment.connect(blur_attachment);
@@ -588,7 +588,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 .replace("// {LIGHT_EVALUATION}", &light_evaluations);
             let combined_frag = format!("{}\n{}", pbr_funcs, forward_frag);
 
-            let mut forward_template = DtnMeshPass::new(
+            let mut forward_template = HirMeshPass::new(
                 include_str!("./gbuffer_vertex.wgsl"),
                 &combined_frag,
                 material_texture_reads(
@@ -639,7 +639,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
                 // Blend on top of the current composite image
                 let attachment = {
-                    let mut color = DtnColorAttachment::new();
+                    let mut color = HirColorAttachment::new();
                     color.image.connect(current_image.clone())?;
                     graph.add_node(color)
                 };
@@ -653,7 +653,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 pass.input_pin("t_opaque_background")?
                     .connect(current_image)?;
                 pass.input_pin("s_opaque_background")?
-                    .connect(graph.add_node(DtnConstantSampler::new(
+                    .connect(graph.add_node(HirConstantSampler::new(
                         SamplerFilter::Linear,
                         MipmapMode::Off,
                         NO_ANISOTROPY,
@@ -661,7 +661,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                     )))?;
 
                 let depth_attachment = {
-                    let mut d = DtnDepthStencilAttachment::new();
+                    let mut d = HirDepthStencilAttachment::new();
                     d.depth.connect(depth_buffer.clone())?;
                     graph.add_node(d)
                 };
@@ -686,7 +686,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                     .connect(ibl.brdf_lut_sampler)?;
                 pass.input_pin("t_ao")?.connect(ao_texture.clone())?;
                 pass.input_pin("s_ao")?
-                    .connect(graph.add_node(DtnConstantSampler::new(
+                    .connect(graph.add_node(HirConstantSampler::new(
                         SamplerFilter::Linear,
                         MipmapMode::Off,
                         NO_ANISOTROPY,
@@ -747,7 +747,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 /// `attachment`: an image of its encoding's kind, the composite's
 /// `Radiance`.
 fn add_target(
-    pass: &mut DtnMeshPass,
+    pass: &mut HirMeshPass,
     name: &str,
     encoding: &Encoding,
     attachment: OutputPin<DtyColorAttachment>,
@@ -828,7 +828,7 @@ fn skybox_pass(
     eye_pos: OutputPin<DtyPosition3D>,
     render_skybox: OutputPin<DtyBool>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut pass = DtnFullscreenPass::new(
+    let mut pass = HirFullscreenPass::new(
         include_str!("./skybox_fragment.wgsl"),
         texture_format_of(&COMPOSITE_ENCODING)?,
         TextureReads::All(linear_light()),
@@ -844,11 +844,11 @@ fn skybox_pass(
     pass.input_pin("render_skybox")?.connect(render_skybox)?;
 
     let composite = {
-        let mut initial = DtnInitialColorAttachment::new(COMPOSITE_ENCODING)?;
+        let mut initial = HirInitialColorAttachment::new(COMPOSITE_ENCODING)?;
         initial.size.connect(render_size);
         initial
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
         graph.add_node(initial)?
     };
     pass.color_attachment.connect(composite);
@@ -876,7 +876,7 @@ fn lighting_pass(
         .replace("// {LIGHT_BINDINGS}", &light_bindings)
         .replace("// {LIGHT_EVALUATION}", &light_evaluations);
 
-    let mut pass = DtnFullscreenPass::new(
+    let mut pass = HirFullscreenPass::new(
         &shader_source,
         texture_format_of(&COMPOSITE_ENCODING)?,
         TextureReads::ByName(vec![
@@ -926,7 +926,7 @@ fn lighting_pass(
     // AO
     pass.input_pin("t_ao")?.connect(ao_texture)?;
     pass.input_pin("s_ao")?
-        .connect(graph.add_node(DtnConstantSampler::new(
+        .connect(graph.add_node(HirConstantSampler::new(
             SamplerFilter::Linear,
             MipmapMode::Off,
             NO_ANISOTROPY,
@@ -952,7 +952,7 @@ fn lighting_pass(
     connect_lights(graph, &mut pass, lights)?;
 
     let composite = {
-        let mut composite = DtnColorAttachment::new();
+        let mut composite = HirColorAttachment::new();
         composite
             .image
             .connect(gbuffer.output_pin_named("composite")?)?;
@@ -965,7 +965,7 @@ fn lighting_pass(
 
 fn connect_material(
     graph: &mut IrGraph,
-    pass: &mut DtnMeshPass,
+    pass: &mut HirMeshPass,
     mesh: &MeshData,
     render_size: OutputPin<DtyImageSize>,
     texture_images: &mut TextureImages,
@@ -974,17 +974,17 @@ fn connect_material(
 
     pass.declare_uniform_field("base_color", MATERIAL_COLOR_ENCODING, None)?;
     pass.input_pin("base_color")?
-        .connect(graph.add_node(DtnConstant::new(color_value_of_linear(
+        .connect(graph.add_node(HirConstant::new(color_value_of_linear(
             material.base_color,
         )?)))?;
     pass.declare_uniform_field("emissive", RadianceValue::ENCODING, None)?;
     let [red, green, blue] = material.emissive;
     pass.input_pin("emissive")?
-        .connect(graph.add_node(DtnConstant::new(RadianceValue::new(red, green, blue, 1.0))))?;
+        .connect(graph.add_node(HirConstant::new(RadianceValue::new(red, green, blue, 1.0))))?;
     pass.input_pin("metallic")?
-        .connect(graph.add_node(DtnConstant::new(NumberValue(material.metallic.into()))))?;
+        .connect(graph.add_node(HirConstant::new(NumberValue(material.metallic.into()))))?;
     pass.input_pin("roughness")?
-        .connect(graph.add_node(DtnConstant::new(NumberValue(material.roughness.into()))))?;
+        .connect(graph.add_node(HirConstant::new(NumberValue(material.roughness.into()))))?;
 
     let mut flags: u32 = 0;
     if material.unlit {
@@ -997,33 +997,33 @@ fn connect_material(
         flags |= 4;
     }
     pass.input_pin("flags")?
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(flags.into()))))?;
+        .connect(graph.add_node(HirConstant::new(IntegerValue(flags.into()))))?;
     pass.input_pin("alpha_cutoff")?
-        .connect(graph.add_node(DtnConstant::new(NumberValue(material.alpha_cutoff.into()))))?;
+        .connect(graph.add_node(HirConstant::new(NumberValue(material.alpha_cutoff.into()))))?;
     pass.input_pin("occlusion_strength")?
-        .connect(graph.add_node(DtnConstant::new(NumberValue(
+        .connect(graph.add_node(HirConstant::new(NumberValue(
             material.occlusion_strength.into(),
         ))))?;
     pass.input_pin("ior")?
-        .connect(graph.add_node(DtnConstant::new(NumberValue(material.ior.into()))))?;
+        .connect(graph.add_node(HirConstant::new(NumberValue(material.ior.into()))))?;
     pass.input_pin("thickness_factor")?
-        .connect(graph.add_node(DtnConstant::new(NumberValue(
+        .connect(graph.add_node(HirConstant::new(NumberValue(
             material.thickness_factor.into(),
         ))))?;
     pass.input_pin("attenuation_distance")?
-        .connect(graph.add_node(DtnConstant::new(NumberValue(
+        .connect(graph.add_node(HirConstant::new(NumberValue(
             material.attenuation_distance.into(),
         ))))?;
     pass.input_pin("transmission_factor")?
-        .connect(graph.add_node(DtnConstant::new(NumberValue(
+        .connect(graph.add_node(HirConstant::new(NumberValue(
             material.transmission_factor.into(),
         ))))?;
     pass.input_pin("pad0")?
-        .connect(graph.add_node(DtnConstant::new(NumberValue(0.0))))?;
+        .connect(graph.add_node(HirConstant::new(NumberValue(0.0))))?;
     pass.declare_uniform_field("attenuation_color", MATERIAL_COLOR_ENCODING, None)?;
     let [red, green, blue] = material.attenuation_color;
     pass.input_pin("attenuation_color")?
-        .connect(graph.add_node(DtnConstant::new(color_value_of_linear([
+        .connect(graph.add_node(HirConstant::new(color_value_of_linear([
             red, green, blue, 1.0,
         ])?)))?;
 
@@ -1055,7 +1055,7 @@ fn connect_material(
                 texture_images.image_of(graph, texture, pixels)?,
                 // A model texture is minified across a whole mesh, so it wants
                 // the mip chain and anisotropy at grazing angles.
-                graph.add_node(DtnConstantSampler::new(
+                graph.add_node(HirConstantSampler::new(
                     texture.magnification,
                     texture.mipmap_mode,
                     MODEL_TEXTURE_ANISOTROPY,
@@ -1069,7 +1069,7 @@ fn connect_material(
             None => (
                 flat_fallback_image(graph, render_size, pixels)?,
                 // A flat fallback is one colour - filtering it is pointless.
-                graph.add_node(DtnConstantSampler::new(
+                graph.add_node(HirConstantSampler::new(
                     SamplerFilter::Nearest,
                     MipmapMode::Off,
                     NO_ANISOTROPY,
@@ -1084,10 +1084,10 @@ fn connect_material(
     Ok(())
 }
 
-/// One image DataNode per texture of the scene and what its pixels are,
-/// shared by every mesh and pass sampling it: each DataNode is a decode of its
+/// One image HirNode per texture of the scene and what its pixels are,
+/// shared by every mesh and pass sampling it: each HirNode is a decode of its
 /// own, and a mip chain of its own (`place_mip_chains` gives one per image
-/// DataNode). A file read as two things - glTF packs occlusion into the
+/// HirNode). A file read as two things - glTF packs occlusion into the
 /// metallic-roughness map's red - is decoded once per reading.
 #[derive(Default)]
 struct TextureImages {
@@ -1219,7 +1219,7 @@ fn ibl_target(
     graph: &mut IrGraph,
     size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut target = DtnUninitializedImage::new(IBL_ENCODING)?;
+    let mut target = HirUninitializedImage::new(IBL_ENCODING)?;
     target.size.connect(size);
     Ok(graph.add_node(target))
 }
@@ -1233,19 +1233,19 @@ fn texture_image(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     match &texture.source {
         TextureSource::File(path) => {
-            let mut image = DtnLoadImage::new();
+            let mut image = HirLoadImage::new();
             image.pixels = pixels;
             image
                 .path
-                .connect(graph.add_node(DtnConstant::new(PathValue::new(path))));
+                .connect(graph.add_node(HirConstant::new(PathValue::new(path))));
             graph.add_node(image)
         }
         TextureSource::InMemory(bytes) => {
-            let mut decode = DtnDecodeImage::new();
+            let mut decode = HirDecodeImage::new();
             decode.pixels = pixels;
             decode
                 .data
-                .connect(graph.add_node(DtnEmbeddedFile::new(bytes.clone())));
+                .connect(graph.add_node(HirEmbeddedFile::new(bytes.clone())));
             Ok(graph.add_node(decode))
         }
     }
@@ -1261,9 +1261,9 @@ fn flat_fallback_image(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let (encoding, value) = match pixels {
         FilePixels::Color => {
-            let mut flat = DtnFlatColorImage::new();
+            let mut flat = HirFlatColorImage::new();
             flat.color
-                .connect(graph.add_node(DtnConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
+                .connect(graph.add_node(HirConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
             flat.size.connect(render_size);
             return Ok(graph.add_node(flat).into_output_pin());
         }
@@ -1274,7 +1274,7 @@ fn flat_fallback_image(
                 alpha: AlphaEncoding::Straight,
             },
             graph
-                .add_node(DtnConstant::new(RadianceValue::new(1.0, 1.0, 1.0, 1.0)))
+                .add_node(HirConstant::new(RadianceValue::new(1.0, 1.0, 1.0, 1.0)))
                 .into_output_pin(),
         ),
         FilePixels::MappedDirections(space) => (
@@ -1283,23 +1283,23 @@ fn flat_fallback_image(
                 space,
             },
             graph
-                .add_node(DtnConstant::new(Direction3DValue(glam::DVec3::Z)))
+                .add_node(HirConstant::new(Direction3DValue(glam::DVec3::Z)))
                 .into_output_pin(),
         ),
         FilePixels::Normalized => (
             Encoding::Normalized(NormalizedWidth::U8),
             graph
-                .add_node(DtnConstant::new(NormalizedValue(1.0)))
+                .add_node(HirConstant::new(NormalizedValue(1.0)))
                 .into_output_pin(),
         ),
         FilePixels::Vector4 => (
             Encoding::Vector4(FloatWidth::F16),
             graph
-                .add_node(DtnConstant::new(Vector4Value(glam::DVec4::ONE)))
+                .add_node(HirConstant::new(Vector4Value(glam::DVec4::ONE)))
                 .into_output_pin(),
         ),
     };
-    let mut flat = DtnFlatImage::new(encoding)?;
+    let mut flat = HirFlatImage::new(encoding)?;
     flat.value.connect(value)?;
     flat.size.connect(render_size);
     Ok(graph.add_node(flat))
@@ -1341,7 +1341,7 @@ fn color_value_of_linear(channels: [f32; 4]) -> Result<ColorValue> {
 /// importer bakes its transforms in).
 // TODO(Slots) its positions too, once the length units are designed
 // (`LengthUnit`).
-fn declare_mesh_attributes(pass: &mut DtnMeshPass) -> Result<()> {
+fn declare_mesh_attributes(pass: &mut HirMeshPass) -> Result<()> {
     for attribute in ["normal", "tangent", "bitangent"] {
         pass.declare_vertex_attribute(attribute, WORLD_DIRECTION_ENCODING)?;
     }
@@ -1363,28 +1363,28 @@ fn connect_lights(
         pass.declare_uniform_field(&direction, WORLD_DIRECTION_ENCODING, None)?;
         pass.declare_uniform_field(&color, RadianceValue::ENCODING, None)?;
         pass.input_pin(&format!("light_type_{i}"))?
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(light.light_type.into()))))?;
+            .connect(graph.add_node(HirConstant::new(IntegerValue(light.light_type.into()))))?;
         pass.input_pin(&position)?
-            .connect(graph.add_node(DtnConstant::new(Position3DValue(
+            .connect(graph.add_node(HirConstant::new(Position3DValue(
                 glam::Vec3::from_array(light.position).as_dvec3(),
             ))))?;
         pass.input_pin(&direction)?
-            .connect(graph.add_node(DtnConstant::new(Direction3DValue(
+            .connect(graph.add_node(HirConstant::new(Direction3DValue(
                 glam::Vec3::from_array(light.direction).as_dvec3(),
             ))))?;
         let [red, green, blue] = light.color;
         pass.input_pin(&color)?
-            .connect(graph.add_node(DtnConstant::new(RadianceValue::new(red, green, blue, 1.0))))?;
+            .connect(graph.add_node(HirConstant::new(RadianceValue::new(red, green, blue, 1.0))))?;
         // TODO(Slots) a `Length`, once the length units are designed (`LengthUnit`).
         pass.input_pin(&format!("light_range_{i}"))?
-            .connect(graph.add_node(DtnConstant::new(NumberValue(light.range.into()))))?;
+            .connect(graph.add_node(HirConstant::new(NumberValue(light.range.into()))))?;
         for (name, radians) in [
             (format!("light_inner_cone_{i}"), light.inner_cone_angle),
             (format!("light_outer_cone_{i}"), light.outer_cone_angle),
         ] {
             pass.declare_uniform_field(&name, CONE_ANGLE_ENCODING, None)?;
             pass.input_pin(&name)?
-                .connect(graph.add_node(DtnConstant::new(AngleValue(radians.into()))))?;
+                .connect(graph.add_node(HirConstant::new(AngleValue(radians.into()))))?;
         }
     }
     Ok(())

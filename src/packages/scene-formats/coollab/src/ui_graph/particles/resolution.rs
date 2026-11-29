@@ -8,7 +8,7 @@
 use super::{ParticleSceneParts, ParticleSystemUiNodes};
 use crate::ui_graph::UiGraph;
 use compiler::particles::{
-    AttributeKey, Birth, ColumnOverride, Composition, Conflict, Dimension, DtnParticleSystem,
+    AttributeKey, Birth, ColumnOverride, Composition, Conflict, Dimension, HirParticleSystem,
     Field, Mode, ParticleRuleInstance, ParticleSources, SpawnSource, StageKind, Writer,
     drive_toggle_id,
 };
@@ -90,7 +90,7 @@ impl ParticleSystemUiNodes<'_> {
     /// [`overridden_columns`], of its scene.
     pub(crate) fn overridden_columns(&self) -> Vec<ColumnOverride<NodeId>> {
         let sources = self.sources();
-        (DtnParticleSystem::overridden_columns(self.parts.settings.dimension, &sources)
+        (HirParticleSystem::overridden_columns(self.parts.settings.dimension, &sources)
             .unwrap_or_default())
         .into_iter()
         .map(|overridden| overridden.map_ids(UiNodePath::outermost))
@@ -138,7 +138,7 @@ impl ParticleHint {
 
 /// The hints about a system of `sources` in `dimension` as it plans.
 fn particle_hints(dimension: Dimension, sources: ParticleSources) -> Vec<ParticleHint> {
-    let Ok(plan) = DtnParticleSystem::plan_of(dimension, &sources) else {
+    let Ok(plan) = HirParticleSystem::plan_of(dimension, &sources) else {
         return Vec::new();
     };
     let instances = sources.rules;
@@ -196,7 +196,7 @@ fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
 /// read as the pack: one within a pack is its own scene's to resolve.
 fn conflicts_of(parts: ParticleSceneParts) -> Vec<Conflict<NodeId>> {
     let system_nodes = ParticleSystemUiNodes::of(parts);
-    (DtnParticleSystem::conflicts(parts.settings.dimension, &system_nodes.sources())
+    (HirParticleSystem::conflicts(parts.settings.dimension, &system_nodes.sources())
         .unwrap_or_default())
     .iter()
     .filter_map(|conflict| system_nodes.conflict_as_ui_nodes(conflict))

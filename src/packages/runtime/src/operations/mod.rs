@@ -8,7 +8,7 @@
 //! moved to `compiler`).
 //!
 //! Operations are grouped by domain into the folders below, mirroring
-//! `compiler`'s `ir_nodes` one-for-one (an `DtnX` codegens to an
+//! `compiler`'s `ir_nodes` one-for-one (an `HirX` codegens to an
 //! `OpX`). An op is filed by what it *operates on*, not by what it outputs;
 //! a domain earns a folder once it has two files, and a lone op stays flat here
 //! alongside the cross-cutting foundation shared by every domain. See

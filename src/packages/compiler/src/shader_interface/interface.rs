@@ -2,8 +2,8 @@
 //! name-addressed pin per shader entry - a texture, a sampler, a storage
 //! texture or buffer, or an individual field of a uniform-buffer - plus the
 //! list of the bindings it *writes*, each of which is also an output of the
-//! pass. Shared by the pass composites (`DtnFullscreenPass`, `DtnMeshPass`,
-//! `DtnAllInOneComputePass`) so a pass's pin surface is derived in exactly one
+//! pass. Shared by the pass composites (`HirFullscreenPass`, `HirMeshPass`,
+//! `HirAllInOneComputePass`) so a pass's pin surface is derived in exactly one
 //! place; see `141-Geometry Pass Node.md`.
 
 use super::BindGroupLayouts;
@@ -12,10 +12,10 @@ use super::{
     TextureReads, is_sampled_texture, reflect_bind_group_layouts, reflect_ubo_layout_of_binding,
     shader_layout_of,
 };
-use crate::data_graph::GraphBuilder;
+use crate::hir_graph::GraphBuilder;
 use crate::image::rendered_image_slot;
 use crate::ir::{
-    BindingSlot, DtnUniformBuffer, StorageContent, UboLayout, UniformProducers,
+    BindingSlot, HirUniformBuffer, StorageContent, UboLayout, UniformProducers,
     radiance_image_type_of_format,
 };
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
@@ -26,16 +26,16 @@ use slots::{Encoding, Role, SlotType, ValueType};
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
-/// The part of a reflected interface a pass DataNode keeps as config: which groups
+/// The part of a reflected interface a pass HirNode keeps as config: which groups
 /// exist and which of their bindings are uniform buffers. The pins themselves
-/// live on the DataNode (the `DataNode` derive enumerates them by field type), and
+/// live on the HirNode (the `HirNode` derive enumerates them by field type), and
 /// are handed back to `add_to_graph` to be sorted to their destinations.
 #[derive(Debug, Clone)]
 pub(crate) struct ShaderInterface {
     /// Reflected across every given stage, group-index dense.
     bind_group_layouts: Vec<BindGroupLayout>,
     /// One per uniform-buffer binding; `add_to_graph` builds each into a
-    /// `DtnUniformBuffer` fed by that buffer's field pins.
+    /// `HirUniformBuffer` fed by that buffer's field pins.
     ubos: Vec<UboBinding>,
     /// The bindings the shader writes, in group/binding order: each also has
     /// an input pin, the version the pass consumes.
@@ -136,7 +136,7 @@ impl ShaderInterface {
     /// texture (any image), storage buffer (`Buffer` of what its array holds), sampler
     /// binding, and uniform-buffer *field* (typed by the reflected type). Errs
     /// on a duplicate input name - a UBO field shadowing a binding, or either
-    /// shadowing one of `reserved_pin_names` (the pass DataNode's own pins) - which
+    /// shadowing one of `reserved_pin_names` (the pass HirNode's own pins) - which
     /// would make `input_pin` lookups ambiguous, or on what `texture_reads`
     /// declares for a texture the shader does not sample.
     pub(crate) fn reflect(
@@ -295,7 +295,7 @@ impl ShaderInterface {
         Ok(())
     }
 
-    /// Appends the interface's IrNodes into `graph`: a `DtnUniformBuffer` per
+    /// Appends the interface's IrNodes into `graph`: a `HirUniformBuffer` per
     /// uniform block (each fed by its field pins' producers) and the layout
     /// IrNodes. Returns the layouts (to connect to the pipeline) and the
     /// resources to bind on the pass, in reflection order, each with the
@@ -313,7 +313,7 @@ impl ShaderInterface {
 
         for (ubo, producers) in self.ubos.into_iter().zip(producers_per_ubo) {
             let uniform_buffer = {
-                let mut uniform_buffer = DtnUniformBuffer::new(ubo.layout);
+                let mut uniform_buffer = HirUniformBuffer::new(ubo.layout);
                 uniform_buffer.label = Some(format!("{label_prefix} {}", ubo.binding_name));
                 uniform_buffer.connect_uniforms(producers)?;
                 graph.add_node(uniform_buffer)

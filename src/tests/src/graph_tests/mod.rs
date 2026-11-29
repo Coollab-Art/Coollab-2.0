@@ -1,4 +1,4 @@
-//! Each test is a Rust function that builds a node - usually a `DataGraph` -
+//! Each test is a Rust function that builds a node - usually a `HirGraph` -
 //! via the `compiler::ir` builder API. The runner puts it through
 //! `ir::compile` as one compilation unit, so a test's pins and outputs are its
 //! signature. Design rationale and rejected alternatives in
@@ -28,9 +28,9 @@ use crate::Result;
 use crate::load_variants::load_variants;
 use crate::test_definition::{Source, TestDef};
 use crate::test_kind::Kind;
-use compiler::data_graph::*;
-use compiler::gpu_helpers::DtnAllInOneComputePass;
-use compiler::image::DtnLoadImage;
+use compiler::hir_graph::*;
+use compiler::gpu_helpers::HirAllInOneComputePass;
+use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::DtyImageSize;
@@ -87,7 +87,7 @@ pub(crate) fn verify_all_files_registered(tests: &[TestDef], kind_folder: &str) 
 /// listed `$module` is a `.rs` file beside the invoking `mod.rs` - or a folder
 /// holding a `mod.rs`, once the test needs a second file - expected to expose a
 /// builder with the fixed signature `pub fn test() -> Result<Box<dyn
-/// ErasedDataNode>>` (`Result<Project>` for a Coollab-format test). Each test's
+/// ErasedHirNode>>` (`Result<Project>` for a Coollab-format test). Each test's
 /// `name`/`group` is derived from the compile-time module path, which is the same
 /// either way. A folder-form test's `config.json5` is loaded as its variants
 /// (the same layout every other kind uses, see `test_discovery`); variants vary
@@ -105,13 +105,13 @@ pub(crate) fn verify_all_files_registered(tests: &[TestDef], kind_folder: &str) 
 /// graph_tests!(resize_image, load_image { test_load_file, test_embedded_file });
 ///
 /// // atomic/resize_image.rs
-/// pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+/// pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 ///     // build the graph
 /// }
 ///
 /// // atomic/load_image/mod.rs
-/// pub fn test_load_file() -> Result<Box<dyn ErasedDataNode>> { ... }
-/// pub fn test_embedded_file() -> Result<Box<dyn ErasedDataNode>> { ... }
+/// pub fn test_load_file() -> Result<Box<dyn ErasedHirNode>> { ... }
+/// pub fn test_embedded_file() -> Result<Box<dyn ErasedHirNode>> { ... }
 /// ```
 #[macro_export]
 macro_rules! graph_tests {
@@ -238,22 +238,22 @@ pub(crate) fn horizontal_pattern() -> PathBuf {
 }
 
 /// The image of [`horizontal_pattern`], loaded.
-pub(crate) fn load_horizontal_pattern(graph: &mut DataGraph) -> OutputPin<TypedAtConstruction> {
-    let mut image = DtnLoadImage::new();
+pub(crate) fn load_horizontal_pattern(graph: &mut HirGraph) -> OutputPin<TypedAtConstruction> {
+    let mut image = HirLoadImage::new();
     image
         .path
-        .connect(graph.add_node(DtnConstant::new(PathValue::new(horizontal_pattern()))));
+        .connect(graph.add_node(HirConstant::new(PathValue::new(horizontal_pattern()))));
     graph.add_node(image)
 }
 
 /// Dispatches `pass` once per pixel of an image of `size`.
 pub(crate) fn one_invocation_per_pixel(
-    graph: &mut DataGraph,
-    pass: &mut DtnAllInOneComputePass,
+    graph: &mut HirGraph,
+    pass: &mut HirAllInOneComputePass,
     size: OutputPin<DtyImageSize>,
 ) {
     let size = {
-        let mut split = DtnSplitImageSize::new();
+        let mut split = HirSplitImageSize::new();
         split.size.connect(size);
         graph.add_node(split)
     };

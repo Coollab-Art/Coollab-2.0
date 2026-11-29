@@ -9,4 +9,4 @@ A [[Compiler]] pass that merges adjacent ops of a unit's `Function` into one, so
 	- Chains of pure value ops (math on a variable, then a conversion) into one evaluation.
 	- An image conversion (`OpConvertImage`) whose only reader is a pass sampling it: decode in that pass's shader instead of a blit of its own. Needs the pass's shader to be generated with the decode, so it is a codegen change, not just an op merge.
 - Profiling: a fused op shows as one in [[Benchmarking]] and the op profiler, so the pass needs a debug option to turn it off and compare?
-- => NO to fusing at graph-build time (each DataNode converting what it reads itself): that is the implicit conversion `120-Convert Redesign.md` and `254-Encodings as Contracts.md` ruled out. Fusion runs after the conversions are explicit, as an optimization the IR does not see.
+- => NO to fusing at graph-build time (each HirNode converting what it reads itself): that is the implicit conversion `120-Convert Redesign.md` and `254-Encodings as Contracts.md` ruled out. Fusion runs after the conversions are explicit, as an optimization the IR does not see.

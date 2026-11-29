@@ -1,15 +1,15 @@
-//! UBO and per-pass DataNode construction for an ISF shader.
+//! UBO and per-pass HirNode construction for an ISF shader.
 
 use super::buffer_reads::textures_reached;
 use super::compile::{
     NamedBuffer, PER_PASS_BIND_GROUP, PassTarget, SHARED_BIND_GROUP, SharedImageEntry,
     SharedImages, pass_target, size_field_name,
 };
-use super::dtn_isf_render_size_expression::DtnIsfRenderSizeExpression;
+use super::hir_isf_render_size_expression::HirIsfRenderSizeExpression;
 use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
-use compiler::data_graph::*;
-use compiler::gpu_helpers::{ColorTarget, DtnConstantSampler, NO_ANISOTROPY, TextureReads};
+use compiler::hir_graph::*;
+use compiler::gpu_helpers::{ColorTarget, HirConstantSampler, NO_ANISOTROPY, TextureReads};
 use compiler::image::flat_color_image;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -31,7 +31,7 @@ pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
 /// A pass's raw `(WIDTH, HEIGHT)` expression pair - passes sharing one share a
 /// render-size expression.
 pub(super) type RenderSizeKey = (Option<String>, Option<String>);
-/// The deduplicated `DtnIsfRenderSizeExpression` producer per distinct size.
+/// The deduplicated `HirIsfRenderSizeExpression` producer per distinct size.
 type RenderSizeExpressions = HashMap<RenderSizeKey, OutputPin<DtyImageSize>>;
 
 pub(super) fn render_size_key(pass: &isf::Pass) -> RenderSizeKey {
@@ -81,14 +81,14 @@ pub(super) fn compute_render_size_fields(passes: &[isf::Pass]) -> RenderSizeFiel
 }
 
 /// The state of one ISF's expansion in flight, which its graph-building steps
-/// share. Deliberately not `Dtn*` nodes - see `157-Shared Compiler Helpers.md`.
+/// share. Deliberately not `Hir*` nodes - see `157-Shared Compiler Helpers.md`.
 pub(super) struct IsfExpansion<'a> {
     scene_name: &'a str,
     isf: &'a isf::ParsedIsf<'a>,
     passes: &'a [isf::Pass],
     shared_images: &'a SharedImages,
     render_size_expressions: RenderSizeExpressions,
-    graph: &'a mut DataGraph,
+    graph: &'a mut HirGraph,
 }
 
 impl<'a> IsfExpansion<'a> {
@@ -99,7 +99,7 @@ impl<'a> IsfExpansion<'a> {
         shared_images: &'a SharedImages,
         input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
         render_size: OutputPin<DtyImageSize>,
-        graph: &'a mut DataGraph,
+        graph: &'a mut HirGraph,
     ) -> Result<Self> {
         let render_size_expressions = create_render_size_expressions(
             scene_name,
@@ -119,7 +119,7 @@ impl<'a> IsfExpansion<'a> {
     }
 }
 
-/// One `DtnIsfRenderSizeExpression` per distinct `(WIDTH, HEIGHT)` pair (passes
+/// One `HirIsfRenderSizeExpression` per distinct `(WIDTH, HEIGHT)` pair (passes
 /// sharing a size share the expression, so it's evaluated once per frame). Feeds each
 /// pass's `render_size` pin and the shared UBO's size fields (named-buffer sizes
 /// and output-pass RENDERSIZE fields). Pure graph construction - needs no shader.
@@ -130,7 +130,7 @@ fn create_render_size_expressions(
     passes: &[isf::Pass],
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     render_size: OutputPin<DtyImageSize>,
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
 ) -> Result<RenderSizeExpressions> {
     let mut expressions = RenderSizeExpressions::new();
     for pass in passes {
@@ -144,7 +144,7 @@ fn create_render_size_expressions(
         };
         let size_expression = {
             let mut expression =
-                DtnIsfRenderSizeExpression::new(pass.WIDTH.as_deref(), pass.HEIGHT.as_deref());
+                HirIsfRenderSizeExpression::new(pass.WIDTH.as_deref(), pass.HEIGHT.as_deref());
             expression.label = Some(label);
             expression.render_size.connect(render_size);
             // The expression declared one pin per `$name`; feed each from the INPUT of
@@ -191,7 +191,7 @@ impl IsfExpansion<'_> {
         // compiler converts (`insert_conversions`).
         let scene_name = self.scene_name;
         for entry in &self.shared_images.entries {
-            let mut image_size = DtnImageSize::new(entry.producer.clone());
+            let mut image_size = HirImageSize::new(entry.producer.clone());
             image_size.label = Some(format!("Size of '{}' ({scene_name})", entry.name));
             let producer = self.graph.add_node(image_size);
             uniforms.add_field(
@@ -225,7 +225,7 @@ impl IsfExpansion<'_> {
         }
         let mut layout = reflect_ubo_layout(fragment_module, SHARED_UBO_NAME)?;
         let uniforms = uniforms.into_producers_declared_in(&mut layout)?;
-        let mut ubo = DtnUniformBuffer::new(layout);
+        let mut ubo = HirUniformBuffer::new(layout);
         ubo.label = Some(format!("Shared UBO ({scene_name})"));
         ubo.connect_uniforms(uniforms)?;
         Ok(Some(self.graph.add_node(ubo)))
@@ -267,8 +267,8 @@ impl IsfExpansion<'_> {
         let mut warnings = Vec::new();
 
         // Bufferless fullscreen passes: every pass draws the same vertex count
-        // (a triangle, or the custom-vertex quad), shared as one `DtnConstant`.
-        let vertex_end = graph.add_node(DtnConstant::new(IntegerValue(vertex_count.into())));
+        // (a triangle, or the custom-vertex quad), shared as one `HirConstant`.
+        let vertex_end = graph.add_node(HirConstant::new(IntegerValue(vertex_count.into())));
         let vertex_shaders = add_vertex_shaders(graph, compiled_passes.vertex, passes.len())?;
         // Shared by every pass rendering in it.
         let mut joined_target: Option<ColorTarget> = None;
@@ -353,11 +353,11 @@ fn pass_label(scene_name: &str, passes: &[isf::Pass], pass_index: usize) -> Stri
     format!("'{scene_name}' Pass {pass_index}{target_suffix}")
 }
 
-/// Group 0's bindings: its producers are all shared DataNodes (the single UBO +
+/// Group 0's bindings: its producers are all shared HirNodes (the single UBO +
 /// input/imported/audio images), so they are resolved once and bound by every
 /// pass.
 fn add_shared_bindings(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     layouts: &BindGroupLayouts,
     shared_image_entries: &[SharedImageEntry],
     shared_ubo: Option<OutputPin<DtyUniformBuffer>>,
@@ -388,7 +388,7 @@ fn add_shared_bindings(
 struct NamedBufferReads<'b> {
     buffers: Vec<BufferRead<'b>>,
     /// By buffer name: the pass that last wrote it this frame, or, until one
-    /// does, a persistent buffer's last frame. Pointing at the pass's DataNode is
+    /// does, a persistent buffer's last frame. Pointing at the pass's HirNode is
     /// also what orders the passes (`31-Persistent Buffer Multipass Ordering.md`).
     sources: HashMap<String, OutputPin<DtyColorImage>>,
     /// By size, what a transient buffer no pass wrote yet this frame reads
@@ -406,7 +406,7 @@ struct BufferRead<'b> {
 
 impl<'b> NamedBufferReads<'b> {
     fn new(
-        graph: &mut DataGraph,
+        graph: &mut HirGraph,
         buffers: &'b [NamedBuffer],
         render_size_expressions: &RenderSizeExpressions,
     ) -> Result<Self> {
@@ -436,9 +436,9 @@ impl<'b> NamedBufferReads<'b> {
                 continue;
             };
             let roles = RoleProducers::new().with(InheritedRole::render_size(), read_buffer.size);
-            let mut read = DtnStateRead::new(state);
+            let mut read = HirStateRead::new(state);
             read.steps_ago
-                .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+                .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
             // Its seed fills the buffer's size.
             connect_role_inputs(&mut read, |role| roles.producer_of(role))?;
             sources.insert(read_buffer.buffer.name.clone(), graph.add_node(read));
@@ -463,7 +463,7 @@ impl<'b> NamedBufferReads<'b> {
     /// frame reads transparent, and is warned about.
     fn binding_entries(
         &mut self,
-        graph: &mut DataGraph,
+        graph: &mut HirGraph,
         passes: &[isf::Pass],
         pass_index: usize,
         reads: &HashSet<String>,
@@ -500,7 +500,7 @@ impl<'b> NamedBufferReads<'b> {
     /// writer.
     fn written(
         &mut self,
-        graph: &mut DataGraph,
+        graph: &mut HirGraph,
         passes: &[isf::Pass],
         pass_index: usize,
         node: OutputPin<DtyColorImage>,
@@ -515,7 +515,7 @@ impl<'b> NamedBufferReads<'b> {
         if let Some(state) = &self.named(target)?.persistent_state
             && is_last_into_its_target
         {
-            let mut write = DtnStateWrite::new(state);
+            let mut write = HirStateWrite::new(state);
             write.next.connect(node);
             graph.add_node(write);
         }
@@ -542,15 +542,15 @@ fn read_before_written(passes: &[isf::Pass], pass_index: usize, buffer: &str) ->
         .fix("make the buffer PERSISTENT to read its last frame, or reorder the PASSES")
 }
 
-/// Each pass's vertex `DtnShaderModule`, with the textures it reads: one
+/// Each pass's vertex `HirShaderModule`, with the textures it reads: one
 /// every pass shares for the default vertex shader.
 fn add_vertex_shaders(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     modules: VertexShaders<naga::Module>,
     pass_count: usize,
 ) -> Result<Vec<(OutputPin<DtyShader>, HashSet<String>)>> {
-    let add = |graph: &mut DataGraph, module: &naga::Module| -> Result<_> {
-        let shader = graph.add_node(DtnShaderModule::wgsl(
+    let add = |graph: &mut HirGraph, module: &naga::Module| -> Result<_> {
+        let shader = graph.add_node(HirShaderModule::wgsl(
             naga_module_to_wgsl(module)?,
             ShaderStage::Vertex,
         ));
@@ -565,7 +565,7 @@ fn add_vertex_shaders(
 }
 
 fn add_pipeline(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     label: &str,
     target: &ColorTarget,
     vertex_shader: OutputPin<DtyShader>,
@@ -576,11 +576,11 @@ fn add_pipeline(
     // version: hand the runtime the GLSL, for its `create_shader_module` to lower
     // and check, which keeps a source wgpu can show in errors and graphics debuggers
     // (a `ShaderSource::Naga` module has none).
-    let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
+    let fragment_shader = graph.add_node(HirShaderModule::wgsl(
         naga_module_to_wgsl(fragment_module)?,
         ShaderStage::Fragment,
     ));
-    let mut pipeline = DtnRenderPipeline::new();
+    let mut pipeline = HirRenderPipeline::new();
     pipeline.label = Some(format!("{label} pipeline"));
     target.add_to(&mut pipeline, None);
     pipeline.vertex_shader.connect(vertex_shader);
@@ -591,7 +591,7 @@ fn add_pipeline(
 
 /// The pass's sole output (one color attachment, no depth).
 fn add_render_pass(
-    graph: &mut DataGraph,
+    graph: &mut HirGraph,
     label: String,
     pipeline: OutputPin<DtyRenderPipeline>,
     target: &ColorTarget,
@@ -604,10 +604,10 @@ fn add_render_pass(
         color_attachment.size.connect(render_size);
         color_attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+            .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
         graph.add_node(color_attachment)
     };
-    let mut render_pass = DtnRenderPass::new();
+    let mut render_pass = HirRenderPass::new();
     render_pass.label = Some(label);
     render_pass.set_vertex_end(vertex_end);
     render_pass.pipeline.connect(pipeline);
@@ -623,8 +623,8 @@ fn add_render_pass(
 /// A sampler filtering both ways with `filter` and never reading the mip chain -
 /// the reference ISF implementation has no mipmaps, so a shader's LOD bias is a
 /// no-op there. See `132-Texture Sampling and VVISF Parity.md`.
-fn isf_sampler(filter: SamplerFilter) -> DtnConstantSampler {
-    DtnConstantSampler::new(
+fn isf_sampler(filter: SamplerFilter) -> HirConstantSampler {
+    HirConstantSampler::new(
         filter,
         MipmapMode::Off,
         NO_ANISOTROPY,
@@ -646,7 +646,7 @@ mod tests {
             HEIGHT: None,
             DESCRIPTION: None,
         };
-        let mut graph = DataGraph::new();
+        let mut graph = HirGraph::new();
         let render_size = graph.render_size();
         assert!(
             create_render_size_expressions(

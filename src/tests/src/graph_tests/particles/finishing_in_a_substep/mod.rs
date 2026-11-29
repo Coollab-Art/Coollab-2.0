@@ -5,10 +5,10 @@
 //! frame 7, though no substep finishing it is the frame's last.
 
 use crate::Result;
-use compiler::data_graph::*;
+use compiler::hir_graph::*;
 use slots::prelude::FrequencyValue;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     super::finishing::stopping_spray(
         Some(FrequencyValue(240.0)),
         super::finishing::Death::KillRule,

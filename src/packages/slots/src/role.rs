@@ -30,7 +30,7 @@ pub enum Role {
     Channel(ChannelRole),
 }
 
-/// The canonical parts of an element, which DataNodes find a Table's columns by.
+/// The canonical parts of an element, which HirNodes find a Table's columns by.
 #[derive(
     Clone,
     Copy,
