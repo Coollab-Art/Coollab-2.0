@@ -1,5 +1,5 @@
 //! What is derived of each entry of the project, never stored: the
-//! `CallableScene` of each scene, which the UiNodes placing it call, and each
+//! `Scene` of each scene, which the UiNodes placing it call, and each
 //! particle rule reflected, which a particle scene compiles and whose pins
 //! the Rule UiNodes placing it draw. One read from a file, built in, or an
 //! authored table is derived from its source and the assets it reads (a
@@ -19,7 +19,7 @@ use coollab_formats::{
 };
 use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
 use runtime::TableId;
-use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes};
+use scene_format::{Scene, Scenes, FileOnDisk, SceneHashes};
 use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
@@ -59,9 +59,9 @@ fn derive_scene(
     source: &SceneCopySource<AssetId>,
     assets: &BTreeMap<AssetId, Asset>,
     source_hash: u64,
-) -> CallableScene {
+) -> Scene {
     let loaded = locate_on_disk(name, source, assets).and_then(|on_disk| {
-        let scene = CallableScene::from_source(
+        let scene = Scene::from_source(
             id,
             name,
             SceneHashes::of_whole_source(source_hash),
@@ -74,7 +74,7 @@ fn derive_scene(
         let error = error
             .context(format!("the scene '{name}' does not load"))
             .fix("update it from where it came from, if that has a version that loads");
-        CallableScene::unloadable(id, name, source_hash, error)
+        Scene::unloadable(id, name, source_hash, error)
     })
 }
 
@@ -95,11 +95,11 @@ fn locate_on_disk(
     })
 }
 
-/// What is derived of a project's copies and tables: the `CallableScene` of
+/// What is derived of a project's copies and tables: the `Scene` of
 /// each scene, and each particle rule reflected once.
 #[derive(Clone, Default)]
 pub struct DerivedEntries {
-    pub scenes: CallableScenes,
+    pub scenes: Scenes,
     /// Each authored particle scene that loads, as `scenes` holds it too: what a particle scene
     /// placing it inlines, a pack. One that does not load, in a cycle, is none.
     pub particle_scenes: ParticleScenes,
@@ -263,7 +263,7 @@ fn refresh_rule(
 
 /// Removes from `derived` the scenes and the rules `stored` no longer holds
 /// as such - an entry turned from one into the other included - and returns
-/// their ids. Only copies and tables: an authored scene's `CallableScene`
+/// their ids. Only copies and tables: an authored scene's `Scene`
 /// goes only with the scene.
 fn remove_gone_entries(
     derived: &mut DerivedEntries,
@@ -310,7 +310,7 @@ pub fn derive_entries(loro: &loro::LoroDoc) -> Result<DerivedEntries> {
 pub(crate) type Placements = BTreeMap<SceneId, Vec<SceneId>>;
 
 impl Document {
-    /// Brings the `CallableScene` of each authored scene in line with what it
+    /// Brings the `Scene` of each authored scene in line with what it
     /// holds, the scenes it places first: one whose UiNodes or wires
     /// changed - those of `touched`, or every one for `None` - or that
     /// places one derived again here, is derived again when what it is
@@ -422,7 +422,7 @@ impl Document {
             .collect()
     }
 
-    /// The `CallableScene` of the authored scene `id`, against the entries as
+    /// The `Scene` of the authored scene `id`, against the entries as
     /// they are derived now: what a UiNode placing it calls, unloadable when
     /// it is in `cycle` ([`placement_path`] from it back to it). `None` when
     /// the one held is derived from the same: its source hash covers its
@@ -430,12 +430,12 @@ impl Document {
     /// is derived again when one of those is. Its compile hash leaves out
     /// what only its interface reads (`UiGraph::interface_only_hash`: its
     /// editing specs, its Inputs' defaults), so editing one compiles
-    /// nothing again (`CallableScenes::insert_keeping_compiles`).
+    /// nothing again (`Scenes::insert_keeping_compiles`).
     fn derive_authored_scene_again(
         &self,
         id: SceneId,
         cycle: Option<&Vec<SceneId>>,
-    ) -> Result<Option<(CallableScene, Option<Arc<ParticleScene>>)>> {
+    ) -> Result<Option<(Scene, Option<Arc<ParticleScene>>)>> {
         let entry = self
             .scene(id)
             .with_internal_context(|| format!("deriving scene {id}, which is not there"))?;
@@ -449,7 +449,7 @@ impl Document {
                 return Ok(None);
             }
             let error = self.cycle_error(id, cycle);
-            let unloadable = CallableScene::unloadable(id, name, source_hash, error);
+            let unloadable = Scene::unloadable(id, name, source_hash, error);
             return Ok(Some((unloadable, None)));
         }
         let ui_graph = self.to_ui_graph(id)?;
@@ -460,7 +460,7 @@ impl Document {
         let places: BTreeSet<RuleId> = (ui_graph.nodes.iter())
             .filter_map(|node| node.kind.rule())
             .collect();
-        let hash_of_runs = |hash_of: fn(&CallableScene) -> u64| {
+        let hash_of_runs = |hash_of: fn(&Scene) -> u64| {
             session_hash_with(|hasher| {
                 for scene in &runs {
                     (scene, self.entries.scenes.get(*scene).ok().map(hash_of)).hash(hasher);
@@ -474,11 +474,11 @@ impl Document {
         let compile_hash = session_hash_with(|hasher| {
             (&name, entry.authored_spec()).hash(hasher);
             ui_graph.compile_hash().hash(hasher);
-            hash_of_runs(CallableScene::compile_hash).hash(hasher);
+            hash_of_runs(Scene::compile_hash).hash(hasher);
         });
         let source_hash = session_hash_with(|hasher| {
             (compile_hash, ui_graph.interface_only_hash()).hash(hasher);
-            hash_of_runs(CallableScene::source_hash).hash(hasher);
+            hash_of_runs(Scene::source_hash).hash(hasher);
         });
         if is_known(source_hash) {
             return Ok(None);
@@ -491,7 +491,7 @@ impl Document {
         Ok(Some(match &entry.source {
             EntrySource::Graph(_) => {
                 let source = GraphScene::new(ui_graph, scenes);
-                (CallableScene::from_source(id, name, hashes, source), None)
+                (Scene::from_source(id, name, hashes, source), None)
             }
             EntrySource::Particles { settings, .. } => {
                 let rules = self.entries.particle_rules(places);
@@ -499,7 +499,7 @@ impl Document {
                 let source = Arc::new(ParticleScene::new(
                     ui_graph, *settings, scenes, rules, packs,
                 ));
-                let scene = CallableScene::from_shared_source(id, name, hashes, source.clone());
+                let scene = Scene::from_shared_source(id, name, hashes, source.clone());
                 (scene, Some(source))
             }
             EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => {
@@ -621,7 +621,7 @@ mod tests {
             })),
         };
         Edit::AddCopy { id, scene }.apply(&mut document).unwrap();
-        let scene = document.callable_scenes().get(id).unwrap();
+        let scene = document.compilable_scenes().get(id).unwrap();
         assert!(scene.interface().is_err());
         assert!(document.interface(id).is_none());
     }
@@ -743,7 +743,7 @@ mod tests {
                     .position(|placed| placed.id == node)
                     .unwrap(),
             );
-            let (graph, _) = build_preview_graph(&ui_graph, previewed, document.callable_scenes())?;
+            let (graph, _) = build_preview_graph(&ui_graph, previewed, document.compilable_scenes())?;
             let tasks = Tasks::new(Config {
                 worker_stack_size: Some(NAGA_STACK_SIZE),
                 ..Config::default()
@@ -767,7 +767,7 @@ mod tests {
                 &mut document,
                 &mut minter,
                 parent,
-                UiNodeKind::Scene(SceneCall::new(child)),
+                UiNodeKind::Scene(PlacedScene::new(child)),
             );
             add_wire(&mut document, wire(generator, placed, "source"));
 
@@ -798,7 +798,7 @@ mod tests {
                 &mut document,
                 &mut minter,
                 parent,
-                UiNodeKind::Scene(SceneCall::new(child)),
+                UiNodeKind::Scene(PlacedScene::new(child)),
             );
             add_wire(&mut document, wire(generator, placed, "source"));
 
@@ -833,7 +833,7 @@ mod tests {
             let in_itself = Edit::AddNode {
                 id: minter.mint(),
                 scene: child,
-                kind: UiNodeKind::Scene(SceneCall::new(child)),
+                kind: UiNodeKind::Scene(PlacedScene::new(child)),
                 pos: Pos2::ZERO,
             }
             .apply(&mut document);
@@ -843,12 +843,12 @@ mod tests {
                 &mut document,
                 &mut minter,
                 parent,
-                UiNodeKind::Scene(SceneCall::new(child)),
+                UiNodeKind::Scene(PlacedScene::new(child)),
             );
             let through_its_child = Edit::AddNode {
                 id: minter.mint(),
                 scene: child,
-                kind: UiNodeKind::Scene(SceneCall::new(parent)),
+                kind: UiNodeKind::Scene(PlacedScene::new(parent)),
                 pos: Pos2::ZERO,
             }
             .apply(&mut document);
@@ -857,7 +857,7 @@ mod tests {
             let placements = document.placements();
             let refused = document.verify_may_place(
                 child,
-                &UiNodeKind::Scene(SceneCall::new(parent)),
+                &UiNodeKind::Scene(PlacedScene::new(parent)),
                 &placements,
             );
             assert!(refused.is_err());
@@ -878,19 +878,19 @@ mod tests {
                 &mut document,
                 &mut minter,
                 first,
-                UiNodeKind::Scene(SceneCall::new(second)),
+                UiNodeKind::Scene(PlacedScene::new(second)),
             );
             add(
                 &mut peer,
                 &mut minter,
                 second,
-                UiNodeKind::Scene(SceneCall::new(first)),
+                UiNodeKind::Scene(PlacedScene::new(first)),
             );
             document.import(&[peer.export()]).unwrap();
 
             for id in [first, second] {
                 let error = document
-                    .callable_scenes()
+                    .compilable_scenes()
                     .get(id)
                     .unwrap()
                     .interface()
@@ -989,7 +989,7 @@ mod tests {
                 &mut document,
                 &mut minter,
                 parent,
-                UiNodeKind::Scene(SceneCall::new(child)),
+                UiNodeKind::Scene(PlacedScene::new(child)),
             );
             let value_on_placed = |document: &Document| {
                 document

@@ -13,10 +13,10 @@ use crate::test_definition::Authored;
 use compiler::image::KeepPixelsBy;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{BuiltInSource, SceneCall, UiNodeKind};
+use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use runtime::{NodeId, ValueKey};
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{EnumOption, EnumValue, NumberValue, Value};
 use slots::{EnumValueBridge, SlotId, SlotPath};
 use std::collections::BTreeSet;
@@ -28,9 +28,9 @@ const IMAGE_PIXELS: SceneId = SceneId::from_raw(2);
 const SPRITES: SceneId = SceneId::from_raw(3);
 
 pub fn test() -> Result<Project> {
-    let pattern = ui_node("pattern", UiNodeKind::Scene(SceneCall::new(PATTERN)));
-    let pixels = ui_node("pixels", UiNodeKind::Scene(SceneCall::new(IMAGE_PIXELS)));
-    let sprites = ui_node("sprites", UiNodeKind::Scene(SceneCall::new(SPRITES)));
+    let pattern = ui_node("pattern", UiNodeKind::Scene(PlacedScene::new(PATTERN)));
+    let pixels = ui_node("pixels", UiNodeKind::Scene(PlacedScene::new(IMAGE_PIXELS)));
+    let sprites = ui_node("sprites", UiNodeKind::Scene(PlacedScene::new(SPRITES)));
     let brightness = EnumValue::from_option(&EnumOption {
         as_int: 0,
         as_string: KeepPixelsBy::Brightness.label().to_owned(),
@@ -61,19 +61,19 @@ pub fn test() -> Result<Project> {
 }
 
 /// The image beside the test, as a project copies it when imported, Image pixels and Sprites.
-fn scenes() -> Result<CallableScenes> {
+fn scenes() -> Result<Scenes> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/built_in/image_pixels/pattern.png");
     let pattern = SceneCopySource::read(&path)?;
     let built_in = |id: &str| SceneCopySource::BuiltIn(BuiltInSource { id: id.to_owned() });
-    let mut scenes = CallableScenes::new();
+    let mut scenes = Scenes::new();
     for (id, name, source) in [
         (PATTERN, "pattern", pattern),
         (IMAGE_PIXELS, "Image pixels", built_in("table.image_pixels")),
         (SPRITES, "Sprites", built_in("particles.sprites")),
     ] {
         let hashes = SceneHashes::of_whole_source(source.version_hash());
-        scenes.insert_keeping_compiles(CallableScene::from_source(id, name, hashes, source));
+        scenes.insert_keeping_compiles(Scene::from_source(id, name, hashes, source));
     }
     Ok(scenes)
 }

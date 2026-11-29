@@ -76,7 +76,7 @@ use compiler::particles::ParticleFilter;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use place::SceneLowering;
 use runtime::NodeId;
-use scene_format::{CallableScenes, SceneId};
+use scene_format::{Scenes, SceneId};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
 use slots::{
     BoundTypes, Conversion, InheritedRole, Interface, OutputSlot, Role, LeafType, SlotId,
@@ -274,7 +274,7 @@ enum InputsFrom {
 /// UiNode's `NodeId`, for a UI to point at it.
 pub fn build_scene_graph(
     ui_graph: &UiGraph,
-    scenes: &CallableScenes,
+    scenes: &Scenes,
     interface: &Interface,
     bound: &BoundSlots,
 ) -> Result<(HirGraph, Vec<Error>)> {
@@ -373,7 +373,7 @@ fn verify_reads_only_declared_roles(graph: &HirGraph, interface: &Interface) -> 
 pub fn build_preview_graph(
     ui_graph: &UiGraph,
     previewed: UiNodeIndex,
-    scenes: &CallableScenes,
+    scenes: &Scenes,
 ) -> Result<(HirGraph, Vec<Error>)> {
     let mut graph = HirGraph::new();
     let mut lowering = SceneLowering::new(
@@ -397,7 +397,7 @@ pub fn build_preview_graph(
 }
 
 /// The pins of a UiNode of `kind`: those of the scene it places, or its own.
-fn interface_of<'a>(kind: &UiNodeKind, scenes: &'a CallableScenes) -> Result<Cow<'a, Interface>> {
+fn interface_of<'a>(kind: &UiNodeKind, scenes: &'a Scenes) -> Result<Cow<'a, Interface>> {
     match kind.scene() {
         Some(scene) => Ok(Cow::Borrowed(scenes.get(scene)?.interface()?.as_ref())),
         None => Ok(Cow::Owned(kind.own_interface().internal_context(

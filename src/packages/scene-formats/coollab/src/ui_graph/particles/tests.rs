@@ -5,14 +5,14 @@ use crate::ui_graph::UiConnection;
 use crate::ui_graph::tests::{PACK, with_pack, with_pack_of};
 use crate::ui_graph::{UiGraph, UiNodeIndex};
 use crate::ui_node_kind::graph_ui_node_pin_id;
-use crate::{BuiltInScene, ParticleRuleText, RuleCall, RuleId, SceneCall, TableUse, UiNodeKind};
+use crate::{BuiltInScene, ParticleRuleText, RuleCall, RuleId, PlacedScene, TableUse, UiNodeKind};
 use compiler::hir_graph::HirGraph;
 use compiler::particles::ParticleShape;
 use compiler::particles::{
     ColumnOverride, Conflict, Dimension, HirParticleSystem, drive_toggle_id,
 };
 use runtime::{NodeId, UiNodePath, ValueKey};
-use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileOnDisk, SceneHashes, SceneId};
 use shader_utils::NAGA_STACK_SIZE;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{ElementRole, Interface, Role, SlotId, SlotPath, SlotType, ValueType};
@@ -50,12 +50,12 @@ fn rules() -> ParticleRules {
     ParticleRules::from([(SPRAY, Ok(Arc::new(rule.reflect().unwrap())))])
 }
 
-fn scenes() -> CallableScenes {
+fn scenes() -> Scenes {
     let sprites: &BuiltInScene = (built_in_scenes().iter())
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();
-    let mut scenes = CallableScenes::new();
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    let mut scenes = Scenes::new();
+    scenes.insert_keeping_compiles(Scene::from_source(
         SPRITES,
         "sprites",
         SceneHashes::of_whole_source(0),
@@ -91,7 +91,7 @@ fn scenes() -> CallableScenes {
         }),
     };
     let hashes = SceneHashes::of_whole_source(1);
-    scenes.insert_keeping_compiles(CallableScene::from_source(WORDS, "words", hashes, words));
+    scenes.insert_keeping_compiles(Scene::from_source(WORDS, "words", hashes, words));
     scenes
 }
 
@@ -119,7 +119,7 @@ fn disks() -> ParticleSceneSettings {
 /// `packs`.
 fn parts<'a>(
     ui_graph: &'a UiGraph,
-    scenes: &'a CallableScenes,
+    scenes: &'a Scenes,
     rules: &'a ParticleRules,
     packs: &'a ParticleScenes,
 ) -> ParticleSceneParts<'a> {
@@ -202,7 +202,7 @@ fn compile(graph: HirGraph) -> runtime::operations::Module {
 fn a_renderer_draws_the_particles_unwired_and_gives_its_image() {
     let ui_graph = graph(vec![
         UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-        UiNodeKind::Scene(SceneCall::new(SPRITES)),
+        UiNodeKind::Scene(PlacedScene::new(SPRITES)),
     ]);
     let interface = interface(&ui_graph).unwrap();
     assert!((interface.outputs.iter()).any(|output| output.contract.id.as_str() == "image"));
@@ -229,9 +229,9 @@ fn a_renderer_draws_the_particles_unwired_and_gives_its_image() {
 #[test]
 fn only_an_unwired_renderer_draws_the_particles() {
     let mut ui_graph = graph(vec![
-        UiNodeKind::Scene(SceneCall::new(WORDS)),
+        UiNodeKind::Scene(PlacedScene::new(WORDS)),
         UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-        UiNodeKind::Scene(SceneCall::new(SPRITES)),
+        UiNodeKind::Scene(PlacedScene::new(SPRITES)),
     ]);
     let (scenes, rules, packs) = (scenes(), rules(), ParticleScenes::new());
     let renderers = |ui_graph: &UiGraph| {
@@ -262,8 +262,8 @@ fn only_an_unwired_renderer_draws_the_particles() {
 fn two_filtered_renderers_draw_into_one_image() {
     let mut ui_graph = graph(vec![
         UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-        UiNodeKind::Scene(SceneCall::new(SPRITES)),
-        UiNodeKind::Scene(SceneCall::new(SPRITES)),
+        UiNodeKind::Scene(PlacedScene::new(SPRITES)),
+        UiNodeKind::Scene(PlacedScene::new(SPRITES)),
     ]);
     for (index, condition) in [(1, "position.x < 0.0"), (2, "position.x >= 0.0")] {
         ui_graph.nodes[index].filter.condition = Some(condition.to_owned());
@@ -295,7 +295,7 @@ fn two_filtered_renderers_draw_into_one_image() {
 /// `nodes` after a Table of words, wired into each population and Table
 /// spawner among them.
 fn graph_of_words(nodes: Vec<UiNodeKind>) -> UiGraph {
-    let mut kinds = vec![UiNodeKind::Scene(SceneCall::new(WORDS))];
+    let mut kinds = vec![UiNodeKind::Scene(PlacedScene::new(WORDS))];
     kinds.extend(nodes);
     let mut ui_graph = graph(kinds);
     ui_graph.connections = (ui_graph.nodes.iter().enumerate())
@@ -392,7 +392,7 @@ fn a_filter_reads_a_table_spawner_s_columns() {
     let mut ui_graph = graph_of_words(vec![
         table_spawner(),
         UiNodeKind::Rule(RuleCall { entry: PUSH }),
-        UiNodeKind::Scene(SceneCall::new(SPRITES)),
+        UiNodeKind::Scene(PlacedScene::new(SPRITES)),
     ]);
     for index in [2, 3] {
         ui_graph.nodes[index].filter.condition = Some("weight > 1.0".to_owned());
@@ -545,7 +545,7 @@ fn a_pack_placing_its_host_is_refused() {
         ParticleScenes::new(),
     ));
     let hashes = SceneHashes::of_whole_source(10);
-    scenes.insert_keeping_compiles(CallableScene::from_shared_source(
+    scenes.insert_keeping_compiles(Scene::from_shared_source(
         SCENE,
         "host",
         hashes,
@@ -559,7 +559,7 @@ fn a_pack_placing_its_host_is_refused() {
         ParticleScenes::from([(SCENE, host)]),
     ));
     let hashes = SceneHashes::of_whole_source(20);
-    scenes.insert_keeping_compiles(CallableScene::from_shared_source(
+    scenes.insert_keeping_compiles(Scene::from_shared_source(
         PACK,
         "pack",
         hashes,
@@ -584,7 +584,7 @@ fn a_pack_placing_its_host_is_refused() {
 #[test]
 fn a_scene_that_does_not_load_is_an_error_on_its_ui_node() {
     let mut scenes = scenes();
-    scenes.insert_keeping_compiles(CallableScene::unloadable(
+    scenes.insert_keeping_compiles(Scene::unloadable(
         PACK,
         "pack",
         20,
@@ -613,7 +613,7 @@ fn a_pack_s_toggles_reach_its_rules_and_renderers() {
         &rules,
         vec![
             UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-            UiNodeKind::Scene(SceneCall::new(SPRITES)),
+            UiNodeKind::Scene(PlacedScene::new(SPRITES)),
         ],
     );
     let pins = packs[&PACK].pack_pins().unwrap();
@@ -696,7 +696,7 @@ fn a_pack_counts_as_one_source_and_filters_its_rules_and_renderers() {
         vec![
             UiNodeKind::Rule(RuleCall { entry: SPRAY }),
             UiNodeKind::Rule(RuleCall { entry: PUSH }),
-            UiNodeKind::Scene(SceneCall::new(SPRITES)),
+            UiNodeKind::Scene(PlacedScene::new(SPRITES)),
         ],
     );
     let mut ui_graph = graph(vec![
@@ -835,7 +835,7 @@ fn two_placements_of_a_pack_bring_two_renderer_calls() {
         &rules,
         vec![
             UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-            UiNodeKind::Scene(SceneCall::new(SPRITES)),
+            UiNodeKind::Scene(PlacedScene::new(SPRITES)),
         ],
     );
     let ui_graph = graph(vec![UiNodeKind::pack(PACK), UiNodeKind::pack(PACK)]);

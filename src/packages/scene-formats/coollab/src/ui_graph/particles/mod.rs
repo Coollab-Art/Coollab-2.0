@@ -31,7 +31,7 @@ pub(crate) use system_ui_nodes::ParticleSystemUiNodes;
 use crate::UiNodeKind;
 use crate::particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
 use crate::ui_graph::UiGraph;
-use scene_format::CallableScenes;
+use scene_format::Scenes;
 use slots::SlotId;
 
 /// The id of every particle scene's input of its minimum rate.
@@ -60,7 +60,7 @@ pub fn include_renderers_id() -> SlotId {
 #[derive(Clone, Copy)]
 pub struct ParticleSceneParts<'a> {
     pub ui_graph: &'a UiGraph,
-    pub scenes: &'a CallableScenes,
+    pub scenes: &'a Scenes,
     pub rules: &'a ParticleRules,
     /// The particle scenes its UiNodes place, each a pack.
     pub packs: &'a ParticleScenes,

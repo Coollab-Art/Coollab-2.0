@@ -415,7 +415,7 @@ fn place_renderer(
     particles: OutputPin<TypedAtConstruction>,
 ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
     let ui_node = scene.ui_node(index)?;
-    let call = (ui_node.kind.as_scene_call()).internal_context("a renderer places no scene")?;
+    let call = (ui_node.kind.as_placed_scene()).internal_context("a renderer places no scene")?;
     let interface = scene.scenes.get(call.scene)?.interface()?;
     let particles_id = &renderer_table_input(interface)
         .internal_context("a renderer draws no particles")?

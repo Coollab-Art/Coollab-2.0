@@ -9,10 +9,10 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, SceneCall, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::{SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -22,8 +22,8 @@ const PATTERN: SceneId = SceneId::from_raw(1);
 const BLUR: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let pattern = ui_node("pattern", UiNodeKind::Scene(SceneCall::new(PATTERN)));
-    let blur = ui_node("blur", UiNodeKind::Scene(SceneCall::new(BLUR)));
+    let pattern = ui_node("pattern", UiNodeKind::Scene(PlacedScene::new(PATTERN)));
+    let blur = ui_node("blur", UiNodeKind::Scene(PlacedScene::new(BLUR)));
     let image = ui_node("image", UiNodeKind::Output(image_output()?));
     let graph = UiGraph {
         scene: ROOT,
@@ -42,9 +42,9 @@ pub fn test() -> Result<Project> {
 }
 
 /// The test pattern and the ISF, as a project copies them from the library.
-fn scenes() -> Result<CallableScenes> {
+fn scenes() -> Result<Scenes> {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut scenes = CallableScenes::new();
+    let mut scenes = Scenes::new();
     for (id, name, path) in [
         (
             PATTERN,
@@ -58,7 +58,7 @@ fn scenes() -> Result<CallableScenes> {
         ),
     ] {
         let source = SceneCopySource::read(&path)?;
-        scenes.insert_keeping_compiles(CallableScene::from_source(
+        scenes.insert_keeping_compiles(Scene::from_source(
             id,
             name,
             SceneHashes::of_whole_source(source.version_hash()),

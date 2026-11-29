@@ -24,7 +24,7 @@ use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::particles::{Dimension, ParticleShape, ReflectedRule};
 use runtime::NodeId;
-use scene_format::{CallableScenes, SceneFormat, SceneId};
+use scene_format::{Scenes, SceneFormat, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
 use slots::{ElementRole, Interface};
@@ -59,7 +59,7 @@ pub struct ParticleSceneSettings {
 pub struct ParticleScene {
     graph: UiGraph,
     settings: ParticleSceneSettings,
-    scenes: CallableScenes,
+    scenes: Scenes,
     rules: ParticleRules,
     packs: ParticleScenes,
     /// Read once: what its graph is built against.
@@ -84,7 +84,7 @@ impl ParticleScene {
     pub fn new(
         graph: UiGraph,
         settings: ParticleSceneSettings,
-        scenes: CallableScenes,
+        scenes: Scenes,
         rules: ParticleRules,
         packs: ParticleScenes,
     ) -> Self {

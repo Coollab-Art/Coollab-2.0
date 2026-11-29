@@ -14,12 +14,12 @@ use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BuiltInSource, GRAPH_UI_NODE_PIN, SceneCall, UiNodeKind, ValueDeclaration,
+    BuiltInSource, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, ValueDeclaration,
     own_ui_node_value_key,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{NumberValue, Value};
 use slots::{EditingSpec, SlotPath, SlotType, ValueType};
 use std::collections::BTreeSet;
@@ -40,12 +40,12 @@ pub fn test() -> Result<Project> {
         graph: UiGraph {
             scene: ROOT,
             nodes: vec![
-                ui_node("rows", UiNodeKind::Scene(SceneCall::new(ROWS))),
-                ui_node("double x", UiNodeKind::Scene(SceneCall::new(DOUBLE_X))),
+                ui_node("rows", UiNodeKind::Scene(PlacedScene::new(ROWS))),
+                ui_node("double x", UiNodeKind::Scene(PlacedScene::new(DOUBLE_X))),
                 one,
                 ui_node(
                     "past one",
-                    UiNodeKind::Scene(SceneCall::new(X_GREATER_THAN_Y)),
+                    UiNodeKind::Scene(PlacedScene::new(X_GREATER_THAN_Y)),
                 ),
             ],
             connections: vec![
@@ -65,11 +65,11 @@ pub fn test() -> Result<Project> {
 
 /// The CSV beside the test, as a project copies it when imported, and two
 /// built-in scenes only tests place: Double x, and x greater than y.
-fn scenes() -> Result<CallableScenes> {
+fn scenes() -> Result<Scenes> {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/coollab_tests/graph/implicit_map/rows.csv");
     let built_in = |id: &str| SceneCopySource::BuiltIn(BuiltInSource { id: id.to_owned() });
-    let mut scenes = CallableScenes::new();
+    let mut scenes = Scenes::new();
     for (id, name, source) in [
         (ROWS, "rows", SceneCopySource::read(&path)?),
         (DOUBLE_X, "Double x", built_in("test.double_x")),
@@ -80,7 +80,7 @@ fn scenes() -> Result<CallableScenes> {
         ),
     ] {
         let hashes = SceneHashes::of_whole_source(source.version_hash());
-        scenes.insert_keeping_compiles(CallableScene::from_source(id, name, hashes, source));
+        scenes.insert_keeping_compiles(Scene::from_source(id, name, hashes, source));
     }
     Ok(scenes)
 }

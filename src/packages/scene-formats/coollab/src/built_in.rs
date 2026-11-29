@@ -662,7 +662,7 @@ mod tests {
     use compiler::ir::{HirConstant, HirConstantDyn};
     use compiler::pin::InputPinGroup;
     use compiler::table::HirLoadCsv;
-    use scene_format::{CallableScene, SceneHashes, SceneId};
+    use scene_format::{Scene, SceneHashes, SceneId};
     use slots::prelude::{BoolValue, IntegerValue, PathValue, TextValue, Value};
     use slots::{Member, SlotType};
     use std::collections::BTreeSet;
@@ -792,7 +792,7 @@ mod tests {
             .find(|scene| scene.id == id)
             .unwrap()
             .source();
-        let scene = CallableScene::from_source(
+        let scene = Scene::from_source(
             SceneId::from_raw(1),
             id,
             SceneHashes::of_whole_source(0),

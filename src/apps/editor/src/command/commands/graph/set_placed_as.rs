@@ -4,7 +4,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{NodeId, UiNodeKind};
-use coollab_formats::{PlacedAs, SceneCall};
+use coollab_formats::{PlacedAs, PlacedScene};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{Result, internal_error};
@@ -44,7 +44,7 @@ impl Command for SetPlacedAs {
         let UiNodeKind::Scene(call) = kind else {
             return Availability::unavailable(format!("node {} places no scene", self.node));
         };
-        let placed = UiNodeKind::Scene(SceneCall {
+        let placed = UiNodeKind::Scene(PlacedScene {
             placed_as: self.placed_as,
             ..call.clone()
         });

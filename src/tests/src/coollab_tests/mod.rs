@@ -10,7 +10,7 @@ use crate::Result;
 use crate::graph_tests::verify_all_files_registered;
 use crate::test_definition::{Authored, IntoRoot, Root, TestDef};
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
-use scene_format::CallableScenes;
+use scene_format::Scenes;
 use utils::ResultExt;
 
 pub fn tests() -> Result<Vec<TestDef>> {
@@ -41,7 +41,7 @@ pub struct Project {
     /// see a Table, which no Output gives yet.
     pub shown: UiNodeIndex,
     /// The project's scenes, which the UiNodes run.
-    pub scenes: CallableScenes,
+    pub scenes: Scenes,
     /// What the editor writes into the simulation from the document.
     pub authored: Authored,
 }

@@ -12,12 +12,12 @@ use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, SceneCall, UiNodeKind,
+    GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene, UiNodeKind,
     ValueDeclaration, own_ui_node_value_key,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{ColorValue, NumberValue, Value};
 use slots::{EditingSpec, LeafType, SlotId, SlotPath, SlotType, ValueType};
 use std::collections::BTreeSet;
@@ -29,7 +29,7 @@ const DISC: SceneId = SceneId::from_raw(1);
 pub fn test() -> Result<Project> {
     let radius = ui_node("radius", UiNodeKind::Input(number_input("radius")?));
     let color = ui_node("color", UiNodeKind::Value(color_value()));
-    let disc = ui_node("disc", UiNodeKind::Scene(SceneCall::new(DISC)));
+    let disc = ui_node("disc", UiNodeKind::Scene(PlacedScene::new(DISC)));
     let image = ui_node("image", UiNodeKind::Output(image_output()?));
     let authored = Authored {
         values: vec![
@@ -62,12 +62,12 @@ pub fn test() -> Result<Project> {
 }
 
 /// The ISF beside the test, as a project copies it from the library.
-fn scenes() -> Result<CallableScenes> {
+fn scenes() -> Result<Scenes> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/graph/input_value_output/disc.fs");
     let source = SceneCopySource::read(&path)?;
-    let mut scenes = CallableScenes::new();
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    let mut scenes = Scenes::new();
+    scenes.insert_keeping_compiles(Scene::from_source(
         DISC,
         "disc",
         SceneHashes::of_whole_source(source.version_hash()),

@@ -4,7 +4,7 @@ use crate::ui_graph::place::is_wired;
 use crate::ui_graph::{UiGraph, UiNodeIndex, upstream_of};
 use crate::{PlacedAs, RuleId, TableUse, UiNodeKind};
 use runtime::NodeId;
-use scene_format::CallableScenes;
+use scene_format::Scenes;
 use slots::{Archetype, ArchetypePart, InputSlot, Interface, SlotId, SlotType};
 use utils::{Error, user_error};
 
@@ -136,7 +136,7 @@ impl ParticleRole<&ParticleScene> {
 /// renderer and a spawner from the other UiNodes.
 pub fn particle_role<'a>(
     kind: &UiNodeKind,
-    scenes: &CallableScenes,
+    scenes: &Scenes,
     rules: &ParticleRules,
     packs: &'a ParticleScenes,
 ) -> ParticleRole<&'a ParticleScene> {

@@ -2,7 +2,7 @@
 //! every commit, import, undo and rollback ends with, from what Loro says it
 //! touched. See `242-Projection from Change Events.md`.
 
-use super::callable::refresh_derived_entries;
+use super::compilable::refresh_derived_entries;
 use super::events::Touched;
 use super::input_id;
 use super::store::{StoredGraph, StoredNode};
@@ -536,7 +536,7 @@ enum NodeChange {
 /// (`UiNodeKind::own_interface`), which a kind whose pins cannot be drawn
 /// lacks.
 fn pins_of(kind: &UiNodeKind) -> (Option<(SceneId, PlacedAs)>, Option<Interface>) {
-    let placed = (kind.as_scene_call()).map(|call| (call.scene, call.placed_as));
+    let placed = (kind.as_placed_scene()).map(|call| (call.scene, call.placed_as));
     (placed, kind.own_interface().and_then(Result::ok))
 }
 

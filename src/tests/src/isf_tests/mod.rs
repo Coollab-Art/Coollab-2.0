@@ -12,7 +12,7 @@ use compiler::ir::HirConstant;
 use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, forward_unwired_value_inputs, plug_unwired_image_inputs_with};
 use isf::IsfSource;
-use scene_format::{CallableScene, SceneHashes, SceneId};
+use scene_format::{Scene, SceneHashes, SceneId};
 use slots::prelude::PathValue;
 use slots::{ArchetypePart, Role};
 use std::path::{Path, PathBuf};
@@ -60,7 +60,7 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
     let file_name = format!("{isf_stem}.fs");
     let isf = IsfSource::read_beside(isf_folder, &file_name, &fragment)?;
     // The only scene of the test: any id does.
-    let scene = CallableScene::from_source(
+    let scene = Scene::from_source(
         SceneId::from_raw(0),
         &file_name,
         SceneHashes::of_whole_source(0),

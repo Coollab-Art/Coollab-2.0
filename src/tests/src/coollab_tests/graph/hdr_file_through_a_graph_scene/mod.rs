@@ -13,11 +13,11 @@ use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, SceneCall, UiNodeKind,
+    GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, PlacedScene, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::{EditingSpec, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -38,8 +38,8 @@ pub fn test() -> Result<Project> {
     let root = UiGraph {
         scene: ROOT,
         nodes: vec![
-            ui_node("photo", UiNodeKind::Scene(SceneCall::new(PHOTO))),
-            ui_node("child", UiNodeKind::Scene(SceneCall::new(CHILD))),
+            ui_node("photo", UiNodeKind::Scene(PlacedScene::new(PHOTO))),
+            ui_node("child", UiNodeKind::Scene(PlacedScene::new(CHILD))),
             ui_node("image", UiNodeKind::Output(image_output()?)),
         ],
         connections: vec![
@@ -58,19 +58,19 @@ pub fn test() -> Result<Project> {
 /// The photo, as a project copies it from the library - the model tests'
 /// own, which `conversion/tonemapped_hdr_image` reads too - and the child
 /// graph.
-fn scenes(child: UiGraph) -> Result<CallableScenes> {
+fn scenes(child: UiGraph) -> Result<Scenes> {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/model_tests/spruit_sunrise_1k_HDR.hdr");
     let source = SceneCopySource::read(&path)?;
-    let mut scenes = CallableScenes::new();
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    let mut scenes = Scenes::new();
+    scenes.insert_keeping_compiles(Scene::from_source(
         PHOTO,
         "photo",
         SceneHashes::of_whole_source(source.version_hash()),
         source,
     ));
     let child = GraphScene::new(child, scenes.clone());
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    scenes.insert_keeping_compiles(Scene::from_source(
         CHILD,
         "child",
         SceneHashes::of_whole_source(0),

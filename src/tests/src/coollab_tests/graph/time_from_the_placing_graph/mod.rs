@@ -13,12 +13,12 @@ use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, GraphScene, InheritedInputDeclaration, OutputDeclaration, SceneCall,
+    GRAPH_UI_NODE_PIN, GraphScene, InheritedInputDeclaration, OutputDeclaration, PlacedScene,
     UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::{ClockRole, InheritedRole, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -37,7 +37,7 @@ pub fn test() -> Result<Project> {
             ui_node("time", UiNodeKind::InheritedInput(time)),
             ui_node(
                 "moving disc",
-                UiNodeKind::Scene(SceneCall::new(MOVING_DISC)),
+                UiNodeKind::Scene(PlacedScene::new(MOVING_DISC)),
             ),
             ui_node("child image", UiNodeKind::Output(image_output()?)),
         ],
@@ -49,7 +49,7 @@ pub fn test() -> Result<Project> {
     let root = UiGraph {
         scene: ROOT,
         nodes: vec![
-            ui_node("child", UiNodeKind::Scene(SceneCall::new(CHILD))),
+            ui_node("child", UiNodeKind::Scene(PlacedScene::new(CHILD))),
             ui_node("image", UiNodeKind::Output(image_output()?)),
         ],
         connections: vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],
@@ -64,19 +64,19 @@ pub fn test() -> Result<Project> {
 
 /// The ISF beside the test, as a project copies it from the library, and the
 /// child graph, running it.
-fn scenes(child: UiGraph) -> Result<CallableScenes> {
+fn scenes(child: UiGraph) -> Result<Scenes> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/graph/time_from_the_placing_graph/moving_disc.fs");
     let source = SceneCopySource::read(&path)?;
-    let mut scenes = CallableScenes::new();
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    let mut scenes = Scenes::new();
+    scenes.insert_keeping_compiles(Scene::from_source(
         MOVING_DISC,
         "moving disc",
         SceneHashes::of_whole_source(source.version_hash()),
         source,
     ));
     let child = GraphScene::new(child, scenes.clone());
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    scenes.insert_keeping_compiles(Scene::from_source(
         CHILD,
         "child",
         SceneHashes::of_whole_source(0),

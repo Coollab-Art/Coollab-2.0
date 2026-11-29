@@ -13,11 +13,11 @@ use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleSceneSettings,
-    ParticleScenes, SceneCall, TableUse, UiNodeKind,
+    ParticleScenes, PlacedScene, TableUse, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::{SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -31,7 +31,7 @@ pub fn test() -> Result<Project> {
     let particles = UiGraph {
         scene: PARTICLES,
         nodes: vec![
-            ui_node(1, "sizes", UiNodeKind::Scene(SceneCall::new(SIZES))),
+            ui_node(1, "sizes", UiNodeKind::Scene(PlacedScene::new(SIZES))),
             ui_node(2, "particles from table", TableUse::Population.kind()),
         ],
         connections: vec![wire(0, "table", 1, GRAPH_UI_NODE_PIN)?],
@@ -39,7 +39,7 @@ pub fn test() -> Result<Project> {
     let root = UiGraph {
         scene: ROOT,
         nodes: vec![
-            ui_node(3, "particles", UiNodeKind::Scene(SceneCall::new(PARTICLES))),
+            ui_node(3, "particles", UiNodeKind::Scene(PlacedScene::new(PARTICLES))),
             ui_node(
                 4,
                 "image",
@@ -63,14 +63,14 @@ pub fn test() -> Result<Project> {
 
 /// The Table beside the test, as a project copies it from the library, and the particle scene of
 /// disks using it.
-fn scenes(particles: UiGraph) -> Result<CallableScenes> {
-    let mut scenes = CallableScenes::new();
+fn scenes(particles: UiGraph) -> Result<Scenes> {
+    let mut scenes = Scenes::new();
     let sizes = SceneCopySource::read(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src/coollab_tests/particles/ellipses/sizes.csv"),
     )?;
     let hashes = SceneHashes::of_whole_source(sizes.version_hash());
-    scenes.insert_keeping_compiles(CallableScene::from_source(SIZES, "sizes", hashes, sizes));
+    scenes.insert_keeping_compiles(Scene::from_source(SIZES, "sizes", hashes, sizes));
     let particles = ParticleScene::new(
         particles,
         ParticleSceneSettings {
@@ -81,7 +81,7 @@ fn scenes(particles: UiGraph) -> Result<CallableScenes> {
         ParticleRules::new(),
         ParticleScenes::new(),
     );
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",
         SceneHashes::of_whole_source(0),

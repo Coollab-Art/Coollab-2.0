@@ -10,11 +10,11 @@ use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, SceneCall, UiNodeKind,
+    GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::{EditingSpec, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -24,7 +24,7 @@ const OVER_RED: SceneId = SceneId::from_raw(1);
 
 /// The ISF's image input wired nothing.
 pub fn test_unwired_scene_input() -> Result<Project> {
-    let over_red = ui_node("over red", UiNodeKind::Scene(SceneCall::new(OVER_RED)));
+    let over_red = ui_node("over red", UiNodeKind::Scene(PlacedScene::new(OVER_RED)));
     let image = ui_node("image", UiNodeKind::Output(image_output()?));
     let graph = UiGraph {
         scene: ROOT,
@@ -43,7 +43,7 @@ pub fn test_unwired_scene_input() -> Result<Project> {
 /// on its own feeds nothing.
 pub fn test_input_ui_node() -> Result<Project> {
     let source = ui_node("source", UiNodeKind::Input(image_input()?));
-    let over_red = ui_node("over red", UiNodeKind::Scene(SceneCall::new(OVER_RED)));
+    let over_red = ui_node("over red", UiNodeKind::Scene(PlacedScene::new(OVER_RED)));
     let image = ui_node("image", UiNodeKind::Output(image_output()?));
     let graph = UiGraph {
         scene: ROOT,
@@ -62,12 +62,12 @@ pub fn test_input_ui_node() -> Result<Project> {
 }
 
 /// The ISF beside the test, as a project copies it from the library.
-fn scenes() -> Result<CallableScenes> {
+fn scenes() -> Result<Scenes> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/graph/unwired_image_input/over_red.fs");
     let source = SceneCopySource::read(&path)?;
-    let mut scenes = CallableScenes::new();
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    let mut scenes = Scenes::new();
+    scenes.insert_keeping_compiles(Scene::from_source(
         OVER_RED,
         "over red",
         SceneHashes::of_whole_source(source.version_hash()),

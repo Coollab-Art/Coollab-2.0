@@ -13,12 +13,12 @@ use coollab_formats::ParticleSceneSettings;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BuiltInSource, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules,
-    ParticleScene, ParticleScenes, RuleCall, RuleId, SceneCall, UiNodeKind,
+    ParticleScene, ParticleScenes, RuleCall, RuleId, PlacedScene, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{NormalizedValue, NumberValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
@@ -36,7 +36,7 @@ pub fn test() -> Result<Project> {
             sources: Vec::new(),
             condition: Some(condition.to_owned()),
         },
-        ..ui_node(counter, label, UiNodeKind::Scene(SceneCall::new(SPRITES)))
+        ..ui_node(counter, label, UiNodeKind::Scene(PlacedScene::new(SPRITES)))
     };
     let particles = UiGraph {
         scene: PARTICLES,
@@ -81,7 +81,7 @@ fn root() -> Result<UiGraph> {
             ui_node(
                 10,
                 "particles",
-                UiNodeKind::Scene(SceneCall::new(PARTICLES)),
+                UiNodeKind::Scene(PlacedScene::new(PARTICLES)),
             ),
             ui_node(
                 11,
@@ -106,15 +106,15 @@ fn root() -> Result<UiGraph> {
 
 /// The Spray beside the test, as a project copies it from the library, the built-in Sprites, and
 /// the particle scene using them.
-fn scenes(particles: UiGraph) -> Result<CallableScenes> {
+fn scenes(particles: UiGraph) -> Result<Scenes> {
     let spray = ParticleRuleText::read(&beside_the_test("spray.clbparticlerule"))?;
     let rules = ParticleRules::from([(SPRAY, Ok(Arc::new(spray.reflect()?)))]);
-    let mut scenes = CallableScenes::new();
+    let mut scenes = Scenes::new();
     let sprites = SceneCopySource::BuiltIn(BuiltInSource {
         id: "particles.sprites".to_owned(),
     });
     let hashes = SceneHashes::of_whole_source(sprites.version_hash());
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    scenes.insert_keeping_compiles(Scene::from_source(
         SPRITES, "Sprites", hashes, sprites,
     ));
     let particles = ParticleScene::new(
@@ -127,7 +127,7 @@ fn scenes(particles: UiGraph) -> Result<CallableScenes> {
         rules,
         ParticleScenes::new(),
     );
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",
         SceneHashes::of_whole_source(0),

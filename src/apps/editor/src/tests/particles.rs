@@ -1264,7 +1264,7 @@ fn a_pack_pasted_in_a_node_graph_runs_on_its_own() {
         })
         .unwrap();
     let pasted = (editor.document().scene_graph(graph).unwrap().nodes())
-        .find_map(|(_, node)| node.payload.kind().as_scene_call().cloned())
+        .find_map(|(_, node)| node.payload.kind().as_placed_scene().cloned())
         .unwrap();
     assert_eq!(pasted.placed_as, PlacedAs::Scene);
 }

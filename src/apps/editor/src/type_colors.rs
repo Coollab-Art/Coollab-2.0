@@ -130,7 +130,7 @@ pub fn pin_dots(slot_type: &SlotType) -> u8 {
 mod tests {
     use super::*;
     use crate::document::{AuthoredSceneSpec, Document, UiNodeKind, imagined_node};
-    use coollab_formats::SceneCall;
+    use coollab_formats::PlacedScene;
     use egui::ecolor;
     use runtime::SceneId;
     use slots::{Shape, LeafType, ValueType};
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn a_ui_node_whose_scene_is_gone_is_black() {
         let document = Document::new();
-        let kind = UiNodeKind::Scene(SceneCall::new(SceneId::from_raw(1)));
+        let kind = UiNodeKind::Scene(PlacedScene::new(SceneId::from_raw(1)));
         let node = UiNode::new(
             document.entries(),
             kind,

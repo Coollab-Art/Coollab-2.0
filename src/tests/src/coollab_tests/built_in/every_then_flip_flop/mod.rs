@@ -7,10 +7,10 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{BuiltInSource, SceneCall, UiNodeKind};
+use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use runtime::{NodeId, ValueKey};
-use scene_format::{CallableScene, CallableScenes, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, SceneHashes, SceneId};
 use slots::prelude::{DurationValue, Value};
 use slots::{SlotId, SlotPath};
 use std::collections::BTreeSet;
@@ -20,8 +20,8 @@ const EVERY: SceneId = SceneId::from_raw(1);
 const FLIP_FLOP: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let every = ui_node("every", UiNodeKind::Scene(SceneCall::new(EVERY)));
-    let flip_flop = ui_node("flip flop", UiNodeKind::Scene(SceneCall::new(FLIP_FLOP)));
+    let every = ui_node("every", UiNodeKind::Scene(PlacedScene::new(EVERY)));
+    let flip_flop = ui_node("flip flop", UiNodeKind::Scene(PlacedScene::new(FLIP_FLOP)));
     let period = (
         ValueKey::UnwiredNodeInput {
             scene: ROOT,
@@ -52,8 +52,8 @@ pub fn test() -> Result<Project> {
 }
 
 /// Every and Flip Flop, built in.
-fn scenes() -> Result<CallableScenes> {
-    let mut scenes = CallableScenes::new();
+fn scenes() -> Result<Scenes> {
+    let mut scenes = Scenes::new();
     for (id, name, built_in) in [
         (EVERY, "Every", "events.every"),
         (FLIP_FLOP, "Flip Flop", "events.flip_flop"),
@@ -62,7 +62,7 @@ fn scenes() -> Result<CallableScenes> {
             id: built_in.to_owned(),
         });
         let hashes = SceneHashes::of_whole_source(source.version_hash());
-        scenes.insert_keeping_compiles(CallableScene::from_source(id, name, hashes, source));
+        scenes.insert_keeping_compiles(Scene::from_source(id, name, hashes, source));
     }
     Ok(scenes)
 }

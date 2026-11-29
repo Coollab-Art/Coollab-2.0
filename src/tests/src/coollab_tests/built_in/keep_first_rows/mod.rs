@@ -8,10 +8,10 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{BuiltInSource, SceneCall, UiNodeKind};
+use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use runtime::{NodeId, ValueKey};
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{IntegerValue, Value};
 use slots::{SlotId, SlotPath};
 use std::collections::BTreeSet;
@@ -22,10 +22,10 @@ const WORDS: SceneId = SceneId::from_raw(1);
 const KEEP_FIRST_ROWS: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let words = ui_node("words", UiNodeKind::Scene(SceneCall::new(WORDS)));
+    let words = ui_node("words", UiNodeKind::Scene(PlacedScene::new(WORDS)));
     let first_rows = ui_node(
         "first rows",
-        UiNodeKind::Scene(SceneCall::new(KEEP_FIRST_ROWS)),
+        UiNodeKind::Scene(PlacedScene::new(KEEP_FIRST_ROWS)),
     );
     let count = (
         pin_key(&first_rows, "count")?,
@@ -48,20 +48,20 @@ pub fn test() -> Result<Project> {
 
 /// The CSV beside the test, as a project copies it when imported, and Keep
 /// the first rows.
-fn scenes() -> Result<CallableScenes> {
+fn scenes() -> Result<Scenes> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/built_in/keep_first_rows/words.csv");
     let words = SceneCopySource::read(&path)?;
     let keep_first_rows = SceneCopySource::BuiltIn(BuiltInSource {
         id: "table.keep_first_rows".to_owned(),
     });
-    let mut scenes = CallableScenes::new();
+    let mut scenes = Scenes::new();
     for (id, name, source) in [
         (WORDS, "words", words),
         (KEEP_FIRST_ROWS, "Keep the first rows", keep_first_rows),
     ] {
         let hashes = SceneHashes::of_whole_source(source.version_hash());
-        scenes.insert_keeping_compiles(CallableScene::from_source(id, name, hashes, source));
+        scenes.insert_keeping_compiles(Scene::from_source(id, name, hashes, source));
     }
     Ok(scenes)
 }

@@ -11,10 +11,10 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{SceneCall, UiNodeKind};
+use coollab_formats::{PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use runtime::{AuthoredTables, ColumnId, NodeId, TableId};
-use scene_format::{CallableScene, CallableScenes, FileFormat, FileOnDisk, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, FileOnDisk, SceneHashes, SceneId};
 use slots::{ElementRole, Role, ValueType};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -59,7 +59,7 @@ fn placing_words() -> UiGraph {
             input_default: None,
             instance_label: "words".to_owned(),
             id: NodeId::new(0, 0),
-            kind: UiNodeKind::Scene(SceneCall::new(WORDS)),
+            kind: UiNodeKind::Scene(PlacedScene::new(WORDS)),
             update_rate: UpdateRate::EveryFrame,
             split_inputs: BTreeSet::new(),
             enabled: true,
@@ -70,10 +70,10 @@ fn placing_words() -> UiGraph {
     }
 }
 
-fn scenes(words: SceneCopySource<FileOnDisk>) -> CallableScenes {
-    let mut scenes = CallableScenes::new();
+fn scenes(words: SceneCopySource<FileOnDisk>) -> Scenes {
+    let mut scenes = Scenes::new();
     let hashes = SceneHashes::of_whole_source(words.version_hash());
-    scenes.insert_keeping_compiles(CallableScene::from_source(WORDS, "words", hashes, words));
+    scenes.insert_keeping_compiles(Scene::from_source(WORDS, "words", hashes, words));
     scenes
 }
 

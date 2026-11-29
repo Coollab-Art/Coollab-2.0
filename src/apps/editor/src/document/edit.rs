@@ -1133,7 +1133,7 @@ mod tests {
         let (mut document, scene) = table_document();
         let key = |document: &Document| {
             document
-                .callable_scenes()
+                .compilable_scenes()
                 .get(scene)
                 .unwrap()
                 .compile_hash()

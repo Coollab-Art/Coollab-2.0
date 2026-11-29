@@ -27,7 +27,7 @@ use runtime::{
     Clock, Data, EntryParameter, ImageData, Key, Live, LiveEvaluation, Runtime, RuntimeHandle,
     SetOutcome, Simulation, ValueKey, ValueStore, WriteOrigin, roles_only,
 };
-use scene_format::CallableScenes;
+use scene_format::Scenes;
 use slots::prelude::{
     DateValue, EventValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value,
 };
@@ -82,7 +82,7 @@ pub(super) struct PreviewCompile {
     ui_graph: UiGraph,
     previewed: PreviewedPart,
     /// A clone of the document's: each scene's compile is shared with it.
-    callable_scenes: CallableScenes,
+    compilable_scenes: Scenes,
     runtime: RuntimeHandle,
 }
 
@@ -165,7 +165,7 @@ impl Task for PreviewCompile {
                     .entered();
             match &self.previewed {
                 PreviewedPart::UiNode(index) => {
-                    build_preview_graph(&self.ui_graph, *index, &self.callable_scenes)?
+                    build_preview_graph(&self.ui_graph, *index, &self.compilable_scenes)?
                 }
                 PreviewedPart::ParticleScene {
                     settings,
@@ -173,7 +173,7 @@ impl Task for PreviewCompile {
                     packs,
                 } => build_particle_preview_graph(ParticleSceneParts {
                     ui_graph: &self.ui_graph,
-                    scenes: &self.callable_scenes,
+                    scenes: &self.compilable_scenes,
                     rules,
                     packs,
                     settings: *settings,
@@ -228,7 +228,7 @@ impl EditorState {
         let started = self.tasks.spawn(PreviewCompile {
             ui_graph,
             previewed: PreviewedPart::UiNode(UiNodeIndex(index)),
-            callable_scenes: self.document.callable_scenes().clone(),
+            compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
         });
         match started {
@@ -301,7 +301,7 @@ impl EditorState {
                 rules,
                 packs,
             },
-            callable_scenes: self.document.callable_scenes().clone(),
+            compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
         });
         match started {

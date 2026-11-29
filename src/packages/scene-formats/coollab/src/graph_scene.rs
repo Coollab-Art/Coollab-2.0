@@ -8,7 +8,7 @@ use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownKind, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use scene_format::{CallableScenes, SceneFormat};
+use scene_format::{Scenes, SceneFormat};
 use slots::{
     InheritedRole, InputSlot, InputSlotContract, Interface, OutputSlot, Shape, LeafType, SlotId,
     SlotPath, SlotType, ValueType,
@@ -24,14 +24,14 @@ use utils::{Error, Result, ResultExt};
 #[derive(Debug, Clone)]
 pub struct GraphScene {
     graph: UiGraph,
-    scenes: CallableScenes,
+    scenes: Scenes,
     /// Its interface, read once: what its graph is built against.
     interface: Result<Interface>,
 }
 
 impl GraphScene {
     /// `graph`, whose UiNodes run scenes of `scenes`.
-    pub fn new(graph: UiGraph, scenes: CallableScenes) -> Self {
+    pub fn new(graph: UiGraph, scenes: Scenes) -> Self {
         let interface = graph_interface(&graph, &scenes);
         Self {
             graph,
@@ -67,7 +67,7 @@ impl SceneFormat for GraphScene {
 /// kind it is placed with.
 // TODO(Slots) in the order and groups the user authors, in an inputs list of
 // the scene's properties (the plan's section K).
-pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<Interface> {
+pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface> {
     let mut inputs = input_slots(ui_graph)?;
     let mut outputs: Vec<OutputSlot> = Vec::new();
     for (index, output) in ui_graph.output_nodes() {
@@ -124,7 +124,7 @@ pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
 /// does not load - which keeps its declared kind: the graph does not build.
 fn shown_kind<'a>(
     ui_graph: &UiGraph,
-    scenes: &CallableScenes,
+    scenes: &Scenes,
     index: UiNodeIndex,
     output: &OutputDeclaration,
     inputs: &'a [InputSlot],
@@ -161,7 +161,7 @@ fn shown_kind<'a>(
 /// upstream does not place.
 pub(crate) fn wired_type(
     ui_graph: &UiGraph,
-    scenes: &CallableScenes,
+    scenes: &Scenes,
     index: UiNodeIndex,
     input_kind: &dyn Fn(&SlotId) -> ValueType,
 ) -> Option<SlotType> {
@@ -249,7 +249,7 @@ pub fn sort_in_interface_order<T>(items: &mut [T], key_of: impl Fn(&T) -> (Cow<'
 /// graph does not build.
 pub(crate) fn inherited_roles(
     ui_graph: &UiGraph,
-    scenes: &CallableScenes,
+    scenes: &Scenes,
     wanted: &[UiNodeIndex],
 ) -> Result<Vec<InheritedRole>> {
     let mut roles: Vec<InheritedRole> = Vec::new();

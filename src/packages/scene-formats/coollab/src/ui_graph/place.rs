@@ -6,7 +6,7 @@ use super::{
 };
 use crate::ui_node_kind::{graph_ui_node_pin_id, image_working_encoding};
 use crate::{
-    AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, SceneCall,
+    AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene,
     UiNodeKind, VALUE_INPUT, own_ui_node_value_key,
 };
 use compiler::hir_graph::HirGraph;
@@ -15,7 +15,7 @@ use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, OutputPins, TypedAt
 use compiler::{BoundFunction, BoundSlots, convert_implicitly};
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
-use scene_format::{CallableScenes, SceneId};
+use scene_format::{Scenes, SceneId};
 use slots::{Accepts, BoundTypes, Interface, Placement, Shape, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
@@ -25,7 +25,7 @@ use utils::{Error, OptionExt, Result, ResultExt, user_error};
 /// a pack's own included, so every call it places is sited under its packs.
 pub(super) struct SceneLowering<'a> {
     pub(super) ui_graph: &'a UiGraph,
-    pub(super) scenes: &'a CallableScenes,
+    pub(super) scenes: &'a Scenes,
     kind: AuthoredSceneKind,
     /// The pack UiNodes inlining it into the scene compiled, the outermost first, which enclose
     /// each of its UiNodes ([`UiNodePath::enclosing`]); none for the scene compiled itself.
@@ -47,7 +47,7 @@ impl<'a> SceneLowering<'a> {
     /// `inputs` says, none of them placed yet.
     pub(super) fn new(
         ui_graph: &'a UiGraph,
-        scenes: &'a CallableScenes,
+        scenes: &'a Scenes,
         kind: AuthoredSceneKind,
         enclosing: Vec<NodeId>,
         inputs: InputsFrom,
@@ -261,8 +261,8 @@ impl<'a> SceneLowering<'a> {
         implicit: Option<ImplicitInput>,
     ) -> Result<(OutputPins, Vec<Error>)> {
         let ui_node = self.ui_node(index)?;
-        let scene_call = (ui_node.kind.as_scene_call()).internal_context("placing no scene")?;
-        let scene = self.scenes.get(scene_call.scene)?;
+        let placed_scene = (ui_node.kind.as_placed_scene()).internal_context("placing no scene")?;
+        let scene = self.scenes.get(placed_scene.scene)?;
         let interface = scene.interface()?;
         // No UiNode name in these errors: `lower` adds it.
         let (wired, placement) = self
@@ -281,7 +281,7 @@ impl<'a> SceneLowering<'a> {
                     error
                 }
             })?;
-        let bound = bound_slots_of(self.scenes, scene_call, interface, &placement)?;
+        let bound = bound_slots_of(self.scenes, placed_scene, interface, &placement)?;
         let update_rate = ui_node
             .update_rate
             .map(|rate| graph.add_node(HirConstant::new(rate.clone())));
@@ -337,17 +337,17 @@ pub(super) fn is_wired(ui_graph: &UiGraph, index: UiNodeIndex, slot: &SlotId) ->
     (ui_graph.connections.iter()).any(|wire| wire.to == index && wire.to_input.slot == *slot)
 }
 
-/// What `scene_call`, placing a scene of `interface` as `placement` says,
+/// What `placed_scene`, placing a scene of `interface` as `placement` says,
 /// binds it to: its types, and the scene picked for each of its function
 /// slots.
 fn bound_slots_of(
-    scenes: &CallableScenes,
-    scene_call: &SceneCall,
+    scenes: &Scenes,
+    placed_scene: &PlacedScene,
     interface: &Interface,
     placement: &Placement,
 ) -> Result<BoundSlots> {
     Ok(BoundSlots {
-        functions: picked_functions(scenes, &scene_call.picks, interface, &placement.bound_types)?,
+        functions: picked_functions(scenes, &placed_scene.picks, interface, &placement.bound_types)?,
         types: placement.bound_types.clone(),
     })
 }
@@ -357,7 +357,7 @@ fn bound_slots_of(
 /// slot with no scene picked, or one gone, or that does not load or fit the
 /// slot.
 fn picked_functions(
-    scenes: &CallableScenes,
+    scenes: &Scenes,
     picks: &BTreeMap<SlotId, SceneId>,
     interface: &Interface,
     bound_types: &BoundTypes,

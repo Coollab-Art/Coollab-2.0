@@ -107,7 +107,7 @@ mod tests {
 
     use crate::ui_graph::UiGraph;
 
-    use scene_format::{CallableScenes, SceneId};
+    use scene_format::{Scenes, SceneId};
 
     use strum::IntoEnumIterator;
 
@@ -119,7 +119,7 @@ mod tests {
             let ui_nodes = template.ui_nodes();
             assert!(ui_nodes.iter().all(UiNodeKind::is_locked));
             let ui_graph = UiGraph::of_kinds(SceneId::from_raw(1), ui_nodes);
-            let interface = graph_interface(&ui_graph, &CallableScenes::new()).unwrap();
+            let interface = graph_interface(&ui_graph, &Scenes::new()).unwrap();
             let archetype = interface.signature().archetype();
             assert_eq!(
                 archetype,

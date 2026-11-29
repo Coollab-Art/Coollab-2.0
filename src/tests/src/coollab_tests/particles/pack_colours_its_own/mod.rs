@@ -14,11 +14,11 @@ use coollab_formats::ParticleSceneSettings;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene,
-    ParticleScenes, RuleCall, RuleId, SceneCall, UiNodeKind,
+    ParticleScenes, RuleCall, RuleId, PlacedScene, UiNodeKind,
 };
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{ColorValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
@@ -75,7 +75,7 @@ fn root() -> Result<UiGraph> {
     Ok(UiGraph {
         scene: ROOT,
         nodes: vec![
-            ui_node(10, "host", UiNodeKind::Scene(SceneCall::new(HOST))),
+            ui_node(10, "host", UiNodeKind::Scene(PlacedScene::new(HOST))),
             ui_node(
                 11,
                 "image",
@@ -99,7 +99,7 @@ fn root() -> Result<UiGraph> {
 
 /// The rules beside the test, as a project copies them from the library, the fountain and the
 /// host placing it.
-fn scenes(host: UiGraph, fountain: UiGraph) -> Result<CallableScenes> {
+fn scenes(host: UiGraph, fountain: UiGraph) -> Result<Scenes> {
     let mut rules = ParticleRules::new();
     for (id, file) in [
         (SPRAY, "spray"),
@@ -109,7 +109,7 @@ fn scenes(host: UiGraph, fountain: UiGraph) -> Result<CallableScenes> {
         let text = ParticleRuleText::read(&beside_the_test(&format!("{file}.clbparticlerule")))?;
         rules.insert(id, Ok(Arc::new(text.reflect()?)));
     }
-    let mut scenes = CallableScenes::new();
+    let mut scenes = Scenes::new();
     let fountain = Arc::new(ParticleScene::new(
         fountain,
         ParticleSceneSettings {
@@ -120,7 +120,7 @@ fn scenes(host: UiGraph, fountain: UiGraph) -> Result<CallableScenes> {
         rules.clone(),
         ParticleScenes::new(),
     ));
-    scenes.insert_keeping_compiles(CallableScene::from_shared_source(
+    scenes.insert_keeping_compiles(Scene::from_shared_source(
         FOUNTAIN,
         "fountain",
         SceneHashes::of_whole_source(1),
@@ -137,7 +137,7 @@ fn scenes(host: UiGraph, fountain: UiGraph) -> Result<CallableScenes> {
         rules,
         packs,
     );
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    scenes.insert_keeping_compiles(Scene::from_source(
         HOST,
         "host",
         SceneHashes::of_whole_source(2),

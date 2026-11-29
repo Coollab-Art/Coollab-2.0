@@ -1,11 +1,11 @@
 use super::*;
-use crate::{SceneCall, own_ui_node_value_key};
+use crate::{PlacedScene, own_ui_node_value_key};
 use compiler::hir_graph::HirNode;
 use compiler::ir::{HirBundle, HirBundleMember};
 use isf::IsfSource;
 use runtime::operations::Module;
 use runtime::{UiNodePath, ValueKey};
-use scene_format::{CallableScene, SceneHashes};
+use scene_format::{Scene, SceneHashes};
 use shader_utils::NAGA_STACK_SIZE;
 use slots::{Bundle, SlotType};
 use std::path::Path;
@@ -18,19 +18,19 @@ pub(super) const PACK: SceneId = SceneId::from_raw(20);
 /// `scenes` and the particle scene `PACK` of UiNodes of `kinds`, placing `rules`, made against
 /// them: a pack, packed in another particle scene; and `PACK` alone among the particle scenes.
 pub(super) fn with_pack(
-    scenes: CallableScenes,
+    scenes: Scenes,
     rules: &crate::ParticleRules,
     kinds: Vec<UiNodeKind>,
-) -> (CallableScenes, crate::ParticleScenes) {
+) -> (Scenes, crate::ParticleScenes) {
     with_pack_of(scenes, rules, UiGraph::of_kinds(PACK, kinds))
 }
 
 /// As [`with_pack`], the particle scene `PACK` being `ui_graph`, its wires included.
 pub(super) fn with_pack_of(
-    mut scenes: CallableScenes,
+    mut scenes: Scenes,
     rules: &crate::ParticleRules,
     mut ui_graph: UiGraph,
-) -> (CallableScenes, crate::ParticleScenes) {
+) -> (Scenes, crate::ParticleScenes) {
     ui_graph.scene = PACK;
     let pack = Arc::new(crate::ParticleScene::new(
         ui_graph,
@@ -43,7 +43,7 @@ pub(super) fn with_pack_of(
         crate::ParticleScenes::new(),
     ));
     let hashes = SceneHashes::of_whole_source(20);
-    scenes.insert_keeping_compiles(CallableScene::from_shared_source(
+    scenes.insert_keeping_compiles(Scene::from_shared_source(
         PACK,
         "pack",
         hashes,
@@ -135,8 +135,8 @@ const BROKEN_ID: SceneId = SceneId::from_raw(5);
 const READS_EARLY_ID: SceneId = SceneId::from_raw(6);
 
 /// What a project derives its scenes to, here ISFs.
-fn scenes() -> CallableScenes {
-    let mut scenes = CallableScenes::new();
+fn scenes() -> Scenes {
+    let mut scenes = Scenes::new();
     for (id, name, fragment) in [
         (GENERATOR_ID, "generator.fs", GENERATOR),
         (POST_ID, "post.fs", POST_PROCESS),
@@ -145,7 +145,7 @@ fn scenes() -> CallableScenes {
         (READS_EARLY_ID, "reads_early.fs", READS_EARLY),
     ] {
         let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
-        scenes.insert_keeping_compiles(CallableScene::from_source(
+        scenes.insert_keeping_compiles(Scene::from_source(
             id,
             name,
             SceneHashes::of_whole_source(0),
@@ -164,13 +164,13 @@ struct Previewed {
 /// `previewed` built as the preview shows it.
 fn build_preview(
     previewed: &Previewed,
-    scenes: &CallableScenes,
+    scenes: &Scenes,
 ) -> Result<(HirGraph, Vec<Error>)> {
     build_preview_graph(&previewed.graph, previewed.shown, scenes)
 }
 
 fn ui_node(scene: SceneId, instance_label: &str) -> UiNode {
-    ui_node_of(UiNodeKind::Scene(SceneCall::new(scene)), instance_label)
+    ui_node_of(UiNodeKind::Scene(PlacedScene::new(scene)), instance_label)
 }
 
 fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
@@ -216,7 +216,7 @@ fn compile(previewed: &Previewed) -> Result<()> {
     Ok(())
 }
 
-fn compile_against(previewed: &Previewed, scenes: &CallableScenes) -> Result<Module> {
+fn compile_against(previewed: &Previewed, scenes: &Scenes) -> Result<Module> {
     Ok(compile_with_warnings(previewed, scenes)?.0)
 }
 
@@ -225,7 +225,7 @@ fn compile_against(previewed: &Previewed, scenes: &CallableScenes) -> Result<Mod
 /// compile.
 fn compile_with_warnings(
     previewed: &Previewed,
-    scenes: &CallableScenes,
+    scenes: &Scenes,
 ) -> Result<(Module, Vec<Error>)> {
     let (graph, warnings) = build_preview(previewed, scenes)?;
     compile_graph(graph, warnings)
@@ -403,8 +403,8 @@ fn two_placements_of_a_stateful_scene_call_one_function() {
 fn renaming_a_scene_keeps_its_state_ids() {
     let state_ids = |name: &str| {
         let isf = IsfSource::read_beside(Path::new("nowhere"), name, TRAIL).unwrap();
-        let mut scenes = CallableScenes::new();
-        scenes.insert_keeping_compiles(CallableScene::from_source(
+        let mut scenes = Scenes::new();
+        scenes.insert_keeping_compiles(Scene::from_source(
             TRAIL_ID,
             name,
             SceneHashes::of_whole_source(0),
@@ -429,7 +429,7 @@ fn renaming_a_scene_keeps_its_state_ids() {
     assert_eq!(state_ids("renamed.fs"), before);
 }
 
-/// The `CallableScenes` a project hands every build share each scene's
+/// The `Scenes` a project hands every build share each scene's
 /// compile: a recompile of the graph compiles none of its scenes again.
 #[test]
 fn a_scene_compiles_once_across_builds() {
@@ -511,7 +511,7 @@ fn unknown_scene_is_an_error() {
 fn an_unwired_renderer_outside_a_particle_scene_points_to_one() {
     const SPRITES_ID: SceneId = SceneId::from_raw(7);
     let mut scenes = scenes();
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    scenes.insert_keeping_compiles(Scene::from_source(
         SPRITES_ID,
         "sprites",
         SceneHashes::of_whole_source(0),
@@ -832,8 +832,8 @@ mod scenes_of_numbers {
         bundle
     }
 
-    fn number_scenes() -> CallableScenes {
-        let mut scenes = CallableScenes::new();
+    fn number_scenes() -> Scenes {
+        let mut scenes = Scenes::new();
         for (id, name, scene) in [
             (PAIR_ID, "pair", NumberScene::Pair),
             (FIVE_ID, "five", NumberScene::Five),
@@ -848,7 +848,7 @@ mod scenes_of_numbers {
             ),
             (TAKES_LEVEL_ID, "takes level", NumberScene::TakesLevel),
         ] {
-            scenes.insert_keeping_compiles(CallableScene::from_source(
+            scenes.insert_keeping_compiles(Scene::from_source(
                 id,
                 name,
                 SceneHashes::of_whole_source(0),
@@ -860,7 +860,7 @@ mod scenes_of_numbers {
         let first_rows = BuiltInSource {
             id: "table.keep_first_rows".to_owned(),
         };
-        scenes.insert_keeping_compiles(CallableScene::from_source(
+        scenes.insert_keeping_compiles(Scene::from_source(
             FIRST_ROWS_ID,
             "first rows",
             SceneHashes::of_whole_source(0),
@@ -877,7 +877,7 @@ mod scenes_of_numbers {
             let source = BuiltInSource {
                 id: built_in.to_owned(),
             };
-            scenes.insert_keeping_compiles(CallableScene::from_source(
+            scenes.insert_keeping_compiles(Scene::from_source(
                 id,
                 name,
                 SceneHashes::of_whole_source(0),
@@ -890,7 +890,7 @@ mod scenes_of_numbers {
     /// Rows of a number `x` and an integer `n` into Call on each row,
     /// `picked` for its function.
     fn rows_on_each_row(picked: Option<SceneId>) -> Previewed {
-        let mut on_each_row = SceneCall::new(ON_EACH_ROW_ID);
+        let mut on_each_row = PlacedScene::new(ON_EACH_ROW_ID);
         on_each_row
             .picks
             .extend(picked.map(|picked| (id("function"), picked)));
@@ -1293,7 +1293,7 @@ mod scenes_of_numbers {
         let mut scenes = number_scenes();
         let generator =
             IsfSource::read_beside(Path::new("nowhere"), "generator.fs", GENERATOR).unwrap();
-        scenes.insert_keeping_compiles(CallableScene::from_source(
+        scenes.insert_keeping_compiles(Scene::from_source(
             GENERATOR_ID,
             "generator.fs",
             SceneHashes::of_whole_source(0),
@@ -1558,9 +1558,9 @@ mod scenes_of_numbers {
             }
         }
 
-        fn with_scene(mut scenes: CallableScenes, id: SceneId, graph: UiGraph) -> CallableScenes {
+        fn with_scene(mut scenes: Scenes, id: SceneId, graph: UiGraph) -> Scenes {
             let scene = GraphScene::new(graph, scenes.clone());
-            scenes.insert_keeping_compiles(CallableScene::from_source(
+            scenes.insert_keeping_compiles(Scene::from_source(
                 id,
                 "graph scene",
                 SceneHashes::of_whole_source(0),
@@ -1698,7 +1698,7 @@ mod scenes_of_numbers {
 
         /// [`scenes`], and a PNG and an HDR file, never read: a compile
         /// only names their paths.
-        fn image_scenes() -> CallableScenes {
+        fn image_scenes() -> Scenes {
             let mut scenes = scenes();
             for (id, file) in [(PNG_ID, "photo.png"), (HDR_ID, "sky.hdr")] {
                 let source = image_file::ImageSource {
@@ -1707,7 +1707,7 @@ mod scenes_of_numbers {
                         content_hash: None,
                     },
                 };
-                scenes.insert_keeping_compiles(CallableScene::from_source(
+                scenes.insert_keeping_compiles(Scene::from_source(
                     id,
                     file,
                     SceneHashes::of_whole_source(0),
@@ -1740,7 +1740,7 @@ mod scenes_of_numbers {
 
         /// The kind of the one output of the graph scene `id` of `scenes`,
         /// at a placement wiring an image of `wired` into its image input.
-        fn output_kind(scenes: &CallableScenes, id: SceneId, wired: ValueType) -> ValueType {
+        fn output_kind(scenes: &Scenes, id: SceneId, wired: ValueType) -> ValueType {
             let interface = scenes.interface(id).unwrap();
             let bound_types = interface
                 .bind(|_| Some(SlotType::Leaf(slots::LeafType::image(wired))))
@@ -1857,7 +1857,7 @@ mod scenes_of_numbers {
         /// output of `previewed`: `None` when it shows no `Radiance`.
         fn root_shows_radiance_as(
             previewed: &Previewed,
-            scenes: &CallableScenes,
+            scenes: &Scenes,
         ) -> Option<slots::RadianceToColor> {
             let module = compile_against(previewed, scenes).unwrap();
             let entry = module.entry_function();
@@ -2182,7 +2182,7 @@ mod scenes_of_numbers {
                 let source = crate::BuiltInSource {
                     id: built_in.to_owned(),
                 };
-                scenes.insert_keeping_compiles(CallableScene::from_source(
+                scenes.insert_keeping_compiles(Scene::from_source(
                     id,
                     built_in,
                     SceneHashes::of_whole_source(0),
@@ -2202,7 +2202,7 @@ mod scenes_of_numbers {
                 .fit(predicate, &bound)
                 .unwrap();
 
-            let mut filter_node = SceneCall::new(FILTER_ID);
+            let mut filter_node = PlacedScene::new(FILTER_ID);
             filter_node.picks.insert(id("predicate"), PREDICATE_ID);
             let filtered = Previewed {
                 graph: UiGraph {

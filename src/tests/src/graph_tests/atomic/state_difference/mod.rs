@@ -14,7 +14,7 @@ use compiler::ir::UpdateRate;
 use compiler::ir::*;
 use isf::IsfSource;
 use runtime::operations::prelude::{DtyColorImage, StateId};
-use scene_format::{CallableScene, SceneHashes, SceneId};
+use scene_format::{Scene, SceneHashes, SceneId};
 use shadertoy::HirShadertoy;
 use slots::prelude::*;
 use std::collections::BTreeMap;
@@ -57,7 +57,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
 
     let difference = {
-        let scene = CallableScene::from_source(
+        let scene = Scene::from_source(
             SceneId::from_raw(0),
             "difference.fs",
             SceneHashes::of_whole_source(0),

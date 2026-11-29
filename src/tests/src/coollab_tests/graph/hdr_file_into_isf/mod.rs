@@ -10,10 +10,10 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, SceneCall, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::{SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -23,10 +23,10 @@ const PHOTO: SceneId = SceneId::from_raw(1);
 const PASS_THROUGH: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let photo = ui_node("photo", UiNodeKind::Scene(SceneCall::new(PHOTO)));
+    let photo = ui_node("photo", UiNodeKind::Scene(PlacedScene::new(PHOTO)));
     let pass_through = ui_node(
         "pass through",
-        UiNodeKind::Scene(SceneCall::new(PASS_THROUGH)),
+        UiNodeKind::Scene(PlacedScene::new(PASS_THROUGH)),
     );
     let image = ui_node("image", UiNodeKind::Output(image_output()?));
     let graph = UiGraph {
@@ -48,9 +48,9 @@ pub fn test() -> Result<Project> {
 /// The photo and the ISF, as a project copies them from the library. The
 /// photo is the model tests' own, which the graph test
 /// `conversion/tonemapped_hdr_image` reads too: one copy of a 1.5 MB file.
-fn scenes() -> Result<CallableScenes> {
+fn scenes() -> Result<Scenes> {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut scenes = CallableScenes::new();
+    let mut scenes = Scenes::new();
     for (id, name, path) in [
         (
             PHOTO,
@@ -64,7 +64,7 @@ fn scenes() -> Result<CallableScenes> {
         ),
     ] {
         let source = SceneCopySource::read(&path)?;
-        scenes.insert_keeping_compiles(CallableScene::from_source(
+        scenes.insert_keeping_compiles(Scene::from_source(
             id,
             name,
             SceneHashes::of_whole_source(source.version_hash()),

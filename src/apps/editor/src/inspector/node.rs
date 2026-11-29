@@ -9,7 +9,7 @@ use crate::document::{Document, EntryInProject, NodeId, Origin, UiNode, UiNodeKi
 use crate::node_graph::node_toggles;
 use crate::widgets::{self, Enabled};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
-use coollab_formats::{AuthoredSceneKind, PlacedAs, SceneCall, TableUse};
+use coollab_formats::{AuthoredSceneKind, PlacedAs, PlacedScene, TableUse};
 use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
 use slots::prelude::{FrequencyValue, Value};
@@ -112,7 +112,7 @@ fn placed_as_editor(
     ui: &mut Ui,
     document: &Document,
     id: NodeId,
-    call: &SceneCall,
+    call: &PlacedScene,
     commands: &mut CommandQueue,
 ) {
     let in_particles = (document.scene_of(id))

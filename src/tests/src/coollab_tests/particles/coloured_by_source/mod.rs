@@ -14,11 +14,11 @@ use coollab_formats::ParticleSceneSettings;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene,
-    ParticleScenes, RuleCall, RuleId, SceneCall, UiNodeKind,
+    ParticleScenes, RuleCall, RuleId, PlacedScene, UiNodeKind,
 };
 use glam::DVec2;
 use runtime::{NodeId, ValueKey};
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{ColorValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
@@ -82,7 +82,7 @@ fn root() -> Result<UiGraph> {
             ui_node(
                 10,
                 "particles",
-                UiNodeKind::Scene(SceneCall::new(PARTICLES)),
+                UiNodeKind::Scene(PlacedScene::new(PARTICLES)),
             ),
             ui_node(
                 11,
@@ -107,7 +107,7 @@ fn root() -> Result<UiGraph> {
 
 /// The rules beside the test, as a project copies them from the library, and the particle scene
 /// using them.
-fn scenes(particles: UiGraph) -> Result<CallableScenes> {
+fn scenes(particles: UiGraph) -> Result<Scenes> {
     let mut rules = ParticleRules::new();
     for (id, file) in [
         (SPRAY, "spray"),
@@ -117,7 +117,7 @@ fn scenes(particles: UiGraph) -> Result<CallableScenes> {
         let text = ParticleRuleText::read(&beside_the_test(&format!("{file}.clbparticlerule")))?;
         rules.insert(id, Ok(Arc::new(text.reflect()?)));
     }
-    let mut scenes = CallableScenes::new();
+    let mut scenes = Scenes::new();
     let particles = ParticleScene::new(
         particles,
         ParticleSceneSettings {
@@ -128,7 +128,7 @@ fn scenes(particles: UiGraph) -> Result<CallableScenes> {
         rules,
         ParticleScenes::new(),
     );
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    scenes.insert_keeping_compiles(Scene::from_source(
         PARTICLES,
         "particles",
         SceneHashes::of_whole_source(0),

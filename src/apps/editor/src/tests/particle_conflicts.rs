@@ -26,7 +26,7 @@ use crate::test_harness::TestEditor;
 use crate::type_colors::Family;
 use compiler::particles::Dimension;
 use coollab_formats::ui_graph::ParticleHint;
-use coollab_formats::{GRAPH_UI_NODE_PIN, SceneCall};
+use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene};
 use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -412,7 +412,7 @@ fn a_particle_scene_of_another_dimension_is_no_pack() {
         |kind: UiNodeKind| (editor.document()).verify_may_place(host, &kind, &placements);
     let packed = may_place(UiNodeKind::pack(three));
     assert_eq!(packed.unwrap_err().kind(), utils::ErrorKind::User);
-    may_place(UiNodeKind::Scene(SceneCall::new(three))).unwrap();
+    may_place(UiNodeKind::Scene(PlacedScene::new(three))).unwrap();
 }
 
 /// A rule file changed on disk is the most recent change: once its copy

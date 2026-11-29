@@ -2,7 +2,7 @@
 //! [`FileFormat`] for one whose scenes are files), and what the
 //! formats, the library and a project share: a scene's id, a file a scene
 //! reads ([`FileOnDisk`]), and a scene ready to be placed in a graph
-//! ([`CallableScene`]), compiled once to a `Module` of its own that every
+//! ([`Scene`]), compiled once to a `Module` of its own that every
 //! placement calls - once per [`BoundSlots`]: the types its generic inputs
 //! are bound to, the scenes picked for its function slots. A format - an
 //! ISF, an image file, a HirNode built in, Coollab's own graph - is
@@ -14,10 +14,10 @@
 //! ([`EntryMetadata`]): what its file declares, merged with the `.clbmeta`
 //! sidecar beside it (`288-Entry Metadata.md`).
 
-mod callable;
+mod compilable;
 mod metadata;
 
-pub use callable::{CallableScene, CallableScenes, SceneHashes};
+pub use compilable::{Scene, Scenes, SceneHashes};
 pub use metadata::{
     EntryMetadata, SIDECAR_EXTENSION, entry_of_sidecar, metadata_of_file, read_sidecar_of,
     sidecar_path_of,

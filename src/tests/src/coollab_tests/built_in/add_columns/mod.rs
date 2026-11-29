@@ -10,10 +10,10 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{BuiltInSource, SceneCall, UiNodeKind};
+use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::SlotPath;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -28,9 +28,9 @@ pub fn test() -> Result<Project> {
         graph: UiGraph {
             scene: ROOT,
             nodes: vec![
-                ui_node("words", UiNodeKind::Scene(SceneCall::new(WORDS))),
-                ui_node("weights", UiNodeKind::Scene(SceneCall::new(WEIGHTS))),
-                ui_node("merged", UiNodeKind::Scene(SceneCall::new(ADD_COLUMNS))),
+                ui_node("words", UiNodeKind::Scene(PlacedScene::new(WORDS))),
+                ui_node("weights", UiNodeKind::Scene(PlacedScene::new(WEIGHTS))),
+                ui_node("merged", UiNodeKind::Scene(PlacedScene::new(ADD_COLUMNS))),
             ],
             connections: vec![wire(0, "table", 2, "table")?, wire(1, "table", 2, "added")?],
         },
@@ -42,13 +42,13 @@ pub fn test() -> Result<Project> {
 
 /// The CSVs beside the test, as a project copies them when imported, and
 /// Add columns.
-fn scenes() -> Result<CallableScenes> {
+fn scenes() -> Result<Scenes> {
     let folder =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/coollab_tests/built_in/add_columns");
     let add_columns = SceneCopySource::BuiltIn(BuiltInSource {
         id: "table.add_columns".to_owned(),
     });
-    let mut scenes = CallableScenes::new();
+    let mut scenes = Scenes::new();
     for (id, name, source) in [
         (
             WORDS,
@@ -63,7 +63,7 @@ fn scenes() -> Result<CallableScenes> {
         (ADD_COLUMNS, "Add columns", add_columns),
     ] {
         let hashes = SceneHashes::of_whole_source(source.version_hash());
-        scenes.insert_keeping_compiles(CallableScene::from_source(id, name, hashes, source));
+        scenes.insert_keeping_compiles(Scene::from_source(id, name, hashes, source));
     }
     Ok(scenes)
 }

@@ -74,7 +74,7 @@
 ## Followups from [173-Editor Graph Preview](../../post-mortems/173-Editor%20Graph%20Preview.md)
 
 - The variable-ID **scope** is a string each node supplies about *itself* - `VariableId::stable(display_name, scope = node.label(), pin.name())` - with nobody assigning it. So it collides by construction the moment two instances of one definition exist, which the [[Editor]] produces as soon as you place the same node twice. What the rework needs is a scope the *graph* hands down, not one the node names itself.
-	- The ISF node made it worse by overloading `label` as three things at once: the scope, the display name, and the base filename its sibling `.vs` vertex shader is found by. A scene is now scoped by the `id_scope` its holder passes to `SceneFormat::compile` - its name (`CallableScene::from_source`) - and its holder resolves the files it reads by name (`224-Scenes as Called Functions.md`). See [[Node Identity]].
+	- The ISF node made it worse by overloading `label` as three things at once: the scope, the display name, and the base filename its sibling `.vs` vertex shader is found by. A scene is now scoped by the `id_scope` its holder passes to `SceneFormat::compile` - its name (`Scene::from_source`) - and its holder resolves the files it reads by name (`224-Scenes as Called Functions.md`). See [[Node Identity]].
 
 ## Followups from [177-Command and Edit](../../post-mortems/177-Command%20and%20Edit.md)
 

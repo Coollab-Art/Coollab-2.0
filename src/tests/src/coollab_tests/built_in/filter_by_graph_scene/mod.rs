@@ -14,12 +14,12 @@ use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BuiltInSource, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, SceneCall,
+    BuiltInSource, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, PlacedScene,
     UiNodeKind, ValueDeclaration, own_ui_node_value_key,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{NumberValue, Value};
 use slots::{EditingSpec, SlotId, SlotPath, SlotType, ValueType};
 use std::collections::BTreeSet;
@@ -44,7 +44,7 @@ pub fn test() -> Result<Project> {
             half,
             ui_node(
                 "x greater than y",
-                UiNodeKind::Scene(SceneCall::new(X_GREATER_THAN_Y)),
+                UiNodeKind::Scene(PlacedScene::new(X_GREATER_THAN_Y)),
             ),
             ui_node("keep", UiNodeKind::Output(bool_output("keep")?)),
         ],
@@ -55,13 +55,13 @@ pub fn test() -> Result<Project> {
         ],
     };
 
-    let mut filter = SceneCall::new(FILTER);
+    let mut filter = PlacedScene::new(FILTER);
     filter.picks.insert(SlotId::new("predicate")?, PAST_A_HALF);
     Ok(Project {
         graph: UiGraph {
             scene: ROOT,
             nodes: vec![
-                ui_node("rows", UiNodeKind::Scene(SceneCall::new(ROWS))),
+                ui_node("rows", UiNodeKind::Scene(PlacedScene::new(ROWS))),
                 ui_node("filtered", UiNodeKind::Scene(filter)),
             ],
             connections: vec![wire(0, "table", 1, "table")?],
@@ -78,12 +78,12 @@ pub fn test() -> Result<Project> {
 /// The CSV beside the test, as a project copies it when imported, Filter,
 /// the comparison the predicate runs, a built-in scene only tests place, and
 /// the predicate.
-fn scenes(predicate: UiGraph) -> Result<CallableScenes> {
+fn scenes(predicate: UiGraph) -> Result<Scenes> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/built_in/filter_by_graph_scene/rows.csv");
     let rows = SceneCopySource::read(&path)?;
     let built_in = |id: &str| SceneCopySource::BuiltIn(BuiltInSource { id: id.to_owned() });
-    let mut scenes = CallableScenes::new();
+    let mut scenes = Scenes::new();
     for (id, name, source) in [
         (ROWS, "rows", rows),
         (FILTER, "Filter", built_in("table.filter")),
@@ -94,10 +94,10 @@ fn scenes(predicate: UiGraph) -> Result<CallableScenes> {
         ),
     ] {
         let hashes = SceneHashes::of_whole_source(source.version_hash());
-        scenes.insert_keeping_compiles(CallableScene::from_source(id, name, hashes, source));
+        scenes.insert_keeping_compiles(Scene::from_source(id, name, hashes, source));
     }
     let predicate = GraphScene::new(predicate, scenes.clone());
-    scenes.insert_keeping_compiles(CallableScene::from_source(
+    scenes.insert_keeping_compiles(Scene::from_source(
         PAST_A_HALF,
         "past a half",
         SceneHashes::of_whole_source(0),

@@ -471,7 +471,7 @@ fn add_portable_nodes(
         }
         // A pack copied where none may be (a node graph, a particle scene of
         // another dimension) runs its particle scene on its own instead.
-        let is_a_misplaced_pack = (kind.as_scene_call())
+        let is_a_misplaced_pack = (kind.as_placed_scene())
             .is_some_and(|call| call.placed_as == PlacedAs::Pack)
             && ctx.document.verify_may_hold(scene, &kind).is_err();
         if is_a_misplaced_pack && let UiNodeKind::Scene(call) = &mut kind {

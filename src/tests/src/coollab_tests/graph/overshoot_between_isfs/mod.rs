@@ -10,10 +10,10 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, SceneCall, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
-use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use scene_format::{Scene, Scenes, FileFormat, SceneHashes, SceneId};
 use slots::{SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -25,9 +25,9 @@ const QUARTER: SceneId = SceneId::from_raw(2);
 pub fn test() -> Result<Project> {
     let ramp = ui_node(
         "bright ramp",
-        UiNodeKind::Scene(SceneCall::new(BRIGHT_RAMP)),
+        UiNodeKind::Scene(PlacedScene::new(BRIGHT_RAMP)),
     );
-    let quarter = ui_node("quarter", UiNodeKind::Scene(SceneCall::new(QUARTER)));
+    let quarter = ui_node("quarter", UiNodeKind::Scene(PlacedScene::new(QUARTER)));
     let image = ui_node("image", UiNodeKind::Output(image_output()?));
     let graph = UiGraph {
         scene: ROOT,
@@ -46,13 +46,13 @@ pub fn test() -> Result<Project> {
 }
 
 /// The ISFs beside the test, as a project copies them from the library.
-fn scenes() -> Result<CallableScenes> {
+fn scenes() -> Result<Scenes> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/graph/overshoot_between_isfs");
-    let mut scenes = CallableScenes::new();
+    let mut scenes = Scenes::new();
     for (id, name) in [(BRIGHT_RAMP, "bright_ramp"), (QUARTER, "quarter")] {
         let source = SceneCopySource::read(&folder.join(format!("{name}.fs")))?;
-        scenes.insert_keeping_compiles(CallableScene::from_source(
+        scenes.insert_keeping_compiles(Scene::from_source(
             id,
             name,
             SceneHashes::of_whole_source(source.version_hash()),

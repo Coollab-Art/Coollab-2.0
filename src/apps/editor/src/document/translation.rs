@@ -10,7 +10,7 @@ use utils::{OptionExt, Result};
 
 impl Document {
     /// What compiling the authored scene `scene` reads, as a key: its
-    /// `CallableScene`'s compile hash, which the projection keeps current -
+    /// `Scene`'s compile hash, which the projection keeps current -
     /// its name, its UiGraph (the values of compile-time inputs and whether
     /// each UiNode is enabled among it) and the compile hash of each scene it
     /// runs. Not any other pin's value, a Value's value, an editing spec or a

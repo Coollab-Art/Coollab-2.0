@@ -9,7 +9,7 @@
 //! `guidelines/editor.md`.
 
 mod asset;
-mod callable;
+mod compilable;
 mod conflicts;
 mod copy;
 mod edit;
@@ -36,8 +36,8 @@ pub(crate) mod test_support;
 mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
-use callable::Placements;
-pub use callable::{DerivedEntries, derive_entries, table_id};
+use compilable::Placements;
+pub use compilable::{DerivedEntries, derive_entries, table_id};
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
 pub use edit::Edit;
@@ -58,7 +58,7 @@ use egui_noodle::{Graph, InputId, Node};
 use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
 use runtime::ValueKey;
-use scene_format::CallableScenes;
+use scene_format::Scenes;
 use slots::prelude::Value;
 use slots::{InputSlot, Interface, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
@@ -201,7 +201,7 @@ impl Document {
 
     /// What the UiNodes call: their pins are read from it, and their graphs
     /// built against it.
-    pub fn callable_scenes(&self) -> &CallableScenes {
+    pub fn compilable_scenes(&self) -> &Scenes {
         &self.entries.scenes
     }
 
@@ -1067,7 +1067,7 @@ mod tests {
         Edit::AddNode {
             id,
             scene: scene(&mut document),
-            kind: UiNodeKind::Scene(SceneCall::new(image)),
+            kind: UiNodeKind::Scene(PlacedScene::new(image)),
             pos: egui::Pos2::ZERO,
         }
         .apply(&mut document)

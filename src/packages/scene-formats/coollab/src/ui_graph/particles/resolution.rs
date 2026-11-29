@@ -263,7 +263,7 @@ mod tests {
     };
     use compiler::particles::Dimension;
     use compiler::particles::ParticleShape;
-    use scene_format::CallableScenes;
+    use scene_format::Scenes;
     use scene_format::SceneId;
     use std::sync::Arc;
 
@@ -363,7 +363,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
     fn resolve(ui_graph: &UiGraph, winners: &[u64]) -> Vec<TurnOff> {
         resolve_in(
             ui_graph,
-            &CallableScenes::new(),
+            &Scenes::new(),
             &ParticleScenes::new(),
             winners,
         )
@@ -373,7 +373,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
     /// `packs`, the UiNodes of `winners` winning.
     fn resolve_in(
         ui_graph: &UiGraph,
-        scenes: &CallableScenes,
+        scenes: &Scenes,
         packs: &ParticleScenes,
         winners: &[u64],
     ) -> Vec<TurnOff> {
@@ -391,7 +391,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
     fn hints(ui_graph: &UiGraph) -> Vec<ParticleHint> {
         ParticleSystemUiNodes::of(ParticleSceneParts {
             ui_graph,
-            scenes: &CallableScenes::new(),
+            scenes: &Scenes::new(),
             rules: &rules(),
             packs: &ParticleScenes::new(),
             settings: disks(),
@@ -487,7 +487,7 @@ fn init() -> InitOut { return InitOut(3.4028235e38); }
     #[test]
     fn a_pack_resolves_as_one_rule() {
         let (scenes, packs) = with_pack(
-            CallableScenes::new(),
+            Scenes::new(),
             &rules(),
             vec![rule(SPRAY), rule(CLICK)],
         );

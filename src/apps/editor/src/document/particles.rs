@@ -375,7 +375,7 @@ impl TranslatedParticleScene {
     pub fn parts<'a>(&'a self, document: &'a Document) -> ParticleSceneParts<'a> {
         ParticleSceneParts {
             ui_graph: &self.ui_graph,
-            scenes: document.callable_scenes(),
+            scenes: document.compilable_scenes(),
             rules: &self.rules,
             packs: &document.entries().particle_scenes,
             settings: self.settings,

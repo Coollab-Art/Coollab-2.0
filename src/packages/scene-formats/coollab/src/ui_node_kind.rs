@@ -33,7 +33,7 @@ use utils::{Result, unsupported_error};
 pub enum UiNodeKind {
     /// Runs a scene of the project: a copy of a library entry, a scene the
     /// user imported, or another graph.
-    Scene(SceneCall),
+    Scene(PlacedScene),
     /// One of its graph's inputs: what a graph placing it wires into the
     /// input, or sets on it. Its one output pin ([`GRAPH_UI_NODE_PIN`]) gives it
     /// to the UiNodes inside; shown on its own, its graph gives the default
@@ -78,7 +78,7 @@ pub const GRAPH_UI_NODE_PIN: &str = "value";
 pub const VALUE_INPUT: &str = "own_value";
 
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
-pub struct SceneCall {
+pub struct PlacedScene {
     pub scene: SceneId,
     /// The scene picked for each function slot of its scene
     /// (`slots::FunctionSlot`), which it calls: authored, so picking
@@ -133,7 +133,7 @@ pub struct RuleCall {
 }
 
 /// What an entry of a project or a library is placed as: a scene, run by a
-/// [`SceneCall`], or a particle rule, placed by a [`RuleCall`].
+/// [`PlacedScene`], or a particle rule, placed by a [`RuleCall`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryKind {
     Scene,
@@ -144,7 +144,7 @@ impl EntryKind {
     /// The UiNode placing the project's entry `entry`, of this kind.
     pub fn placed_as(self, entry: SceneId) -> UiNodeKind {
         match self {
-            EntryKind::Scene => UiNodeKind::Scene(SceneCall::new(entry)),
+            EntryKind::Scene => UiNodeKind::Scene(PlacedScene::new(entry)),
             EntryKind::Rule => UiNodeKind::Rule(RuleCall {
                 entry: RuleId::of_entry(entry),
             }),
@@ -256,7 +256,7 @@ impl UiNodeKind {
     /// The project's scenes it runs: the one it places, and those picked
     /// for its function slots.
     pub fn scenes(&self) -> Vec<SceneId> {
-        self.as_scene_call()
+        self.as_placed_scene()
             .into_iter()
             .flat_map(|call| std::iter::once(call.scene).chain(call.picks.values().copied()))
             .collect()
@@ -277,7 +277,7 @@ impl UiNodeKind {
 
     /// The particle scene `scene` packed in a particle scene (`PlacedAs::Pack`).
     pub fn pack(scene: SceneId) -> Self {
-        UiNodeKind::Scene(SceneCall::pack(scene))
+        UiNodeKind::Scene(PlacedScene::pack(scene))
     }
 
     /// Whether a scene of `kind` may hold it: a rule and a Table of
@@ -338,11 +338,11 @@ impl UiNodeKind {
 
     /// The scene it places; `None` for a UiNode intrinsic to the scene.
     pub fn scene(&self) -> Option<SceneId> {
-        self.as_scene_call().map(|call| call.scene)
+        self.as_placed_scene().map(|call| call.scene)
     }
 
     /// The call it is; `None` for a UiNode intrinsic to the scene.
-    pub fn as_scene_call(&self) -> Option<&SceneCall> {
+    pub fn as_placed_scene(&self) -> Option<&PlacedScene> {
         let UiNodeKind::Scene(call) = self else {
             return None;
         };
@@ -616,7 +616,7 @@ impl ValueDeclaration {
     }
 }
 
-impl SceneCall {
+impl PlacedScene {
     /// Running `scene`, no scene picked yet.
     pub fn new(scene: SceneId) -> Self {
         Self {

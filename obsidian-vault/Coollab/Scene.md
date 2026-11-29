@@ -61,11 +61,11 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 ## Design friction, from [224-Scenes as Called Functions](../../post-mortems/224-Scenes%20as%20Called%20Functions.md)
 
 - An ISF's signature is computed twice per compile: `IsfSource::compile` parses the header for the signature, then the ISF's nodes parse it again; `SceneFormat::build_graph` gets no `&Signature`, so the parameter slots match the call's pins only because both sides call the same `signature()` - `HirCall`'s codegen check is the backstop. Pass the signature to `compile`?
-- A library entry holds its source twice: `LibraryEntry::source` (what a project copies) and a clone captured by its `CallableScene`'s compile closure.
+- A library entry holds its source twice: `LibraryEntry::source` (what a project copies) and a clone captured by its `Scene`'s compile closure.
 - A source does two jobs: what the scene is (its identity, what an update compares) and where its files are. `content_hash` has to map the files to their hashes to hash only the first; moving a library must not change a scene's version.
 - Matching an asset by name forced a name on an image scene's one file (a private `"image"`): a zip of two versions of the same source shape would need no names.
-- `CallableScene::unloadable` exists for a scene that fails before it has a source on disk (an asset missing): a second constructor beside `of`.
-- A scene's compiled module is cached per `CallableScene`, which the project keys by `SceneId` and replaces when its source hash moves: undoing or redoing an update of the scene, or two project scenes with the same source (a library copy and an import of one file), compile from scratch. Keep the compiled scenes by source hash, held while a scene or an undo entry has that hash?
+- `Scene::unloadable` exists for a scene that fails before it has a source on disk (an asset missing): a second constructor beside `of`.
+- A scene's compiled module is cached per `Scene`, which the project keys by `SceneId` and replaces when its source hash moves: undoing or redoing an update of the scene, or two project scenes with the same source (a library copy and an import of one file), compile from scratch. Keep the compiled scenes by source hash, held while a scene or an undo entry has that hash?
 - `Interface::bind` is all or nothing: a UiNode with two generic inputs (Add columns) shows neither bound until both are wired, though the first's type is already known.
 - A scene picked for a function slot (`slots::FunctionSlot`) is checked against the bound types of two walks again: `ui_graph`'s `picked_functions` at compile, the editor's `UiNode::bound_types` for the dropdown (`scenes_fitting`) and `graph.pick_scene`'s availability. Same `FunctionConstraint::fit`, two sources of what is bound: one resolver? [[Tables]]
 - `InputSlotContract::compile_time` has no reader: a function slot is a list of its own beside the inputs (`Interface::functions`), picked rather than flagged. Drop the flag, or keep it for a compile-time value input (an enum choosing a code path)?
@@ -75,9 +75,9 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 ## Design friction, from step 10b of the slots plan (graph scenes)
 
 - A graph scene's interface lists the inherited roles its graph will read (`graph_scene.rs`'s `inherited_roles`), predicted from its UiNodes' scenes, the image inputs left to black and the update rates of their own (fixed or substepped): a call's arguments come from the interface before the callee compiles, and role parameters are positional. The lowering knows the same thing again (`HirGraph::forward_roles`); a role it reads that the prediction misses is an internal error at codegen. Read the roles off the built graph, or let a call forward its callee's roles by role rather than by position? [[Compiler]]
-- A graph scene's `CallableScene` is derived after the projection, from the projected graph (`Document::refresh_authored_scenes`), in a second pass, scenes placed first, with a fix-up pass for a cycle: a wire is stored by the hash of its pin's path (`InputId`), so turning a graph into a `UiGraph` needs the pins its UiNodes' scenes give, which are the projection's. Wires stored by `SlotPath` would make a `UiGraph` readable from the document alone.
+- A graph scene's `Scene` is derived after the projection, from the projected graph (`Document::refresh_authored_scenes`), in a second pass, scenes placed first, with a fix-up pass for a cycle: a wire is stored by the hash of its pin's path (`InputId`), so turning a graph into a `UiGraph` needs the pins its UiNodes' scenes give, which are the projection's. Wires stored by `SlotPath` would make a `UiGraph` readable from the document alone.
 - Deriving one builds the whole `UiGraph` of the scene to hash it, at every commit rewiring it (`TODO(Editor)` in `projection.rs`).
-- A `GraphScene` holds a clone of every `CallableScene` of the project, to build against: it needs only those its UiNodes place.
+- A `GraphScene` holds a clone of every `Scene` of the project, to build against: it needs only those its UiNodes place.
 
 - An Input or Output declares a stored, minted id: pasting one beside itself mints another (`Document::with_slot_id_free_in`); a UiNode placing a graph scene carries no copy of it to another project (`PortableNodes` holds copies and tables only).
 
@@ -90,7 +90,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 
 - The graph format's inputs, outputs and values take only the kinds whose CPU form it knows (`LeafType::value_encoding` in `slots`: a column's, then Color, Normalized, Time Point, Duration, Date): the kinds with a unit or a space (Angle, Length, Position...) have no form their values are held in, so the nodes menu offers no Value, Input or Output of them. [[Pin Semantic]]
-- Preview a scene's output by compiling its `CallableScene` inside a root of one call, instead of the second lowering path the preview has today (`InputsFrom::Defaults` in `ui_graph`): one way to build a scene, the preview exercising exactly what a parent places. Not a priority.
+- Preview a scene's output by compiling its `Scene` inside a root of one call, instead of the second lowering path the preview has today (`InputsFrom::Defaults` in `ui_graph`): one way to build a scene, the preview exercising exactly what a parent places. Not a priority.
 
 ## Design friction, from step 7 items 11-14 (Values and Input defaults as inputs no wire feeds)
 

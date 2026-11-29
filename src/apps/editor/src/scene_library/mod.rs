@@ -314,7 +314,7 @@ mod tests {
     };
     use compiler::pin::IntoOutputPin;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
-    use coollab_formats::{Audience, SceneCall, UiNodeKind};
+    use coollab_formats::{Audience, PlacedScene, UiNodeKind};
     use coollab_scenes::{CopySource, SceneCopySource};
     use runtime::{NodeId, UiNodePath};
     use slots::prelude::ColorValue;
@@ -467,7 +467,7 @@ void main() { gl_FragColor = vec4(1.0); }
             scene_library.root(Library::Shipped).unwrap().display()
         );
 
-        let scenes = document.callable_scenes().clone();
+        let scenes = document.compilable_scenes().clone();
         let failures: Vec<String> = compile_tasks()
             .run_and_wait("compile every shipped node", |task| async move {
                 let mut failures = Vec::new();
@@ -489,7 +489,7 @@ void main() { gl_FragColor = vec4(1.0); }
                         nodes: vec![UiNode {
                             instance_label: entry.display_name().to_owned(),
                             id: NodeId::new(0, 0),
-                            kind: UiNodeKind::Scene(SceneCall::new(scene)),
+                            kind: UiNodeKind::Scene(PlacedScene::new(scene)),
                             update_rate: UpdateRate::EveryFrame,
                             split_inputs: Default::default(),
                             input_default: None,

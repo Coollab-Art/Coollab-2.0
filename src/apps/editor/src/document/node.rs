@@ -10,7 +10,7 @@ use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::ParticleRole;
 use coollab_formats::{AuthoredSceneKind, RuleCall, inherited_input_name, rule_pins};
-pub use coollab_formats::{SceneCall, UiNodeKind};
+pub use coollab_formats::{PlacedScene, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use slots::prelude::{BoolValue, Value};
@@ -58,7 +58,7 @@ pub struct UiNode {
     pub(super) filter: ParticleFilter<NodeId>,
     /// The slots of the scene it places, of the rule it places, or an
     /// Input's or Output's own (`UiNodeKind::own_interface`). Derived, never
-    /// edited: taken from the same `CallableScene` compilation places - the
+    /// edited: taken from the same `Scene` compilation places - the
     /// same reflection of a rule its particle scene compiles - so the pins
     /// drawn and the pins compiled cannot disagree. `None` while the scene or
     /// the rule is missing or does not load (its source no longer parses),
@@ -257,7 +257,7 @@ impl UiNode {
     pub fn name(&self, entries: &DerivedEntries) -> String {
         let name_of = |entry| entries.name(entry).unwrap_or("(missing)").to_owned();
         match &self.kind {
-            UiNodeKind::Scene(SceneCall { scene, .. }) => name_of(*scene),
+            UiNodeKind::Scene(PlacedScene { scene, .. }) => name_of(*scene),
             UiNodeKind::Rule(RuleCall { entry }) => name_of(entry.entry()),
             UiNodeKind::TableOfParticles(table) => table.table_use.name().to_owned(),
             UiNodeKind::Input(input) => input.label.clone(),
@@ -453,7 +453,7 @@ impl UiNode {
     pub fn picks(&self) -> &BTreeMap<SlotId, SceneId> {
         static NO_PICKS: BTreeMap<SlotId, SceneId> = BTreeMap::new();
         self.kind
-            .as_scene_call()
+            .as_placed_scene()
             .map_or(&NO_PICKS, |call| &call.picks)
     }
 

@@ -4,7 +4,7 @@
 //! is edited in the Inspector, not in its body.
 //!
 //! A UiNode's pins are read off the UiNode itself - the interface the payload
-//! carries, taken from the same `CallableScene` the compiler places. There is
+//! carries, taken from the same `Scene` the compiler places. There is
 //! no second description of a UiNode's shape here to drift out of step with
 //! it. See `181-Pins Belong to the Node.md`.
 
