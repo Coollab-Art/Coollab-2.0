@@ -4,10 +4,13 @@
 
 use crate::ast;
 use crate::{InitializerScope, rewrite_unshadowed_variables};
+use runtime::encoding_of_format;
+use runtime::operations::wgpu;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
-    NormalizedWidth, Part, RadianceToColor,
+    NormalizedWidth, Part, Produces, RadianceToColor, SlotId,
 };
+use utils::Result;
 
 /// What a foreign shader reads raw from a texture, as its host (VVISF-GL,
 /// WebGL) uploads an image: a `Color` in sRGB with straight alpha, at any
@@ -33,6 +36,22 @@ pub fn foreign_image_accepts() -> Accepts {
         radiance_to_color: RadianceToColor::default(),
     })
 }
+
+/// What a foreign shader renders into when nothing says otherwise: 8 bits for
+/// a generator, which reads no image, as its host renders; else the join of
+/// what the images `image_slots` received (`Produces::Join`), as they
+/// arrive, which the pass rendering it targets
+/// (`compiler::gpu_helpers::ColorTarget::join_of`).
+pub fn foreign_output_produces(image_slots: Vec<SlotId>) -> Result<Produces> {
+    Ok(if image_slots.is_empty() {
+        Produces::Fixed(encoding_of_format(FOREIGN_GENERATOR_FORMAT)?)
+    } else {
+        Produces::Join(image_slots)
+    })
+}
+
+/// The format a foreign generator renders into ([`foreign_output_produces`]).
+pub const FOREIGN_GENERATOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// The name of the texture binding the image `image` is declared as.
 pub fn texture_binding_name(image: &str) -> String {

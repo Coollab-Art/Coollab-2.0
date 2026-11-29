@@ -13,9 +13,10 @@ use super::{
     shader_layout_of,
 };
 use crate::data_graph::GraphBuilder;
+use crate::image::rendered_image_slot;
 use crate::ir::{
     BindingSlot, DtnUniformBuffer, StorageContent, UboLayout, UniformProducers,
-    image_type_of_format, radiance_image_type_of_format,
+    radiance_image_type_of_format,
 };
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::value_type_of;
@@ -169,7 +170,7 @@ impl ShaderInterface {
                 if BindingAccess::of(&entry.entry.ty).is_write() {
                     let data_type = match entry.entry.ty {
                         wgpu::BindingType::StorageTexture { format, .. } => {
-                            DataType::Slot(SlotType::Simple(image_type_of_format(format)?))
+                            DataType::Slot(SlotType::Simple(rendered_image_slot(format)?.0))
                         }
                         _ => data_type,
                     };
@@ -222,17 +223,9 @@ impl ShaderInterface {
             .find(|ubo| ubo.layout.fields.iter().any(|field| field.name == name))
             .with_internal_context(|| format!("no uniform block has a field '{name}'"))?;
         ubo.layout.declare_field(name, value_kind, encoding, role)?;
-        let pin = inputs
-            .iter_mut()
-            .find(|pin| pin.name == name)
-            .with_internal_context(|| format!("no pin of the field '{name}'"))?;
-        if pin.from.is_some() {
-            return Err(internal_error!(
-                "the field '{name}' is declared after its pin was plugged"
-            ));
-        }
-        *pin = InputPin::new_typed(name, value_type_of(value_kind, encoding))
-            .with_part_accepts(slots::Accepts::of_cpu_value(value_kind));
+        *unplugged_pin(inputs, name)? =
+            InputPin::new_typed(name, value_type_of(value_kind, encoding))
+                .with_part_accepts(slots::Accepts::of_cpu_value(value_kind));
         Ok(())
     }
 
@@ -269,15 +262,7 @@ impl ShaderInterface {
         }
         entry.storage = Some(StorageContent::Elements(element));
         let data_type = DataType::Slot(column);
-        let pin = (inputs.iter_mut())
-            .find(|pin| pin.name == name)
-            .with_internal_context(|| format!("no pin of the binding '{name}'"))?;
-        if pin.from.is_some() {
-            return Err(internal_error!(
-                "the binding '{name}' is declared after its pin was plugged"
-            ));
-        }
-        *pin = InputPin::new_typed(name, data_type.clone());
+        *unplugged_pin(inputs, name)? = InputPin::new_typed(name, data_type.clone());
         if let Some(written) =
             (self.written_bindings.iter_mut()).find(|written| written.name == name)
         {
@@ -452,4 +437,21 @@ fn verify_input_names_are_unique(
         }
     }
     Ok(())
+}
+
+/// The pin `name` of `inputs`, for a declaration to retype it: errs when it is already plugged,
+/// its producer chosen for the type it had.
+fn unplugged_pin<'a>(
+    inputs: &'a mut [InputPin<TypedAtConstruction>],
+    name: &str,
+) -> Result<&'a mut InputPin<TypedAtConstruction>> {
+    let pin = (inputs.iter_mut())
+        .find(|pin| pin.name == name)
+        .with_internal_context(|| format!("no pin '{name}'"))?;
+    if pin.from.is_some() {
+        return Err(internal_error!(
+            "'{name}' is declared after its pin was plugged"
+        ));
+    }
+    Ok(pin)
 }

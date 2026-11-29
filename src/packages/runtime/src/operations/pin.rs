@@ -1,5 +1,5 @@
 use slots::prelude::Value;
-use slots::{EditingSpec, Encoding, Shape, SimpleType, SlotType, TypeKind};
+use slots::{EditingSpec, Encoding, MemberPath, Shape, SimpleType, SlotType, TypeKind};
 use std::fmt;
 
 /// Index of an operation in `Function::operations` (topological order).
@@ -720,6 +720,22 @@ impl DataType {
     /// What a store entry and a pin both ask of a value set on them.
     pub fn holds(&self, value: &Value) -> bool {
         DataType::of_value(value) == *self
+    }
+
+    /// The paths of its parts of a kind with an encoding choice
+    /// (`TypeKind::has_encoding_choice`), which a pin of it declares what it
+    /// accepts and an output what it produces of - what a static marker's
+    /// `DeclaresEncoding` says of its type: an image of any kind, which may
+    /// be a colour, is one.
+    pub fn parts_with_encoding_choice(&self) -> Vec<MemberPath> {
+        match self {
+            DataType::Slot(slot_type) => (slot_type.leaves().into_iter())
+                .filter(|(_, simple)| simple.kind().has_encoding_choice())
+                .map(|(path, _)| path)
+                .collect(),
+            DataType::AnyImage { .. } => vec![MemberPath::root()],
+            DataType::Plumbing { .. } => Vec::new(),
+        }
     }
 }
 

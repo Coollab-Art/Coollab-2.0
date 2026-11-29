@@ -78,7 +78,7 @@ impl TypedDataNode for DtnRenderText {
         pass.declare_vertex_attribute("color", VERTEX_COLOR_ENCODING)?;
 
         let geometry = {
-            let mut mesher = DtnTextMesher::new(pass.vertex_attribute_encoding("color")?);
+            let mut mesher = DtnTextMesher::new(VERTEX_COLOR_ENCODING);
             mesher.layout.connect(self.layout.require_producer()?);
             mesher
                 .glyph_info

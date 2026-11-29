@@ -21,8 +21,8 @@ use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use scene_format::FileOnDisk;
 use shader_utils::{
-    ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, has_varying_declarations,
-    unshadowed_variables_read,
+    FOREIGN_GENERATOR_FORMAT, ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast,
+    has_varying_declarations, unshadowed_variables_read,
 };
 use slots::prelude::ColorValue;
 use slots::{Accepts, InheritedRole};
@@ -231,7 +231,7 @@ pub(super) fn pass_target(isf: &isf::ParsedIsf, pass: &isf::Pass) -> PassTarget 
     } else if has_image_input(isf) {
         PassTarget::JoinOfImageInputs
     } else {
-        PassTarget::Format(wgpu::TextureFormat::Rgba8Unorm)
+        PassTarget::Format(FOREIGN_GENERATOR_FORMAT)
     }
 }
 

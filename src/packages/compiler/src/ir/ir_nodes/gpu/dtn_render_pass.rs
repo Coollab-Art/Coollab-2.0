@@ -57,16 +57,6 @@ pub(crate) struct ColorAttachmentSlot {
     pub(crate) image_type: SimpleType,
 }
 
-/// The type of an image a pipeline renders into a `format` target: what
-/// that format stores, a colour format's a `Color`, unless its pass declares
-/// it holds `Radiance` (`radiance_image_type_of_format`).
-pub(crate) fn image_type_of_format(format: wgpu::TextureFormat) -> Result<SimpleType> {
-    Ok(SimpleType::storing(
-        &encoding_of_format(format)?,
-        Shape::Image,
-    ))
-}
-
 /// The type of an image of `Radiance` a pipeline renders into a `format`
 /// target, which its pass declares: a float colour format's. Errs on any
 /// other format, which can't hold `Radiance`.

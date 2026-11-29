@@ -20,7 +20,7 @@ pub struct DtnTextMesher {
     #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
     /// What the vertex shader drawing the geometry reads a glyph's colour as
-    /// (`DtnMeshPass::vertex_attribute_encoding`). Required: a vertex fetch
+    /// (`DtnMeshPass::declare_vertex_attribute`). Required: a vertex fetch
     /// converts nothing, so another encoding draws wrong colours silently.
     pub color_encoding: Encoding,
 }

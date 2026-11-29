@@ -433,7 +433,7 @@ impl<K: PinKind> InputPin<K> {
     /// does: a Bundle passing them through (a Table's rows kept, sorted,
     /// filtered) takes `Accepts::Any`.
     pub fn with_part_accepts(mut self, accepts: Accepts) -> Self {
-        for path in parts_with_encoding_choice(&self.data_type()) {
+        for path in self.data_type().parts_with_encoding_choice() {
             if !self.accepts.iter().any(|(at, _)| *at == path) {
                 self.accepts.push((path, accepts.clone()));
             }
@@ -619,23 +619,6 @@ where
     let mut pin = InputPin::new(name);
     let result = pin.connect(producer);
     (pin, result)
-}
-
-/// The paths of the parts of `data_type` of a kind with an encoding choice
-/// (`TypeKind::has_encoding_choice`), which a pin of it declares what it
-/// accepts and an output what it produces of: an image of any kind, which
-/// may be a colour, is one.
-pub fn parts_with_encoding_choice(data_type: &DataType) -> Vec<MemberPath> {
-    match data_type {
-        DataType::Slot(slot_type) => slot_type
-            .leaves()
-            .into_iter()
-            .filter(|(_, simple)| simple.kind().has_encoding_choice())
-            .map(|(path, _)| path)
-            .collect(),
-        DataType::AnyImage { .. } => vec![MemberPath::root()],
-        DataType::Plumbing { .. } => Vec::new(),
-    }
 }
 
 /// Input pins, whatever holds them:

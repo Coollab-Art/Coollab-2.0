@@ -152,7 +152,7 @@ impl TypedDataNode for DtnParticleSprites {
             attachment.size.connect(render_size);
             attachment
                 .clear_color
-                .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
+                .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
         let mesh_pass = {

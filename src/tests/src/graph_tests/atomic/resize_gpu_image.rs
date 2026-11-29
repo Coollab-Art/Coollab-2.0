@@ -24,7 +24,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             );
             attachment
                 .clear_color
-                .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 1.0))));
+                .connect(graph.add_node(DtnConstant::new(ColorValue::BLACK)));
             graph.add_node(attachment)
         };
         let mut pass = DtnFullscreenPass::new(

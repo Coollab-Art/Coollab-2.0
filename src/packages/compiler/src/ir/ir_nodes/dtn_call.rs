@@ -250,7 +250,7 @@ impl DtnCall {
         let outputs = interface
             .outputs
             .iter()
-            .map(|slot| output_spec(slot, bound_types))
+            .map(|slot| callee_output_spec(slot, bound_types))
             .collect::<Result<_>>()?;
         let output_roles = interface
             .outputs
@@ -342,7 +342,7 @@ impl IntoIrNode for DtnCall {
 
 /// The output a call gives for `slot`, and what each of its parts produces,
 /// at a placement binding its generic slots `bound_types`.
-fn output_spec(slot: &OutputSlot, bound_types: &BoundTypes) -> Result<OutputPinSpec> {
+pub fn callee_output_spec(slot: &OutputSlot, bound_types: &BoundTypes) -> Result<OutputPinSpec> {
     Ok(OutputPinSpec::new(
         slot.contract.id.as_str(),
         DataType::Slot(slot.contract.bound_type(bound_types)?),

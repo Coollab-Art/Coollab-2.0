@@ -1,5 +1,6 @@
 use super::UniformFields;
 use crate::data_graph::{DataNode, *};
+use crate::image::rendered_image_slot;
 use crate::ir::*;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
 use crate::pin::*;
@@ -170,7 +171,7 @@ impl DtnMeshPass {
         // The shader's own name where it has one, so the output pin and the
         // shader agree; the caller's label stands in for an unnamed output.
         let name = self.color_outputs.name(output).unwrap_or(&name).to_owned();
-        let image_type = image_type_of_format(target.format)?;
+        let (image_type, _) = rendered_image_slot(target.format)?;
         let (pin, result) = connected_pin(name, producer);
         self.color_targets.push(ColorTarget {
             output,
@@ -248,17 +249,10 @@ impl DtnMeshPass {
 
     /// Declares that the vertex attribute `name` holds `encoding`, which its
     /// reflected type cannot tell (a colour in a `vec4f`). A vertex fetch
-    /// converts nothing, so the buffer's producer writes it so, told by
-    /// `vertex_attribute_encoding`. Errs on a name the vertex shader doesn't
-    /// declare, or one it reads as another type.
+    /// converts nothing, so the buffer's producer writes it so. Errs on a name
+    /// the vertex shader doesn't declare, or one it reads as another type.
     pub fn declare_vertex_attribute(&mut self, name: &str, encoding: Encoding) -> Result<()> {
         self.vertex_attributes.declare(name, encoding)
-    }
-
-    /// What the buffer feeding the vertex attribute `name` holds for it: the
-    /// float vector of its type, unless declared (`declare_vertex_attribute`).
-    pub fn vertex_attribute_encoding(&self, name: &str) -> Result<Encoding> {
-        self.vertex_attributes.encoding(name)
     }
 
     /// The per-frame `add_vertex_buffer` with names already resolved, so the baked

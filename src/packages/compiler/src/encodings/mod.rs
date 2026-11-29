@@ -41,7 +41,7 @@ use crate::data_graph::DataNode;
 use crate::ir::{DtnCountFromInteger, IrGraph, IrNode, output_spec, place_mip_chains};
 use crate::pin::{
     InputPinGroup, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction,
-    is_integer_into_count, is_subtype_conversion, parts_with_encoding_choice,
+    is_integer_into_count, is_subtype_conversion,
 };
 use crate::uniform_field::authoring_data_type_of;
 use conversions::{
@@ -87,7 +87,7 @@ fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
             }
         };
         for pin in node.input_pins() {
-            for path in parts_with_encoding_choice(&pin.data_type()) {
+            for path in pin.data_type().parts_with_encoding_choice() {
                 if !pin.accepts().iter().any(|(declared, _)| *declared == path) {
                     return Err(internal_error!(
                         "the input `{}` of {} declares no encoding it accepts{}",
@@ -104,7 +104,7 @@ fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
             continue;
         }
         for output in node.output_pin_specs() {
-            for path in parts_with_encoding_choice(&output.data_type) {
+            for path in output.data_type.parts_with_encoding_choice() {
                 if !output
                     .produces
                     .iter()

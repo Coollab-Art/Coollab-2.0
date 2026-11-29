@@ -73,11 +73,6 @@ impl OpTraits for OpOrbitCamera {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::AngleUnit;
-
-    fn radians_of(degrees: f64) -> f64 {
-        AngleUnit::Degrees.converted(degrees, AngleUnit::Radians)
-    }
 
     /// An azimuth of 90 degrees turns the camera from +Z to +X; an elevation
     /// of 90 degrees puts it straight above its target.
@@ -86,9 +81,9 @@ mod tests {
         let target = glam::DVec3::new(1., 2., 3.);
         let front = orbit_eye(2., 0., 0., target);
         assert!(front.abs_diff_eq(target + glam::DVec3::new(0., 0., 2.), 1e-9));
-        let side = orbit_eye(2., radians_of(90.), 0., target);
+        let side = orbit_eye(2., 90f64.to_radians(), 0., target);
         assert!(side.abs_diff_eq(target + glam::DVec3::new(2., 0., 0.), 1e-9));
-        let above = orbit_eye(2., radians_of(30.), radians_of(90.), target);
+        let above = orbit_eye(2., 30f64.to_radians(), 90f64.to_radians(), target);
         assert!(above.abs_diff_eq(target + glam::DVec3::new(0., 2., 0.), 1e-9));
     }
 }

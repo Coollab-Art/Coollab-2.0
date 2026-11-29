@@ -1,6 +1,7 @@
 use crate::data_graph::DataGraph;
 use crate::gpu_helpers::DtnInitialColorAttachment;
-use crate::ir::{DtnJoinImageEncodings, DtnRenderPipeline, image_type_of_format};
+use crate::image::rendered_image_slot;
+use crate::ir::{DtnJoinImageEncodings, DtnRenderPipeline};
 use crate::pin::{OutputPin, TypedAtConstruction};
 use runtime::encoding_of_format;
 use runtime::operations::prelude::DtyImageEncoding;
@@ -50,10 +51,25 @@ impl ColorTarget {
         })
     }
 
+    /// [`Self::join_of`] `images`, or `format` for no image: a foreign
+    /// shader's target, a generator's reading none
+    /// (`shader_utils::foreign_output_produces`).
+    pub fn join_of_or(
+        graph: &mut DataGraph,
+        images: &[OutputPin<TypedAtConstruction>],
+        format: wgpu::TextureFormat,
+    ) -> Result<Self> {
+        if images.is_empty() {
+            Ok(Self::Format(format))
+        } else {
+            Self::join_of(graph, images)
+        }
+    }
+
     /// The type of the image a pass renders into it.
     pub fn image_type(&self) -> Result<SimpleType> {
         match self {
-            Self::Format(format) => image_type_of_format(*format),
+            Self::Format(format) => Ok(rendered_image_slot(*format)?.0),
             Self::FromPin { image_type, .. } => Ok(image_type.clone()),
         }
     }
