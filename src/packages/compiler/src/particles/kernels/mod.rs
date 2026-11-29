@@ -1463,6 +1463,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 
     /// The encodings `key` is stored in and `rule` reads and writes it in, when they differ: a role
     /// it declares another encoding of (`ReflectedRule::role_view`). `None` where they are one.
+    /// Per rule, never one hidden working encoding: see `305-Every Encoding Declared.md`.
     fn rule_view(
         &self,
         rule: &RuleInstance,

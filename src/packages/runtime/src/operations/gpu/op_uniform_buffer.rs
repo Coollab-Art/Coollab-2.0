@@ -411,7 +411,6 @@ mod tests {
         assert_eq!(narrowed(too_big, Narrowing::Fold), None);
     }
 
-    /// A colour is written as the 4 floats it holds.
     /// An angle value, held in radians, reaches its field in the unit the
     /// field declares; a rotation too.
     #[test]
@@ -439,6 +438,7 @@ mod tests {
         assert_eq!(float_of(&rotation, degrees), 180.);
     }
 
+    /// A colour is written as the 4 floats it holds.
     #[test]
     fn a_colour_fills_a_vec4() {
         let color = Value::Color(ColorValue::new(0.25, 0.5, 0.75, 1.));

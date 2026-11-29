@@ -10,7 +10,7 @@ Throws every newborn particle in a direction of its own around one direction.
 {
     inputs: [
         {id: "direction", label: "Direction", type: {kind: "Direction"}, default: [0, 1], space: "World"},
-        // TODO(Particles) an exact cone, once an input can be an `Angle`.
+        // TODO(Particles) an exact cone, its spread an `Angle` input: `random_in_cone` scatters the direction within a ball, so `spread` is no angle yet.
         {id: "spread", label: "Spread", type: {kind: "Number"}, default: 0.3, domain: {min: {Inclusive: 0}, max: {Inclusive: 1}}},
         {id: "speed", label: "Speed", type: {kind: "Number"}, default: 1},
         {id: "speed_variation", label: "Speed Variation", type: {kind: "Normalized"}, default: 0.25},

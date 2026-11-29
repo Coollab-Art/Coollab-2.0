@@ -42,6 +42,9 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- 🐛 Particles show the colour you picked instead of a lighter one, and Init Color Between Two and Color over Life blend their colours in linear light, without a muddy middle
+- ✨ A Table's colour column colours the particles it spawns or seeds, as it is, without retyping it as a vector
+- ✨ A particle rule's inputs can be angles, durations and frequencies, and a rule says in its `attributes` whether it reads colours in linear light or in sRGB, and angles in radians, degrees or turns
 - 🤏 Undo and Redo with nothing left to undo or redo, and Delete and Duplicate with nothing selected, quietly do nothing instead of popping up a message
 - ✨ Import Image File in the nodes menu: pick image files (PNG, JPEG, EXR, ...) and a node for each lands where you opened the menu - wired in, when you opened it by dropping a wire
 - 🟦 Particle Collision keeps particles from passing through each other: they pile up like balls, or like crates in a scene of the Box shape

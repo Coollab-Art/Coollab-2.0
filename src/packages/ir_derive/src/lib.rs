@@ -266,6 +266,12 @@ fn plain_pin_initializer(field: &syn::Field) -> proc_macro2::TokenStream {
 fn fresh_pin(field: &syn::Field) -> syn::Result<proc_macro2::TokenStream> {
     let ident = &field.ident;
     if let Some(accepts) = data_node_value(&field.attrs, "accepts_parts")? {
+        if data_node_value(&field.attrs, "accepts")?.is_some() {
+            return Err(syn::Error::new_spanned(
+                field,
+                "a pin takes `accepts` or `accepts_parts`, not both",
+            ));
+        }
         return Ok(
             quote! { ::compiler::pin::InputPin::new_accepting_parts(stringify!(#ident), #accepts) },
         );

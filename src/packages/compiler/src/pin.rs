@@ -428,14 +428,16 @@ impl<K: PinKind> InputPin<K> {
         self
     }
 
-    /// Each of its parts of a kind with an encoding choice accepting
-    /// `accepts`: a Bundle passing them through (a Table's rows kept,
-    /// sorted, filtered) takes `Accepts::any()`.
+    /// Each of its parts of a kind with an encoding choice that declares
+    /// nothing yet accepting `accepts`, as `OutputPinSpec::with_part_produces`
+    /// does: a Bundle passing them through (a Table's rows kept, sorted,
+    /// filtered) takes `Accepts::any()`.
     pub fn with_part_accepts(mut self, accepts: Accepts) -> Self {
-        self.accepts = parts_with_encoding_choice(&self.data_type())
-            .into_iter()
-            .map(|path| (path, accepts.clone()))
-            .collect();
+        for path in parts_with_encoding_choice(&self.data_type()) {
+            if !self.accepts.iter().any(|(at, _)| *at == path) {
+                self.accepts.push((path, accepts.clone()));
+            }
+        }
         self
     }
 
@@ -772,6 +774,17 @@ mod tests {
         assert!(mismatching.connect(producer).is_err());
     }
 
+    /// A part that already declares what it accepts keeps it: a generic
+    /// contract's listed members stay as listed (`argument_pin`).
+    #[test]
+    fn part_accepts_fill_only_what_declares_nothing() {
+        let declared = Accepts::held_by_value(slots::TypeKind::Color);
+        let pin = InputPin::new_typed("a", DataType::COLOR_IMAGE)
+            .with_accepts(declared.clone())
+            .with_part_accepts(Accepts::any());
+        assert_eq!(pin.accepts, vec![(MemberPath::root(), declared)]);
+    }
+
     /// A pin reading any image (`DtyAnyImage`) takes an image of any kind but
     /// depth, never a missing one; an image of `Radiance` connects into a
     /// pin of `Color`, which shows it as one as its reader declares, but not
@@ -904,8 +917,9 @@ pub struct OutputPinSpec {
     pub name: String,
     pub data_type: DataType,
     /// The encoding each of its simple parts produces, by its path
-    /// (`SlotType::leaves`). A part listed nowhere is known only from the
-    /// data.
+    /// (`SlotType::leaves`). A part of a kind with an encoding choice is
+    /// listed, `Produces::AtRuntime` when only the data knows it
+    /// (`verify_declared_encodings`).
     pub produces: Vec<(MemberPath, Produces)>,
 }
 

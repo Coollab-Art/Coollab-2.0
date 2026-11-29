@@ -194,7 +194,7 @@ fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_
         *slot_kind = serde_json::to_value(kind).internal_context("naming a kind")?;
     }
     // A 3D direction's frame, which a 2D one has not.
-    if !kind.has_encoding_choice()
+    if kind == TypeKind::Direction2D
         && let Some(declaration) = input.as_object_mut()
     {
         declaration.remove("space");

@@ -17,7 +17,8 @@ pub struct DtnOrbitCamera {
     pub azimuth: InputPin<DtyAngle>,
     #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Angle))]
     pub elevation: InputPin<DtyAngle>,
-    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Position3D))]
+    // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
+    #[data_node(accepts = ::slots::Accepts::Any)]
     pub target: InputPin<DtyPosition3D>,
     #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
@@ -35,7 +36,8 @@ impl DtnOrbitCamera {
 #[derive(StaticOutputs)]
 pub struct OrbitCameraOutputs {
     pub view_proj: OutputPin<DtyMatrix4>,
-    #[output(produces = ::slots::Produces::held_by_value(::slots::TypeKind::Position3D))]
+    // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
+    #[output(produces = ::slots::Produces::AtRuntime)]
     pub eye_pos: OutputPin<DtyPosition3D>,
     pub inv_view_proj: OutputPin<DtyMatrix4>,
 }

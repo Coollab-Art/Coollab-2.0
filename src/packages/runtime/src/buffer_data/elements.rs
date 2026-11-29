@@ -124,7 +124,7 @@ macro_rules! with_element_type {
                 width: FloatWidth::F32,
                 ..
             }
-            // A particle's opacity, its age: a shader's `f32`.
+            // A shader's `f32`, holding a 0 to 1 number or seconds.
             | Encoding::Normalized(NormalizedWidth::F32)
             | Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)) => {
                 type $element = f32;

@@ -143,7 +143,7 @@ impl ElementConversion {
         }
         Ok(match (from, to) {
             (Encoding::Color { .. } | Encoding::Radiance { .. }, _) => {
-                // Losing an alpha as a uniform field loses it.
+                // An element losing its alpha composites over black, the default removal.
                 ElementConversion::Texel(TexelConversion::between(
                     from,
                     to,

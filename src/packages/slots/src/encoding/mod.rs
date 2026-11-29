@@ -160,7 +160,7 @@ pub enum TimeEncoding {
     Seconds(FloatWidth),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter)]
 pub enum AngleUnit {
     Radians,
     Degrees,
@@ -237,8 +237,6 @@ impl Encoding {
             | Encoding::Direction2D(_)
             | Encoding::Frequency(_)
             | Encoding::ImageSize(_)
-            | Encoding::TimePoint(_)
-            | Encoding::Duration(_)
             | Encoding::Date
             | Encoding::Depth(_)
             | Encoding::RelativeDepth(_)
@@ -251,6 +249,15 @@ impl Encoding {
             | Encoding::IntVector4(_)
             | Encoding::Matrix3(_)
             | Encoding::Matrix4(_) => true,
+            // Nanoseconds and seconds are two units, not two widths.
+            Encoding::TimePoint(time) | Encoding::Duration(time) => match other {
+                Encoding::TimePoint(other) | Encoding::Duration(other) => matches!(
+                    (time, other),
+                    (TimeEncoding::NanosecondsI64, TimeEncoding::NanosecondsI64)
+                        | (TimeEncoding::Seconds(_), TimeEncoding::Seconds(_))
+                ),
+                _ => false,
+            },
             // A clamp into [0, 1] is no copy.
             Encoding::Color { .. } | Encoding::Radiance { .. } => {
                 self.has_same_space_and_alpha(other)
@@ -484,6 +491,18 @@ mod tests {
                 assert!(encoding.stores(&kind), "{kind:?} held as {encoding:?}");
             }
         }
+    }
+
+    /// Seconds in two widths are one unit; nanoseconds and seconds are two,
+    /// which a copy would misread.
+    #[test]
+    fn nanoseconds_and_seconds_differ_in_more_than_storage() {
+        let seconds = |width| Encoding::Duration(TimeEncoding::Seconds(width));
+        assert!(seconds(FloatWidth::F32).differs_only_in_storage(&seconds(FloatWidth::F64)));
+        assert!(
+            !Encoding::Duration(TimeEncoding::NanosecondsI64)
+                .differs_only_in_storage(&seconds(FloatWidth::F32))
+        );
     }
 
     /// A direction mapped into 8 bits and one stored as floats in the same

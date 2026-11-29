@@ -488,7 +488,6 @@ mod tests {
             .collect()
     }
 
-    /// A rule of its WGSL `stages` alone.
     /// A rule of `stages`, declaring the colour linear and straight when they name it.
     fn rule_of(stages: &str) -> String {
         let declaration = if stages.contains("color: ") {

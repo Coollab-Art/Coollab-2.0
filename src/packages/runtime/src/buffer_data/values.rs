@@ -63,7 +63,7 @@ impl BufferData {
                 let StraightSrgbF64(rgba) = self.at(index)?;
                 srgb(rgba)
             }
-            // A particle's attributes, read back: each as the value of its kind holds it.
+            // Each read back as the value of its kind holds it.
             Encoding::Normalized(NormalizedWidth::F32) => {
                 Value::Normalized(NormalizedValue(self.at::<f32>(index)?.into()))
             }

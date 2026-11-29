@@ -206,18 +206,14 @@ impl TypedDataNode for DtnFullscreenPass {
 
         let pipeline = {
             let mut pipeline = DtnRenderPipeline::new();
-            match &self.color_target {
-                FixedOrFromPinSlot::Fixed { value: format } => {
-                    pipeline.add_color_target(wgpu::ColorTargetState {
-                        format: *format,
-                        blend: self.blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    });
-                }
-                FixedOrFromPinSlot::FromPin { encoding } => {
-                    pipeline.add_color_target_from_pin(encoding.require_producer()?, self.blend);
-                }
-            }
+            let color_target = match &self.color_target {
+                FixedOrFromPinSlot::Fixed { value: format } => ColorTarget::Format(*format),
+                FixedOrFromPinSlot::FromPin { encoding } => ColorTarget::FromPin {
+                    image_type: self.image_type.clone(),
+                    encoding: encoding.require_producer()?,
+                },
+            };
+            color_target.add_to(&mut pipeline, self.blend);
             pipeline
                 .vertex_shader
                 .connect(graph.add_node(DtnShaderModule::wgsl(

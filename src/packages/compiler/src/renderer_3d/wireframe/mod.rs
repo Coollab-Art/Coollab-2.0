@@ -24,7 +24,8 @@ pub struct DtnWireframeRenderer {
     #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
     pub view_proj: InputPin<DtyMatrix4>,
-    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Position3D))]
+    // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
+    #[data_node(accepts = ::slots::Accepts::Any)]
     pub eye_pos: InputPin<DtyPosition3D>,
     meshes: Vec<MeshData>,
 }

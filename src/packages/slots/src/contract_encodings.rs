@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Accepts {
     /// Whatever arrives, as it is: a reader whose work holds in every
-    /// encoding (a resize, a mipmap, a conversion, a join, an attachment).
+    /// encoding (a mipmap, a conversion, a join, an attachment).
     Any,
     /// One of these: a short list of whole encodings, a colour's included.
     List(Vec<Encoding>),

@@ -30,7 +30,8 @@ pub struct DtnScene {
     #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Angle))]
     pub elevation: InputPin<DtyAngle>,
     /// The world-space point the camera looks at.
-    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Position3D))]
+    // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
+    #[data_node(accepts = ::slots::Accepts::Any)]
     pub target: InputPin<DtyPosition3D>,
     /// Path to the HDR environment map used for image-based lighting.
     pub lighting: InputPin<DtyPath>,

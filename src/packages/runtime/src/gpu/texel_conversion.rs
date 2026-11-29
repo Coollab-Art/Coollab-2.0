@@ -6,6 +6,7 @@ use slots::{
     NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
     RadianceUnit, ResolvedDomainFit, ResolvedReading, Rounding, TypeKind, WireReading,
 };
+use strum::IntoEnumIterator;
 use utils::Clamped;
 use utils::{Result, internal_error, unsupported_error};
 
@@ -807,14 +808,11 @@ pub fn wgsl_angle_converted(angle: &str, from: AngleUnit, to: AngleUnit) -> Stri
     format!("{}({angle})", angle_conversion_function(from, to))
 }
 
-const ANGLE_UNITS: [AngleUnit; 3] = [AngleUnit::Radians, AngleUnit::Degrees, AngleUnit::Turns];
-
 /// `angle_<to>_from_<from>(angle: f32) -> f32` between every two units, by
 /// the factor [`AngleUnit::converted`] multiplies by on the CPU.
 fn angle_conversion_wgsl() -> String {
-    ANGLE_UNITS
-        .into_iter()
-        .flat_map(|from| ANGLE_UNITS.into_iter().map(move |to| (from, to)))
+    AngleUnit::iter()
+        .flat_map(|from| AngleUnit::iter().map(move |to| (from, to)))
         .filter(|(from, to)| from != to)
         .map(|(from, to)| {
             format!(
@@ -887,8 +885,8 @@ mod tests {
     #[test]
     fn every_angle_conversion_is_defined() {
         let wgsl = encoding_conversion_wgsl();
-        for from in ANGLE_UNITS {
-            for to in ANGLE_UNITS {
+        for from in AngleUnit::iter() {
+            for to in AngleUnit::iter() {
                 let converted = wgsl_angle_converted("angle", from, to);
                 if from == to {
                     assert_eq!(converted, "angle");

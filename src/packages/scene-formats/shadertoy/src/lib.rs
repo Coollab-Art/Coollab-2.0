@@ -165,9 +165,9 @@ fn interface_of(variables_read: &HashSet<String>) -> Result<Interface> {
         let mut interface =
             Interface::image_generator(SimpleType::COLOR_IMAGE, Produces::Join(ids.clone()))?;
         for (channel, id) in channels.iter().zip(ids) {
-            // A `Color` only, in any of its encodings (Shadertoy shaders were
-            // written for display-referred values): `Radiance` wired in is
-            // shown as a `Color` first, tonemapped by default.
+            // A `Color` in sRGB with straight alpha, at any width (Shadertoy
+            // shaders were written for display-referred values): `Radiance`
+            // wired in is shown as a `Color` first, tonemapped by default.
             let mut slot = InputSlot::new(InputSlotContract::new(
                 id,
                 SimpleType::COLOR_IMAGE,

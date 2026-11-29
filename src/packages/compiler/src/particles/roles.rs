@@ -71,7 +71,8 @@ pub fn role_at_birth(role: ElementRole) -> AtBirth {
     }
 }
 
-/// The encoding `role` is stored in, in `dimension`.
+/// The encoding `role` is stored in, in `dimension`: the system's, never its first writer's,
+/// each rule converting into the one it declares (`305-Every Encoding Declared.md`).
 pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
     match role {
         ElementRole::Position | ElementRole::Velocity | ElementRole::Size => {

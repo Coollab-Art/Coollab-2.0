@@ -1,7 +1,7 @@
 // A value's steps between two encodings of its kind, one function each: what
 // `texel_conversion.wgsl`'s `converted` applies to an image's texels by its
 // flags, and what `TexelConversion::wgsl_applied_to` calls on a value whose
-// conversion is known when its shader is written (a particle's attribute).
+// conversion is known when its shader is written.
 // `REFERENCE_WHITE_IN_NITS` and `MAX_UNBOUNDED_STRAIGHT_CHANNEL` are written
 // before this file by `encoding_conversion_wgsl`, from the Rust that names
 // them.
