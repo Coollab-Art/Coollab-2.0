@@ -5,7 +5,6 @@ use slots::{
     AngleUnit, BoolWidth, CoordinateSpace, DirectionStorage, Encoding, FloatWidth, IntWidth,
     Narrowing, NormalizedWidth, TimeEncoding,
 };
-use utils::Clamped;
 
 /// One field of a uniform buffer: where its value comes from and the byte
 /// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
@@ -189,49 +188,22 @@ fn write_ubo_bytes(
         (Encoding::Integer(width), ValueRef::Integer(value)) => {
             return write_ints(buffer, [value.0], *width, narrowing);
         }
+        // In another space, alpha, range or unit: converted as an image's
+        // texels are, so a value and an image read alike.
         (
             Encoding::Color {
-                storage: ColorStorage::Float { width: F32, range },
+                storage: ColorStorage::Float { width: F32, .. },
                 ..
             },
             ValueRef::Color(color),
-        ) => {
-            let written =
-                match channels_as_field_holds(color.channels(), encoding, &ColorValue::ENCODING) {
-                    Some(written) => written,
-                    // In another space or alpha: converted as an image's
-                    // texels are, so a value and an image read alike.
-                    None => TexelConversion::between(
-                        &ColorValue::ENCODING,
-                        encoding,
-                        ColorLosses::default(),
-                    )?
-                    .applied_to(color.channels())?,
-                };
-            // Clamped into the range the field holds, as the compiler narrows
-            // an image's overshoot (`ColorRange`).
-            let written = match range {
-                ColorRange::InRange => written.map(|channel| channel.clamped(0., 1.)),
-                ColorRange::Overshoot => written,
-            };
-            write_floats(buffer, written.map(f64::from));
-        }
-        (
-            Encoding::Radiance {
-                width: F32, unit, ..
-            },
-            ValueRef::Radiance(light),
-        ) => {
-            let written =
-                channels_as_field_holds(light.channels(), encoding, &RadianceValue::ENCODING)
-                    .ok_or_else(mismatch)?;
-            let [red, green, blue, alpha] = written;
-            let scale = unit.reference_white();
-            write_floats(
-                buffer,
-                [red * scale, green * scale, blue * scale, alpha].map(f64::from),
-            );
-        }
+        ) => write_floats(
+            buffer,
+            channels_in(color.channels(), &ColorValue::ENCODING, encoding)?,
+        ),
+        (Encoding::Radiance { width: F32, .. }, ValueRef::Radiance(light)) => write_floats(
+            buffer,
+            channels_in(light.channels(), &RadianceValue::ENCODING, encoding)?,
+        ),
         // GLSL forbids `bool` in a uniform block: it is stored as a `uint`.
         (Encoding::Bool(BoolWidth::U32), ValueRef::Bool(value)) => {
             buffer.extend_from_slice(bytemuck::bytes_of(&u32::from(value.0)));
@@ -274,22 +246,10 @@ fn write_ubo_bytes(
     Ok(None)
 }
 
-/// `None` when `field` is in another space or alpha than `held_in`, which
-/// holds `straight`; a field without alpha gets them composited over black,
-/// the one way a value loses its alpha (`leaf_conversion`, in the compiler).
-fn channels_as_field_holds(
-    straight: [f32; 4],
-    field: &Encoding,
-    held_in: &Encoding,
-) -> Option<[f32; 4]> {
-    let space = field
-        .color_space()
-        .filter(|space| Some(*space) == held_in.color_space())?;
-    match field.alpha() {
-        Some(AlphaEncoding::Opaque) => Some(AlphaRemoval::default().removed_from(straight, space)),
-        _ if field.has_same_space_and_alpha(held_in) => Some(straight),
-        _ => None,
-    }
+/// `channels`, of a value held in `held_in`, as a field of `field` holds
+/// them.
+fn channels_in(channels: [f32; 4], held_in: &Encoding, field: &Encoding) -> Result<[f64; 4]> {
+    EncodingConversion::between(held_in, field)?.applied_to(&channels.map(f64::from))
 }
 
 fn write_floats<const N: usize>(buffer: &mut Vec<u8>, components: [f64; N]) {

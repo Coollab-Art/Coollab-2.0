@@ -1,7 +1,8 @@
 use super::BufferData;
 use super::conversion::{self, Component};
+use crate::gpu::shader_type::ShaderType;
 use crate::prelude::*;
-use slots::{BoolWidth, IntWidth, TimeEncoding};
+use slots::{BoolWidth, IntWidth};
 
 /// A Rust type a buffer's elements are laid out as, and the encoding a
 /// buffer of it is made in (`BufferData::from_cpu`). Encodings differing
@@ -20,41 +21,31 @@ pub(super) trait ElementComponents: BufferElement {
 
 /// Calls `$body` with `$element` the `BufferElement` type `$encoding` is
 /// stored as, `$otherwise` for an encoding no buffer stores: the one list of
-/// them, which the `BufferElement` impls below follow.
+/// them, which the `BufferElement` impls below follow. Beside the CPU's own,
+/// an element is laid out as the shader type holding it (`ShaderType::of`).
 macro_rules! with_element_type {
     ($encoding:expr, |$element:ident| $body:expr, $otherwise:expr) => {
         // By value, given an `Encoding` or a reference: its constants match
         // as patterns only then.
         match Encoding::clone(&$encoding) {
-            Encoding::Number(FloatWidth::F32) => {
-                type $element = f32;
-                $body
+            // A Table's: on the CPU alone, since a shader has no 64-bit
+            // number, and its arrays no byte.
+            Encoding::Number(FloatWidth::F64)
+            | Encoding::Angle {
+                width: FloatWidth::F64,
+                ..
             }
-            Encoding::Number(FloatWidth::F64) => {
+            | Encoding::Rotation2D {
+                width: FloatWidth::F64,
+                ..
+            } => {
                 type $element = f64;
-                $body
-            }
-            Encoding::Integer(IntWidth::I32) => {
-                type $element = i32;
                 $body
             }
             Encoding::Integer(IntWidth::I64) => {
                 type $element = i64;
                 $body
             }
-            Encoding::Integer(IntWidth::U32) => {
-                type $element = u32;
-                $body
-            }
-            Encoding::Vector2(FloatWidth::F32) => {
-                type $element = [f32; 2];
-                $body
-            }
-            Encoding::Vector4(FloatWidth::F32) => {
-                type $element = [f32; 4];
-                $body
-            }
-            // A Table's: on the CPU alone, since a shader has no 64-bit float.
             Encoding::Vector2(FloatWidth::F64) => {
                 type $element = [f64; 2];
                 $body
@@ -75,77 +66,67 @@ macro_rules! with_element_type {
                 type $element = StraightSrgbF64;
                 $body
             }
-            // A Table's: on the CPU alone, since a shader's array has no
-            // byte.
             Encoding::Bool(BoolWidth::Native) => {
                 type $element = BoolByte;
                 $body
             }
-            Encoding::IntVector2(IntWidth::I32) => {
-                type $element = [i32; 2];
-                $body
-            }
-            Encoding::IntVector4(IntWidth::I32) => {
-                type $element = [i32; 4];
-                $body
-            }
-            Encoding::IntVector2(IntWidth::U32) => {
-                type $element = [u32; 2];
-                $body
-            }
-            Encoding::IntVector4(IntWidth::U32) => {
-                type $element = [u32; 4];
-                $body
-            }
-            // A colour in 32-bit floats with its alpha, in any space: a
-            // shader's `vec4<f32>`.
-            Encoding::Color {
-                storage:
-                    ColorStorage::Float {
-                        width: FloatWidth::F32,
-                        ..
-                    },
-                alpha: AlphaEncoding::Straight | AlphaEncoding::Premultiplied,
-                ..
-            }
-            | Encoding::Radiance {
-                width: FloatWidth::F32,
-                alpha: AlphaEncoding::Straight | AlphaEncoding::Premultiplied,
-                ..
-            } => {
-                type $element = [f32; 4];
-                $body
-            }
-            Encoding::Angle {
-                width: FloatWidth::F32,
-                ..
-            }
-            | Encoding::Rotation2D {
-                width: FloatWidth::F32,
-                ..
-            }
-            // A shader's `f32`, holding a 0 to 1 number or seconds.
-            | Encoding::Normalized(NormalizedWidth::F32)
-            | Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)) => {
-                type $element = f32;
-                $body
-            }
-            Encoding::Angle {
-                width: FloatWidth::F64,
-                ..
-            }
-            | Encoding::Rotation2D {
-                width: FloatWidth::F64,
-                ..
-            } => {
-                type $element = f64;
-                $body
-            }
-            // TODO(Slots) a 3-component vector is laid out in 16 bytes in a
-            // shader's array: storing one needs a padded element type.
-            _ => $otherwise,
+            encoding => match ShaderType::of(&encoding) {
+                Some(ShaderType::F32) => {
+                    type $element = f32;
+                    $body
+                }
+                Some(ShaderType::I32) => {
+                    type $element = i32;
+                    $body
+                }
+                Some(ShaderType::U32) => {
+                    type $element = u32;
+                    $body
+                }
+                Some(ShaderType::Vec2F32) => {
+                    type $element = [f32; 2];
+                    $body
+                }
+                Some(ShaderType::Vec4F32) => {
+                    type $element = [f32; 4];
+                    $body
+                }
+                Some(ShaderType::Vec2I32) => {
+                    type $element = [i32; 2];
+                    $body
+                }
+                Some(ShaderType::Vec4I32) => {
+                    type $element = [i32; 4];
+                    $body
+                }
+                Some(ShaderType::Vec2U32) => {
+                    type $element = [u32; 2];
+                    $body
+                }
+                Some(ShaderType::Vec4U32) => {
+                    type $element = [u32; 4];
+                    $body
+                }
+                // TODO(Slots) a 3-component vector is laid out in 16 bytes
+                // in a shader's array: storing one needs a padded element
+                // type.
+                Some(
+                    ShaderType::Vec3F32
+                    | ShaderType::Vec3I32
+                    | ShaderType::Vec3U32
+                    | ShaderType::Mat3F32
+                    | ShaderType::Mat4F32,
+                )
+                | None => $otherwise,
+            },
         }
     };
+}
+
+/// The shader type of an element of `encoding` in a shader's array; `None`
+/// for one no shader's array of ours holds.
+pub(super) fn array_element_type(encoding: &Encoding) -> Option<ShaderType> {
+    with_element_type!(encoding, |_Element| ShaderType::of(encoding), None)
 }
 
 macro_rules! impl_buffer_element {
@@ -355,5 +336,20 @@ mod tests {
         verify::<OpaqueSrgbF64>();
         verify::<StraightSrgbF64>();
         verify::<BoolByte>();
+    }
+
+    /// An element a shader's array holds takes the room of its shader type.
+    #[test]
+    fn every_element_of_a_shader_type_takes_its_room() {
+        use strum::IntoEnumIterator;
+        for shader_type in ShaderType::iter() {
+            if let Ok(size) = buffer_element_size_in_bytes(&shader_type.layout()) {
+                assert_eq!(
+                    size,
+                    4 * shader_type.component_count() as u64,
+                    "{shader_type:?}"
+                );
+            }
+        }
     }
 }

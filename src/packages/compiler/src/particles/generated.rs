@@ -10,15 +10,13 @@ use crate::image::uv_of_position_wgsl;
 use crate::parse_wgsl::parse_wgsl_we_wrote;
 use runtime::UiNodePath;
 use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
-use runtime::gpu::texel_conversion::{TexelConversion, luminance_wgsl};
-use slots::prelude::{AngleValue, ColorValue, FrequencyValue, Rotation2DValue, Value};
+use runtime::gpu::encoding_conversion::EncodingConversion;
+use runtime::gpu::texel_conversion::luminance_wgsl;
+use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
 use slots::{
-    AngleUnit, BoolWidth, ColorLosses, Encoding, FloatWidth, InputSlot, NormalizedWidth, Shape,
-    SlotType,
+    AngleUnit, BoolWidth, Encoding, FloatWidth, InputSlot, NormalizedWidth, Shape, SlotType,
 };
-use utils::{
-    OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
-};
+use utils::{OptionExt, Result, ResultExt, stable_hash, unsupported_error, user_error};
 
 /// The built-in every random draw of rule code goes through, itself or through another built-in
 /// or a helper: a stage calling it draws from its random stream.
@@ -416,6 +414,15 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
             components.join(", ")
         ))
     };
+    // A value of a kind with an encoding choice, in the one its code reads it in.
+    let read_in = |components: &[f64]| -> Result<[f64; 4]> {
+        let kind = value.kind();
+        let read_as =
+            read_as.with_internal_context(|| format!("a {kind:?} read in no encoding"))?;
+        let held = Encoding::held_by_value(kind)
+            .with_internal_context(|| format!("no value holds a {kind:?}"))?;
+        EncodingConversion::between(&held, &read_as)?.applied_to(components)
+    };
     Ok(match value {
         Value::Number(number) => ("f32", float(number.0)?),
         Value::Normalized(number) => ("f32", float(number.0)?),
@@ -445,21 +452,12 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
             };
             (ty, vector(components)?)
         }
-        Value::Color(color) => {
-            let read_as = read_as.internal_context("a colour read in no encoding")?;
-            let channels =
-                TexelConversion::between(&ColorValue::ENCODING, &read_as, ColorLosses::default())?
-                    .applied_to(color.channels())?;
-            ("vec4<f32>", vector(&channels.map(f64::from))?)
-        }
+        Value::Color(color) => (
+            "vec4<f32>",
+            vector(&read_in(&color.channels().map(f64::from))?)?,
+        ),
         Value::Angle(AngleValue(radians)) | Value::Rotation2D(Rotation2DValue(radians)) => {
-            let unit = match read_as {
-                Some(Encoding::Angle { unit, .. } | Encoding::Rotation2D { unit, .. }) => unit,
-                other => {
-                    return Err(internal_error!("an angle read as {other:?}"));
-                }
-            };
-            ("f32", float(AngleUnit::Radians.converted(*radians, unit))?)
+            ("f32", float(read_in(&[*radians])?[0])?)
         }
         Value::Duration(duration) => ("f32", float(duration.in_seconds_f64())?),
         Value::Frequency(FrequencyValue(hertz)) => ("f32", float(*hertz)?),

@@ -16,7 +16,7 @@ use crate::renderer_3d::model_parsing::{
     LightData, MeshData, ModelData, TextureInfo, TextureSource,
 };
 use crate::renderer_3d::{WORLD_POSITION_ENCODING, connect_eye_pos};
-use runtime::gpu::texel_conversion::TexelConversion;
+use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::operations::prelude::{
     DataType, DtyBool, DtyColorAttachment, DtyImageSize, DtyMatrix4, DtyNumber, DtyPath,
     DtyPosition3D, DtySampler, FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes,
@@ -30,7 +30,7 @@ use slots::prelude::{
 };
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop, BoolWidth,
-    ColorAccepts, ColorLosses, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
+    ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
     DirectionStorage, Encoding, FloatWidth, InheritedRole, NormalizedWidth, Part, RadianceParts,
     RadianceToColor, RadianceUnit, Shape, SimpleType, SlotType, TypeKind,
 };
@@ -1335,9 +1335,8 @@ fn color_value_of_linear(channels: [f32; 4]) -> Result<ColorValue> {
         space: ColorSpace::LinearSrgb,
         alpha: AlphaEncoding::Straight,
     };
-    let [red, green, blue, alpha] =
-        TexelConversion::between(&linear, &ColorValue::ENCODING, ColorLosses::default())?
-            .applied_to(channels)?;
+    let [red, green, blue, alpha] = EncodingConversion::between(&linear, &ColorValue::ENCODING)?
+        .applied_to_channels(channels)?;
     Ok(ColorValue::new(red, green, blue, alpha))
 }
 

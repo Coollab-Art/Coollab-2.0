@@ -42,8 +42,8 @@ fn cleared_to(color: ColorValue, encoding: &Encoding) -> Result<[f32; 4]> {
     if !encoding.kind().is_color() {
         return Ok(color.channels());
     }
-    TexelConversion::between(&ColorValue::ENCODING, encoding, ColorLosses::default())?
-        .applied_to(color.channels())
+    EncodingConversion::between(&ColorValue::ENCODING, encoding)?
+        .applied_to_channels(color.channels())
 }
 
 impl OpTraits for OpColorAttachment {

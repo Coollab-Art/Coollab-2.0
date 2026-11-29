@@ -8,7 +8,7 @@ use slots::prelude::{
     AngleValue, BoolValue, ColorValue, DurationValue, IntegerValue, NormalizedValue, NumberValue,
     Rotation2DValue, TextValue, Value, Vector2Value, Vector3Value, Vector4Value,
 };
-use slots::{AngleUnit, BoolWidth, IntWidth, TimeEncoding};
+use slots::{BoolWidth, IntWidth, TimeEncoding};
 
 impl BufferData {
     /// Its element at `index`, as the value a single slot of its kind holds.
@@ -70,17 +70,18 @@ impl BufferData {
             Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)) => Value::Duration(
                 DurationValue::from_seconds_f64(self.at::<f32>(index)?.into()),
             ),
+            // In the unit or the space and alpha a value of its kind holds.
             Encoding::Angle {
                 width: FloatWidth::F32,
-                unit,
+                ..
             } => Value::Angle(AngleValue(
-                unit.converted(self.at::<f32>(index)?.into(), AngleUnit::Radians),
+                self.as_a_value_holds(&[self.at::<f32>(index)?.into()])?[0],
             )),
             Encoding::Rotation2D {
                 width: FloatWidth::F32,
-                unit,
+                ..
             } => Value::Rotation2D(Rotation2DValue(
-                unit.converted(self.at::<f32>(index)?.into(), AngleUnit::Radians),
+                self.as_a_value_holds(&[self.at::<f32>(index)?.into()])?[0],
             )),
             Encoding::Color {
                 storage:
@@ -88,15 +89,11 @@ impl BufferData {
                         width: FloatWidth::F32,
                         ..
                     },
-                alpha: AlphaEncoding::Straight | AlphaEncoding::Premultiplied,
                 ..
             } => {
-                let [r, g, b, a] = TexelConversion::between(
-                    &self.encoding,
-                    &ColorValue::ENCODING,
-                    ColorLosses::default(),
-                )?
-                .applied_to(self.at::<[f32; 4]>(index)?)?;
+                let [r, g, b, a] = self
+                    .as_a_value_holds(&self.at::<[f32; 4]>(index)?.map(f64::from))?
+                    .map(|channel| channel as f32);
                 Value::Color(ColorValue::new(r, g, b, a))
             }
             encoding => {
@@ -105,6 +102,15 @@ impl BufferData {
                 ));
             }
         })
+    }
+
+    /// `components`, of an element of its encoding, in the encoding a value
+    /// of its kind holds.
+    fn as_a_value_holds(&self, components: &[f64]) -> Result<[f64; 4]> {
+        let kind = self.encoding.kind();
+        let held = Encoding::held_by_value(kind)
+            .with_internal_context(|| format!("no value holds a {kind:?}"))?;
+        EncodingConversion::between(&self.encoding, &held)?.applied_to(components)
     }
 
     /// A column of `values`, each stored as `encoding`, a Table's column's

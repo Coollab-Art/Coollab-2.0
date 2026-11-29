@@ -35,11 +35,7 @@ impl Execute for OpTextMesher {
         let glyph_info = ctx.resolve(&self.glyph_info)?;
         let render_size = ctx.resolve(&self.render_size)?.0;
 
-        let color = TexelConversion::between(
-            &ColorValue::ENCODING,
-            &self.color_encoding,
-            ColorLosses::default(),
-        )?;
+        let color = EncodingConversion::between(&ColorValue::ENCODING, &self.color_encoding)?;
         let (vertices, indices) = build_geometry(&layout, &glyph_info, render_size, &color)?;
 
         let vertex_buffer =
@@ -88,7 +84,7 @@ fn build_geometry(
     layout: &TextLayoutData,
     glyph_info: &GlyphInfoMap,
     render_size: ImageSize,
-    color: &TexelConversion,
+    color: &EncodingConversion,
 ) -> Result<(Vec<f32>, Vec<u32>)> {
     let canvas_width = render_size.width().max(1) as f32;
     let canvas_height = render_size.height().max(1) as f32;
@@ -130,7 +126,7 @@ fn build_geometry(
             )
         };
 
-        let glyph_color = color.applied_to(glyph.color)?;
+        let glyph_color = color.applied_to_channels(glyph.color)?;
         let base_index = (vertices.len() / FLOATS_PER_VERTEX) as u32;
         // Two triangles over the corners in top-left, bottom-left, bottom-right,
         // top-right order; `info.uv` is `[u0, v0, u1, v1]`.
@@ -216,7 +212,7 @@ mod tests {
             &one_glyph_layout(),
             &atlas_holding_the_glyph(),
             ImageSize::new(10, 20).unwrap(),
-            &TexelConversion::default(),
+            &EncodingConversion::Unchanged,
         )
         .unwrap();
 
@@ -240,7 +236,7 @@ mod tests {
             &one_glyph_layout(),
             &GlyphInfoMap::new(),
             ImageSize::new(10, 20).unwrap(),
-            &TexelConversion::default(),
+            &EncodingConversion::Unchanged,
         )
         .unwrap();
         assert!(vertices.is_empty());
@@ -258,7 +254,7 @@ mod tests {
             &layout,
             &GlyphInfoMap::new(),
             ImageSize::new(64, 64).unwrap(),
-            &TexelConversion::default(),
+            &EncodingConversion::Unchanged,
         )
         .unwrap();
         assert!(vertices.is_empty());

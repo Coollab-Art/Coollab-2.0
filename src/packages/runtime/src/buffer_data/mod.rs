@@ -6,6 +6,8 @@ mod text_column;
 mod values;
 
 pub use elements::*;
+#[cfg(test)]
+pub(crate) use conversion::mapped_on_gpu;
 pub use sort_by_keys::{KeyBits, KeyWord, KeyWordOutput, sorted_by_keys};
 pub use text_column::{TextColumn, TextColumnBuilder};
 

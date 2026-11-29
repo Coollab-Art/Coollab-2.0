@@ -3,8 +3,9 @@
 
 use super::bindings::is_a_number;
 use super::{DeclaredAttribute, Derived, Dimension};
-use crate::shader_interface::{encoding_of_value_type, shader_layout_of};
+use crate::shader_interface::encoding_of_value_type;
 use naga::TypeInner;
+use runtime::gpu::shader_type::ShaderType;
 use slots::{
     AlphaEncoding, ColorRange, ColorSpace, ColorStorage, ElementRole, Encoding, FloatWidth,
     IntWidth, Member, NormalizedWidth, SimpleType, Table, TimeEncoding, TypeKind,
@@ -22,19 +23,24 @@ pub fn attribute_encoding_of(inner: &TypeInner) -> Option<Encoding> {
 /// How WGSL writes a value of an attribute encoding: the type holding it, whatever its numbers
 /// mean (a colour a `vec4<f32>`, a rotation an `f32`).
 pub fn attribute_wgsl_type(encoding: Encoding) -> Result<&'static str> {
-    Ok(match shader_layout_of(&encoding) {
-        Some(Encoding::Number(FloatWidth::F32)) => "f32",
-        Some(Encoding::Integer(IntWidth::I32)) => "i32",
-        Some(Encoding::Integer(IntWidth::U32)) => "u32",
-        Some(Encoding::Vector2(FloatWidth::F32)) => "vec2<f32>",
-        Some(Encoding::Vector3(FloatWidth::F32)) => "vec3<f32>",
-        Some(Encoding::Vector4(FloatWidth::F32)) => "vec4<f32>",
-        _ => {
-            return Err(unsupported_error!(
-                "a particle attribute stored as {encoding:?}"
-            ));
-        }
-    })
+    let unsupported = || unsupported_error!("a particle attribute stored as {encoding:?}");
+    let shader_type = ShaderType::of(&encoding).ok_or_else(unsupported)?;
+    match shader_type {
+        ShaderType::F32
+        | ShaderType::I32
+        | ShaderType::U32
+        | ShaderType::Vec2F32
+        | ShaderType::Vec3F32
+        | ShaderType::Vec4F32 => Ok(shader_type.wgsl()),
+        ShaderType::Vec2I32
+        | ShaderType::Vec3I32
+        | ShaderType::Vec4I32
+        | ShaderType::Vec2U32
+        | ShaderType::Vec3U32
+        | ShaderType::Vec4U32
+        | ShaderType::Mat3F32
+        | ShaderType::Mat4F32 => Err(unsupported()),
+    }
 }
 
 /// A particle's colour as its system stores it: in linear light, where colours blend and add up,

@@ -1,12 +1,11 @@
 use crate::gpu::shader_module::create_shader_module;
 use crate::operations::aces_fitted;
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop, ColorLosses, ColorRange, ColorSpace,
+    Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
     ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, KindStep,
     NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
     RadianceUnit, ResolvedDomainFit, ResolvedReading, Rounding, TypeKind, WireReading,
 };
-use strum::IntoEnumIterator;
 use utils::Clamped;
 use utils::{Result, internal_error, unsupported_error};
 
@@ -548,7 +547,7 @@ impl TexelSteps {
     }
 
     /// The steps it takes, in the order a texel goes through them.
-    fn taken(self) -> impl Iterator<Item = TexelStep> {
+    fn in_order(self) -> impl Iterator<Item = TexelStep> {
         TexelStep::IN_ORDER
             .into_iter()
             .filter(move |step| step.is_in(&self))
@@ -567,14 +566,14 @@ impl TexelSteps {
     /// `texel` taken through its steps on the CPU, as the shaders do,
     /// composited over `backdrop` in linear light.
     fn applied_to(self, texel: [f32; 4], backdrop: [f32; 3]) -> [f32; 4] {
-        self.taken()
+        self.in_order()
             .fold(texel, |texel, step| step.applied_to(texel, backdrop))
     }
 
     /// The WGSL taking the `vec4<f32>` `texel` through its steps, composited
     /// over the `vec3<f32>` `backdrop`.
     fn wgsl_applied_to(self, texel: &str, backdrop: &str) -> String {
-        self.taken().fold(texel.to_owned(), |texel, step| {
+        self.in_order().fold(texel.to_owned(), |texel, step| {
             step.wgsl_applied_to(&texel, backdrop)
         })
     }
@@ -771,7 +770,7 @@ pub(crate) fn texel_conversion_shader(
 /// `texel_conversion.wgsl`, preceded by the constants naming each of
 /// `TexelSteps`' and `TexelReading`'s flags, which it reads - written once,
 /// by [`TexelSteps::flags`] and `TexelReading::flags` - and by the functions
-/// it calls.
+/// it calls, its `converted` among them, written from [`TexelStep::IN_ORDER`].
 fn texel_conversion_wgsl() -> String {
     let constants = |names: &mut dyn Iterator<Item = &str>| -> String {
         names
@@ -783,54 +782,51 @@ fn texel_conversion_wgsl() -> String {
         + &constants(&mut READING_FLAGS.into_iter())
         + &encoding_conversion_wgsl()
         + &luminance_wgsl()
+        + &converted_wgsl()
         + include_str!("texel_conversion.wgsl")
 }
 
-/// The WGSL functions converting a value between two encodings of its kind,
+/// `fn converted(texel, steps, params, is_after_filtering) -> vec4<f32>`:
+/// each step whose flag `steps` sets, in their order, each by the call
+/// [`TexelStep::wgsl_applied_to`] writes, and the filtered texel read
+/// (`apply_reading`) where [`TexelStep::IN_ORDER`] says.
+fn converted_wgsl() -> String {
+    let mut steps = String::new();
+    for step in TexelStep::IN_ORDER {
+        if step == TexelStep::ToNits {
+            steps += r"
+    if (is_after_filtering) {
+        texel = vec4<f32>(apply_reading(texel.rgb, params), texel.a);
+    }";
+        }
+        steps += &format!(
+            r"
+    if ((steps & {}) != 0u) {{
+        texel = {};
+    }}",
+            step.flag_name(),
+            step.wgsl_applied_to("texel", "params.backdrop.rgb")
+        );
+    }
+    format!(
+        r"
+fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, is_after_filtering: bool) -> vec4<f32> {{
+    var texel = texel_in;{steps}
+    return texel;
+}}
+"
+    )
+}
+
+/// The WGSL functions converting a texel between two encodings of its kind,
 /// one per step: `encoding_conversion.wgsl`'s, which an image's conversion
-/// and [`TexelConversion::wgsl_applied_to`] call, and an angle's between
-/// units, which [`wgsl_angle_converted`] calls.
+/// and [`TexelConversion::wgsl_applied_to`] call.
 pub fn encoding_conversion_wgsl() -> String {
     format!("const REFERENCE_WHITE_IN_NITS: f32 = {REFERENCE_WHITE_IN_NITS:?};\n")
         + &format!(
             "const MAX_UNBOUNDED_STRAIGHT_CHANNEL: f32 = {MAX_UNBOUNDED_STRAIGHT_CHANNEL:?};\n"
         )
         + include_str!("encoding_conversion.wgsl")
-        + &angle_conversion_wgsl()
-}
-
-/// The WGSL converting the `f32` `angle` from `from` into `to`, calling the
-/// function of [`encoding_conversion_wgsl`] that does: nothing in one unit.
-pub fn wgsl_angle_converted(angle: &str, from: AngleUnit, to: AngleUnit) -> String {
-    if from == to {
-        return angle.to_owned();
-    }
-    format!("{}({angle})", angle_conversion_function(from, to))
-}
-
-/// `angle_<to>_from_<from>(angle: f32) -> f32` between every two units, by
-/// the factor [`AngleUnit::converted`] multiplies by on the CPU.
-fn angle_conversion_wgsl() -> String {
-    AngleUnit::iter()
-        .flat_map(|from| AngleUnit::iter().map(move |to| (from, to)))
-        .filter(|(from, to)| from != to)
-        .map(|(from, to)| {
-            format!(
-                "fn {}(angle: f32) -> f32 {{ return angle * {:?}; }}\n",
-                angle_conversion_function(from, to),
-                from.converted(1., to) as f32
-            )
-        })
-        .collect()
-}
-
-fn angle_conversion_function(from: AngleUnit, to: AngleUnit) -> String {
-    let name = |unit| match unit {
-        AngleUnit::Radians => "radians",
-        AngleUnit::Degrees => "degrees",
-        AngleUnit::Turns => "turns",
-    };
-    format!("angle_{}_from_{}", name(to), name(from))
 }
 
 /// The WGSL function `luminance(rgb: vec3<f32>) -> f32`, the luminance of a linear colour
@@ -847,53 +843,55 @@ mod tests {
     use super::*;
     use slots::{CoordinateSpace, NormalizedWidth};
 
-    /// The shader applies every step the Rust sets, under the name of the
-    /// constant written for its flag, in the order the Rust applies them,
-    /// each by the call the Rust writes for a value converted outside an
-    /// image.
+    /// Every step converts a texel on the GPU as on the CPU, by the
+    /// function a value's conversion calls and through the flag an image's
+    /// conversion sets: over light at alpha 0, an overshoot, a direction.
     #[test]
-    fn the_shader_applies_every_step_as_the_rust_does() {
-        let shader = include_str!("texel_conversion.wgsl");
-        let mut previous = 0;
-        for step in TexelStep::IN_ORDER {
-            let name = step.flag_name();
-            let position = shader
-                .find(&format!("(steps & {name})"))
-                .unwrap_or_else(|| panic!("texel_conversion.wgsl applies no step {name}"));
-            assert!(position > previous, "{name} applied out of its order");
-            previous = position;
-            let call = step.wgsl_applied_to("texel", "params.backdrop.rgb");
-            assert!(
-                shader[position..].contains(&format!("texel = {call};")),
-                "{name} is not applied by {call}"
-            );
-        }
-        for name in READING_FLAGS {
-            assert!(
-                shader.contains(&format!("(steps & {name})")),
-                "texel_conversion.wgsl applies no step {name}"
-            );
-        }
+    fn every_step_is_applied_on_the_gpu_as_on_the_cpu() {
         assert!(
             TexelStep::IN_ORDER.len() <= 16,
             "a step's flag is one of the low sixteen bits"
         );
-    }
-
-    /// Every conversion between two angle units calls a function the WGSL
-    /// defines.
-    #[test]
-    fn every_angle_conversion_is_defined() {
-        let wgsl = encoding_conversion_wgsl();
-        for from in AngleUnit::iter() {
-            for to in AngleUnit::iter() {
-                let converted = wgsl_angle_converted("angle", from, to);
-                if from == to {
-                    assert_eq!(converted, "angle");
-                    continue;
+        let texels = vec![
+            [0.5, 0.25, 1.0, 1.0],
+            [0.3, 0.6, 0.9, 0.0],
+            [2.5, 0.4, 0.1, 0.5],
+            [0.0, 0.0, 0.0, 0.0],
+            [-0.5, 0.2, 0.8, 0.7],
+        ];
+        let backdrop = [0.25, 0.5, 0.75];
+        let [red, green, blue] = backdrop;
+        let backdrop_wgsl = format!("vec3<f32>({red:?}, {green:?}, {blue:?})");
+        let params = format!(
+            "TexelParams(vec4<f32>({backdrop_wgsl}, 1.0), vec4<f32>(0.0), vec4<f32>(0.0), 0u)"
+        );
+        let runtime = crate::Runtime::new_headless().unwrap();
+        for (bit, step) in TexelStep::IN_ORDER.into_iter().enumerate() {
+            let on_the_cpu: Vec<[f32; 4]> = texels
+                .iter()
+                .map(|texel| step.applied_to(*texel, backdrop))
+                .collect();
+            let by_its_function = crate::buffer_data::mapped_on_gpu(
+                &runtime,
+                &texel_conversion_wgsl(),
+                &step.wgsl_applied_to("source[index]", &backdrop_wgsl),
+                &texels,
+            );
+            let by_its_flag = crate::buffer_data::mapped_on_gpu(
+                &runtime,
+                &texel_conversion_wgsl(),
+                &format!("per_texel(source[index], {}u, {params})", 1u32 << bit),
+                &texels,
+            );
+            for on_the_gpu in [by_its_function, by_its_flag] {
+                for (gpu, cpu) in on_the_gpu.iter().zip(&on_the_cpu) {
+                    for (gpu, cpu) in gpu.iter().zip(cpu) {
+                        assert!(
+                            (gpu - cpu).abs() <= 1e-3 * cpu.abs().max(1.),
+                            "{step:?}: {gpu:?} on the GPU, {cpu:?} on the CPU"
+                        );
+                    }
                 }
-                let function = converted.trim_end_matches("(angle)");
-                assert!(wgsl.contains(&format!("fn {function}(")), "{converted}");
             }
         }
     }

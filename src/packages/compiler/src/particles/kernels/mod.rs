@@ -24,11 +24,10 @@ use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::wgsl_composer::{PartNames, WgslComposer, WrittenNames};
 use runtime::UiNodePath;
-use runtime::gpu::texel_conversion::{
-    TexelConversion, encoding_conversion_wgsl, wgsl_angle_converted,
-};
+use runtime::gpu::encoding_conversion::EncodingConversion;
+use runtime::gpu::texel_conversion::encoding_conversion_wgsl;
 use runtime::operations::prelude::DtyCount;
-use slots::{Accepts, ColorLosses, ElementRole, Encoding, InputSlot, SlotId};
+use slots::{Accepts, ElementRole, Encoding, InputSlot, SlotId};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroU32;
 use strum::IntoEnumIterator;
@@ -1639,21 +1638,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 /// a colour's space and alpha, an angle's unit - by the runtime's functions, which every kernel's
 /// prelude declares (`encoding_conversion_wgsl`), as an image's texels are.
 fn converted_wgsl(value: &str, from: &Encoding, to: &Encoding) -> Result<String> {
-    if from == to {
-        return Ok(value.to_owned());
-    }
-    match (from, to) {
-        (Encoding::Color { .. }, Encoding::Color { .. }) => {
-            TexelConversion::between(from, to, ColorLosses::default())?.wgsl_applied_to(value)
-        }
-        (
-            Encoding::Angle { unit: from, .. } | Encoding::Rotation2D { unit: from, .. },
-            Encoding::Angle { unit: to, .. } | Encoding::Rotation2D { unit: to, .. },
-        ) => Ok(wgsl_angle_converted(value, *from, *to)),
-        _ => Err(internal_error!(
-            "a particle attribute of {from:?} converted into {to:?}"
-        )),
-    }
+    EncodingConversion::between(from, to)?.wgsl(value)
 }
 
 /// Whose neighbours a traversal walks: the particle whose slot the variable `slot_variable`

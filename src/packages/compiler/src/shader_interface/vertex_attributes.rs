@@ -5,7 +5,7 @@
 //! follow from their declared types.
 
 use super::reflect::{VertexAttribute, reflect_vertex_attributes};
-use crate::uniform_field::glsl_type_of;
+use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::VertexBufferLayoutDesc;
 use runtime::operations::wgpu;
 use slots::Encoding;
@@ -42,10 +42,13 @@ impl VertexAttributes {
             return Err(internal_error!("one name resolves to one attribute"));
         };
         let attribute = &mut self.0[index];
-        let (declared, reflected) = (glsl_type_of(encoding)?, glsl_type_of(attribute.encoding)?);
-        if declared != reflected {
+        let (declared, reflected) = (
+            ShaderType::of(&encoding),
+            ShaderType::of(&attribute.encoding),
+        );
+        if declared.is_none() || declared != reflected {
             return Err(internal_error!(
-                "the '{name}' vertex attribute is declared a {declared}, but the shader reads a {reflected}"
+                "the '{name}' vertex attribute is declared a {declared:?}, but the shader reads a {reflected:?}"
             ));
         }
         attribute.encoding = encoding;
