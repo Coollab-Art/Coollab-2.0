@@ -3,7 +3,7 @@
 //! as a sprite and as a glow), and a renderer stays a scene drawing a Table, knowing no index list
 //! (`285-Particle Filters and Several Renderers.md`).
 
-use super::bindings::{Access, Bindings, connect_array, declare_elements};
+use super::bindings::{Access, Bindings, declare_and_connect_array, declare_elements};
 use super::filter::{CONDITION, source_test};
 use super::shape::{shape_member, shape_member_contract, shape_member_of};
 use super::{
@@ -162,7 +162,7 @@ pub(super) fn drawn_particles(
             let particles_column = kernel.binding(&particles_binding(&id))?;
             let drawn_column = kernel.binding(&drawn_binding(&id))?;
             declare_elements(&mut pass, [(drawn_column, *encoding)])?;
-            connect_array(&mut pass, particles_column, *encoding, member)?;
+            declare_and_connect_array(&mut pass, particles_column, *encoding, member)?;
             // Written up to the count it counts.
             let zeroed = {
                 let zeroed = DtnZeroedBuffer::new(*encoding, BufferLengthSlot::count(rows))?;

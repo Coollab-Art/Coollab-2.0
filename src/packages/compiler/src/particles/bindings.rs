@@ -1,8 +1,9 @@
+use super::roles::read_encoding_of_column;
 use crate::gpu_helpers::{DtnAllInOneComputePass, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::shader_interface::shader_layout_of;
 use runtime::operations::prelude::DataType;
-use slots::{Encoding, FloatWidth, SlotType, TypeKind};
+use slots::{Encoding, SlotType};
 use utils::Result;
 
 /// The resources a generated shader declares, all in group 0, each at the binding after the one
@@ -77,7 +78,7 @@ pub(super) fn declare_elements<'a>(
 /// `element` - or, for a column of numbers where `element` is what a number stands for (an
 /// opacity, a duration in seconds, a 2D rotation in radians: a CSV's columns), as numbers, read as
 /// they are (`column_read_encoding`).
-pub(super) fn connect_array(
+pub(super) fn declare_and_connect_array(
     pass: &mut DtnAllInOneComputePass,
     name: &str,
     element: Encoding,
@@ -87,15 +88,17 @@ pub(super) fn connect_array(
         DataType::Slot(slot_type) => slot_type.column_type().cloned(),
         DataType::Plumbing { .. } | DataType::AnyImage { .. } => None,
     };
+    let read_as = column
+        .as_ref()
+        .and_then(|column| read_encoding_of_column(*column.kind(), element))
+        .unwrap_or(element);
     match column {
-        Some(column) if column.kind() == &TypeKind::Number && element.holds_plain_numbers() => {
-            pass.declare_storage_element(name, Encoding::Number(FloatWidth::F32))?;
-        }
         // A colour without alpha, which gains one of 1 where it is bound.
-        Some(column) if column.kind() == &element.kind() && !column.wrappers().with_alpha => {
-            pass.declare_storage_column(name, element, SlotType::Simple(column))?;
+        Some(column) if read_as == element && !column.wrappers().with_alpha => {
+            let (interface, inputs) = pass.interface_and_inputs();
+            interface.declare_storage_element(inputs, name, element, SlotType::Simple(column))?;
         }
-        _ => pass.declare_storage_element(name, element)?,
+        _ => pass.declare_storage_element(name, read_as)?,
     }
     pass.input_pin(name)?.connect(buffer)
 }

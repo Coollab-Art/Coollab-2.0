@@ -33,18 +33,19 @@ use crate::pin::{
 };
 use crate::table::DtnRowCount;
 use runtime::UiNodePath;
+use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
 use slots::prelude::FrequencyValue;
 use slots::{
     Accepts, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, Role, SimpleType, SlotId, SlotType, Table, TypeKind,
+    OutputSlotContract, Produces, Role, Shape, SimpleType, SlotId, SlotType, Table, TypeKind,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::sync::Arc;
 use strum::IntoEnumIterator;
-use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// A rule placed in a system: by the UiNode placing it, with the roles whose `drive_<role>`
 /// toggle is off and the particles its stages run on.
@@ -606,12 +607,12 @@ impl DtnParticleSystem {
             .map(|output| {
                 // Each column in the encoding its contract says: an attribute's storage, a
                 // column forwarded from a Table known at runtime only.
-                let mut spec = OutputPinSpec::new(
+                OutputPinSpec::new(
                     output.contract.id.as_str(),
                     DataType::Slot(output.contract.slot_type()),
-                );
-                spec.produces = output.contract.leaf_produces();
-                spec.with_part_produces(|_| slots::Produces::AtRuntime)
+                )
+                .with_produces(output.contract.leaf_produces())
+                .with_part_produces(|_| slots::Produces::AtRuntime)
             })
             .collect()
     }
@@ -1353,7 +1354,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         match column {
             AttributeColumn::State(id) => states.push((
                 attribute.key.clone(),
-                BufferState::new(*id, attribute.encoding, seed, &seed_arguments, &state_ids)?,
+                buffer_state(*id, attribute.encoding, seed, &seed_arguments, &state_ids)?,
             )),
             AttributeColumn::Seeded => {
                 let mut seed = seed;
@@ -1382,7 +1383,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
                     let (_, state) = (states.iter())
                         .find(|(state_key, _)| state_key == key)
                         .with_internal_context(|| format!("{key:?} has no state"))?;
-                    state.read(graph, steps_ago)
+                    Ok(state.read(graph, steps_ago))
                 }
             }
         };
@@ -1414,7 +1415,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
             },
         )?;
         for (key, state) in &states {
-            state.write(&mut graph, attribute_buffer(&attributes, key)?)?;
+            state.write(&mut graph, attribute_buffer(&attributes, key)?);
         }
     }
 
@@ -1696,123 +1697,30 @@ fn seed_graph(
     Ok(graph)
 }
 
-/// A buffer state, of the static type its encoding's kind gives.
-pub(super) enum BufferState {
-    Number(StateSpec<DtyBuffer<DtyNumber>>),
-    Integer(StateSpec<DtyBuffer<DtyInteger>>),
-    Vector2(StateSpec<DtyBuffer<DtyVector2>>),
-    Vector4(StateSpec<DtyBuffer<DtyVector4>>),
-    Color(StateSpec<DtyBuffer<DtyColor>>),
-    Normalized(StateSpec<DtyBuffer<DtyNormalized>>),
-    Duration(StateSpec<DtyBuffer<DtyDuration>>),
-    Rotation2D(StateSpec<DtyBuffer<DtyRotation2D>>),
-}
-
-impl BufferState {
-    /// Seeded by `seed`, called with `arguments`, together with the states
-    /// `seeded_together_with` (`StateSpec::seeded_together_with`).
-    pub(super) fn new(
-        id: StateId,
-        encoding: Encoding,
-        seed: DataGraph,
-        arguments: &[(String, OutputPin<TypedAtConstruction>)],
-        seeded_together_with: &[StateId],
-    ) -> Result<Self> {
-        let arguments: Vec<_> = arguments.iter().map(|(_, pin)| pin.clone()).collect();
-        // One step back is all the update reads.
-        let depth = NonZeroUsize::MIN;
-        let together = seeded_together_with;
-        Ok(match encoding.kind() {
-            TypeKind::Number => Self::Number(
-                StateSpec::with_seed_arguments(id, depth, seed, arguments)
-                    .seeded_together_with(together),
-            ),
-            TypeKind::Integer => Self::Integer(
-                StateSpec::with_seed_arguments(id, depth, seed, arguments)
-                    .seeded_together_with(together),
-            ),
-            TypeKind::Vector2 => Self::Vector2(
-                StateSpec::with_seed_arguments(id, depth, seed, arguments)
-                    .seeded_together_with(together),
-            ),
-            TypeKind::Vector4 => Self::Vector4(
-                StateSpec::with_seed_arguments(id, depth, seed, arguments)
-                    .seeded_together_with(together),
-            ),
-            TypeKind::Color => Self::Color(
-                StateSpec::with_seed_arguments(id, depth, seed, arguments)
-                    .seeded_together_with(together),
-            ),
-            TypeKind::Normalized => Self::Normalized(
-                StateSpec::with_seed_arguments(id, depth, seed, arguments)
-                    .seeded_together_with(together),
-            ),
-            TypeKind::Duration => Self::Duration(
-                StateSpec::with_seed_arguments(id, depth, seed, arguments)
-                    .seeded_together_with(together),
-            ),
-            TypeKind::Rotation2D => Self::Rotation2D(
-                StateSpec::with_seed_arguments(id, depth, seed, arguments)
-                    .seeded_together_with(together),
-            ),
-            // TODO(Particles) a 3D system's `vec3` attributes: a storage array of them is padded,
-            // which no buffer stores (`reflect_storage_element`).
-            kind => {
-                return Err(unsupported_error!(
-                    "a particle attribute of kind {kind:?} in a state"
-                ));
-            }
-        })
-    }
-
-    #[cfg(test)]
-    pub(super) fn id(&self) -> StateId {
-        match self {
-            Self::Number(spec) => spec.id,
-            Self::Integer(spec) => spec.id,
-            Self::Vector2(spec) => spec.id,
-            Self::Vector4(spec) => spec.id,
-            Self::Color(spec) => spec.id,
-            Self::Normalized(spec) => spec.id,
-            Self::Duration(spec) => spec.id,
-            Self::Rotation2D(spec) => spec.id,
-        }
-    }
-
-    pub(super) fn read(
-        &self,
-        graph: &mut DataGraph,
-        steps_ago: i64,
-    ) -> Result<OutputPin<TypedAtConstruction>> {
-        Ok(match self {
-            Self::Number(spec) => spec.read(graph, steps_ago).into_output_pin(),
-            Self::Integer(spec) => spec.read(graph, steps_ago).into_output_pin(),
-            Self::Vector2(spec) => spec.read(graph, steps_ago).into_output_pin(),
-            Self::Vector4(spec) => spec.read(graph, steps_ago).into_output_pin(),
-            Self::Color(spec) => spec.read(graph, steps_ago).into_output_pin(),
-            Self::Normalized(spec) => spec.read(graph, steps_ago).into_output_pin(),
-            Self::Duration(spec) => spec.read(graph, steps_ago).into_output_pin(),
-            Self::Rotation2D(spec) => spec.read(graph, steps_ago).into_output_pin(),
-        })
-    }
-
-    pub(super) fn write(
-        &self,
-        graph: &mut DataGraph,
-        next: OutputPin<TypedAtConstruction>,
-    ) -> Result<()> {
-        match self {
-            Self::Number(spec) => spec.write(graph, next.try_typed()?),
-            Self::Integer(spec) => spec.write(graph, next.try_typed()?),
-            Self::Vector2(spec) => spec.write(graph, next.try_typed()?),
-            Self::Vector4(spec) => spec.write(graph, next.try_typed()?),
-            Self::Color(spec) => spec.write(graph, next.try_typed()?),
-            Self::Normalized(spec) => spec.write(graph, next.try_typed()?),
-            Self::Duration(spec) => spec.write(graph, next.try_typed()?),
-            Self::Rotation2D(spec) => spec.write(graph, next.try_typed()?),
-        }
-        Ok(())
-    }
+/// A buffer state of `encoding`'s elements, seeded by `seed`, called with `arguments`, together
+/// with the states `seeded_together_with` (`StateSpecOfEncoding::seeded_together_with`).
+pub(super) fn buffer_state(
+    id: StateId,
+    encoding: Encoding,
+    seed: DataGraph,
+    arguments: &[(String, OutputPin<TypedAtConstruction>)],
+    seeded_together_with: &[StateId],
+) -> Result<StateSpecOfEncoding> {
+    // TODO(Particles) a 3D system's `vec3` attributes: a storage array of them is padded, which no
+    // buffer stores (`reflect_storage_element`).
+    buffer_element_size_in_bytes(&encoding).context("a particle attribute in a state")?;
+    let arguments = arguments.iter().map(|(_, pin)| pin.clone()).collect();
+    // One step back is all the update reads.
+    let depth = NonZeroUsize::MIN;
+    Ok(StateSpecOfEncoding::with_seed_arguments(
+        id,
+        depth,
+        encoding,
+        Shape::Buffer,
+        seed,
+        arguments,
+    )
+    .seeded_together_with(seeded_together_with))
 }
 
 #[cfg(test)]

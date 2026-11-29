@@ -72,3 +72,16 @@ impl DtnStateWriteDyn {
         vec![]
     }
 }
+
+impl TypedDataNode for DtnStateWriteDyn {
+    type Outputs = ();
+    fn expand_into(self, graph: &mut IrGraph) {
+        graph.add_atomic(self)
+    }
+}
+
+impl IntoIrNode for DtnStateWriteDyn {
+    fn into_node(self) -> IrNode {
+        IrNode::StateWrite(self)
+    }
+}

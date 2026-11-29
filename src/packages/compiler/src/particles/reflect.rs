@@ -338,14 +338,11 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
     let stages = first.stages.clone();
     let neighbors = first.neighbors.clone();
     let names_shape = first.names_shape;
-    let attributes = (source.attributes.iter())
-        .filter(|declaration| declaration.role().is_none())
+    let (declared_roles, custom): (Vec<DeclaredAttribute>, Vec<DeclaredAttribute>) =
+        (source.attributes.iter().cloned()).partition(|declaration| declaration.role().is_some());
+    let attributes = (custom.iter())
         .map(|declaration| custom_attribute(declaration, &supported))
         .collect::<Result<_>>()?;
-    let declared_roles: Vec<DeclaredAttribute> = (source.attributes.iter())
-        .filter(|declaration| declaration.role().is_some())
-        .cloned()
-        .collect();
     let names = |role: ElementRole| {
         (stages.iter())
             .flat_map(|stage| stage.input.iter().chain(&stage.output))

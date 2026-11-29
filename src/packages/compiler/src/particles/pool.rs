@@ -23,7 +23,7 @@ use super::kernels::{
 };
 use super::shape::{shape_member, shape_member_contract};
 use super::system::{
-    AttributeBuffers, BufferState, PoolTableSpawner, RuleArguments, add_update, attribute_buffer,
+    AttributeBuffers, PoolTableSpawner, RuleArguments, add_update, attribute_buffer, buffer_state,
     connect_random_seeds, rule_argument, seconds, takes_field,
 };
 use super::system_plan::sorted;
@@ -450,9 +450,9 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     };
 
     // Grows, if it must.
-    let grown = |graph: &mut DataGraph, state: &BufferState, encoding| -> Result<_> {
+    let grown = |graph: &mut DataGraph, state: &StateSpecOfEncoding, encoding| -> Result<_> {
         let mut grow = DtnGrowBuffer::new(encoding)?;
-        grow.buffer.connect(state.read(graph, 1)?)?;
+        grow.buffer.connect(state.read(graph, 1))?;
         grow.capacity.connect(capacity);
         Ok(graph.add_node(grow))
     };
@@ -498,7 +498,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
         emit.input_pin(DEAD)?.connect(dead.clone())?;
         emit.input_pin(DEAD_COUNT)?.connect(dead_count)?;
         emit.input_pin(COUNTERS)?
-            .connect(states.counters.read(&mut graph, 1)?)?;
+            .connect(states.counters.read(&mut graph, 1))?;
         emit.input_pin(DEATHS_COUNT)?
             .connect(states.deaths_count.read(&mut graph, 1))?;
         emit.declare_uniform_field(FRAME_START, Encoding::Event(BoolWidth::U32), None)?;
@@ -519,7 +519,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
         graph.add_node(emit)
     };
     let counters = emit.output_pin_named(COUNTERS)?;
-    states.counters.write(&mut graph, counters.clone())?;
+    states.counters.write(&mut graph, counters.clone());
     for (index, birth) in spawner_births(parts.plan).iter().enumerate() {
         let kernel = spawn_kernel(parts.source, parts.plan, index)?;
         let births = emit.output_pin_named(&births_binding(index))?;
@@ -631,7 +631,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     };
     states
         .alive
-        .write(&mut graph, update.output_pin_named(NEXT_ALIVE)?)?;
+        .write(&mut graph, update.output_pin_named(NEXT_ALIVE)?);
     states.alive_count.write(
         &mut graph,
         update.output_pin_named(NEXT_ALIVE_COUNT)?.try_typed()?,
@@ -654,16 +654,16 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
             emit.output_pin_named(DEATHS_COUNT)?,
         )
     };
-    states.dead.write(&mut graph, dead)?;
+    states.dead.write(&mut graph, dead);
     states.dead_count.write(&mut graph, dead_count.try_typed()?);
     states
         .deaths_count
         .write(&mut graph, deaths_count.try_typed()?);
     for ((_, (_, state)), (_, buffer)) in states.deaths.iter().zip(&deaths) {
-        state.write(&mut graph, buffer.clone())?;
+        state.write(&mut graph, buffer.clone());
     }
     for (key, (_, state)) in &states.attributes {
-        state.write(&mut graph, attribute_buffer(&attributes, key)?)?;
+        state.write(&mut graph, attribute_buffer(&attributes, key)?);
     }
 
     // The output half.
@@ -672,7 +672,7 @@ fn pool_step_graph(parts: &PoolParts, interface: &Interface) -> Result<DataGraph
     graph.add_output("particles", particles.clone());
     let deaths = deaths_table_output(&mut graph, parts, &states)?;
     graph.add_output(DEATHS_OUTPUT, deaths);
-    let counters = states.counters.read(&mut graph, 0)?;
+    let counters = states.counters.read(&mut graph, 0);
     graph.add_output(COUNTERS_OUTPUT, counters);
     let output_table = pool_output_table(parts.plan, parts.source.dimension)?;
     for (index, filter) in parts.renderer_filters.iter().enumerate() {
@@ -711,7 +711,7 @@ fn particle_table_output(
     Option<OutputPin<TypedAtConstruction>>,
 )> {
     let alive_count = states.alive_count.read(graph, 0);
-    let alive = states.alive.read(graph, 0)?;
+    let alive = states.alive.read(graph, 0);
     let output_table = pool_output_table(parts.plan, parts.source.dimension)?;
     let source = (parts.plan.stored(&AttributeKey::Source))
         .map(|attribute| (attribute.key.clone(), attribute.encoding));
@@ -732,7 +732,7 @@ fn particle_table_output(
             .chain(source.map(|source| (source, None)))
             .unzip();
     let gather_kernel = gather_kernel(&gathered, &sorted(&parts.source.rules))?;
-    let state_of = |key: &AttributeKey| -> Result<&BufferState> {
+    let state_of = |key: &AttributeKey| -> Result<&StateSpecOfEncoding> {
         let (_, (_, state)) = (states.attributes.iter())
             .find(|(stored, _)| stored == key)
             .with_internal_context(|| format!("{key:?} has no state"))?;
@@ -759,7 +759,7 @@ fn particle_table_output(
         };
         for ((key, encoding), (_, attribute, column)) in gathered.iter().zip(&gather_kernel.columns)
         {
-            let read = state_of(key)?.read(graph, 0)?;
+            let read = state_of(key)?.read(graph, 0);
             declare_elements(
                 &mut gather,
                 [
@@ -810,7 +810,7 @@ fn deaths_table_output(
         copy.input_pin(COPIED_COUNT)?
             .connect(constant_count(graph, 0))?;
         for (role, (encoding, state)) in &states.deaths {
-            let deaths = state.read(graph, 0)?;
+            let deaths = state.read(graph, 0);
             // Written up to the count of the deaths copied, which counts it.
             let copied = graph.add_node(DtnUninitializedBuffer::new(
                 *encoding,
@@ -928,15 +928,15 @@ impl FrameStates {
 /// place among the others, so a recompile keeps those it still has. Its capacity is its buffers',
 /// never kept apart from them, so no failed step can leave the two disagreeing.
 struct StepStates {
-    counters: BufferState,
+    counters: StateSpecOfEncoding,
     /// The slots of its living particles, and their count.
-    alive: BufferState,
+    alive: StateSpecOfEncoding,
     alive_count: StateSpec<DtyCount>,
     /// Its free slots, a stack, and their count.
-    dead: BufferState,
+    dead: StateSpecOfEncoding,
     dead_count: StateSpec<DtyCount>,
     /// Each stored attribute's slots.
-    attributes: Vec<(AttributeKey, (Encoding, BufferState))>,
+    attributes: Vec<(AttributeKey, (Encoding, StateSpecOfEncoding))>,
     /// The frame's deaths so far, each stored role's column - as many as it has slots, which
     /// bounds the deaths of a frame stepping once - and their count, which a frame's first step
     /// empties.
@@ -944,7 +944,7 @@ struct StepStates {
     // stored role, an atomic append in every kill, the copy pass: a particle scene is compiled
     // once and shared, so whether a placement reads its deaths is not known when compiling it
     // (`283-Spawn from Table and Deaths Table.md`).
-    deaths: Vec<(ElementRole, (Encoding, BufferState))>,
+    deaths: Vec<(ElementRole, (Encoding, StateSpecOfEncoding))>,
     deaths_count: StateSpec<DtyCount>,
 }
 
@@ -958,7 +958,7 @@ impl StepStates {
             graph.set_output(count);
             graph
         };
-        let buffer = |id, encoding, length| -> Result<BufferState> {
+        let buffer = |id, encoding, length| -> Result<StateSpecOfEncoding> {
             let mut graph = DataGraph::new();
             let zeroed = {
                 let zeroed = DtnZeroedBuffer::new(
@@ -968,7 +968,7 @@ impl StepStates {
                 graph.add_node(zeroed)
             };
             graph.set_output(zeroed);
-            BufferState::new(id, encoding, graph, &[], &[])
+            buffer_state(id, encoding, graph, &[], &[])
         };
         let depth = NonZeroUsize::MIN;
         let counters_length = counters_len(spawner_births(plan).len()) as i64;

@@ -1,12 +1,12 @@
+use super::state_spec::steps_ago_pin;
 use super::{StateSpec, StateSpecDyn};
-use crate::data_graph::{DataNode, TypedDataNode};
+use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::EditingSpec;
-use slots::prelude::{IntegerValue, Value};
+use slots::Produces;
 
 /// Outputs the value `state` had `steps_ago` steps back, or on a miss its
 /// seed (`StateDeclaration::seed`). In what feeds what a step changes - a
@@ -32,16 +32,7 @@ impl<T: WithDataType> DtnStateRead<T> {
             seed_arguments: state.seed_argument_pins(),
             role_inputs: forwarded_role_inputs([&state.seed]),
         });
-        // Below 0 nothing is in the past, and past the depth nothing is
-        // kept; 0 is refused in what feeds what a step changes, which only
-        // the runtime knows. The runtime guards all three - a stored value can
-        // drive the pin past whatever the editor allows - and treats a bad
-        // value as a miss.
-        let depth = state.history_depth.get() as f64;
-        node.steps_ago = node
-            .steps_ago
-            .with_default(Value::Integer(IntegerValue(1)))
-            .with_editing_spec(EditingSpec::of_soft_range(0.0, depth));
+        node.steps_ago = steps_ago_pin(state.history_depth);
         node
     }
 
@@ -50,7 +41,7 @@ impl<T: WithDataType> DtnStateRead<T> {
         // What was written into it, its seed or a step's.
         vec![
             OutputPinSpec::new("output", T::data_type())
-                .with_part_produces(|_| slots::Produces::AtRuntime),
+                .with_part_produces(|_| Produces::AtRuntime),
         ]
     }
 }
@@ -87,10 +78,34 @@ pub struct DtnStateReadDyn {
 impl DtnStateReadDyn {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        // What was written into it, its seed or a step's.
+        // What was written into it, its seed or a step's: in the encoding
+        // its write converts into, where its builder knows it.
+        let produces = self
+            .state
+            .stored_as
+            .map_or(Produces::AtRuntime, Produces::Fixed);
         vec![
             OutputPinSpec::new("output", self.state.data_type.clone())
-                .with_part_produces(|_| slots::Produces::AtRuntime),
+                .with_part_produces(|_| produces.clone()),
         ]
+    }
+}
+
+impl DynOutputNode for DtnStateReadDyn {
+    fn data_type(&self) -> DataType {
+        self.state.data_type.clone()
+    }
+}
+
+impl TypedDataNode for DtnStateReadDyn {
+    type Outputs = OutputPin<TypedAtConstruction>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        graph.add_atomic(self)
+    }
+}
+
+impl IntoIrNode for DtnStateReadDyn {
+    fn into_node(self) -> IrNode {
+        IrNode::StateRead(self)
     }
 }

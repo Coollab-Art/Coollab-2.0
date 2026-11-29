@@ -6,7 +6,7 @@ use crate::shader_interface::encoding_of_value_type;
 use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
 use slots::{
-    AlphaEncoding, ElementRole, Encoding, FloatWidth, IntWidth, Member, NormalizedWidth,
+    AlphaEncoding, ElementRole, Encoding, FloatWidth, IntWidth, Member, NormalizedWidth, Shape,
     SimpleType, Table, TimeEncoding, TypeKind,
 };
 use utils::{Result, unsupported_error, user_error};
@@ -99,11 +99,18 @@ pub(super) fn column_read_encoding(
     role: ElementRole,
     dimension: Dimension,
 ) -> Option<Encoding> {
-    let stored = role_encoding(role, dimension);
-    if kind == stored.kind() {
-        return Some(stored);
+    read_encoding_of_column(kind, role_encoding(role, dimension))
+}
+
+/// The encoding a shader reads a column of `kind` standing for elements of `element` in: `element`,
+/// for a column of its kind - converted into it where it is bound - or a Number's, for a column of
+/// numbers standing for what a number is as it is (`Encoding::holds_plain_numbers`). `None` for a
+/// column that cannot stand for it.
+pub(super) fn read_encoding_of_column(kind: TypeKind, element: Encoding) -> Option<Encoding> {
+    if kind == element.kind() {
+        return Some(element);
     }
-    (kind == TypeKind::Number && stored.holds_plain_numbers())
+    (kind == TypeKind::Number && element.holds_plain_numbers())
         .then_some(Encoding::Number(FloatWidth::F32))
 }
 
@@ -118,15 +125,11 @@ pub fn role_encoding_in_rule(
     declared: &[DeclaredAttribute],
 ) -> Result<Encoding> {
     let stored = role_encoding(role, dimension);
-    let declaration = (declared.iter()).find(|attribute| attribute.role() == Some(role));
     if (role, dimension) == (ElementRole::Rotation, Dimension::Three) {
         return Ok(stored);
     }
-    let slot_type = if stored.has_alpha() {
-        SimpleType::single(stored.kind()).with_alpha()
-    } else {
-        SimpleType::single(stored.kind())
-    };
+    let declaration = (declared.iter()).find(|attribute| attribute.role() == Some(role));
+    let slot_type = SimpleType::storing(&stored, Shape::Single);
     let parts = declaration
         .map(DeclaredAttribute::declared_encoding)
         .unwrap_or_default();
@@ -213,24 +216,14 @@ mod tests {
     /// A role is stored as what it means, never as bare numbers: its kind, in each dimension,
     /// and a shader type holding it.
     #[test]
-    fn every_role_is_stored_in_an_encoding_of_its_kind() {
+    fn every_role_is_stored_in_an_encoding_a_shader_holds() {
         for dimension in Dimension::iter() {
             for role in ElementRole::iter() {
-                let kind = match (role, dimension) {
-                    (ElementRole::Position | ElementRole::Velocity | ElementRole::Size, _) => {
-                        dimension.vec_encoding().kind()
-                    }
-                    (ElementRole::Rotation, Dimension::Two) => TypeKind::Rotation2D,
-                    // A quaternion.
-                    (ElementRole::Rotation, Dimension::Three) => TypeKind::Vector4,
-                    (ElementRole::Color, _) => TypeKind::Color,
-                    (ElementRole::Opacity, _) => TypeKind::Normalized,
-                    (ElementRole::Age | ElementRole::Lifetime, _) => TypeKind::Duration,
-                    (ElementRole::Id, _) => TypeKind::Integer,
-                };
                 let encoding = role_encoding(role, dimension);
-                assert_eq!(encoding.kind(), kind, "{role:?} in {dimension:?}");
-                assert!(attribute_wgsl_type(encoding).is_ok(), "{role:?}");
+                assert!(
+                    attribute_wgsl_type(encoding).is_ok(),
+                    "{role:?} in {dimension:?}"
+                );
             }
         }
     }

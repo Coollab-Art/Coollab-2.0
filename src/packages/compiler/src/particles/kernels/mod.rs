@@ -3,7 +3,7 @@
 //! one storage buffer per stored attribute, one part per rule instance, and an entry point running
 //! one particle per invocation.
 
-use super::bindings::{Access, Bindings, connect_array, declare_elements};
+use super::bindings::{Access, Bindings, declare_and_connect_array, declare_elements};
 use super::filter::{CONDITION, source_test};
 use super::generated::{
     RandomSeed, RuleInputKind, built_in_functions_wgsl, parameter_stored_as, parameter_wgsl_type,
@@ -135,7 +135,7 @@ impl Kernel {
 
     /// Connects its storage array `name` on `pass` to the column `buffer`, in the encoding it
     /// declares the array holds (`elements`) - or as numbers, for a column of them playing a role
-    /// a number stands for (`connect_array`).
+    /// a number stands for (`declare_and_connect_array`).
     pub fn connect_array(
         &self,
         pass: &mut DtnAllInOneComputePass,
@@ -143,7 +143,7 @@ impl Kernel {
         buffer: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
         match (self.elements.iter()).find(|(candidate, _)| candidate == name) {
-            Some((_, element)) => connect_array(pass, name, *element, buffer),
+            Some((_, element)) => declare_and_connect_array(pass, name, *element, buffer),
             None => pass.input_pin(name)?.connect(buffer),
         }
     }
@@ -1309,10 +1309,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 let key = (attribute_key(rule, field))
                     .internal_context("every field but `force` is an attribute")?;
                 let read = self.neighbor_attribute_wgsl(&key, neighbors)?;
-                match self.stored_and_rule_encodings(rule, &key)? {
-                    Some((stored, view)) => converted_wgsl(&read, &stored, &view),
-                    None => Ok(read),
-                }
+                self.as_rule_reads(rule, &key, &read)
             }
             Field::Force => Err(internal_error!("a neighbour's `force` read")),
         }
@@ -1462,6 +1459,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         )
     }
 
+    /// `read`, a WGSL expression of `key` as it is stored, in the encoding `rule` reads it in.
+    fn as_rule_reads(&self, rule: &RuleInstance, key: &AttributeKey, read: &str) -> Result<String> {
+        match self.stored_and_rule_encodings(rule, key)? {
+            Some((stored, in_rule)) => converted_wgsl(read, &stored, &in_rule),
+            None => Ok(read.to_owned()),
+        }
+    }
+
     /// The encodings `key` is stored in and `rule` reads and writes it in, when they differ: a role
     /// it declares another encoding of (`ReflectedRule::role_encoding_in_rule`). `None` where they are one.
     /// Per rule, never one hidden working encoding: see `305-Every Encoding Declared.md`.
@@ -1587,10 +1592,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                     let key = (attribute_key(rule, field))
                         .internal_context("every field but `force` is an attribute")?;
                     let read = self.attribute_read_wgsl(&key)?;
-                    match self.stored_and_rule_encodings(rule, &key)? {
-                        Some((stored, view)) => converted_wgsl(&read, &stored, &view),
-                        None => Ok(read),
-                    }
+                    self.as_rule_reads(rule, &key, &read)
                 }
             })
             .collect()

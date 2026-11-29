@@ -14,7 +14,9 @@ use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
 use slots::{BoolWidth, Encoding, FloatWidth, InputSlot, NormalizedWidth, Shape, SlotType};
-use utils::{OptionExt, Result, ResultExt, stable_hash, unsupported_error, user_error};
+use utils::{
+    OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
+};
 
 /// The built-in every random draw of rule code goes through, itself or through another built-in
 /// or a helper: a stage calling it draws from its random stream.
@@ -365,14 +367,19 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>>
     })
 }
 
-/// The encoding `input`'s code reads it in, which its declaration gives what it accepts
-/// (`slots::DeclaredEncoding`).
+/// The encoding `input`'s code reads it in: the one its declaration has it accept
+/// (`slots::DeclaredEncoding`), which a value is converted into on its way, by the uniform write.
 fn read_encoding(input: &InputSlot) -> Result<Encoding> {
     let id = &input.contract.id;
-    (input.contract.simple())
+    let listed = (input.contract.simple())
         .and_then(|simple| simple.accepts.listed(simple.slot_type.kind()))
-        .and_then(|listed| listed.first().copied())
-        .with_internal_context(|| format!("the input `{id}` accepts no encoding of its kind"))
+        .unwrap_or_default();
+    match listed[..] {
+        [read_as] => Ok(read_as),
+        _ => Err(internal_error!(
+            "the input `{id}` accepts {listed:?}, not the one encoding its code reads it in"
+        )),
+    }
 }
 
 /// The WGSL type `input`'s code reads it as, and a literal of its default in the encoding it

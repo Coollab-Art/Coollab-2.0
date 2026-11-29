@@ -28,18 +28,7 @@ pub(crate) trait UniformFields {
     /// type cannot tell (a colour in a `vec4<f32>`): its pin, not plugged yet, then takes a column
     /// of that kind, bound converted into `element` (`ShaderInterface::declare_storage_element`).
     fn declare_storage_element(&mut self, name: &str, element: Encoding) -> Result<()> {
-        self.declare_storage_column(name, element, SlotType::column_holding(&element))
-    }
-
-    /// [`Self::declare_storage_element`], its pin taking a column of type `column`, of the
-    /// element's kind: one without alpha, for a colour bound gaining an alpha of 1.
-    fn declare_storage_column(
-        &mut self,
-        name: &str,
-        element: Encoding,
-        column: SlotType,
-    ) -> Result<()> {
         let (interface, inputs) = self.interface_and_inputs();
-        interface.declare_storage_element(inputs, name, element, column)
+        interface.declare_storage_element(inputs, name, element, SlotType::column_holding(&element))
     }
 }

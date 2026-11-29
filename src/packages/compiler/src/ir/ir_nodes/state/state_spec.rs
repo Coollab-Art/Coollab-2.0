@@ -1,11 +1,13 @@
 use crate::Callee;
 use crate::compile::BodySignature;
 use crate::data_graph::{DataGraph, ErasedDataNode};
-use crate::ir::{DtnConstant, DtnStateRead, DtnStateWrite};
+use crate::ir::{DtnConstant, DtnStateRead, DtnStateReadDyn, DtnStateWrite, DtnStateWriteDyn};
 use crate::pin::{InputPin, OutputPin, StaticPinKind, TypedAtConstruction};
+use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::prelude::IntegerValue;
+use slots::prelude::{IntegerValue, Value};
+use slots::{Accepts, EditingSpec, Encoding, Shape, SimpleType, SlotType};
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
@@ -85,21 +87,8 @@ impl<T: WithDataType> StateSpec<T> {
         }
     }
 
-    /// One pin per seed argument, wired to it: what the reads and the write
-    /// of the state carry, so codegen lowers each to what feeds it.
     pub(crate) fn seed_argument_pins(&self) -> Vec<InputPin<TypedAtConstruction>> {
-        self.seed_arguments
-            .iter()
-            .enumerate()
-            .map(|(index, argument)| {
-                // Only its key is read.
-                InputPin::new_connected(
-                    format!("seed_argument_{index}"),
-                    argument.clone(),
-                    slots::Accepts::Any,
-                )
-            })
-            .collect()
+        seed_argument_pins(&self.seed_arguments)
     }
 
     /// The spec with `T` erased to a runtime `DataType`, as the erased DataNodes
@@ -111,6 +100,7 @@ impl<T: WithDataType> StateSpec<T> {
             history_depth: self.history_depth,
             seed: self.seed,
             seeded_together_with: self.seeded_together_with,
+            stored_as: None,
         }
     }
 }
@@ -142,4 +132,115 @@ pub struct StateSpecDyn {
     pub history_depth: NonZeroUsize,
     pub seed: Callee,
     pub seeded_together_with: Vec<StateId>,
+    /// The encoding every part of it with an encoding choice is stored in,
+    /// where its builder knows it: what its write converts into, and its
+    /// reads produce. `None` holds what arrives, known at runtime only.
+    pub stored_as: Option<Encoding>,
+}
+
+/// A state of a data type known once it is built, of one encoding: a
+/// particle attribute's buffer. What [`StateSpec`] is for a static type,
+/// read and written by the erased DataNodes.
+#[derive(Debug, Clone)]
+pub struct StateSpecOfEncoding {
+    spec: StateSpecDyn,
+    seed_arguments: Vec<OutputPin<TypedAtConstruction>>,
+}
+
+impl StateSpecOfEncoding {
+    /// A state of `shape` values stored as `stored_as`, seeded as
+    /// [`StateSpec::with_seed_arguments`] is.
+    pub fn with_seed_arguments(
+        id: StateId,
+        history_depth: NonZeroUsize,
+        stored_as: Encoding,
+        shape: Shape,
+        seed: impl ErasedDataNode + 'static,
+        seed_arguments: Vec<OutputPin<TypedAtConstruction>>,
+    ) -> Self {
+        let data_type = DataType::Slot(SlotType::Simple(SimpleType::storing(&stored_as, shape)));
+        Self {
+            spec: StateSpecDyn {
+                id,
+                data_type: data_type.clone(),
+                history_depth,
+                seed: Callee::body(
+                    "a state's seed",
+                    Box::new(seed),
+                    BodySignature::plugged(
+                        seed_arguments.iter().map(OutputPin::data_type).collect(),
+                        vec![data_type],
+                    ),
+                ),
+                seeded_together_with: Vec::new(),
+                stored_as: Some(stored_as),
+            },
+            seed_arguments,
+        }
+    }
+
+    /// [`StateSpec::seeded_together_with`].
+    pub fn seeded_together_with(mut self, states: &[StateId]) -> Self {
+        let id = self.spec.id;
+        self.spec.seeded_together_with = (states.iter().copied())
+            .filter(|state| *state != id)
+            .collect();
+        self
+    }
+
+    #[cfg(test)]
+    pub fn id(&self) -> StateId {
+        self.spec.id
+    }
+
+    /// Adds to `graph` a read of the state, `steps_ago` a constant.
+    pub fn read(&self, graph: &mut DataGraph, steps_ago: i64) -> OutputPin<TypedAtConstruction> {
+        let mut steps_ago_pin = steps_ago_pin(self.spec.history_depth);
+        steps_ago_pin.connect(graph.add_node(DtnConstant::new(IntegerValue(steps_ago))));
+        graph.add_node(DtnStateReadDyn {
+            state: self.spec.clone(),
+            steps_ago: steps_ago_pin,
+            seed_arguments: seed_argument_pins(&self.seed_arguments),
+            role_inputs: forwarded_role_inputs([&self.spec.seed]),
+        })
+    }
+
+    /// Adds to `graph` the write of `next` into the state, converted into
+    /// its encoding.
+    pub fn write(&self, graph: &mut DataGraph, next: OutputPin<TypedAtConstruction>) {
+        let accepts = self.spec.stored_as.map_or(Accepts::Any, Accepts::only);
+        graph.add_node(DtnStateWriteDyn {
+            state: self.spec.clone(),
+            next: InputPin::new_connected("next", next, accepts),
+            seed_arguments: seed_argument_pins(&self.seed_arguments),
+        });
+    }
+}
+
+/// One pin per seed argument, wired to it: what the reads and the write of
+/// a state carry, so codegen lowers each to what feeds it.
+fn seed_argument_pins(
+    seed_arguments: &[OutputPin<TypedAtConstruction>],
+) -> Vec<InputPin<TypedAtConstruction>> {
+    (seed_arguments.iter().enumerate())
+        .map(|(index, argument)| {
+            // Only its key is read.
+            InputPin::new_connected(
+                format!("seed_argument_{index}"),
+                argument.clone(),
+                Accepts::Any,
+            )
+        })
+        .collect()
+}
+
+/// A read's `steps_ago`, 1 unless wired. Below 0 nothing is in the past, and
+/// past `history_depth` nothing is kept; 0 is refused in what feeds what a
+/// step changes, which only the runtime knows. The runtime guards all three
+/// - a stored value can drive the pin past whatever the editor allows - and
+/// treats a bad value as a miss.
+pub(super) fn steps_ago_pin(history_depth: NonZeroUsize) -> InputPin<DtyInteger> {
+    InputPin::new("steps_ago")
+        .with_default(Value::Integer(IntegerValue(1)))
+        .with_editing_spec(EditingSpec::of_soft_range(0.0, history_depth.get() as f64))
 }
