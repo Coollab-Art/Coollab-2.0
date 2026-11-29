@@ -277,10 +277,10 @@ fn find_closest_marker(
 
 fn color_data_to_color32(color: ColorValue) -> Color32 {
     Color32::from_rgba_unmultiplied(
-        (color.r.clamped(0.0, 1.0) * 255.0) as u8,
-        (color.g.clamped(0.0, 1.0) * 255.0) as u8,
-        (color.b.clamped(0.0, 1.0) * 255.0) as u8,
-        (color.a.clamped(0.0, 1.0) * 255.0) as u8,
+        (color.r.clamped(0.0, 1.0) * 255.0).round() as u8,
+        (color.g.clamped(0.0, 1.0) * 255.0).round() as u8,
+        (color.b.clamped(0.0, 1.0) * 255.0).round() as u8,
+        (color.a.clamped(0.0, 1.0) * 255.0).round() as u8,
     )
 }
 

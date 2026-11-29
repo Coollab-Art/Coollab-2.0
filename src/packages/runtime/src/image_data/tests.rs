@@ -161,7 +161,7 @@ fn an_image_is_converted_only_to_an_encoding_it_is_not_in() {
             .image;
         assert_eq!(converted.encoding(), &premultiplied);
         let [red, _, _, alpha] = converted.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0;
-        assert_eq!(alpha, 127);
+        assert_eq!(alpha, 128);
         assert!(red.abs_diff(alpha) <= 1);
     });
 }

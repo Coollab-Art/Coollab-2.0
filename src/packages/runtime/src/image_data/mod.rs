@@ -119,8 +119,7 @@ impl ImageData {
         let channels = color.channels();
         let encoding = Self::flat_color_encoding(color);
         let image = if encoding == Encoding::SRGB_U8_STRAIGHT {
-            // Truncated rather than rounded, as a flat colour always was.
-            let pixel = image::Rgba(channels.map(|channel| (channel * 255.) as u8));
+            let pixel = image::Rgba(channels.map(|channel| (channel * 255.).round() as u8));
             image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
                 size.width(),
                 size.height(),

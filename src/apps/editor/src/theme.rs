@@ -84,7 +84,12 @@ pub fn adjust_brightness(color: Color32, delta: f32) -> Color32 {
 }
 
 pub fn with_alpha(color: Color32, alpha: f32) -> Color32 {
-    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), (alpha * 255.0) as u8)
+    Color32::from_rgba_unmultiplied(
+        color.r(),
+        color.g(),
+        color.b(),
+        (alpha * 255.0).round() as u8,
+    )
 }
 
 /// Sets both colors (from `theme`'s palette) and non-color style settings
