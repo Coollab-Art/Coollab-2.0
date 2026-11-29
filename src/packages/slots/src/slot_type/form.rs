@@ -110,9 +110,8 @@ impl Parameters {
     /// sharing one id.
     pub fn new(parameters: Vec<Parameter>) -> Result<Self> {
         if parameters.is_empty() {
-            return Err(user_error!(
-                "a function has no parameter: a single value it would be"
-            ));
+            return Err(user_error!("a function needs at least one parameter")
+                .fix("leave `parameters` out for a single value"));
         }
         for parameter in &parameters {
             SlotId::new(parameter.id.as_ref())?;
