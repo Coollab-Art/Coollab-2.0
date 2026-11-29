@@ -549,7 +549,9 @@ fn callee_step_calls(
     let event_parameters: Vec<usize> = (parameters.iter())
         .filter(|(_, parameter)| match &parameter.data_type {
             DataType::Slot(slot_type) => slot_type.is_event(),
-            DataType::Plumbing { .. } | DataType::AnyImage { .. } => false,
+            DataType::Plumbing { .. } | DataType::AnyImage { .. } | DataType::ValueFunction(_) => {
+                false
+            }
         })
         .map(|(&index, _)| index)
         .collect();

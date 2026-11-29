@@ -369,6 +369,11 @@ macro_rules! define_pin_data_types {
             /// an image of one kind is never typed as it: a pin of `Radiance`
             /// takes no normal map.
             AnyImage { optional: bool },
+            /// Code computing a value of this type, which its consumer's shader
+            /// calls: its consumer splices it in when expanding, so it exists
+            /// only between HirNodes - no operation's pin has it, and it lowers
+            /// to nothing (`compiler`'s `HirValueFunction`).
+            ValueFunction(LeafType),
         }
 
         /// The data types that are not slot types.
@@ -446,6 +451,13 @@ macro_rules! define_pin_data_types {
                             && *produced.kind() != ValueType::Depth
                             && produced.wrappers().optional == *optional
                     }
+                    (DataType::ValueFunction(produced), DataType::ValueFunction(expected)) => {
+                        produced.is_subtype_of(expected)
+                    }
+                    // Its consumer calls a constant function of it.
+                    (DataType::Slot(SlotType::Leaf(produced)), DataType::ValueFunction(expected)) => {
+                        matches!(produced.form(), Form::Value) && produced.is_subtype_of(expected)
+                    }
                     _ => self == target,
                 }
             }
@@ -454,7 +466,7 @@ macro_rules! define_pin_data_types {
                 match self {
                     DataType::Slot(slot_type) => slot_type.is_image(),
                     DataType::AnyImage { .. } => true,
-                    DataType::Plumbing { .. } => false,
+                    DataType::Plumbing { .. } | DataType::ValueFunction(_) => false,
                 }
             }
 
@@ -462,15 +474,22 @@ macro_rules! define_pin_data_types {
             pub fn as_slot(&self) -> Option<&SlotType> {
                 match self {
                     DataType::Slot(slot_type) => Some(slot_type),
-                    DataType::Plumbing { .. } | DataType::AnyImage { .. } => None,
+                    DataType::Plumbing { .. }
+                    | DataType::AnyImage { .. }
+                    | DataType::ValueFunction(_) => None,
                 }
             }
 
             /// How many parameters, arguments or operands it is once
             /// flattened: one per leaf part (`SlotType::leaves`), so a
-            /// Bundle counts its parts and anything else counts one.
+            /// Bundle counts its parts, a ValueFunction none, and anything
+            /// else counts one.
             pub fn part_count(&self) -> usize {
-                self.as_slot().map_or(1, SlotType::leaf_count)
+                match self {
+                    DataType::Slot(slot_type) => slot_type.leaf_count(),
+                    DataType::ValueFunction(_) => 0,
+                    DataType::Plumbing { .. } | DataType::AnyImage { .. } => 1,
+                }
             }
 
             /// What may be missing, of this type (`DtyOption`).
@@ -479,6 +498,7 @@ macro_rules! define_pin_data_types {
                     DataType::Slot(slot_type) => DataType::Slot(slot_type.optional()),
                     DataType::Plumbing { kind, .. } => DataType::Plumbing { kind, optional: true },
                     DataType::AnyImage { .. } => DataType::AnyImage { optional: true },
+                    DataType::ValueFunction(leaf) => DataType::ValueFunction(leaf.optional()),
                 }
             }
         }
@@ -736,7 +756,8 @@ impl DataType {
                 .map(|(path, _)| path)
                 .collect(),
             DataType::AnyImage { .. } => vec![MemberPath::root()],
-            DataType::Plumbing { .. } => Vec::new(),
+            // What it computes converts in its consumer's code, not on a wire.
+            DataType::Plumbing { .. } | DataType::ValueFunction(_) => Vec::new(),
         }
     }
 }
@@ -755,6 +776,7 @@ impl fmt::Display for DataType {
             }
             DataType::AnyImage { optional: false } => write!(formatter, "any image"),
             DataType::AnyImage { optional: true } => write!(formatter, "optional any image"),
+            DataType::ValueFunction(leaf) => write!(formatter, "function {}", SlotType::Leaf(leaf.clone())),
         }
     }
 }

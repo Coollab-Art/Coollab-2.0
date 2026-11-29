@@ -286,7 +286,7 @@ impl OutputParts {
 }
 
 /// The data types of `data_type`'s leaf parts (`SlotType::leaves`): itself
-/// unless it is a Bundle.
+/// unless it is a Bundle, or a ValueFunction, which has none.
 pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
     match data_type {
         DataType::Slot(slot_type @ SlotType::Bundle { .. }) => slot_type
@@ -294,6 +294,7 @@ pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
             .into_iter()
             .map(|leaf| DataType::Slot(leaf.into()))
             .collect(),
+        DataType::ValueFunction(_) => Vec::new(),
         DataType::Slot(SlotType::Leaf(_))
         | DataType::Plumbing { .. }
         | DataType::AnyImage { .. } => {
@@ -345,6 +346,7 @@ impl Codegen<'_> {
         let roles = match data_type {
             DataType::Slot(slot_type) => slot_type.leaf_roles(role),
             DataType::Plumbing { .. } | DataType::AnyImage { .. } => vec![role.cloned()],
+            DataType::ValueFunction(_) => Vec::new(),
         };
         let parts = leaf_data_types(data_type)
             .iter()

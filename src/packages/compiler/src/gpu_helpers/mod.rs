@@ -8,7 +8,9 @@
 
 mod color_target;
 mod enum_position;
+mod function_shader;
 mod hir_all_in_one_compute_pass;
+mod hir_bake;
 mod hir_constant_sampler;
 mod hir_depth_to_image;
 mod hir_fullscreen_pass;
@@ -22,6 +24,7 @@ pub(crate) use enum_position::{
     enum_position_constant, enum_position_constants_wgsl, enum_position_pin,
 };
 pub use hir_all_in_one_compute_pass::*;
+pub use hir_bake::*;
 pub use hir_constant_sampler::*;
 pub use hir_depth_to_image::*;
 pub use hir_fullscreen_pass::*;

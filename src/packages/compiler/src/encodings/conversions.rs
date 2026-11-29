@@ -102,7 +102,10 @@ pub(super) fn pending_conversion_of(
                 produced_encoding(graph, known, from)
             })?
         }
-        DataType::Slot(SlotType::Bundle { .. }) | DataType::Plumbing { .. } => return Ok(None),
+        // A ValueFunction's values convert in its consumer's code, never on a wire.
+        DataType::Slot(SlotType::Bundle { .. })
+        | DataType::Plumbing { .. }
+        | DataType::ValueFunction(_) => return Ok(None),
     };
     Ok(conversion.map(|conversion| PendingConversion::new(from, conversion)))
 }

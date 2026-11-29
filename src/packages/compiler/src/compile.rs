@@ -3,6 +3,7 @@
 //! (`258-Scenes Hand Out a Graph.md`).
 
 use crate::encodings::{image_conversion, insert_conversions};
+use crate::gpu_helpers::HirBake;
 use crate::hir_graph::{ErasedHirNode, HirGraph, HirNode};
 use crate::ir::{HirConvertImage, IrGraph, codegen};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction, connects};
@@ -114,10 +115,16 @@ pub(crate) async fn compile_expanded(
     Ok((module, warnings))
 }
 
-/// `root`, each image it outputs fitted to the render size, its own inputs
-/// still the first parameters, in order.
+/// `root`, each image it outputs fitted to the render size - baked first
+/// where it is a ValueFunction - its own inputs still the first parameters,
+/// in order.
 fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn ErasedHirNode>> {
-    let is_image = |data_type: &DataType| connects(data_type, &DataType::ANY_IMAGE);
+    let is_function_image = |data_type: &DataType| {
+        matches!(data_type, DataType::ValueFunction(function_type) if function_type.is_image())
+    };
+    let is_image = |data_type: &DataType| {
+        connects(data_type, &DataType::ANY_IMAGE) || is_function_image(data_type)
+    };
     let specs = root.output_pin_specs();
     // TODO(Slots) split a Bundle output by member and fit each image.
     if let Some(bundle) = specs
@@ -140,7 +147,17 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
     }
     let outputs = graph.add_erased_node(root);
     for (name, output) in outputs.iter() {
-        if is_image(&output.data_type()) {
+        if let DataType::ValueFunction(function_type) = output.data_type()
+            && function_type.is_image()
+        {
+            let baked = {
+                let mut bake = HirBake::new(function_type)?;
+                bake.function.connect(output.clone())?;
+                graph.add_node(bake)
+            };
+            let fitted = fitted_and_encoded(&mut graph, baked, name)?;
+            graph.add_output(name, fitted);
+        } else if is_image(&output.data_type()) {
             let fitted = fitted_and_encoded(&mut graph, output.clone(), name)?;
             graph.add_output(name, fitted);
         } else {

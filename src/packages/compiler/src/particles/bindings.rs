@@ -86,7 +86,7 @@ pub(super) fn declare_and_connect_array(
 ) -> Result<()> {
     let column = match buffer.data_type() {
         DataType::Slot(slot_type) => slot_type.column_type().cloned(),
-        DataType::Plumbing { .. } | DataType::AnyImage { .. } => None,
+        DataType::Plumbing { .. } | DataType::AnyImage { .. } | DataType::ValueFunction(_) => None,
     };
     let read_as = column
         .as_ref()

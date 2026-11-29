@@ -202,7 +202,7 @@ fn binding_resource(
     // (`BufferData::to_gpu_buffer`), an alpha of 1 gained.
     let column_kind = |data_type: &DataType| match data_type {
         DataType::Slot(slot_type) => slot_type.column_type().map(|column| *column.kind()),
-        DataType::Plumbing { .. } | DataType::AnyImage { .. } => None,
+        DataType::Plumbing { .. } | DataType::AnyImage { .. } | DataType::ValueFunction(_) => None,
     };
     let same_column = column_kind(&data_type).is_some_and(|kind| kind.is_color())
         && column_kind(&data_type) == column_kind(&declared_data_type);

@@ -48,6 +48,13 @@ pub(crate) fn compile_blocking(node: Box<dyn ErasedHirNode>) -> Result<Module> {
     })
 }
 
+/// `crate::compile_root`, its warnings dropped.
+pub(crate) fn compile_root_blocking(node: Box<dyn ErasedHirNode>) -> Result<Module> {
+    TASKS.run_and_wait("compile", |task| async move {
+        Ok(crate::compile_root(node, &task).await?.0)
+    })
+}
+
 impl IrGraph {
     /// The unit's render size, as its parameter 0: for a test graph with no
     /// other parameter.

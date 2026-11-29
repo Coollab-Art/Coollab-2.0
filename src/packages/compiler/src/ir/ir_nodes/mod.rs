@@ -4,8 +4,8 @@
 //! variant stay in the `runtime` crate. See `92-IR Layer in Compiler.md`.
 //!
 //! These HirNodes are grouped by domain into the folders below, mirroring the
-//! `runtime` crate's `operations` one-for-one - except `bundle`, whose
-//! HirNodes lower to no operation. A HirNode is filed by what it *operates
+//! `runtime` crate's `operations` one-for-one - except `bundle` and
+//! `value_function`, whose HirNodes lower to no operation. A HirNode is filed by what it *operates
 //! on*, not by what it outputs. A domain earns a folder once it has two files;
 //! a lone HirNode stays here at the root. See `131-IrNode and Operation Folders.md`.
 
@@ -22,6 +22,7 @@ mod state;
 mod table;
 mod text;
 mod value;
+mod value_function;
 
 pub use audio::*;
 pub use bundle::*;
@@ -36,3 +37,4 @@ pub use state::*;
 pub use table::*;
 pub use text::*;
 pub use value::*;
+pub use value_function::*;
