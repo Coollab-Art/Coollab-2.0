@@ -14,7 +14,7 @@ use slots::prelude::Value;
 use slots::{
     Accepts, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec, Encoding,
     FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
-    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, Shape, SimpleType, SlotId,
+    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, Shape, LeafType, SlotId,
     SlotPath, SlotType, ValueType,
 };
 use std::collections::BTreeMap;
@@ -602,7 +602,7 @@ impl InheritedInputDeclaration {
     fn ui_node_pin(&self) -> OutputSlot {
         let mut pin = OutputSlot::new(OutputSlotContract::new(
             graph_ui_node_pin_id(),
-            self.role.simple_type(),
+            self.role.leaf_type(),
             Produces::Fixed(self.role.driver_encoding()),
         ));
         pin.label = Some(self.role.label().to_owned());
@@ -683,16 +683,16 @@ impl OutputDeclaration {
         let Some(shown) = shown else {
             return output_slot(self.id.clone(), &self.label, &self.slot_type);
         };
-        let simple = simple_type(&self.slot_type)?;
+        let leaf = leaf_type(&self.slot_type)?;
         let mut slot = match shown {
             ShownKind::Fixed(kind) => {
-                let slot_type = SimpleType::new(kind, simple.shape(), simple.wrappers())?;
-                return output_slot(self.id.clone(), &self.label, &SlotType::Simple(slot_type));
+                let slot_type = LeafType::new(kind, leaf.shape(), leaf.wrappers())?;
+                return output_slot(self.id.clone(), &self.label, &SlotType::Leaf(slot_type));
             }
             ShownKind::Of(input) => OutputSlot::new(OutputSlotContract::kind_of(
                 self.id.clone(),
                 input,
-                simple.clone(),
+                leaf.clone(),
             )),
         };
         slot.label = Some(self.label.to_owned());
@@ -714,7 +714,7 @@ impl OutputDeclaration {
         };
         let bound_types = interface.bind(|_| wired.clone()).ok()?;
         let bound = bound_types.type_of(&graph_ui_node_pin_id())?;
-        bound.as_simple().map(|simple| *simple.kind())
+        bound.as_leaf().map(|leaf| *leaf.kind())
     }
 
     fn ui_node_pin(&self) -> Result<InputSlot> {
@@ -756,30 +756,30 @@ fn own_value_slot(
 /// `Radiance` is any colour, bound to the kind of what is wired into it
 /// (`Interface::bind`): a graph showing a PNG gives a `Color`.
 fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot> {
-    let simple = simple_type(slot_type)?;
-    let contract = if is_image_of_any_colour(simple) {
-        InputSlotContract::new(id, simple.clone(), any_colour_accepts(simple)).generic()
+    let leaf = leaf_type(slot_type)?;
+    let contract = if is_image_of_any_colour(leaf) {
+        InputSlotContract::new(id, leaf.clone(), any_colour_accepts(leaf)).generic()
     } else {
-        InputSlotContract::new(id, simple.clone(), accepts(simple)?)
+        InputSlotContract::new(id, leaf.clone(), accepts(leaf)?)
     };
     let mut slot = InputSlot::new(contract);
     slot.label = Some(label.to_owned());
     Ok(slot)
 }
 
-/// Whether a graph's input or output of type `simple` is an image of any
+/// Whether a graph's input or output of type `leaf` is an image of any
 /// colour: declared of `Radiance`, the widest colour kind.
-fn is_image_of_any_colour(simple: &SimpleType) -> bool {
-    simple.shape() == Shape::Image && *simple.kind() == ValueType::Radiance
+fn is_image_of_any_colour(leaf: &LeafType) -> bool {
+    leaf.shape() == Shape::Image && *leaf.kind() == ValueType::Radiance
 }
 
-/// What a graph's image input of any colour, of type `simple`, accepts: every
+/// What a graph's image input of any colour, of type `leaf`, accepts: every
 /// encoding of the kind it is bound to, so an image enters the graph as it
 /// arrives, converted only to remove an alpha its type has not. The first of
 /// each list is what a conversion targets: the working encoding
 /// (`image_working_encoding`).
-fn any_colour_accepts(simple: &SimpleType) -> Accepts {
-    let mut accepts = ColorAccepts::every_color(simple.working_alpha());
+fn any_colour_accepts(leaf: &LeafType) -> Accepts {
+    let mut accepts = ColorAccepts::every_color(leaf.working_alpha());
     accepts.radiance = accepts.color.as_ref().map(|color| RadianceParts {
         alphas: color.alphas.clone(),
         widths: Part::List(vec![Encoding::WORKING_RADIANCE_WIDTH, FloatWidth::F32]),
@@ -790,11 +790,11 @@ fn any_colour_accepts(simple: &SimpleType) -> Accepts {
 /// An output `id` of type `slot_type`, labelled `label`: an output of a
 /// graph's interface, or the pin of its Input or Value UiNode.
 fn output_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<OutputSlot> {
-    let simple = simple_type(slot_type)?;
+    let leaf = leaf_type(slot_type)?;
     let mut slot = OutputSlot::new(OutputSlotContract::new(
         id,
-        simple.clone(),
-        produces(simple)?,
+        leaf.clone(),
+        produces(leaf)?,
     ));
     slot.label = Some(label.to_owned());
     Ok(slot)
@@ -922,17 +922,17 @@ fn type_id_and_label(kind: Option<ValueType>) -> (&'static str, &'static str) {
 }
 
 /// Each kind a graph's input, output or value may be: one with a
-/// `SimpleType::value_encoding` and a default value. A colour is offered
+/// `LeafType::value_encoding` and a default value. A colour is offered
 /// with its alpha.
 fn value_types() -> Vec<(ValueType, SlotType)> {
     ValueType::iter()
         .filter_map(|kind| {
-            let simple = SimpleType::single(kind);
-            [simple.clone(), simple.with_alpha()]
+            let leaf = LeafType::single(kind);
+            [leaf.clone(), leaf.with_alpha()]
                 .into_iter()
-                .find_map(|simple| {
-                    simple.value_encoding().ok()?;
-                    let slot_type = SlotType::Simple(simple);
+                .find_map(|leaf| {
+                    leaf.value_encoding().ok()?;
+                    let slot_type = SlotType::Leaf(leaf);
                     DataType::Slot(slot_type.clone()).default_value()?;
                     Some((kind, slot_type))
                 })
@@ -951,46 +951,46 @@ pub fn value_input_id() -> SlotId {
 }
 
 /// What an input or output of a graph carries: one type, not yet a Bundle.
-fn simple_type(slot_type: &SlotType) -> Result<&SimpleType> {
-    slot_type.as_simple().ok_or_else(|| {
+fn leaf_type(slot_type: &SlotType) -> Result<&LeafType> {
+    slot_type.as_leaf().ok_or_else(|| {
         unsupported_error!("an input or output of a graph that is a Bundle ({slot_type})")
     })
 }
 
-/// What a graph's input of type `simple` accepts: a value in the 64-bit
+/// What a graph's input of type `leaf` accepts: a value in the 64-bit
 /// form the CPU holds values in, an image in a float encoding in linear
 /// light (`image_working_encoding`). What arrives in another is converted
 /// at the call.
-fn accepts(simple: &SimpleType) -> Result<Accepts> {
-    Ok(Accepts::only(encoding(simple)?))
+fn accepts(leaf: &LeafType) -> Result<Accepts> {
+    Ok(Accepts::only(encoding(leaf)?))
 }
 
-/// What a graph's output of type `simple` produces: a value as [`accepts`]
+/// What a graph's output of type `leaf` produces: a value as [`accepts`]
 /// takes it, an image in whatever encoding reaches its Output UiNode, which
 /// the data carries.
-fn produces(simple: &SimpleType) -> Result<Produces> {
-    Ok(match simple.shape() {
+fn produces(leaf: &LeafType) -> Result<Produces> {
+    Ok(match leaf.shape() {
         Shape::Image => Produces::AtRuntime,
-        _ => Produces::Fixed(encoding(simple)?),
+        _ => Produces::Fixed(encoding(leaf)?),
     })
 }
 
-fn encoding(simple: &SimpleType) -> Result<Encoding> {
-    match simple.shape() {
-        Shape::Single => simple.value_encoding(),
-        Shape::Image => image_working_encoding(simple),
+fn encoding(leaf: &LeafType) -> Result<Encoding> {
+    match leaf.shape() {
+        Shape::Single => leaf.value_encoding(),
+        Shape::Image => image_working_encoding(leaf),
         shape => Err(unsupported_error!(
             "an input or output of a graph of shape {shape:?}"
         )),
     }
 }
 
-/// A float encoding of an image of `simple`, in linear light: what a
+/// A float encoding of an image of `leaf`, in linear light: what a
 /// conversion writes where its reader lists nothing.
-pub(crate) fn image_working_encoding(simple: &SimpleType) -> Result<Encoding> {
-    match simple.kind() {
-        ValueType::Color => Ok(Encoding::working_color(simple.working_alpha())),
-        ValueType::Radiance => Ok(Encoding::working_radiance(simple.working_alpha())),
+pub(crate) fn image_working_encoding(leaf: &LeafType) -> Result<Encoding> {
+    match leaf.kind() {
+        ValueType::Color => Ok(Encoding::working_color(leaf.working_alpha())),
+        ValueType::Radiance => Ok(Encoding::working_radiance(leaf.working_alpha())),
         ValueType::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F16)),
         ValueType::Number => Ok(Encoding::Number(FloatWidth::F16)),
         kind => Err(unsupported_error!(

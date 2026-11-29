@@ -12,13 +12,13 @@ use runtime::operations::prelude::{
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
     ColorParts, ColorSpace, InheritedRole, NormalizedWidth, Part, RadianceToColor, Shape,
-    SimpleType, SlotType,
+    LeafType, SlotType,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
 
 /// What a driver renders, compiled: `root` through [`compile_unit`], each of
-/// its simple image outputs fitted, letterboxed, to the render size the
+/// its leaf image outputs fitted, letterboxed, to the render size the
 /// driver gives and converted to the encoding it asks
 /// (`InheritedRole::OutputEncoding`), in one op (`DtnConvertImage::fitted`).
 /// Only the root is sized: a scene placed
@@ -157,7 +157,7 @@ fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
             .leaf_types()
             .iter()
             .any(|leaf| leaf.shape() == Shape::Image),
-        Some(SlotType::Simple(_)) | None => false,
+        Some(SlotType::Leaf(_)) | None => false,
     }
 }
 
@@ -175,8 +175,8 @@ fn fitted_and_encoded(
     let data_type = image.data_type();
     let declared_kind = data_type
         .as_slot()
-        .and_then(SlotType::as_simple)
-        .map(SimpleType::kind)
+        .and_then(SlotType::as_leaf)
+        .map(LeafType::kind)
         .with_internal_context(|| format!("the output `{name}` is a {data_type:?}"))?;
     // Its encoding is known only once expanded: the driver's is asked at
     // each render.

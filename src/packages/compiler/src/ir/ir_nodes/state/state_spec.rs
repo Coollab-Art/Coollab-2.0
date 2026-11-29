@@ -7,7 +7,7 @@ use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, Value};
-use slots::{Accepts, EditingSpec, Encoding, Shape, SimpleType, SlotType};
+use slots::{Accepts, EditingSpec, Encoding, Shape, LeafType, SlotType};
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
@@ -158,7 +158,7 @@ impl StateSpecOfEncoding {
         seed: impl ErasedDataNode + 'static,
         seed_arguments: Vec<OutputPin<TypedAtConstruction>>,
     ) -> Self {
-        let data_type = DataType::Slot(SlotType::Simple(SimpleType::storing(&stored_as, shape)));
+        let data_type = DataType::Slot(SlotType::Leaf(LeafType::storing(&stored_as, shape)));
         Self {
             spec: StateSpecDyn {
                 id,

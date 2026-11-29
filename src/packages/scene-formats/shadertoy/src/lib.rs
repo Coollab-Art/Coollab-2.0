@@ -9,7 +9,7 @@ use runtime::operations::prelude::{
     DtyColorImage, DtyImageSize, MipmapMode, SamplerAddressModes, SamplerFilter,
 };
 use slots::prelude::{ColorValue, Vector4Value};
-use slots::{BoundTypes, Encoding, FloatWidth, SimpleType};
+use slots::{BoundTypes, Encoding, FloatWidth, LeafType};
 use slots::{InheritedRole, InputSlot, InputSlotContract, Interface, SlotId};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -145,7 +145,7 @@ fn interface_of(variables_read: &HashSet<String>) -> Result<Interface> {
         .collect::<Result<Vec<_>>>()?;
     // Shadertoy shaders output `Color`s, as an ISF does.
     let mut interface = Interface::image_generator(
-        SimpleType::COLOR_IMAGE,
+        LeafType::COLOR_IMAGE,
         foreign_output_produces(ids.clone())?,
     )?;
     for ((_, channel), id) in channels.iter().zip(ids) {
@@ -154,7 +154,7 @@ fn interface_of(variables_read: &HashSet<String>) -> Result<Interface> {
         // wired in is shown as a `Color` first, tonemapped by default.
         let mut slot = InputSlot::new(InputSlotContract::new(
             id,
-            SimpleType::COLOR_IMAGE,
+            LeafType::COLOR_IMAGE,
             foreign_image_accepts(),
         ));
         slot.label = Some((*channel).to_owned());
@@ -375,7 +375,7 @@ mod tests {
     }
 
     fn output_produces(interface: &Interface) -> &Produces {
-        &interface.outputs[0].contract.simple().unwrap().produces
+        &interface.outputs[0].contract.leaf().unwrap().produces
     }
 
     /// Only the channels the code reads are inputs, and the image it renders

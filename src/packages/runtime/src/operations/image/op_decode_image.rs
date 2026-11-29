@@ -1,6 +1,6 @@
 use crate::jobs::{Job, JobLane, JobSuccession, JobWork, Placeholder};
 use crate::prelude::*;
-use slots::{CoordinateSpace, DirectionStorage, Shape, SimpleType};
+use slots::{CoordinateSpace, DirectionStorage, Shape, LeafType};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpDecodeImage {
@@ -77,8 +77,8 @@ impl FilePixels {
 
     /// The type of an image of these pixels: what a file's decoder
     /// outputs, of whatever depth.
-    pub fn image_type(self) -> SimpleType {
-        SimpleType::storing(&self.encoding(FileDepth::Bits8), Shape::Image)
+    pub fn image_type(self) -> LeafType {
+        LeafType::storing(&self.encoding(FileDepth::Bits8), Shape::Image)
     }
 
     /// What stands in for these pixels while the file is decoded.

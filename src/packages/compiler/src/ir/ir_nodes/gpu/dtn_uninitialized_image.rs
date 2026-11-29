@@ -5,7 +5,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, InputPinGroup, InputPinView, OutputPin, named_by_pin};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
-use slots::{Encoding, Produces, Shape, SimpleType, SlotType};
+use slots::{Encoding, Produces, Shape, LeafType, SlotType};
 use std::hash::Hash;
 use utils::{Result, internal_error};
 
@@ -52,7 +52,7 @@ impl<T: Copy + Hash> FixedOrFromPinSlot<T> {
 #[derive(Debug, Clone)]
 pub struct EncodingSlot {
     encoding: FixedOrFromPinSlot<Encoding>,
-    image_type: SimpleType,
+    image_type: LeafType,
 }
 
 impl EncodingSlot {
@@ -68,7 +68,7 @@ impl EncodingSlot {
     /// An image of `image_type`, in the encoding `encoding` gives at
     /// runtime, from its pin named `encoding`. Errs for a type of no image.
     pub(crate) fn from_pin(
-        image_type: SimpleType,
+        image_type: LeafType,
         encoding: OutputPin<DtyImageEncoding>,
     ) -> Result<Self> {
         if image_type.shape() != Shape::Image {
@@ -128,7 +128,7 @@ impl DtnUninitializedImage {
 /// An image of what its encoding stores.
 impl DynOutputNode for DtnUninitializedImage {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(self.encoding.image_type.clone()))
+        DataType::Slot(SlotType::Leaf(self.encoding.image_type.clone()))
     }
 }
 

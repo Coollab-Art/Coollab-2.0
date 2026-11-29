@@ -325,7 +325,7 @@ mod tests {
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
         Accepts, BundleContract, Encoding, InputSlot, InputSlotContract, IntWidth, Member,
-        OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, ValueType,
+        OutputSlot, OutputSlotContract, Produces, LeafType, SlotId, SlotType, Table, ValueType,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
@@ -347,7 +347,7 @@ mod tests {
                 inputs: Vec::new(),
                 outputs: vec![OutputSlot::new(OutputSlotContract::new(
                     SlotId::new("value").unwrap(),
-                    SimpleType::single(ValueType::Number),
+                    LeafType::single(ValueType::Number),
                     Produces::AtRuntime,
                 ))],
                 functions: Vec::new(),
@@ -396,7 +396,7 @@ mod tests {
         let kept = OutputSlotContract::same_as(SlotId::new("kept").unwrap(), &any_table);
         let count = InputSlotContract::new(
             SlotId::new("count").unwrap(),
-            SimpleType::single(ValueType::Integer),
+            LeafType::single(ValueType::Integer),
             Accepts::only(Encoding::Integer(IntWidth::I64)),
         );
         Interface {

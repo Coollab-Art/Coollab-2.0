@@ -1,6 +1,6 @@
 use crate::{
     AlphaRemoval, Domain, Feeding, InputSlotContract, KindStep, Offer, OptionId,
-    OutputSlotContract, RadianceToColor, Shape, SimpleType, SlotType, ValueType, WireReading,
+    OutputSlotContract, RadianceToColor, Shape, LeafType, SlotType, ValueType, WireReading,
     refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
@@ -98,13 +98,13 @@ impl<'a> PlugEnd<'a> {
     /// An output of `slot_type` (its type where it is placed), with what
     /// `contract` declares of its values when known.
     pub fn of_output(slot_type: &'a SlotType, contract: Option<&'a OutputSlotContract>) -> Self {
-        let Some(simple) = contract.and_then(OutputSlotContract::simple) else {
+        let Some(leaf) = contract.and_then(OutputSlotContract::leaf) else {
             return Self::new(slot_type);
         };
         Self {
             slot_type,
-            domain: simple.domain.as_ref(),
-            options: &simple.options,
+            domain: leaf.domain.as_ref(),
+            options: &leaf.options,
         }
     }
 }
@@ -129,7 +129,7 @@ impl<'a> PlugTo<'a> {
         } else {
             Feeding::ValueOnly
         };
-        let Some(simple) = contract.and_then(InputSlotContract::simple) else {
+        let Some(leaf) = contract.and_then(InputSlotContract::leaf) else {
             return Self {
                 feeding,
                 ..Self::new(slot_type)
@@ -138,11 +138,11 @@ impl<'a> PlugTo<'a> {
         Self {
             end: PlugEnd {
                 slot_type,
-                domain: simple.domain.as_ref(),
-                options: &simple.options,
+                domain: leaf.domain.as_ref(),
+                options: &leaf.options,
             },
-            alpha_removal: simple.accepts.alpha_removal(),
-            radiance_to_color: simple.accepts.radiance_to_color(),
+            alpha_removal: leaf.accepts.alpha_removal(),
+            radiance_to_color: leaf.accepts.radiance_to_color(),
             feeding,
         }
     }
@@ -169,7 +169,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     if !to.feeding.takes_a_wire() {
         return Plug::Refused(Refusal::NoWire);
     }
-    let (SlotType::Simple(from_type), SlotType::Simple(to_type)) =
+    let (SlotType::Leaf(from_type), SlotType::Leaf(to_type)) =
         (from.slot_type, to.end.slot_type)
     else {
         return plug_as_is(from.slot_type, to.end.slot_type);
@@ -259,7 +259,7 @@ fn plug_as_is(from: &SlotType, to: &SlotType) -> Plug {
 /// The values a source can send: the domain it declares, or its kind's. A
 /// kind with no domain sends anything once read as a number (`Radiance`'s
 /// luminance, a `Color`'s past 1).
-fn source_range(slot_type: &SimpleType, declared: Option<&Domain>) -> Domain {
+fn source_range(slot_type: &LeafType, declared: Option<&Domain>) -> Domain {
     declared
         .copied()
         .or_else(|| Domain::of_kind(slot_type.kind()))
@@ -271,8 +271,8 @@ fn source_range(slot_type: &SimpleType, declared: Option<&Domain>) -> Domain {
 /// shows `Radiance` as a `Color`; `None` when there is no sensible
 /// conversion.
 fn type_conversion(
-    from: &SimpleType,
-    to: &SimpleType,
+    from: &LeafType,
+    to: &LeafType,
     reader: &PlugTo<'_>,
 ) -> Option<(Option<KindStep>, Option<AlphaRemoval>)> {
     if from == to {
@@ -302,8 +302,8 @@ fn type_conversion(
 /// A colour with alpha into a slot without loses it as the reader declares,
 /// one of a kind no backdrop means anything to always dropping it.
 fn alpha_step(
-    from: &SimpleType,
-    to: &SimpleType,
+    from: &LeafType,
+    to: &LeafType,
     alpha_removal: AlphaRemoval,
 ) -> Option<AlphaRemoval> {
     if !from.wrappers().with_alpha || to.wrappers().with_alpha {
@@ -342,7 +342,7 @@ mod tests {
         let number = single(ValueType::Number);
         let contract = InputSlotContract::new(
             crate::SlotId::new("value").unwrap(),
-            SimpleType::single(ValueType::Number),
+            LeafType::single(ValueType::Number),
             crate::Accepts::only(crate::Encoding::Number(crate::FloatWidth::F64)),
         )
         .value_only();
@@ -359,7 +359,7 @@ mod tests {
         let number = single(ValueType::Number);
         let mut contract = InputSlotContract::new(
             crate::SlotId::new("value").unwrap(),
-            SimpleType::single(ValueType::Number),
+            LeafType::single(ValueType::Number),
             crate::Accepts::only(crate::Encoding::Number(crate::FloatWidth::F64)),
         );
         contract.compile_time = true;
@@ -562,7 +562,7 @@ mod tests {
     /// drops it, as a glTF OPAQUE material does.
     #[test]
     fn removing_alpha_follows_the_reader_compositing_by_default() {
-        let with_alpha = SlotType::Simple(SimpleType::single(ValueType::Color).with_alpha());
+        let with_alpha = SlotType::Leaf(LeafType::single(ValueType::Color).with_alpha());
         let color = single(ValueType::Color);
         let alpha_of =
             |reader: PlugTo<'_>| allowed(plug(PlugEnd::new(&with_alpha), reader)).alpha_removal();

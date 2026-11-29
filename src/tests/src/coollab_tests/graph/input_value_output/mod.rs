@@ -19,7 +19,7 @@ use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{ColorValue, NumberValue, Value};
-use slots::{EditingSpec, SimpleType, SlotId, SlotPath, SlotType, ValueType};
+use slots::{EditingSpec, LeafType, SlotId, SlotPath, SlotType, ValueType};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -90,7 +90,7 @@ fn number_input(label: &str) -> Result<InputDeclaration> {
 fn color_value() -> ValueDeclaration {
     ValueDeclaration {
         label: "color".to_owned(),
-        slot_type: SlotType::Simple(SimpleType::single(ValueType::Color).with_alpha()),
+        slot_type: SlotType::Leaf(LeafType::single(ValueType::Color).with_alpha()),
         editing_spec: EditingSpec::default(),
     }
 }

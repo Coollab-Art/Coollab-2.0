@@ -44,7 +44,7 @@ pub(crate) struct RowArgumentPin {
 #[derive(Debug, Clone)]
 pub(crate) struct GatheredColumn {
     pub(crate) member: Member,
-    /// How its values are stored (`SimpleType::column_encoding`).
+    /// How its values are stored (`LeafType::column_encoding`).
     pub(crate) encoding: Encoding,
 }
 
@@ -171,7 +171,7 @@ fn gathered_column(output: &OutputPinSpec, role: Option<slots::Role>) -> Result<
     Ok(GatheredColumn {
         member: Member {
             id,
-            slot_type: slots::SlotType::Simple(column),
+            slot_type: slots::SlotType::Leaf(column),
             role,
         },
         encoding,
@@ -209,7 +209,7 @@ mod tests {
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{
         Accepts, BoundTypes, FloatWidth, InputSlot, InputSlotContract, Interface, OutputSlot,
-        OutputSlotContract, SimpleType, SlotType, ValueType,
+        OutputSlotContract, LeafType, SlotType, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -219,15 +219,15 @@ mod tests {
     fn number_input(slot: &str) -> InputSlot {
         InputSlot::new(InputSlotContract::new(
             id(slot),
-            SimpleType::single(ValueType::Number),
+            LeafType::single(ValueType::Number),
             Accepts::List(vec![Encoding::Number(FloatWidth::F64)]),
         ))
     }
 
-    fn output(slot: &str, simple: SimpleType) -> OutputSlot {
+    fn output(slot: &str, leaf: LeafType) -> OutputSlot {
         OutputSlot::new(OutputSlotContract::new(
             id(slot),
-            simple,
+            leaf,
             Produces::AtRuntime,
         ))
     }
@@ -239,7 +239,7 @@ mod tests {
             let parameter = body.add_node(DtnParameterDyn::new(index, DataType::NUMBER));
             body.add_output(name, parameter);
         }
-        let number = SimpleType::single(ValueType::Number);
+        let number = LeafType::single(ValueType::Number);
         let interface = Interface {
             inputs: vec![number_input("x"), number_input("y")],
             outputs: vec![output("x", number.clone()), output("y", number)],
@@ -367,7 +367,7 @@ mod tests {
     fn an_image_output_is_refused() {
         let interface = Interface {
             inputs: vec![number_input("x")],
-            outputs: vec![output("image", SimpleType::RADIANCE_IMAGE)],
+            outputs: vec![output("image", LeafType::RADIANCE_IMAGE)],
             functions: Vec::new(),
         };
         let per_row = rows_read(&interface, &["x"]);
@@ -393,7 +393,7 @@ mod tests {
         body.add_output("width", split.width);
         let interface = Interface {
             inputs: vec![number_input("x")],
-            outputs: vec![output("width", SimpleType::single(ValueType::Integer))],
+            outputs: vec![output("width", LeafType::single(ValueType::Integer))],
             functions: Vec::new(),
         };
         let mut graph = DataGraph::new();

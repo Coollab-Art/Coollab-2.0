@@ -4,7 +4,7 @@ use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     Accepts, AlphaEncoding, AngleUnit, ColorRange, ColorSpace, ColorStorage, Condition,
     CoordinateSpace, DirectionStorage, Domain, EditingSpec, Encoding, FloatWidth, InputSlot,
-    InputSlotContract, Interface, OptionId, Shape, SimpleType, SlotId, TimeEncoding, ValueType,
+    InputSlotContract, Interface, OptionId, Shape, LeafType, SlotId, TimeEncoding, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
@@ -18,7 +18,7 @@ pub struct DeclaredInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(rename = "type")]
-    pub slot_type: SimpleType,
+    pub slot_type: LeafType,
     /// The value as its kind holds it, without the kind around it (`9.81` for a Number, `[0, 1]`
     /// for a Vector2, an option's id for an Enum); its kind's default when absent, an Enum's
     /// first option.
@@ -75,7 +75,7 @@ impl DeclaredEncoding {
     /// `unit`; a 3D direction in its `space`; a time or a duration in seconds, its one encoding in
     /// a shader. `None` for a kind with no choice, which its WGSL type says. A user error naming
     /// the key missing, or one its kind has no use for.
-    pub fn shader_encoding(&self, slot_type: &SimpleType) -> Result<Option<Encoding>> {
+    pub fn shader_encoding(&self, slot_type: &LeafType) -> Result<Option<Encoding>> {
         let kind = *slot_type.kind();
         let DeclaredEncoding { space, alpha, unit } = *self;
         let refuse = |key: &str, present: bool| -> Result<()> {
@@ -223,12 +223,12 @@ impl DeclaredInput {
             self.slot_type.clone(),
             Accepts::only(accepted),
         );
-        if let Some(simple) = contract.simple_mut() {
-            simple.domain = self.domain;
+        if let Some(leaf) = contract.leaf_mut() {
+            leaf.domain = self.domain;
             // An Enum's are its dropdown's (`InputSlot::with_default`); any other kind's are
             // refused by the verification.
             if self.slot_type.kind() != &ValueType::Enum {
-                simple.options = self.options.clone();
+                leaf.options = self.options.clone();
             }
         }
         contract.used_when = self.used_when.clone();
@@ -490,7 +490,7 @@ mod tests {
         let alpha = |slot: &InputSlot| {
             let accepted = slot
                 .contract
-                .simple()
+                .leaf()
                 .unwrap()
                 .accepts
                 .listed(&ValueType::Color);
@@ -597,9 +597,9 @@ mod tests {
     }
 
     fn accepted(slot: &InputSlot) -> Encoding {
-        let simple = slot.contract.simple().unwrap();
-        let kind = simple.slot_type.kind();
-        simple.accepts.listed(kind).unwrap()[0]
+        let leaf = slot.contract.leaf().unwrap();
+        let kind = leaf.slot_type.kind();
+        leaf.accepts.listed(kind).unwrap()[0]
     }
 
     /// Its code reads a colour in the space and alpha it declares, whatever a value holds.

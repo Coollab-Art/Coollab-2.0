@@ -10,7 +10,7 @@ use compiler::ir::*;
 use slots::prelude::*;
 use slots::{
     BoundTypes, Bundle, BundleContract, Encoding, InheritedRole, InputSlot, Interface, OutputSlot,
-    OutputSlotContract, Produces, SimpleType, SlotId, SlotType,
+    OutputSlotContract, Produces, LeafType, SlotId, SlotType,
 };
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -48,7 +48,7 @@ fn images() -> Result<BundleContract<OutputSlotContract>> {
     let image = |id: &str| -> Result<OutputSlotContract> {
         Ok(OutputSlotContract::new(
             SlotId::new(id)?,
-            SimpleType::COLOR_IMAGE,
+            LeafType::COLOR_IMAGE,
             Produces::Fixed(Encoding::SRGB_U8_STRAIGHT),
         ))
     };

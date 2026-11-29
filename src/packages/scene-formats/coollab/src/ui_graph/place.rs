@@ -226,9 +226,9 @@ impl<'a> SceneLowering<'a> {
             );
         };
         let interface = interface_of(&self.ui_node(index)?.kind, self.scenes)?;
-        let accepts = match output.slot_type.as_simple() {
-            Some(simple) if simple.shape() == Shape::Image => {
-                Some(Accepts::only(image_working_encoding(simple)?))
+        let accepts = match output.slot_type.as_leaf() {
+            Some(leaf) if leaf.shape() == Shape::Image => {
+                Some(Accepts::only(image_working_encoding(leaf)?))
             }
             _ => None,
         };

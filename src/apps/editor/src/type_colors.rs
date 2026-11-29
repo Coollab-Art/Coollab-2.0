@@ -85,7 +85,7 @@ impl Family {
                     OutputContent::SameAs(same_as) => Some(&same_as.input),
                     OutputContent::ColumnsAdded(added) => Some(&added.base.input),
                     OutputContent::KindOf(kind_of) => Some(&kind_of.input),
-                    OutputContent::Simple(_) | OutputContent::Bundle(_) => None,
+                    OutputContent::Leaf(_) | OutputContent::Bundle(_) => None,
                 };
                 (Side::Output, &output.contract.id, follows)
             })
@@ -133,7 +133,7 @@ mod tests {
     use coollab_formats::SceneCall;
     use egui::ecolor;
     use runtime::SceneId;
-    use slots::{Shape, SimpleType, ValueType};
+    use slots::{Shape, LeafType, ValueType};
     use strum::IntoEnumIterator;
     use utils::Clamped;
 
@@ -253,8 +253,8 @@ mod tests {
 
     #[test]
     fn a_type_s_family_is_what_it_is_for() {
-        let single = |kind| SlotType::Simple(SimpleType::single(kind));
-        let image = SlotType::Simple(SimpleType::single(ValueType::Number).in_shape(Shape::Image));
+        let single = |kind| SlotType::Leaf(LeafType::single(kind));
+        let image = SlotType::Leaf(LeafType::single(ValueType::Number).in_shape(Shape::Image));
         assert_eq!(Family::of(&image), Family::Images);
         assert_eq!(Family::of(&single(ValueType::Color)), Family::Images);
         assert_eq!(Family::of(&single(ValueType::Duration)), Family::Math);

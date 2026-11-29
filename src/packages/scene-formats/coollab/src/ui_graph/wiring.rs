@@ -17,7 +17,7 @@ use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
     Accepts, Bundle, Conversion, InputSlotContract, Interface, Member, OutputSlotContract, Plug,
-    PlugEnd, PlugTo, ResolvedConversion, Shape, SimpleType, SlotId, SlotPath, SlotType, plug,
+    PlugEnd, PlugTo, ResolvedConversion, Shape, LeafType, SlotId, SlotPath, SlotType, plug,
     refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -230,7 +230,7 @@ pub(super) fn converted_producer(
     path: &SlotPath,
 ) -> Result<(OutputPin<TypedAtConstruction>, Option<Error>)> {
     let unchanged = Ok((wire.producer.clone(), None));
-    let (Some(from_type), SlotType::Simple(to_simple)) = (
+    let (Some(from_type), SlotType::Leaf(to_simple)) = (
         wire.producer.data_type().as_slot().cloned(),
         target.slot_type,
     ) else {
@@ -284,7 +284,7 @@ fn converted_image(
     graph: &mut DataGraph,
     wire: &Wire,
     conversion: ResolvedConversion,
-    to_simple: &SimpleType,
+    to_simple: &LeafType,
     target: &Target,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let listed = target

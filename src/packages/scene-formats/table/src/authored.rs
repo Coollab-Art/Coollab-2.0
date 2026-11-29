@@ -10,7 +10,7 @@ use runtime::operations::{
 use runtime::{ColumnCells, ColumnId, TableCells, TableId};
 use serde::{Deserialize, Serialize};
 use slots::{
-    Encoding, Role, SimpleType, SlotId, TruthThreshold, ValueType, bool_as_number, number_as_bool,
+    Encoding, Role, LeafType, SlotId, TruthThreshold, ValueType, bool_as_number, number_as_bool,
 };
 use std::collections::BTreeMap;
 use std::iter;
@@ -62,7 +62,7 @@ pub struct Row {
 }
 
 impl Column {
-    pub fn column_type(&self) -> SimpleType {
+    pub fn column_type(&self) -> LeafType {
         column_type(self.kind, self.alpha)
     }
 

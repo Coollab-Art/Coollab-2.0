@@ -26,7 +26,7 @@ impl DtnDecodeImage {
 /// An image of its pixels.
 impl DynOutputNode for DtnDecodeImage {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(self.pixels.image_type()))
+        DataType::Slot(SlotType::Leaf(self.pixels.image_type()))
     }
 }
 

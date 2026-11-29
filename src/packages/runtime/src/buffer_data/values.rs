@@ -114,7 +114,7 @@ impl BufferData {
     }
 
     /// A column of `values`, each stored as `encoding`, a Table's column's
-    /// (`SimpleType::column_encoding`). Errs on a value of another kind than
+    /// (`LeafType::column_encoding`). Errs on a value of another kind than
     /// `encoding` stores: our bug, a column being typed by the slot whose
     /// values fill it.
     pub fn from_values(key: Key, encoding: Encoding, values: &[Value]) -> Result<Self> {

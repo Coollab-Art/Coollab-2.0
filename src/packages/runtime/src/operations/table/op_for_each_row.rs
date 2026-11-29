@@ -26,7 +26,7 @@ pub struct OpForEachRow {
     #[input_pins]
     pub tables: Vec<RowTable>,
     /// How each output of `body` is gathered, in its order: a column of
-    /// this encoding, a Table's (`SimpleType::column_encoding`).
+    /// this encoding, a Table's (`LeafType::column_encoding`).
     pub columns: Vec<Encoding>,
     /// The call site of the UiNode applied to every row, if one is: its
     /// identity across recompiles and what its errors and costs are attributed

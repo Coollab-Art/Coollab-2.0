@@ -9,7 +9,7 @@ use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
 use slots::EditingSpec;
 use slots::prelude::{ColorValue, NumberValue, Value};
-use slots::{Accepts, ClockRole, ColorAccepts, InheritedRole, SimpleType};
+use slots::{Accepts, ClockRole, ColorAccepts, InheritedRole, LeafType};
 use utils::{OptionExt, Result};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
@@ -181,7 +181,7 @@ impl DtnSwitcher {
 /// is, `Radiance` shown as a `Color` reader shows it, into the working
 /// encoding.
 fn shown_as_a_color() -> BodyOutput {
-    let alpha = SimpleType::COLOR_IMAGE.working_alpha();
+    let alpha = LeafType::COLOR_IMAGE.working_alpha();
     BodyOutput {
         data_type: DataType::COLOR_IMAGE,
         accepts: Some(Accepts::Color(ColorAccepts::every_color(alpha))),

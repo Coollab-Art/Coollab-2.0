@@ -18,7 +18,7 @@ use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{ElementRole, Member, Role, Shape, SimpleType, SlotId, SlotType, Table, ValueType};
+use slots::{ElementRole, Member, Role, Shape, LeafType, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -121,7 +121,7 @@ fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)
             slot_type: match kind {
                 // Colours with alpha, in sRGB as a CSV's are.
                 ValueType::Color => {
-                    SlotType::Simple(SimpleType::shaped(kind, Shape::Buffer).with_alpha())
+                    SlotType::Leaf(LeafType::shaped(kind, Shape::Buffer).with_alpha())
                 }
                 _ => SlotType::column_of(kind),
             },

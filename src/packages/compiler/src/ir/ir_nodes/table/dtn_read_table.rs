@@ -23,7 +23,7 @@ pub struct DtnReadTable {
 impl DtnReadTable {
     /// The table `table_id`, its column `columns[i]` read as the member `i`
     /// of `table`. Errs on a member that is not a column, a column of a
-    /// kind a table can't hold yet (`SimpleType::column_encoding`), or a
+    /// kind a table can't hold yet (`LeafType::column_encoding`), or a
     /// number of ids other than the number of members.
     pub fn new(table_id: TableId, table: Table, columns: &[(ColumnId, String)]) -> Result<Self> {
         if columns.len() != table.members().len() {
@@ -68,7 +68,7 @@ impl DtnReadTable {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        // Each column in the encoding it is stored in (`SimpleType::column_encoding`).
+        // Each column in the encoding it is stored in (`LeafType::column_encoding`).
         vec![
             OutputPinSpec::new("output", self.data_type()).with_part_produces(|column| {
                 column

@@ -39,7 +39,7 @@ pub struct TableColumn {
     pub id: ColumnId,
     /// What the user calls it: what an error names.
     pub name: String,
-    /// One that `SimpleType::column_encoding` gives.
+    /// One that `LeafType::column_encoding` gives.
     pub encoding: Encoding,
 }
 
@@ -120,7 +120,7 @@ fn read_table(
 mod tests {
     use super::*;
     use crate::tables::ColumnCells;
-    use slots::{SimpleType, ValueType};
+    use slots::{LeafType, ValueType};
 
     const WEIGHT: ColumnId = ColumnId::from_raw(1);
     const WORD: ColumnId = ColumnId::from_raw(2);
@@ -129,7 +129,7 @@ mod tests {
         TableColumn {
             id,
             name: id.to_string(),
-            encoding: SimpleType::single(kind).column_encoding().unwrap(),
+            encoding: LeafType::single(kind).column_encoding().unwrap(),
         }
     }
 
@@ -240,7 +240,7 @@ mod tests {
     fn a_colour_nobody_wrote_has_an_alpha_of_1() {
         let cells = cells(&[(WORD, ValueType::Text, &["star"])]);
         let straight = TableColumn {
-            encoding: SimpleType::single(ValueType::Color)
+            encoding: LeafType::single(ValueType::Color)
                 .with_alpha()
                 .column_encoding()
                 .unwrap(),

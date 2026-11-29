@@ -4,7 +4,7 @@
 //! ordered execution list, or an `Operand` read on reference: a constant, a
 //! value of the simulation's store, or one of the function's *parameters* (`DtnParameterDyn`,
 //! `Operand::Parameter`). A Bundle exists only until here: it lowers to its
-//! *parts*, the operands of its simple leaves (`SlotType::leaves`), a Bundle
+//! *parts*, the operands of its leaves (`SlotType::leaves`), a Bundle
 //! parameter, output or call argument to one per part. What the unit calls -
 //! a scene a `DtnCall` places, a gated container's body (a switcher scene, a
 //! state's seed, a `DtnMatchOption` case) - is a `Callee`, a unit
@@ -81,7 +81,7 @@ fn codegen_function(
             codegen.resolve_node(NodeIndex(index))?;
         }
     }
-    // A Bundle output is one output per simple part.
+    // A Bundle output is one output per leaf part.
     for output in &graph.outputs {
         let parts = codegen.output_parts(output.from)?;
         let data_types = leaf_data_types(&output.data_type);
@@ -191,14 +191,14 @@ pub(crate) struct Codegen<'a> {
 }
 
 /// What an IrNode lowered to. An operation's outputs are indexed on its one
-/// op, a Bundle output taking one per simple part; anything else is a single
+/// op, a Bundle output taking one per leaf part; anything else is a single
 /// operand used as is, or a Bundle's parts. See
 /// `125-Multi-Output Operations.md`.
 #[derive(Clone)]
 pub(crate) enum GeneratedNode {
     Operation(OpIndex),
     Operand(Operand),
-    /// A Bundle, which the runtime never sees: its simple parts' operands,
+    /// A Bundle, which the runtime never sees: its leaf parts' operands,
     /// in the order of `SlotType::leaves`.
     Parts(Rc<[Operand]>),
 }
@@ -285,16 +285,16 @@ impl OutputParts {
     }
 }
 
-/// The data types of `data_type`'s simple parts (`SlotType::leaves`): itself
+/// The data types of `data_type`'s leaf parts (`SlotType::leaves`): itself
 /// unless it is a Bundle.
 pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
     match data_type {
         DataType::Slot(slot_type @ SlotType::Bundle { .. }) => slot_type
             .leaf_types()
             .into_iter()
-            .map(|simple| DataType::Slot(simple.into()))
+            .map(|leaf| DataType::Slot(leaf.into()))
             .collect(),
-        DataType::Slot(SlotType::Simple(_))
+        DataType::Slot(SlotType::Leaf(_))
         | DataType::Plumbing { .. }
         | DataType::AnyImage { .. } => {
             vec![data_type.clone()]
@@ -314,7 +314,7 @@ impl Codegen<'_> {
     }
 
     /// The function's parameter at `position`, one per part of `data_type`
-    /// (`SlotType::leaves`), which the caller passes: a simple one playing
+    /// (`SlotType::leaves`), which the caller passes: a leaf one playing
     /// `role`, a Bundle's parts each playing its own member's role
     /// (`SlotType::leaf_roles`), so a driver answers a role played by a
     /// member. A Bundle playing an inherited role itself is refused: no driver
@@ -434,21 +434,21 @@ impl Codegen<'_> {
         let from = pin
             .from()
             .with_internal_context(|| format!("input pin '{}' is unplugged", pin.name()))?;
-        self.resolve_simple_output(from)
+        self.resolve_leaf_output(from)
     }
 
-    /// What a simple pin wired to `output` reads.
-    fn resolve_simple_output(&mut self, output: OutputPinAddress) -> Result<Operand> {
+    /// What a leaf pin wired to `output` reads.
+    fn resolve_leaf_output(&mut self, output: OutputPinAddress) -> Result<Operand> {
         let parts = self.output_parts(output)?;
         match (parts.len(), parts.get(0)) {
             (1, Some(operand)) => Ok(operand),
             (count, _) => Err(internal_error!(
-                "a simple pin reads an output of {count} parts"
+                "a leaf pin reads an output of {count} parts"
             )),
         }
     }
 
-    /// What the parts of a Bundle `pin` asks, or the one a simple pin does,
+    /// What the parts of a Bundle `pin` asks, or the one a leaf pin does,
     /// read: picked from its producer's parts, member by member, as `connect`
     /// matched them (`SlotType::matched_leaves`), in the order of the pin's
     /// own parts. A member the pin does not ask is not read.
@@ -458,7 +458,7 @@ impl Codegen<'_> {
             .with_internal_context(|| format!("input pin '{}' is unplugged", pin.name()))?;
         let wanted = pin.data_type();
         let Some(wanted_slot @ SlotType::Bundle { .. }) = wanted.as_slot() else {
-            return Ok(vec![self.resolve_simple_output(from)?]);
+            return Ok(vec![self.resolve_leaf_output(from)?]);
         };
         let produced = output_spec(self.nodes, from)?.data_type;
         let matched = produced

@@ -419,7 +419,7 @@ fn components_merge_into_one_column_read_from_the_file_or_the_document() {
         (member.slot_type, member.role)
     };
     let merged = (
-        SlotType::Simple(::table::column_type(ValueType::Vector2, None)),
+        SlotType::Leaf(::table::column_type(ValueType::Vector2, None)),
         Some(Role::Element(ElementRole::Position)),
     );
     assert_eq!(position(&editor), merged);

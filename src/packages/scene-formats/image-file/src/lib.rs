@@ -116,7 +116,7 @@ mod tests {
     use slots::{
         AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
         FloatWidth, InputSlot, InputSlotContract, NormalizedWidth, OutputSlot, OutputSlotContract,
-        Part, RadianceParts, RadianceToColor, SimpleType, SlotId, ValueType,
+        Part, RadianceParts, RadianceToColor, LeafType, SlotId, ValueType,
     };
 
     #[test]
@@ -140,7 +140,7 @@ mod tests {
     fn a_generic_colour_input_wired_to_an_image_file_is_bound_to_its_kind() {
         let image = InputSlotContract::new(
             SlotId::new("image").unwrap(),
-            SimpleType::RADIANCE_IMAGE,
+            LeafType::RADIANCE_IMAGE,
             Accepts::Color(ColorAccepts {
                 color: Some(ColorParts {
                     spaces: Part::List(vec![ColorSpace::Srgb]),
@@ -178,7 +178,7 @@ mod tests {
             let produced = interface.outputs[0].contract.slot_type();
             let bound_types = blur.bind(|_| Some(produced.clone())).unwrap();
             let bound = blur.outputs[0].contract.bound_type(&bound_types).unwrap();
-            *bound.as_simple().unwrap().kind()
+            *bound.as_leaf().unwrap().kind()
         };
         assert_eq!(bound_kind("photo.png"), ValueType::Color);
         assert_eq!(bound_kind("sky.exr"), ValueType::Radiance);

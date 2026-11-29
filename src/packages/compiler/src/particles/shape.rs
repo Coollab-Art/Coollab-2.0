@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use slots::{
     Encoding, EnumValueBridge, Member, OptionId, OutputContent, OutputSlotContract, Produces,
-    SimpleType, SlotId, SlotType, Table, ValueType,
+    LeafType, SlotId, SlotType, Table, ValueType,
 };
 use utils::Result;
 
@@ -46,7 +46,7 @@ const SHAPE_MEMBER: &str = "particle_shape";
 pub(super) fn shape_member() -> Result<Member> {
     Ok(Member {
         id: SlotId::new(SHAPE_MEMBER)?,
-        slot_type: SlotType::Simple(SimpleType::single(ValueType::Enum)),
+        slot_type: SlotType::Leaf(LeafType::single(ValueType::Enum)),
         role: None,
     })
 }
@@ -55,11 +55,11 @@ pub(super) fn shape_member() -> Result<Member> {
 pub(super) fn shape_member_contract() -> Result<OutputSlotContract> {
     let mut contract = OutputSlotContract::new(
         SlotId::new(SHAPE_MEMBER)?,
-        SimpleType::single(ValueType::Enum),
+        LeafType::single(ValueType::Enum),
         Produces::Fixed(Encoding::Enum),
     );
-    if let OutputContent::Simple(simple) = &mut contract.content {
-        simple.options =
+    if let OutputContent::Leaf(leaf) = &mut contract.content {
+        leaf.options =
             OptionId::normalized_distinct(ParticleShape::labels().iter().copied(), &[]);
     }
     Ok(contract)

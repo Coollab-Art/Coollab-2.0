@@ -529,11 +529,11 @@ mod tests {
     #[test]
     fn declared_parameters_follow_the_interface_order() {
         use slots::{
-            Accepts, Encoding, FloatWidth, InputSlotContract, SimpleType, SlotId, ValueType,
+            Accepts, Encoding, FloatWidth, InputSlotContract, LeafType, SlotId, ValueType,
         };
         let number = InputSlot::new(InputSlotContract::new(
             SlotId::new("amount").unwrap(),
-            SimpleType::single(ValueType::Number),
+            LeafType::single(ValueType::Number),
             Accepts::List(vec![Encoding::Number(FloatWidth::F32)]),
         ));
         let render_size = InputSlot::of_inherited_role(InheritedRole::render_size());

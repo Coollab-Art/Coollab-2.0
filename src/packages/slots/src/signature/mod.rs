@@ -2,7 +2,7 @@ use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::value::Value;
 use crate::{
     Accepts, Archetype, ArchetypePart, Bundle, Domain, Member, MemberPath, OptionId, Produces,
-    Role, SimpleType, SlotId, SlotType,
+    Role, LeafType, SlotId, SlotType,
 };
 use serde::{Deserialize, Serialize};
 use utils::Result;
@@ -26,7 +26,7 @@ pub struct InputSlotContract {
     /// Table" - rather than read as its declared type: a Sort takes every
     /// Table whole, its extra columns included, and an output the same as it
     /// (`OutputContent::SameAs`) gives them back. Its declared members still
-    /// accept what they list; the others take what arrives. A simple input
+    /// accept what they list; the others take what arrives. A leaf input
     /// is generic only as "any colour", declared `Radiance` and bound to
     /// the colour kind wired into it: a blur of a `Color` gives one, of
     /// `Radiance` `Radiance`. See [`BoundTypes`].
@@ -58,17 +58,17 @@ impl Feeding {
     }
 }
 
-/// What an input receives: values of one simple type, or a Bundle whose
+/// What an input receives: values of one leaf type, or a Bundle whose
 /// members are inputs of their own.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum InputContent {
-    Simple(Box<SimpleInput>),
+    Leaf(Box<LeafInput>),
     Bundle(BundleContract<InputSlotContract>),
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub struct SimpleInput {
-    pub slot_type: SimpleType,
+pub struct LeafInput {
+    pub slot_type: LeafType,
     /// Best first.
     pub accepts: Accepts,
     /// The input whose encoding this one shares, the earliest in their
@@ -90,12 +90,12 @@ pub struct OutputSlotContract {
     pub content: OutputContent,
 }
 
-/// What an output gives: values of one simple type, a Bundle whose members
+/// What an output gives: values of one leaf type, a Bundle whose members
 /// are outputs of their own, or what generic inputs received - one of them
 /// as it is, or the columns of a second added to the first.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum OutputContent {
-    Simple(SimpleOutput),
+    Leaf(LeafOutput),
     Bundle(BundleContract<OutputSlotContract>),
     SameAs(SameAsInput),
     ColumnsAdded(ColumnsAdded),
@@ -137,12 +137,12 @@ pub struct KindOf {
     pub input: SlotId,
     /// Its type until a placement binds `input`: an image of `Radiance`,
     /// the widest colour kind.
-    pub declared: SimpleType,
+    pub declared: LeafType,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub struct SimpleOutput {
-    pub slot_type: SimpleType,
+pub struct LeafOutput {
+    pub slot_type: LeafType,
     /// `AtRuntime` when known only from the data (`LoadImage` of a file of
     /// unknown colour space): the data carries it, and a conversion reads it
     /// at runtime.
@@ -200,10 +200,10 @@ pub struct Signature {
 impl InputSlotContract {
     /// An input of `slot_type` accepting `accepts`, best first, with no role,
     /// domain or condition.
-    pub fn new(id: SlotId, slot_type: SimpleType, accepts: Accepts) -> Self {
+    pub fn new(id: SlotId, slot_type: LeafType, accepts: Accepts) -> Self {
         Self::with_content(
             id,
-            InputContent::Simple(Box::new(SimpleInput {
+            InputContent::Leaf(Box::new(LeafInput {
                 slot_type,
                 accepts,
                 same_encoding_as: None,
@@ -277,17 +277,17 @@ impl InputSlotContract {
     }
 
     /// `None` for a Bundle.
-    pub fn simple(&self) -> Option<&SimpleInput> {
+    pub fn leaf(&self) -> Option<&LeafInput> {
         match &self.content {
-            InputContent::Simple(simple) => Some(simple.as_ref()),
+            InputContent::Leaf(leaf) => Some(leaf.as_ref()),
             InputContent::Bundle(_) => None,
         }
     }
 
     /// `None` for a Bundle.
-    pub fn simple_mut(&mut self) -> Option<&mut SimpleInput> {
+    pub fn leaf_mut(&mut self) -> Option<&mut LeafInput> {
         match &mut self.content {
-            InputContent::Simple(simple) => Some(simple.as_mut()),
+            InputContent::Leaf(leaf) => Some(leaf.as_mut()),
             InputContent::Bundle(_) => None,
         }
     }
@@ -298,28 +298,28 @@ impl InputSlotContract {
     // build it once per contract if it ever costs.
     pub fn slot_type(&self) -> SlotType {
         match &self.content {
-            InputContent::Simple(simple) => SlotType::Simple(simple.slot_type.clone()),
+            InputContent::Leaf(leaf) => SlotType::Leaf(leaf.slot_type.clone()),
             InputContent::Bundle(bundle) => bundle.slot_type(),
         }
     }
 
-    /// What each of its simple parts accepts, in the order and with the paths
-    /// of `SlotType::leaves`: itself when simple.
+    /// What each of its leaf parts accepts, in the order and with the paths
+    /// of `SlotType::leaves`: itself when a leaf.
     pub fn leaf_accepts(&self) -> Vec<(MemberPath, Accepts)> {
         let mut leaves = Vec::new();
-        for_each_leaf(self, &mut |ids, simple: &SimpleInput, _| {
-            leaves.push((MemberPath::from_ids(ids), simple.accepts.clone()));
+        for_each_leaf(self, &mut |ids, leaf: &LeafInput, _| {
+            leaves.push((MemberPath::from_ids(ids), leaf.accepts.clone()));
         });
         leaves
     }
 }
 
 impl SlotTree for InputSlotContract {
-    type Leaf = SimpleInput;
+    type Leaf = LeafInput;
     type Member = InputSlotContract;
     fn split(&self) -> Split<'_, Self> {
         match &self.content {
-            InputContent::Simple(simple) => Split::Leaf(simple.as_ref()),
+            InputContent::Leaf(leaf) => Split::Leaf(leaf.as_ref()),
             InputContent::Bundle(bundle) => Split::Bundle {
                 members: &bundle.members,
                 optional: bundle.optional,
@@ -344,11 +344,11 @@ impl SlotContract for InputSlotContract {
 }
 
 impl OutputSlotContract {
-    pub fn new(id: SlotId, slot_type: SimpleType, produces: Produces) -> Self {
+    pub fn new(id: SlotId, slot_type: LeafType, produces: Produces) -> Self {
         Self {
             id,
             role: None,
-            content: OutputContent::Simple(SimpleOutput {
+            content: OutputContent::Leaf(LeafOutput {
                 slot_type,
                 produces,
                 domain: None,
@@ -359,11 +359,11 @@ impl OutputSlotContract {
 
     /// A column of a Table, of `slot_type`, `produces` as it says: never negative when it is
     /// stored unsigned (an `element_id`), which an unsigned encoding declares.
-    pub fn column(id: SlotId, slot_type: SimpleType, produces: Produces) -> Self {
+    pub fn column(id: SlotId, slot_type: LeafType, produces: Produces) -> Self {
         let unsigned = matches!(produces, Produces::Fixed(encoding) if encoding.is_unsigned());
         let mut contract = Self::new(id, slot_type, produces);
-        if let (true, OutputContent::Simple(simple)) = (unsigned, &mut contract.content) {
-            simple.domain = Some(Domain::NON_NEGATIVE);
+        if let (true, OutputContent::Leaf(leaf)) = (unsigned, &mut contract.content) {
+            leaf.domain = Some(Domain::NON_NEGATIVE);
         }
         contract
     }
@@ -415,7 +415,7 @@ impl OutputSlotContract {
 
     /// An output `declared` an image of `Radiance`, of the colour kind the
     /// generic `input` is bound to ([`KindOf`]).
-    pub fn kind_of(id: SlotId, input: &InputSlotContract, declared: SimpleType) -> Self {
+    pub fn kind_of(id: SlotId, input: &InputSlotContract, declared: LeafType) -> Self {
         Self {
             id,
             role: None,
@@ -434,9 +434,9 @@ impl OutputSlotContract {
     }
 
     /// `None` for a Bundle, or what inputs received.
-    pub fn simple(&self) -> Option<&SimpleOutput> {
+    pub fn leaf(&self) -> Option<&LeafOutput> {
         match &self.content {
-            OutputContent::Simple(simple) => Some(simple),
+            OutputContent::Leaf(leaf) => Some(leaf),
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
             | OutputContent::ColumnsAdded(_)
@@ -445,9 +445,9 @@ impl OutputSlotContract {
     }
 
     /// `None` for a Bundle, or what inputs received.
-    pub fn simple_mut(&mut self) -> Option<&mut SimpleOutput> {
+    pub fn leaf_mut(&mut self) -> Option<&mut LeafOutput> {
         match &mut self.content {
-            OutputContent::Simple(simple) => Some(simple),
+            OutputContent::Leaf(leaf) => Some(leaf),
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
             | OutputContent::ColumnsAdded(_)
@@ -460,16 +460,16 @@ impl OutputSlotContract {
     /// (`Self::bound_type`).
     pub fn slot_type(&self) -> SlotType {
         match &self.content {
-            OutputContent::Simple(simple) => SlotType::Simple(simple.slot_type.clone()),
+            OutputContent::Leaf(leaf) => SlotType::Leaf(leaf.slot_type.clone()),
             OutputContent::Bundle(bundle) => bundle.slot_type(),
             OutputContent::SameAs(same_as) => same_as.declared.clone(),
             OutputContent::ColumnsAdded(columns_added) => columns_added.declared.clone(),
-            OutputContent::KindOf(kind_of) => SlotType::Simple(kind_of.declared.clone()),
+            OutputContent::KindOf(kind_of) => SlotType::Leaf(kind_of.declared.clone()),
         }
     }
 
-    /// What each of its simple parts produces, in the order and with the
-    /// paths of `SlotType::leaves`: itself when simple, and each part of
+    /// What each of its leaf parts produces, in the order and with the
+    /// paths of `SlotType::leaves`: itself when a leaf, and each part of
     /// what generic inputs received as the input it comes from received it.
     pub fn leaf_produces(&self) -> Vec<(MemberPath, Produces)> {
         match &self.content {
@@ -485,11 +485,11 @@ impl OutputSlotContract {
                 );
             }
             OutputContent::KindOf(_) => return vec![(MemberPath::root(), Produces::AtRuntime)],
-            OutputContent::Simple(_) | OutputContent::Bundle(_) => {}
+            OutputContent::Leaf(_) | OutputContent::Bundle(_) => {}
         }
         let mut leaves = Vec::new();
-        for_each_leaf(self, &mut |ids, simple: &SimpleOutput, _| {
-            leaves.push((MemberPath::from_ids(ids), simple.produces.clone()));
+        for_each_leaf(self, &mut |ids, leaf: &LeafOutput, _| {
+            leaves.push((MemberPath::from_ids(ids), leaf.produces.clone()));
         });
         leaves
     }
@@ -519,7 +519,7 @@ pub fn columns_added_produces(
         SlotType::Bundle { bundle, .. } => {
             bundle.members().iter().map(|member| &member.id).collect()
         }
-        SlotType::Simple(_) => Vec::new(),
+        SlotType::Leaf(_) => Vec::new(),
     };
     slot_type
         .leaves()
@@ -535,11 +535,11 @@ pub fn columns_added_produces(
 }
 
 impl SlotTree for OutputSlotContract {
-    type Leaf = SimpleOutput;
+    type Leaf = LeafOutput;
     type Member = OutputSlotContract;
     fn split(&self) -> Split<'_, Self> {
         match &self.content {
-            OutputContent::Simple(simple) => Split::Leaf(simple),
+            OutputContent::Leaf(leaf) => Split::Leaf(leaf),
             OutputContent::Bundle(bundle) => Split::Bundle {
                 members: &bundle.members,
                 optional: bundle.optional,
@@ -706,14 +706,14 @@ mod tests {
     pub(super) fn number(name: &str) -> InputSlotContract {
         InputSlotContract::new(
             id(name),
-            SimpleType::single(ValueType::Number),
+            LeafType::single(ValueType::Number),
             Accepts::List(vec![Encoding::Number(FloatWidth::F32)]),
         )
     }
 
     pub(super) fn image_output(name: &str) -> OutputSlotContract {
         let encoding = Encoding::SRGB_U8_STRAIGHT;
-        OutputSlotContract::new(id(name), SimpleType::COLOR_IMAGE, Produces::Fixed(encoding))
+        OutputSlotContract::new(id(name), LeafType::COLOR_IMAGE, Produces::Fixed(encoding))
     }
 
     pub(super) fn signature(inputs: Vec<InputSlotContract>) -> Signature {

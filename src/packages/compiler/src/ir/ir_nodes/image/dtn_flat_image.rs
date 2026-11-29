@@ -4,7 +4,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
-use slots::{Encoding, Produces, Shape, SimpleType, SlotType};
+use slots::{Encoding, Produces, Shape, LeafType, SlotType};
 use utils::Result;
 
 /// A `size`-sized image of one `value`, stored in `encoding`, which is of the
@@ -27,7 +27,7 @@ impl DtnFlatImage {
             label: None,
             value: InputPin::new_typed(
                 "value",
-                DataType::Slot(SlotType::Simple(SimpleType::storing(
+                DataType::Slot(SlotType::Leaf(LeafType::storing(
                     &encoding,
                     Shape::Single,
                 ))),
@@ -46,7 +46,7 @@ impl DtnFlatImage {
 /// An image of what its encoding stores.
 impl DynOutputNode for DtnFlatImage {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(image_type_of(&self.encoding)))
+        DataType::Slot(SlotType::Leaf(image_type_of(&self.encoding)))
     }
 }
 

@@ -5,7 +5,7 @@ use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, OperationKind};
 use slots::{
     Accepts, Encoding, InputSlot, InputSlotContract, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, ValueType,
+    OutputSlotContract, Produces, LeafType, SlotId, SlotType, Table, ValueType,
 };
 use std::sync::Arc;
 
@@ -19,7 +19,7 @@ pub(super) fn column(id: &str, kind: ValueType) -> Member {
 
 /// A function taking the number `x` and giving it doubled, `twice`.
 pub(super) fn doubling_x() -> BoundFunction {
-    let number = SimpleType::single(ValueType::Number);
+    let number = LeafType::single(ValueType::Number);
     let interface = Interface {
         inputs: vec![InputSlot::new(InputSlotContract::new(
             SlotId::new("x").unwrap(),

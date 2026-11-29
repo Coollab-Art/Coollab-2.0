@@ -10,7 +10,7 @@ use runtime::operations::prelude::{
     DtyVertexBuffer, IndexData, ShaderStage, WithDataType,
 };
 use runtime::operations::wgpu;
-use slots::{Encoding, SimpleType, SlotType};
+use slots::{Encoding, LeafType, SlotType};
 use utils::{OptionExt, Result, internal_error};
 
 /// One draw of one mesh, as a composite DataNode - the vertex-buffer sibling of
@@ -97,7 +97,7 @@ struct ColorTarget {
     state: wgpu::ColorTargetState,
     attachment: InputPin<DtyColorAttachment>,
     /// What its output is an image of, what its format stores.
-    image_type: SimpleType,
+    image_type: LeafType,
 }
 
 impl DtnMeshPass {
@@ -333,7 +333,7 @@ impl DtnMeshPass {
                 let target = &self.color_targets[index];
                 OutputPinSpec::new(
                     target.attachment.name.clone(),
-                    DataType::Slot(SlotType::Simple(target.image_type.clone())),
+                    DataType::Slot(SlotType::Leaf(target.image_type.clone())),
                 )
             })
             .collect();

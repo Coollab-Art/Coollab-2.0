@@ -6,7 +6,7 @@ use crate::pin::{OutputPin, TypedAtConstruction};
 use runtime::encoding_of_format;
 use runtime::operations::prelude::DtyImageEncoding;
 use runtime::operations::wgpu;
-use slots::SimpleType;
+use slots::LeafType;
 use utils::{Result, internal_error};
 
 /// What a pass renders into: a format known when compiling, or the format of
@@ -18,7 +18,7 @@ pub enum ColorTarget {
     Format(wgpu::TextureFormat),
     /// An image of `image_type`, in the encoding `encoding` gives.
     FromPin {
-        image_type: SimpleType,
+        image_type: LeafType,
         encoding: OutputPin<DtyImageEncoding>,
     },
 }
@@ -46,7 +46,7 @@ impl ColorTarget {
             join.add_image(image.clone())?;
         }
         Ok(Self::FromPin {
-            image_type: SimpleType::COLOR_IMAGE,
+            image_type: LeafType::COLOR_IMAGE,
             encoding: graph.add_node(join),
         })
     }
@@ -67,7 +67,7 @@ impl ColorTarget {
     }
 
     /// The type of the image a pass renders into it.
-    pub fn image_type(&self) -> Result<SimpleType> {
+    pub fn image_type(&self) -> Result<LeafType> {
         match self {
             Self::Format(format) => Ok(rendered_image_slot(*format)?.0),
             Self::FromPin { image_type, .. } => Ok(image_type.clone()),

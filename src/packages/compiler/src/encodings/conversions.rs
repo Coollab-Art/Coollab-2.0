@@ -5,13 +5,13 @@ use crate::image::image_type_of;
 use crate::ir::{DtnConstant, DtnConvertImage, GraphOutput, IrGraph, IrNode, output_spec};
 use crate::pin::{
     InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction,
-    image_simple_type,
+    image_leaf_type,
 };
 use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
 use slots::{
     Accepts, AlphaRemoval, ClampReason, ColorLosses, Encoding, EncodingConversion, RadianceToColor,
-    Shape, SimpleType, SlotType, ValueType,
+    Shape, LeafType, SlotType, ValueType,
 };
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
 
@@ -83,7 +83,7 @@ pub(super) fn pending_conversion_of(
     known: &mut ProducedEncodings,
     pin: &dyn InputPinView,
 ) -> Result<Option<PendingConversion>> {
-    // A Bundle's parts are rebuilt into simple pins first
+    // A Bundle's parts are rebuilt into leaf pins first
     // (`rebundle_per_member`).
     let (Some(accepts), Some(from)) = (pin.root_accepts(), pin.from()) else {
         return Ok(None);
@@ -97,9 +97,9 @@ pub(super) fn pending_conversion_of(
         DataType::AnyImage { .. } => {
             return pending_image_conversion(graph, known, from, accepts, pin.name());
         }
-        DataType::Slot(SlotType::Simple(simple)) => {
+        DataType::Slot(SlotType::Leaf(leaf)) => {
             let produced_kind = declared_kind(&output_spec(&graph.nodes, from)?.data_type);
-            leaf_conversion(&simple, accepts, pin.name(), produced_kind, || {
+            leaf_conversion(&leaf, accepts, pin.name(), produced_kind, || {
                 produced_encoding(graph, known, from)
             })?
         }
@@ -138,7 +138,7 @@ fn pending_image_conversion(
 }
 
 /// The conversion `pin`, which shares its encoding with `leader`
-/// (`SimpleInput::same_encoding_as`), needs: to what `leader` receives once
+/// (`LeafInput::same_encoding_as`), needs: to what `leader` receives once
 /// converted, so the two agree - a blend's two layers. Only an image's
 /// encoding can disagree; what `leader` receives must be known when
 /// compiling, and accepted by `pin`.
@@ -200,7 +200,7 @@ pub(super) fn pending_conversion_to_leader(
     )))
 }
 
-/// The conversion an input of `simple` accepting `accepts`, named `name`,
+/// The conversion an input of `leaf` accepting `accepts`, named `name`,
 /// needs when it reads an image in an encoding it does not accept
 /// (`image_conversion`), what feeds it declaring images of `produced_kind`
 /// (`None`: of the input's own) in `produced_encoding`. A colour value
@@ -209,14 +209,14 @@ pub(super) fn pending_conversion_to_leader(
 /// alpha is composited over black where a uniform is written, the only way
 /// a value loses its alpha.
 pub(super) fn leaf_conversion(
-    simple: &SimpleType,
+    leaf: &LeafType,
     accepts: &Accepts,
     name: &str,
     produced_kind: Option<ValueType>,
     produced_encoding: impl FnOnce() -> Result<Option<Encoding>>,
 ) -> Result<Option<ImageConversion>> {
-    let kind = simple.kind();
-    match simple.shape() {
+    let kind = leaf.kind();
+    match leaf.shape() {
         Shape::Image => {
             return image_conversion(
                 &produced_kind.unwrap_or(*kind),
@@ -453,5 +453,5 @@ impl PendingConversion {
 
 /// The kind of the images `data_type` declares; `None` for anything else.
 pub(super) fn declared_kind(data_type: &DataType) -> Option<ValueType> {
-    image_simple_type(data_type).map(|simple| *simple.kind())
+    image_leaf_type(data_type).map(|leaf| *leaf.kind())
 }

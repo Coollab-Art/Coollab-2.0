@@ -57,7 +57,7 @@ pub struct RadianceParts {
 
 impl ColorAccepts {
     /// Reads every `Color` encoding of a type whose working alpha is `alpha`
-    /// (`SimpleType::working_alpha`: any alpha unless opaque), the working
+    /// (`LeafType::working_alpha`: any alpha unless opaque), the working
     /// one first (`Encoding::working_color`), which a conversion targets;
     /// `Radiance` shown as a `Color` by default.
     pub fn every_color(alpha: AlphaEncoding) -> ColorAccepts {

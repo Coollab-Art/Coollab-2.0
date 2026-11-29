@@ -19,7 +19,7 @@ use slots::prelude::{FrequencyValue, Value};
 use slots::{
     Accepts, ArchetypePart, Bound, Domain, EditingSpec, ElementRole, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, Interface, OutputContent, OutputSlot, Produces,
-    Role, Shape, SimpleType, SlotId, SlotType, Table, ValueType,
+    Role, Shape, LeafType, SlotId, SlotType, Table, ValueType,
 };
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -216,11 +216,11 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
             .then(|| images.swap_remove(0))
             .internal_context("no renderer placed among the placed ones")?;
         if several {
-            let OutputContent::Simple(simple) = &mut image.contract.content else {
-                return Err(internal_error!("a renderer's image is no simple output"));
+            let OutputContent::Leaf(leaf) = &mut image.contract.content else {
+                return Err(internal_error!("a renderer's image is no leaf output"));
             };
-            simple.slot_type = SimpleType::storing(&ADDED_LIGHT_ENCODING, Shape::Image);
-            simple.produces = Produces::Fixed(ADDED_LIGHT_ENCODING);
+            leaf.slot_type = LeafType::storing(&ADDED_LIGHT_ENCODING, Shape::Image);
+            leaf.produces = Produces::Fixed(ADDED_LIGHT_ENCODING);
         }
         outputs.insert(0, image);
         Vec::new()
@@ -311,11 +311,11 @@ pub(super) fn particle_table(name: &str, wired: Option<SlotType>) -> Result<Tabl
 fn min_rate_slot() -> Result<InputSlot> {
     let mut contract = InputSlotContract::new(
         SlotId::new(MIN_RATE_INPUT)?,
-        SimpleType::single(ValueType::Frequency),
+        LeafType::single(ValueType::Frequency),
         Accepts::List(vec![Encoding::Frequency(FloatWidth::F64)]),
     );
-    if let Some(simple) = contract.simple_mut() {
-        simple.domain = Some(Domain::new(
+    if let Some(leaf) = contract.leaf_mut() {
+        leaf.domain = Some(Domain::new(
             Bound::inclusive(0.0),
             Bound::inclusive(MAX_RATE_IN_HERTZ),
         )?);

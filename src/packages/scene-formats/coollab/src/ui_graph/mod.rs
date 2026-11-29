@@ -79,7 +79,7 @@ use runtime::NodeId;
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
 use slots::{
-    BoundTypes, Conversion, InheritedRole, Interface, OutputSlot, Role, SimpleType, SlotId,
+    BoundTypes, Conversion, InheritedRole, Interface, OutputSlot, Role, LeafType, SlotId,
     SlotPath,
 };
 use std::borrow::Cow;
@@ -334,7 +334,7 @@ fn verify_shows_its_declared_kind(
         return Ok(());
     };
     let declared = output.contract.bound_type(bound_types)?;
-    match declared.as_simple().map(SimpleType::kind) {
+    match declared.as_leaf().map(LeafType::kind) {
         Some(kind) if *kind == shown => Ok(()),
         _ => Err(internal_error!(
             "the output '{}' is declared a {declared}, but shows an image of {shown:?}",

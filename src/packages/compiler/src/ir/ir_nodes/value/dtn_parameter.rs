@@ -9,7 +9,7 @@ use slots::Role;
 /// what the parent wires (Image for a subgraph image input, a value for a
 /// `DtnMatchOption` case); `role`, the part it plays, by which the driver
 /// fills the entry function's. A Bundle is one parameter, which codegen
-/// flattens into one per simple part (`SlotType::leaves`), as a call passes
+/// flattens into one per leaf part (`SlotType::leaves`), as a call passes
 /// its arguments.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnParameterDyn {

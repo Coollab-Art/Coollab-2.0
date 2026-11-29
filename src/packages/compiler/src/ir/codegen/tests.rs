@@ -17,7 +17,7 @@ use slots::prelude::{
 use slots::{
     Accepts, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, RadianceToColor, RadianceUnit, SimpleType, SlotId, SlotType,
+    OutputSlotContract, Produces, RadianceToColor, RadianceUnit, LeafType, SlotId, SlotType,
     ValueType,
 };
 use std::num::NonZeroUsize;
@@ -51,7 +51,7 @@ fn add_render_pass(
         render_pass.add_color_attachment(
             format!("attachment_{index}"),
             graph.add_node(color_attachment),
-            SimpleType::COLOR_IMAGE,
+            LeafType::COLOR_IMAGE,
         );
     }
     graph.add_node(render_pass)
@@ -72,7 +72,7 @@ fn attach_color_attachment(graph: &mut IrGraph, render_pass: &mut DtnRenderPass)
     render_pass.add_color_attachment(
         "color",
         graph.add_node(color_attachment),
-        SimpleType::COLOR_IMAGE,
+        LeafType::COLOR_IMAGE,
     );
 }
 
@@ -124,7 +124,7 @@ fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
     };
     let color_attachment = {
         let mut attachment =
-            DtnInitialColorAttachment::encoded_from_pin(SimpleType::COLOR_IMAGE, join).unwrap();
+            DtnInitialColorAttachment::encoded_from_pin(LeafType::COLOR_IMAGE, join).unwrap();
         attachment.size.connect(graph.test_render_size_parameter());
         attachment
             .clear_color
@@ -134,7 +134,7 @@ fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
     let mut render_pass = DtnRenderPass::new();
     render_pass.pipeline.connect(pipeline);
     render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
-    render_pass.add_color_attachment("color", color_attachment, SimpleType::COLOR_IMAGE);
+    render_pass.add_color_attachment("color", color_attachment, LeafType::COLOR_IMAGE);
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
 
@@ -662,7 +662,7 @@ fn transition_body() -> DataGraph {
     let mut render_pass = DtnRenderPass::new();
     render_pass.pipeline.connect(pipeline);
     render_pass.set_vertex_end(transition.add_node(DtnConstant::new(IntegerValue(3))));
-    render_pass.add_color_attachment("attachment_0", color_attachment, SimpleType::COLOR_IMAGE);
+    render_pass.add_color_attachment("attachment_0", color_attachment, LeafType::COLOR_IMAGE);
     let drawn = transition.add_node(render_pass);
     transition.set_output(drawn.output_pin().unwrap());
     transition
@@ -1791,7 +1791,7 @@ fn render_size_slot() -> InputSlot {
 fn output_slot(id: &str, data_type: DataType) -> OutputSlot {
     OutputSlot::new(OutputSlotContract::new(
         SlotId::new(id).unwrap(),
-        data_type.as_slot().unwrap().as_simple().unwrap().clone(),
+        data_type.as_slot().unwrap().as_leaf().unwrap().clone(),
         Produces::AtRuntime,
     ))
 }
@@ -1799,7 +1799,7 @@ fn output_slot(id: &str, data_type: DataType) -> OutputSlot {
 fn input_slot(id: &str, data_type: DataType, accepts: Encoding) -> InputSlot {
     InputSlot::new(InputSlotContract::new(
         SlotId::new(id).unwrap(),
-        data_type.as_slot().unwrap().as_simple().unwrap().clone(),
+        data_type.as_slot().unwrap().as_leaf().unwrap().clone(),
         Accepts::List(vec![accepts]),
     ))
 }
@@ -2354,7 +2354,7 @@ fn reads_b() -> (Callee, Interface) {
     graph.set_output(b);
     let member = InputSlotContract::new(
         slot_id("b"),
-        SimpleType::single(ValueType::Integer),
+        LeafType::single(ValueType::Integer),
         Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
     );
     let interface = Interface {

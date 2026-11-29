@@ -96,7 +96,7 @@ pub(super) fn declare_and_connect_array(
         // A colour without alpha, which gains one of 1 where it is bound.
         Some(column) if read_as == element && !column.wrappers().with_alpha => {
             let (interface, inputs) = pass.interface_and_inputs();
-            interface.declare_storage_element(inputs, name, element, SlotType::Simple(column))?;
+            interface.declare_storage_element(inputs, name, element, SlotType::Leaf(column))?;
         }
         _ => pass.declare_storage_element(name, read_as)?,
     }

@@ -17,7 +17,7 @@ fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Module> {
         .map(|(id, kind)| TableColumn {
             id: *id,
             name: id.to_string(),
-            encoding: slots::SimpleType::single(*kind).column_encoding().unwrap(),
+            encoding: slots::LeafType::single(*kind).column_encoding().unwrap(),
         })
         .collect();
     let entry = FunctionCode {
@@ -41,7 +41,7 @@ fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Module> {
 /// Its cells, of a column `X` of numbers and a column `WORD` of text.
 fn cells(x: &[&str], words: &[&str]) -> TableCells {
     let column = |kind, cells: &[&str]| ColumnCells {
-        encoding: slots::SimpleType::single(kind).column_encoding().unwrap(),
+        encoding: slots::LeafType::single(kind).column_encoding().unwrap(),
         texts: cells.iter().map(|cell| (*cell).to_owned()).collect(),
     };
     TableCells {

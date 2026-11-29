@@ -1,5 +1,5 @@
 use slots::prelude::Value;
-use slots::{EditingSpec, Encoding, MemberPath, Shape, SimpleType, SlotType, ValueType};
+use slots::{EditingSpec, Encoding, MemberPath, Shape, LeafType, SlotType, ValueType};
 use std::fmt;
 
 /// Index of an operation in `Function::operations` (topological order).
@@ -282,13 +282,13 @@ macro_rules! declaration_of {
 // `AlphaRemoval::Drop`), or a value without alpha of its own.
 macro_rules! value_kind_data_type {
     (Color) => {
-        DataType::Slot(SlotType::Simple(
-            SimpleType::single(ValueType::Color).with_alpha(),
+        DataType::Slot(SlotType::Leaf(
+            LeafType::single(ValueType::Color).with_alpha(),
         ))
     };
     (Radiance) => {
-        DataType::Slot(SlotType::Simple(
-            SimpleType::single(ValueType::Radiance).with_alpha(),
+        DataType::Slot(SlotType::Leaf(
+            LeafType::single(ValueType::Radiance).with_alpha(),
         ))
     };
     ($variant:ident) => {
@@ -393,7 +393,7 @@ macro_rules! define_pin_data_types {
             /// What a `DtyAnyImage` pin is typed.
             pub const ANY_IMAGE: DataType = DataType::AnyImage { optional: false };
             /// `Color` with alpha.
-            pub const COLOR_IMAGE: DataType = DataType::Slot(SlotType::Simple(SimpleType::COLOR_IMAGE));
+            pub const COLOR_IMAGE: DataType = DataType::Slot(SlotType::Leaf(LeafType::COLOR_IMAGE));
             /// `Radiance` with alpha.
             pub const RADIANCE_IMAGE: DataType = DataType::Slot(SlotType::RADIANCE_IMAGE);
             /// Numbers, one per pixel.
@@ -439,7 +439,7 @@ macro_rules! define_pin_data_types {
                     (DataType::Slot(produced), DataType::Slot(expected)) => {
                         produced.plugs_as_is(expected)
                     }
-                    (DataType::Slot(SlotType::Simple(produced)), DataType::AnyImage { optional }) => {
+                    (DataType::Slot(SlotType::Leaf(produced)), DataType::AnyImage { optional }) => {
                         produced.shape() == Shape::Image
                             && *produced.kind() != ValueType::Depth
                             && produced.wrappers().optional == *optional
@@ -465,7 +465,7 @@ macro_rules! define_pin_data_types {
             }
 
             /// How many parameters, arguments or operands it is once
-            /// flattened: one per simple part (`SlotType::leaves`), so a
+            /// flattened: one per leaf part (`SlotType::leaves`), so a
             /// Bundle counts its parts and anything else counts one.
             pub fn part_count(&self) -> usize {
                 self.as_slot().map_or(1, SlotType::leaf_count)
@@ -669,11 +669,11 @@ pub struct DtyBuffer<Element>(std::marker::PhantomData<Element>);
 impl<Element: StaticValueType> WithDataType for DtyBuffer<Element> {
     /// Of the values of its kind, a colour's with alpha.
     fn data_type() -> DataType {
-        DataType::Slot(SlotType::Simple(
+        DataType::Slot(SlotType::Leaf(
             match Encoding::of_cpu_value(Element::KIND) {
-                Some(held) => SimpleType::storing(&held, Shape::Buffer),
+                Some(held) => LeafType::storing(&held, Shape::Buffer),
                 // A length's, whose value holds no encoding yet.
-                None => SimpleType::shaped(Element::KIND, Shape::Buffer),
+                None => LeafType::shaped(Element::KIND, Shape::Buffer),
             },
         ))
     }
@@ -730,7 +730,7 @@ impl DataType {
     pub fn parts_with_encoding_choice(&self) -> Vec<MemberPath> {
         match self {
             DataType::Slot(slot_type) => (slot_type.leaves().into_iter())
-                .filter(|(_, simple)| simple.kind().has_encoding_choice())
+                .filter(|(_, leaf)| leaf.kind().has_encoding_choice())
                 .map(|(path, _)| path)
                 .collect(),
             DataType::AnyImage { .. } => vec![MemberPath::root()],

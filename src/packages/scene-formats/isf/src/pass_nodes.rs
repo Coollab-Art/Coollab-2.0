@@ -22,7 +22,7 @@ use shader_utils::{
     foreign_image_accepts, naga_module_to_wgsl, sampler_binding_name, texture_binding_name,
 };
 use slots::prelude::*;
-use slots::{Encoding, FloatWidth, InheritedRole, SimpleType};
+use slots::{Encoding, FloatWidth, InheritedRole, LeafType};
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
@@ -612,7 +612,7 @@ fn add_render_pass(
     render_pass.set_vertex_end(vertex_end);
     render_pass.pipeline.connect(pipeline);
     // An ISF renders `Color`, past 1 in a float pass.
-    render_pass.add_color_attachment("color", color_attachment, SimpleType::COLOR_IMAGE);
+    render_pass.add_color_attachment("color", color_attachment, LeafType::COLOR_IMAGE);
     render_pass.add_bindings(bindings)?;
     graph
         .add_node(render_pass)

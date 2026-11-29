@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
     ArchetypePart, BundleContract, Interface, OutputSlot, OutputSlotContract, Produces, Role,
-    Shape, SimpleType, SlotId, ValueType,
+    Shape, LeafType, SlotId, ValueType,
 };
 use std::path::Path;
 use tasks::TaskContext;
@@ -85,7 +85,7 @@ pub struct ColumnDeclaration {
 }
 
 /// The kinds a column can be declared as, each of which a CSV holds
-/// (`SimpleType::column_encoding`).
+/// (`LeafType::column_encoding`).
 pub const COLUMN_KINDS: [ValueType; 8] = [
     ValueType::Number,
     ValueType::Integer,
@@ -121,9 +121,9 @@ impl ColumnAlpha {
 
 /// A column's type: a buffer of `kind`, its alpha beside it when straight. A
 /// colour declaring none is opaque; an alpha on another kind is no type a
-/// column holds (`SimpleType::column_encoding` errs).
-pub fn column_type(kind: ValueType, alpha: Option<ColumnAlpha>) -> SimpleType {
-    let column = SimpleType::shaped(kind, Shape::Buffer);
+/// column holds (`LeafType::column_encoding` errs).
+pub fn column_type(kind: ValueType, alpha: Option<ColumnAlpha>) -> LeafType {
+    let column = LeafType::shaped(kind, Shape::Buffer);
     match alpha {
         Some(ColumnAlpha::Straight) => column.with_alpha(),
         Some(ColumnAlpha::Opaque) | None => column,
@@ -197,7 +197,7 @@ impl ColumnDeclaration {
         }
     }
 
-    pub fn column_type(&self) -> SimpleType {
+    pub fn column_type(&self) -> LeafType {
         column_type(self.kind, self.alpha)
     }
 
@@ -365,7 +365,7 @@ mod tests {
         let members = bundle.members();
         assert_eq!(
             members[0].slot_type,
-            SlotType::Simple(column_type(ValueType::Vector2, None))
+            SlotType::Leaf(column_type(ValueType::Vector2, None))
         );
         assert_eq!(
             members[0].role,
@@ -373,7 +373,7 @@ mod tests {
         );
         assert_eq!(
             members[1].slot_type,
-            SlotType::Simple(column_type(ValueType::Color, Some(ColumnAlpha::Straight)))
+            SlotType::Leaf(column_type(ValueType::Color, Some(ColumnAlpha::Straight)))
         );
     }
 

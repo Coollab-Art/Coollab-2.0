@@ -2,7 +2,7 @@
 //! writes.
 
 use runtime::operations::{CsvRows, csv_column_ids};
-use slots::{SimpleType, SlotId};
+use slots::{LeafType, SlotId};
 use utils::{Result, ResultExt};
 
 /// The cells of a CSV, as text: each row as long as the header.
@@ -64,7 +64,7 @@ impl CsvCells {
     pub fn component_column_indexes(
         &self,
         id: &SlotId,
-        column_type: &SimpleType,
+        column_type: &LeafType,
     ) -> Result<Option<Vec<usize>>> {
         let ids = match column_type.column_encoding() {
             Ok(encoding) => csv_column_ids(id, &encoding)?,

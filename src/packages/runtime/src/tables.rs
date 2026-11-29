@@ -35,7 +35,7 @@ pub struct TableCells {
 /// them as cells nobody wrote (`OpReadTable`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColumnCells {
-    /// One that `SimpleType::column_encoding` gives.
+    /// One that `LeafType::column_encoding` gives.
     pub encoding: Encoding,
     pub texts: Vec<String>,
 }

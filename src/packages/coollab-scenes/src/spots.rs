@@ -106,14 +106,14 @@ impl MainTab {
     /// The main tab a value of `slot_type` belongs in: an image, or a single
     /// colour beside the images; a Table; a value by its kind.
     pub fn of(slot_type: &SlotType) -> MainTab {
-        let simple = match slot_type {
+        let leaf = match slot_type {
             SlotType::Bundle { .. } => return MainTab::Tables,
-            SlotType::Simple(simple) => simple,
+            SlotType::Leaf(leaf) => leaf,
         };
-        if simple.shape() == Shape::Image {
+        if leaf.shape() == Shape::Image {
             return MainTab::Images;
         }
-        match simple.kind() {
+        match leaf.kind() {
             ValueType::Color | ValueType::Radiance => MainTab::Images,
             ValueType::Text | ValueType::RichText | ValueType::Path | ValueType::Enum => MainTab::Text,
             ValueType::Event => MainTab::Events,
@@ -471,7 +471,7 @@ mod tests {
     use super::*;
     use crate::{Library, LibraryEntry, LibraryEntryId};
     use coollab_formats::{ParticleRuleText, built_in_scenes, intrinsic_ui_node_entry};
-    use slots::SimpleType;
+    use slots::LeafType;
     use std::path::Path;
 
     fn particle_boxes_of(text: &str) -> Vec<ParticleBox> {
@@ -653,15 +653,15 @@ fn init() -> InitOut { return InitOut(vec4(1.0), Vec(0.1), 0.0); }
 
     #[test]
     fn images_and_single_colours_go_in_images_numbers_in_math() {
-        let number = SimpleType::single(ValueType::Number);
+        let number = LeafType::single(ValueType::Number);
         assert_eq!(
-            MainTab::of(&SlotType::Simple(number.clone().in_shape(Shape::Image))),
+            MainTab::of(&SlotType::Leaf(number.clone().in_shape(Shape::Image))),
             MainTab::Images
         );
         assert_eq!(
-            MainTab::of(&SlotType::Simple(SimpleType::single(ValueType::Color))),
+            MainTab::of(&SlotType::Leaf(LeafType::single(ValueType::Color))),
             MainTab::Images
         );
-        assert_eq!(MainTab::of(&SlotType::Simple(number)), MainTab::Math);
+        assert_eq!(MainTab::of(&SlotType::Leaf(number)), MainTab::Math);
     }
 }

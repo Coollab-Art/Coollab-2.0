@@ -17,7 +17,7 @@ pub(super) enum ParsedCells {
 }
 
 impl ParsedCells {
-    /// Errs on an encoding `SimpleType::column_encoding` never gives.
+    /// Errs on an encoding `LeafType::column_encoding` never gives.
     pub(super) fn of(encoding: Encoding) -> Result<Self> {
         match encoding {
             Encoding::Number(FloatWidth::F64)
@@ -39,7 +39,7 @@ impl ParsedCells {
             Encoding::Bool(BoolWidth::Native) => Ok(ParsedCells::Bools(Vec::new())),
             Encoding::Text => Ok(ParsedCells::Texts(TextColumnBuilder::new())),
             encoding => Err(internal_error!(
-                "a Table column stored as {encoding:?}, which `SimpleType::column_encoding` never gives"
+                "a Table column stored as {encoding:?}, which `LeafType::column_encoding` never gives"
             )),
         }
     }

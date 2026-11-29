@@ -6,7 +6,7 @@
 //! it whole.
 
 use crate::slot_type::MemberMatch;
-use crate::{Member, Shape, SimpleType, SlotId, SlotType};
+use crate::{Member, Shape, LeafType, SlotId, SlotType};
 use utils::{Result, unsupported_error, user_error};
 
 /// Where an input taking one value reads it, one row at a time, in what is
@@ -32,16 +32,16 @@ impl SlotType {
     pub fn row_source_for(&self, input: &Member) -> Result<Option<RowSource>> {
         let Some(wanted) = input
             .slot_type
-            .as_simple()
-            .filter(|simple| simple.shape() == Shape::Single)
+            .as_leaf()
+            .filter(|leaf| leaf.shape() == Shape::Single)
         else {
             return Ok(None);
         };
         let (column, column_leaf, element_ids_leaf) = match self {
-            SlotType::Simple(column) if column.shape() == Shape::Buffer => {
+            SlotType::Leaf(column) if column.shape() == Shape::Buffer => {
                 (column.clone(), 0, None)
             }
-            SlotType::Simple(_) => return Ok(None),
+            SlotType::Leaf(_) => return Ok(None),
             SlotType::Bundle { .. } => {
                 let Some(table) = self.as_table() else {
                     return Ok(None);
@@ -70,8 +70,8 @@ impl SlotType {
             return Err(user_error!(
                 "the input '{}' takes a {}, but the column wired into it holds {}s",
                 input.id,
-                SlotType::Simple(wanted.clone()),
-                SlotType::Simple(element),
+                SlotType::Leaf(wanted.clone()),
+                SlotType::Leaf(element),
             )
             .fix("wire a column of the values it takes, or a single value to give every row"));
         }
@@ -84,7 +84,7 @@ impl SlotType {
     /// The column the output `output` of a scene applied to every row gives,
     /// one of its values per row. Unsupported for an image, or any other
     /// output of more than one value: a column of them is undesigned.
-    pub fn gathered_into_column(&self, output: &SlotId) -> Result<SimpleType> {
+    pub fn gathered_into_column(&self, output: &SlotId) -> Result<LeafType> {
         let refused = |what: &str| {
             unsupported_error!(
                 "a column of a Table holding {what}, which the output '{output}' of a scene applied to every row gives"
@@ -93,10 +93,10 @@ impl SlotType {
         };
         match self {
             slot_type if slot_type.is_image() => Err(refused("images")),
-            SlotType::Simple(simple) if simple.shape() == Shape::Single => {
-                Ok(simple.clone().in_shape(Shape::Buffer))
+            SlotType::Leaf(leaf) if leaf.shape() == Shape::Single => {
+                Ok(leaf.clone().in_shape(Shape::Buffer))
             }
-            SlotType::Simple(_) | SlotType::Bundle { .. } => {
+            SlotType::Leaf(_) | SlotType::Bundle { .. } => {
                 Err(refused(&format!("values of a {self}")))
             }
         }

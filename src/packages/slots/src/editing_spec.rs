@@ -75,7 +75,7 @@ pub enum EditingHint {
     None,
     /// An Enum's dropdown entries, in order: each option's label, and the
     /// integer a shader receives for it. The slot's contract lists their ids
-    /// (`SimpleInput::options`).
+    /// (`LeafInput::options`).
     Options(Vec<EnumOption>),
 }
 

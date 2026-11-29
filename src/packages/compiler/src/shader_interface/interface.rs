@@ -170,7 +170,7 @@ impl ShaderInterface {
                 if BindingAccess::of(&entry.entry.ty).is_write() {
                     let data_type = match entry.entry.ty {
                         wgpu::BindingType::StorageTexture { format, .. } => {
-                            DataType::Slot(SlotType::Simple(rendered_image_slot(format)?.0))
+                            DataType::Slot(SlotType::Leaf(rendered_image_slot(format)?.0))
                         }
                         _ => data_type,
                     };
@@ -291,7 +291,7 @@ impl ShaderInterface {
             ));
         };
         written.data_type =
-            DataType::Slot(SlotType::Simple(radiance_image_type_of_format(format)?));
+            DataType::Slot(SlotType::Leaf(radiance_image_type_of_format(format)?));
         Ok(())
     }
 

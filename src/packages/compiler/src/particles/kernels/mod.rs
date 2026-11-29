@@ -635,8 +635,8 @@ fn kernel_interface(
                 RuleInputKind::Image => {
                     let name = rule_input_name(index, slot);
                     textures.push(name.clone());
-                    let accepts = (input.contract.simple())
-                        .map(|simple| simple.accepts.clone())
+                    let accepts = (input.contract.leaf())
+                        .map(|leaf| leaf.accepts.clone())
                         .with_internal_context(|| format!("the image `{slot}` is a Bundle"))?;
                     BoundInput {
                         name,

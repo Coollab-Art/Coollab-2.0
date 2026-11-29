@@ -1,5 +1,5 @@
 use crate::{
-    BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, Shape, SimpleType, SlotId,
+    BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, Shape, LeafType, SlotId,
     SlotType, TimeEncoding, ValueType,
 };
 use serde::{Deserialize, Serialize};
@@ -226,28 +226,28 @@ impl Role {
         if let Role::Archetype(_) | Role::Element(_) = self {
             return true;
         }
-        let Some(simple) = slot_type.as_simple() else {
+        let Some(leaf) = slot_type.as_leaf() else {
             return false;
         };
-        let single = |kind: ValueType| simple.shape() == Shape::Single && *simple.kind() == kind;
+        let single = |kind: ValueType| leaf.shape() == Shape::Single && *leaf.kind() == kind;
         match self {
             Role::Inherited(role) => role
                 .slot_type()
-                .as_simple()
+                .as_leaf()
                 .is_some_and(|expected| single(*expected.kind())),
             Role::Seed => single(ValueType::Integer),
             Role::RequestExit | Role::Finished => single(ValueType::Event),
             Role::Intensity => single(ValueType::Normalized),
             Role::Mask => {
-                simple.shape() == Shape::Image
-                    && *simple.kind() == ValueType::Normalized
-                    && simple.wrappers().optional
+                leaf.shape() == Shape::Image
+                    && *leaf.kind() == ValueType::Normalized
+                    && leaf.wrappers().optional
             }
-            Role::SurfaceNormal => *simple.kind() == ValueType::Direction3D,
-            Role::MotionVectors => *simple.kind() == ValueType::Displacement2D,
+            Role::SurfaceNormal => *leaf.kind() == ValueType::Direction3D,
+            Role::MotionVectors => *leaf.kind() == ValueType::Displacement2D,
             Role::Channel(_) => {
-                matches!(simple.shape(), Shape::Buffer | Shape::Single)
-                    && *simple.kind() == ValueType::Number
+                matches!(leaf.shape(), Shape::Buffer | Shape::Single)
+                    && *leaf.kind() == ValueType::Number
             }
             Role::Archetype(_) | Role::Element(_) => true,
         }
@@ -288,11 +288,11 @@ impl InheritedRole {
 
     /// The type of the value its caller passes.
     pub fn slot_type(&self) -> SlotType {
-        SlotType::Simple(self.simple_type())
+        SlotType::Leaf(self.leaf_type())
     }
 
-    pub fn simple_type(&self) -> SimpleType {
-        SimpleType::single(match self {
+    pub fn leaf_type(&self) -> LeafType {
+        LeafType::single(match self {
             InheritedRole::Clock(role) => role.value_type(),
             InheritedRole::CurrentDate => ValueType::Date,
             InheritedRole::RenderSize { .. } => ValueType::ImageSize,
@@ -552,13 +552,13 @@ mod tests {
     use super::*;
     use crate::{
         Accepts, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, OutputSlot,
-        OutputSlotContract, Produces, SimpleType, SlotId, ValueType,
+        OutputSlotContract, Produces, LeafType, SlotId, ValueType,
     };
 
     /// An interface whose inputs play `parts` in that order, plus the
     /// output playing `output`.
     fn playing(parts: &[ArchetypePart], output: ArchetypePart) -> Interface {
-        let number = || SimpleType::single(ValueType::Number);
+        let number = || LeafType::single(ValueType::Number);
         let input = |index: usize, part: ArchetypePart| {
             let mut contract = InputSlotContract::new(
                 SlotId::new(format!("input_{index}")).unwrap(),

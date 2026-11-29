@@ -39,7 +39,7 @@ use slots::prelude::FrequencyValue;
 use slots::{
     Accepts, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, Role, Shape, SimpleType, SlotId, SlotType, Table, ValueType,
+    OutputSlotContract, Produces, Role, Shape, LeafType, SlotId, SlotType, Table, ValueType,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -429,7 +429,7 @@ impl DtnParticleSystem {
             (SystemMode::Pool { .. }, MinRateFrom::Input) => {
                 Some(InputSlot::new(InputSlotContract::new(
                     SlotId::new(MIN_RATE)?,
-                    SimpleType::single(ValueType::Frequency),
+                    LeafType::single(ValueType::Frequency),
                     Accepts::List(vec![Encoding::Frequency(FloatWidth::F64)]),
                 )))
             }
@@ -1186,7 +1186,7 @@ fn output_contract(
             if is_shape_member(member) {
                 return shape_member_contract();
             }
-            let slot_type = member.slot_type.as_simple().with_internal_context(|| {
+            let slot_type = member.slot_type.as_leaf().with_internal_context(|| {
                 format!("the particle Table's member `{}` is no column", member.id)
             })?;
             // A column its kernels store, rather than its population's as it is.
@@ -1240,9 +1240,9 @@ fn rule_slots(
             // A value reaches the call as a value holds it, which the uniform write converts into
             // what the rule's code reads (`parameter_stored_as`); an image is converted on its way.
             if RuleInputKind::of(input) == RuleInputKind::Value
-                && let Some(simple) = slot.contract.simple_mut()
+                && let Some(leaf) = slot.contract.leaf_mut()
             {
-                simple.accepts = Accepts::of_cpu_value(*simple.slot_type.kind());
+                leaf.accepts = Accepts::of_cpu_value(*leaf.slot_type.kind());
             }
             slots.push((slot, (rule.id.clone(), input.contract.id.clone())));
         }
@@ -2458,7 +2458,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         let has = |table: &Table, id: &str, kind: ValueType| {
             (table.members().iter()).any(|member| {
                 member.id.as_str() == id
-                    && member.slot_type.column_type().map(SimpleType::kind) == Some(&kind)
+                    && member.slot_type.column_type().map(LeafType::kind) == Some(&kind)
             })
         };
         let output_table = system.output_table().clone();

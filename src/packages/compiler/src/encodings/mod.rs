@@ -25,7 +25,7 @@
 //!
 //! A Bundle input's parts accept encodings each: the pass first rebuilds one
 //! a part of which needs a conversion member by member
-//! (`rebundle_per_member`), each part then converted like a simple input.
+//! (`rebundle_per_member`), each part then converted like a leaf input.
 
 mod conversions;
 mod produced;
@@ -353,7 +353,7 @@ mod tests {
         AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract, ClampReason,
         ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, FloatWidth, InputSlot,
         InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part,
-        Produces, RadianceToColor, SimpleType, SlotId,
+        Produces, RadianceToColor, LeafType, SlotId,
     };
     use slots::{
         Accepts, Encoding, RadianceUnit, ResolvedConversion, ResolvedReading, SlotType, ValueType,
@@ -401,7 +401,7 @@ mod tests {
         let image_member = |id: &str, accepted: Encoding| {
             InputSlotContract::new(
                 SlotId::new(id).unwrap(),
-                SimpleType::COLOR_IMAGE,
+                LeafType::COLOR_IMAGE,
                 Accepts::List(vec![accepted]),
             )
         };
@@ -436,7 +436,7 @@ mod tests {
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                SimpleType::COLOR_IMAGE,
+                LeafType::COLOR_IMAGE,
                 Produces::AtRuntime,
             ))],
             functions: Vec::new(),
@@ -537,12 +537,12 @@ mod tests {
         let interface = Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("image").unwrap(),
-                SimpleType::COLOR_IMAGE,
+                LeafType::COLOR_IMAGE,
                 accepts,
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                SimpleType::COLOR_IMAGE,
+                LeafType::COLOR_IMAGE,
                 Produces::SameAs(SlotId::new("image").unwrap()),
             ))],
             functions: Vec::new(),
@@ -703,7 +703,7 @@ mod tests {
                     ResolvedConversion::of_reading(WireReading::RadianceToColor(
                         RadianceToColor::Clamp,
                     )),
-                    SimpleType::COLOR_IMAGE,
+                    LeafType::COLOR_IMAGE,
                     Encoding::SRGB_U8_STRAIGHT,
                 )
                 .unwrap()
@@ -731,14 +731,14 @@ mod tests {
     fn a_call_output_the_same_as_an_input_is_what_it_received() {
         let input = InputSlotContract::new(
             SlotId::new("image").unwrap(),
-            SimpleType::COLOR_IMAGE,
+            LeafType::COLOR_IMAGE,
             Accepts::only(linear_premultiplied()),
         );
         let interface = Interface {
             inputs: vec![InputSlot::new(input)],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                SimpleType::COLOR_IMAGE,
+                LeafType::COLOR_IMAGE,
                 Produces::SameAs(SlotId::new("image").unwrap()),
             ))],
             functions: Vec::new(),
@@ -789,7 +789,7 @@ mod tests {
         let input = |id: &str| {
             InputSlot::new(InputSlotContract::new(
                 SlotId::new(id).unwrap(),
-                SimpleType::COLOR_IMAGE,
+                LeafType::COLOR_IMAGE,
                 Accepts::Color(ColorAccepts {
                     color: Some(ColorParts {
                         spaces: Part::List(vec![ColorSpace::Srgb]),
@@ -812,7 +812,7 @@ mod tests {
             inputs: vec![input("image"), input("mask")],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                SimpleType::COLOR_IMAGE,
+                LeafType::COLOR_IMAGE,
                 Produces::Join(vec![
                     SlotId::new("image").unwrap(),
                     SlotId::new("mask").unwrap(),
@@ -922,24 +922,24 @@ mod tests {
         let accepts_both = Accepts::List(vec![linear_premultiplied(), Encoding::SRGB_U8_STRAIGHT]);
         let mut second = InputSlotContract::new(
             SlotId::new("second").unwrap(),
-            SimpleType::RADIANCE_IMAGE,
+            LeafType::RADIANCE_IMAGE,
             accepts_both.clone(),
         );
-        if let Some(simple) = second.simple_mut() {
-            simple.same_encoding_as = Some(SlotId::new("first").unwrap());
+        if let Some(leaf) = second.leaf_mut() {
+            leaf.same_encoding_as = Some(SlotId::new("first").unwrap());
         }
         let interface = Interface {
             inputs: vec![
                 InputSlot::new(InputSlotContract::new(
                     SlotId::new("first").unwrap(),
-                    SimpleType::RADIANCE_IMAGE,
+                    LeafType::RADIANCE_IMAGE,
                     accepts_both,
                 )),
                 InputSlot::new(second),
             ],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                SimpleType::RADIANCE_IMAGE,
+                LeafType::RADIANCE_IMAGE,
                 Produces::SameAs(SlotId::new("first").unwrap()),
             ))],
             functions: Vec::new(),
@@ -990,7 +990,7 @@ mod tests {
         let number = |id: &str| {
             InputSlotContract::new(
                 SlotId::new(id).unwrap(),
-                SimpleType::single(ValueType::Number),
+                LeafType::single(ValueType::Number),
                 Accepts::List(vec![Encoding::Number(FloatWidth::F32)]),
             )
         };
@@ -1018,7 +1018,7 @@ mod tests {
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                SimpleType::single(ValueType::Number).optional(),
+                LeafType::single(ValueType::Number).optional(),
                 Produces::Fixed(Encoding::Number(FloatWidth::F32)),
             ))],
             functions: Vec::new(),

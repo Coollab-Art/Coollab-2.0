@@ -1,5 +1,5 @@
 use crate::slot_type::MemberMatch;
-use crate::{Bundle, ElementRole, Encoding, Member, Role, SimpleType, SlotType, ValueType};
+use crate::{Bundle, ElementRole, Encoding, Member, Role, LeafType, SlotType, ValueType};
 use std::ops::Deref;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -139,12 +139,12 @@ impl SlotType {
                 bundle,
                 optional: false,
             } => Table::try_from(bundle.clone()).ok(),
-            SlotType::Bundle { optional: true, .. } | SlotType::Simple(_) => None,
+            SlotType::Bundle { optional: true, .. } | SlotType::Leaf(_) => None,
         }
     }
 }
 
-impl SimpleType {
+impl LeafType {
     /// How each value of a Table's column of this type is stored, its shape
     /// aside: what a CSV is parsed into, a function applied to every row
     /// gathers into, and an authored table stores - its

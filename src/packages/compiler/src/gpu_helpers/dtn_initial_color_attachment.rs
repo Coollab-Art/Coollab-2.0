@@ -4,7 +4,7 @@ use crate::pin::*;
 use runtime::operations::prelude::{
     DataType, DtyColor, DtyColorAttachment, DtyImageEncoding, DtyImageSize,
 };
-use slots::{Encoding, SimpleType};
+use slots::{Encoding, LeafType};
 use utils::Result;
 
 /// A fresh `encoding` image of `size` wrapped in a color attachment that clears to
@@ -31,7 +31,7 @@ impl DtnInitialColorAttachment {
     /// Of an image of `image_type`, in the encoding `encoding` gives at
     /// runtime.
     pub fn encoded_from_pin(
-        image_type: SimpleType,
+        image_type: LeafType,
         encoding: OutputPin<DtyImageEncoding>,
     ) -> Result<Self> {
         Ok(Self::of(EncodingSlot::from_pin(image_type, encoding)?))

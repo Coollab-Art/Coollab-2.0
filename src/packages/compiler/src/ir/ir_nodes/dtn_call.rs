@@ -220,7 +220,7 @@ pub struct DtnCall {
     /// The role each output plays, in the same order.
     output_roles: Vec<Option<Role>>,
     /// Each argument sharing its encoding with an earlier one
-    /// (`SimpleInput::same_encoding_as`), and that one, by pin name: the
+    /// (`LeafInput::same_encoding_as`), and that one, by pin name: the
     /// compiler converts it to what that one receives.
     shared_encodings: Vec<(String, String)>,
     /// Its rate pin, and the parts of the caller's clock its rate reads
@@ -261,7 +261,7 @@ impl DtnCall {
             .inputs
             .iter()
             .filter_map(|slot| {
-                let leader = slot.contract.simple()?.same_encoding_as.as_ref()?;
+                let leader = slot.contract.leaf()?.same_encoding_as.as_ref()?;
                 Some((slot.contract.id.to_string(), leader.to_string()))
             })
             .collect();

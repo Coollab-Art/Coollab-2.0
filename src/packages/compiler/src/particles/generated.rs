@@ -234,7 +234,7 @@ pub enum RuleInputKind {
 impl RuleInputKind {
     pub fn of(input: &InputSlot) -> Self {
         match input.contract.slot_type() {
-            SlotType::Simple(simple) if simple.shape() == Shape::Image => Self::Image,
+            SlotType::Leaf(leaf) if leaf.shape() == Shape::Image => Self::Image,
             _ => Self::Value,
         }
     }
@@ -371,8 +371,8 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>>
 /// (`slots::DeclaredEncoding`), which a value is converted into on its way, by the uniform write.
 fn read_encoding(input: &InputSlot) -> Result<Encoding> {
     let id = &input.contract.id;
-    let listed = (input.contract.simple())
-        .and_then(|simple| simple.accepts.listed(simple.slot_type.kind()))
+    let listed = (input.contract.leaf())
+        .and_then(|leaf| leaf.accepts.listed(leaf.slot_type.kind()))
         .unwrap_or_default();
     match listed[..] {
         [read_as] => Ok(read_as),

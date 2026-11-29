@@ -10,7 +10,7 @@ use crate::ir::{DtnConstant, DtnConvertImage, DtnConvertTo};
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::ImageEncodingValue;
-use slots::{Encoding, RadianceToColor, ResolvedConversion, SimpleType};
+use slots::{Encoding, RadianceToColor, ResolvedConversion, LeafType};
 use utils::{Result, internal_error};
 
 /// Inserts a `DtnConvertTo` converting `producer` to `to` the one way the
@@ -63,7 +63,7 @@ pub fn convert_image_with(
     graph: &mut impl GraphBuilder,
     producer: impl IntoOutputPin,
     conversion: ResolvedConversion,
-    to: SimpleType,
+    to: LeafType,
     target: Encoding,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let target = target_showing(target, conversion.radiance_to_color());

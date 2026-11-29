@@ -90,7 +90,7 @@ fn followed_encoding_at(
                 .data_type
                 .as_slot()
                 .and_then(|slot_type| slot_type.member_type(path))
-                .and_then(|member| member.as_simple().map(|simple| *simple.kind()));
+                .and_then(|member| member.as_leaf().map(|leaf| *leaf.kind()));
             resolve_produced(
                 produces,
                 kind.as_ref(),

@@ -8,7 +8,7 @@ use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_ou
 use runtime::operations::prelude::{DataType, DtyColorAttachment, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::IntegerValue;
-use slots::{SimpleType, SlotType};
+use slots::{LeafType, SlotType};
 use std::sync::LazyLock;
 use utils::{Error, Result, internal_error};
 
@@ -70,7 +70,7 @@ pub struct DtnFullscreenPass {
     #[data_node(pin_group)]
     color_target: FixedOrFromPinSlot<wgpu::TextureFormat>,
     /// What it outputs, an image of what its target stores.
-    image_type: SimpleType,
+    image_type: LeafType,
     /// How the fragment's output combines with what the attachment already
     /// holds. `None` replaces it - the usual case, and what a cleared
     /// `DtnInitialColorAttachment` wants. `Some` blends, which is how a pass
@@ -182,7 +182,7 @@ impl UniformFields for DtnFullscreenPass {
 
 impl DynOutputNode for DtnFullscreenPass {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(self.image_type.clone()))
+        DataType::Slot(SlotType::Leaf(self.image_type.clone()))
     }
 }
 

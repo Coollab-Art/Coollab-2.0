@@ -6,9 +6,9 @@ use slots::{Accepts, MatchedLeafPath, MemberPath, SlotType};
 use utils::{OptionExt, Result, internal_error};
 
 /// Rewires each Bundle input a part of which needs a conversion to a Bundle
-/// rebuilt from its producer's members, whose simple member pins each accept
+/// rebuilt from its producer's members, whose leaf member pins each accept
 /// what their part does: its conversions are then inserted before those
-/// pins, as before any simple input. What it adds lowers to no operation.
+/// pins, as before any leaf input. What it adds lowers to no operation.
 pub(super) fn rebundle_per_member(graph: &mut IrGraph) -> Result<()> {
     // Rebuilding a Bundle from its producer's members changes no encoding.
     let mut known = ProducedEncodings::default();
@@ -80,7 +80,7 @@ fn matched_paths(
 }
 
 /// Whether a leaf of the Bundle `pin` reads from `from`, `matched`, needs a
-/// conversion, as it would once rebuilt into a simple pin of its own.
+/// conversion, as it would once rebuilt into a leaf pin of its own.
 fn a_leaf_needs_a_conversion(
     graph: &IrGraph,
     known: &mut ProducedEncodings,
@@ -108,7 +108,7 @@ fn a_leaf_needs_a_conversion(
 }
 
 /// `wanted`, a Bundle, rebuilt from the members of `producer` standing for
-/// its own (`DtnBundleMember`) as `matched` found them, a simple one
+/// its own (`DtnBundleMember`) as `matched` found them, a leaf one
 /// accepting what `accepts` lists at its path under `path`. A part of an
 /// optional Bundle is optional.
 fn rebuilt_bundle(
@@ -167,7 +167,7 @@ fn rebuilt_bundle(
                 )?;
                 pin.connect(rebuilt_member)?;
             }
-            SlotType::Simple(_) => {
+            SlotType::Leaf(_) => {
                 pin.connect(member)?;
                 pin.accepts = accepts
                     .iter()

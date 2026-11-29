@@ -22,7 +22,7 @@ use serde::Deserialize;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
     Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
-    InputSlotContract, Interface, SimpleType, SlotId, ValueType,
+    InputSlotContract, Interface, LeafType, SlotId, ValueType,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
@@ -1224,7 +1224,7 @@ pub fn drive_toggle(role: ElementRole) -> InputSlot {
 pub fn compile_time_toggle(id: SlotId, label: String) -> InputSlot {
     let mut contract = InputSlotContract::new(
         id,
-        SimpleType::single(ValueType::Bool),
+        LeafType::single(ValueType::Bool),
         Accepts::only(Encoding::Bool(BoolWidth::Native)),
     );
     contract.compile_time = true;

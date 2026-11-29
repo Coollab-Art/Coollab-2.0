@@ -12,7 +12,7 @@ use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
     Accepts, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding, EnumValueBridge,
     FloatWidth, IntWidth, Member, OutputSlotContract, Produces, ResolvedConversion, Role, Rounding,
-    Shape, SimpleType, SlotId, SlotType, Table, WireReading,
+    Shape, LeafType, SlotId, SlotType, Table, WireReading,
 };
 use utils::{OptionExt, Result};
 
@@ -107,7 +107,7 @@ impl DtnImagePixels {
             .map(|(role, encoding, _)| {
                 OutputSlotContract::column(
                     role.slot_id(),
-                    SimpleType::storing(encoding, Shape::Buffer),
+                    LeafType::storing(encoding, Shape::Buffer),
                     Produces::Fixed(*encoding),
                 )
                 .with_role(Role::Element(*role))

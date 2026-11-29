@@ -8,7 +8,7 @@ use crate::{ColumnAlpha, ColumnDeclaration};
 use runtime::operations::{
     CsvRows, csv_column_ids, csv_components, parse_bool_cell, parse_float_cell,
 };
-use slots::{ElementRole, Encoding, FloatWidth, Role, SimpleType, SlotId, ValueType};
+use slots::{ElementRole, Encoding, FloatWidth, Role, LeafType, SlotId, ValueType};
 use utils::Result;
 
 /// The columns a CSV's header proposes ([`CsvRows`] gives each its id).
@@ -88,13 +88,13 @@ struct Merge {
 
 /// What a merge can make, tried in this order for each stem: the longest
 /// set of components first, and a stem merges once.
-fn merged_types() -> [SimpleType; 5] {
+fn merged_types() -> [LeafType; 5] {
     [
-        SimpleType::single(ValueType::Vector4),
-        SimpleType::single(ValueType::Vector3),
-        SimpleType::single(ValueType::Vector2),
-        SimpleType::single(ValueType::Color).with_alpha(),
-        SimpleType::single(ValueType::Color),
+        LeafType::single(ValueType::Vector4),
+        LeafType::single(ValueType::Vector3),
+        LeafType::single(ValueType::Vector2),
+        LeafType::single(ValueType::Color).with_alpha(),
+        LeafType::single(ValueType::Color),
     ]
 }
 

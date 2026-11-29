@@ -5,7 +5,7 @@ use runtime::operations::prelude::*;
 use slots::Accepts;
 use slots::{
     ColorLosses, Encoding, KindStep, MemberPath, Produces, ResolvedConversion, ResolvedReading,
-    SimpleType, SlotType, WireReading,
+    LeafType, SlotType, WireReading,
 };
 
 /// `image` in the `target` encoding, passed through when it already is: what
@@ -35,7 +35,7 @@ pub struct DtnConvertImage {
     /// What its image is: what it received, or, through a wire's
     /// conversion, what the input it feeds reads. Only the encoding is
     /// converted at runtime; the type is the IR's.
-    pub output_type: SimpleType,
+    pub output_type: LeafType,
     /// The reader to warn of when it clamps a `Color` past 1 that only the
     /// image's data says it holds (`OpConvertImage::runtime_clamp_warning`).
     pub runtime_clamp_warning: Option<ClampedReading>,
@@ -72,7 +72,7 @@ impl DtnConvertImage {
 
     /// Converts as a wire does: `conversion` applied per pixel, which makes
     /// it an image of `output_type` (`convert_image_with`).
-    pub(crate) fn with_conversion(conversion: ResolvedConversion, output_type: SimpleType) -> Self {
+    pub(crate) fn with_conversion(conversion: ResolvedConversion, output_type: LeafType) -> Self {
         let radiance = conversion.radiance_to_color();
         let reading = match conversion.reading.kind {
             Some(KindStep::Reading(WireReading::RadianceToColor(_))) => ResolvedReading {
@@ -100,7 +100,7 @@ impl Default for DtnConvertImage {
             also_accepted: Vec::new(),
             losses: ColorLosses::default(),
             reading: ResolvedReading::default(),
-            output_type: SimpleType::RADIANCE_IMAGE,
+            output_type: LeafType::RADIANCE_IMAGE,
             runtime_clamp_warning: None,
             fitted: None,
         })
@@ -135,7 +135,7 @@ impl IntoIrNode for DtnConvertImage {
 /// Erased: the image's type is `output_type`.
 impl DynOutputNode for DtnConvertImage {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(self.output_type.clone()))
+        DataType::Slot(SlotType::Leaf(self.output_type.clone()))
     }
 }
 

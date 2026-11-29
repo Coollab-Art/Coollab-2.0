@@ -20,7 +20,7 @@ fn read_table(table: TableId, with_ids: bool) -> Operation {
     let column = |id: ColumnId, kind| TableColumn {
         id,
         name: id.to_string(),
-        encoding: slots::SimpleType::single(kind).column_encoding().unwrap(),
+        encoding: slots::LeafType::single(kind).column_encoding().unwrap(),
     };
     let mut schema = vec![column(VALUE, ValueType::Number)];
     if with_ids {
@@ -103,7 +103,7 @@ fn returning_its_parameters(functions: &mut ModuleBuilder, count: usize) -> Func
 /// `values` as a table's cells, named by `ids` when there are some.
 fn cells(values: &[f64], ids: Option<&[i64]>) -> TableCells {
     let column = |kind, texts| ColumnCells {
-        encoding: slots::SimpleType::single(kind).column_encoding().unwrap(),
+        encoding: slots::LeafType::single(kind).column_encoding().unwrap(),
         texts,
     };
     let mut columns = BTreeMap::from([(

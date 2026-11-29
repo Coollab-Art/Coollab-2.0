@@ -21,7 +21,7 @@ use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{
     Accepts, BoundTypes, Bundle, ElementRole, Encoding, FloatWidth, InputSlot, InputSlotContract,
-    Interface, Member, OutputSlot, OutputSlotContract, Produces, Role, SimpleType, SlotId,
+    Interface, Member, OutputSlot, OutputSlotContract, Produces, Role, LeafType, SlotId,
     SlotType, Table, ValueType,
 };
 use std::sync::Arc;
@@ -112,14 +112,14 @@ fn disc_interface() -> Result<Interface> {
     let input = |id: &str, kind, encoding| -> Result<InputSlotContract> {
         Ok(InputSlotContract::new(
             SlotId::new(id)?,
-            SimpleType::single(kind),
+            LeafType::single(kind),
             Accepts::List(vec![encoding]),
         ))
     };
     let output = |id: &str, kind| -> Result<OutputSlot> {
         Ok(OutputSlot::new(OutputSlotContract::new(
             SlotId::new(id)?,
-            SimpleType::single(kind),
+            LeafType::single(kind),
             Produces::AtRuntime,
         )))
     };

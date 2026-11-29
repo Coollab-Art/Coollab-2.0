@@ -1,10 +1,10 @@
 use super::{
     BundleContract, Condition, InputContent, InputSlotContract, KindOf, OutputContent,
-    OutputSlotContract, SameAsInput, Signature, SimpleInput, SimpleOutput,
+    OutputSlotContract, SameAsInput, Signature, LeafInput, LeafOutput,
 };
 use crate::{
     Accepts, AlphaEncoding, AlphaRemoval, ColorProduces, Domain, Encoding, InheritedRole, OptionId,
-    Produced, Produces, Role, Shape, Side, SimpleType, SlotId, SlotType, ValueType,
+    Produced, Produces, Role, Shape, Side, LeafType, SlotId, SlotType, ValueType,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -41,19 +41,19 @@ impl Signature {
     fn verify_input(&self, input: &InputSlotContract) -> Result<()> {
         let slot_type = input.slot_type();
         match &input.content {
-            InputContent::Simple(simple) => {
+            InputContent::Leaf(leaf) => {
                 // "Any colour" accepts what it declares when bound to a
                 // `Color`, its `Radiance` part checked on its own.
                 let accepted_kind = if input.generic {
-                    verify_any_colour(simple)?;
+                    verify_any_colour(leaf)?;
                     &ValueType::Color
                 } else {
-                    simple.slot_type.kind()
+                    leaf.slot_type.kind()
                 };
-                self.verify_accepts(simple, accepted_kind)?;
-                self.verify_same_encoding_as(simple)?;
-                verify_domain(&slot_type, simple.domain.as_ref())?;
-                verify_options(&slot_type, &simple.options)?;
+                self.verify_accepts(leaf, accepted_kind)?;
+                self.verify_same_encoding_as(leaf)?;
+                verify_domain(&slot_type, leaf.domain.as_ref())?;
+                verify_options(&slot_type, &leaf.options)?;
             }
             InputContent::Bundle(bundle) => {
                 // A generic input's bound may be a Table of no column, which
@@ -80,10 +80,10 @@ impl Signature {
     fn verify_output(&self, output: &OutputSlotContract) -> Result<()> {
         let slot_type = output.slot_type();
         match &output.content {
-            OutputContent::Simple(simple) => {
-                self.verify_produces(simple)?;
-                verify_domain(&slot_type, simple.domain.as_ref())?;
-                verify_options(&slot_type, &simple.options)?;
+            OutputContent::Leaf(leaf) => {
+                self.verify_produces(leaf)?;
+                verify_domain(&slot_type, leaf.domain.as_ref())?;
+                verify_options(&slot_type, &leaf.options)?;
             }
             OutputContent::Bundle(bundle) => {
                 verify_not_empty(bundle)?;
@@ -131,7 +131,7 @@ impl Signature {
     /// What `input` accepts holds `kind`, its kind (or the `Color`
     /// "any colour" may be bound to), accepts something, reads only inputs
     /// that exist, and stores an alpha exactly for a type with one.
-    fn verify_accepts(&self, input: &SimpleInput, kind: &ValueType) -> Result<()> {
+    fn verify_accepts(&self, input: &LeafInput, kind: &ValueType) -> Result<()> {
         let colors = match &input.accepts {
             Accepts::Any => return Ok(()),
             Accepts::List(list) => {
@@ -203,12 +203,12 @@ impl Signature {
             return Err(user_error!(
                 "it is of the colour kind of `{}`, but declared a {}",
                 kind_of.input,
-                SlotType::Simple(kind_of.declared.clone())
+                SlotType::Leaf(kind_of.declared.clone())
             )
             .fix("declare it an image of `Radiance`"));
         }
         match self.input(&kind_of.input) {
-            Some(input) if input.generic && input.simple().is_some() => Ok(()),
+            Some(input) if input.generic && input.leaf().is_some() => Ok(()),
             Some(_) | None => Err(user_error!(
                 "it is of the colour kind of `{}`, which is no generic colour input",
                 kind_of.input
@@ -217,25 +217,25 @@ impl Signature {
     }
 
     /// The input `input` shares its encoding with exists, and is of its kind.
-    fn verify_same_encoding_as(&self, input: &SimpleInput) -> Result<()> {
+    fn verify_same_encoding_as(&self, input: &LeafInput) -> Result<()> {
         let Some(shared) = &input.same_encoding_as else {
             return Ok(());
         };
         let kind = input.slot_type.kind();
-        match self.input(shared).and_then(InputSlotContract::simple) {
+        match self.input(shared).and_then(InputSlotContract::leaf) {
             Some(other) if other.slot_type.kind() == kind => Ok(()),
             Some(_) => Err(user_error!(
                 "it shares its encoding with `{shared}`, of another kind"
             )),
             None => Err(user_error!(
-                "it shares its encoding with `{shared}`, which is not a simple input"
+                "it shares its encoding with `{shared}`, which is not a leaf input"
             )),
         }
     }
 
     /// What `output` produces holds its kind, reads only inputs that exist,
     /// and stores an alpha exactly for a type with one.
-    fn verify_produces(&self, output: &SimpleOutput) -> Result<()> {
+    fn verify_produces(&self, output: &LeafOutput) -> Result<()> {
         let kind = output.slot_type.kind();
         match &output.produces {
             Produces::Fixed(encoding) => {
@@ -289,7 +289,7 @@ impl Signature {
         for slot in joined {
             let Some(input) = self
                 .input(slot)
-                .and_then(InputSlotContract::simple)
+                .and_then(InputSlotContract::leaf)
                 .filter(|input| *input.slot_type.kind() == ValueType::Color)
             else {
                 return Err(user_error!(
@@ -345,8 +345,8 @@ impl Signature {
                 .iter()
                 .filter(|output| {
                     output
-                        .simple()
-                        .is_some_and(|simple| simple.slot_type.shape() == Shape::Image)
+                        .leaf()
+                        .is_some_and(|leaf| leaf.slot_type.shape() == Shape::Image)
                 })
                 .map(|output| &output.id)
                 .collect();
@@ -402,8 +402,8 @@ impl Signature {
             (Some(ValueType::Bool), None) => Ok(()),
             (Some(ValueType::Enum), Some(options)) => {
                 let declared = target
-                    .simple()
-                    .map(|simple| simple.options.as_slice())
+                    .leaf()
+                    .map(|leaf| leaf.options.as_slice())
                     .unwrap_or_default();
                 if options.is_empty() {
                     return Err(user_error!(
@@ -453,16 +453,16 @@ fn verify_not_empty<Slot>(bundle: &BundleContract<Slot>) -> Result<()> {
     }
 }
 
-/// A simple generic input is "any colour", bound to a `Color` or to
+/// A generic leaf input is "any colour", bound to a `Color` or to
 /// `Radiance`: declared `Radiance`, the widest colour kind, as one value or
 /// an image, accepting colours part by part, of either kind.
-fn verify_any_colour(input: &SimpleInput) -> Result<()> {
+fn verify_any_colour(input: &LeafInput) -> Result<()> {
     if *input.slot_type.kind() != ValueType::Radiance
         || !matches!(input.slot_type.shape(), Shape::Single | Shape::Image)
     {
         return Err(user_error!(
             "a generic input is a Bundle, or any colour, but it is declared a {}",
-            SlotType::Simple(input.slot_type.clone())
+            SlotType::Leaf(input.slot_type.clone())
         )
         .fix("declare it `Radiance`, single or an image, or make it a Bundle"));
     }
@@ -513,7 +513,7 @@ fn verify_encodings(kind: &ValueType, declared: &[Encoding]) -> Result<()> {
 /// An encoding holds exactly its type's values: a colour with alpha stores
 /// it, straight or premultiplied, and one without stores none (`Opaque`).
 fn verify_alpha(
-    slot_type: &SimpleType,
+    slot_type: &LeafType,
     alphas: impl IntoIterator<Item = AlphaEncoding>,
 ) -> Result<()> {
     let has_alpha = slot_type.wrappers().with_alpha;
@@ -541,8 +541,8 @@ fn produced_slot<T>(produced: &Produced<T>) -> Option<&SlotId> {
 
 fn verify_options(slot_type: &SlotType, options: &[OptionId]) -> Result<()> {
     let is_enum = slot_type
-        .as_simple()
-        .is_some_and(|simple| *simple.kind() == ValueType::Enum);
+        .as_leaf()
+        .is_some_and(|leaf| *leaf.kind() == ValueType::Enum);
     match (is_enum, options.is_empty()) {
         (true, true) => Err(user_error!("an Enum has no option").fix("list its options")),
         (false, false) => Err(user_error!(
@@ -575,8 +575,8 @@ fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
         return Ok(());
     };
     let of_kind = slot_type
-        .as_simple()
-        .and_then(|simple| Domain::of_kind(simple.kind()));
+        .as_leaf()
+        .and_then(|leaf| Domain::of_kind(leaf.kind()));
     let Some(of_kind) = of_kind else {
         return Err(user_error!("a {slot_type:?} has no domain"));
     };
@@ -601,7 +601,7 @@ mod tests {
     fn toggle(name: &str) -> InputSlotContract {
         InputSlotContract::new(
             id(name),
-            SimpleType::single(ValueType::Bool),
+            LeafType::single(ValueType::Bool),
             Accepts::List(vec![Encoding::Bool(BoolWidth::Native)]),
         )
     }
@@ -609,22 +609,22 @@ mod tests {
     fn enumeration(name: &str, options: Vec<OptionId>) -> InputSlotContract {
         let mut mode = InputSlotContract::new(
             id(name),
-            SimpleType::single(ValueType::Enum),
+            LeafType::single(ValueType::Enum),
             Accepts::List(vec![Encoding::Enum]),
         );
-        if let Some(simple) = mode.simple_mut() {
-            simple.options = options;
+        if let Some(leaf) = mode.leaf_mut() {
+            leaf.options = options;
         }
         mode
     }
 
-    /// `input`, its simple part changed by `change`.
-    fn with_simple(
+    /// `input`, its leaf part changed by `change`.
+    fn with_leaf(
         mut input: InputSlotContract,
-        change: impl FnOnce(&mut SimpleInput),
+        change: impl FnOnce(&mut LeafInput),
     ) -> InputSlotContract {
-        if let Some(simple) = input.simple_mut() {
-            change(simple);
+        if let Some(leaf) = input.leaf_mut() {
+            change(leaf);
         }
         input
     }
@@ -643,11 +643,11 @@ mod tests {
         let image = |name: &str| {
             InputSlotContract::new(
                 id(name),
-                SimpleType::COLOR_IMAGE,
+                LeafType::COLOR_IMAGE,
                 Accepts::only(Encoding::SRGB_U8_STRAIGHT),
             )
         };
-        let joining = |slot_type: SimpleType, joined: &[&str], inputs| Signature {
+        let joining = |slot_type: LeafType, joined: &[&str], inputs| Signature {
             inputs,
             outputs: vec![OutputSlotContract::new(
                 id("output"),
@@ -656,16 +656,16 @@ mod tests {
             )],
         };
         let images = || vec![image("image"), image("mask"), number("amount")];
-        let join = |joined: &[&str]| joining(SimpleType::COLOR_IMAGE, joined, images());
+        let join = |joined: &[&str]| joining(LeafType::COLOR_IMAGE, joined, images());
         assert!(join(&["image", "mask"]).verify().is_ok());
         assert!(join(&[]).verify().is_err());
         assert!(join(&["image", "missing"]).verify().is_err());
         assert!(join(&["image", "amount"]).verify().is_err());
-        let numbers = SimpleType::single(ValueType::Number);
+        let numbers = LeafType::single(ValueType::Number);
         assert!(joining(numbers, &["image"], images()).verify().is_err());
         let radiance = InputSlotContract::new(
             id("radiance"),
-            SimpleType::RADIANCE_IMAGE,
+            LeafType::RADIANCE_IMAGE,
             Accepts::only(Encoding::radiance(
                 FloatWidth::F16,
                 RadianceUnit::Relative,
@@ -675,7 +675,7 @@ mod tests {
         let with_radiance = vec![image("image"), radiance];
         assert!(
             joining(
-                SimpleType::COLOR_IMAGE,
+                LeafType::COLOR_IMAGE,
                 &["image", "radiance"],
                 with_radiance
             )
@@ -685,26 +685,26 @@ mod tests {
         );
         let premultiplied = InputSlotContract::new(
             id("mask"),
-            SimpleType::COLOR_IMAGE,
+            LeafType::COLOR_IMAGE,
             Accepts::only(Encoding::SRGB_U8_PREMULTIPLIED),
         );
         let disagreeing = vec![image("image"), premultiplied];
         assert!(
-            joining(SimpleType::COLOR_IMAGE, &["image", "mask"], disagreeing)
+            joining(LeafType::COLOR_IMAGE, &["image", "mask"], disagreeing)
                 .verify()
                 .is_err(),
             "inputs accepting different alphas"
         );
         let either_alpha = InputSlotContract::new(
             id("mask"),
-            SimpleType::COLOR_IMAGE,
+            LeafType::COLOR_IMAGE,
             Accepts::List(vec![
                 Encoding::SRGB_U8_STRAIGHT,
                 Encoding::SRGB_U8_PREMULTIPLIED,
             ]),
         );
         assert!(
-            joining(SimpleType::COLOR_IMAGE, &["mask"], vec![either_alpha])
+            joining(LeafType::COLOR_IMAGE, &["mask"], vec![either_alpha])
                 .verify()
                 .is_err(),
             "an input accepting two alphas"
@@ -729,21 +729,21 @@ mod tests {
 
     #[test]
     fn an_encoding_must_store_its_slots_kind() {
-        let wrong = with_simple(number("radius"), |simple| {
-            simple.accepts = Accepts::List(vec![Encoding::Bool(BoolWidth::Native)]);
+        let wrong = with_leaf(number("radius"), |leaf| {
+            leaf.accepts = Accepts::List(vec![Encoding::Bool(BoolWidth::Native)]);
         });
         assert!(signature(vec![wrong]).verify().is_err());
     }
 
     #[test]
     fn an_input_accepts_at_least_one_encoding() {
-        let wrong = with_simple(number("radius"), |simple| {
-            simple.accepts = Accepts::List(vec![])
+        let wrong = with_leaf(number("radius"), |leaf| {
+            leaf.accepts = Accepts::List(vec![])
         });
         assert!(signature(vec![wrong]).verify().is_err());
     }
 
-    fn tint(slot_type: SimpleType, alpha: AlphaEncoding) -> InputSlotContract {
+    fn tint(slot_type: LeafType, alpha: AlphaEncoding) -> InputSlotContract {
         InputSlotContract::new(
             id("tint"),
             slot_type,
@@ -758,7 +758,7 @@ mod tests {
     /// A colour without alpha has nothing to premultiply by.
     #[test]
     fn a_colour_without_alpha_is_never_premultiplied() {
-        let without_alpha = SimpleType::single(ValueType::Color);
+        let without_alpha = LeafType::single(ValueType::Color);
         let premultiplied = tint(without_alpha.clone(), AlphaEncoding::Premultiplied);
         assert!(signature(vec![premultiplied]).verify().is_err());
         let opaque = tint(without_alpha, AlphaEncoding::Opaque);
@@ -768,7 +768,7 @@ mod tests {
     /// An encoding without alpha would lose a colour's.
     #[test]
     fn a_colour_with_alpha_is_never_stored_opaque() {
-        let with_alpha = SimpleType::single(ValueType::Color).with_alpha();
+        let with_alpha = LeafType::single(ValueType::Color).with_alpha();
         let opaque = tint(with_alpha.clone(), AlphaEncoding::Opaque);
         assert!(signature(vec![opaque]).verify().is_err());
         let premultiplied = tint(with_alpha, AlphaEncoding::Premultiplied);
@@ -796,7 +796,7 @@ mod tests {
                 }),
             )
         };
-        let image = SimpleType::image(ValueType::Color);
+        let image = LeafType::image(ValueType::Color);
         let without_alpha = dropping(image.clone(), AlphaEncoding::Opaque);
         assert!(signature(vec![without_alpha]).verify().is_ok());
         let with_alpha = dropping(image.with_alpha(), AlphaEncoding::Straight);
@@ -938,7 +938,7 @@ mod tests {
                 .is_err()
         );
         let number_with_options =
-            with_simple(number("speed"), |simple| simple.options = vec![fast()]);
+            with_leaf(number("speed"), |leaf| leaf.options = vec![fast()]);
         assert!(signature(vec![number_with_options]).verify().is_err());
     }
 
@@ -948,10 +948,10 @@ mod tests {
         let count = |domain| {
             let count = InputSlotContract::new(
                 id("count"),
-                SimpleType::single(ValueType::Integer),
+                LeafType::single(ValueType::Integer),
                 Accepts::List(vec![Encoding::Integer(IntWidth::U32)]),
             );
-            with_simple(count, |simple| simple.domain = domain)
+            with_leaf(count, |leaf| leaf.domain = domain)
         };
         let natural = Domain::NON_NEGATIVE;
         assert!(signature(vec![count(Some(natural))]).verify().is_ok());
@@ -968,7 +968,7 @@ mod tests {
         assert!(signature(vec![time]).verify().is_err());
         let finished = InputSlotContract::new(
             id("done"),
-            SimpleType::single(ValueType::Event),
+            LeafType::single(ValueType::Event),
             Accepts::List(vec![Encoding::Event(BoolWidth::Native)]),
         );
         assert!(
@@ -981,15 +981,15 @@ mod tests {
     #[test]
     fn a_domain_belongs_to_a_numeric_kind_and_inside_its_restriction() {
         let unit = Domain::inclusive(0.0, 1.0).unwrap();
-        let on_toggle = with_simple(toggle("glow"), |simple| simple.domain = Some(unit));
+        let on_toggle = with_leaf(toggle("glow"), |leaf| leaf.domain = Some(unit));
         assert!(signature(vec![on_toggle]).verify().is_err());
         let normalized = InputSlotContract::new(
             id("amount"),
-            SimpleType::single(ValueType::Normalized),
+            LeafType::single(ValueType::Normalized),
             Accepts::List(vec![Encoding::Normalized(NormalizedWidth::F32)]),
         );
-        let too_wide = with_simple(normalized, |simple| {
-            simple.domain = Some(Domain::inclusive(0.0, 2.0).unwrap());
+        let too_wide = with_leaf(normalized, |leaf| {
+            leaf.domain = Some(Domain::inclusive(0.0, 2.0).unwrap());
         });
         assert!(signature(vec![too_wide]).verify().is_err());
     }
@@ -1016,7 +1016,7 @@ mod tests {
         let size = |outputs: Vec<SlotId>| {
             InputSlotContract::new(
                 id("size"),
-                SimpleType::single(ValueType::ImageSize),
+                LeafType::single(ValueType::ImageSize),
                 Accepts::List(vec![Encoding::ImageSize(IntWidth::I32)]),
             )
             .with_role(Role::Inherited(InheritedRole::RenderSize {
@@ -1054,7 +1054,7 @@ mod tests {
         assert!(signature(vec![point]).verify().is_ok());
 
         let wrong_member =
-            with_simple(number("x"), |simple| simple.accepts = Accepts::List(vec![]));
+            with_leaf(number("x"), |leaf| leaf.accepts = Accepts::List(vec![]));
         let wrong = BundleContract::new(vec![wrong_member], false).unwrap();
         assert!(
             signature(vec![InputSlotContract::bundle(id("point"), wrong)])

@@ -20,7 +20,7 @@ pub struct DtnParseCsv {
 
 impl DtnParseCsv {
     /// Errs on a member of `table` that is not a column, or a column of a
-    /// kind a CSV can't hold yet (`SimpleType::column_encoding`).
+    /// kind a CSV can't hold yet (`LeafType::column_encoding`).
     pub fn new(table: Table) -> Result<Self> {
         let schema = csv_schema(&table)?;
         Ok(dtn_parse_csv_with_pins!({ label: None, table, schema }))
@@ -28,7 +28,7 @@ impl DtnParseCsv {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        // Each column in the encoding it is parsed into (`SimpleType::column_encoding`).
+        // Each column in the encoding it is parsed into (`LeafType::column_encoding`).
         vec![
             OutputPinSpec::new("output", self.data_type()).with_part_produces(|column| {
                 column

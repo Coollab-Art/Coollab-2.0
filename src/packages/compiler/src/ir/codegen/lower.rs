@@ -790,8 +790,8 @@ impl DtnCall {
             let color_kind = |data_type: &DataType| {
                 data_type
                     .as_slot()
-                    .and_then(SlotType::as_simple)
-                    .map(|simple| *simple.kind())
+                    .and_then(SlotType::as_leaf)
+                    .map(|leaf| *leaf.kind())
                     .filter(ValueType::is_color)
             };
             let is_image_of_a_subtype = data_type.is_image()
@@ -958,7 +958,7 @@ impl Lower for DtnBundleMember {
             .and_then(|range| parts.get(range))
             .internal_context("a Bundle member's parts out of its Bundle's")?;
         Ok(match (&member.slot_type, parts) {
-            (SlotType::Simple(_), [operand]) => GeneratedNode::Operand(*operand),
+            (SlotType::Leaf(_), [operand]) => GeneratedNode::Operand(*operand),
             _ => GeneratedNode::Parts(parts.into()),
         })
     }

@@ -32,7 +32,7 @@ use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop, BoolWidth,
     ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
     DirectionStorage, Encoding, FloatWidth, InheritedRole, NormalizedWidth, Part, RadianceParts,
-    RadianceToColor, RadianceUnit, Shape, SimpleType, SlotType, ValueType,
+    RadianceToColor, RadianceUnit, Shape, LeafType, SlotType, ValueType,
 };
 use utils::OptionExt;
 use utils::Result;
@@ -125,7 +125,7 @@ impl DtnPbrDeferredRenderer {
 
 impl DynOutputNode for DtnPbrDeferredRenderer {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(SimpleType::storing(
+        DataType::Slot(SlotType::Leaf(LeafType::storing(
             &COMPOSITE_ENCODING,
             Shape::Image,
         )))

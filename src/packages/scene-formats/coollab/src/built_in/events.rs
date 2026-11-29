@@ -11,7 +11,7 @@ use runtime::operations::prelude::*;
 use slots::prelude::{BoolValue, DurationValue, EventValue, NumberValue, Value};
 use slots::{
     Accepts, BoolWidth, ClockRole, EditingSpec, Encoding, InheritedRole, InputSlot,
-    InputSlotContract, Interface, OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId,
+    InputSlotContract, Interface, OutputSlot, OutputSlotContract, Produces, LeafType, SlotId,
     TimeEncoding, ValueType,
 };
 use std::num::NonZeroUsize;
@@ -47,7 +47,7 @@ fn every_interface() -> Result<Interface> {
     let (default, editing_spec) = period_default_and_editing_spec();
     let period = InputSlot::new(InputSlotContract::new(
         SlotId::new("period")?,
-        SimpleType::single(ValueType::Duration),
+        LeafType::single(ValueType::Duration),
         Accepts::only(Encoding::Duration(TimeEncoding::NanosecondsI64)),
     ))
     .with_default(default, editing_spec);
@@ -117,7 +117,7 @@ fn flip_flop_interface() -> Result<Interface> {
             event_output("b")?,
             OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("is_a")?,
-                SimpleType::single(ValueType::Bool),
+                LeafType::single(ValueType::Bool),
                 Produces::AtRuntime,
             )),
         ],
@@ -168,8 +168,8 @@ fn flip_flop() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-fn event_type() -> SimpleType {
-    SimpleType::single(ValueType::Event)
+fn event_type() -> LeafType {
+    LeafType::single(ValueType::Event)
 }
 
 fn event_output(id: &str) -> Result<OutputSlot> {

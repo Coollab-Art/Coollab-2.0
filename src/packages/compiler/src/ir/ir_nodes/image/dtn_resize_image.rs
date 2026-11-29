@@ -4,7 +4,7 @@ use crate::pin::{InputPin, IntoOutputPin, image_type_of, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
-    FloatWidth, NormalizedWidth, Part, Produces, RadianceParts, RadianceToColor, SimpleType,
+    FloatWidth, NormalizedWidth, Part, Produces, RadianceParts, RadianceToColor, LeafType,
     SlotType,
 };
 use utils::Result;
@@ -25,7 +25,7 @@ pub struct DtnResizeImage {
     pub target_size: InputPin<DtyImageSize>,
     /// What it resizes is an image of, and so what it outputs.
     #[data_node(ir_only)]
-    image_type: SimpleType,
+    image_type: LeafType,
 }
 
 impl DtnResizeImage {
@@ -69,7 +69,7 @@ impl DtnResizeImage {
 
 impl DynOutputNode for DtnResizeImage {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(self.image_type.clone()))
+        DataType::Slot(SlotType::Leaf(self.image_type.clone()))
     }
 }
 

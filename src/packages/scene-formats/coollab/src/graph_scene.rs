@@ -10,7 +10,7 @@ use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use scene_format::{CallableScenes, SceneFormat};
 use slots::{
-    InheritedRole, InputSlot, InputSlotContract, Interface, OutputSlot, Shape, SimpleType, SlotId,
+    InheritedRole, InputSlot, InputSlotContract, Interface, OutputSlot, Shape, LeafType, SlotId,
     SlotPath, SlotType, ValueType,
 };
 use std::borrow::Cow;
@@ -201,9 +201,9 @@ pub(crate) fn wired_type(
                     .collect()
             }
             UiNodeKind::Input(input) => {
-                let slot_type = match input.slot_type.as_simple() {
-                    Some(simple) if simple.shape() == Shape::Image => SlotType::Simple(
-                        SimpleType::new(input_kind(&input.id), simple.shape(), simple.wrappers())
+                let slot_type = match input.slot_type.as_leaf() {
+                    Some(leaf) if leaf.shape() == Shape::Image => SlotType::Leaf(
+                        LeafType::new(input_kind(&input.id), leaf.shape(), leaf.wrappers())
                             .ok()?,
                     ),
                     Some(_) | None => input.slot_type.clone(),

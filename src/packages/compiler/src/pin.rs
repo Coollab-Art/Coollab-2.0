@@ -25,7 +25,7 @@ use runtime::operations::prelude::{
 };
 use slots::prelude::Value;
 use slots::{
-    Accepts, EditingSpec, InheritedRole, MemberPath, Produces, Role, Shape, SimpleType, SlotId,
+    Accepts, EditingSpec, InheritedRole, MemberPath, Produces, Role, Shape, LeafType, SlotId,
     SlotType, ValueType,
 };
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
@@ -295,7 +295,7 @@ pub(crate) fn is_integer_into_count(produced: &DataType, expected: &DataType) ->
 /// a `Color` as the pin's reader declares (`Accepts::radiance_to_color`),
 /// as a wire's default reading does (`insert_conversions`).
 fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) -> bool {
-    let (Some(SlotType::Simple(from)), Some(SlotType::Simple(to))) =
+    let (Some(SlotType::Leaf(from)), Some(SlotType::Leaf(to))) =
         (produced.as_slot(), expected.as_slot())
     else {
         return false;
@@ -303,8 +303,8 @@ fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) 
     from.shape() == Shape::Image
         && *from.kind() == ValueType::Radiance
         && *to.kind() == ValueType::Color
-        && SimpleType::new(ValueType::Color, from.shape(), from.wrappers())
-            .is_ok_and(|shown| DataType::Slot(SlotType::Simple(shown)).plugs_into(expected))
+        && LeafType::new(ValueType::Color, from.shape(), from.wrappers())
+            .is_ok_and(|shown| DataType::Slot(SlotType::Leaf(shown)).plugs_into(expected))
 }
 
 /// The type of what `producer` outputs, which a placement binds a generic
@@ -316,18 +316,18 @@ pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<S
 
 /// The type of the image `producer` outputs, which a DataNode passing it
 /// through outputs too: our bug for anything but an image.
-pub(crate) fn image_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result<SimpleType> {
+pub(crate) fn image_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result<LeafType> {
     let data_type = producer.data_type();
-    image_simple_type(&data_type)
+    image_leaf_type(&data_type)
         .cloned()
         .with_internal_context(|| format!("an image was expected, not a {data_type}"))
 }
 
 /// The type of the images `data_type` declares; `None` for anything else.
-pub(crate) fn image_simple_type(data_type: &DataType) -> Option<&SimpleType> {
+pub(crate) fn image_leaf_type(data_type: &DataType) -> Option<&LeafType> {
     match data_type.as_slot()? {
-        SlotType::Simple(simple) if simple.shape() == Shape::Image => Some(simple),
-        SlotType::Simple(_) | SlotType::Bundle { .. } => None,
+        SlotType::Leaf(leaf) if leaf.shape() == Shape::Image => Some(leaf),
+        SlotType::Leaf(_) | SlotType::Bundle { .. } => None,
     }
 }
 
@@ -367,7 +367,7 @@ pub struct InputPin<K: PinKind> {
     /// What part it plays: left unplugged, its graph forwards it to its own
     /// parameter of that role (`DataGraph::add_node`).
     pub role: Option<Role>,
-    /// The encodings each of its simple parts accepts, best first, by its
+    /// The encodings each of its leaf parts accepts, best first, by its
     /// path (`SlotType::leaves`): the pin itself, at the root, unless it is a
     /// Bundle. The compiler converts what arrives in another. Every part of
     /// a kind with an encoding choice (`ValueType::has_encoding_choice`) is
@@ -422,7 +422,7 @@ impl<K: PinKind> InputPin<K> {
         self
     }
 
-    /// For a simple pin.
+    /// For a leaf pin.
     pub fn with_accepts(mut self, accepts: Accepts) -> Self {
         self.accepts = vec![(MemberPath::root(), accepts)];
         self
@@ -485,7 +485,7 @@ impl<K: StaticPinKind + PinKind<Declaration = WidthOnly>> InputPin<K> {
 
 impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding>> InputPin<K> {
     /// `new`, for a kind whose encoding has a choice beyond its width
-    /// (`ValueType::has_encoding_choice`): a simple pin accepting `accepts`.
+    /// (`ValueType::has_encoding_choice`): a leaf pin accepting `accepts`.
     pub fn new_accepting(name: impl Into<String>, accepts: Accepts) -> Self {
         Self::unplugged(name, vec![(MemberPath::root(), accepts)])
     }
@@ -681,7 +681,7 @@ pub trait InputPinView {
     fn role(&self) -> Option<&Role>;
     fn accepts(&self) -> &[(MemberPath, Accepts)];
     fn from(&self) -> Option<OutputPinAddress>;
-    /// What it accepts at its root, a simple pin's encodings; `None` where
+    /// What it accepts at its root, a leaf pin's encodings; `None` where
     /// it declares nothing there (a Bundle's parts list theirs at their own
     /// paths).
     fn root_accepts(&self) -> Option<&Accepts> {
@@ -785,7 +785,7 @@ mod tests {
     fn any_image_connects_into_a_pin_reading_any_and_radiance_into_color() {
         use slots::ValueType;
         let image_of =
-            |kind| DataType::Slot(SlotType::Simple(SimpleType::image(kind).with_alpha()));
+            |kind| DataType::Slot(SlotType::Leaf(LeafType::image(kind).with_alpha()));
         let address = OutputPinAddress::new(NodeIndex(0));
         let connects_into = |pin_type: DataType, produced: DataType| {
             InputPin::new_typed("a", pin_type)
@@ -814,7 +814,7 @@ mod tests {
         ));
         assert!(!connects_into(
             DataType::COLOR_IMAGE,
-            DataType::Slot(SlotType::Simple(SimpleType::single(ValueType::Radiance)))
+            DataType::Slot(SlotType::Leaf(LeafType::single(ValueType::Radiance)))
         ));
         assert!(connects_into(
             DataType::RADIANCE_IMAGE,
@@ -907,7 +907,7 @@ mod tests {
 pub struct OutputPinSpec {
     pub name: String,
     pub data_type: DataType,
-    /// The encoding each of its simple parts produces, by its path
+    /// The encoding each of its leaf parts produces, by its path
     /// (`SlotType::leaves`). A part of a kind with an encoding choice is
     /// listed, `Produces::AtRuntime` when only the data knows it
     /// (`verify_declared_encodings`).
@@ -929,7 +929,7 @@ impl OutputPinSpec {
 
     /// Each of its parts of a kind with an encoding choice that declares
     /// nothing yet produced as `produces` says of its type.
-    pub fn with_part_produces(mut self, produces: impl Fn(&SimpleType) -> Produces) -> Self {
+    pub fn with_part_produces(mut self, produces: impl Fn(&LeafType) -> Produces) -> Self {
         let Some(slot_type) = self.data_type.as_slot() else {
             return self;
         };

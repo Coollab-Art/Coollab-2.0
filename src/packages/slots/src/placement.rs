@@ -154,7 +154,7 @@ impl Interface {
                     bound
                         .gathered_into_column(&output.contract.id)
                         .ok()
-                        .map(SlotType::Simple)
+                        .map(SlotType::Leaf)
                 })
             })
             .collect::<Result<_>>()?;
@@ -190,7 +190,7 @@ mod tests {
     use super::*;
     use crate::{
         Accepts, BundleContract, Encoding, FloatWidth, InputSlot, InputSlotContract, Member,
-        OutputSlot, OutputSlotContract, Produces, Shape, SimpleType, Table, ValueType,
+        OutputSlot, OutputSlotContract, Produces, Shape, LeafType, Table, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -202,7 +202,7 @@ mod tests {
         let number = |name: &str| {
             InputSlot::new(InputSlotContract::new(
                 id(name),
-                SimpleType::single(ValueType::Number),
+                LeafType::single(ValueType::Number),
                 Accepts::only(Encoding::Number(FloatWidth::F64)),
             ))
         };
@@ -210,7 +210,7 @@ mod tests {
             inputs: vec![number("x"), number("y")],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 id("sum"),
-                SimpleType::single(ValueType::Number),
+                LeafType::single(ValueType::Number),
                 Produces::AtRuntime,
             ))],
             functions: Vec::new(),
@@ -227,10 +227,10 @@ mod tests {
     /// a text is refused.
     #[test]
     fn a_wire_plugs_reads_rows_or_is_refused() {
-        let number = SlotType::Simple(SimpleType::single(ValueType::Number));
+        let number = SlotType::Leaf(LeafType::single(ValueType::Number));
         assert!(matches!(plugging_into_x(&number), PlugInto::Allowed(_)));
         assert!(matches!(plugging_into_x(&table_of_x()), PlugInto::RowsRead));
-        let text = SlotType::Simple(SimpleType::single(ValueType::Text));
+        let text = SlotType::Leaf(LeafType::single(ValueType::Text));
         assert!(matches!(plugging_into_x(&text), PlugInto::Refused { .. }));
     }
 
@@ -279,8 +279,8 @@ mod tests {
         assert_eq!(placement.rows_read.keys().collect::<Vec<_>>(), [&id("x")]);
         assert_eq!(
             placement.output_types,
-            [Some(SlotType::Simple(
-                SimpleType::single(ValueType::Number).in_shape(Shape::Buffer)
+            [Some(SlotType::Leaf(
+                LeafType::single(ValueType::Number).in_shape(Shape::Buffer)
             ))]
         );
     }
@@ -304,7 +304,7 @@ mod tests {
         let mut interface = adding();
         interface.outputs = vec![OutputSlot::new(OutputSlotContract::new(
             id("image"),
-            SimpleType::RADIANCE_IMAGE,
+            LeafType::RADIANCE_IMAGE,
             Produces::AtRuntime,
         ))];
         let placement = interface

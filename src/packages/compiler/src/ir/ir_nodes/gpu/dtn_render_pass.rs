@@ -9,7 +9,7 @@ use crate::pin::{ConnectInto, InputPin, OutputPinSpec, OutputPins, connected_pin
 use runtime::encoding_of_format;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use slots::{ColorStorage, Encoding, MemberPath, RadianceUnit, Shape, SimpleType, SlotType};
+use slots::{ColorStorage, Encoding, MemberPath, RadianceUnit, Shape, LeafType, SlotType};
 use utils::{Result, internal_error, unsupported_error};
 
 #[derive(Debug, Clone, DataNode)]
@@ -54,19 +54,19 @@ pub struct DtnRenderPass {
 #[derive(Debug, Clone)]
 pub(crate) struct ColorAttachmentSlot {
     pub(crate) attachment: InputPin<DtyColorAttachment>,
-    pub(crate) image_type: SimpleType,
+    pub(crate) image_type: LeafType,
 }
 
 /// The type of an image of `Radiance` a pipeline renders into a `format`
 /// target, which its pass declares: a float colour format's. Errs on any
 /// other format, which can't hold `Radiance`.
-pub(crate) fn radiance_image_type_of_format(format: wgpu::TextureFormat) -> Result<SimpleType> {
+pub(crate) fn radiance_image_type_of_format(format: wgpu::TextureFormat) -> Result<LeafType> {
     match encoding_of_format(format)? {
         Encoding::Color {
             storage: ColorStorage::Float { width, .. },
             alpha,
             ..
-        } => Ok(SimpleType::storing(
+        } => Ok(LeafType::storing(
             &Encoding::radiance(width, RadianceUnit::Relative, alpha),
             Shape::Image,
         )),
@@ -126,7 +126,7 @@ impl DtnRenderPass {
         &mut self,
         name: impl Into<String>,
         producer: P,
-        image_type: SimpleType,
+        image_type: LeafType,
     ) -> P::Output {
         let (attachment, result) = connected_pin(name, producer);
         self.color_attachments.push(ColorAttachmentSlot {
@@ -156,7 +156,7 @@ impl DtnRenderPass {
                 let name = &slot.attachment.name;
                 OutputPinSpec::new(
                     name.clone(),
-                    DataType::Slot(SlotType::Simple(slot.image_type.clone())),
+                    DataType::Slot(SlotType::Leaf(slot.image_type.clone())),
                 )
                 .with_produces(vec![(MemberPath::root(), same_as_pin(name))])
             })

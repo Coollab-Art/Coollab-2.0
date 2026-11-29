@@ -12,7 +12,7 @@ use runtime::operations::prelude::{
     FilePixels, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::prelude::*;
-use slots::{Encoding, RadianceToColor, SimpleType};
+use slots::{Encoding, RadianceToColor, LeafType};
 use std::path::Path;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -48,7 +48,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                 Encoding::SRGB_U8_STRAIGHT,
             ))));
         clipped.losses.radiance = Some(RadianceToColor::Clamp);
-        clipped.output_type = SimpleType::COLOR_IMAGE;
+        clipped.output_type = LeafType::COLOR_IMAGE;
         graph.add_node(clipped)
     };
 

@@ -882,9 +882,9 @@ mod tests {
     /// itself; another choice is the wire's own.
     #[test]
     fn radiance_is_shown_as_its_reader_declares_unless_the_wire_chooses() {
-        use crate::{Plug, PlugEnd, PlugTo, SimpleType, SlotType, plug};
+        use crate::{Plug, PlugEnd, PlugTo, LeafType, SlotType, plug};
         let offer = |shape: Shape, radiance_to_color| {
-            let shaped = |kind| SlotType::Simple(SimpleType::shaped(kind, shape));
+            let shaped = |kind| SlotType::Leaf(LeafType::shaped(kind, shape));
             let to = shaped(ValueType::Color);
             let reader = PlugTo {
                 radiance_to_color,

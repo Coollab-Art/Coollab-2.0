@@ -30,7 +30,7 @@ use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
     Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth,
     FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
-    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, Shape, SimpleType,
+    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, Shape, LeafType,
     SlotId, Table, ValueType,
 };
 use tasks::TaskContext;
@@ -320,7 +320,7 @@ fn keep_first_rows_interface() -> Result<Interface> {
     let kept = as_modifier_output(OutputSlotContract::same_as(SlotId::new("kept")?, &table));
     let count = InputSlot::new(InputSlotContract::new(
         SlotId::new("count")?,
-        SimpleType::single(ValueType::Integer),
+        LeafType::single(ValueType::Integer),
         Accepts::only(Encoding::Integer(IntWidth::I64)),
     ))
     .with_default(
@@ -344,7 +344,7 @@ fn sort_interface() -> Result<Interface> {
     let sorted = as_modifier_output(OutputSlotContract::same_as(SlotId::new("sorted")?, &table));
     let key = InputSlot::new(InputSlotContract::new(
         SlotId::new("key")?,
-        SimpleType::single(ValueType::Text),
+        LeafType::single(ValueType::Text),
         Accepts::only(Encoding::Text),
     ))
     .with_default(
@@ -353,7 +353,7 @@ fn sort_interface() -> Result<Interface> {
     );
     let descending = InputSlot::new(InputSlotContract::new(
         SlotId::new("descending")?,
-        SimpleType::single(ValueType::Bool),
+        LeafType::single(ValueType::Bool),
         Accepts::only(Encoding::Bool(BoolWidth::Native)),
     ))
     .with_default(Value::Bool(BoolValue(false)), EditingSpec::default());
@@ -401,12 +401,12 @@ fn add_columns_interface() -> Result<Interface> {
 fn image_pixels_interface() -> Result<Interface> {
     let image = InputSlot::new(InputSlotContract::new(
         SlotId::new("image")?,
-        SimpleType::COLOR_IMAGE,
+        LeafType::COLOR_IMAGE,
         DtnImagePixels::image_accepts(),
     ));
     let keep_by = InputSlot::new(InputSlotContract::new(
         SlotId::new("keep_by")?,
-        SimpleType::single(ValueType::Enum),
+        LeafType::single(ValueType::Enum),
         Accepts::only(Encoding::Enum),
     ))
     .with_default(
@@ -416,7 +416,7 @@ fn image_pixels_interface() -> Result<Interface> {
     );
     let threshold = InputSlot::new(InputSlotContract::new(
         SlotId::new("threshold")?,
-        SimpleType::single(ValueType::Number),
+        LeafType::single(ValueType::Number),
         Accepts::only(Encoding::Number(FloatWidth::F64)),
     ))
     .with_default(
@@ -425,7 +425,7 @@ fn image_pixels_interface() -> Result<Interface> {
     );
     let stride = InputSlot::new(InputSlotContract::new(
         SlotId::new("stride")?,
-        SimpleType::single(ValueType::Integer),
+        LeafType::single(ValueType::Integer),
         Accepts::only(Encoding::Integer(IntWidth::I64)),
     ))
     .with_default(
@@ -448,7 +448,7 @@ fn particle_sprites_interface() -> Result<Interface> {
         any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::RendererInput));
     let hardness = InputSlot::new(InputSlotContract::new(
         SlotId::new("hardness")?,
-        SimpleType::single(ValueType::Normalized),
+        LeafType::single(ValueType::Normalized),
         Accepts::only(Encoding::Normalized(NormalizedWidth::F64)),
     ))
     .with_default(
@@ -457,7 +457,7 @@ fn particle_sprites_interface() -> Result<Interface> {
     );
     let shape = InputSlot::new(InputSlotContract::new(
         SlotId::new("shape")?,
-        SimpleType::single(ValueType::Enum),
+        LeafType::single(ValueType::Enum),
         Accepts::only(Encoding::Enum),
     ))
     .with_default(
@@ -466,7 +466,7 @@ fn particle_sprites_interface() -> Result<Interface> {
     );
     let image = OutputSlotContract::new(
         SlotId::new("image")?,
-        SimpleType::storing(&DtnParticleSprites::IMAGE_ENCODING, Shape::Image),
+        LeafType::storing(&DtnParticleSprites::IMAGE_ENCODING, Shape::Image),
         Produces::Fixed(DtnParticleSprites::IMAGE_ENCODING),
     )
     .with_role(Role::Archetype(ArchetypePart::RendererOutput));
@@ -498,13 +498,13 @@ mod test_scenes {
     use slots::{
         Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
         FunctionConstraint, FunctionSlot, InputSlot, InputSlotContract, Interface, OutputSlot,
-        OutputSlotContract, Produces, QuickFix, Shape, SimpleType, SlotId, ValueType,
+        OutputSlotContract, Produces, QuickFix, Shape, LeafType, SlotId, ValueType,
     };
     use utils::{Result, unsupported_error};
 
     /// A colour image in, a colour out.
     fn sample_image_interface() -> Result<Interface> {
-        let color = SimpleType::single(ValueType::Color);
+        let color = LeafType::single(ValueType::Color);
         Ok(Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("image")?,
@@ -582,8 +582,8 @@ mod test_scenes {
         data_node: |_| Err(unsupported_error!("the Sample Image stand-in of the tests")),
     };
 
-    fn number() -> SimpleType {
-        SimpleType::single(ValueType::Number)
+    fn number() -> LeafType {
+        LeafType::single(ValueType::Number)
     }
 
     /// Any Table, a function giving a number called on each of its rows, and
@@ -630,7 +630,7 @@ mod test_scenes {
             inputs: vec![number("x")?, number("y")?],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("passes")?,
-                SimpleType::single(ValueType::Bool),
+                LeafType::single(ValueType::Bool),
                 Produces::AtRuntime,
             ))],
             functions: Vec::new(),

@@ -4,7 +4,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, named_by_pin};
 use runtime::operations::prelude::*;
 use slots::Accepts;
-use slots::{ColorLosses, Encoding, Produces, SimpleType, SlotType};
+use slots::{ColorLosses, Encoding, Produces, LeafType, SlotType};
 
 /// The image in the `target` encoding with its mip chain, for the passes
 /// that read it above level 0: `place_mip_chains` gives one to each such
@@ -35,7 +35,7 @@ pub struct DtnMipmapped {
     pub runtime_clamp_warning: Option<ClampedReading>,
     /// What it outputs, an image of what its target stores.
     #[data_node(ir_only)]
-    image_type: SimpleType,
+    image_type: LeafType,
 }
 
 impl DtnMipmapped {
@@ -64,7 +64,7 @@ impl DtnMipmapped {
 
 impl DynOutputNode for DtnMipmapped {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(self.image_type.clone()))
+        DataType::Slot(SlotType::Leaf(self.image_type.clone()))
     }
 }
 

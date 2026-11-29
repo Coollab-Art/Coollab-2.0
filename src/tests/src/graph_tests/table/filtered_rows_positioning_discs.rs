@@ -19,7 +19,7 @@ use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{
     Accepts, Bundle, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, Member,
-    OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, ValueType,
+    OutputSlot, OutputSlotContract, Produces, LeafType, SlotId, SlotType, Table, ValueType,
 };
 use std::sync::Arc;
 
@@ -53,12 +53,12 @@ fn x_past_six_tenths() -> Result<BoundFunction> {
     let interface = Interface {
         inputs: vec![InputSlot::new(InputSlotContract::new(
             SlotId::new("x")?,
-            SimpleType::single(ValueType::Number),
+            LeafType::single(ValueType::Number),
             Accepts::only(Encoding::Number(FloatWidth::F64)),
         ))],
         outputs: vec![OutputSlot::new(OutputSlotContract::new(
             SlotId::new("passes")?,
-            SimpleType::single(ValueType::Bool),
+            LeafType::single(ValueType::Bool),
             Produces::AtRuntime,
         ))],
         functions: Vec::new(),

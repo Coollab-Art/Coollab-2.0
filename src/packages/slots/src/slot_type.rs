@@ -9,16 +9,16 @@ use utils::{Result, first_duplicate, user_error};
 /// named members. See `247-Slot Types.md`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum SlotType {
-    Simple(SimpleType),
+    Leaf(LeafType),
     Bundle { bundle: Bundle, optional: bool },
 }
 
 /// A kind, a shape, and the wrappers as flags so they never nest. Built
-/// through [`SimpleType::new`], which refuses the combinations the fields
-/// alone allow, so every `SimpleType` is valid.
+/// through [`LeafType::new`], which refuses the combinations the fields
+/// alone allow, so every `LeafType` is valid.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-#[serde(try_from = "SimpleTypeParts", into = "SimpleTypeParts")]
-pub struct SimpleType {
+#[serde(try_from = "LeafTypeParts", into = "LeafTypeParts")]
+pub struct LeafType {
     kind: ValueType,
     shape: Shape,
     wrappers: Wrappers,
@@ -133,27 +133,27 @@ pub(crate) enum MemberMatch<'a> {
 }
 
 impl SlotType {
-    /// `Radiance` with alpha (`SimpleType::RADIANCE_IMAGE`).
-    pub const RADIANCE_IMAGE: SlotType = SlotType::Simple(SimpleType::RADIANCE_IMAGE);
+    /// `Radiance` with alpha (`LeafType::RADIANCE_IMAGE`).
+    pub const RADIANCE_IMAGE: SlotType = SlotType::Leaf(LeafType::RADIANCE_IMAGE);
 
     /// One value of `kind`, with no wrapper.
     pub const fn single(kind: ValueType) -> Self {
-        SlotType::Simple(SimpleType::single(kind))
+        SlotType::Leaf(LeafType::single(kind))
     }
 
     /// An image of `kind`.
     pub const fn image(kind: ValueType) -> Self {
-        SlotType::Simple(SimpleType::image(kind))
+        SlotType::Leaf(LeafType::image(kind))
     }
 
     /// A column of `kind`: a buffer of its values, with no wrapper.
     pub const fn column_of(kind: ValueType) -> Self {
-        SlotType::Simple(SimpleType::shaped(kind, Shape::Buffer))
+        SlotType::Leaf(LeafType::shaped(kind, Shape::Buffer))
     }
 
     /// A column of values stored as `element`: of its kind, with alpha where it has one.
     pub fn column_holding(element: &Encoding) -> Self {
-        SlotType::Simple(SimpleType::storing(element, Shape::Buffer))
+        SlotType::Leaf(LeafType::storing(element, Shape::Buffer))
     }
 
     pub fn bundle(bundle: impl Into<Bundle>) -> Self {
@@ -166,21 +166,21 @@ impl SlotType {
     /// The kind of a single value, wrapped or not; `None` for a shaped type
     /// or a Bundle.
     pub fn single_kind(&self) -> Option<&ValueType> {
-        self.as_simple()
-            .filter(|simple| simple.shape() == Shape::Single)
-            .map(SimpleType::kind)
+        self.as_leaf()
+            .filter(|leaf| leaf.shape() == Shape::Single)
+            .map(LeafType::kind)
     }
 
     /// The type of a column (a buffer); `None` for any other type.
-    pub fn column_type(&self) -> Option<&SimpleType> {
-        self.as_simple()
-            .filter(|simple| simple.shape() == Shape::Buffer)
+    pub fn column_type(&self) -> Option<&LeafType> {
+        self.as_leaf()
+            .filter(|leaf| leaf.shape() == Shape::Buffer)
     }
 
     /// Of any kind, wrapped or not.
     pub fn is_image(&self) -> bool {
-        self.as_simple()
-            .is_some_and(|simple| simple.shape() == Shape::Image)
+        self.as_leaf()
+            .is_some_and(|leaf| leaf.shape() == Shape::Image)
     }
 
     /// A single Event, wrapped or not.
@@ -195,7 +195,7 @@ impl SlotType {
     /// Made optional when `optional`, unchanged otherwise.
     pub fn optional_if(self, optional: bool) -> Self {
         match self {
-            SlotType::Simple(simple) => SlotType::Simple(simple.optional_if(optional)),
+            SlotType::Leaf(leaf) => SlotType::Leaf(leaf.optional_if(optional)),
             SlotType::Bundle {
                 bundle,
                 optional: already,
@@ -208,15 +208,15 @@ impl SlotType {
 
     pub fn is_optional(&self) -> bool {
         match self {
-            SlotType::Simple(simple) => simple.wrappers.optional,
+            SlotType::Leaf(leaf) => leaf.wrappers.optional,
             SlotType::Bundle { optional, .. } => *optional,
         }
     }
 
-    /// The simple type, unless this is a Bundle.
-    pub fn as_simple(&self) -> Option<&SimpleType> {
+    /// The leaf type, unless this is a Bundle.
+    pub fn as_leaf(&self) -> Option<&LeafType> {
         match self {
-            SlotType::Simple(simple) => Some(simple),
+            SlotType::Leaf(leaf) => Some(leaf),
             SlotType::Bundle { .. } => None,
         }
     }
@@ -237,15 +237,15 @@ impl SlotType {
         .is_some()
     }
 
-    /// Its simple parts with their paths, members in order, depth first:
-    /// itself when simple. What a Bundle is flattened into once compiled,
+    /// Its leaf parts with their paths, members in order, depth first:
+    /// itself when a leaf. What a Bundle is flattened into once compiled,
     /// where it exists no more. A part of an optional Bundle is optional.
-    pub fn leaves(&self) -> Vec<(MemberPath, SimpleType)> {
+    pub fn leaves(&self) -> Vec<(MemberPath, LeafType)> {
         let mut leaves = Vec::new();
-        for_each_leaf(self, &mut |ids, simple, in_optional| {
+        for_each_leaf(self, &mut |ids, leaf, in_optional| {
             leaves.push((
                 MemberPath::from_ids(ids),
-                simple.clone().optional_if(in_optional),
+                leaf.clone().optional_if(in_optional),
             ));
         });
         leaves
@@ -265,20 +265,20 @@ impl SlotType {
     }
 
     /// The types of [`Self::leaves`], without their paths.
-    pub fn leaf_types(&self) -> Vec<SimpleType> {
+    pub fn leaf_types(&self) -> Vec<LeafType> {
         let mut types = Vec::new();
-        for_each_leaf(self, &mut |_, simple, in_optional| {
-            types.push(simple.clone().optional_if(in_optional));
+        for_each_leaf(self, &mut |_, leaf, in_optional| {
+            types.push(leaf.clone().optional_if(in_optional));
         });
         types
     }
 
-    /// The role each of [`Self::leaves`] plays, in order: a simple type's is
+    /// The role each of [`Self::leaves`] plays, in order: a leaf type's is
     /// `own`, the role its slot plays; a member's is the member's own, so a
     /// Bundle's own role reaches none of its parts.
     pub fn leaf_roles(&self, own: Option<&Role>) -> Vec<Option<Role>> {
         match self {
-            SlotType::Simple(_) => vec![own.cloned()],
+            SlotType::Leaf(_) => vec![own.cloned()],
             SlotType::Bundle { bundle, .. } => bundle
                 .members
                 .iter()
@@ -287,10 +287,10 @@ impl SlotType {
         }
     }
 
-    /// How many simple parts [`Self::leaves`] gives: 1 for a simple type.
+    /// How many leaf parts [`Self::leaves`] gives: 1 for a leaf type.
     pub fn leaf_count(&self) -> usize {
         match self {
-            SlotType::Simple(_) => 1,
+            SlotType::Leaf(_) => 1,
             SlotType::Bundle { bundle, .. } => bundle
                 .members
                 .iter()
@@ -301,7 +301,7 @@ impl SlotType {
 
     /// For each of `wanted`'s leaves, in order, the leaf of `self` standing
     /// for it: its members found by role or else by id, at every depth.
-    /// `None` when a member is missing or ambiguous, a simple type meets a
+    /// `None` when a member is missing or ambiguous, a leaf type meets a
     /// Bundle, or `wanted` shares an extent where `self` does not. The
     /// leaves' types are not compared. The one structural match a Bundle is
     /// read through.
@@ -336,8 +336,8 @@ impl SlotType {
                 self.is_optional() == target.is_optional()
                     && self.matched_leaves(target).is_some_and(|leaves| {
                         leaves.into_iter().all(|leaf| {
-                            SlotType::Simple(leaf.produced)
-                                .plugs_as_is(&SlotType::Simple(leaf.wanted))
+                            SlotType::Leaf(leaf.produced)
+                                .plugs_as_is(&SlotType::Leaf(leaf.wanted))
                         })
                     })
             }
@@ -390,7 +390,7 @@ impl SlotType {
             return None;
         }
         match (self, wanted) {
-            (SlotType::Simple(produced), SlotType::Simple(wanted)) => visit(MatchedLeaf {
+            (SlotType::Leaf(produced), SlotType::Leaf(wanted)) => visit(MatchedLeaf {
                 produced_index: first_leaf,
                 produced: produced.clone().optional_if(in_optional),
                 wanted: wanted.clone().optional_if(wanted_in_optional),
@@ -425,8 +425,8 @@ impl SlotType {
                 }
                 Some(())
             }
-            (SlotType::Simple(_), SlotType::Bundle { .. })
-            | (SlotType::Bundle { .. }, SlotType::Simple(_)) => None,
+            (SlotType::Leaf(_), SlotType::Bundle { .. })
+            | (SlotType::Bundle { .. }, SlotType::Leaf(_)) => None,
         }
     }
 }
@@ -438,8 +438,8 @@ impl SlotType {
 pub struct MatchedLeaf {
     /// Its index among the leaves of what feeds the slot.
     pub produced_index: usize,
-    pub produced: SimpleType,
-    pub wanted: SimpleType,
+    pub produced: LeafType,
+    pub wanted: LeafType,
 }
 
 /// A leaf a slot wants, and the leaf of what feeds it standing for it, by
@@ -466,7 +466,7 @@ pub fn leaf_ranges(
     })
 }
 
-/// A slot seen as the tree [`SlotType::leaves`] flattens: a simple leaf, or
+/// A slot seen as the tree [`SlotType::leaves`] flattens: a leaf, or
 /// a Bundle of members, each a tree of its own. Every flattening goes
 /// through [`for_each_leaf`], so their orders agree.
 pub(crate) trait SlotTree: Sized {
@@ -489,11 +489,11 @@ pub(crate) enum Split<'a, Tree: SlotTree> {
 }
 
 impl SlotTree for SlotType {
-    type Leaf = SimpleType;
+    type Leaf = LeafType;
     type Member = Member;
     fn split(&self) -> Split<'_, Self> {
         match self {
-            SlotType::Simple(simple) => Split::Leaf(simple),
+            SlotType::Leaf(leaf) => Split::Leaf(leaf),
             SlotType::Bundle { bundle, optional } => Split::Bundle {
                 members: bundle.members(),
                 optional: *optional,
@@ -535,8 +535,8 @@ fn walk_leaves<'a, Tree: SlotTree>(
     }
 }
 
-/// Where a simple part of a slot sits in it: the ids of the Bundle members
-/// leading to it, outermost first. Empty for a simple slot itself.
+/// Where a leaf part of a slot sits in it: the ids of the Bundle members
+/// leading to it, outermost first. Empty for a leaf slot itself.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
 pub struct MemberPath(Vec<SlotId>);
 
@@ -694,16 +694,16 @@ impl Default for Wrappers {
 impl fmt::Display for SlotType {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (optional, described) = match self {
-            SlotType::Simple(simple) => {
-                let wrappers = simple.wrappers();
-                let mut element = simple.kind().label().to_owned();
+            SlotType::Leaf(leaf) => {
+                let wrappers = leaf.wrappers();
+                let mut element = leaf.kind().label().to_owned();
                 if wrappers.with_alpha {
                     element += " with alpha";
                 }
                 if wrappers.maybe_infinite {
                     element += " or infinity";
                 }
-                let described = match simple.shape() {
+                let described = match leaf.shape() {
                     Shape::Single => element,
                     shape => format!("{shape:?}<{element}>"),
                 };
@@ -736,13 +736,13 @@ impl fmt::Display for SlotType {
     }
 }
 
-impl SimpleType {
+impl LeafType {
     /// `Radiance` with alpha, the widest colour kind, which every colour
     /// image is a subtype of: what an image of any colour is declared until
     /// a placement binds it.
-    pub const RADIANCE_IMAGE: SimpleType = SimpleType::image(ValueType::Radiance).with_alpha();
+    pub const RADIANCE_IMAGE: LeafType = LeafType::image(ValueType::Radiance).with_alpha();
     /// `Color`s with alpha: what an ISF reads and shows.
-    pub const COLOR_IMAGE: SimpleType = SimpleType::image(ValueType::Color).with_alpha();
+    pub const COLOR_IMAGE: LeafType = LeafType::image(ValueType::Color).with_alpha();
 
     pub fn new(kind: ValueType, shape: Shape, wrappers: Wrappers) -> Result<Self> {
         if wrappers.maybe_infinite && !kind.is_numeric() {
@@ -776,11 +776,11 @@ impl SimpleType {
     /// `shape` values of the kind `encoding` stores, with alpha where it
     /// stores one: the type whose values it holds exactly.
     pub fn storing(encoding: &Encoding, shape: Shape) -> Self {
-        let simple = Self::shaped(encoding.kind(), shape);
+        let leaf = Self::shaped(encoding.kind(), shape);
         if encoding.has_alpha() {
-            simple.with_alpha()
+            leaf.with_alpha()
         } else {
-            simple
+            leaf
         }
     }
 
@@ -845,7 +845,7 @@ impl SimpleType {
         self.wrappers
     }
 
-    pub fn is_subtype_of(&self, other: &SimpleType) -> bool {
+    pub fn is_subtype_of(&self, other: &LeafType) -> bool {
         let (wrappers, others) = (self.wrappers, other.wrappers);
         self.shape.fits_into(other.shape)
             && (!wrappers.optional || others.optional)
@@ -855,9 +855,9 @@ impl SimpleType {
     }
 }
 
-impl From<SimpleType> for SlotType {
-    fn from(simple: SimpleType) -> Self {
-        SlotType::Simple(simple)
+impl From<LeafType> for SlotType {
+    fn from(leaf: LeafType) -> Self {
+        SlotType::Leaf(leaf)
     }
 }
 
@@ -896,8 +896,8 @@ impl Bundle {
         if shared_extent {
             let mut shapes = members
                 .iter()
-                .filter_map(|member| member.slot_type.as_simple())
-                .map(SimpleType::shape)
+                .filter_map(|member| member.slot_type.as_leaf())
+                .map(LeafType::shape)
                 .filter(|shape| *shape != Shape::Single);
             if let Some(first) = shapes.next()
                 && shapes.any(|shape| shape != first)
@@ -1249,9 +1249,9 @@ fn superkinds(kind: ValueType) -> &'static [ValueType] {
     }
 }
 
-/// The serialized form, checked by [`SimpleType::new`] when read.
+/// The serialized form, checked by [`LeafType::new`] when read.
 #[derive(Serialize, Deserialize)]
-struct SimpleTypeParts {
+struct LeafTypeParts {
     kind: ValueType,
     #[serde(default)]
     shape: Shape,
@@ -1259,19 +1259,19 @@ struct SimpleTypeParts {
     wrappers: Wrappers,
 }
 
-impl TryFrom<SimpleTypeParts> for SimpleType {
+impl TryFrom<LeafTypeParts> for LeafType {
     type Error = utils::Error;
-    fn try_from(parts: SimpleTypeParts) -> Result<Self> {
-        SimpleType::new(parts.kind, parts.shape, parts.wrappers)
+    fn try_from(parts: LeafTypeParts) -> Result<Self> {
+        LeafType::new(parts.kind, parts.shape, parts.wrappers)
     }
 }
 
-impl From<SimpleType> for SimpleTypeParts {
-    fn from(simple: SimpleType) -> Self {
+impl From<LeafType> for LeafTypeParts {
+    fn from(leaf: LeafType) -> Self {
         Self {
-            kind: simple.kind,
-            shape: simple.shape,
-            wrappers: simple.wrappers,
+            kind: leaf.kind,
+            shape: leaf.shape,
+            wrappers: leaf.wrappers,
         }
     }
 }
@@ -1305,8 +1305,8 @@ mod tests {
     use super::*;
     use crate::{ArchetypePart, ElementRole};
 
-    fn single(kind: ValueType) -> SimpleType {
-        SimpleType::single(kind)
+    fn single(kind: ValueType) -> LeafType {
+        LeafType::single(kind)
     }
 
     fn member(id: &str, slot_type: SlotType, role: Option<Role>) -> Member {
@@ -1322,8 +1322,8 @@ mod tests {
     }
 
     fn column(id: &str, kind: ValueType, role: Option<Role>) -> Member {
-        let buffer = SimpleType::new(kind, Shape::Buffer, Wrappers::default()).unwrap();
-        member(id, SlotType::Simple(buffer), role)
+        let buffer = LeafType::new(kind, Shape::Buffer, Wrappers::default()).unwrap();
+        member(id, SlotType::Leaf(buffer), role)
     }
 
     fn position() -> Option<Role> {
@@ -1601,19 +1601,19 @@ mod tests {
     #[test]
     fn a_single_value_is_a_constant_image_but_an_image_is_no_single_value() {
         let color = single(ValueType::Color);
-        let image = SimpleType::image(ValueType::Color);
-        let buffer = SimpleType::new(ValueType::Color, Shape::Buffer, Wrappers::default()).unwrap();
+        let image = LeafType::image(ValueType::Color);
+        let buffer = LeafType::new(ValueType::Color, Shape::Buffer, Wrappers::default()).unwrap();
         assert!(color.is_subtype_of(&image));
         assert!(!image.is_subtype_of(&color));
         assert!(!color.is_subtype_of(&buffer));
     }
 
     #[test]
-    fn a_simple_type_read_from_json_is_checked() {
+    fn a_leaf_type_read_from_json_is_checked() {
         let image = serde_json::json!({"kind": "Color", "shape": "Image", "with_alpha": true});
-        assert!(serde_json::from_value::<SimpleType>(image).is_ok());
+        assert!(serde_json::from_value::<LeafType>(image).is_ok());
         let infinite_text = serde_json::json!({"kind": "Text", "maybe_infinite": true});
-        assert!(serde_json::from_value::<SimpleType>(infinite_text).is_err());
+        assert!(serde_json::from_value::<LeafType>(infinite_text).is_err());
     }
 
     /// What it writes, it parses back, members and all; a path naming an id

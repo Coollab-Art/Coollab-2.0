@@ -2,7 +2,7 @@ use crate::prelude::Value;
 use crate::{
     Accepts, Archetype, ArchetypePart, Domain, EditingSpec, FunctionSlot, InheritedRole,
     InputContent, InputSlotContract, OptionId, OutputContent, OutputSlotContract, Produces, Role,
-    Signature, SimpleType, SlotId, SlotPath,
+    Signature, LeafType, SlotId, SlotPath,
 };
 use std::borrow::Cow;
 use utils::{Result, ResultExt, to_title_case, user_error};
@@ -60,10 +60,10 @@ impl InputSlot {
     /// The values it can receive: its declared domain, or its kind's; `None`
     /// for an input with none (a colour, an image).
     pub fn domain(&self) -> Option<Domain> {
-        let simple = self.contract.simple()?;
-        simple
+        let leaf = self.contract.leaf()?;
+        leaf
             .domain
-            .or_else(|| Domain::of_kind(simple.slot_type.kind()))
+            .or_else(|| Domain::of_kind(leaf.slot_type.kind()))
     }
 
     /// `value` brought into its domain as a value no wire brings is
@@ -101,8 +101,8 @@ impl InputSlot {
     /// disagree.
     pub fn with_editing_spec(mut self, editing_spec: EditingSpec) -> Self {
         let dropdown = editing_spec.options();
-        if let (false, Some(simple)) = (dropdown.is_empty(), self.contract.simple_mut()) {
-            simple.options = OptionId::normalized_distinct(
+        if let (false, Some(leaf)) = (dropdown.is_empty(), self.contract.leaf_mut()) {
+            leaf.options = OptionId::normalized_distinct(
                 dropdown.iter().map(|option| option.as_string.as_str()),
                 &[],
             );
@@ -122,7 +122,7 @@ impl InputSlot {
     pub fn of_inherited_role(role: InheritedRole) -> Self {
         let contract = InputSlotContract::new(
             role.slot_id(),
-            role.simple_type(),
+            role.leaf_type(),
             Accepts::only(role.driver_encoding()),
         );
         Self::new(contract.with_role(Role::Inherited(role)))
@@ -154,7 +154,7 @@ pub(crate) fn shown_label<'a>(label: Option<&'a str>, id: &SlotId) -> Cow<'a, st
 
 impl Interface {
     /// No input, an image of `image_type` out, produced as `produces` says.
-    pub fn image_generator(image_type: SimpleType, produces: Produces) -> Result<Self> {
+    pub fn image_generator(image_type: LeafType, produces: Produces) -> Result<Self> {
         let output = OutputSlotContract::new(SlotId::new("image")?, image_type, produces)
             .with_role(Role::Archetype(ArchetypePart::GeneratorOutput));
         Ok(Self {
@@ -220,12 +220,12 @@ impl Interface {
     /// is refused when its scene is read, never fitted each frame.
     pub fn verify_values(&self) -> Result<()> {
         for input in &self.inputs {
-            let (Some(domain), Some(simple)) = (input.domain(), input.contract.simple()) else {
+            let (Some(domain), Some(leaf)) = (input.domain(), input.contract.leaf()) else {
                 continue;
             };
             let in_input = || format!("in input \"{}\"", input.label());
             domain
-                .default_fit(*simple.slot_type.kind())
+                .default_fit(*leaf.slot_type.kind())
                 .with_context(in_input)?;
             for (what, value) in [("default", &input.default), ("identity", &input.identity)] {
                 let Some(value) = value else {

@@ -28,7 +28,7 @@ use isf::DtnSideBySide;
 use runtime::operations::prelude::{DtyColorImage, DtyImageSize, DtyRenderPipeline, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::*;
-use slots::{Encoding, SimpleType};
+use slots::{Encoding, LeafType};
 
 pub fn test_cpu_image() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -80,7 +80,7 @@ fn blue_beside_triangle_over_it(
         pass.label = Some("triangle over blue".into());
         pass.pipeline.connect(pipeline);
         pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
-        pass.add_color_attachment("color", attachment, SimpleType::COLOR_IMAGE);
+        pass.add_color_attachment("color", attachment, LeafType::COLOR_IMAGE);
         graph.add_node(pass).output_pin_named("color")?
     };
     let mut side_by_side = DtnSideBySide::new();
@@ -107,7 +107,7 @@ fn cleared_to_blue(
     pass.label = Some("blue".into());
     pass.pipeline.connect(pipeline);
     pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(0))));
-    pass.add_color_attachment("color", attachment, SimpleType::COLOR_IMAGE);
+    pass.add_color_attachment("color", attachment, LeafType::COLOR_IMAGE);
     graph
         .add_node(pass)
         .output_pin_named("color")?

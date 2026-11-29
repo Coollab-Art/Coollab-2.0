@@ -12,7 +12,7 @@ use slots::prelude::ColorValue;
 use slots::{
     Accepts, Archetype, ArchetypePart, BoolWidth, Encoding, FloatWidth, InheritedRole, InputSlot,
     InputSlotContract, Interface, OutputSlot, OutputSlotContract, Produces, Role, Shape,
-    SimpleType, SlotId,
+    LeafType, SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -66,7 +66,7 @@ pub(crate) fn interface_of(
         };
         let part = (archetype.output_part())
             .internal_context("each archetype an ISF is of has an output")?;
-        OutputSlotContract::new(output_id, SimpleType::COLOR_IMAGE, produces)
+        OutputSlotContract::new(output_id, LeafType::COLOR_IMAGE, produces)
             .with_role(Role::Archetype(part))
     };
     let interface = Interface {
@@ -131,7 +131,7 @@ fn input_slot(
         // `Color` first, tonemapped by default.
         isf::InputType::Image {} => InputSlot::new(InputSlotContract::new(
             id,
-            SimpleType::COLOR_IMAGE,
+            LeafType::COLOR_IMAGE,
             foreign_image_accepts(),
         )),
         input_type => {
@@ -139,7 +139,7 @@ fn input_slot(
             let (default, identity, editing_spec) = value_input_of_type(input_type)?;
             let contract = InputSlotContract::new(
                 id,
-                SimpleType::storing(&encoding, Shape::Single),
+                LeafType::storing(&encoding, Shape::Single),
                 Accepts::only(encoding),
             );
             InputSlot {
@@ -286,8 +286,8 @@ mod tests {
             r#"/*{{ "INPUTS": [{inputs}], "PASSES": [{passes}] }}*/ void main() {{ gl_FragColor = vec4(0.0); }}"#
         );
         let (interface, _) = interface_of_source(&source);
-        let output = interface.outputs[0].contract.simple().unwrap().clone();
-        assert_eq!(output.slot_type, SimpleType::COLOR_IMAGE);
+        let output = interface.outputs[0].contract.leaf().unwrap().clone();
+        assert_eq!(output.slot_type, LeafType::COLOR_IMAGE);
         output.produces
     }
 
@@ -354,7 +354,7 @@ mod tests {
         );
         let options: Vec<&str> = interface.inputs[0]
             .contract
-            .simple()
+            .leaf()
             .unwrap()
             .options
             .iter()
@@ -385,7 +385,7 @@ mod tests {
             amount.editing_spec.soft_range.both_ends(),
             Some(ValueRange::new(-1.0, 2.0))
         );
-        assert_eq!(amount.contract.simple().unwrap().domain, None);
+        assert_eq!(amount.contract.leaf().unwrap().domain, None);
         assert_eq!(
             lonely.editing_spec.soft_range,
             SoftRange::verified(Some(3.0), None).unwrap()

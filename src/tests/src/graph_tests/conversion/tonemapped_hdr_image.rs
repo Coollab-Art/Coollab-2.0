@@ -9,7 +9,7 @@ use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::FilePixels;
 use slots::prelude::*;
-use slots::{Encoding, RadianceToColor, SimpleType};
+use slots::{Encoding, RadianceToColor, LeafType};
 use std::path::Path;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -36,7 +36,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                 Encoding::SRGB_U8_STRAIGHT,
             ))));
         tonemapped.losses.radiance = Some(RadianceToColor::Tonemap);
-        tonemapped.output_type = SimpleType::COLOR_IMAGE;
+        tonemapped.output_type = LeafType::COLOR_IMAGE;
         graph.add_node(tonemapped)
     };
     graph.set_output(tonemapped);

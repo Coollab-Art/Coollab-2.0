@@ -591,7 +591,7 @@ mod scenes_of_numbers {
     use slots::{
         Accepts, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot, InputSlotContract,
         IntWidth, Interface, KindStep, NormalizedToNumber, NormalizedWidth, OutputSlot,
-        OutputSlotContract, Produces, ResolvedDomainFit, SimpleType, SlotId, ValueType, WireReading,
+        OutputSlotContract, Produces, ResolvedDomainFit, LeafType, SlotId, ValueType, WireReading,
     };
     use tasks::TaskContext;
 
@@ -662,12 +662,12 @@ mod scenes_of_numbers {
                 NumberScene::TakesLevel => Interface {
                     inputs: vec![InputSlot::new(InputSlotContract::new(
                         id("level"),
-                        SimpleType::single(ValueType::Normalized),
+                        LeafType::single(ValueType::Normalized),
                         Accepts::List(vec![Encoding::Normalized(NormalizedWidth::F64)]),
                     ))],
                     outputs: vec![OutputSlot::new(OutputSlotContract::new(
                         id("out"),
-                        SimpleType::single(ValueType::Normalized),
+                        LeafType::single(ValueType::Normalized),
                         Produces::AtRuntime,
                     ))],
                     functions: Vec::new(),
@@ -779,7 +779,7 @@ mod scenes_of_numbers {
     fn number_input(slot: &str) -> InputSlotContract {
         InputSlotContract::new(
             id(slot),
-            SimpleType::single(ValueType::Number),
+            LeafType::single(ValueType::Number),
             Accepts::List(vec![Encoding::Number(FloatWidth::F64)]),
         )
     }
@@ -788,7 +788,7 @@ mod scenes_of_numbers {
     fn pair_input() -> InputSlotContract {
         let integer = InputSlotContract::new(
             id("b"),
-            SimpleType::single(ValueType::Integer),
+            LeafType::single(ValueType::Integer),
             Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
         );
         InputSlotContract::bundle(
@@ -800,7 +800,7 @@ mod scenes_of_numbers {
     fn number_output(slot: &str) -> OutputSlotContract {
         OutputSlotContract::new(
             id(slot),
-            SimpleType::single(ValueType::Number),
+            LeafType::single(ValueType::Number),
             Produces::AtRuntime,
         )
     }
@@ -808,7 +808,7 @@ mod scenes_of_numbers {
     fn column_output(slot: &str, kind: ValueType) -> OutputSlotContract {
         OutputSlotContract::new(
             id(slot),
-            SimpleType::shaped(kind, slots::Shape::Buffer),
+            LeafType::shaped(kind, slots::Shape::Buffer),
             Produces::AtRuntime,
         )
     }
@@ -816,7 +816,7 @@ mod scenes_of_numbers {
     fn pair_output() -> OutputSlot {
         let integer = OutputSlotContract::new(
             id("b"),
-            SimpleType::single(ValueType::Integer),
+            LeafType::single(ValueType::Integer),
             Produces::AtRuntime,
         );
         OutputSlot::new(OutputSlotContract::bundle(
@@ -1462,7 +1462,7 @@ mod scenes_of_numbers {
     }
 
     /// A split kept from before the scene lost the input, or made it
-    /// simple, splits nothing: the UiNode still compiles.
+    /// a leaf, splits nothing: the UiNode still compiles.
     #[test]
     fn a_split_of_an_input_the_scene_no_longer_has_is_ignored() {
         let mut takes_number = ui_node(TAKES_NUMBER_ID, "takes number");
@@ -1743,13 +1743,13 @@ mod scenes_of_numbers {
         fn output_kind(scenes: &CallableScenes, id: SceneId, wired: ValueType) -> ValueType {
             let interface = scenes.interface(id).unwrap();
             let bound_types = interface
-                .bind(|_| Some(SlotType::Simple(slots::SimpleType::image(wired))))
+                .bind(|_| Some(SlotType::Leaf(slots::LeafType::image(wired))))
                 .unwrap();
             let bound = interface.outputs[0]
                 .contract
                 .bound_type(&bound_types)
                 .unwrap();
-            *bound.as_simple().unwrap().kind()
+            *bound.as_leaf().unwrap().kind()
         }
 
         /// A graph showing a PNG, or an ISF, gives a `Color`, one showing an
@@ -1831,7 +1831,7 @@ mod scenes_of_numbers {
             let scenes = with_scene(image_scenes(), CHILD_ID, passing_through);
             let interface = scenes.interface(CHILD_ID).unwrap();
             let bound_types = interface
-                .bind(|_| Some(SlotType::Simple(slots::SimpleType::image(ValueType::Color))))
+                .bind(|_| Some(SlotType::Leaf(slots::LeafType::image(ValueType::Color))))
                 .unwrap();
             let accepts = interface.inputs[0]
                 .contract

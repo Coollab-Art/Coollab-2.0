@@ -115,7 +115,7 @@ fn texture_read(
     let data_type = output_spec(&graph.nodes, image)?.data_type;
     let produced_kind = data_type
         .as_slot()
-        .and_then(|slot_type| slot_type.as_simple())
+        .and_then(|slot_type| slot_type.as_leaf())
         .with_internal_context(|| format!("the texture `{}` is bound a {data_type:?}", slot.name))?
         .kind();
     let produced = produced_encoding(graph, known, image)?;

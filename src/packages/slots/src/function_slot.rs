@@ -8,7 +8,7 @@
 //! same slot. See `262-Function Slots.md`.
 
 use crate::interface::shown_label;
-use crate::{Archetype, BoundTypes, Interface, Member, SimpleType, SlotId, SlotType};
+use crate::{Archetype, BoundTypes, Interface, Member, LeafType, SlotId, SlotType};
 use std::borrow::Cow;
 use utils::{Result, ResultExt, unsupported_error, user_error};
 
@@ -32,7 +32,7 @@ pub enum FunctionConstraint {
     /// `gives`, in order - a Filter's predicate gives one Bool.
     OnRow {
         table: SlotId,
-        gives: Vec<SimpleType>,
+        gives: Vec<LeafType>,
     },
     /// Plays every part of `archetype`: a Switcher's transition.
     Archetype(Archetype),
@@ -105,7 +105,7 @@ impl FunctionConstraint {
 
 /// How closely `candidate`'s outputs, exactly `gives` in order, each of a
 /// subtype of the one wanted, fit them; errs when they don't.
-fn fit_of_outputs(candidate: &Interface, gives: &[SimpleType]) -> Result<FunctionFit> {
+fn fit_of_outputs(candidate: &Interface, gives: &[LeafType]) -> Result<FunctionFit> {
     let mut fit = FunctionFit::Exact;
     if candidate.outputs.len() != gives.len() {
         return Err(user_error!(
@@ -116,7 +116,7 @@ fn fit_of_outputs(candidate: &Interface, gives: &[SimpleType]) -> Result<Functio
     }
     for (output, wanted) in candidate.outputs.iter().zip(gives) {
         let given = output.contract.slot_type();
-        let wanted = SlotType::Simple(wanted.clone());
+        let wanted = SlotType::Leaf(wanted.clone());
         if !given.is_subtype_of(&wanted) {
             return Err(user_error!(
                 "its output '{}' is a {given}, where a {wanted} is wanted",
@@ -215,15 +215,15 @@ mod tests {
     fn input(name: &str, kind: ValueType) -> InputSlot {
         InputSlot::new(InputSlotContract::new(
             id(name),
-            SimpleType::single(kind),
+            LeafType::single(kind),
             Accepts::only(Encoding::Number(FloatWidth::F64)),
         ))
     }
 
-    fn output(name: &str, simple: SimpleType) -> OutputSlot {
+    fn output(name: &str, leaf: LeafType) -> OutputSlot {
         OutputSlot::new(OutputSlotContract::new(
             id(name),
-            simple,
+            leaf,
             Produces::AtRuntime,
         ))
     }
@@ -235,7 +235,7 @@ mod tests {
                 .iter()
                 .map(|name| input(name, ValueType::Number))
                 .collect(),
-            outputs: vec![output("passes", SimpleType::single(ValueType::Bool))],
+            outputs: vec![output("passes", LeafType::single(ValueType::Bool))],
             functions: Vec::new(),
         }
     }
@@ -244,7 +244,7 @@ mod tests {
     fn on_row() -> FunctionConstraint {
         FunctionConstraint::OnRow {
             table: id("table"),
-            gives: vec![SimpleType::single(ValueType::Bool)],
+            gives: vec![LeafType::single(ValueType::Bool)],
         }
     }
 
@@ -301,10 +301,10 @@ mod tests {
         let bound_types = bound_to_sizes_and_weights();
         let gives_a_number = FunctionConstraint::OnRow {
             table: id("table"),
-            gives: vec![SimpleType::single(ValueType::Number)],
+            gives: vec![LeafType::single(ValueType::Number)],
         };
         let mut number = predicate(&["size"]);
-        number.outputs = vec![output("doubled", SimpleType::single(ValueType::Number))];
+        number.outputs = vec![output("doubled", LeafType::single(ValueType::Number))];
         let fit = |candidate: &Interface| gives_a_number.fit(candidate, &bound_types).unwrap();
         assert_eq!(fit(&number), FunctionFit::Exact);
         assert_eq!(fit(&predicate(&["size"])), FunctionFit::Subkind);
@@ -315,11 +315,11 @@ mod tests {
     fn a_function_giving_another_type_does_not_fit() {
         let bound_types = bound_to_sizes_and_weights();
         let mut number = predicate(&["size"]);
-        number.outputs = vec![output("passes", SimpleType::single(ValueType::Number))];
+        number.outputs = vec![output("passes", LeafType::single(ValueType::Number))];
         assert!(on_row().fit(&number, &bound_types).is_err());
         let mut two = predicate(&["size"]);
         two.outputs
-            .push(output("also", SimpleType::single(ValueType::Bool)));
+            .push(output("also", LeafType::single(ValueType::Bool)));
         assert!(on_row().fit(&two, &bound_types).is_err());
     }
 
@@ -332,7 +332,7 @@ mod tests {
         let mut image = predicate(&[]);
         image.inputs.push(InputSlot::new(InputSlotContract::new(
             id("image"),
-            SimpleType::RADIANCE_IMAGE,
+            LeafType::RADIANCE_IMAGE,
             Accepts::only(Encoding::SRGB_U8_STRAIGHT),
         )));
         assert!(on_row().fit(&image, &unbound).is_err());
@@ -347,7 +347,7 @@ mod tests {
         let image_input = |name: &str| {
             InputSlot::new(InputSlotContract::new(
                 id(name),
-                SimpleType::RADIANCE_IMAGE,
+                LeafType::RADIANCE_IMAGE,
                 Accepts::only(Encoding::SRGB_U8_STRAIGHT),
             ))
         };
@@ -356,7 +356,7 @@ mod tests {
             outputs: vec![OutputSlot::new(
                 OutputSlotContract::new(
                     id("image"),
-                    SimpleType::RADIANCE_IMAGE,
+                    LeafType::RADIANCE_IMAGE,
                     Produces::AtRuntime,
                 )
                 .with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
@@ -375,7 +375,7 @@ mod tests {
             outputs: vec![OutputSlot::new(
                 OutputSlotContract::new(
                     id("image"),
-                    SimpleType::RADIANCE_IMAGE,
+                    LeafType::RADIANCE_IMAGE,
                     Produces::AtRuntime,
                 )
                 .with_role(Role::Archetype(ArchetypePart::TransitionOutput)),
