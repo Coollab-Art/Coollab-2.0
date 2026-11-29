@@ -272,7 +272,7 @@ pub(super) fn elements_at(
     )
 }
 
-/// `elements`, stored as `from`, as elements of `to`, of the same kind.
+/// `elements`, stored as `from`, as elements of `to`, of the same ValueType.
 pub(super) fn converted_elements(
     from: &Encoding,
     elements: &[u8],

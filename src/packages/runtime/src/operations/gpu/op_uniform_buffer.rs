@@ -123,9 +123,9 @@ impl Narrowed {
 }
 
 /// The one place a 64-bit value narrows to its 32-bit shader encoding: an
-/// integer out of range narrows as `narrowing` says, a wrong kind is our bug.
+/// integer out of range narrows as `narrowing` says, a wrong ValueType is our bug.
 /// Returns the first integer that did not fit, unless the user does not see
-/// its narrowing (`is_seen`). Only narrows: a value of another kind than its
+/// its narrowing (`is_seen`). Only narrows: a value of another ValueType than its
 /// field stores was converted before it (`convert_uniform_fields`, in the
 /// compiler). See `162-Value Widths and Shader Types.md`,
 /// `118-UBO Field Type Checking.md` and `254-Encodings as Contracts.md`.
@@ -487,7 +487,7 @@ mod tests {
         assert_eq!(floats, vec![1., 2., 3., 0., 4., 5., 6., 0., 7., 8., 9., 0.]);
     }
 
-    /// A wrong-kind value is a compiler bug (`connect_uniforms`' pin type check
+    /// A value of the wrong ValueType is a compiler bug (`connect_uniforms`' pin type check
     /// is what prevents it), so it must degrade to an internal error instead of
     /// encoding garbage into the buffer.
     #[test]

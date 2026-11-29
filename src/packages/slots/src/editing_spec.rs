@@ -121,7 +121,7 @@ impl EditingSpec {
     }
 
     /// The span a control shows: each end the soft range's, else the
-    /// domain's (`domain`, the slot's, `None` for a kind with none), else
+    /// domain's (`domain`, the slot's, `None` for a ValueType with none), else
     /// infinite; a soft end past the domain's is held at it. Each widget
     /// decides what it needs of it (a fill, both ends).
     pub fn display_range(&self, domain: Option<&Domain>) -> SoftRange {

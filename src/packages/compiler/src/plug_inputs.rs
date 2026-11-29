@@ -27,7 +27,7 @@ use utils::Result;
 /// it reaches the function of whatever unit it lands in. Call before
 /// appending `node` to the graph. Pins without a default are left alone:
 /// non-value pins (Image, Buffer, ...) never carry one, and value pins carry
-/// their kind's from construction unless explicitly cleared.
+/// their ValueType's from construction unless explicitly cleared.
 pub fn plug_unwired_value_inputs_with_stored_reads(
     graph: &mut HirGraph,
     node: &mut dyn InputPinGroup,

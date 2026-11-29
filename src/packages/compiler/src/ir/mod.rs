@@ -401,12 +401,12 @@ pub trait IntoIrNode {
 /// `impl_ir_node!(HirFlatColorImage => DtyColorImage, FlatColorImage, produces Self::produces);`
 ///
 /// A single output typed when the HirNode is built - an image of its input's
-/// kind, of its encoding's - is `typed`, its type the HirNode's
+/// ValueType, of its encoding's - is `typed`, its type the HirNode's
 /// `DynOutputNode::data_type`:
 /// `impl_ir_node!(HirFlatImage => typed, FlatImage, produces Self::produces);`
 ///
 /// The pin type must carry `WithDataType`, so no output is an image of no
-/// kind (`DtyAnyImage`). A HirNode whose output *set* varies with its config
+/// ValueType (`DtyAnyImage`). A HirNode whose output *set* varies with its config
 /// (`HirRenderPass`) hand-writes these instead. See `108-Pin-Model Overhaul.md`.
 macro_rules! impl_ir_node {
     ($ty:ident => typed, $variant:ident, produces $produces:path) => {

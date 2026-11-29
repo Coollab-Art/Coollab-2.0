@@ -71,7 +71,7 @@ pub struct ParticleRuleSource {
     /// name, so a format pads it to the lines of its file.
     pub wgsl: String,
     /// The inputs its author declares, in order, as each dimension reads them: they differ only
-    /// in the kind of an input whose type follows the dimension (a direction, a vector).
+    /// in the ValueType of an input whose type follows the dimension (a direction, a vector).
     pub inputs: PerDimension<Vec<InputSlot>>,
     pub attributes: Vec<DeclaredAttribute>,
     /// The attributes its writes multiply, then those they add to; every other write sets.
@@ -126,7 +126,7 @@ pub struct DeclaredAttribute {
 }
 
 impl DeclaredAttribute {
-    /// A custom attribute of `id`, declaring no encoding: of a kind with no choice.
+    /// A custom attribute of `id`, declaring no encoding: of a ValueType with no choice.
     pub fn custom(id: SlotId, public: bool) -> Self {
         Self {
             id,

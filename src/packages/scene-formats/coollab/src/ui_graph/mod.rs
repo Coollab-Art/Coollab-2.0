@@ -319,7 +319,7 @@ pub fn build_scene_graph(
 }
 
 /// Errs, as our bug, when the image Output UiNode declaring `declaration`
-/// shows another colour kind, `producer` wired into it, than the output
+/// shows another colour ValueType, `producer` wired into it, than the output
 /// `output` of its graph's interface declares at a placement binding
 /// `bound_types` (`graph_interface`'s prediction missed it): its caller
 /// would tonemap a `Color`, or show `Radiance` untonemapped.

@@ -13,7 +13,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use utils::{Result, first_duplicate, user_error};
 
-/// What a slot holds: one kind of value in a form, wrapped, or a Bundle of
+/// What a slot holds: values of one ValueType in a form, wrapped, or a Bundle of
 /// named members. See `247-Slot Types.md`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum SlotType {
@@ -21,9 +21,9 @@ pub enum SlotType {
     Bundle { bundle: Bundle, optional: bool },
 }
 
-/// A kind, a form, and the wrappers as flags so they never nest. Built
+/// A ValueType, a form, and the wrappers as flags so they never nest. Built
 /// through [`LeafType::new`], which refuses the combinations the fields
-/// alone allow, so every `LeafType` is valid. A function's kind is its
+/// alone allow, so every `LeafType` is valid. A function's ValueType is its
 /// output's.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(try_from = "LeafTypeParts", into = "LeafTypeParts")]
@@ -33,7 +33,7 @@ pub struct LeafType {
     wrappers: Wrappers,
 }
 
-/// What wraps a slot's kind.
+/// What wraps a slot's ValueType.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Wrappers {
@@ -121,7 +121,7 @@ impl SlotType {
         SlotType::Leaf(LeafType::list(kind))
     }
 
-    /// A column of values stored as `element`: of its kind, with alpha where it has one.
+    /// A column of values stored as `element`: of its ValueType, with alpha where it has one.
     pub fn column_holding(element: &Encoding) -> Self {
         SlotType::Leaf(LeafType::storing(element, Form::List))
     }
@@ -133,7 +133,7 @@ impl SlotType {
         }
     }
 
-    /// The kind of a single value, wrapped or not; `None` for a function, a
+    /// The ValueType of a single value, wrapped or not; `None` for a function, a
     /// list or a Bundle.
     pub fn single_kind(&self) -> Option<&ValueType> {
         self.as_leaf()
@@ -146,7 +146,7 @@ impl SlotType {
         self.as_leaf().filter(|leaf| *leaf.form() == Form::List)
     }
 
-    /// A function of a `Position2D`, of any kind, wrapped or not.
+    /// A function of a `Position2D`, of any ValueType, wrapped or not.
     pub fn is_image(&self) -> bool {
         self.as_leaf().is_some_and(LeafType::is_image)
     }
@@ -289,7 +289,7 @@ impl SlotType {
     /// wired.
     // TODO(Slots) the subtype plugs through an explicit conversion op,
     // empty when the bits are the same, once the compiler inserts them;
-    // until then an image of any kind is one RGBA texture, which nothing
+    // until then an image of any ValueType is one RGBA texture, which nothing
     // converts.
     pub fn plugs_as_is(&self, target: &SlotType) -> bool {
         match (self, target) {
@@ -471,7 +471,7 @@ impl fmt::Display for SlotType {
 }
 
 impl LeafType {
-    /// `Radiance` with alpha, the widest colour kind, which every colour
+    /// `Radiance` with alpha, the widest colour ValueType, which every colour
     /// image is a subtype of: what an image of any colour is declared until
     /// a placement binds it.
     pub const RADIANCE_IMAGE: LeafType =
@@ -479,7 +479,7 @@ impl LeafType {
     /// `Color`s with alpha: what an ISF reads and shows.
     pub const COLOR_IMAGE: LeafType = LeafType::of_with_alpha(ValueType::Color, Form::IMAGE);
 
-    /// Errors on an infinite kind that is not numeric.
+    /// Errors on an infinite ValueType that is not numeric.
     pub fn new(kind: ValueType, form: Form, wrappers: Wrappers) -> Result<Self> {
         if wrappers.maybe_infinite && !kind.is_numeric() {
             return Err(user_error!("{kind:?} cannot be infinite"));
@@ -519,7 +519,7 @@ impl LeafType {
     }
 
     /// `kind` in `form`, with no wrapper: always valid, since only infinity
-    /// is refused to some kinds.
+    /// is refused to some ValueTypes.
     pub const fn of(kind: ValueType, form: Form) -> Self {
         Self {
             kind,
@@ -528,7 +528,7 @@ impl LeafType {
         }
     }
 
-    /// Values of the kind `encoding` stores, in `form`, with alpha where it
+    /// Values of the ValueType `encoding` stores, in `form`, with alpha where it
     /// stores one: the type whose values it holds exactly.
     pub fn storing(encoding: &Encoding, form: Form) -> Self {
         let leaf = Self::of(encoding.value_type(), form);
@@ -559,8 +559,8 @@ impl LeafType {
         }
     }
 
-    /// The same kind and wrappers in `form` (a column's element is its type in
-    /// `Form::Value`). Always valid: no form refuses a kind or a wrapper.
+    /// The same ValueType and wrappers in `form` (a column's element is its type in
+    /// `Form::Value`). Always valid: no form refuses a ValueType or a wrapper.
     pub fn in_form(self, form: Form) -> Self {
         Self { form, ..self }
     }
@@ -594,7 +594,7 @@ impl LeafType {
         &self.form
     }
 
-    /// A function of one `Position2D`, whatever its kind.
+    /// A function of one `Position2D`, whatever its ValueType.
     pub fn is_image(&self) -> bool {
         self.form.is_image()
     }
@@ -604,7 +604,7 @@ impl LeafType {
     }
 
     /// Wrappers only added, a subtype, and a form fitting the other's
-    /// ([`Form::fits_into`]): a function's kind is its output, covariant.
+    /// ([`Form::fits_into`]): a function's ValueType is its output, covariant.
     pub fn is_subtype_of(&self, other: &LeafType) -> bool {
         let (wrappers, others) = (self.wrappers, other.wrappers);
         self.form.fits_into(&other.form)

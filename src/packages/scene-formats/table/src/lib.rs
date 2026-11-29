@@ -70,7 +70,7 @@ pub struct ColumnDeclaration {
     pub id: SlotId,
     pub kind: ValueType,
     /// A colour's, `Some` once normalized ([`ColumnAlpha::for_kind`]); `None`
-    /// for any other kind, and for a colour written without one, read as
+    /// for any other ValueType, and for a colour written without one, read as
     /// opaque.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<ColumnAlpha>,
@@ -81,10 +81,10 @@ pub struct ColumnDeclaration {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     // TODO(Tables) its editing spec (`slots::EditingSpec`), which picks its
-    // cell widget in the table view in place of its kind.
+    // cell widget in the table view in place of its ValueType.
 }
 
-/// The kinds a column can be declared as, each of which a CSV holds
+/// The ValueTypes a column can be declared as, each of which a CSV holds
 /// (`LeafType::column_encoding`).
 pub const COLUMN_KINDS: [ValueType; 8] = [
     ValueType::Number,
@@ -110,7 +110,7 @@ pub enum ColumnAlpha {
 
 impl ColumnAlpha {
     /// The alpha a column of `kind` declared with `declared` has: a colour's,
-    /// opaque when it declares none; none for any other kind.
+    /// opaque when it declares none; none for any other ValueType.
     pub fn for_kind(kind: ValueType, declared: Option<ColumnAlpha>) -> Option<ColumnAlpha> {
         match kind {
             ValueType::Color => Some(declared.unwrap_or(ColumnAlpha::Opaque)),
@@ -120,7 +120,7 @@ impl ColumnAlpha {
 }
 
 /// A column's type: a List of `kind`, its alpha beside it when straight. A
-/// colour declaring none is opaque; an alpha on another kind is no type a
+/// colour declaring none is opaque; an alpha on another ValueType is no type a
 /// column holds (`LeafType::column_encoding` errs).
 pub fn column_type(kind: ValueType, alpha: Option<ColumnAlpha>) -> LeafType {
     let column = LeafType::list(kind);
@@ -202,7 +202,7 @@ impl ColumnDeclaration {
         column_type(self.kind, self.alpha)
     }
 
-    /// Errs on a kind a table column can't hold yet.
+    /// Errs on a ValueType a table column can't hold yet.
     fn contract(&self) -> Result<OutputSlotContract> {
         let column_type = self.column_type();
         let encoding = column_type.column_encoding()?;
@@ -259,7 +259,7 @@ impl FileFormat for TableSource<FileOnDisk> {
 }
 
 impl SceneFormat for TableSource<FileOnDisk> {
-    /// A column of a kind a table can't hold (none of `COLUMN_KINDS`, from a
+    /// A column of a ValueType a table can't hold (none of `COLUMN_KINDS`, from a
     /// project written by hand) is left out, with a warning: the others still
     /// load.
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
@@ -403,7 +403,7 @@ mod tests {
         assert_eq!(stored_alpha(None), AlphaEncoding::Opaque);
     }
 
-    /// Only a colour has an alpha: on another kind it is no type a column
+    /// Only a colour has an alpha: on another ValueType it is no type a column
     /// holds.
     #[test]
     fn an_alpha_on_another_kind_is_refused() {
@@ -424,7 +424,7 @@ mod tests {
         );
     }
 
-    /// A kind no CSV holds, which only a hand-written project can declare:
+    /// A ValueType no CSV holds, which only a hand-written project can declare:
     /// the other columns still make a Table.
     #[test]
     fn a_column_of_a_kind_no_csv_holds_is_left_out_with_a_warning() {

@@ -60,7 +60,7 @@ impl HirSwitcher {
     }
 
     /// Appends a switchable branch: a generator, no parameters and one image
-    /// of a colour kind out, read as a `Color`.
+    /// of a colour ValueType out, read as a `Color`.
     pub fn add_scene(&mut self, scene: Box<dyn ErasedHirNode>) {
         self.scenes.push(Callee::body(
             "a switcher's scene",
@@ -118,7 +118,7 @@ impl HirSwitcher {
 
     /// The crossfade to run on a switch, its own compilation unit: the outgoing
     /// and the incoming `Color` images and a 0..1 progress in, one image of a
-    /// colour kind out, read as a `Color`. `None` cuts.
+    /// colour ValueType out, read as a `Color`. `None` cuts.
     ///
     /// The two pins it needs - the current time to measure progress against,
     /// and how long a switch takes - come and go with it, because they mean

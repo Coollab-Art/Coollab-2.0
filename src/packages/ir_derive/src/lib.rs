@@ -44,12 +44,12 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   own or wants a non-default value;
 /// - a pin field marked `#[hir_node(inherited_role = <InheritedRole expression>)]`
 ///   plays that role in both, which its graph forwards (`HirGraph::add_node`);
-/// - a pin field of a kind whose encoding has a choice beyond its width (a
+/// - a pin field of a ValueType whose encoding has a choice beyond its width (a
 ///   colour, an image, a time) is built by `InputPin::new_accepting` with its
 ///   `#[hir_node(accepts = <Accepts expression>)]`, which it cannot be built
-///   without: `InputPin::new` refuses such a kind. A CPU op's pin takes
-///   `#[hir_node(accepts_cpu_value)]`, what a value of its kind holds
-///   (`InputPin::new_accepting_cpu_value`); a pin generic over its kind
+///   without: `InputPin::new` refuses such a ValueType. A CPU op's pin takes
+///   `#[hir_node(accepts_cpu_value)]`, what a value of its ValueType holds
+///   (`InputPin::new_accepting_cpu_value`); a pin generic over its ValueType
 ///   `#[hir_node(accepts_parts = ..)]` (`InputPin::new_accepting_parts`);
 /// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
 ///   a struct literal, plus `None` for every optional pin, for exactly those
@@ -531,7 +531,7 @@ fn label_is_optional(fields: &Punctuated<syn::Field, syn::token::Comma>) -> Opti
 /// `OutputPin<Dty*>` (anything implementing `StaticOutputPin`).
 ///
 /// Field naming matches `HirNode`'s input pins: the pin's name *is* the field
-/// identifier, so the two can never drift. A field of a kind whose encoding has
+/// identifier, so the two can never drift. A field of a ValueType whose encoding has
 /// a choice declares what it produces with `#[output(produces = <Produces
 /// expression>)]`. Reach these through
 /// `impl_ir_node!`'s multi-output form for an atomic HirNode; a composite with a

@@ -152,7 +152,7 @@ fn input_slot(
     Ok(Some(slot))
 }
 
-/// The encoding an ISF value input's slot accepts, which says its kind: the
+/// The encoding an ISF value input's slot accepts, which says its ValueType: the
 /// 32-bit value its shader reads, which its uniform field holds - a bool as a
 /// `uint` (`shader_utils::logical_override`), an enum as an `int`
 /// (`add_value_input`).

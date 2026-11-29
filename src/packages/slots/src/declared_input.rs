@@ -20,9 +20,9 @@ pub struct DeclaredInput {
     pub description: Option<String>,
     #[serde(rename = "type")]
     pub slot_type: LeafType,
-    /// The value as its kind holds it, without the kind around it (`9.81` for a Number, `[0, 1]`
-    /// for a Vector2, an option's id for an Enum); its kind's default when absent, an Enum's
-    /// first option.
+    /// The value as its ValueType holds it, without the ValueType around it (`9.81` for a Number,
+    /// `[0, 1]` for a Vector2, an option's id for an Enum); its ValueType's default when absent, an
+    /// Enum's first option.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<serde_json::Value>,
     /// The value at which it leaves what it acts on unchanged, written as `default` is
@@ -61,7 +61,7 @@ pub enum DeclaredSpace {
 }
 
 /// The parts of an encoding beyond its width a file declares its code reads a value in: what a
-/// WGSL type cannot say. Required for a kind whose encoding has that choice
+/// WGSL type cannot say. Required for a ValueType whose encoding has that choice
 /// (`ValueType::has_encoding_choice`), refused for any other.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DeclaredEncoding {
@@ -74,8 +74,8 @@ impl DeclaredEncoding {
     /// The 32-bit encoding a shader reads a value of `slot_type` in, as declared: a colour in its
     /// `space` (overshooting), with its `alpha` when it has one; an angle or a 2D rotation in its
     /// `unit`; a 3D direction in its `space`; a time or a duration in seconds, its one encoding in
-    /// a shader. `None` for a kind with no choice, which its WGSL type says. A user error naming
-    /// the key missing, or one its kind has no use for.
+    /// a shader. `None` for a ValueType with no choice, which its WGSL type says. A user error
+    /// naming the key missing, or one its ValueType has no use for.
     pub fn shader_encoding(&self, slot_type: &LeafType) -> Result<Option<Encoding>> {
         let kind = *slot_type.value_type();
         let DeclaredEncoding { space, alpha, unit } = *self;
@@ -175,7 +175,7 @@ impl DeclaredEncoding {
 }
 
 /// The inputs `declared` declares, in order, verified as an interface's are (unique ids, options
-/// only on an Enum, a domain within its kind's), their conditions aside: one may name an input
+/// only on an Enum, a domain within its ValueType's), their conditions aside: one may name an input
 /// the file kind adds (a particle rule's `drive_color`), so the interface built of them verifies
 /// those.
 pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
@@ -214,8 +214,8 @@ impl DeclaredInput {
                 ));
             }
         }
-        // What its code reads it as, where its kind has a choice, which the uniform write converts
-        // a value into (`write_ubo_bytes`); else what a value holds.
+        // What its code reads it as, where its ValueType has a choice, which the uniform write
+        // converts a value into (`write_ubo_bytes`); else what a value holds.
         let accepted = match self.declared_encoding().shader_encoding(&self.slot_type)? {
             Some(declared) => declared,
             None => {
@@ -231,7 +231,7 @@ impl DeclaredInput {
         );
         if let Some(leaf) = contract.leaf_mut() {
             leaf.domain = self.domain;
-            // An Enum's are its dropdown's (`InputSlot::with_default`); any other kind's are
+            // An Enum's are its dropdown's (`InputSlot::with_default`); any other ValueType's are
             // refused by the verification.
             if self.slot_type.value_type() != &ValueType::Enum {
                 leaf.options = self.options.clone();

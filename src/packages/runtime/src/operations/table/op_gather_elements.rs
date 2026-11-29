@@ -1,6 +1,6 @@
 use crate::prelude::*;
 
-/// The elements of a buffer of any kind - a Table's column - at `indices`,
+/// The elements of a buffer of any ValueType - a Table's column - at `indices`,
 /// in their order (`BufferData::gathered`): each column of a Table sorted,
 /// filtered or paired with another's rows, once the rows are chosen.
 #[derive(Debug, Clone, Hash, InputPins)]

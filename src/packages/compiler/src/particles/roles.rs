@@ -90,10 +90,10 @@ pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
 }
 
 /// The encoding a shader reads a column of `kind` playing `role` in, in `dimension`: the role's
-/// own, for a column of its kind - converted into its storage where it is bound - or a Number's,
-/// for a column of numbers playing a role a number stands for, as the role holds it (an opacity,
-/// an age or a lifetime in seconds, a 2D rotation in radians): what a CSV's column of them is.
-/// `None` for a column that cannot play it.
+/// own, for a column of its ValueType - converted into its storage where it is bound - or a
+/// Number's, for a column of numbers playing a role a number stands for, as the role holds it (an
+/// opacity, an age or a lifetime in seconds, a 2D rotation in radians): what a CSV's column of
+/// them is. `None` for a column that cannot play it.
 pub(super) fn column_read_encoding(
     kind: ValueType,
     role: ElementRole,
@@ -103,9 +103,9 @@ pub(super) fn column_read_encoding(
 }
 
 /// The encoding a shader reads a column of `kind` standing for elements of `element` in: `element`,
-/// for a column of its kind - converted into it where it is bound - or a Number's, for a column of
-/// numbers standing for what a number is as it is (`Encoding::holds_plain_numbers`). `None` for a
-/// column that cannot stand for it.
+/// for a column of its ValueType - converted into it where it is bound - or a Number's, for a
+/// column of numbers standing for what a number is as it is (`Encoding::holds_plain_numbers`).
+/// `None` for a column that cannot stand for it.
 pub(super) fn read_encoding_of_column(kind: ValueType, element: Encoding) -> Option<Encoding> {
     if kind == element.value_type() {
         return Some(element);
@@ -213,7 +213,7 @@ mod tests {
     use super::*;
     use strum::IntoEnumIterator;
 
-    /// A role is stored as what it means, never as bare numbers: its kind, in each dimension,
+    /// A role is stored as what it means, never as bare numbers: its ValueType, in each dimension,
     /// and a shader type holding it.
     #[test]
     fn every_role_is_stored_in_an_encoding_a_shader_holds() {

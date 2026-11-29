@@ -313,8 +313,8 @@ pub fn apply_continuous_value(
     value: &mut Value,
     onto: &EditingSpec,
 ) -> Result<()> {
-    // A fader needs two ends: its kind's domain fills an end the soft range
-    // leaves infinite, and a span suiting its kind stands in for an
+    // A fader needs two ends: its ValueType's domain fills an end the soft range
+    // leaves infinite, and a span suiting its ValueType stands in for an
     // unbounded one.
     // TODO(MIDI) the slot's own domain, once a mapping knows it.
     let range = (onto.display_range(Domain::of_kind(&value.value_type()).as_ref()))

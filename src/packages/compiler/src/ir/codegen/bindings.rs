@@ -196,7 +196,7 @@ fn binding_resource(
         ));
     }
     // A depth texture takes a `Depth` producer and any other texture an
-    // image of any kind: see `127-Depth Texture Type.md`.
+    // image of any ValueType: see `127-Depth Texture Type.md`.
     let declared_data_type = data_type_of_binding(ty, slot.storage)?;
     // A column of colours with alpha or without: bound converted into what the shader declares
     // (`BufferData::to_gpu_buffer`), an alpha of 1 gained.
@@ -227,7 +227,7 @@ fn binding_resource(
                     "a storage buffer cannot be overwritten: WGSL has no write-only storage buffer, so its content may be read"
                 ));
             }
-            // The kind is checked above; a column of it in any encoding the
+            // The ValueType is checked above; a column of it in any encoding the
             // runtime binds converted to `element` (`BufferData::to_gpu_buffer`).
             match slot
                 .storage

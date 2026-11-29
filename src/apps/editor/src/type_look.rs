@@ -148,7 +148,7 @@ fn pin_shape(slot_type: &SlotType) -> PinShape {
 /// How many dots a pin of `slot_type` shows: the dimension of a single
 /// value of 1, 2 or 3 numbers, 0 for anything else.
 fn pin_dots(slot_type: &SlotType) -> u8 {
-    // TODO(Editor) the four-component and matrix kinds show no dimension
+    // TODO(Editor) the four-component and matrix ValueTypes show no dimension
     // yet: rare on a user's graph.
     (slot_type.single_kind())
         .and_then(|kind| kind.component_count())

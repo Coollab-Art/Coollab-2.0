@@ -22,10 +22,10 @@ pub struct UboField {
     pub name: String,
     /// Byte offset inside the buffer.
     pub offset: u32,
-    /// The kind of value its pin takes. Another kind than `encoding`'s where
+    /// The ValueType its pin takes. Another ValueType than `encoding`'s where
     /// a shader has no type for it (a date in a `vec4`, an enum in an `int`):
     /// `convert_uniform_fields` then inserts the conversion to `encoding`'s
-    /// kind before codegen.
+    /// ValueType before codegen.
     pub value_kind: ValueType,
     /// What the field stores, as reflected from the shader's type (a `float`
     /// is a `Number`), unless the code declaring it says more

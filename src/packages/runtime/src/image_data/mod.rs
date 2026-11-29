@@ -149,7 +149,7 @@ impl ImageData {
     }
 
     /// A `size`-sized image of one `value`, stored in `encoding`, of its
-    /// kind: a constant texture of a direction or of numbers (a flat normal
+    /// ValueType: a constant texture of a direction or of numbers (a flat normal
     /// map points straight out of its surface). A colour's is `flat_color`.
     pub fn flat(key: Key, value: &Value, encoding: Encoding, size: ImageSize) -> Result<Self> {
         let texel = stored_texel(value, &encoding)?;

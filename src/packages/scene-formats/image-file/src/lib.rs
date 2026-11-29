@@ -133,7 +133,7 @@ mod tests {
         }
     }
 
-    /// What an image file outputs is of its format's kind, which a generic
+    /// What an image file outputs is of its format's ValueType, which a generic
     /// "any colour" input wired to it is bound to: a PNG through a blur is
     /// a `Color`, never `Radiance` the output would tonemap.
     #[test]

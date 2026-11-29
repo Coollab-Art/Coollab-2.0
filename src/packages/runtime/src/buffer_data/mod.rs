@@ -16,14 +16,14 @@ use crate::counters::Counter;
 use crate::gpu::readback::{KeptAs, PendingReadback, ReadbackMapping, acquire_readback_buffer};
 use crate::prelude::*;
 
-/// A `Buffer<T>` of any kind - a Table's column, an audio channel, the
+/// A `Buffer<T>` of any ValueType - a Table's column, an audio channel, the
 /// positions a compute pass advances: what identifies its elements, the
 /// encoding each is stored in, and the one representation it was made as - a
 /// native typed array or a column of texts on the CPU, or a GPU buffer. Its
 /// other forms, when needed, are store entries under its key: its upload in
 /// the encoding a shader's array declares (`to_gpu_buffer`) or its readback
 /// (`submit_readback`), so they can be alive at once without syncing, as an
-/// `ImageData`'s (`221-ImageData as a Handle.md`). Which kind it holds is its
+/// `ImageData`'s (`221-ImageData as a Handle.md`). Which ValueType it holds is its
 /// slot type's, checked at compile time; the encoding is what reading it
 /// checks. Cloning shares the elements.
 #[derive(Clone, Debug)]
@@ -201,7 +201,7 @@ impl BufferData {
 
     /// Its elements, read as `T`, in its `encoding`. Reading them as another
     /// type than they are laid out as is our bug: the slot type says which
-    /// kind arrives, and its producer which encoding.
+    /// ValueType arrives, and its producer which encoding.
     pub fn elements<T: BufferElement>(&self) -> Result<&[T]> {
         if !is_laid_out_as::<T>(&self.encoding) {
             return Err(internal_error!(

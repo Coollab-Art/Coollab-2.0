@@ -413,7 +413,7 @@ impl EvaluationMode for Await {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Placeholder {
     TransparentImage,
-    /// One pixel storing zeros, in an encoding of a kind that is not a
+    /// One pixel storing zeros, in an encoding of a ValueType that is not a
     /// colour: what a decoder of normal maps shows meanwhile.
     BlankImage(Encoding),
     DefaultFont,

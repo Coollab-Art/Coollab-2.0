@@ -889,13 +889,13 @@ enum NotCopied {
     Integers,
     /// A number or a vector of a meaning of its own - an angle, a colour, a position: a shader's
     /// buffer binds plain numbers and vectors.
-    // TODO(Particles) converted to the plain kind the gather reads, and back.
+    // TODO(Particles) converted to the plain ValueType the gather reads, and back.
     OfAMeaning,
     /// A 3-component vector or a 3x3 matrix, padded in a GPU array, which no buffer stores.
     Padded,
     // TODO(Particles) a 4x4 matrix, once a particle attribute is one (`attribute_wgsl_type`).
     Matrix,
-    /// An earlier Table spawner's column of its name holds another kind: the two would be one
+    /// An earlier Table spawner's column of its name holds another ValueType: the two would be one
     /// column of the particle Table.
     NameTaken(ValueType),
     /// Named like a role it does not play (`age`): the particle Table's column of that role
@@ -2394,8 +2394,8 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
     }
 
     /// Two Table spawners' role-less columns, each particle copying its own row's: a name both
-    /// have, of one kind, is one column of the particle Table; a name the first has in another
-    /// kind is left out of the second's, which warns of it. A filter's condition reads them by
+    /// have, of one ValueType, is one column of the particle Table; a name the first has in another
+    /// ValueType is left out of the second's, which warns of it. A filter's condition reads them by
     /// their name - a rule's and a renderer's, whose drawn Table carries them too - and it all
     /// codegens.
     #[test]

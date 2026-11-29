@@ -1,4 +1,4 @@
-//! Maps each concrete `Value` kind to its compile-time pin data type, so a typed
+//! Maps each concrete ValueType to its compile-time pin data type, so a typed
 //! `Constant` source can infer its `OutputPin<DataType>` from the value it holds
 //! (e.g. a `PathValue` produces `OutputPin<DtyPath>`). A registered Rust enum
 //! maps to its own marker (`InterpolationFilter` produces

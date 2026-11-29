@@ -61,10 +61,10 @@ impl SceneFormat for GraphScene {
 /// input per Input UiNode, an output per Output UiNode, each in
 /// [`sort_in_interface_order`]; then an input per inherited role its
 /// UiNodes read ([`inherited_roles`]), which its callers fill. An image
-/// input takes any colour, and an image output gives the colour kind of
+/// input takes any colour, and an image output gives the colour ValueType of
 /// what is wired into its Output UiNode ([`shown_kind`]): a graph showing
 /// a PNG gives a `Color`, one showing what its image input received the
-/// kind it is placed with.
+/// ValueType it is placed with.
 // TODO(Slots) in the order and groups the user authors, in an inputs list of
 // the scene's properties (the plan's section K).
 pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface> {
@@ -114,14 +114,14 @@ pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
     Ok(inputs)
 }
 
-/// The colour kind of what the image Output UiNode at `index`, declaring
+/// The colour ValueType of what the image Output UiNode at `index`, declaring
 /// `output`, gives, its graph's inputs being `inputs`: that of what is wired
 /// into it, as its pin binds it (`OutputDeclaration::shown_kind`), its
-/// graph's image inputs placed with `Color`; or the kind of the one image
+/// graph's image inputs placed with `Color`; or the ValueType of the one image
 /// input it follows, when placing that one with `Radiance` makes it
 /// `Radiance`. `None` for an output of no image of any colour, and one
-/// whose kind is not known - nothing wired into it, or a scene upstream that
-/// does not load - which keeps its declared kind: the graph does not build.
+/// whose ValueType is not known - nothing wired into it, or a scene upstream that
+/// does not load - which keeps its declared ValueType: the graph does not build.
 fn shown_kind<'a>(
     ui_graph: &UiGraph,
     scenes: &Scenes,
@@ -156,7 +156,7 @@ fn shown_kind<'a>(
 
 /// The type of what is wired whole into the one pin of the Output UiNode at
 /// `index`, each UiNode upstream placed as the compile places it
-/// (`Interface::placement`), its graph's image inputs of the kind
+/// (`Interface::placement`), its graph's image inputs of the ValueType
 /// `input_kind` gives. `None` when nothing is wired into it, or a UiNode
 /// upstream does not place.
 pub(crate) fn wired_type(

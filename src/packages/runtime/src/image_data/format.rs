@@ -5,7 +5,7 @@ use crate::prelude::*;
 /// `Vector4`, one for a number. An sRGB colour stays raw in unorm bytes,
 /// never in an `*Srgb` format that sampling would decode: a reader wanting
 /// linear light gets a conversion (`59-Surface Color Space Handling.md`).
-/// Errs for an encoding no texture stores: a width no format has, a kind no
+/// Errs for an encoding no texture stores: a width no format has, a ValueType no
 /// image holds.
 pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
     use slots::{DepthWidth, DirectionStorage, FloatWidth, NormalizedWidth};

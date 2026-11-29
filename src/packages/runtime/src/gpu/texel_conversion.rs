@@ -173,7 +173,7 @@ pub struct TexelReading {
     pub fit: Option<ResolvedDomainFit>,
 }
 
-/// What a kind step does to a pixel.
+/// What a ValueType step does to a pixel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PixelValueTypeStep {
     /// A number read as a grey: its first channel in all three.
@@ -185,7 +185,7 @@ pub enum PixelValueTypeStep {
 }
 
 /// The name the shaders know each flag of a [`TexelReading`] by, the flag
-/// being the bit at its index: a kind step's, then a fit's.
+/// being the bit at its index: a ValueType step's, then a fit's.
 const READING_FLAGS: [&str; 10] = [
     "READ_GREY",
     "READ_LUMINANCE",
@@ -201,7 +201,7 @@ const READING_FLAGS: [&str; 10] = [
 
 impl TexelReading {
     /// What an image encoded as `from` is read as, per pixel. Errs on a
-    /// kind step no image is converted by.
+    /// ValueType step no image is converted by.
     pub fn new(reading: &ResolvedReading, from: &Encoding) -> Result<Self> {
         Ok(Self {
             kind: match &reading.kind {
@@ -434,7 +434,7 @@ impl TexelSteps {
     /// left to the formats: a colour's space and alpha, a direction's
     /// mapping - renormalised on the way, since a quantised or an averaged
     /// one is no longer of unit length. A colour losing its alpha loses it as
-    /// `alpha_removal` says. Errs between two kinds, and where another part
+    /// `alpha_removal` says. Errs between two ValueTypes, and where another part
     /// differs (a direction's space), and where a colour composited over its
     /// backdrop is not in linear premultiplied light already
     /// (`TexelConversion::between` goes through it). `Radiance` into a
@@ -816,7 +816,7 @@ fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, is_after_filt
     )
 }
 
-/// The WGSL functions converting a texel between two encodings of its kind,
+/// The WGSL functions converting a texel between two encodings of its ValueType,
 /// one per step: `encoding_conversion.wgsl`'s, which an image's conversion
 /// and [`TexelConversion::wgsl_applied_to`] call.
 pub fn encoding_conversion_wgsl() -> String {

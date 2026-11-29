@@ -1,4 +1,4 @@
-//! A value from one encoding of its kind into another, on the CPU and in a
+//! A value from one encoding of its ValueType into another, on the CPU and in a
 //! shader: the one conversion a uniform write, a buffer's elements, a
 //! particle kernel and a cleared attachment share, so a value and an image
 //! read alike. See `254-Encodings as Contracts.md`.
@@ -7,7 +7,7 @@ use crate::gpu::texel_conversion::TexelConversion;
 use slots::{AngleUnit, ColorLosses, Encoding};
 use utils::{Result, internal_error, unsupported_error};
 
-/// What turns a value of one encoding into one of another of its kind.
+/// What turns a value of one encoding into one of another of its ValueType.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum EncodingConversion {
     /// The same encoding: nothing to do.
@@ -26,7 +26,7 @@ pub enum EncodingConversion {
 }
 
 impl EncodingConversion {
-    /// Errs between two kinds - but a `Color` and `Radiance`, each shown as
+    /// Errs between two ValueTypes - but a `Color` and `Radiance`, each shown as
     /// the other - and between two encodings no conversion joins.
     pub fn between(from: &Encoding, to: &Encoding) -> Result<Self> {
         if from == to {

@@ -88,7 +88,7 @@ pub enum Edit {
         column: Column,
         at: usize,
     },
-    /// The name, kind, alpha and role of the column `column.id`.
+    /// The name, ValueType, alpha and role of the column `column.id`.
     SetColumn {
         scene: SceneId,
         column: Column,

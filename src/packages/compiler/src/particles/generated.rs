@@ -346,12 +346,12 @@ pub(super) fn parameter_wgsl_type(input: &InputSlot) -> Result<&'static str> {
 }
 
 /// What a uniform field holding `input` stores, when its WGSL type alone does not say it: a
-/// Bool's and an Event's `u32`, a Normalized's or a Frequency's `f32`; for a kind with an encoding
-/// choice, the encoding the rule declares its code reads it in (a colour's space and alpha, an
-/// angle's unit), which the uniform write converts a value into (`write_ubo_bytes`) - each value's
-/// kind, which a pin typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s Number) would
-/// refuse.
-// TODO(Particles) an Enum input's `u32`, once a uniform field declares a value kind apart from
+/// Bool's and an Event's `u32`, a Normalized's or a Frequency's `f32`; for a ValueType with an
+/// encoding choice, the encoding the rule declares its code reads it in (a colour's space and
+/// alpha, an angle's unit), which the uniform write converts a value into (`write_ubo_bytes`) -
+/// each value's ValueType, which a pin typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s
+/// Number) would refuse.
+// TODO(Particles) an Enum input's `u32`, once a uniform field declares a ValueType apart from
 // its encoding's: its pin is an Integer's until then, which an Enum cannot plug.
 pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>> {
     let id = &input.contract.id;
@@ -396,8 +396,8 @@ fn default_literal(input: &InputSlot) -> Result<(&'static str, String)> {
     typed_literal(default, read_as).with_context(|| format!("in input `{id}`"))
 }
 
-/// `value` as a WGSL type and a literal of it, in `read_as` for a kind with an encoding choice: a
-/// colour in its space and alpha, an angle in its unit, a duration in seconds.
+/// `value` as a WGSL type and a literal of it, in `read_as` for a ValueType with an encoding
+/// choice: a colour in its space and alpha, an angle in its unit, a duration in seconds.
 fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static str, String)> {
     let float = |value: f64| -> Result<String> {
         let narrowed = value as f32;
@@ -419,7 +419,7 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
             components.join(", ")
         ))
     };
-    // A value of a kind with an encoding choice, in the one its code reads it in.
+    // A value of a ValueType with an encoding choice, in the one its code reads it in.
     let read_in = |components: &[f64]| -> Result<[f64; 4]> {
         let kind = value.value_type();
         let read_as =

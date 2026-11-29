@@ -1728,7 +1728,7 @@ mod scenes_of_numbers {
             ui_node_of(UiNodeKind::Input(input), "source input")
         }
 
-        /// The kind of the one output of the graph scene `id` of `scenes`,
+        /// The ValueType of the one output of the graph scene `id` of `scenes`,
         /// at a placement wiring an image of `wired` into its image input.
         fn output_kind(scenes: &Scenes, id: SceneId, wired: ValueType) -> ValueType {
             let interface = scenes.interface(id).unwrap();
@@ -1745,7 +1745,7 @@ mod scenes_of_numbers {
         /// A graph showing a PNG, or an ISF, gives a `Color`, one showing an
         /// HDR file `Radiance`, whatever it is placed with; one showing what
         /// its image input received, through an ISF reading it whole or as
-        /// it is, the kind it is placed with or the ISF's.
+        /// it is, the ValueType it is placed with or the ISF's.
         #[test]
         fn a_graph_s_image_output_gives_the_colour_kind_wired_into_its_output_ui_node() {
             let showing = |producer: UiNode, from_input: bool| {
@@ -1865,7 +1865,7 @@ mod scenes_of_numbers {
 
         /// Placed in a root, a graph showing a PNG is shown as it is, one
         /// showing an HDR file tonemapped: the root decides it from the
-        /// kind the graph declares.
+        /// ValueType the graph declares.
         #[test]
         fn a_placed_graph_scene_is_tonemapped_at_the_root_only_when_it_gives_radiance() {
             for (case, image, tonemapped) in

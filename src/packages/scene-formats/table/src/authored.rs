@@ -40,7 +40,7 @@ pub struct Column {
     #[schemars(with = "String")]
     pub kind: ValueType,
     /// A colour's, `Some` once normalized ([`ColumnAlpha::for_kind`]); `None`
-    /// for any other kind, and for a colour written without one, read as
+    /// for any other ValueType, and for a colour written without one, read as
     /// opaque.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<ColumnAlpha>,
@@ -86,7 +86,7 @@ impl Column {
     }
 
     /// What a cell nobody wrote holds: 0 for each number, a colour's alpha
-    /// 1, no text otherwise. Errs on a kind no column holds.
+    /// 1, no text otherwise. Errs on a ValueType no column holds.
     pub fn initial_cell_text(&self) -> Result<&'static str> {
         let encoding = self.column_type().column_encoding()?;
         Ok(initial_cell_text(&encoding))
@@ -100,7 +100,7 @@ impl Column {
     /// or 0 and a number true above 0.5, as a wire reads it; any cell as
     /// text, as it is written.
     /// `None` when nothing of it reads as the new type: text holding no
-    /// number. Errs on a kind no column holds.
+    /// number. Errs on a ValueType no column holds.
     pub fn retyped_cell(&self, text: &str, retyped: &Column) -> Result<Option<String>> {
         let from = self.column_type().column_encoding()?;
         let to = retyped.column_type().column_encoding()?;
@@ -206,7 +206,7 @@ impl AuthoredTable {
     }
 
     /// The cell of `row` in `column`, written or not. Errs, for one nobody
-    /// wrote, on a kind no column holds.
+    /// wrote, on a ValueType no column holds.
     pub fn cell<'a>(row: &'a Row, column: &Column) -> Result<&'a str> {
         match row.cells.get(&column.id) {
             Some(text) => Ok(text),
@@ -218,7 +218,7 @@ impl AuthoredTable {
     /// that read otherwise as its type ([`Column::retyped_cell`]), by row:
     /// each one's text, `None` to put it back to its column's start. A cell
     /// nobody wrote takes the new type's start already. Errs when the table
-    /// has no such column, or on a kind no column holds.
+    /// has no such column, or on a ValueType no column holds.
     pub fn retyped_cells(&self, retyped: &Column) -> Result<Vec<(RowId, Option<String>)>> {
         let column = (self.columns.iter())
             .find(|column| column.id == retyped.id)
@@ -246,7 +246,7 @@ impl AuthoredTable {
     }
 
     /// Its cells by column, the ones nobody wrote included: what the tables
-    /// store holds. Errs on a column of a kind no column holds.
+    /// store holds. Errs on a column of a ValueType no column holds.
     pub fn cells(&self) -> Result<TableCells> {
         Ok(TableCells {
             row_count: self.rows.len(),

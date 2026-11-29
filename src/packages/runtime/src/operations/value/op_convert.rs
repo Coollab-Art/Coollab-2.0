@@ -9,11 +9,11 @@ use slots::{
 use utils::Clamped;
 use utils::ImageSize;
 
-/// A value converted into a `to`: its alpha removed, its kind converted,
+/// A value converted into a `to`: its alpha removed, its ValueType converted,
 /// then fitted into a domain, each part present only where the conversion
 /// needs it (`slots::ResolvedConversion`). Each part is matched exhaustively, so
 /// a new conversion is a compile error until it is performed here. A subtype
-/// or the kind a shader stores a value as (`ValueTypeStep::Subtype`,
+/// or the ValueType a shader stores a value as (`ValueTypeStep::Subtype`,
 /// `ShaderStorage`) converts the one way there is, `ImageSize` -> `Vector2`
 /// so a float uniform can read an integer size. See
 /// `97-ImageSize Value and Conversions.md`.
@@ -47,7 +47,7 @@ impl OpTraits for OpConvert {
 }
 
 impl OpConvert {
-    /// `value` as the op converts it. Errs on a result of another kind than
+    /// `value` as the op converts it. Errs on a result of another ValueType than
     /// `to`'s, which a step not converting into it would give.
     pub fn converted(&self, value: &Value) -> Result<Value> {
         let to_kind = single_kind_of(&self.to)?;
@@ -84,7 +84,7 @@ impl OpConvert {
 }
 
 /// Whether the compiler converts a value of `from` to `to` by itself
-/// (`implicit_value_type_step`): a subtype, or into the kind a shader stores it
+/// (`implicit_value_type_step`): a subtype, or into the ValueType a shader stores it
 /// as. Lets the compiler reject an impossible conversion at codegen time
 /// rather than at frame time.
 pub fn is_convertible(from: &DataType, to: &DataType) -> bool {
@@ -97,8 +97,8 @@ pub fn is_convertible(from: &DataType, to: &DataType) -> bool {
     from.is_subtype_of(to) || shader_storage(*from_kind, *to_kind).is_some()
 }
 
-/// The kind step the compiler inserts by itself from `from` to `to`: a
-/// subtype's when there is one, else into the kind a shader stores it as.
+/// The ValueType step the compiler inserts by itself from `from` to `to`: a
+/// subtype's when there is one, else into the ValueType a shader stores it as.
 pub fn implicit_value_type_step(from: &DataType, to: &DataType) -> ValueTypeStep {
     let is_subtype =
         matches!((from.as_slot(), to.as_slot()), (Some(from), Some(to)) if from.is_subtype_of(to));
@@ -112,7 +112,7 @@ pub fn implicit_value_type_step(from: &DataType, to: &DataType) -> ValueTypeStep
 /// Errs unless `step` converts a value of `from` into one of `to`: what
 /// codegen checks of every value conversion, so a wrong one fails when
 /// compiled rather than at frame time. No step converts between two values
-/// of one kind only.
+/// of one ValueType only.
 pub fn verify_value_type_step(from: &DataType, to: &DataType, step: Option<&ValueTypeStep>) -> Result<()> {
     let (from_kind, to_kind) = (single_kind_of(from)?, single_kind_of(to)?);
     let converts = match step {
@@ -180,7 +180,7 @@ fn converted_kind(value: &Value, step: &ValueTypeStep, to_kind: ValueType) -> Re
 }
 
 /// `value` read as `reading` says, into a value of `to_kind`: `None` for a
-/// value of another kind than the reading's.
+/// value of another ValueType than the reading's.
 fn read_as(value: &Value, reading: &WireReading, to_kind: ValueType) -> Result<Option<Value>> {
     Ok(match reading {
         WireReading::NumberToInteger(rounding) => {
@@ -296,7 +296,7 @@ fn widened(value: Value, kind: ValueType) -> Option<Value> {
     widened(subtype_step(&value, *step)?, kind)
 }
 
-/// `value` as a value of `supertype`, one of its kind's supertypes
+/// `value` as a value of `supertype`, one of its ValueType's supertypes
 /// (`ValueType::supertypes`, which a test keeps in step with it): `None` for
 /// any other.
 fn subtype_step(value: &Value, supertype: ValueType) -> Option<Value> {
@@ -365,10 +365,10 @@ fn subtype_step(value: &Value, supertype: ValueType) -> Option<Value> {
     Some(converted)
 }
 
-/// `None` for a value not of the kind the conversion was looked up for.
+/// `None` for a value not of the ValueType the conversion was looked up for.
 type StorageConversion = fn(&Value) -> Option<Value>;
 
-/// Into the kind a shader stores a value of `from` as, which is no subtype
+/// Into the ValueType a shader stores a value of `from` as, which is no subtype
 /// of it: the one table of them.
 fn shader_storage(from: ValueType, to: ValueType) -> Option<StorageConversion> {
     let conversion: StorageConversion = match (from, to) {
@@ -415,7 +415,7 @@ fn shader_storage(from: ValueType, to: ValueType) -> Option<StorageConversion> {
 }
 
 /// A value of `kind` holding `number`, an integer's rounded: `None` for a
-/// kind that is no number.
+/// ValueType that is no number.
 fn value_of_kind(kind: ValueType, number: f64) -> Option<Value> {
     if kind == ValueType::Integer {
         return Some(Value::Integer(IntegerValue(number.round() as i64)));
@@ -651,7 +651,7 @@ mod tests {
         }
     }
 
-    /// Every supertype a kind declares, which the compiler converts it to
+    /// Every supertype a ValueType declares, which the compiler converts it to
     /// by itself, is one a value of it converts to, or the one it is held as
     /// (`ValueType::held_as`).
     #[test]
@@ -689,7 +689,7 @@ mod tests {
         );
     }
 
-    /// A step giving a value of another kind than the target's is a bug of
+    /// A step giving a value of another ValueType than the target's is a bug of
     /// the graph's, refused rather than passed on mislabelled.
     #[test]
     fn a_result_of_another_kind_is_refused() {

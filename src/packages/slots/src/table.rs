@@ -154,9 +154,9 @@ impl LeafType {
     /// How each value of a Table's column of this type is stored, its form
     /// aside: what a CSV is parsed into, a function applied to every row
     /// gathers into, and an authored table stores - its
-    /// [`Self::value_encoding`], for the kinds a column holds. Errs on a type
+    /// [`Self::value_encoding`], for the ValueTypes a column holds. Errs on a type
     /// a column can't hold yet.
-    // TODO(Tables) the kinds a column does not hold yet, which a CSV would
+    // TODO(Tables) the ValueTypes a column does not hold yet, which a CSV would
     // need a text spelling of.
     pub fn column_encoding(&self) -> Result<Encoding> {
         match self.value_type() {
@@ -182,7 +182,7 @@ impl LeafType {
     /// The 64-bit encoding the CPU holds one value of this type in, whatever
     /// its form (`Encoding::of_cpu_value`). Errs on a type not supported here
     /// yet.
-    // TODO(Slots) every kind `Encoding::of_cpu_value` holds, once what asks
+    // TODO(Slots) every ValueType `Encoding::of_cpu_value` holds, once what asks
     // this (a Table's column, a CSV) supports it.
     pub fn value_encoding(&self) -> Result<Encoding> {
         let kind = *self.value_type();

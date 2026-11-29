@@ -95,7 +95,7 @@ impl WrittenBindingKind {
 }
 
 /// The `DataType` of what a binding of type `ty` is fed, a storage buffer's
-/// what its `storage` holds - a column of its elements' kind, or a count -
+/// what its `storage` holds - a column of its elements' ValueType, or a count -
 /// a texture any image: the one table that types a reflected pin and that
 /// codegen checks a bound producer against.
 pub(crate) fn data_type_of_binding(
@@ -231,9 +231,9 @@ impl ShaderInterface {
 
     /// Declares that the storage array `name` holds elements of `element`, which its type alone
     /// cannot say (a colour in a `vec4<f32>`, in its space and alpha): a buffer in another
-    /// encoding of its kind is bound converted into it (`BufferData::to_gpu_buffer`), and its pin
-    /// of `inputs`, not plugged yet, takes a column of type `column`, of its kind. Errs when the
-    /// array's type does not hold `element`.
+    /// encoding of its ValueType is bound converted into it (`BufferData::to_gpu_buffer`), and its
+    /// pin of `inputs`, not plugged yet, takes a column of type `column`, of its ValueType. Errs
+    /// when the array's type does not hold `element`.
     pub(crate) fn declare_storage_element(
         &mut self,
         inputs: &mut [InputPin<TypedAtConstruction>],

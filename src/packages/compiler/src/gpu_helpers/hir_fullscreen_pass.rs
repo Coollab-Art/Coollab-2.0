@@ -93,7 +93,7 @@ pub struct HirFullscreenPass {
 
 impl HirFullscreenPass {
     /// Reflects `fragment_wgsl`'s whole bind-group interface into named pins:
-    /// one per texture binding (an image of any kind, or depth for `texture_depth_2d`),
+    /// one per texture binding (an image of any ValueType, or depth for `texture_depth_2d`),
     /// sampler binding, and uniform-buffer *field* (typed by the reflected
     /// type). Errs on a duplicate input name (e.g. a UBO field shadowing a
     /// binding), which would make `input_pin` lookups ambiguous, or on a shader
@@ -701,7 +701,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         assert_eq!(constant_encoding(&module, conversion.target.from), floats);
     }
 
-    /// An image of one kind bound where a pass reads another is our wiring
+    /// An image of one ValueType bound where a pass reads another is our wiring
     /// bug, refused when compiling: no conversion turns a colour into
     /// directions.
     #[test]

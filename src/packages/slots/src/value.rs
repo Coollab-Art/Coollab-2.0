@@ -162,7 +162,7 @@ impl Value {
         ValueRef::from(self).variant_name()
     }
 
-    /// The one number it holds, for a kind made of one float (a Number, an
+    /// The one number it holds, for a ValueType made of one float (a Number, an
     /// Angle, ...).
     pub fn scalar(&self) -> Option<f64> {
         match self.float_components()? {
@@ -179,7 +179,7 @@ impl Value {
         }
     }
 
-    /// The floats it is made of, for a kind made of floats alone (a Number,
+    /// The floats it is made of, for a ValueType made of floats alone (a Number,
     /// a Vector3, a Position2D, ...): not a colour, whose channels are no
     /// coordinates, nor a matrix.
     pub fn float_components(&self) -> Option<&[f64]> {
@@ -323,10 +323,10 @@ impl Value {
         Some(fitted)
     }
 
-    /// A value of `kind` from its serialized payload without the kind around it: `9.81` for a
+    /// A value of `kind` from its serialized payload without the ValueType around it: `9.81` for a
     /// Number, `[0, 1]` for a Vector2.
     pub fn from_payload(kind: ValueType, payload: &serde_json::Value) -> Result<Value> {
-        // A `Value` is serialized tagged with its variant, named as its kind is.
+        // A `Value` is serialized tagged with its variant, named as its ValueType is.
         let kind_name = serde_json::to_value(kind).internal_context("naming a kind")?;
         let kind_name = kind_name
             .as_str()
@@ -341,7 +341,7 @@ impl Value {
 
     /// What a value of `kind` starts at when nothing says otherwise: zero,
     /// black, the identity matrix, a Full HD image size... `None` for an
-    /// Enum, whose options are its slot's, not its kind's.
+    /// Enum, whose options are its slot's, not its ValueType's.
     pub fn default_of_kind(kind: ValueType) -> Option<Value> {
         Some(match kind {
             ValueType::Number => Value::Number(NumberValue(0.0)),
@@ -644,7 +644,7 @@ mod tests {
         assert_ne!(hash_of([&first]), hash_of([&second]));
     }
 
-    /// Every kind but an Enum starts at a value of the kind it is held as.
+    /// Every ValueType but an Enum starts at a value of the ValueType it is held as.
     #[test]
     fn each_kind_s_default_is_of_that_kind() {
         use strum::IntoEnumIterator;

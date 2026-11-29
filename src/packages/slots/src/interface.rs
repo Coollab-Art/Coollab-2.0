@@ -57,7 +57,7 @@ impl InputSlot {
         }
     }
 
-    /// The values it can receive: its declared domain, or its kind's; `None`
+    /// The values it can receive: its declared domain, or its ValueType's; `None`
     /// for an input with none (a colour, an image).
     pub fn domain(&self) -> Option<Domain> {
         let leaf = self.contract.leaf()?;
@@ -68,7 +68,7 @@ impl InputSlot {
     /// `value` brought into its domain as a value no wire brings is
     /// ([`DomainFit::default_for`]), when it is outside it; `None` when it is
     /// inside, holds no number, or the input has no domain. Errors on a
-    /// domain holding no value of its kind.
+    /// domain holding no value of its ValueType.
     pub fn fitted_if_outside(&self, value: &Value) -> Result<Option<Value>> {
         let Some(domain) = self.domain() else {
             return Ok(None);
@@ -214,7 +214,7 @@ impl Interface {
         self.verify_values()
     }
 
-    /// Errors on an input whose domain holds no value of its kind, or whose
+    /// Errors on an input whose domain holds no value of its ValueType, or whose
     /// default or identity is outside its domain: what any format declares
     /// is refused when its scene is read, never fitted each frame.
     pub fn verify_values(&self) -> Result<()> {

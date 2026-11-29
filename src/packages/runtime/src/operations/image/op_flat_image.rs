@@ -2,7 +2,7 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 
 /// A `size`-sized image of one `value`, stored in `encoding`, which is of the
-/// value's kind: a constant texture of a direction or of numbers
+/// value's ValueType: a constant texture of a direction or of numbers
 /// (`ImageData::flat`). A flat colour is `OpFlatColorImage`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpFlatImage {

@@ -1,5 +1,5 @@
 //! Inserting a conversion HirNode when the target type is only known at
-//! runtime: the kind a uniform field stores, the type of the input a subtype
+//! runtime: the ValueType a uniform field stores, the type of the input a subtype
 //! or a wire feeds. Spelled directly when the type is known at compile time,
 //! `HirConvertTo::<DtyX>::new_from`. Conversions are always explicit
 //! HirNodes: a `connect` accepting a subtype only lets `insert_conversions`
@@ -14,7 +14,7 @@ use slots::{Encoding, LeafType, RadianceToColor, ResolvedConversion};
 use utils::{Result, internal_error};
 
 /// Inserts a `HirConvertTo` converting `producer` to `to` the one way the
-/// compiler converts by itself - a subtype's, or into the kind a shader
+/// compiler converts by itself - a subtype's, or into the ValueType a shader
 /// stores it as.
 pub fn convert_implicitly(
     graph: &mut impl GraphBuilder,

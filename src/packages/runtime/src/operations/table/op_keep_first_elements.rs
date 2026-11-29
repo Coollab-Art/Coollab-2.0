@@ -1,6 +1,6 @@
 use crate::prelude::*;
 
-/// The first `count` elements of a buffer of any kind - a Table's column -
+/// The first `count` elements of a buffer of any ValueType - a Table's column -
 /// all of them when it has fewer, none for a negative count
 /// (`BufferData::first`).
 #[derive(Debug, Clone, Hash, InputPins)]

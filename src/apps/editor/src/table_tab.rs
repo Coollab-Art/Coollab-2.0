@@ -96,7 +96,7 @@ fn show_table(ui: &mut Ui, scene: SceneId, table: &AuthoredTable, commands: &mut
                                 Ok(text) => {
                                     show_cell(ui, scene, index, column, slot_id, text, commands);
                                 }
-                                // A kind no column holds: the table's scene
+                                // A ValueType no column holds: the table's scene
                                 // leaves the column out, and says so.
                                 Err(error) => {
                                     let why = Enabled::when(false, error.to_string());
@@ -177,7 +177,7 @@ fn show_rename(ui: &mut Ui, column: &Column, slot_id: &SlotId) -> Option<String>
     renamed
 }
 
-/// A choice of the column's kind: the kind picked, when it changed.
+/// A choice of the column's ValueType: the ValueType picked, when it changed.
 fn show_kind_choice(ui: &mut Ui, column: &Column) -> Option<ValueType> {
     ui.label("Type");
     let mut picked = None;

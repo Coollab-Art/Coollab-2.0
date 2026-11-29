@@ -80,7 +80,7 @@ pub struct GlslUniformBlock {
 pub struct GlslUniformField {
     pub name: String,
     /// What `producer` makes, which the compiler converts to `encoding`'s
-    /// kind when they differ (`UboField::value_kind`).
+    /// ValueType when they differ (`UboField::value_kind`).
     pub value_kind: ValueType,
     pub encoding: Encoding,
     pub role: Option<Role>,
@@ -93,8 +93,8 @@ impl GlslUniformBlock {
     }
 
     /// Declares the field `name`, storing `encoding`, and records `producer`
-    /// feeding it a value of its own kind: the compiler converts it to what
-    /// the field stores when that is another kind (a date into a `vec4`, an
+    /// feeding it a value of its own ValueType: the compiler converts it to what
+    /// the field stores when that is another ValueType (a date into a `vec4`, an
     /// enum into an `int`).
     pub fn add_field(
         &mut self,

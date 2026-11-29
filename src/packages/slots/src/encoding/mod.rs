@@ -7,10 +7,10 @@ mod narrowing;
 pub use color::*;
 pub use narrowing::*;
 
-/// How a value of one kind is stored: its width and that kind's own
-/// parameters (a unit, a colour space). One variant per kind, so an encoding
-/// that cannot hold its kind's values - an `Integer` in a float, `Radiance` in 8
-/// bits - cannot be written. An encoding may hold only part of its kind's
+/// How a value of one ValueType is stored: its width and that ValueType's own
+/// parameters (a unit, a colour space). One variant per ValueType, so an encoding
+/// that cannot hold its ValueType's values - an `Integer` in a float, `Radiance` in 8
+/// bits - cannot be written. An encoding may hold only part of its ValueType's
 /// values where the compiler narrows into it by a policy of its own: a
 /// `Color` in [0, 1] (`ColorRange`), as an integer narrows to 32 bits
 /// (`Narrowing`). A Bundle has none: its layout is an encoding of its own.
@@ -410,7 +410,7 @@ impl Encoding {
 
 impl Encoding {
     /// The form a CPU `Value` of `kind` holds its value in, 64-bit where it
-    /// is a number: there is one per kind, a `Value` carrying no encoding at
+    /// is a number: there is one per ValueType, a `Value` carrying no encoding at
     /// runtime. `None` for a length, whose unit is not designed yet, and for
     /// a depth, whose `f64` no `DepthWidth` names.
     pub fn of_cpu_value(kind: ValueType) -> Option<Encoding> {
@@ -497,7 +497,7 @@ mod tests {
         assert!(!light.stores(&ValueType::Color));
     }
 
-    /// A value's encoding stores its own kind, so a CPU value pin accepting
+    /// A value's encoding stores its own ValueType, so a CPU value pin accepting
     /// it (`Accepts::of_cpu_value`) reads what arrives as it is.
     #[test]
     fn a_value_holds_an_encoding_of_its_own_kind() {

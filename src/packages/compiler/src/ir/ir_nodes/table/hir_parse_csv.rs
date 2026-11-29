@@ -20,7 +20,7 @@ pub struct HirParseCsv {
 
 impl HirParseCsv {
     /// Errs on a member of `table` that is not a column, or a column of a
-    /// kind a CSV can't hold yet (`LeafType::column_encoding`).
+    /// ValueType a CSV can't hold yet (`LeafType::column_encoding`).
     pub fn new(table: Table) -> Result<Self> {
         let schema = csv_schema(&table)?;
         Ok(hir_parse_csv_with_pins!({ label: None, table, schema }))

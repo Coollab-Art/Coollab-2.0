@@ -98,7 +98,7 @@ impl<K: PinKind> OutputPin<K> {
 }
 
 /// Only a marker an output can carry (`WithDataType`): no output is an image
-/// of no kind (`DtyAnyImage`).
+/// of no ValueType (`DtyAnyImage`).
 impl<K: StaticPinKind + WithDataType> OutputPin<K> {
     pub fn new(address: OutputPinAddress) -> Self {
         Self {
@@ -197,7 +197,7 @@ impl<K: PinKind> ConnectInto<TypedAtConstruction> for OutputPin<K> {
     }
 }
 
-/// An image of one kind into a pin reading any: infallible, as each kind's
+/// An image of one ValueType into a pin reading any: infallible, as each ValueType's
 /// image is one (`connects`).
 macro_rules! connect_image_of_a_kind_into_any {
     ($($marker:ty),*) => { $(
@@ -270,7 +270,7 @@ fn connect_checked<K: PinKind>(
 
 /// Whether a producer of `produced` may be connected to a pin of
 /// `expected`: one that plugs in as it is (`DataType::plugs_into`: an image
-/// of any kind but depth into a pin reading any), a single value of a
+/// of any ValueType but depth into a pin reading any), a single value of a
 /// subtype, which `insert_conversions` converts (`is_subtype_conversion`),
 /// an image of `Radiance` into one reading a `Color`
 /// (`is_radiance_image_into_color_image`), or an integer into a count
@@ -310,7 +310,7 @@ fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) 
 
 /// The type of what `producer` outputs, which a placement binds a generic
 /// input wired to it to (`slots::Interface::placement`): its pin's type, an
-/// image of the kind its HirNode declares.
+/// image of the ValueType its HirNode declares.
 pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<SlotType> {
     producer.data_type().as_slot().cloned()
 }
@@ -371,11 +371,11 @@ pub struct InputPin<K: PinKind> {
     /// The encodings each of its leaf parts accepts, best first, by its
     /// path (`SlotType::leaves`): the pin itself, at the root, unless it is a
     /// Bundle. The compiler converts what arrives in another. Every part of
-    /// a kind with an encoding choice (`ValueType::has_encoding_choice`) is
+    /// a ValueType with an encoding choice (`ValueType::has_encoding_choice`) is
     /// listed, `Accepts::Any` where it takes whatever arrives: a static
     /// pin cannot be built without it (`new_accepting`), a runtime-typed one
     /// is checked when compiling (`verify_declared_encodings`). A part of
-    /// another kind listed nowhere takes what arrives.
+    /// another ValueType listed nowhere takes what arrives.
     pub accepts: Vec<(MemberPath, Accepts)>,
     stored: K::Stored,
 }
@@ -429,7 +429,7 @@ impl<K: PinKind> InputPin<K> {
         self
     }
 
-    /// Each of its parts of a kind with an encoding choice that declares
+    /// Each of its parts of a ValueType with an encoding choice that declares
     /// nothing yet accepting `accepts`, as `OutputPinSpec::with_part_produces`
     /// does: a Bundle passing them through (a Table's rows kept, sorted,
     /// filtered) takes `Accepts::Any`.
@@ -467,11 +467,11 @@ impl<K: PinKind> InputPin<K> {
 }
 
 impl<K: StaticPinKind + PinKind<Declaration = WidthOnly>> InputPin<K> {
-    /// A fresh unplugged statically-typed pin, carrying its kind's default
+    /// A fresh unplugged statically-typed pin, carrying its ValueType's default
     /// (`PinKind::editable_default`); call `.connect()` to wire it.
     /// Codegen errors if it is left unplugged. Operations build their pins (and
     /// own their names) in a `new()` constructor; see `89-Operation Pin Constructors.md`.
-    /// Only for a kind whose encoding is its width: a pin of another declares
+    /// Only for a ValueType whose encoding is its width: a pin of another declares
     /// what it accepts (`new_accepting`).
     ///
     /// ```compile_fail
@@ -485,7 +485,7 @@ impl<K: StaticPinKind + PinKind<Declaration = WidthOnly>> InputPin<K> {
 }
 
 impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding>> InputPin<K> {
-    /// `new`, for a kind whose encoding has a choice beyond its width
+    /// `new`, for a ValueType whose encoding has a choice beyond its width
     /// (`ValueType::has_encoding_choice`): a leaf pin accepting `accepts`.
     pub fn new_accepting(name: impl Into<String>, accepts: Accepts) -> Self {
         Self::unplugged(name, vec![(MemberPath::root(), accepts)])
@@ -493,7 +493,7 @@ impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding>> InputPin<K> {
 }
 
 impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding> + StaticValueType> InputPin<K> {
-    /// `new_accepting` what a CPU value of its kind holds
+    /// `new_accepting` what a CPU value of its ValueType holds
     /// (`Accepts::of_cpu_value`): a CPU op's pin.
     pub fn new_accepting_cpu_value(name: impl Into<String>) -> Self {
         Self::new_accepting(name, Accepts::of_cpu_value(K::KIND))
@@ -501,8 +501,8 @@ impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding> + StaticValueTyp
 }
 
 impl<K: StaticPinKind> InputPin<K> {
-    /// `new` for a pin generic over its kind, which may have an encoding
-    /// choice: each of its parts of such a kind accepting `accepts`.
+    /// `new` for a pin generic over its ValueType, which may have an encoding
+    /// choice: each of its parts of such a ValueType accepting `accepts`.
     pub fn new_accepting_parts(name: impl Into<String>, accepts: Accepts) -> Self {
         Self::unplugged(name, Vec::new()).with_part_accepts(accepts)
     }
@@ -524,7 +524,7 @@ impl<K: StaticPinKind> InputPin<K> {
 }
 
 /// Only for a marker an output can carry: a pin reading any image hands out
-/// no producer of no kind.
+/// no producer of no ValueType.
 impl<K: StaticPinKind + WithDataType> InputPin<K> {
     /// The producer wired into this pin, if any - the inverse of `connect`. Lets
     /// a holder of a pin forward its connection into an API that takes a
@@ -558,7 +558,7 @@ impl InputPin<TypedAtConstruction> {
 
     /// A fresh unplugged pin whose data type is fixed here, at creation, carrying
     /// that type's default; wire it with `connect` (checked at connect time).
-    /// A part of a kind with an encoding choice declares what it accepts
+    /// A part of a ValueType with an encoding choice declares what it accepts
     /// (`with_accepts`, `with_part_accepts`), which compiling checks
     /// (`verify_declared_encodings`).
     pub fn new_typed(name: impl Into<String>, data_type: DataType) -> Self {
@@ -588,7 +588,7 @@ impl InputPin<TypedAtConstruction> {
     /// A pin typed by (and connected to) its producer - for pin lists that
     /// mirror whatever producers they are given (bind-group entries), where the
     /// pin has no independent expected type to check against - each of its
-    /// parts of a kind with an encoding choice accepting `accepts`.
+    /// parts of a ValueType with an encoding choice accepting `accepts`.
     pub fn new_connected(
         name: impl Into<String>,
         producer: impl IntoOutputPin,
@@ -777,10 +777,10 @@ mod tests {
         assert_eq!(pin.accepts, vec![(MemberPath::root(), declared)]);
     }
 
-    /// A pin reading any image (`DtyAnyImage`) takes an image of any kind but
+    /// A pin reading any image (`DtyAnyImage`) takes an image of any ValueType but
     /// depth, never a missing one; an image of `Radiance` connects into a
     /// pin of `Color`, which shows it as one as its reader declares, but not
-    /// one of another kind; a pin of `Radiance` takes a `Color`, never a
+    /// one of another ValueType; a pin of `Radiance` takes a `Color`, never a
     /// normal map.
     #[test]
     fn any_image_connects_into_a_pin_reading_any_and_radiance_into_color() {
@@ -908,7 +908,7 @@ pub struct OutputPinSpec {
     pub name: String,
     pub data_type: DataType,
     /// The encoding each of its leaf parts produces, by its path
-    /// (`SlotType::leaves`). A part of a kind with an encoding choice is
+    /// (`SlotType::leaves`). A part of a ValueType with an encoding choice is
     /// listed, `Produces::AtRuntime` when only the data knows it
     /// (`verify_declared_encodings`).
     pub produces: Vec<(MemberPath, Produces)>,
@@ -927,7 +927,7 @@ impl OutputPinSpec {
         Self { produces, ..self }
     }
 
-    /// Each of its parts of a kind with an encoding choice that declares
+    /// Each of its parts of a ValueType with an encoding choice that declares
     /// nothing yet produced as `produces` says of its type.
     pub fn with_part_produces(mut self, produces: impl Fn(&LeafType) -> Produces) -> Self {
         let Some(slot_type) = self.data_type.as_slot() else {

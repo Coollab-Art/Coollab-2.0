@@ -68,7 +68,7 @@ fn number_into_integer(editor: &mut TestEditor) -> Wire<NodeId> {
     wire
 }
 
-/// The kind step the wire `wire` offers by default.
+/// The ValueType step the wire `wire` offers by default.
 fn offered_kind(editor: &TestEditor, wire: Wire<NodeId>) -> Option<ValueTypeStep> {
     match editor
         .document()

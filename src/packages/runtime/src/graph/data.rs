@@ -22,7 +22,7 @@ pub enum Data {
     Bytes(BytesData),
     Image(ImageData),
     UniformBuffer(UniformBufferData),
-    /// A `Buffer<T>` of any kind: a Table's column, an FFT's bins, what a
+    /// A `Buffer<T>` of any ValueType: a Table's column, an FFT's bins, what a
     /// compute shader binds as `var<storage>`.
     Buffer(BufferData),
     Shader(Arc<CompiledShader>),
@@ -162,7 +162,7 @@ impl Data {
 }
 
 /// The raw contents of a file, before anything has interpreted them. Not a
-/// `Value` kind, so it never reaches a project file or the value store; see
+/// ValueType, so it never reaches a project file or the value store; see
 /// `148-Load Image Split.md`.
 #[derive(Clone)]
 pub struct BytesData(pub Arc<Vec<u8>>);

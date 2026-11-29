@@ -231,12 +231,12 @@ pub struct ValueDeclaration {
     pub editing_spec: EditingSpec,
 }
 
-/// The colour kind of what a graph's image Output gives
+/// The colour ValueType of what a graph's image Output gives
 /// (`OutputDeclaration::interface_slot`).
 pub enum ShownKind<'a> {
     /// Whatever its graph is placed with.
     Fixed(ValueType),
-    /// The kind the generic image input is bound to: that of what is wired
+    /// The ValueType the generic image input is bound to: that of what is wired
     /// into it on the UiNode placing the graph.
     Of(&'a InputSlotContract),
 }
@@ -669,7 +669,7 @@ impl InputDeclaration {
 
 impl OutputDeclaration {
     /// The output it declares in its graph's interface, an image of the
-    /// colour kind `shown` says, its kind declared otherwise.
+    /// colour ValueType `shown` says, its ValueType declared otherwise.
     pub fn interface_slot(&self, shown: Option<ShownKind>) -> Result<OutputSlot> {
         let mut slot = self.interface_slot_without_part(shown)?;
         if let Some(part) = self.archetype_part {
@@ -699,7 +699,7 @@ impl OutputDeclaration {
         Ok(slot)
     }
 
-    /// The colour kind it shows with `wired` wired into it, as its pin binds
+    /// The colour ValueType it shows with `wired` wired into it, as its pin binds
     /// it (`Interface::bind`): `None` for an output of no image of any
     /// colour, or one wired what it does not take.
     pub fn shown_kind(&self, wired: Option<SlotType>) -> Option<ValueType> {
@@ -753,7 +753,7 @@ fn own_value_slot(
 
 /// An input `id` of type `slot_type`, labelled `label`: an input of a
 /// graph's interface, or the pin of its Output UiNode. An image of
-/// `Radiance` is any colour, bound to the kind of what is wired into it
+/// `Radiance` is any colour, bound to the ValueType of what is wired into it
 /// (`Interface::bind`): a graph showing a PNG gives a `Color`.
 fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot> {
     let leaf = leaf_type(slot_type)?;
@@ -768,13 +768,13 @@ fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot
 }
 
 /// Whether a graph's input or output of type `leaf` is an image of any
-/// colour: declared of `Radiance`, the widest colour kind.
+/// colour: declared of `Radiance`, the widest colour ValueType.
 fn is_image_of_any_colour(leaf: &LeafType) -> bool {
     leaf.is_image() && *leaf.value_type() == ValueType::Radiance
 }
 
 /// What a graph's image input of any colour, of type `leaf`, accepts: every
-/// encoding of the kind it is bound to, so an image enters the graph as it
+/// encoding of the ValueType it is bound to, so an image enters the graph as it
 /// arrives, converted only to remove an alpha its type has not. The first of
 /// each list is what a conversion targets: the working encoding
 /// (`image_working_encoding`).
@@ -917,7 +917,7 @@ fn type_id_and_label(kind: Option<ValueType>) -> (&'static str, &'static str) {
     }
 }
 
-/// Each kind a graph's input, output or value may be: one with a
+/// Each ValueType a graph's input, output or value may be: one with a
 /// `LeafType::value_encoding` and a default value. A colour is offered
 /// with its alpha.
 fn value_types() -> Vec<(ValueType, SlotType)> {

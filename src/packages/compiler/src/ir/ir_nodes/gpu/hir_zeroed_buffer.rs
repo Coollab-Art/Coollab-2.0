@@ -8,7 +8,7 @@ use slots::{Encoding, MemberPath, Produces, SlotType};
 use utils::Result;
 
 /// A column of zeros on the GPU, as many as `length` says, each stored as
-/// `element`, the base for accumulation: a `Buffer` of `element`'s kind.
+/// `element`, the base for accumulation: a `Buffer` of `element`'s ValueType.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirZeroedBuffer {

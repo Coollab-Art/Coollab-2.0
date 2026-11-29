@@ -13,7 +13,7 @@
 //! two peers editing two fields of one UiNode both keep theirs. A format
 //! scene holds its source, with its files located at assets, as one value,
 //! which an update replaces whole. An authored table holds a map of its
-//! columns keyed by id - each a map of its name, kind, alpha, role and rank -
+//! columns keyed by id - each a map of its name, ValueType, alpha, role and rank -
 //! with a movable list of their ids for their order, and a map of its rows
 //! keyed by id - each a map of its cells keyed by column id, as text - with
 //! a movable list for their order: a cell edit sets one key, so two people

@@ -1,6 +1,6 @@
 use crate::prelude::*;
 
-/// How many elements a buffer of any kind holds - a Table's row count, read
+/// How many elements a buffer of any ValueType holds - a Table's row count, read
 /// off one of its columns: known on the CPU, or the GPU's count of a buffer
 /// counted there, never read back.
 #[derive(Debug, Clone, Hash, InputPins)]

@@ -27,7 +27,7 @@ pub struct HirConvertImage {
     /// (`Accepts::alpha_removal`, `Accepts::radiance_to_color`), or as a
     /// wire chose.
     pub losses: ColorLosses,
-    /// A wire's kind conversion and domain fit, per pixel (a remap, a
+    /// A wire's ValueType conversion and domain fit, per pixel (a remap, a
     /// luminance): only where the user graph asks one, read with the image's
     /// own encoding at runtime. Never `Radiance` shown as a `Color`, which
     /// is one of its `losses`.

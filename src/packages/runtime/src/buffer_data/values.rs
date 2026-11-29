@@ -11,7 +11,7 @@ use slots::prelude::{
 use slots::{BoolWidth, IntWidth, TimeEncoding};
 
 impl BufferData {
-    /// Its element at `index`, as the value a single slot of its kind holds.
+    /// Its element at `index`, as the value a single slot of its ValueType holds.
     /// Errs on an index past its end, or an encoding no value is read from
     /// yet.
     pub fn element_value(&self, index: usize) -> Result<Value> {
@@ -63,14 +63,14 @@ impl BufferData {
                 let StraightSrgbF64(rgba) = self.at(index)?;
                 srgb(rgba)
             }
-            // Each read back as the value of its kind holds it.
+            // Each read back as the value of its ValueType holds it.
             Encoding::Normalized(NormalizedWidth::F32) => {
                 Value::Normalized(NormalizedValue(self.at::<f32>(index)?.into()))
             }
             Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)) => Value::Duration(
                 DurationValue::from_seconds_f64(self.at::<f32>(index)?.into()),
             ),
-            // In the unit or the space and alpha a value of its kind holds.
+            // In the unit or the space and alpha a value of its ValueType holds.
             Encoding::Angle {
                 width: FloatWidth::F32,
                 ..
@@ -105,7 +105,7 @@ impl BufferData {
     }
 
     /// `components`, of an element of its encoding, in the encoding a value
-    /// of its kind holds.
+    /// of its ValueType holds.
     fn as_a_value_holds(&self, components: &[f64]) -> Result<[f64; 4]> {
         let kind = self.encoding.value_type();
         let held = Encoding::of_cpu_value(kind)
@@ -114,7 +114,7 @@ impl BufferData {
     }
 
     /// A column of `values`, each stored as `encoding`, a Table's column's
-    /// (`LeafType::column_encoding`). Errs on a value of another kind than
+    /// (`LeafType::column_encoding`). Errs on a value of another ValueType than
     /// `encoding` stores: our bug, a column being typed by the slot whose
     /// values fill it.
     pub fn from_values(key: Key, encoding: Encoding, values: &[Value]) -> Result<Self> {
@@ -216,7 +216,7 @@ impl BufferData {
 mod tests {
     use super::*;
 
-    /// What a row reads gathers back into the same column, for each kind a
+    /// What a row reads gathers back into the same column, for each ValueType a
     /// Table's column holds.
     #[test]
     fn values_read_from_a_column_gather_back_into_it() {

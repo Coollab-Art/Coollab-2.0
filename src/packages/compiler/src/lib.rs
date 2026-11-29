@@ -19,7 +19,7 @@
 //! **`compile_unit`** is the composition, run once per unit, and the only way
 //! to a module (codegen is not exported): it runs the passes between the two
 //! (`insert_conversions`, converting what reaches an input in another
-//! encoding or kind than it declares, a subtype's included, and following
+//! encoding or ValueType than it declares, a subtype's included, and following
 //! along the wires the encoding each producer declares). It compiles the
 //! root - through `compile_root`, which first fits its image to the render
 //! size - and each

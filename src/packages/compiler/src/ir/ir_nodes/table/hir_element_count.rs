@@ -4,7 +4,7 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use utils::{Result, internal_error};
 
-/// How many elements `buffer`, a buffer of any kind, holds (`OpElementCount`):
+/// How many elements `buffer`, a buffer of any ValueType, holds (`OpElementCount`):
 /// a Table's row count, read off one of its columns - a count, which a pass
 /// dispatches or draws, only known on the GPU for a column the GPU counted.
 #[derive(Debug, Clone, HirNode)]

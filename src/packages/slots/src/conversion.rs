@@ -6,13 +6,13 @@ use utils::{FloatBits, Result, internal_error, user_error};
 /// The conversion chosen on a wire: what it does to what it carries, beyond
 /// passing it on, in the parts its [`Offer`] offers, each carrying only its
 /// own choices, so an invalid pair can't be written. Applied in order: the
-/// alpha step, the kind conversion, the domain fit. See
+/// alpha step, the ValueType conversion, the domain fit. See
 /// `264-Wire Conversions.md`.
 #[derive(
     Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
 )]
 pub struct Conversion {
-    /// Present when its offer reads one kind as another.
+    /// Present when its offer reads one ValueType as another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<WireReading>,
     /// How a colour with alpha loses it, where it does: `None` for the way
@@ -24,8 +24,8 @@ pub struct Conversion {
     pub domain: Option<DomainFit>,
 }
 
-/// A value of one kind read as another, the way a wire chooses: one
-/// variant per pair of kinds, each with only its own choices, the first one
+/// A value of one ValueType read as another, the way a wire chooses: one
+/// variant per pair of ValueTypes, each with only its own choices, the first one
 /// listed being the default.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum WireReading {
@@ -51,13 +51,13 @@ pub enum WireReading {
     NumberToBool(TruthThreshold),
 }
 
-/// What a conversion op does to a value's kind.
+/// What a conversion op does to a value's ValueType.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ValueTypeStep {
     /// The single sensible conversion, which the user is never asked about
     /// (`SlotType::is_subtype_of`).
     Subtype,
-    /// Into the kind a shader stores it as, though it is no subtype (a date
+    /// Into the ValueType a shader stores it as, though it is no subtype (a date
     /// in a `vec4`, an enum in an `int`): inserted by the compiler alone for
     /// a uniform field, never offered on a wire.
     ShaderStorage,
@@ -264,7 +264,7 @@ pub struct Offer {
     alpha_removal: Option<AlphaRemoval>,
     /// The target's domain, where what arrives can leave it.
     fit_into: Option<Domain>,
-    /// The target's kind and what it converts into; `None` for a Bundle,
+    /// The target's ValueType and what it converts into; `None` for a Bundle,
     /// which converts nothing.
     target: Option<(ValueType, ConvertedInto)>,
 }
@@ -328,7 +328,7 @@ impl Offer {
         }
     }
 
-    /// The step converting the kind, at its default.
+    /// The step converting the ValueType, at its default.
     pub fn value_type_step(&self) -> Option<ValueTypeStep> {
         self.kind
     }
@@ -351,7 +351,7 @@ impl Offer {
     }
 
     /// Whether `choice` chooses among what it offers: each part offered,
-    /// its kind reading of the same pair of kinds, its fit suiting the
+    /// its ValueType reading of the same pair of ValueTypes, its fit suiting the
     /// domain.
     pub fn admits(&self, choice: &Conversion) -> bool {
         let kind_offered = match (self.default_choice().kind, choice.kind) {
@@ -379,7 +379,7 @@ impl Offer {
     }
 
     /// `choice`, which it admits, as an op applies it. Errs on a domain
-    /// holding no value of the target's kind.
+    /// holding no value of the target's ValueType.
     pub fn resolved(&self, choice: &Conversion) -> Result<ResolvedConversion> {
         let kind = match (self.kind, choice.kind) {
             (Some(ValueTypeStep::Reading(_)), Some(reading)) => Some(ValueTypeStep::Reading(reading)),
@@ -435,7 +435,7 @@ impl Applied {
 }
 
 impl ResolvedConversion {
-    /// Converting the kind alone.
+    /// Converting the ValueType alone.
     pub fn of_value_type_step(step: ValueTypeStep) -> Self {
         Self {
             alpha: None,
@@ -446,7 +446,7 @@ impl ResolvedConversion {
         }
     }
 
-    /// Reading the kind as `reading` says, and nothing else.
+    /// Reading the ValueType as `reading` says, and nothing else.
     pub fn of_reading(reading: WireReading) -> Self {
         Self::of_value_type_step(ValueTypeStep::Reading(reading))
     }
@@ -468,8 +468,8 @@ impl ValueTypeStep {
         ValueTypeStep::EnumPosition(T::labels())
     }
 
-    /// The step from a value of `from` to one of another kind, `to`, a
-    /// reading at its default; `None` when no step makes sense. A kind
+    /// The step from a value of `from` to one of another ValueType, `to`, a
+    /// reading at its default; `None` when no step makes sense. A ValueType
     /// reaching an entry through a subtype (`Integer` into `Normalized`,
     /// through `Number`) takes that entry. Never `ShaderStorage`, which only
     /// the runtime knows.

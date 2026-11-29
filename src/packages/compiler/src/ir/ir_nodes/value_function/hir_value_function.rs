@@ -12,7 +12,8 @@ use utils::{Result, first_duplicate, internal_error};
 ///
 /// Its code reads each input by calling it by its id: `radius()` for a single value, `shape(p)`
 /// for a function of `p`. Each is a pin taking a ValueFunction, or a single value, which its
-/// consumer calls as a constant function of it, a uniform.
+/// consumer calls as a constant function of it, a uniform. See
+/// `307-ValueFunctions in the Compiler.md`.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirValueFunction {

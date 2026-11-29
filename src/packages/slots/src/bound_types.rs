@@ -65,7 +65,7 @@ impl Interface {
 
     /// Binds each generic input to the type `wired` gives for it, what is
     /// wired into it whole: a Bundle to that type, "any colour" to the
-    /// colour kind of what is wired into it, a `Color` when nothing
+    /// colour ValueType of what is wired into it, a `Color` when nothing
     /// is (`bound_colour`). Errs, as the user's, on a generic Bundle wired
     /// nothing, or a type its declared one is no supertype of.
     pub fn bind(&self, wired: impl Fn(&SlotId) -> Option<SlotType>) -> Result<BoundTypes> {
@@ -142,7 +142,7 @@ impl InputSlotContract {
     /// Bundle's declared parts at the paths of the parts standing for them
     /// in the type it is bound to, which may find a member by its role under
     /// another id - its other parts are listed nowhere: they take what
-    /// arrives; "any colour" what it declares, for the colour kind it is
+    /// arrives; "any colour" what it declares, for the colour ValueType it is
     /// bound to (`ColorAccepts::of_kind`).
     pub fn bound_leaf_accepts(
         &self,
@@ -184,7 +184,7 @@ impl InputSlotContract {
 impl OutputSlotContract {
     /// Its type at a placement binding its scene's inputs `bound_types`: what a
     /// generic input received is that input's bound type, an image of its
-    /// colour kind is of that kind ([`crate::KindOf`]).
+    /// colour ValueType is of that ValueType ([`crate::KindOf`]).
     pub fn bound_type(&self, bound_types: &BoundTypes) -> Result<SlotType> {
         match &self.content {
             OutputContent::SameAs(same_as) => bound_types.require(&same_as.input).cloned(),
@@ -485,7 +485,7 @@ mod tests {
         assert!(interface.bind(|_| image(ValueType::Text)).is_err());
     }
 
-    /// An output of an input's colour kind takes that kind, keeping its own
+    /// An output of an input's colour ValueType takes that ValueType, keeping its own
     /// alpha, and its encoding from its data rather than from the input.
     #[test]
     fn an_output_of_a_generic_input_s_colour_kind_takes_its_kind_alone() {
@@ -547,7 +547,7 @@ mod tests {
     }
 
     /// A generic leaf input is "any colour", single or an image, accepting
-    /// either kind.
+    /// either ValueType.
     #[test]
     fn a_generic_leaf_input_is_any_colour() {
         let verifies = |slot_type: LeafType, accepts: Accepts| {

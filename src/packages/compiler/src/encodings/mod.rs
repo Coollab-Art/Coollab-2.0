@@ -8,8 +8,8 @@
 //! into 8 bits where floats are read - is converted to the input's best
 //! accepted one; one a pass reads above level 0 gets a mip chain built in
 //! that encoding instead, which converts it too (`place_mip_chains`); a
-//! value arriving at a uniform field of another kind than the field stores (a
-//! date in a `vec4`, an enum in an `int`) to that kind. A buffer in an
+//! value arriving at a uniform field of another ValueType than the field stores (a
+//! date in a `vec4`, an enum in an `int`) to that ValueType. A buffer in an
 //! encoding the input does not accept is refused: no IrNode converts one.
 //! It runs once per
 //! unit, after expansion and before codegen, in `compile_unit`, the only way
@@ -67,7 +67,7 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<Vec<Error>> {
     Ok(warnings)
 }
 
-/// Every part of a kind with an encoding choice (`ValueType::has_encoding_choice`)
+/// Every part of a ValueType with an encoding choice (`ValueType::has_encoding_choice`)
 /// of every IrNode's inputs declares what it accepts, and of its outputs what
 /// they produce (`Accepts::Any`, `Produces::AtRuntime` where that is what
 /// it means): a static pin cannot be built without it, this catches a pin
@@ -287,9 +287,9 @@ fn convert_encodings(graph: &mut IrGraph) -> Result<Vec<Error>> {
     Ok(warnings)
 }
 
-/// Feeds each uniform field taking another kind than it stores
+/// Feeds each uniform field taking another ValueType than it stores
 /// (`UboField::value_kind`: a shader has no type for a date or an enum, so a
-/// `vec4` or an `int` stores it) through a conversion to the kind it stores.
+/// `vec4` or an `int` stores it) through a conversion to the ValueType it stores.
 /// The uniform write then only narrows a value to its field's width.
 // TODO(Compiler) an op-fusion pass would fold each conversion into the
 // uniform write it feeds (`Op Fusion.md`).
@@ -658,7 +658,7 @@ mod tests {
         assert_eq!(radiance_shown(&graph), None);
     }
 
-    /// An image file's encoding is known only once it is read, its kind from
+    /// An image file's encoding is known only once it is read, its ValueType from
     /// what it is declared: one of `Radiance` read where `Color` is is
     /// tonemapped, a `Color` never is.
     #[test]

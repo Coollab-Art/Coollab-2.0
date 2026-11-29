@@ -24,11 +24,11 @@ impl ConvertNode {
     }
 }
 
-/// Converts a value to `To`: its alpha removed, its kind converted, fitted
+/// Converts a value to `To`: its alpha removed, its ValueType converted, fitted
 /// into a domain, as its `conversion` says. Build like any HirNode -
 /// `new_from` takes the input's data type (a convert has no fixed `From`; it
 /// accepts whatever it's given) and converts the one way the compiler does
-/// by itself, a subtype's or into the kind a shader stores it as; set
+/// by itself, a subtype's or into the ValueType a shader stores it as; set
 /// `conversion` for any other, then wire the `input` pin:
 /// ```ignore
 /// let mut rounded = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
@@ -36,7 +36,7 @@ impl ConvertNode {
 /// rounded.input.connect(producer)?;
 /// let rounded = graph.add_node(rounded);
 /// ```
-/// Whether its kind step converts between the two types is validated at
+/// Whether its ValueType step converts between the two types is validated at
 /// codegen time (`verify_value_type_step`). When the target type is only known at
 /// runtime, reify it with `convert_with`. See `120-Convert Redesign.md`.
 #[derive(Derivative, HirNode)]

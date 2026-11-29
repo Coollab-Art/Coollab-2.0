@@ -278,7 +278,7 @@ pub(super) fn converted_producer(
 }
 
 /// `wire`'s image converted per pixel as `conversion` says, into the
-/// encoding `target` accepts first for its kind, or else a float one, so the
+/// encoding `target` accepts first for its ValueType, or else a float one, so the
 /// encoding pass has nothing left to convert.
 fn converted_image(
     graph: &mut HirGraph,

@@ -14,13 +14,13 @@ pub enum Accepts {
     Any,
     /// One of these: a short list of whole encodings, a colour's included.
     List(Vec<Encoding>),
-    /// A colour, part by part: of each kind it reads, every combination of
+    /// A colour, part by part: of each ValueType it reads, every combination of
     /// its parts making a valid encoding (`Encoding::color`), the first
     /// space, then the first alpha, then the first width preferred.
     Color(ColorAccepts),
 }
 
-/// The colours an input reads, of each kind.
+/// The colours an input reads, of each ValueType.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct ColorAccepts {
     /// The `Color`s it reads; `None` for a reader of `Radiance` alone, a
@@ -121,7 +121,7 @@ impl ColorAccepts {
         }
     }
 
-    /// The kind it reads a colour of `kind` as: its own, unless it reads
+    /// The ValueType it reads a colour of `kind` as: its own, unless it reads
     /// none of it - then `Radiance` is shown as a `Color`, and a `Color`
     /// read as `Radiance`.
     pub fn reads_as(&self, kind: ValueType) -> ValueType {
@@ -148,7 +148,7 @@ impl ColorAccepts {
         color.chain(radiance).flatten()
     }
 
-    /// The alphas it lists, of either kind.
+    /// The alphas it lists, of either ValueType.
     pub fn listed_alphas(&self) -> Vec<AlphaEncoding> {
         let listed = |part: &Part<AlphaEncoding>| match part {
             Part::List(alphas) => alphas.clone(),
@@ -270,7 +270,7 @@ pub enum Produces {
 
 impl Produces {
     /// What a CPU value of `kind` is produced in (`Encoding::of_cpu_value`):
-    /// known only at runtime for a kind whose values have no such encoding
+    /// known only at runtime for a ValueType whose values have no such encoding
     /// yet.
     pub fn of_cpu_value(kind: ValueType) -> Self {
         Encoding::of_cpu_value(kind).map_or(Produces::AtRuntime, Produces::Fixed)
@@ -312,7 +312,7 @@ impl Accepts {
 
     /// The encoding a CPU value of `kind` is held in (`Encoding::of_cpu_value`):
     /// what a CPU op reading a value accepts, as nothing else can arrive.
-    /// Any for a kind whose values have no such encoding yet.
+    /// Any for a ValueType whose values have no such encoding yet.
     pub fn of_cpu_value(kind: ValueType) -> Self {
         Encoding::of_cpu_value(kind).map_or(Accepts::Any, Accepts::only)
     }
@@ -335,7 +335,7 @@ impl Accepts {
         }
     }
 
-    /// The encodings it accepts for `kind`, best first, none for a kind it
+    /// The encodings it accepts for `kind`, best first, none for a ValueType it
     /// reads none of; `None` when a part is another input's, known only at
     /// runtime, or when it takes any.
     pub fn listed(&self, kind: &ValueType) -> Option<Vec<Encoding>> {

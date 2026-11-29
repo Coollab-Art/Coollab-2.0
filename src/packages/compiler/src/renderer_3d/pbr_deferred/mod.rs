@@ -744,7 +744,7 @@ impl TypedHirNode for HirPbrDeferredRenderer {
 }
 
 /// Feeds the G-buffer target `name`, stored as `encoding`, with
-/// `attachment`: an image of its encoding's kind, the composite's
+/// `attachment`: an image of its encoding's ValueType, the composite's
 /// `Radiance`.
 fn add_target(
     pass: &mut HirMeshPass,

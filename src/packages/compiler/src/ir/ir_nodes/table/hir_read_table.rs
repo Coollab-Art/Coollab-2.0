@@ -23,7 +23,7 @@ pub struct HirReadTable {
 impl HirReadTable {
     /// The table `table_id`, its column `columns[i]` read as the member `i`
     /// of `table`. Errs on a member that is not a column, a column of a
-    /// kind a table can't hold yet (`LeafType::column_encoding`), or a
+    /// ValueType a table can't hold yet (`LeafType::column_encoding`), or a
     /// number of ids other than the number of members.
     pub fn new(table_id: TableId, table: Table, columns: &[(ColumnId, String)]) -> Result<Self> {
         if columns.len() != table.members().len() {

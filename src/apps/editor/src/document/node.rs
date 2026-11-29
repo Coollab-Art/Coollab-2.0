@@ -407,7 +407,7 @@ impl UiNode {
                     .fix("set the value again, or reset it to its default");
                     (Cow::Owned(fitted), Some(outside))
                 }
-                // A domain holding no value of its kind: its scene is refused
+                // A domain holding no value of its ValueType: its scene is refused
                 // when read (`Interface::verify_values`), so never here.
                 Err(error) => (Cow::Borrowed(default), Some(error)),
             },

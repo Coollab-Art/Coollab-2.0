@@ -237,8 +237,8 @@ pub struct CustomAttribute {
 pub struct ReflectedRule {
     pub stages: Vec<Stage>,
     /// Its authored inputs, then a `drive_<role>` toggle per role it writes, in each dimension
-    /// it compiles and type-checks in, at least one, in order: they differ only in the kind of an
-    /// input following the dimension.
+    /// it compiles and type-checks in, at least one, in order: they differ only in the ValueType of
+    /// an input following the dimension.
     pub interfaces: Vec<(Dimension, Vec<InputSlot>)>,
     pub attributes: Vec<CustomAttribute>,
     /// The roles it declares the encoding it reads and writes them in (`role_encoding_in_rule`).
@@ -490,8 +490,8 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
             }
             continue;
         }
-        // TODO(Particles) a custom attribute of a kind with an encoding choice (a colour, an
-        // angle), once a declaration names its kind: its WGSL type alone says none.
+        // TODO(Particles) a custom attribute of a ValueType with an encoding choice (a colour, an
+        // angle), once a declaration names its ValueType: its WGSL type alone says none.
         if attribute.declares_an_encoding() {
             return Err(unsupported_error!(
                 "the custom attribute `{id}` declares an encoding: a custom attribute holds numbers"

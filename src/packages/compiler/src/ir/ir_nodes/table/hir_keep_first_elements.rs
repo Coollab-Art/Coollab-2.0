@@ -5,7 +5,7 @@ use runtime::operations::prelude::*;
 use slots::MemberPath;
 use utils::{Result, internal_error};
 
-/// The first `count` elements of `buffer`, a buffer of any kind - a Table's
+/// The first `count` elements of `buffer`, a buffer of any ValueType - a Table's
 /// column - all of them when it has fewer (`OpKeepFirstElements`): a buffer
 /// of the same type, in the encoding it received.
 #[derive(Debug, Clone, HirNode)]

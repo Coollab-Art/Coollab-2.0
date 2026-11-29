@@ -104,7 +104,7 @@ pub struct TypeColumn {
 
 impl MainTab {
     /// The main tab a value of `slot_type` belongs in: an image, or a single
-    /// colour beside the images; a Table; a value by its kind.
+    /// colour beside the images; a Table; a value by its ValueType.
     pub fn of(slot_type: &SlotType) -> MainTab {
         let leaf = match slot_type {
             SlotType::Bundle { .. } => return MainTab::Tables,

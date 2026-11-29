@@ -39,7 +39,7 @@ pub enum FunctionConstraint {
 /// first: a list of the scenes fitting a slot puts the exact ones first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum FunctionFit {
-    /// Each output of the kind asked.
+    /// Each output of the ValueType asked.
     Exact,
     /// An output of a subtype of the one asked, for one at least: a Bool
     /// where a number is asked.

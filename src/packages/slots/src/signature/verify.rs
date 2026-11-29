@@ -128,7 +128,7 @@ impl Signature {
         Ok(())
     }
 
-    /// What `input` accepts holds `kind`, its kind (or the `Color`
+    /// What `input` accepts holds `kind`, its ValueType (or the `Color`
     /// "any colour" may be bound to), accepts something, reads only inputs
     /// that exist, and stores an alpha exactly for a type with one.
     fn verify_accepts(&self, input: &LeafInput, kind: &ValueType) -> Result<()> {
@@ -195,7 +195,7 @@ impl Signature {
     }
 
     /// What `kind_of` gives is an image of `Radiance` until bound, of the
-    /// kind of a generic input of one colour.
+    /// ValueType of a generic input of one colour.
     fn verify_kind_of(&self, kind_of: &KindOf) -> Result<()> {
         if *kind_of.declared.value_type() != ValueType::Radiance || !kind_of.declared.is_image() {
             return Err(user_error!(
@@ -214,7 +214,7 @@ impl Signature {
         }
     }
 
-    /// The input `input` shares its encoding with exists, and is of its kind.
+    /// The input `input` shares its encoding with exists, and is of its ValueType.
     fn verify_same_encoding_as(&self, input: &LeafInput) -> Result<()> {
         let Some(shared) = &input.same_encoding_as else {
             return Ok(());
@@ -231,7 +231,7 @@ impl Signature {
         }
     }
 
-    /// What `output` produces holds its kind, reads only inputs that exist,
+    /// What `output` produces holds its ValueType, reads only inputs that exist,
     /// and stores an alpha exactly for a type with one.
     fn verify_produces(&self, output: &LeafOutput) -> Result<()> {
         let kind = output.slot_type.value_type();
@@ -448,8 +448,8 @@ fn verify_not_empty<Slot>(bundle: &BundleContract<Slot>) -> Result<()> {
 }
 
 /// A generic leaf input is "any colour", bound to a `Color` or to
-/// `Radiance`: declared `Radiance`, the widest colour kind, as one value or
-/// an image, accepting colours part by part, of either kind.
+/// `Radiance`: declared `Radiance`, the widest colour ValueType, as one value or
+/// an image, accepting colours part by part, of either ValueType.
 fn verify_any_colour(input: &LeafInput) -> Result<()> {
     if *input.slot_type.value_type() != ValueType::Radiance
         || !(matches!(input.slot_type.form(), Form::Value) || input.slot_type.is_image())

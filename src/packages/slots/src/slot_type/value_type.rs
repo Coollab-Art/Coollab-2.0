@@ -149,7 +149,7 @@ impl ValueType {
         }
     }
 
-    /// The kinds with a [`crate::Domain`], which alone may be infinite.
+    /// The ValueTypes with a [`crate::Domain`], which alone may be infinite.
     pub fn is_numeric(&self) -> bool {
         crate::Domain::of_kind(self).is_some()
     }
@@ -218,8 +218,8 @@ impl ValueType {
                 .any(|supertype| supertype.is_subtype_of(other))
     }
 
-    /// The kind a value of it is held as: an `Index` as an `Integer`, having
-    /// no encoding or value of its own, every other kind as itself.
+    /// The ValueType a value of it is held as: an `Index` as an `Integer`, having
+    /// no encoding or value of its own, every other ValueType as itself.
     pub fn held_as(self) -> ValueType {
         match self {
             ValueType::Index => ValueType::Integer,
@@ -241,7 +241,7 @@ impl ValueType {
         )
     }
 
-    /// How many numbers a value of it is; `None` for a kind not made of
+    /// How many numbers a value of it is; `None` for a ValueType not made of
     /// numbers.
     pub fn component_count(self) -> Option<u8> {
         match self {
@@ -285,14 +285,14 @@ impl ValueType {
         }
     }
 
-    /// The kinds it converts into directly, with a single sensible reading:
+    /// The ValueTypes it converts into directly, with a single sensible reading:
     /// the steps of a subtype conversion.
     pub fn supertypes(self) -> &'static [ValueType] {
         supertypes(self)
     }
 }
 
-/// The kinds `kind` converts into with a single sensible reading: a value kept
+/// The ValueTypes `kind` converts into with a single sensible reading: a value kept
 /// (`Integer` into `Number`), a greyscale read as grey (`Number` into
 /// `Color`), a `Color` read as `Radiance` (1 is the reference white), a
 /// meaningful vector read as a generic one.

@@ -1638,9 +1638,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     }
 }
 
-/// `value`, a WGSL expression of `from`, as one of `to`, of its kind: converted where they differ -
-/// a colour's space and alpha, an angle's unit - by the runtime's functions, which every kernel's
-/// prelude declares (`encoding_conversion_wgsl`), as an image's texels are.
+/// `value`, a WGSL expression of `from`, as one of `to`, of its ValueType: converted where they
+/// differ - a colour's space and alpha, an angle's unit - by the runtime's functions, which every
+/// kernel's prelude declares (`encoding_conversion_wgsl`), as an image's texels are.
 fn converted_wgsl(value: &str, from: &Encoding, to: &Encoding) -> Result<String> {
     EncodingConversion::between(from, to)?.wgsl(value)
 }

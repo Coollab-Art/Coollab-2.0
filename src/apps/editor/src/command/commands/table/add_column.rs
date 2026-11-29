@@ -28,7 +28,7 @@ pub struct AddColumn {
     #[schemars(with = "String")]
     pub kind: ValueType,
     /// A `"Color"`'s: `"Straight"`, its alpha after its red, green and
-    /// blue, or `"Opaque"`, without, when left out. Refused on another kind.
+    /// blue, or `"Opaque"`, without, when left out. Refused on another ValueType.
     pub alpha: Option<ColumnAlpha>,
 }
 

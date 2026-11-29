@@ -5,7 +5,7 @@ use runtime::operations::prelude::*;
 use slots::MemberPath;
 use utils::{Result, internal_error};
 
-/// The elements of `buffer`, a buffer of any kind - a Table's column - at
+/// The elements of `buffer`, a buffer of any ValueType - a Table's column - at
 /// `indices`, in their order (`OpGatherElements`): a buffer of the same type,
 /// in the encoding it received. What a Table's rows sorted, filtered or
 /// paired with another's are made of, once the rows are chosen.

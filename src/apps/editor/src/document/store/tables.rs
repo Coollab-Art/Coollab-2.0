@@ -135,7 +135,7 @@ pub(in crate::document) fn add_column(
     insert_column(&columns, &order, column, at)
 }
 
-/// The name, kind, alpha and role of `column`, each its own field, so two
+/// The name, ValueType, alpha and role of `column`, each its own field, so two
 /// people changing two of them both keep theirs.
 pub(in crate::document) fn set_column(
     doc: &LoroDoc,

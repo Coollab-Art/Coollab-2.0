@@ -1,4 +1,4 @@
-//! A buffer's elements in another encoding of their kind: what a shader's
+//! A buffer's elements in another encoding of their ValueType: what a shader's
 //! array declares, when a column arrives in another one (a Table's 64-bit
 //! numbers bound as `array<f32>`, its sRGB colours as linear ones, its
 //! angles in degrees as radians). On the CPU while uploading them, on the
@@ -20,7 +20,7 @@ pub(super) trait Component: BufferElement + Copy {
     fn narrowed(wide: Wide) -> Option<Self>;
 }
 
-/// A component at its widest. Elements of one kind hold either floats or
+/// A component at its widest. Elements of one ValueType hold either floats or
 /// integers, so a conversion never meets both.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Wide {
@@ -88,7 +88,7 @@ impl Component for super::BoolByte {
 }
 
 /// `elements`, of `from` laid out as `Source`, in `to`, laid out as
-/// `Target`: one element of the same kind for each. A user error on an
+/// `Target`: one element of the same ValueType for each. A user error on an
 /// integer `to` cannot hold: what the user wrote in a Table.
 pub(super) fn converted<Source: ElementComponents, Target: ElementComponents>(
     from: &Encoding,

@@ -105,7 +105,7 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
     }
 }
 
-/// The kind a number of `T` is fitted and dragged as.
+/// The ValueType a number of `T` is fitted and dragged as.
 fn kind_of<T: Numeric>() -> ValueType {
     if T::INTEGRAL {
         ValueType::Integer
@@ -155,7 +155,7 @@ impl<T: Numeric> NumberWidget<'_, T> {
 }
 
 /// A widget with its domain's fit resolved for the frame: a domain holding
-/// no value of its kind fits nothing, and the field says so (`unfit`).
+/// no value of its ValueType fits nothing, and the field says so (`unfit`).
 struct Field<'w, 'a, T: Numeric> {
     widget: &'w NumberWidget<'a, T>,
     /// The soft range held inside the domain, each end falling back to its.

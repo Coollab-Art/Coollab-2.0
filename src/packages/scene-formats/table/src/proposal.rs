@@ -182,7 +182,7 @@ mod tests {
         propose_columns(csv.as_bytes()).unwrap()
     }
 
-    /// Each column's id, kind and alpha.
+    /// Each column's id, ValueType and alpha.
     fn shapes(csv: &str) -> Vec<(String, ValueType, Option<ColumnAlpha>)> {
         columns(csv)
             .into_iter()

@@ -28,7 +28,7 @@ pub struct InputSlotContract {
     /// (`OutputContent::SameAs`) gives them back. Its declared members still
     /// accept what they list; the others take what arrives. A leaf input
     /// is generic only as "any colour", declared `Radiance` and bound to
-    /// the colour kind wired into it: a blur of a `Color` gives one, of
+    /// the colour ValueType wired into it: a blur of a `Color` gives one, of
     /// `Radiance` `Radiance`. See [`BoundTypes`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub generic: bool,
@@ -78,7 +78,7 @@ pub struct LeafInput {
     /// Values outside it are never received.
     pub domain: Option<Domain>,
     /// An Enum's options, which are the slot's rather than its type's: they
-    /// vary per slot, as a domain does. Empty for any other kind.
+    /// vary per slot, as a domain does. Empty for any other ValueType.
     pub options: Vec<OptionId>,
 }
 
@@ -127,7 +127,7 @@ pub struct ColumnsAdded {
     pub declared: SlotType,
 }
 
-/// An image of the colour kind the generic "any colour" input `input` is
+/// An image of the colour ValueType the generic "any colour" input `input` is
 /// bound to, of its own form and alpha, in whatever encoding its data
 /// carries (`Produces::AtRuntime`) rather than the one `input` received: a
 /// graph scene's image Output fed from its image Input through UiNodes that
@@ -136,7 +136,7 @@ pub struct ColumnsAdded {
 pub struct KindOf {
     pub input: SlotId,
     /// Its type until a placement binds `input`: an image of `Radiance`,
-    /// the widest colour kind.
+    /// the widest colour ValueType.
     pub declared: LeafType,
 }
 
@@ -149,7 +149,7 @@ pub struct LeafOutput {
     pub produces: Produces,
     /// Values outside it are never produced.
     pub domain: Option<Domain>,
-    /// An Enum's options; empty for any other kind.
+    /// An Enum's options; empty for any other ValueType.
     pub options: Vec<OptionId>,
 }
 
@@ -413,7 +413,7 @@ impl OutputSlotContract {
         })
     }
 
-    /// An output `declared` an image of `Radiance`, of the colour kind the
+    /// An output `declared` an image of `Radiance`, of the colour ValueType the
     /// generic `input` is bound to ([`KindOf`]).
     pub fn kind_of(id: SlotId, input: &InputSlotContract, declared: LeafType) -> Self {
         Self {
@@ -640,8 +640,8 @@ impl Condition {
     }
 
     /// Whether it holds, each controlling input's value read with `value_of`. An input whose
-    /// value is unknown - `None`: a wire feeds it - or of another kind than its condition reads
-    /// counts as holding: the input it conditions counts as used while it may be.
+    /// value is unknown - `None`: a wire feeds it - or of another ValueType than its condition
+    /// reads counts as holding: the input it conditions counts as used while it may be.
     pub fn holds<'a>(&self, value_of: &impl Fn(&SlotId) -> Option<&'a Value>) -> bool {
         match self {
             Condition::IsTrue(slot) => match value_of(slot) {

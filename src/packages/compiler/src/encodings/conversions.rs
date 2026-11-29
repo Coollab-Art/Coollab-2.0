@@ -70,7 +70,7 @@ pub(super) fn add_conversion(
     conversion.also_accepted = pending.conversion.also_accepted.clone();
     conversion.losses = pending.conversion.losses;
     conversion.runtime_clamp_warning = pending.runtime_clamp_warning.clone();
-    // What it reads is of its target's kind, which the others its reader
+    // What it reads is of its target's ValueType, which the others its reader
     // accepts are too.
     conversion.output_type = image_type_of(&pending.conversion.target);
     Ok(graph.add_atomic(conversion).into_output_pin())
@@ -91,7 +91,7 @@ pub(super) fn pending_conversion_of(
         return Ok(None);
     }
     let conversion = match pin.data_type() {
-        // An image of the kind it declares: no pin reads any image but one
+        // An image of the ValueType it declares: no pin reads any image but one
         // being fed one.
         DataType::AnyImage { .. } => {
             return pending_image_conversion(graph, known, from, accepts, pin.name());
@@ -273,10 +273,10 @@ pub(super) fn leaf_conversion(
 /// The conversion an image input named `name` accepting `accepts` needs when
 /// what arrives - an image its producer declares of `produced_kind`, in
 /// `produced`, `None` when known only at runtime - is not accepted; `None`
-/// when it is. The input reads images of its accepted encodings' kind (for a
-/// colour accepted part by part, `ColorAccepts::reads_as` the kind its
-/// encoding holds when known, else the kind declared): an image of another
-/// kind is our wiring bug, as is a colour encoded in the other colour kind
+/// when it is. The input reads images of its accepted encodings' ValueType (for a
+/// colour accepted part by part, `ColorAccepts::reads_as` the ValueType its
+/// encoding holds when known, else the ValueType declared): an image of another
+/// ValueType is our wiring bug, as is a colour encoded in the other colour ValueType
 /// than it is declared. `Radiance` read where `Color` is is shown as the
 /// input declares (`radiance_shown_as`).
 pub(crate) fn image_conversion(
@@ -301,7 +301,7 @@ pub(crate) fn image_conversion(
         Accepts::Color(colors) if held_kind.is_color() => colors.reads_as(held_kind),
         Accepts::Color(_) => ValueType::Color,
     };
-    // Known when compiling even where the encoding is not: an image's kind
+    // Known when compiling even where the encoding is not: an image's ValueType
     // is its declared type's.
     if held_kind != kind && !(held_kind.is_color() && kind.is_color()) {
         return Err(internal_error!(
@@ -362,7 +362,7 @@ fn overshoot_loss(
 /// an input accepting `accepts`, shows `Radiance` as a `Color`: as the input
 /// declares (`Accepts::radiance_to_color`), exactly where an image declared
 /// `Radiance` is read as a `Color`; `None` elsewhere - a `Color` is never
-/// tonemapped. Decided from the declared kinds alone, which every image
+/// tonemapped. Decided from the declared ValueTypes alone, which every image
 /// holds (`TexelSteps::between` errs on one that does not).
 fn radiance_shown_as(
     accepts: &Accepts,
@@ -453,7 +453,7 @@ impl PendingConversion {
     }
 }
 
-/// The kind of the images `data_type` declares; `None` for anything else.
+/// The ValueType of the images `data_type` declares; `None` for anything else.
 pub(super) fn declared_kind(data_type: &DataType) -> Option<ValueType> {
     image_leaf_type(data_type).map(|leaf| *leaf.value_type())
 }

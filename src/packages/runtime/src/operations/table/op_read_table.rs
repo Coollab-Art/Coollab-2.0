@@ -133,7 +133,7 @@ mod tests {
         }
     }
 
-    /// Each column's cells, written for a column of its kind.
+    /// Each column's cells, written for a column of its ValueType.
     fn cells(columns: &[(ColumnId, ValueType, &[&str])]) -> TableCells {
         TableCells {
             row_count: columns.first().map_or(0, |(_, _, texts)| texts.len()),

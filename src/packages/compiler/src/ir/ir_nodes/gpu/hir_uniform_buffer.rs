@@ -45,7 +45,7 @@ impl HirUniformBuffer {
     /// Feeds each producer into the field pin of the same name. Errs when a name
     /// is unknown or the producer's type differs from the value the field
     /// takes - it never converts: a field declares the value it takes
-    /// (`UboLayout::declare_field`), and one of another kind than it stores
+    /// (`UboLayout::declare_field`), and one of another ValueType than it stores
     /// is converted by an IrNode `convert_uniform_fields` inserts, so a
     /// conversion is always visible in the graph rather than something a
     /// wiring loop slips in.
@@ -56,7 +56,7 @@ impl HirUniformBuffer {
         Ok(())
     }
 
-    /// The index and producer of each field whose value is another kind
+    /// The index and producer of each field whose value is another ValueType
     /// than it stores (`UboField::value_kind`). `None` for an unplugged one,
     /// which codegen refuses.
     pub(crate) fn fields_to_convert(&self) -> Vec<(usize, Option<OutputPin<TypedAtConstruction>>)> {
@@ -71,7 +71,7 @@ impl HirUniformBuffer {
     }
 
     /// Feeds the field at `index` with `converted`, its value converted to
-    /// the kind it stores, which it takes from now on.
+    /// the ValueType it stores, which it takes from now on.
     pub(crate) fn feed_converted(
         &mut self,
         index: usize,

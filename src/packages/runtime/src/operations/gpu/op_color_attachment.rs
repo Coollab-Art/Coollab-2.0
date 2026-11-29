@@ -36,7 +36,7 @@ impl Execute for OpColorAttachment {
 
 /// The texel `color` is written as into an image of `encoding`: converted
 /// into it, as a value and an image are, for a colour or `Radiance`. An image
-/// of another kind (a G-buffer's normals, its positions) holds no colour, and
+/// of another ValueType (a G-buffer's normals, its positions) holds no colour, and
 /// is cleared to the channels as they are.
 fn cleared_to(color: ColorValue, encoding: &Encoding) -> Result<[f32; 4]> {
     if !encoding.value_type().is_color() {

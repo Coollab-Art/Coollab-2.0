@@ -13,9 +13,9 @@ use utils::{OptionExt, Result, internal_error, unsupported_error};
 /// A ValueFunction of a `Position2D` made data: evaluated at the centre of each pixel of an image
 /// of the render size, in the frame `HirParticleSprites` draws in - `y` from -1 at the bottom to
 /// 1 at the top, `x` as far as the aspect ratio takes it - in the encoding it computes. A single
-/// value wired in fills the image.
+/// value wired in fills the image. See `307-ValueFunctions in the Compiler.md`.
 // TODO(Compiler) the region and the resolution from the consumer's bounds and resolution source,
-// a format per kind.
+// a format per ValueType.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirBake {

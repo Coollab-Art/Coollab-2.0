@@ -209,7 +209,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     if from_type.wrappers().optional && !to_type.wrappers().optional {
         return Plug::Refused(Refusal::Types(vec![QuickFix::HandleAbsence]));
     }
-    // The one place a range is enforced, whatever the kinds: a kind's own
+    // The one place a range is enforced, whatever the ValueTypes: a ValueType's own
     // restriction (`Normalized` in [0, 1]) is its domain too.
     let fit_into = to
         .end
@@ -259,8 +259,8 @@ fn plug_as_is(from: &SlotType, to: &SlotType) -> Plug {
     }
 }
 
-/// The values a source can send: the domain it declares, or its kind's. A
-/// kind with no domain sends anything once read as a number (`Radiance`'s
+/// The values a source can send: the domain it declares, or its ValueType's. A
+/// ValueType with no domain sends anything once read as a number (`Radiance`'s
 /// luminance, a `Color`'s past 1).
 fn source_range(slot_type: &LeafType, declared: Option<&Domain>) -> Domain {
     declared
@@ -269,7 +269,7 @@ fn source_range(slot_type: &LeafType, declared: Option<&Domain>) -> Domain {
         .unwrap_or(Domain::UNBOUNDED)
 }
 
-/// The kind step and the alpha step between the two types alone, wrappers
+/// The ValueType step and the alpha step between the two types alone, wrappers
 /// aside from optional, as `reader` loses alpha where it composites and
 /// shows `Radiance` as a `Color`; `None` when there is no sensible
 /// conversion.
@@ -303,7 +303,7 @@ fn type_conversion(
 }
 
 /// A colour with alpha into a slot without loses it as the reader declares,
-/// one of a kind no backdrop means anything to always dropping it.
+/// one of a ValueType no backdrop means anything to always dropping it.
 fn alpha_step(from: &LeafType, to: &LeafType, alpha_removal: AlphaRemoval) -> Option<AlphaRemoval> {
     if !from.wrappers().with_alpha || to.wrappers().with_alpha {
         return None;
@@ -409,7 +409,7 @@ mod tests {
         }
     }
 
-    /// Two enums of one kind are told apart by their options: a text
+    /// Two enums of one ValueType are told apart by their options: a text
     /// alignment does not plug into a resize placement.
     #[test]
     fn an_enum_plugs_only_into_one_with_all_its_options() {

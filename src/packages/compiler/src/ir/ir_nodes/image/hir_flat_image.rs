@@ -8,7 +8,7 @@ use slots::{Encoding, Form, LeafType, Produces, SlotType};
 use utils::Result;
 
 /// A `size`-sized image of one `value`, stored in `encoding`, which is of the
-/// value's kind: a constant texture of a direction or of numbers (a flat
+/// value's ValueType: a constant texture of a direction or of numbers (a flat
 /// normal map). A flat colour is `HirFlatColorImage`.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]

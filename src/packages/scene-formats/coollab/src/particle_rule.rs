@@ -3,15 +3,15 @@
 //! documenting it (`utils::DOC_BLOCK_LANGUAGE`), nothing outside them. Each block is parsed on
 //! its file's lines, so the errors of json5 and naga name the file's.
 //!
-//! An input's type may name a kind without its dimension - `"Direction"`, `"Vector"` - which
-//! each dimension reads as its own kind ([`value_type_in_dimension`]), its default written as a 2D or a
-//! 3D value: a 2D one gets a z of 0 in 3D, a 3D one loses its z in 2D; a `"Direction"` declares
-//! the `space` a 3D one is read in (`"World"`), which a 2D one ignores. `"Position"` and
+//! An input's type may name a ValueType without its dimension - `"Direction"`, `"Vector"` - which
+//! each dimension reads as its own ValueType ([`value_type_in_dimension`]), its default written as
+//! a 2D or a 3D value: a 2D one gets a z of 0 in 3D, a 3D one loses its z in 2D; a `"Direction"`
+//! declares the `space` a 3D one is read in (`"World"`), which a 2D one ignores. `"Position"` and
 //! `"Displacement"` are refused: no input holds one yet.
 //!
-//! What a WGSL type cannot say, a rule declares: the encoding its code reads each input of a kind
-//! with a choice in (`slots::DeclaredEncoding`: a colour's `space` and `alpha`, an angle's
-//! `unit`), and in its `attributes`, the encoding it reads and writes each such role in -
+//! What a WGSL type cannot say, a rule declares: the encoding its code reads each input of a
+//! ValueType with a choice in (`slots::DeclaredEncoding`: a colour's `space` and `alpha`, an
+//! angle's `unit`), and in its `attributes`, the encoding it reads and writes each such role in -
 //! `{id: "color", space: "LinearSrgb", alpha: "Straight"}`, `{id: "rotation", unit: "Radians"}`,
 //! which its system converts from and into the role's storage around each call
 //! (`compiler::particles::role_encoding_in_rule`). Either is required: an undeclared one is refused, naming
@@ -159,7 +159,7 @@ pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
 }
 
 /// The inputs `declared` declares, as `dimension` reads them. Its errors name the input, not its
-/// line: the json5 block is read into values first, to resolve the kinds without a dimension.
+/// line: the json5 block is read into values first, to resolve the ValueTypes without a dimension.
 // TODO(Particles) Keep each input's span (a json5 parser reporting positions) and attach its file
 // line to its errors again, as the rest of a rule file's diagnostics do.
 fn inputs_in(declared: &[serde_json::Value], dimension: Dimension) -> Result<Vec<InputSlot>> {
@@ -176,8 +176,8 @@ fn inputs_in(declared: &[serde_json::Value], dimension: Dimension) -> Result<Vec
     declared_input_slots(&inputs)
 }
 
-/// `input` with its type's kind, if it names one without its dimension, the kind of `dimension`,
-/// and its default, a 2D or a 3D value, as many components long.
+/// `input` with its type's ValueType, if it names one without its dimension, the ValueType of
+/// `dimension`, and its default, a 2D or a 3D value, as many components long.
 fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_json::Value> {
     let mut input = input.clone();
     let Some(family) = input
@@ -215,8 +215,8 @@ fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_
     Ok(input)
 }
 
-/// The kind `family`, a kind named without its dimension, is in `dimension`: `None` for a name
-/// that is no family.
+/// The ValueType `family`, a ValueType named without its dimension, is in `dimension`: `None` for
+/// a name that is no family.
 fn value_type_in_dimension(family: &str, dimension: Dimension) -> Result<Option<ValueType>> {
     let (two, three) = match family {
         "Direction" => (ValueType::Direction2D, ValueType::Direction3D),
@@ -250,7 +250,7 @@ struct RuleDeclaration {
     /// Each a [`DeclaredInput`] once its dimension is resolved ([`resolved_in`]).
     #[serde(default)]
     inputs: Vec<serde_json::Value>,
-    /// Its custom attributes, and the encoding it reads and writes each role of a kind with a
+    /// Its custom attributes, and the encoding it reads and writes each role of a ValueType with a
     /// choice in (`DeclaredAttribute`).
     #[serde(default)]
     attributes: Vec<DeclaredAttribute>,
@@ -332,7 +332,7 @@ fn force(p: ForceIn) -> ForceOut {
         );
     }
 
-    /// A kind named without its dimension is each dimension's own, its default as long.
+    /// A ValueType named without its dimension is each dimension's own, its default as long.
     #[test]
     fn a_dimension_free_kind_follows_the_dimension() {
         let text = WANDER.replace(

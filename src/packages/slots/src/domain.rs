@@ -117,7 +117,7 @@ impl Domain {
     }
 
     /// The values a slot of `kind` can hold when it declares no domain, or
-    /// `None` for a kind with no domain at all: only the numeric kinds have
+    /// `None` for a ValueType with no domain at all: only the numeric ValueTypes have
     /// one. Some carry a restriction in themselves (`Normalized` in [0, 1]).
     pub fn of_kind(kind: &ValueType) -> Option<Self> {
         match kind {
