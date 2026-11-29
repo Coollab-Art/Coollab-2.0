@@ -72,19 +72,18 @@ impl Table {
             .ok_or_else(|| internal_error!("the member `{}` is no part of its Table", column.id))
     }
 
-    /// The column naming each row: the one playing `ElementRole::Id`, else
-    /// the one of its id, `element_id`. `None` when it has none, or two
-    /// play the role.
+    /// The column naming each row: the one playing `ElementRole::Id`. `None`
+    /// when it has none, or two play the role.
     pub fn element_id_column(&self) -> Option<&Member> {
         self.column_with_role(ElementRole::Id)
     }
 
-    /// The column playing `role`, else the one named like it (`position`). `None` when it has
+    /// The column playing `role`, never one merely named like it (`position`). `None` when it has
     /// none, or two play the role.
     pub fn column_with_role(&self, role: ElementRole) -> Option<&Member> {
         let wanted = Member {
             id: role.slot_id(),
-            // Unread by the search, which matches by role then by id.
+            // Unread by the search, which matches a role by the role alone.
             slot_type: SlotType::column_of(ValueType::Number),
             role: Some(Role::Element(role)),
         };
@@ -228,7 +227,7 @@ mod tests {
     }
 
     #[test]
-    fn a_column_is_found_by_its_role_then_by_its_name() {
+    fn a_column_is_found_by_its_role_never_by_a_name_matching_it() {
         let speed = Member {
             role: Some(Role::Element(ElementRole::Velocity)),
             ..member("speed", SlotType::column_of(ValueType::Number))
@@ -247,7 +246,9 @@ mod tests {
                 .map(|column| column.id.as_str())
         };
         assert_eq!(found(ElementRole::Velocity), Some("speed"));
-        assert_eq!(found(ElementRole::Position), Some("position"));
+        // Named `position`, but playing no role: whoever made the Table
+        // gives it the role, or it plays none.
+        assert_eq!(found(ElementRole::Position), None);
         assert_eq!(found(ElementRole::Color), None);
     }
 

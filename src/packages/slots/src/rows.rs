@@ -1,7 +1,7 @@
 //! What feeding a Table, or one of its columns, into an input taking one
 //! value means: the input reads it one row at a time, an implicit map. The
 //! column it reads is found as a wire into a Bundle finds a member
-//! ([`SlotType::matched_leaves`]): by the input's role, else by its id. An
+//! ([`SlotType::matched_leaves`]): by the input's role when it has one, else by its id. An
 //! input that takes the Table as it is - a generic one, "any Table" - takes
 //! it whole.
 
@@ -183,7 +183,11 @@ mod tests {
     fn a_table_with_element_ids_says_where_they_are() {
         let rows = table(vec![
             column("x", ValueType::Number, None),
-            column("element_id", ValueType::Integer, None),
+            column(
+                "element_id",
+                ValueType::Integer,
+                Some(Role::Element(ElementRole::Id)),
+            ),
         ]);
         let source = rows
             .row_source_for(&input("x", ValueType::Number, None))

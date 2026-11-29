@@ -1092,18 +1092,20 @@ impl Bundle {
     }
 
     /// The member standing for `wanted`: the one playing its role when it
-    /// has one, else the one with its id.
+    /// has one - never one merely sharing its id, whoever made the Bundle
+    /// deducing roles from ids where they mean one (a CSV's `position`
+    /// column) - else the one with its id.
     pub(crate) fn find(&self, wanted: &Member) -> MemberMatch<'_> {
         if let Some(role) = &wanted.role {
             let mut playing = self
                 .members
                 .iter()
                 .filter(|member| member.role.as_ref() == Some(role));
-            match (playing.next(), playing.next()) {
-                (Some(member), None) => return MemberMatch::Found(member),
-                (Some(_), Some(_)) => return MemberMatch::Ambiguous,
-                (None, _) => {}
-            }
+            return match (playing.next(), playing.next()) {
+                (Some(member), None) => MemberMatch::Found(member),
+                (Some(_), Some(_)) => MemberMatch::Ambiguous,
+                (None, _) => MemberMatch::Missing,
+            };
         }
         match self.members.iter().find(|member| member.id == wanted.id) {
             Some(member) => MemberMatch::Found(member),

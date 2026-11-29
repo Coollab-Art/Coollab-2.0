@@ -27,8 +27,8 @@ pub struct FunctionSlot {
 pub enum FunctionConstraint {
     /// Called on each row of the Table the generic input `table` is bound
     /// to: it takes some of the row's members, each found as the implicit
-    /// map finds a column (`SlotType::row_source_for`: by its role, else by
-    /// its id, one value of the type the column holds), and gives exactly
+    /// map finds a column (`SlotType::row_source_for`: by its role when it
+    /// has one, else by its id, one value of the type the column holds), and gives exactly
     /// `gives`, in order - a Filter's predicate gives one Bool.
     OnRow {
         table: SlotId,
