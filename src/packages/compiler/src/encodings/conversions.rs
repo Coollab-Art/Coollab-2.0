@@ -11,7 +11,7 @@ use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
 use slots::{
     Accepts, AlphaRemoval, ClampReason, ColorLosses, Encoding, EncodingConversion, RadianceToColor,
-    Shape, LeafType, SlotType, ValueType,
+    Storage, LeafType, SlotType, ValueType,
 };
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
 
@@ -216,8 +216,8 @@ pub(super) fn leaf_conversion(
     produced_encoding: impl FnOnce() -> Result<Option<Encoding>>,
 ) -> Result<Option<ImageConversion>> {
     let kind = leaf.kind();
-    match leaf.shape() {
-        Shape::Image => {
+    match leaf.storage()? {
+        Storage::Image => {
             return image_conversion(
                 &produced_kind.unwrap_or(*kind),
                 accepts,
@@ -228,7 +228,7 @@ pub(super) fn leaf_conversion(
         // No IrNode converts a buffer: one in an encoding the input does not
         // accept is refused, unless only its data tells, which its reader
         // then checks.
-        Shape::Buffer => {
+        Storage::Buffer => {
             let produced = produced_encoding()?;
             return match accepts.conversion(kind, produced.as_ref()) {
                 EncodingConversion::To(target) => Err(unsupported_error!(
@@ -237,7 +237,7 @@ pub(super) fn leaf_conversion(
                 EncodingConversion::Accepted | EncodingConversion::AtRuntime => Ok(None),
             };
         }
-        Shape::Single | Shape::Volume => {}
+        Storage::Value | Storage::Volume => {}
     }
     let held = match kind {
         ValueType::Color => ColorValue::ENCODING,

@@ -44,7 +44,7 @@ use slots::prelude::{BoolValue, EventValue, FrequencyValue, IntegerValue, Value}
 use slots::{
     Accepts, BoolWidth, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, Role, Shape, LeafType, SlotId, SlotType, Table, ValueType,
+    OutputSlotContract, Produces, Role, LeafType, SlotId, SlotType, Table, ValueType,
 };
 use std::num::{NonZeroU32, NonZeroUsize};
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -125,7 +125,7 @@ fn particles_output(table: &Table, plan: &ParticleSystemPlan) -> Result<OutputSl
     for (id, encoding) in plan.copied_columns() {
         members.push(OutputSlotContract::column(
             id,
-            LeafType::storing(&encoding, Shape::Buffer),
+            LeafType::storing(&encoding, slots::Storage::Buffer),
             Produces::Fixed(encoding),
         ));
     }
@@ -372,7 +372,7 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
             deaths_output(&deaths_table(plan, dimension)?, plan)?,
             OutputSlot::new(OutputSlotContract::new(
                 SlotId::new(COUNTERS_OUTPUT)?,
-                LeafType::shaped(ValueType::Integer, Shape::Buffer),
+                LeafType::list(ValueType::Integer),
                 Produces::Fixed(SLOT),
             )),
         ]

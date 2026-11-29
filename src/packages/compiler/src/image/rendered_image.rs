@@ -1,6 +1,6 @@
 use runtime::encoding_of_format;
 use runtime::operations::wgpu::TextureFormat;
-use slots::{Encoding, Shape, LeafType};
+use slots::{Encoding, Storage, LeafType};
 use utils::Result;
 
 /// What a pass rendering into a target of `format` outputs, as a slot type
@@ -15,5 +15,5 @@ pub fn rendered_image_slot(format: TextureFormat) -> Result<(LeafType, Encoding)
 /// The type of an image stored in `encoding`: an image of its kind, a
 /// colour's with alpha where it stores one.
 pub fn image_type_of(encoding: &Encoding) -> LeafType {
-    LeafType::storing(encoding, Shape::Image)
+    LeafType::storing(encoding, Storage::Image)
 }

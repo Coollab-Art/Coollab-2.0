@@ -6,7 +6,7 @@
 //! it whole.
 
 use crate::slot_type::MemberMatch;
-use crate::{Member, Shape, LeafType, SlotId, SlotType};
+use crate::{Form, LeafType, Member, SlotId, SlotType};
 use utils::{Result, unsupported_error, user_error};
 
 /// Where an input taking one value reads it, one row at a time, in what is
@@ -33,12 +33,12 @@ impl SlotType {
         let Some(wanted) = input
             .slot_type
             .as_leaf()
-            .filter(|leaf| leaf.shape() == Shape::Single)
+            .filter(|leaf| *leaf.form() == Form::Value)
         else {
             return Ok(None);
         };
         let (column, column_leaf, element_ids_leaf) = match self {
-            SlotType::Leaf(column) if column.shape() == Shape::Buffer => {
+            SlotType::Leaf(column) if *column.form() == Form::List => {
                 (column.clone(), 0, None)
             }
             SlotType::Leaf(_) => return Ok(None),
@@ -65,7 +65,7 @@ impl SlotType {
                 )
             }
         };
-        let element = column.in_shape(Shape::Single);
+        let element = column.in_form(Form::Value);
         if &element != wanted {
             return Err(user_error!(
                 "the input '{}' takes a {}, but the column wired into it holds {}s",
@@ -93,8 +93,8 @@ impl SlotType {
         };
         match self {
             slot_type if slot_type.is_image() => Err(refused("images")),
-            SlotType::Leaf(leaf) if leaf.shape() == Shape::Single => {
-                Ok(leaf.clone().in_shape(Shape::Buffer))
+            SlotType::Leaf(leaf) if *leaf.form() == Form::Value => {
+                Ok(leaf.clone().in_form(Form::List))
             }
             SlotType::Leaf(_) | SlotType::Bundle { .. } => {
                 Err(refused(&format!("values of a {self}")))

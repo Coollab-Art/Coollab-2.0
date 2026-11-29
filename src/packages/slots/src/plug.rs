@@ -1,6 +1,6 @@
 use crate::{
     AlphaRemoval, Domain, Feeding, InputSlotContract, KindStep, Offer, OptionId,
-    OutputSlotContract, RadianceToColor, Shape, LeafType, SlotType, ValueType, WireReading,
+    OutputSlotContract, RadianceToColor, Form, LeafType, SlotType, Storage, ValueType, WireReading,
     refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
@@ -184,22 +184,21 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     {
         return Plug::Refused(Refusal::Types(vec![]));
     }
-    if from_type.shape() != Shape::Single && to_type.shape() == Shape::Single {
-        return Plug::Refused(Refusal::Types(
-            match (from_type.shape(), from_type.kind()) {
-                (Shape::Image, ValueType::Color | ValueType::Radiance) => {
-                    vec![QuickFix::SampleImage, QuickFix::AverageColor]
-                }
-                (Shape::Image, _) => vec![QuickFix::SampleImage],
-                (Shape::Buffer | Shape::Volume | Shape::Single, _) => vec![],
-            },
-        ));
+    if *from_type.form() != Form::Value && *to_type.form() == Form::Value {
+        let image = from_type.is_stored_as(Storage::Image);
+        return Plug::Refused(Refusal::Types(match from_type.kind() {
+            ValueType::Color | ValueType::Radiance if image => {
+                vec![QuickFix::SampleImage, QuickFix::AverageColor]
+            }
+            _ if image => vec![QuickFix::SampleImage],
+            _ => vec![],
+        }));
     }
     // TODO(Slots) a column or a volume whose values need a conversion,
     // value by value.
-    if matches!(to_type.shape(), Shape::Buffer | Shape::Volume) {
+    let Ok(target_storage @ (Storage::Value | Storage::Image)) = to_type.storage() else {
         return plug_as_is(from.slot_type, to.end.slot_type);
-    }
+    };
     let Some((kind, alpha_removal)) = type_conversion(from_type, to_type, &to) else {
         return Plug::Refused(Refusal::Types(vec![]));
     };
@@ -218,7 +217,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         kind,
         alpha_removal,
         fit_into,
-        (*to_type.kind(), to_type.shape()),
+        (*to_type.kind(), target_storage),
     ))
 }
 
@@ -282,7 +281,7 @@ fn type_conversion(
         return Some((Some(KindStep::Subtype), None));
     }
     if (from.wrappers().maybe_infinite && !to.wrappers().maybe_infinite)
-        || !from.shape().fits_into(to.shape())
+        || !from.form().fits_into(to.form())
     {
         return None;
     }

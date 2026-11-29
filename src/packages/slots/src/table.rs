@@ -145,7 +145,7 @@ impl SlotType {
 }
 
 impl LeafType {
-    /// How each value of a Table's column of this type is stored, its shape
+    /// How each value of a Table's column of this type is stored, its form
     /// aside: what a CSV is parsed into, a function applied to every row
     /// gathers into, and an authored table stores - its
     /// [`Self::value_encoding`], for the kinds a column holds. Errs on a type
@@ -173,7 +173,7 @@ impl LeafType {
         }
     }
 
-    /// The 64-bit form the CPU holds one value of this type in, its shape
+    /// The 64-bit form the CPU holds one value of this type in, its form
     /// aside (`Encoding::of_cpu_value`). Errs on a type not supported here
     /// yet.
     // TODO(Slots) every kind `Encoding::of_cpu_value` holds, once what asks

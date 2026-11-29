@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     Accepts, AlphaEncoding, AlphaRemoval, ColorProduces, Domain, Encoding, InheritedRole, OptionId,
-    Produced, Produces, Role, Shape, Side, LeafType, SlotId, SlotType, ValueType,
+    Produced, Produces, Role, Side, LeafType, SlotId, SlotType, Storage, ValueType,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -198,7 +198,7 @@ impl Signature {
     /// kind of a generic input of one colour.
     fn verify_kind_of(&self, kind_of: &KindOf) -> Result<()> {
         if *kind_of.declared.kind() != ValueType::Radiance
-            || kind_of.declared.shape() != Shape::Image
+            || !kind_of.declared.is_stored_as(Storage::Image)
         {
             return Err(user_error!(
                 "it is of the colour kind of `{}`, but declared a {}",
@@ -346,7 +346,7 @@ impl Signature {
                 .filter(|output| {
                     output
                         .leaf()
-                        .is_some_and(|leaf| leaf.slot_type.shape() == Shape::Image)
+                        .is_some_and(|leaf| leaf.slot_type.is_stored_as(Storage::Image))
                 })
                 .map(|output| &output.id)
                 .collect();
@@ -458,7 +458,7 @@ fn verify_not_empty<Slot>(bundle: &BundleContract<Slot>) -> Result<()> {
 /// an image, accepting colours part by part, of either kind.
 fn verify_any_colour(input: &LeafInput) -> Result<()> {
     if *input.slot_type.kind() != ValueType::Radiance
-        || !matches!(input.slot_type.shape(), Shape::Single | Shape::Image)
+        || !matches!(input.slot_type.storage(), Ok(Storage::Value | Storage::Image))
     {
         return Err(user_error!(
             "a generic input is a Bundle, or any colour, but it is declared a {}",

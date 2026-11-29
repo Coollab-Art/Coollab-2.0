@@ -14,7 +14,7 @@ use slots::prelude::Value;
 use slots::{
     Accepts, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec, Encoding,
     FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
-    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, Shape, LeafType, SlotId,
+    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, Storage, LeafType, SlotId,
     SlotPath, SlotType, ValueType,
 };
 use std::collections::BTreeMap;
@@ -686,7 +686,7 @@ impl OutputDeclaration {
         let leaf = leaf_type(&self.slot_type)?;
         let mut slot = match shown {
             ShownKind::Fixed(kind) => {
-                let slot_type = LeafType::new(kind, leaf.shape(), leaf.wrappers())?;
+                let slot_type = LeafType::new(kind, leaf.form().clone(), leaf.wrappers())?;
                 return output_slot(self.id.clone(), &self.label, &SlotType::Leaf(slot_type));
             }
             ShownKind::Of(input) => OutputSlot::new(OutputSlotContract::kind_of(
@@ -770,7 +770,7 @@ fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot
 /// Whether a graph's input or output of type `leaf` is an image of any
 /// colour: declared of `Radiance`, the widest colour kind.
 fn is_image_of_any_colour(leaf: &LeafType) -> bool {
-    leaf.shape() == Shape::Image && *leaf.kind() == ValueType::Radiance
+    leaf.is_stored_as(Storage::Image) && *leaf.kind() == ValueType::Radiance
 }
 
 /// What a graph's image input of any colour, of type `leaf`, accepts: every
@@ -969,18 +969,19 @@ fn accepts(leaf: &LeafType) -> Result<Accepts> {
 /// takes it, an image in whatever encoding reaches its Output UiNode, which
 /// the data carries.
 fn produces(leaf: &LeafType) -> Result<Produces> {
-    Ok(match leaf.shape() {
-        Shape::Image => Produces::AtRuntime,
+    Ok(match leaf.storage()? {
+        Storage::Image => Produces::AtRuntime,
         _ => Produces::Fixed(encoding(leaf)?),
     })
 }
 
 fn encoding(leaf: &LeafType) -> Result<Encoding> {
-    match leaf.shape() {
-        Shape::Single => leaf.value_encoding(),
-        Shape::Image => image_working_encoding(leaf),
-        shape => Err(unsupported_error!(
-            "an input or output of a graph of shape {shape:?}"
+    match leaf.storage()? {
+        Storage::Value => leaf.value_encoding(),
+        Storage::Image => image_working_encoding(leaf),
+        Storage::Buffer | Storage::Volume => Err(unsupported_error!(
+            "an input or output of a graph of type {}",
+            SlotType::Leaf(leaf.clone())
         )),
     }
 }

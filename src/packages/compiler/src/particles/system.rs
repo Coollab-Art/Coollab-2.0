@@ -39,7 +39,7 @@ use slots::prelude::FrequencyValue;
 use slots::{
     Accepts, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, Role, Shape, LeafType, SlotId, SlotType, Table, ValueType,
+    OutputSlotContract, Produces, Role, LeafType, SlotId, SlotType, Table, ValueType,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -946,7 +946,11 @@ fn copied_encoding(kind: ValueType) -> std::result::Result<Encoding, NotCopied> 
         | ValueType::ImageEncoding
         | ValueType::Bool
         | ValueType::Event => Err(NotCopied::HeldByTheCpu),
-        ValueType::Integer | ValueType::IntVector2 | ValueType::IntVector4 | ValueType::ImageSize => {
+        ValueType::Integer
+        | ValueType::Index
+        | ValueType::IntVector2
+        | ValueType::IntVector4
+        | ValueType::ImageSize => {
             Err(NotCopied::Integers)
         }
         ValueType::Normalized
@@ -1716,7 +1720,7 @@ pub(super) fn buffer_state(
         id,
         depth,
         encoding,
-        Shape::Buffer,
+        slots::Storage::Buffer,
         seed,
         arguments,
     )
@@ -1858,7 +1862,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(
         let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
         let image = graph.add_parameter_dyn("image", DataType::COLOR_IMAGE);
         let declared: Vec<DeclaredInput> = serde_json::from_str(
-            r#"[{"id": "image", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}]"#,
+            r#"[{"id": "image", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}]"#,
         )
         .unwrap();
         let rule = ParticleRuleInstance {

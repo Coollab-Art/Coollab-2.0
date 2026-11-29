@@ -5,7 +5,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, InputPinGroup, InputPinView, OutputPin, named_by_pin};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
-use slots::{Encoding, Produces, Shape, LeafType, SlotType};
+use slots::{Encoding, Produces, Storage, LeafType, SlotType};
 use std::hash::Hash;
 use utils::{Result, internal_error};
 
@@ -71,7 +71,7 @@ impl EncodingSlot {
         image_type: LeafType,
         encoding: OutputPin<DtyImageEncoding>,
     ) -> Result<Self> {
-        if image_type.shape() != Shape::Image {
+        if !image_type.is_stored_as(Storage::Image) {
             return Err(internal_error!(
                 "an image encoded at runtime typed {image_type:?}, which is no image"
             ));

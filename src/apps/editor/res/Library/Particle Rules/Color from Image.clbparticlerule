@@ -9,7 +9,7 @@ Tip: outside the image, a particle takes the colour of the image's nearest edge.
 ```json5
 {
     inputs: [
-        {id: "image", label: "Image", type: {kind: "Color", shape: "Image", with_alpha: true}, space: "LinearSrgb", alpha: "Straight"},
+        {id: "image", label: "Image", type: {kind: "Color", parameters: [{id: "position", type: "Position2D"}], with_alpha: true}, space: "LinearSrgb", alpha: "Straight"},
     ],
     // Read and written in linear light, where colours blend as light does.
     attributes: [{id: "color", space: "LinearSrgb", alpha: "Straight"}],

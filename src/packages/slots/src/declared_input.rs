@@ -4,7 +4,7 @@ use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     Accepts, AlphaEncoding, AngleUnit, ColorRange, ColorSpace, ColorStorage, Condition,
     CoordinateSpace, DirectionStorage, Domain, EditingSpec, Encoding, FloatWidth, InputSlot,
-    InputSlotContract, Interface, OptionId, Shape, LeafType, SlotId, TimeEncoding, ValueType,
+    InputSlotContract, Interface, OptionId, LeafType, SlotId, SlotType, Storage, TimeEncoding, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
@@ -203,10 +203,15 @@ pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>
 
 impl DeclaredInput {
     fn slot(&self) -> Result<InputSlot> {
-        match self.slot_type.shape() {
-            Shape::Single => {}
-            Shape::Image => return self.image_slot(),
-            shape => return Err(unsupported_error!("a declared input of shape {shape:?}")),
+        match self.slot_type.storage() {
+            Ok(Storage::Value) => {}
+            Ok(Storage::Image) => return self.image_slot(),
+            _ => {
+                return Err(unsupported_error!(
+                    "a declared input of type {}",
+                    SlotType::Leaf(self.slot_type.clone())
+                ));
+            }
         }
         // What its code reads it as, where its kind has a choice, which the uniform write converts
         // a value into (`write_ubo_bytes`); else what a value holds.
@@ -481,9 +486,9 @@ mod tests {
     fn an_image_has_straight_alpha_with_alpha_and_none_without() {
         let declared = read(
             r#"[
-                {"id": "picture", "type": {"kind": "Color", "shape": "Image", "with_alpha": true},
+                {"id": "picture", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true},
                  "space": "LinearSrgb", "alpha": "Straight"},
-                {"id": "opaque", "type": {"kind": "Color", "shape": "Image"}, "space": "LinearSrgb"}
+                {"id": "opaque", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}, "space": "LinearSrgb"}
             ]"#,
         );
         let slots = declared_input_slots(&declared).unwrap();
@@ -591,7 +596,7 @@ mod tests {
     #[test]
     fn an_image_with_a_default_is_refused() {
         let declared = read(
-            r#"[{"id": "picture", "type": {"kind": "Color", "shape": "Image"}, "space": "Srgb", "default": 1}]"#,
+            r#"[{"id": "picture", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}, "space": "Srgb", "default": 1}]"#,
         );
         assert!(declared_input_slots(&declared).is_err());
     }
@@ -625,7 +630,7 @@ mod tests {
             r#"[{"id": "tint", "type": {"kind": "Color", "with_alpha": true}}]"#,
             r#"[{"id": "tint", "type": {"kind": "Color", "with_alpha": true}, "space": "Srgb"}]"#,
             r#"[{"id": "turn", "type": {"kind": "Angle"}}]"#,
-            r#"[{"id": "picture", "type": {"kind": "Color", "shape": "Image"}}]"#,
+            r#"[{"id": "picture", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}}]"#,
         ] {
             assert!(
                 declared_input_slots(&read(undeclared)).is_err(),

@@ -1,5 +1,5 @@
 use slots::prelude::Value;
-use slots::{EditingSpec, Encoding, MemberPath, Shape, LeafType, SlotType, ValueType};
+use slots::{EditingSpec, Encoding, LeafType, MemberPath, SlotType, Storage, ValueType};
 use std::fmt;
 
 /// Index of an operation in `Function::operations` (topological order).
@@ -283,12 +283,12 @@ macro_rules! declaration_of {
 macro_rules! value_kind_data_type {
     (Color) => {
         DataType::Slot(SlotType::Leaf(
-            LeafType::single(ValueType::Color).with_alpha(),
+            LeafType::stored_with_alpha(ValueType::Color, Storage::Value),
         ))
     };
     (Radiance) => {
         DataType::Slot(SlotType::Leaf(
-            LeafType::single(ValueType::Radiance).with_alpha(),
+            LeafType::stored_with_alpha(ValueType::Radiance, Storage::Value),
         ))
     };
     ($variant:ident) => {
@@ -440,7 +440,7 @@ macro_rules! define_pin_data_types {
                         produced.plugs_as_is(expected)
                     }
                     (DataType::Slot(SlotType::Leaf(produced)), DataType::AnyImage { optional }) => {
-                        produced.shape() == Shape::Image
+                        produced.is_stored_as(Storage::Image)
                             && *produced.kind() != ValueType::Depth
                             && produced.wrappers().optional == *optional
                     }
@@ -671,9 +671,9 @@ impl<Element: StaticValueType> WithDataType for DtyBuffer<Element> {
     fn data_type() -> DataType {
         DataType::Slot(SlotType::Leaf(
             match Encoding::of_cpu_value(Element::KIND) {
-                Some(held) => LeafType::storing(&held, Shape::Buffer),
+                Some(held) => LeafType::storing(&held, Storage::Buffer),
                 // A length's, whose value holds no encoding yet.
-                None => LeafType::shaped(Element::KIND, Shape::Buffer),
+                None => LeafType::list(Element::KIND),
             },
         ))
     }

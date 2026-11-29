@@ -11,7 +11,7 @@ use shader_utils::foreign_image_accepts;
 use slots::prelude::ColorValue;
 use slots::{
     Accepts, Archetype, ArchetypePart, BoolWidth, Encoding, FloatWidth, InheritedRole, InputSlot,
-    InputSlotContract, Interface, OutputSlot, OutputSlotContract, Produces, Role, Shape,
+    InputSlotContract, Interface, OutputSlot, OutputSlotContract, Produces, Role, Storage,
     LeafType, SlotId,
 };
 use std::collections::HashSet;
@@ -139,7 +139,7 @@ fn input_slot(
             let (default, identity, editing_spec) = value_input_of_type(input_type)?;
             let contract = InputSlotContract::new(
                 id,
-                LeafType::storing(&encoding, Shape::Single),
+                LeafType::storing(&encoding, Storage::Value),
                 Accepts::only(encoding),
             );
             InputSlot {

@@ -128,7 +128,7 @@ pub struct ColumnsAdded {
 }
 
 /// An image of the colour kind the generic "any colour" input `input` is
-/// bound to, of its own shape and alpha, in whatever encoding its data
+/// bound to, of its own form and alpha, in whatever encoding its data
 /// carries (`Produces::AtRuntime`) rather than the one `input` received: a
 /// graph scene's image Output fed from its image Input through UiNodes that
 /// may convert what they pass on.

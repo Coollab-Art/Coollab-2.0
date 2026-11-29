@@ -17,7 +17,7 @@ use crate::table::HirRowCount;
 use crate::wgsl_composer::{ComposedShader, WgslComposer};
 use slots::prelude::IntegerValue;
 use slots::{
-    Bundle, BundleContract, Encoding, Member, OutputSlotContract, Produces, Role, Shape,
+    Bundle, BundleContract, Encoding, Member, OutputSlotContract, Produces, Role, Storage,
     LeafType, SlotId, SlotType, Table,
 };
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -104,7 +104,7 @@ pub(super) fn drawn_contract(
             let (id, role) = column_of(key)?;
             let contract = OutputSlotContract::column(
                 id,
-                LeafType::storing(encoding, Shape::Buffer),
+                LeafType::storing(encoding, Storage::Buffer),
                 Produces::Fixed(*encoding),
             );
             Ok(match role {

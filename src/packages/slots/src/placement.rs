@@ -190,7 +190,7 @@ mod tests {
     use super::*;
     use crate::{
         Accepts, BundleContract, Encoding, FloatWidth, InputSlot, InputSlotContract, Member,
-        OutputSlot, OutputSlotContract, Produces, Shape, LeafType, Table, ValueType,
+        OutputSlot, OutputSlotContract, Produces, LeafType, Table, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -280,7 +280,7 @@ mod tests {
         assert_eq!(
             placement.output_types,
             [Some(SlotType::Leaf(
-                LeafType::single(ValueType::Number).in_shape(Shape::Buffer)
+                LeafType::list(ValueType::Number)
             ))]
         );
     }

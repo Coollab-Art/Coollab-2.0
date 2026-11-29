@@ -133,7 +133,7 @@ mod tests {
     use coollab_formats::PlacedScene;
     use egui::ecolor;
     use runtime::SceneId;
-    use slots::{Shape, LeafType, ValueType};
+    use slots::{LeafType, ValueType};
     use strum::IntoEnumIterator;
     use utils::Clamped;
 
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn a_type_s_family_is_what_it_is_for() {
         let single = |kind| SlotType::Leaf(LeafType::single(kind));
-        let image = SlotType::Leaf(LeafType::single(ValueType::Number).in_shape(Shape::Image));
+        let image = SlotType::Leaf(LeafType::image(ValueType::Number));
         assert_eq!(Family::of(&image), Family::Images);
         assert_eq!(Family::of(&single(ValueType::Color)), Family::Images);
         assert_eq!(Family::of(&single(ValueType::Duration)), Family::Math);

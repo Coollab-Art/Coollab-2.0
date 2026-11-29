@@ -17,7 +17,7 @@ use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
     Accepts, Bundle, Conversion, InputSlotContract, Interface, Member, OutputSlotContract, Plug,
-    PlugEnd, PlugTo, ResolvedConversion, Shape, LeafType, SlotId, SlotPath, SlotType, plug,
+    PlugEnd, PlugTo, ResolvedConversion, Storage, LeafType, SlotId, SlotPath, SlotType, plug,
     refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -230,7 +230,7 @@ pub(super) fn converted_producer(
     path: &SlotPath,
 ) -> Result<(OutputPin<TypedAtConstruction>, Option<Error>)> {
     let unchanged = Ok((wire.producer.clone(), None));
-    let (Some(from_type), SlotType::Leaf(to_simple)) = (
+    let (Some(from_type), SlotType::Leaf(to_leaf)) = (
         wire.producer.data_type().as_slot().cloned(),
         target.slot_type,
     ) else {
@@ -238,7 +238,7 @@ pub(super) fn converted_producer(
     };
     // A column read row by row; or one plugged as it is, which is all
     // `plug` allows of a column.
-    if !matches!(to_simple.shape(), Shape::Single | Shape::Image) {
+    if !matches!(to_leaf.storage(), Ok(Storage::Value | Storage::Image)) {
         return unchanged;
     }
     let from = PlugEnd::of_output(&from_type, wire.from_contract.as_ref());
@@ -264,8 +264,8 @@ pub(super) fn converted_producer(
         return Ok((wire.producer.clone(), warning));
     }
     let conversion = offer.resolved(choice)?;
-    let converted = if to_simple.shape() == Shape::Image {
-        converted_image(graph, wire, conversion, to_simple, target)?
+    let converted = if to_leaf.is_stored_as(Storage::Image) {
+        converted_image(graph, wire, conversion, to_leaf, target)?
     } else {
         convert_with(
             graph,
@@ -284,23 +284,23 @@ fn converted_image(
     graph: &mut HirGraph,
     wire: &Wire,
     conversion: ResolvedConversion,
-    to_simple: &LeafType,
+    to_leaf: &LeafType,
     target: &Target,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let listed = target
         .accepts
         .as_ref()
-        .and_then(|accepts| accepts.listed(to_simple.kind()))
+        .and_then(|accepts| accepts.listed(to_leaf.kind()))
         .and_then(|listed| listed.first().copied());
     let encoding = match listed {
         Some(encoding) => encoding,
-        None => image_working_encoding(to_simple)?,
+        None => image_working_encoding(to_leaf)?,
     };
     convert_image_with(
         graph,
         wire.producer.clone(),
         conversion,
-        to_simple.clone(),
+        to_leaf.clone(),
         encoding,
     )
 }

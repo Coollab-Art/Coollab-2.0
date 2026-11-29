@@ -1,4 +1,4 @@
-use crate::{AlphaRemoval, Bound, Domain, EnumValueBridge, Shape, ValueType};
+use crate::{AlphaRemoval, Bound, Domain, EnumValueBridge, Storage, ValueType};
 use serde::{Deserialize, Serialize};
 use std::mem::discriminant;
 use utils::{FloatBits, Result, internal_error, user_error};
@@ -264,9 +264,9 @@ pub struct Offer {
     alpha_removal: Option<AlphaRemoval>,
     /// The target's domain, where what arrives can leave it.
     fit_into: Option<Domain>,
-    /// The target's kind and shape (a single value or an image); `None` for
+    /// The target's kind and storage (a single value or an image); `None` for
     /// a Bundle, which converts nothing.
-    target: Option<(ValueType, Shape)>,
+    target: Option<(ValueType, Storage)>,
 }
 
 /// The conversion a wire applies, from what is stored on it.
@@ -292,7 +292,7 @@ impl Offer {
         kind: Option<KindStep>,
         alpha_removal: Option<AlphaRemoval>,
         fit_into: Option<Domain>,
-        target: (ValueType, Shape),
+        target: (ValueType, Storage),
     ) -> Self {
         Self {
             kind,
@@ -397,7 +397,7 @@ impl Offer {
     /// and its own way of showing `Radiance` as a `Color` (the default
     /// reading), which its encoding conversion applies.
     pub fn is_implicit(&self, choice: &Conversion) -> bool {
-        let into_image = matches!(self.target, Some((_, Shape::Image)));
+        let into_image = matches!(self.target, Some((_, Storage::Image)));
         let alpha_is_implicit = if into_image {
             choice.alpha.is_none()
         } else {
@@ -786,7 +786,7 @@ mod tests {
             ))),
             None,
             None,
-            (ValueType::Integer, Shape::Single),
+            (ValueType::Integer, Storage::Value),
         )
     }
 
@@ -810,7 +810,7 @@ mod tests {
 
     #[test]
     fn a_wrap_falls_back_into_a_domain_open_at_one_end() {
-        let into = |domain| Offer::new(None, None, Some(domain), (ValueType::Number, Shape::Single));
+        let into = |domain| Offer::new(None, None, Some(domain), (ValueType::Number, Storage::Value));
         let wrap = Conversion {
             domain: Some(DomainFit::Wrap),
             ..Conversion::default()
@@ -827,26 +827,26 @@ mod tests {
     /// itself.
     #[test]
     fn the_input_s_own_alpha_removal_is_applied_unless_another_is_chosen() {
-        let offer = |shape| {
+        let offer = |storage| {
             Offer::new(
                 None,
                 Some(AlphaRemoval::Drop),
                 None,
-                (ValueType::Color, shape),
+                (ValueType::Color, storage),
             )
         };
         let default = Conversion::default();
         assert_eq!(
-            offer(Shape::Single).resolved(&default).unwrap().alpha,
+            offer(Storage::Value).resolved(&default).unwrap().alpha,
             Some(AlphaRemoval::Drop)
         );
-        assert!(!offer(Shape::Single).is_implicit(&default));
-        assert!(offer(Shape::Image).is_implicit(&default));
+        assert!(!offer(Storage::Value).is_implicit(&default));
+        assert!(offer(Storage::Image).is_implicit(&default));
         let over_black = Conversion {
             alpha: Some(AlphaRemoval::default()),
             ..default
         };
-        assert!(!offer(Shape::Image).is_implicit(&over_black));
+        assert!(!offer(Storage::Image).is_implicit(&over_black));
     }
 
     /// A wire's conversion is saved in a project: its form must not move.
@@ -883,20 +883,20 @@ mod tests {
     #[test]
     fn radiance_is_shown_as_its_reader_declares_unless_the_wire_chooses() {
         use crate::{Plug, PlugEnd, PlugTo, LeafType, SlotType, plug};
-        let offer = |shape: Shape, radiance_to_color| {
-            let shaped = |kind| SlotType::Leaf(LeafType::shaped(kind, shape));
-            let to = shaped(ValueType::Color);
+        let offer = |storage: Storage, radiance_to_color| {
+            let stored = |kind| SlotType::Leaf(LeafType::stored(kind, storage));
+            let to = stored(ValueType::Color);
             let reader = PlugTo {
                 radiance_to_color,
                 ..PlugTo::new(&to)
             };
-            let Plug::Allowed(offer) = plug(PlugEnd::new(&shaped(ValueType::Radiance)), reader)
+            let Plug::Allowed(offer) = plug(PlugEnd::new(&stored(ValueType::Radiance)), reader)
             else {
                 panic!("`Radiance` plugs into a `Color`");
             };
             offer
         };
-        let clamping = offer(Shape::Image, RadianceToColor::Clamp);
+        let clamping = offer(Storage::Image, RadianceToColor::Clamp);
         let default = clamping.default_choice();
         assert_eq!(
             clamping.resolved(&default).unwrap().radiance_to_color(),
@@ -908,7 +908,7 @@ mod tests {
             ..default
         };
         assert!(!clamping.is_implicit(&tonemap), "the wire's own choice");
-        let into_a_value = offer(Shape::Single, RadianceToColor::Tonemap);
+        let into_a_value = offer(Storage::Value, RadianceToColor::Tonemap);
         assert!(
             !into_a_value.is_implicit(&into_a_value.default_choice()),
             "a value carries no encoding to convert"

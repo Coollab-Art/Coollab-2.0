@@ -4,7 +4,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
-use slots::{Encoding, Produces, Shape, LeafType, SlotType};
+use slots::{Encoding, Produces, Storage, LeafType, SlotType};
 use utils::Result;
 
 /// A `size`-sized image of one `value`, stored in `encoding`, which is of the
@@ -29,7 +29,7 @@ impl HirFlatImage {
                 "value",
                 DataType::Slot(SlotType::Leaf(LeafType::storing(
                     &encoding,
-                    Shape::Single,
+                    Storage::Value,
                 ))),
             )
             .with_part_accepts(slots::Accepts::of_cpu_value(encoding.kind())),

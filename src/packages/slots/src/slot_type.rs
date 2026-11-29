@@ -1,11 +1,12 @@
-use crate::{AlphaEncoding, Encoding, Role, SlotId};
+use crate::{AlphaEncoding, Domain, Encoding, Role, SlotId};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
-use utils::{Result, first_duplicate, user_error};
+use utils::{Result, first_duplicate, unsupported_error, user_error};
 
-/// What a slot holds: one kind of value, shaped and wrapped, or a Bundle of
+/// What a slot holds: one kind of value in a form, wrapped, or a Bundle of
 /// named members. See `247-Slot Types.md`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum SlotType {
@@ -13,14 +14,15 @@ pub enum SlotType {
     Bundle { bundle: Bundle, optional: bool },
 }
 
-/// A kind, a shape, and the wrappers as flags so they never nest. Built
+/// A kind, a form, and the wrappers as flags so they never nest. Built
 /// through [`LeafType::new`], which refuses the combinations the fields
-/// alone allow, so every `LeafType` is valid.
+/// alone allow, so every `LeafType` is valid. A function's kind is its
+/// output's.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(try_from = "LeafTypeParts", into = "LeafTypeParts")]
 pub struct LeafType {
     kind: ValueType,
-    shape: Shape,
+    form: Form,
     wrappers: Wrappers,
 }
 
@@ -35,12 +37,14 @@ pub struct Wrappers {
     pub optional: bool,
 }
 
-/// A slot's meaning, regardless of how many values it holds (its shape) or
-/// how they are stored (its encoding).
+/// A slot's meaning, regardless of its form (one value, a function of
+/// parameters, a list) or how it is stored (its encoding).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter)]
 pub enum ValueType {
     Number,
     Integer,
+    /// A position in a `List`: a whole number, never negative.
+    Index,
     /// A number in [0, 1].
     Normalized,
     /// A number in [-1, 1].
@@ -92,18 +96,60 @@ pub enum ValueType {
     Matrix4,
 }
 
-/// How many values a slot holds, laid out how.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
-pub enum Shape {
-    #[default]
-    Single,
-    Buffer,
-    Image,
-    Volume,
+/// What a leaf's values are a function of. Never storage: the runtime's
+/// [`Storage`] derives from it, and only the runtime names it.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum Form {
+    /// One value.
+    Value,
+    /// A value for each value of its parameters, in order: an image is a
+    /// function of a `Position2D`.
+    Function { parameters: Cow<'static, [Parameter]> },
+    /// A value for each `Index` of a dynamic count.
+    List,
 }
 
-/// Named members produced and requested together. It has no shape, alpha
-/// or infinity of its own: a Bundle of shaped members is how one is shaped.
+/// A parameter of a [`Form::Function`]: named, of a type, in a range.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct Parameter {
+    /// A [`SlotId`]'s spelling, checked when read.
+    pub id: Cow<'static, str>,
+    #[serde(rename = "type")]
+    pub value_type: ValueType,
+    /// The values it ranges over, its extent; `None`: its type's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<Domain>,
+}
+
+/// How the runtime stores a leaf's values, derived from its form
+/// ([`LeafType::storage`]).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Storage {
+    Value,
+    /// A function of a `Position2D`.
+    Image,
+    /// A function of a `Position3D`.
+    Volume,
+    /// A `List`.
+    Buffer,
+}
+
+/// An image's one parameter.
+const POSITION_2D: &[Parameter] = &[Parameter {
+    id: Cow::Borrowed("position"),
+    value_type: ValueType::Position2D,
+    range: None,
+}];
+
+/// A volume's one parameter.
+const POSITION_3D: &[Parameter] = &[Parameter {
+    id: Cow::Borrowed("position"),
+    value_type: ValueType::Position3D,
+    range: None,
+}];
+
+/// Named members produced and requested together. It has no form, alpha
+/// or infinity of its own: a Bundle of Lists sharing an extent is a Table.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(try_from = "BundleParts", into = "BundleParts")]
 pub struct Bundle {
@@ -146,14 +192,14 @@ impl SlotType {
         SlotType::Leaf(LeafType::image(kind))
     }
 
-    /// A column of `kind`: a buffer of its values, with no wrapper.
+    /// A column of `kind`: a `List` of its values, with no wrapper.
     pub const fn column_of(kind: ValueType) -> Self {
-        SlotType::Leaf(LeafType::shaped(kind, Shape::Buffer))
+        SlotType::Leaf(LeafType::list(kind))
     }
 
     /// A column of values stored as `element`: of its kind, with alpha where it has one.
     pub fn column_holding(element: &Encoding) -> Self {
-        SlotType::Leaf(LeafType::storing(element, Shape::Buffer))
+        SlotType::Leaf(LeafType::storing(element, Storage::Buffer))
     }
 
     pub fn bundle(bundle: impl Into<Bundle>) -> Self {
@@ -163,24 +209,23 @@ impl SlotType {
         }
     }
 
-    /// The kind of a single value, wrapped or not; `None` for a shaped type
-    /// or a Bundle.
+    /// The kind of a single value, wrapped or not; `None` for a function, a
+    /// list or a Bundle.
     pub fn single_kind(&self) -> Option<&ValueType> {
         self.as_leaf()
-            .filter(|leaf| leaf.shape() == Shape::Single)
+            .filter(|leaf| *leaf.form() == Form::Value)
             .map(LeafType::kind)
     }
 
-    /// The type of a column (a buffer); `None` for any other type.
+    /// The type of a column (a `List`); `None` for any other type.
     pub fn column_type(&self) -> Option<&LeafType> {
-        self.as_leaf()
-            .filter(|leaf| leaf.shape() == Shape::Buffer)
+        self.as_leaf().filter(|leaf| *leaf.form() == Form::List)
     }
 
-    /// Of any kind, wrapped or not.
+    /// A function of a `Position2D`, of any kind, wrapped or not.
     pub fn is_image(&self) -> bool {
         self.as_leaf()
-            .is_some_and(|leaf| leaf.shape() == Shape::Image)
+            .is_some_and(|leaf| leaf.is_stored_as(Storage::Image))
     }
 
     /// A single Event, wrapped or not.
@@ -690,7 +735,8 @@ impl Default for Wrappers {
     }
 }
 
-/// For a user: `optional Image<Color with alpha>`.
+/// For a user: `optional Position 2D -> Color with alpha`, `List<Number>`,
+/// `(Color, Color) -> Color`.
 impl fmt::Display for SlotType {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (optional, described) = match self {
@@ -703,9 +749,19 @@ impl fmt::Display for SlotType {
                 if wrappers.maybe_infinite {
                     element += " or infinity";
                 }
-                let described = match leaf.shape() {
-                    Shape::Single => element,
-                    shape => format!("{shape:?}<{element}>"),
+                let described = match leaf.form() {
+                    Form::Value => element,
+                    Form::List => format!("List<{element}>"),
+                    Form::Function { parameters } => {
+                        let labels: Vec<&str> = parameters
+                            .iter()
+                            .map(|parameter| parameter.value_type.label())
+                            .collect();
+                        match labels[..] {
+                            [one] => format!("{one} -> {element}"),
+                            _ => format!("({}) -> {element}", labels.join(", ")),
+                        }
+                    }
                 };
                 (wrappers.optional, described)
             }
@@ -740,43 +796,74 @@ impl LeafType {
     /// `Radiance` with alpha, the widest colour kind, which every colour
     /// image is a subtype of: what an image of any colour is declared until
     /// a placement binds it.
-    pub const RADIANCE_IMAGE: LeafType = LeafType::image(ValueType::Radiance).with_alpha();
+    pub const RADIANCE_IMAGE: LeafType = LeafType::stored_with_alpha(ValueType::Radiance, Storage::Image);
     /// `Color`s with alpha: what an ISF reads and shows.
-    pub const COLOR_IMAGE: LeafType = LeafType::image(ValueType::Color).with_alpha();
+    pub const COLOR_IMAGE: LeafType = LeafType::stored_with_alpha(ValueType::Color, Storage::Image);
 
-    pub fn new(kind: ValueType, shape: Shape, wrappers: Wrappers) -> Result<Self> {
+    /// Errors on an infinite kind that is not numeric, or a function's
+    /// parameter whose id breaks the [`SlotId`] convention, or two sharing
+    /// one id.
+    pub fn new(kind: ValueType, form: Form, wrappers: Wrappers) -> Result<Self> {
         if wrappers.maybe_infinite && !kind.is_numeric() {
             return Err(user_error!("{kind:?} cannot be infinite"));
         }
+        if let Form::Function { parameters } = &form {
+            for parameter in parameters.iter() {
+                SlotId::new(parameter.id.as_ref())?;
+            }
+            if let Some(duplicate) = first_duplicate(parameters.iter().map(|parameter| &parameter.id)) {
+                return Err(user_error!("two parameters of a function have the id `{duplicate}`"));
+            }
+        }
         Ok(Self {
             kind,
-            shape,
+            form,
             wrappers,
         })
     }
 
     pub const fn single(kind: ValueType) -> Self {
-        Self::shaped(kind, Shape::Single)
+        Self::stored(kind, Storage::Value)
     }
 
+    /// A function of a `Position2D` giving `kind`.
     pub const fn image(kind: ValueType) -> Self {
-        Self::shaped(kind, Shape::Image)
+        Self::stored(kind, Storage::Image)
     }
 
-    /// `kind` in `shape`, with no wrapper: always valid, since only infinity
-    /// is refused to some kinds.
-    pub const fn shaped(kind: ValueType, shape: Shape) -> Self {
+    /// [`Self::stored`] with alpha, for a constant: `with_alpha` is no const
+    /// fn, since it drops the wrappers it replaces.
+    pub const fn stored_with_alpha(kind: ValueType, storage: Storage) -> Self {
         Self {
             kind,
-            shape,
+            form: Form::of_storage(storage),
+            wrappers: Wrappers {
+                with_alpha: true,
+                maybe_infinite: false,
+                optional: false,
+            },
+        }
+    }
+
+    /// A `List` of `kind`.
+    pub const fn list(kind: ValueType) -> Self {
+        Self::stored(kind, Storage::Buffer)
+    }
+
+    /// `kind` in the form `storage` stores, with no wrapper: always valid,
+    /// since only infinity is refused to some kinds.
+    pub const fn stored(kind: ValueType, storage: Storage) -> Self {
+        Self {
+            kind,
+            form: Form::of_storage(storage),
             wrappers: Wrappers::NONE,
         }
     }
 
-    /// `shape` values of the kind `encoding` stores, with alpha where it
-    /// stores one: the type whose values it holds exactly.
-    pub fn storing(encoding: &Encoding, shape: Shape) -> Self {
-        let leaf = Self::shaped(encoding.kind(), shape);
+    /// Values of the kind `encoding` stores, as `storage` stores them, with
+    /// alpha where it stores one: the type whose values it holds exactly.
+    pub fn storing(encoding: &Encoding, storage: Storage) -> Self {
+        let leaf = Self::stored(encoding.kind(), storage);
         if encoding.has_alpha() {
             leaf.with_alpha()
         } else {
@@ -794,22 +881,21 @@ impl LeafType {
         }
     }
 
-    pub const fn with_alpha(self) -> Self {
+    pub fn with_alpha(self) -> Self {
         Self {
             wrappers: Wrappers {
                 with_alpha: true,
-                maybe_infinite: self.wrappers.maybe_infinite,
-                optional: self.wrappers.optional,
+                ..self.wrappers
             },
             ..self
         }
     }
 
-    /// The same values, shaped as `shape`: one value a column holds per row
-    /// is its type in `Shape::Single`. Always valid, the shape refusing no
+    /// The same kind and wrappers in `form`: one value a column holds per
+    /// row is its type in `Form::Value`. Always valid, the form refusing no
     /// kind or wrapper.
-    pub const fn in_shape(self, shape: Shape) -> Self {
-        Self { shape, ..self }
+    pub fn in_form(self, form: Form) -> Self {
+        Self { form, ..self }
     }
 
     pub fn allowing_infinity(self) -> Result<Self> {
@@ -817,7 +903,7 @@ impl LeafType {
             maybe_infinite: true,
             ..self.wrappers
         };
-        Self::new(self.kind, self.shape, wrappers)
+        Self::new(self.kind, self.form, wrappers)
     }
 
     pub fn optional(self) -> Self {
@@ -837,17 +923,42 @@ impl LeafType {
         &self.kind
     }
 
-    pub fn shape(&self) -> Shape {
-        self.shape
+    pub fn form(&self) -> &Form {
+        &self.form
+    }
+
+    /// How the runtime stores these values. Errors on a function of other
+    /// parameters than one `Position2D` or one `Position3D`: no runtime pin
+    /// stores one before it is baked.
+    pub fn storage(&self) -> Result<Storage> {
+        match &self.form {
+            Form::Value => Ok(Storage::Value),
+            Form::List => Ok(Storage::Buffer),
+            Form::Function { parameters } => match parameters.as_ref() {
+                [only] if only.value_type == ValueType::Position2D => Ok(Storage::Image),
+                [only] if only.value_type == ValueType::Position3D => Ok(Storage::Volume),
+                _ => Err(unsupported_error!(
+                    "storing a {}, which is a function of other parameters than one position",
+                    SlotType::Leaf(self.clone())
+                )),
+            },
+        }
+    }
+
+    /// Stored as `storage`: never for a function no runtime pin stores.
+    pub fn is_stored_as(&self, storage: Storage) -> bool {
+        self.storage().is_ok_and(|stored| stored == storage)
     }
 
     pub fn wrappers(&self) -> Wrappers {
         self.wrappers
     }
 
+    /// Wrappers only added, a subkind, and a form fitting the other's
+    /// ([`Form::fits_into`]): a function's kind is its output, covariant.
     pub fn is_subtype_of(&self, other: &LeafType) -> bool {
         let (wrappers, others) = (self.wrappers, other.wrappers);
-        self.shape.fits_into(other.shape)
+        self.form.fits_into(&other.form)
             && (!wrappers.optional || others.optional)
             && (!wrappers.with_alpha || others.with_alpha)
             && (!wrappers.maybe_infinite || others.maybe_infinite)
@@ -861,22 +972,56 @@ impl From<LeafType> for SlotType {
     }
 }
 
-impl Shape {
-    /// The same shape, or a single value into an image (a constant image).
-    pub fn fits_into(self, other: Shape) -> bool {
-        self == other || (self == Shape::Single && other == Shape::Image)
+impl Form {
+    /// The form `storage` stores.
+    pub const fn of_storage(storage: Storage) -> Self {
+        match storage {
+            Storage::Value => Form::Value,
+            Storage::Image => Form::Function {
+                parameters: Cow::Borrowed(POSITION_2D),
+            },
+            Storage::Volume => Form::Function {
+                parameters: Cow::Borrowed(POSITION_3D),
+            },
+            Storage::Buffer => Form::List,
+        }
+    }
+
+    /// The same form, or a single value into a function (a constant
+    /// function: a constant image). A function into one of as many
+    /// parameters, each of the other's a subkind of its own, in order -
+    /// contravariant, since the other's caller passes them. Never a list
+    /// from another form, nor into one.
+    pub fn fits_into(&self, other: &Form) -> bool {
+        match (self, other) {
+            (Form::Value, Form::Value | Form::Function { .. }) | (Form::List, Form::List) => true,
+            (
+                Form::Function { parameters },
+                Form::Function {
+                    parameters: others,
+                },
+            ) => {
+                parameters.len() == others.len()
+                    && parameters
+                        .iter()
+                        .zip(others.iter())
+                        .all(|(own, passed)| passed.value_type.is_subkind_of(&own.value_type))
+            }
+            (Form::Value | Form::Function { .. }, Form::List)
+            | (Form::Function { .. } | Form::List, Form::Value)
+            | (Form::List, Form::Function { .. }) => false,
+        }
     }
 }
 
 impl Bundle {
-    /// `shared_extent`: the shaped members share one extent (one length, one
-    /// size), as a Table's columns or a material map's images do, so they
-    /// share one shape; its single members apply to the whole Bundle. Errors
-    /// on no member - but for a Table of none sharing an extent, which every
-    /// Table is a subtype of: a generic input's bound
+    /// `shared_extent`: the members that are no single value share one
+    /// extent (one count, one size), as a Table's Lists or a material map's
+    /// images do, so they share one form; its single members apply to the
+    /// whole Bundle. Errors on no member - but for a Table of none sharing
+    /// an extent, which every Table is a subtype of: a generic input's bound
     /// (`InputSlotContract::generic`) - two with one id, two playing one
-    /// archetype part, or shaped members of several shapes sharing an
-    /// extent.
+    /// archetype part, or members of several forms sharing an extent.
     pub fn new(members: Vec<Member>, shared_extent: bool) -> Result<Self> {
         if members.is_empty() && !shared_extent {
             return Err(user_error!("a Bundle has no member"));
@@ -894,16 +1039,16 @@ impl Bundle {
             return Err(user_error!("two members of a Bundle play {part}"));
         }
         if shared_extent {
-            let mut shapes = members
+            let mut forms = members
                 .iter()
                 .filter_map(|member| member.slot_type.as_leaf())
-                .map(LeafType::shape)
-                .filter(|shape| *shape != Shape::Single);
-            if let Some(first) = shapes.next()
-                && shapes.any(|shape| shape != first)
+                .map(LeafType::form)
+                .filter(|form| **form != Form::Value);
+            if let Some(first) = forms.next()
+                && forms.any(|form| form != first)
             {
                 return Err(user_error!(
-                    "the members of a Bundle sharing one extent have several shapes"
+                    "the members of a Bundle sharing one extent have several forms"
                 ));
             }
         }
@@ -990,6 +1135,7 @@ impl ValueType {
         match self {
             ValueType::Number => "Number",
             ValueType::Integer => "Integer",
+            ValueType::Index => "Index",
             ValueType::Normalized => "Normalized",
             ValueType::SignedNormalized => "Signed Normalized",
             ValueType::Bool => "Bool",
@@ -1034,6 +1180,7 @@ impl ValueType {
         match self {
             ValueType::Number => "number",
             ValueType::Integer => "integer",
+            ValueType::Index => "index",
             ValueType::Normalized => "normalized",
             ValueType::SignedNormalized => "signed_normalized",
             ValueType::Bool => "bool",
@@ -1105,6 +1252,7 @@ impl ValueType {
             | ValueType::Size2D => false,
             ValueType::Number
             | ValueType::Integer
+            | ValueType::Index
             | ValueType::Normalized
             | ValueType::SignedNormalized
             | ValueType::Bool
@@ -1146,6 +1294,7 @@ impl ValueType {
         matches!(
             self,
             ValueType::Integer
+                | ValueType::Index
                 | ValueType::IntVector2
                 | ValueType::IntVector3
                 | ValueType::IntVector4
@@ -1159,6 +1308,7 @@ impl ValueType {
         match self {
             ValueType::Number
             | ValueType::Integer
+            | ValueType::Index
             | ValueType::Normalized
             | ValueType::SignedNormalized
             | ValueType::Bool
@@ -1210,6 +1360,7 @@ impl ValueType {
 fn superkinds(kind: ValueType) -> &'static [ValueType] {
     match kind {
         // False 0, true 1: black or white once a colour (`292-Bool Wires.md`).
+        ValueType::Index => &[ValueType::Integer],
         ValueType::Integer | ValueType::Bool => &[ValueType::Number],
         // `Normalized` is no subkind of `Number` (two readings: as is,
         // remapped), so it lists `Color` itself rather than reaching it
@@ -1249,12 +1400,17 @@ fn superkinds(kind: ValueType) -> &'static [ValueType] {
     }
 }
 
-/// The serialized form, checked by [`LeafType::new`] when read.
+/// The serialized form, checked by [`LeafType::new`] when read: a single
+/// value by default, a function when it lists `parameters`, a `List` when
+/// `list` is set - an image is `{kind: "Color", parameters: [{id:
+/// "position", type: "Position2D"}]}`.
 #[derive(Serialize, Deserialize)]
 struct LeafTypeParts {
     kind: ValueType,
-    #[serde(default)]
-    shape: Shape,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parameters: Option<Vec<Parameter>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    list: bool,
     #[serde(flatten)]
     wrappers: Wrappers,
 }
@@ -1262,15 +1418,33 @@ struct LeafTypeParts {
 impl TryFrom<LeafTypeParts> for LeafType {
     type Error = utils::Error;
     fn try_from(parts: LeafTypeParts) -> Result<Self> {
-        LeafType::new(parts.kind, parts.shape, parts.wrappers)
+        let form = match (parts.parameters, parts.list) {
+            (None, false) => Form::Value,
+            (None, true) => Form::List,
+            (Some(parameters), false) => Form::Function {
+                parameters: parameters.into(),
+            },
+            (Some(_), true) => {
+                return Err(user_error!(
+                    "a type is a function of parameters or a list, never both"
+                ));
+            }
+        };
+        LeafType::new(parts.kind, form, parts.wrappers)
     }
 }
 
 impl From<LeafType> for LeafTypeParts {
     fn from(leaf: LeafType) -> Self {
+        let (parameters, list) = match leaf.form {
+            Form::Value => (None, false),
+            Form::List => (None, true),
+            Form::Function { parameters } => (Some(parameters.into_owned()), false),
+        };
         Self {
             kind: leaf.kind,
-            shape: leaf.shape,
+            parameters,
+            list,
             wrappers: leaf.wrappers,
         }
     }
@@ -1322,8 +1496,7 @@ mod tests {
     }
 
     fn column(id: &str, kind: ValueType, role: Option<Role>) -> Member {
-        let buffer = LeafType::new(kind, Shape::Buffer, Wrappers::default()).unwrap();
-        member(id, SlotType::Leaf(buffer), role)
+        member(id, SlotType::Leaf(LeafType::list(kind)), role)
     }
 
     fn position() -> Option<Role> {
@@ -1599,21 +1772,136 @@ mod tests {
     }
 
     #[test]
-    fn a_single_value_is_a_constant_image_but_an_image_is_no_single_value() {
+    fn a_single_value_is_a_constant_function_but_never_a_list() {
         let color = single(ValueType::Color);
         let image = LeafType::image(ValueType::Color);
-        let buffer = LeafType::new(ValueType::Color, Shape::Buffer, Wrappers::default()).unwrap();
+        let list = LeafType::list(ValueType::Color);
         assert!(color.is_subtype_of(&image));
         assert!(!image.is_subtype_of(&color));
-        assert!(!color.is_subtype_of(&buffer));
+        assert!(!color.is_subtype_of(&list));
+        assert!(!list.is_subtype_of(&color));
+        assert!(!list.is_subtype_of(&image));
+        assert!(!image.is_subtype_of(&list));
+    }
+
+    fn function_of(parameters: &[ValueType], kind: ValueType) -> LeafType {
+        let parameters: Vec<Parameter> = parameters
+            .iter()
+            .enumerate()
+            .map(|(index, value_type)| Parameter {
+                id: format!("p{index}").into(),
+                value_type: *value_type,
+                range: None,
+            })
+            .collect();
+        LeafType::new(
+            kind,
+            Form::Function {
+                parameters: parameters.into(),
+            },
+            Wrappers::NONE,
+        )
+        .unwrap()
+    }
+
+    /// Covariant in its output: a function giving `Color`s is one giving
+    /// `Radiance`, never the reverse.
+    #[test]
+    fn a_function_is_covariant_in_its_output() {
+        let color = LeafType::image(ValueType::Color);
+        let radiance = LeafType::image(ValueType::Radiance);
+        assert!(color.is_subtype_of(&radiance));
+        assert!(!radiance.is_subtype_of(&color));
+    }
+
+    /// Contravariant in its parameters: a function of a `Number` takes the
+    /// `Integer` a caller of a function of an `Integer` passes, never the
+    /// reverse.
+    #[test]
+    fn a_function_is_contravariant_in_its_parameters() {
+        let of_number = function_of(&[ValueType::Number], ValueType::Color);
+        let of_integer = function_of(&[ValueType::Integer], ValueType::Color);
+        assert!(of_number.is_subtype_of(&of_integer));
+        assert!(!of_integer.is_subtype_of(&of_number));
+    }
+
+    #[test]
+    fn a_function_of_another_arity_does_not_fit() {
+        let of_one = function_of(&[ValueType::Color], ValueType::Color);
+        let of_two = function_of(&[ValueType::Color, ValueType::Color], ValueType::Color);
+        assert!(!of_one.is_subtype_of(&of_two));
+        assert!(!of_two.is_subtype_of(&of_one));
+    }
+
+    #[test]
+    fn a_list_is_covariant_in_its_elements() {
+        let normalized = LeafType::list(ValueType::Normalized);
+        let colors = LeafType::list(ValueType::Color);
+        assert!(normalized.is_subtype_of(&colors));
+        assert!(!colors.is_subtype_of(&normalized));
+    }
+
+    #[test]
+    fn only_a_function_of_one_position_is_stored() {
+        assert_eq!(single(ValueType::Color).storage().unwrap(), Storage::Value);
+        assert_eq!(LeafType::image(ValueType::Color).storage().unwrap(), Storage::Image);
+        assert_eq!(
+            LeafType::stored(ValueType::Number, Storage::Volume).storage().unwrap(),
+            Storage::Volume
+        );
+        assert_eq!(LeafType::list(ValueType::Number).storage().unwrap(), Storage::Buffer);
+        assert!(function_of(&[ValueType::Number], ValueType::Number).storage().is_err());
+        assert!(
+            function_of(&[ValueType::Position2D, ValueType::Position2D], ValueType::Number)
+                .storage()
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_function_type_reads_as_arrows() {
+        let image = SlotType::Leaf(LeafType::image(ValueType::Color));
+        assert!(image.to_string().contains("->"));
+        let blend = SlotType::Leaf(function_of(
+            &[ValueType::Color, ValueType::Color],
+            ValueType::Color,
+        ));
+        assert!(blend.to_string().starts_with('('));
+        assert!(SlotType::column_of(ValueType::Number).to_string().starts_with("List"));
     }
 
     #[test]
     fn a_leaf_type_read_from_json_is_checked() {
-        let image = serde_json::json!({"kind": "Color", "shape": "Image", "with_alpha": true});
-        assert!(serde_json::from_value::<LeafType>(image).is_ok());
+        let image = serde_json::json!({
+            "kind": "Color",
+            "parameters": [{"id": "position", "type": "Position2D"}],
+            "with_alpha": true,
+        });
+        assert_eq!(
+            serde_json::from_value::<LeafType>(image).unwrap(),
+            LeafType::COLOR_IMAGE
+        );
         let infinite_text = serde_json::json!({"kind": "Text", "maybe_infinite": true});
         assert!(serde_json::from_value::<LeafType>(infinite_text).is_err());
+        let both = serde_json::json!({"kind": "Color", "parameters": [], "list": true});
+        assert!(serde_json::from_value::<LeafType>(both).is_err());
+        let bad_id = serde_json::json!({
+            "kind": "Color",
+            "parameters": [{"id": "Not Snake", "type": "Position2D"}],
+        });
+        assert!(serde_json::from_value::<LeafType>(bad_id).is_err());
+    }
+
+    #[test]
+    fn a_leaf_type_writes_what_it_reads() {
+        for leaf in [
+            LeafType::COLOR_IMAGE,
+            LeafType::list(ValueType::Index),
+            single(ValueType::Number).optional(),
+        ] {
+            let written = serde_json::to_value(&leaf).unwrap();
+            assert_eq!(serde_json::from_value::<LeafType>(written).unwrap(), leaf);
+        }
     }
 
     /// What it writes, it parses back, members and all; a path naming an id

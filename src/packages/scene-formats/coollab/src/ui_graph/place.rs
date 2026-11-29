@@ -16,7 +16,7 @@ use compiler::{BoundFunction, BoundSlots, convert_implicitly};
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scenes, SceneId};
-use slots::{Accepts, BoundTypes, Interface, Placement, Shape, SlotId, SlotPath};
+use slots::{Accepts, BoundTypes, Interface, Placement, Storage, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
@@ -227,7 +227,7 @@ impl<'a> SceneLowering<'a> {
         };
         let interface = interface_of(&self.ui_node(index)?.kind, self.scenes)?;
         let accepts = match output.slot_type.as_leaf() {
-            Some(leaf) if leaf.shape() == Shape::Image => {
+            Some(leaf) if leaf.is_stored_as(Storage::Image) => {
                 Some(Accepts::only(image_working_encoding(leaf)?))
             }
             _ => None,

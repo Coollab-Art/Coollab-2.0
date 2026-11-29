@@ -1005,7 +1005,7 @@ fn bindings_of_ids_ending_in_a_digit_are_bound_by_their_written_names() {
     let declared: Vec<DeclaredInput> = serde_json::from_str(
             r#"[
                 {"id": "scale2", "type": {"kind": "Number"}, "default": 1.0},
-                {"id": "texture2", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}
+                {"id": "texture2", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}
             ]"#,
         )
         .unwrap();

@@ -6,7 +6,7 @@
 use compiler::particles::{Field, ReflectedRule, StageKind};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
-use slots::{Archetype, ArchetypePart, ElementRole, Interface, Role, Shape, SlotType, ValueType};
+use slots::{Archetype, ArchetypePart, ElementRole, Interface, Role, Storage, SlotType, ValueType};
 
 /// What an entry works on: the menu's tabs on the left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::EnumIter)]
@@ -110,7 +110,7 @@ impl MainTab {
             SlotType::Bundle { .. } => return MainTab::Tables,
             SlotType::Leaf(leaf) => leaf,
         };
-        if leaf.shape() == Shape::Image {
+        if leaf.is_stored_as(Storage::Image) {
             return MainTab::Images;
         }
         match leaf.kind() {
@@ -120,6 +120,7 @@ impl MainTab {
             ValueType::Bool
             | ValueType::Number
             | ValueType::Integer
+            | ValueType::Index
             | ValueType::Normalized
             | ValueType::SignedNormalized
             | ValueType::Angle
@@ -655,7 +656,7 @@ fn init() -> InitOut { return InitOut(vec4(1.0), Vec(0.1), 0.0); }
     fn images_and_single_colours_go_in_images_numbers_in_math() {
         let number = LeafType::single(ValueType::Number);
         assert_eq!(
-            MainTab::of(&SlotType::Leaf(number.clone().in_shape(Shape::Image))),
+            MainTab::of(&SlotType::Leaf(LeafType::image(ValueType::Number))),
             MainTab::Images
         );
         assert_eq!(

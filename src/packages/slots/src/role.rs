@@ -1,5 +1,5 @@
 use crate::{
-    BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, Shape, LeafType, SlotId,
+    BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, Form, LeafType, SlotId, Storage,
     SlotType, TimeEncoding, ValueType,
 };
 use serde::{Deserialize, Serialize};
@@ -229,7 +229,7 @@ impl Role {
         let Some(leaf) = slot_type.as_leaf() else {
             return false;
         };
-        let single = |kind: ValueType| leaf.shape() == Shape::Single && *leaf.kind() == kind;
+        let single = |kind: ValueType| *leaf.form() == Form::Value && *leaf.kind() == kind;
         match self {
             Role::Inherited(role) => role
                 .slot_type()
@@ -239,14 +239,14 @@ impl Role {
             Role::RequestExit | Role::Finished => single(ValueType::Event),
             Role::Intensity => single(ValueType::Normalized),
             Role::Mask => {
-                leaf.shape() == Shape::Image
+                leaf.is_stored_as(Storage::Image)
                     && *leaf.kind() == ValueType::Normalized
                     && leaf.wrappers().optional
             }
             Role::SurfaceNormal => *leaf.kind() == ValueType::Direction3D,
             Role::MotionVectors => *leaf.kind() == ValueType::Displacement2D,
             Role::Channel(_) => {
-                matches!(leaf.shape(), Shape::Buffer | Shape::Single)
+                matches!(leaf.form(), Form::List | Form::Value)
                     && *leaf.kind() == ValueType::Number
             }
             Role::Archetype(_) | Role::Element(_) => true,

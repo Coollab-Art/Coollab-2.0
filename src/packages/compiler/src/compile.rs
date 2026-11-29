@@ -11,7 +11,7 @@ use runtime::operations::prelude::{
 };
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
-    ColorParts, ColorSpace, InheritedRole, NormalizedWidth, Part, RadianceToColor, Shape,
+    ColorParts, ColorSpace, InheritedRole, NormalizedWidth, Part, RadianceToColor, Storage,
     LeafType, SlotType,
 };
 use tasks::TaskContext;
@@ -156,7 +156,7 @@ fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
         Some(slot_type @ SlotType::Bundle { .. }) => slot_type
             .leaf_types()
             .iter()
-            .any(|leaf| leaf.shape() == Shape::Image),
+            .any(|leaf| leaf.is_stored_as(Storage::Image)),
         Some(SlotType::Leaf(_)) | None => false,
     }
 }

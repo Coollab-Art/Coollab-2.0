@@ -397,7 +397,7 @@ fn init() -> Out { return Out(1.0); }
     assert_eq!(gain_used_when(unread, &[]), None);
 }
 
-const IMAGE: &str = r#"{"id": "image", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}"#;
+const IMAGE: &str = r#"{"id": "image", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}"#;
 
 /// An image is read through `sample_image` and `uv_in_image`, a stage calling either reading it.
 #[test]
@@ -446,7 +446,7 @@ fn an_input_named_like_an_image_function_is_refused() {
 /// An image's id names no function, so it may be a built-in's.
 #[test]
 fn an_image_may_be_named_like_a_built_in() {
-    let named_like_a_built_in = r#"{"id": "dt", "type": {"kind": "Color", "shape": "Image", "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}"#;
+    let named_like_a_built_in = r#"{"id": "dt", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}], "with_alpha": true}, "space": "LinearSrgb", "alpha": "Straight"}"#;
     assert!(reflect(OPACITY_INIT, &[named_like_a_built_in], &[]).is_ok());
 }
 

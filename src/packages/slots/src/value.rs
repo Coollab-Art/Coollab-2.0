@@ -345,7 +345,7 @@ impl Value {
     pub fn default_of_kind(kind: ValueType) -> Option<Value> {
         Some(match kind {
             ValueType::Number => Value::Number(NumberValue(0.0)),
-            ValueType::Integer => Value::Integer(IntegerValue(0)),
+            ValueType::Integer | ValueType::Index => Value::Integer(IntegerValue(0)),
             ValueType::Enum => return None,
             ValueType::Bool => Value::Bool(BoolValue(false)),
             ValueType::Event => Value::Event(EventValue::default()),
@@ -644,13 +644,18 @@ mod tests {
         assert_ne!(hash_of([&first]), hash_of([&second]));
     }
 
-    /// Every kind but an Enum starts at a value of its own kind.
+    /// Every kind but an Enum starts at a value of its own kind, an `Index`
+    /// at an `Integer` value, having none of its own.
     #[test]
     fn each_kind_s_default_is_of_that_kind() {
         use strum::IntoEnumIterator;
         for kind in ValueType::iter() {
+            let held = match kind {
+                ValueType::Index => ValueType::Integer,
+                kind => kind,
+            };
             match Value::default_of_kind(kind) {
-                Some(value) => assert_eq!(value.variant_name(), format!("{kind:?}"), "{kind:?}"),
+                Some(value) => assert_eq!(value.variant_name(), format!("{held:?}"), "{kind:?}"),
                 None => assert_eq!(kind, ValueType::Enum),
             }
         }

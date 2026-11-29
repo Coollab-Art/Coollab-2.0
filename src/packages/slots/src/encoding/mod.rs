@@ -358,9 +358,11 @@ impl Encoding {
         self.int_width().is_some_and(IntWidth::is_unsigned)
     }
 
-    /// Whether this encoding stores values of `kind`.
+    /// Whether this encoding stores values of `kind`: its own, or an `Index`
+    /// in an integer one, an index having no encoding of its own.
     pub fn stores(&self, kind: &ValueType) -> bool {
-        self.kind() == *kind
+        let own = self.kind();
+        own == *kind || (*kind == ValueType::Index && own == ValueType::Integer)
     }
 
     /// The kind this encoding stores.
@@ -416,7 +418,7 @@ impl Encoding {
         use crate::prelude::{ColorValue, RadianceValue};
         Some(match kind {
             ValueType::Number => Encoding::Number(FloatWidth::F64),
-            ValueType::Integer => Encoding::Integer(IntWidth::I64),
+            ValueType::Integer | ValueType::Index => Encoding::Integer(IntWidth::I64),
             ValueType::Normalized => Encoding::Normalized(NormalizedWidth::F64),
             ValueType::SignedNormalized => Encoding::SignedNormalized(SignedNormalizedWidth::F64),
             ValueType::Bool => Encoding::Bool(BoolWidth::Native),

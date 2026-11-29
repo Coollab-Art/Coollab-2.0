@@ -122,6 +122,11 @@ impl Domain {
     pub fn of_kind(kind: &ValueType) -> Option<Self> {
         match kind {
             ValueType::Normalized => Some(Self::UNIT),
+            ValueType::Index => Some(Self {
+                min: Bound::inclusive(0.0),
+                max: Bound::Unbounded,
+                periodic: false,
+            }),
             ValueType::SignedNormalized => Some(Self {
                 min: Bound::inclusive(-1.0),
                 max: Bound::inclusive(1.0),

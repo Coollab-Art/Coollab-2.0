@@ -30,7 +30,7 @@ use slots::prelude::{BoolValue, TextValue, Value};
 use slots::{
     Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth,
     FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
-    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, Shape, LeafType,
+    NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, Storage, LeafType,
     SlotId, Table, ValueType,
 };
 use tasks::TaskContext;
@@ -466,7 +466,7 @@ fn particle_sprites_interface() -> Result<Interface> {
     );
     let image = OutputSlotContract::new(
         SlotId::new("image")?,
-        LeafType::storing(&HirParticleSprites::IMAGE_ENCODING, Shape::Image),
+        LeafType::storing(&HirParticleSprites::IMAGE_ENCODING, Storage::Image),
         Produces::Fixed(HirParticleSprites::IMAGE_ENCODING),
     )
     .with_role(Role::Archetype(ArchetypePart::RendererOutput));
@@ -498,7 +498,7 @@ mod test_scenes {
     use slots::{
         Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
         FunctionConstraint, FunctionSlot, InputSlot, InputSlotContract, Interface, OutputSlot,
-        OutputSlotContract, Produces, QuickFix, Shape, LeafType, SlotId, ValueType,
+        OutputSlotContract, Produces, QuickFix, Form, Storage, LeafType, SlotId, ValueType,
     };
     use utils::{Result, unsupported_error};
 
@@ -508,7 +508,7 @@ mod test_scenes {
         Ok(Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("image")?,
-                color.clone().in_shape(Shape::Image),
+                color.clone().in_form(Form::of_storage(Storage::Image)),
                 Accepts::only(Encoding::color(
                     ColorSpace::LinearSrgb,
                     AlphaEncoding::Opaque,
@@ -592,7 +592,7 @@ mod test_scenes {
         let table = any_table("table")?;
         let values = OutputSlotContract::new(
             SlotId::new("values")?,
-            number().in_shape(Shape::Buffer),
+            number().in_form(Form::List),
             Produces::Fixed(Encoding::Number(FloatWidth::F64)),
         );
         let function = FunctionSlot::new(

@@ -808,7 +808,7 @@ mod scenes_of_numbers {
     fn column_output(slot: &str, kind: ValueType) -> OutputSlotContract {
         OutputSlotContract::new(
             id(slot),
-            LeafType::shaped(kind, slots::Shape::Buffer),
+            LeafType::stored(kind, slots::Storage::Buffer),
             Produces::AtRuntime,
         )
     }

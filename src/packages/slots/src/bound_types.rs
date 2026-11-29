@@ -101,7 +101,7 @@ impl Interface {
 }
 
 /// What the "any colour" input `input`, declared `declared`, is bound to
-/// with `wired` wired into it: its declared shape and alpha, of `Radiance`
+/// with `wired` wired into it: its declared form and alpha, of `Radiance`
 /// when `Radiance` is wired, else of `Color` - a `Color` or a grey wired, or
 /// nothing, which an image black or a value set on it plugs. A user error on
 /// a type that is no colour.
@@ -126,7 +126,7 @@ fn bound_colour(
     };
     Ok(SlotType::Leaf(LeafType::new(
         kind,
-        declared.shape(),
+        declared.form().clone(),
         declared.wrappers(),
     )?))
 }
@@ -205,7 +205,7 @@ impl OutputSlotContract {
                     })?;
                 Ok(SlotType::Leaf(LeafType::new(
                     *kind,
-                    kind_of.declared.shape(),
+                    kind_of.declared.form().clone(),
                     kind_of.declared.wrappers(),
                 )?))
             }
@@ -244,7 +244,7 @@ mod tests {
     use crate::{
         AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ColorAccepts, ColorParts,
         ColorSpace, ElementRole, Encoding, FloatWidth, InputSlot, NormalizedWidth, OutputSlot,
-        Part, RadianceParts, RadianceToColor, Role, Shape, Signature, LeafType, ValueType,
+        Part, RadianceParts, RadianceToColor, Role, Signature, LeafType, Storage, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -254,7 +254,7 @@ mod tests {
     fn column(name: &str, kind: ValueType, role: Option<Role>) -> InputSlotContract {
         let contract = InputSlotContract::new(
             id(name),
-            LeafType::shaped(kind, crate::Shape::Buffer),
+            LeafType::list(kind),
             Accepts::only(Encoding::Vector2(FloatWidth::F64)),
         );
         match role {
@@ -467,7 +467,7 @@ mod tests {
 
     /// `Radiance` stays `Radiance`; a `Color`, a grey and nothing wired (a
     /// black image plugs it) bind a `Color`; the input keeps the
-    /// shape and alpha it declares.
+    /// form and alpha it declares.
     #[test]
     fn a_generic_colour_input_binds_the_colour_kind_wired_into_it() {
         let interface = blurs();
@@ -475,7 +475,7 @@ mod tests {
             let bound_types = interface.bind(|_| wired.clone()).unwrap();
             let output = interface.outputs[0].contract.bound_type(&bound_types);
             let bound = output.unwrap();
-            assert_eq!(bound.as_leaf().unwrap().shape(), Shape::Image);
+            assert!(bound.as_leaf().unwrap().is_stored_as(Storage::Image));
             assert!(bound.as_leaf().unwrap().wrappers().with_alpha);
             *bound.as_leaf().unwrap().kind()
         };
@@ -576,7 +576,7 @@ mod tests {
             "a Color binds only itself"
         );
         assert!(!verifies(
-            LeafType::shaped(ValueType::Radiance, Shape::Buffer).with_alpha(),
+            LeafType::list(ValueType::Radiance).with_alpha(),
             srgb_any_width()
         ));
         assert!(

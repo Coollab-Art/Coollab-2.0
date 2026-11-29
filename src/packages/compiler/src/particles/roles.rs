@@ -6,7 +6,7 @@ use crate::shader_interface::encoding_of_value_type;
 use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
 use slots::{
-    AlphaEncoding, ElementRole, Encoding, FloatWidth, IntWidth, Member, NormalizedWidth, Shape,
+    AlphaEncoding, ElementRole, Encoding, FloatWidth, IntWidth, Member, NormalizedWidth, Storage,
     LeafType, Table, TimeEncoding, ValueType,
 };
 use utils::{Result, unsupported_error, user_error};
@@ -129,7 +129,7 @@ pub fn role_encoding_in_rule(
         return Ok(stored);
     }
     let declaration = (declared.iter()).find(|attribute| attribute.role() == Some(role));
-    let slot_type = LeafType::storing(&stored, Shape::Single);
+    let slot_type = LeafType::storing(&stored, Storage::Value);
     let parts = declaration
         .map(DeclaredAttribute::declared_encoding)
         .unwrap_or_default();
