@@ -1,0 +1,342 @@
+use serde::{Deserialize, Serialize};
+
+/// A slot's meaning, regardless of its form (one value, a function of
+/// parameters, a list) or how it is stored (its encoding).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter)]
+pub enum ValueType {
+    Number,
+    Integer,
+    /// An index into a `List`: a whole number, never negative.
+    Index,
+    /// A number in [0, 1].
+    Normalized,
+    /// A number in [-1, 1].
+    SignedNormalized,
+    Bool,
+    Text,
+    RichText,
+    Path,
+    /// Its options are its slot's: they vary per slot, as a domain does
+    /// (`InputSlotContract::options`).
+    Enum,
+    Event,
+    /// Display-referred: 1 is the display's white. It may overshoot
+    /// (additive accumulation, a feedback buffer). It differs from `Radiance`
+    /// in meaning, not range: `271-Color and Radiance.md`.
+    Color,
+    /// Scene-referred, unbounded and linear (a renderer's, a camera's,
+    /// an HDR file's): 1 is the reference white.
+    Radiance,
+    Angle,
+    Length,
+    Position2D,
+    Position3D,
+    Displacement2D,
+    Direction2D,
+    Direction3D,
+    Rotation2D,
+    Frequency,
+    /// A continuous extent, >= 0 on each axis.
+    Size2D,
+    /// An extent in whole texels, >= 1 on each axis.
+    ImageSize,
+    /// How an image is encoded (`Encoding`), as a value.
+    ImageEncoding,
+    TimePoint,
+    Duration,
+    Date,
+    Depth,
+    RelativeDepth,
+    // The vectors and matrices whose meaning is unknown: what a reflected
+    // shader uniform is when nothing says more.
+    Vector2,
+    Vector3,
+    Vector4,
+    IntVector2,
+    IntVector3,
+    IntVector4,
+    Matrix3,
+    Matrix4,
+}
+
+impl ValueType {
+    /// What the user reads it as: "Number", "Position 2D".
+    pub fn label(&self) -> &'static str {
+        match self {
+            ValueType::Number => "Number",
+            ValueType::Integer => "Integer",
+            ValueType::Index => "Index",
+            ValueType::Normalized => "Normalized",
+            ValueType::SignedNormalized => "Signed Normalized",
+            ValueType::Bool => "Bool",
+            ValueType::Text => "Text",
+            ValueType::RichText => "Rich Text",
+            ValueType::Path => "Path",
+            ValueType::Enum => "Enum",
+            ValueType::Event => "Event",
+            ValueType::Color => "Color",
+            ValueType::Radiance => "Radiance",
+            ValueType::Angle => "Angle",
+            ValueType::Length => "Length",
+            ValueType::Position2D => "Position 2D",
+            ValueType::Position3D => "Position 3D",
+            ValueType::Displacement2D => "Displacement 2D",
+            ValueType::Direction2D => "Direction 2D",
+            ValueType::Direction3D => "Direction 3D",
+            ValueType::Rotation2D => "Rotation 2D",
+            ValueType::Frequency => "Frequency",
+            ValueType::Size2D => "Size 2D",
+            ValueType::ImageSize => "Image Size",
+            ValueType::ImageEncoding => "Image Encoding",
+            ValueType::TimePoint => "Time Point",
+            ValueType::Duration => "Duration",
+            ValueType::Date => "Date",
+            ValueType::Depth => "Depth",
+            ValueType::RelativeDepth => "Relative Depth",
+            ValueType::Vector2 => "Vector 2",
+            ValueType::Vector3 => "Vector 3",
+            ValueType::Vector4 => "Vector 4",
+            ValueType::IntVector2 => "Integer Vector 2",
+            ValueType::IntVector3 => "Integer Vector 3",
+            ValueType::IntVector4 => "Integer Vector 4",
+            ValueType::Matrix3 => "Matrix 3",
+            ValueType::Matrix4 => "Matrix 4",
+        }
+    }
+
+    /// What a saved document or a script names it by: "number",
+    /// "position_2d". Stable, unlike [`Self::label`].
+    pub fn id(&self) -> &'static str {
+        match self {
+            ValueType::Number => "number",
+            ValueType::Integer => "integer",
+            ValueType::Index => "index",
+            ValueType::Normalized => "normalized",
+            ValueType::SignedNormalized => "signed_normalized",
+            ValueType::Bool => "bool",
+            ValueType::Text => "text",
+            ValueType::RichText => "rich_text",
+            ValueType::Path => "path",
+            ValueType::Enum => "enum",
+            ValueType::Event => "event",
+            ValueType::Color => "color",
+            ValueType::Radiance => "radiance",
+            ValueType::Angle => "angle",
+            ValueType::Length => "length",
+            ValueType::Position2D => "position_2d",
+            ValueType::Position3D => "position_3d",
+            ValueType::Displacement2D => "displacement_2d",
+            ValueType::Direction2D => "direction_2d",
+            ValueType::Direction3D => "direction_3d",
+            ValueType::Rotation2D => "rotation_2d",
+            ValueType::Frequency => "frequency",
+            ValueType::Size2D => "size_2d",
+            ValueType::ImageSize => "image_size",
+            ValueType::ImageEncoding => "image_encoding",
+            ValueType::TimePoint => "time_point",
+            ValueType::Duration => "duration",
+            ValueType::Date => "date",
+            ValueType::Depth => "depth",
+            ValueType::RelativeDepth => "relative_depth",
+            ValueType::Vector2 => "vector_2",
+            ValueType::Vector3 => "vector_3",
+            ValueType::Vector4 => "vector_4",
+            ValueType::IntVector2 => "integer_vector_2",
+            ValueType::IntVector3 => "integer_vector_3",
+            ValueType::IntVector4 => "integer_vector_4",
+            ValueType::Matrix3 => "matrix_3",
+            ValueType::Matrix4 => "matrix_4",
+        }
+    }
+
+    /// The kinds with a [`crate::Domain`], which alone may be infinite.
+    pub fn is_numeric(&self) -> bool {
+        crate::Domain::of_kind(self).is_some()
+    }
+
+    /// `Color` or `Radiance`: what a colour encoding stores.
+    pub fn is_color(&self) -> bool {
+        matches!(self, ValueType::Color | ValueType::Radiance)
+    }
+
+    /// Whether its encoding has a choice beyond its width (a colour's space,
+    /// an angle's unit, a direction's frame): what every reader of it
+    /// declares it accepts and every producer of it what it produces. A
+    /// shader's type says only its width.
+    pub fn has_encoding_choice(&self) -> bool {
+        match self {
+            ValueType::Color
+            | ValueType::Radiance
+            | ValueType::Angle
+            | ValueType::Rotation2D
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::Direction3D
+            | ValueType::Position3D => true,
+            // TODO(Slots) a length's unit is a choice too, declared once the
+            // length units are designed: `LengthUnit` is only
+            // `Pixels | Meters`, which a particle's position is in neither.
+            ValueType::Length
+            | ValueType::Position2D
+            | ValueType::Displacement2D
+            | ValueType::Size2D => false,
+            ValueType::Number
+            | ValueType::Integer
+            | ValueType::Index
+            | ValueType::Normalized
+            | ValueType::SignedNormalized
+            | ValueType::Bool
+            | ValueType::Text
+            | ValueType::RichText
+            | ValueType::Path
+            | ValueType::Enum
+            | ValueType::Event
+            | ValueType::Direction2D
+            | ValueType::Frequency
+            | ValueType::ImageSize
+            | ValueType::ImageEncoding
+            | ValueType::Date
+            | ValueType::Depth
+            | ValueType::RelativeDepth
+            | ValueType::Vector2
+            | ValueType::Vector3
+            | ValueType::Vector4
+            | ValueType::IntVector2
+            | ValueType::IntVector3
+            | ValueType::IntVector4
+            | ValueType::Matrix3
+            | ValueType::Matrix4 => false,
+        }
+    }
+
+    /// `self` is `other`, or reaches it through the direct subkind relations
+    /// ([`superkinds`]).
+    pub fn is_subkind_of(&self, other: &ValueType) -> bool {
+        self == other
+            || superkinds(*self)
+                .iter()
+                .any(|superkind| superkind.is_subkind_of(other))
+    }
+
+    /// The kind a value of it is held as: an `Index` as an `Integer`, having
+    /// no encoding or value of its own, every other kind as itself.
+    pub fn held_as(self) -> ValueType {
+        match self {
+            ValueType::Index => ValueType::Integer,
+            kind => kind,
+        }
+    }
+
+    /// Whether its numbers are whole: fitted into a domain, dragged and
+    /// stored as integers.
+    pub fn is_integer(self) -> bool {
+        matches!(
+            self,
+            ValueType::Integer
+                | ValueType::Index
+                | ValueType::IntVector2
+                | ValueType::IntVector3
+                | ValueType::IntVector4
+                | ValueType::ImageSize
+        )
+    }
+
+    /// How many numbers a value of it is; `None` for a kind not made of
+    /// numbers.
+    pub fn component_count(self) -> Option<u8> {
+        match self {
+            ValueType::Number
+            | ValueType::Integer
+            | ValueType::Index
+            | ValueType::Normalized
+            | ValueType::SignedNormalized
+            | ValueType::Bool
+            | ValueType::Angle
+            | ValueType::Length
+            | ValueType::Rotation2D
+            | ValueType::Frequency
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::Date
+            | ValueType::Depth
+            | ValueType::RelativeDepth => Some(1),
+            ValueType::Position2D
+            | ValueType::Displacement2D
+            | ValueType::Direction2D
+            | ValueType::Size2D
+            | ValueType::ImageSize
+            | ValueType::Vector2
+            | ValueType::IntVector2 => Some(2),
+            ValueType::Position3D
+            | ValueType::Direction3D
+            | ValueType::Vector3
+            | ValueType::IntVector3 => Some(3),
+            ValueType::Vector4 | ValueType::IntVector4 | ValueType::Color | ValueType::Radiance => {
+                Some(4)
+            }
+            ValueType::Matrix3 => Some(9),
+            ValueType::Matrix4 => Some(16),
+            ValueType::Text
+            | ValueType::RichText
+            | ValueType::Path
+            | ValueType::Enum
+            | ValueType::Event
+            | ValueType::ImageEncoding => None,
+        }
+    }
+
+    /// The kinds it converts into directly, with a single sensible reading:
+    /// the steps of a subtype conversion.
+    pub fn superkinds(self) -> &'static [ValueType] {
+        superkinds(self)
+    }
+}
+
+/// The kinds `kind` converts into with a single sensible reading: a value kept
+/// (`Integer` into `Number`), a greyscale read as grey (`Number` into
+/// `Color`), a `Color` read as `Radiance` (1 is the reference white), a
+/// meaningful vector read as a generic one.
+fn superkinds(kind: ValueType) -> &'static [ValueType] {
+    match kind {
+        ValueType::Index => &[ValueType::Integer],
+        // False 0, true 1: black or white once a colour (`292-Bool Wires.md`).
+        ValueType::Integer | ValueType::Bool => &[ValueType::Number],
+        // `Normalized` is no subkind of `Number` (two readings: as is,
+        // remapped), so it lists `Color` itself rather than reaching it
+        // through `Number`.
+        ValueType::Normalized | ValueType::Number => &[ValueType::Color],
+        ValueType::Color => &[ValueType::Radiance],
+        ValueType::Text => &[ValueType::RichText],
+        ValueType::ImageSize => &[ValueType::Size2D, ValueType::IntVector2],
+        ValueType::Position2D
+        | ValueType::Displacement2D
+        | ValueType::Direction2D
+        | ValueType::Size2D
+        | ValueType::IntVector2 => &[ValueType::Vector2],
+        ValueType::Position3D | ValueType::Direction3D | ValueType::IntVector3 => {
+            &[ValueType::Vector3]
+        }
+        ValueType::IntVector4 => &[ValueType::Vector4],
+        ValueType::SignedNormalized
+        | ValueType::RichText
+        | ValueType::Path
+        | ValueType::Enum
+        | ValueType::Event
+        | ValueType::Radiance
+        | ValueType::Angle
+        | ValueType::Length
+        | ValueType::Rotation2D
+        | ValueType::Frequency
+        | ValueType::TimePoint
+        | ValueType::Duration
+        | ValueType::Date
+        | ValueType::Depth
+        | ValueType::RelativeDepth
+        | ValueType::ImageEncoding
+        | ValueType::Vector2
+        | ValueType::Vector3
+        | ValueType::Vector4
+        | ValueType::Matrix3
+        | ValueType::Matrix4 => &[],
+    }
+}
