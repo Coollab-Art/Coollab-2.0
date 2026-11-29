@@ -234,7 +234,7 @@ fn drawn_kernel(
     let mut composer = WgslComposer::new(&prelude)?;
     let copied_columns = plan.copied_columns();
     let condition = match filter.condition_wgsl(&copied_columns, dimension)? {
-        Some(condition) => Some(composer.add_part(&condition)?),
+        Some(condition) => Some(composer.add_part(&condition, &[])?),
         None => None,
     };
     composer.finish(|written| {

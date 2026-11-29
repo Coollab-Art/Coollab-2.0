@@ -1,8 +1,10 @@
 //! One shader composed of WGSL parts written apart, whose names would collide: two parts each
 //! declaring `struct In` and `fn force`. Each part is renamed apart in naga IR and imported into
 //! one module; an entry point, written against the names the shader is written with
-//! ([`WrittenNames`]), then calls them. Parts share a prelude, declared once in the shader. See
-//! `273-WGSL Composer.md`.
+//! ([`WrittenNames`]), then calls them. Parts share a prelude, declared once in the shader, and a
+//! part may call the functions of parts added before it, each bound under a name of its choosing:
+//! one part per set of bindings, so a part bound to two different functions is two copies
+//! (monomorphization, since WGSL passes no function). See `273-WGSL Composer.md`.
 
 mod import;
 #[cfg(test)]
@@ -14,16 +16,22 @@ use naga::compact::{KeepUnused, compact};
 use naga::front::wgsl::parse_str;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::proc::{CaseInsensitiveKeywordSet, NameKey, Namer};
-use naga::{FastHashMap, Module, TypeInner};
+use naga::common::wgsl::TypeContext;
+use naga::{FastHashMap, Function, Handle, Module, TypeInner};
 use shader_utils::naga_module_to_wgsl;
 use std::collections::HashMap;
-use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{
+    OptionExt, Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error,
+};
 
 pub struct WgslComposer {
     prelude_wgsl: String,
     prelude_items: PreludeItems,
     composed: Module,
     part_count: usize,
+    /// The parts added, by their WGSL and the functions bound to the names they call: the same
+    /// part with the same bindings is added once.
+    added: HashMap<(String, Vec<(String, PartFunction)>), PartNames>,
 }
 
 impl WgslComposer {
@@ -47,21 +55,116 @@ impl WgslComposer {
             prelude_items: PreludeItems::of(&composed),
             composed,
             part_count: 0,
+            added: HashMap::new(),
         })
     }
 
-    /// A part may use the prelude's items, not another part's, and declares no binding, override
-    /// or entry point: the shader's interface is the prelude's and the entry point's. Its errors
-    /// name its own lines: the prelude is parsed after it.
-    pub fn add_part(&mut self, part_wgsl: &str) -> Result<PartNames> {
-        let source = format!("{part_wgsl}\n{}", self.prelude_wgsl);
+    /// A part may use the prelude's items, and call each function of `calls` under its name there,
+    /// which it does not declare. It declares no binding, override or entry point: the shader's
+    /// interface is the prelude's and the entry point's. Its errors name its own lines: the prelude
+    /// is parsed after it.
+    ///
+    /// The same WGSL with the same `calls` is the part added before, unless it declares a global
+    /// variable of its own, which each copy holds apart. A part calls only parts added before it,
+    /// so no call cycle can be built.
+    pub fn add_part(
+        &mut self,
+        part_wgsl: &str,
+        calls: &[(&str, PartFunction)],
+    ) -> Result<PartNames> {
+        let key = (
+            part_wgsl.to_owned(),
+            (calls.iter())
+                .map(|(name, function)| ((*name).to_owned(), *function))
+                .collect::<Vec<_>>(),
+        );
+        if let Some(names) = self.added.get(&key) {
+            return Ok(names.clone());
+        }
+        if let Some(name) = first_duplicate(calls.iter().map(|(name, _)| name)) {
+            return Err(internal_error!("two functions bound to `{name}` in one part"));
+        }
+        let declarations = (calls.iter())
+            .map(|(name, function)| self.declaration(name, *function))
+            .collect::<Result<Vec<_>>>()?;
+        // After the prelude, so the part keeps its own line numbers.
+        let source = format!(
+            "{part_wgsl}\n{}\n{}",
+            self.prelude_wgsl,
+            declarations.join("\n")
+        );
         let (part, _) = parse_validated_wgsl(&source, "the part")?;
         verify_declares_no_interface(&part, &self.prelude_items)?;
 
         let prefix = format!("p{}_", self.part_count);
         self.part_count += 1;
-        let items = import_part(&part, &mut self.composed, &self.prelude_items, &prefix)?;
-        Ok(PartNames { items })
+        let calls = (calls.iter())
+            .map(|(name, PartFunction(function))| ((*name).to_owned(), *function))
+            .collect();
+        let items = import_part(
+            &part,
+            &mut self.composed,
+            &self.prelude_items,
+            &calls,
+            &prefix,
+        )?;
+        let names = PartNames { items };
+        let holds_state = (names.items.values()).any(|item| matches!(item, Item::Global(_)));
+        if !holds_state {
+            self.added.insert(key, names.clone());
+        }
+        Ok(names)
+    }
+
+    /// A declaration of `function` under `name`, which a part calling it is parsed with, then
+    /// imported as a call of `function` itself: its body only returns its type's zero value.
+    fn declaration(&self, name: &str, PartFunction(function): PartFunction) -> Result<String> {
+        let function = &self.composed.functions[function];
+        let types = &self.composed.types;
+        let spelled = |ty| {
+            if self.is_spelled_alike_in_a_part(ty) {
+                Ok(types.type_to_string(ty))
+            } else {
+                Err(unsupported_error!(
+                    "calling `{name}` from another part, its signature holding a part's own struct"
+                ))
+            }
+        };
+        let arguments = (function.arguments.iter().enumerate())
+            .map(|(index, argument)| Ok(format!("argument_{index}: {}", spelled(argument.ty)?)))
+            .collect::<Result<Vec<_>>>()?
+            .join(", ");
+        Ok(match &function.result {
+            Some(result) => {
+                let ty = spelled(result.ty)?;
+                format!("fn {name}({arguments}) -> {ty} {{ return {ty}(); }}")
+            }
+            None => format!("fn {name}({arguments}) {{}}"),
+        })
+    }
+
+    /// Whether `ty` is written alike in the composed module and in a part: no struct of a part's
+    /// own, renamed in the composed one, which the part could not name.
+    fn is_spelled_alike_in_a_part(&self, ty: Handle<naga::Type>) -> bool {
+        let naga::Type { name, inner } = &self.composed.types[ty];
+        match inner {
+            TypeInner::Struct { .. } => {
+                (name.as_deref()).is_some_and(|name| self.prelude_items.item(name).is_some())
+            }
+            TypeInner::Array { base, .. }
+            | TypeInner::BindingArray { base, .. }
+            | TypeInner::Pointer { base, .. } => self.is_spelled_alike_in_a_part(*base),
+            TypeInner::Scalar(_)
+            | TypeInner::Vector { .. }
+            | TypeInner::Matrix { .. }
+            | TypeInner::CooperativeMatrix { .. }
+            | TypeInner::Atomic(_)
+            | TypeInner::ValuePointer { .. }
+            | TypeInner::Image { .. }
+            | TypeInner::Sampler { .. }
+            | TypeInner::AccelerationStructure { .. }
+            | TypeInner::RayQuery { .. } => true,
+        }
     }
 
     /// The composed shader: the parts and the prelude, then the entry point `entry` writes against
@@ -178,11 +281,26 @@ impl ComposedShader {
 }
 
 /// A part's own items, by the name the part wrote.
+#[derive(Clone)]
 pub struct PartNames {
     items: HashMap<String, Item>,
 }
 
+/// A function of a part already added, which a later part may call
+/// ([`WgslComposer::add_part`]).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct PartFunction(Handle<Function>);
+
 impl PartNames {
+    pub fn function(&self, name: &str) -> Result<PartFunction> {
+        match self.item(name)? {
+            Item::Function(function) => Ok(PartFunction(function)),
+            Item::Type(_) | Item::Constant(_) | Item::Override(_) | Item::Global(_) => {
+                Err(internal_error!("the part's `{name}` is not a function"))
+            }
+        }
+    }
+
     fn item(&self, name: &str) -> Result<Item> {
         (self.items.get(name).copied())
             .with_internal_context(|| format!("the part declares no `{name}`"))

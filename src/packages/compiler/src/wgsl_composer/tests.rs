@@ -70,7 +70,7 @@ fn the_prelude_is_declared_once() {
 #[test]
 fn a_part_redefining_a_prelude_name_is_refused() {
     let part = "fn scaled(value: vec2f, factor: f32) -> vec2f { return value; }";
-    assert!(WgslComposer::new(PRELUDE).unwrap().add_part(part).is_err());
+    assert!(WgslComposer::new(PRELUDE).unwrap().add_part(part, &[]).is_err());
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn a_part_declaring_shader_interface_is_refused() {
         "override gain: f32 = 1.;\nfn force() -> f32 { return gain; }",
     ] {
         assert!(
-            WgslComposer::new(PRELUDE).unwrap().add_part(part).is_err(),
+            WgslComposer::new(PRELUDE).unwrap().add_part(part, &[]).is_err(),
             "{part}"
         );
     }
@@ -97,7 +97,7 @@ fn a_parse_error_names_the_line_in_the_part() {
     let part = "fn force() -> f32 {\n    return 1.;\n}\nfn broken( {}\n";
     let message = WgslComposer::new(PRELUDE)
         .unwrap()
-        .add_part(part)
+        .add_part(part, &[])
         .err()
         .unwrap()
         .to_string();
@@ -114,7 +114,7 @@ fn swirl(p: vec2f) -> vec2f { return vec2f(noise2(p), noise2(p.yx)); }
 fn force_(p: In) -> Out { return Out(swirl(p.position)); }
 ";
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
-    let names = composer.add_part(part).unwrap();
+    let names = composer.add_part(part, &[]).unwrap();
     let wgsl = composer.finish(|written| {
         Ok(format!(
             "@compute @workgroup_size(1)\nfn main() {{ {speeds}[0] = {force}({input}(vec2f({noise}(vec2f(0.))))).{velocity}.y; }}",
@@ -136,7 +136,7 @@ struct Out { velocity: vec2f }
 fn force(heights: In) -> Out { var speeds = heights.position; return Out(speeds); }
 ";
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
-    let names = composer.add_part(part).unwrap();
+    let names = composer.add_part(part, &[]).unwrap();
     let composed = composer
         .finish(|written| entry_calling(written, &[names]))
         .unwrap();
@@ -174,7 +174,7 @@ struct Parameters { scale2: f32 }
 fn a_part_function_nothing_calls_is_compacted_away() {
     let part = format!("{GRAVITY}\nfn init(p: In) -> Out {{ return Out(vec2f(1.)); }}");
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
-    let names = composer.add_part(&part).unwrap();
+    let names = composer.add_part(&part, &[]).unwrap();
     let mut init = String::new();
     let wgsl = composer
         .finish(|written| {
@@ -189,7 +189,7 @@ fn a_part_function_nothing_calls_is_compacted_away() {
 #[test]
 fn an_item_the_part_does_not_declare_has_no_name() {
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
-    let names = composer.add_part(GRAVITY).unwrap();
+    let names = composer.add_part(GRAVITY, &[]).unwrap();
     let result = composer.finish(|written| {
         assert!(written.part_item(&names, "missing").is_err());
         assert!(written.part_item(&names, "scaled").is_err());
@@ -221,11 +221,80 @@ fn force(p: In) -> Out { seed += 1.; return Out(p.position * STRENGTH * seed); }
     assert!(compose(&[part, part]).is_ok());
 }
 
+const DISK: &str = "fn distance(p: vec2f) -> f32 { return length(p) - 1.; }";
+
+const SQUARE: &str = "fn distance(p: vec2f) -> f32 { let q = abs(p); return max(q.x, q.y) - 1.; }";
+
+/// Calls the function bound to `shape`, which it does not declare.
+const OUTLINE: &str = r"
+struct In { position: vec2f }
+struct Out { velocity: vec2f }
+fn force(p: In) -> Out { return Out(vec2f(abs(shape(p.position)), 0.)); }
+";
+
+#[test]
+fn a_part_calls_the_function_bound_to_a_name() {
+    let mut composer = WgslComposer::new(PRELUDE).unwrap();
+    let disk = composer.add_part(DISK, &[]).unwrap();
+    let outline = composer
+        .add_part(OUTLINE, &[("shape", disk.function("distance").unwrap())])
+        .unwrap();
+    let wgsl = composer
+        .finish(|written| entry_calling(written, &[outline]))
+        .unwrap()
+        .wgsl;
+    assert!(wgsl.contains("p0_distance("), "{wgsl}");
+    assert!(!wgsl.contains("shape"), "{wgsl}");
+}
+
+#[test]
+fn a_part_bound_alike_is_added_once_and_bound_otherwise_twice() {
+    let mut composer = WgslComposer::new(PRELUDE).unwrap();
+    let disk = composer.add_part(DISK, &[]).unwrap();
+    let square = composer.add_part(SQUARE, &[]).unwrap();
+    let mut outline = |shape: &PartNames| {
+        composer
+            .add_part(OUTLINE, &[("shape", shape.function("distance").unwrap())])
+            .unwrap()
+    };
+    let (of_disk, of_disk_again, of_square) = (outline(&disk), outline(&disk), outline(&square));
+    let result = composer.finish(|written| {
+        let force = |part| written.part_item(part, "force").unwrap().to_owned();
+        assert_eq!(force(&of_disk), force(&of_disk_again));
+        assert_ne!(force(&of_disk), force(&of_square));
+        entry_calling(written, &[of_disk.clone(), of_square.clone()])
+    });
+    assert!(result.is_ok(), "{:?}", result.err());
+}
+
+#[test]
+fn a_call_of_the_wrong_type_is_refused() {
+    let mut composer = WgslComposer::new(PRELUDE).unwrap();
+    let disk = composer.add_part(DISK, &[]).unwrap();
+    let part = "fn force() -> f32 { return shape(1.); }";
+    assert!(
+        composer
+            .add_part(part, &[("shape", disk.function("distance").unwrap())])
+            .is_err()
+    );
+}
+
+#[test]
+fn a_function_whose_signature_holds_a_part_s_own_struct_is_refused() {
+    let mut composer = WgslComposer::new(PRELUDE).unwrap();
+    let gravity = composer.add_part(GRAVITY, &[]).unwrap();
+    assert!(
+        composer
+            .add_part(OUTLINE, &[("shape", gravity.function("force").unwrap())])
+            .is_err()
+    );
+}
+
 fn compose(parts: &[&str]) -> Result<String> {
     let mut composer = WgslComposer::new(PRELUDE)?;
     let names = parts
         .iter()
-        .map(|part| composer.add_part(part))
+        .map(|part| composer.add_part(part, &[]))
         .collect::<Result<Vec<_>>>()?;
     Ok(composer
         .finish(|written| entry_calling(written, &names))?
