@@ -122,18 +122,18 @@ pub(super) fn converted<Source: ElementComponents, Target: ElementComponents>(
         }
         EncodingConversion::Texel(_) | EncodingConversion::Angle { .. } => {
             let mut converted = Vec::with_capacity(components.len() / source_len * target_len);
-            let mut floats = [0.; 4];
+            let mut floats = Vec::with_capacity(source_len);
             for element in components.chunks_exact(source_len) {
-                let floats = &mut floats[..element.len()];
-                for (float, component) in floats.iter_mut().zip(element) {
-                    *float = match component.widened() {
+                floats.clear();
+                for component in element {
+                    floats.push(match component.widened() {
                         Wide::Float(value) => value,
                         Wide::Integer(_) => {
                             return Err(internal_error!("a colour or an angle of integers"));
                         }
-                    };
+                    });
                 }
-                for component in conversion.applied_to(floats)?.into_iter().take(target_len) {
+                for component in conversion.applied_to(&floats)?.into_iter().take(target_len) {
                     converted.push(narrowed(Wide::Float(component))?);
                 }
             }

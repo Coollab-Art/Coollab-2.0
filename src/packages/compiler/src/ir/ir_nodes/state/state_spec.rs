@@ -236,8 +236,8 @@ fn seed_argument_pins(
 
 /// A read's `steps_ago`, 1 unless wired. Below 0 nothing is in the past, and
 /// past `history_depth` nothing is kept; 0 is refused in what feeds what a
-/// step changes, which only the runtime knows. The runtime guards all three
-/// - a stored value can drive the pin past whatever the editor allows - and
+/// step changes, which only the runtime knows. The runtime guards all three -
+/// a stored value can drive the pin past whatever the editor allows - and
 /// treats a bad value as a miss.
 pub(super) fn steps_ago_pin(history_depth: NonZeroUsize) -> InputPin<DtyInteger> {
     InputPin::new("steps_ago")

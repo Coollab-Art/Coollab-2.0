@@ -72,7 +72,9 @@ impl EncodingConversion {
             ));
         }
         let mut padded = [0., 0., 0., 1.];
-        padded[..components.len()].copy_from_slice(components);
+        for (padded, component) in padded.iter_mut().zip(components) {
+            *padded = *component;
+        }
         Ok(match self {
             EncodingConversion::Unchanged | EncodingConversion::Components => padded,
             EncodingConversion::Texel(conversion) => conversion
