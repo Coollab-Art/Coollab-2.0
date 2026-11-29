@@ -232,7 +232,7 @@ impl ShaderInterface {
             ));
         }
         *pin = InputPin::new_typed(name, value_type_of(value_kind, encoding))
-            .with_part_accepts(slots::Accepts::held_by_value(value_kind));
+            .with_part_accepts(slots::Accepts::of_cpu_value(value_kind));
         Ok(())
     }
 

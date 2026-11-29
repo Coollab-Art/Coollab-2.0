@@ -14,7 +14,7 @@ pub struct DtnVideoPlayer {
     pub label: Option<String>,
     pub path: PathBuf,
     #[data_node(inherited_role = InheritedRole::Clock(ClockRole::CurrentTime))]
-    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::TimePoint))]
+    #[data_node(accepts_cpu_value)]
     pub current_time: InputPin<DtyTimePoint>,
 }
 

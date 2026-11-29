@@ -269,11 +269,11 @@ pub enum Produces {
 }
 
 impl Produces {
-    /// What a CPU value of `kind` is produced in (`Encoding::held_by_value`):
+    /// What a CPU value of `kind` is produced in (`Encoding::of_cpu_value`):
     /// known only at runtime for a kind whose values have no such encoding
     /// yet.
-    pub fn held_by_value(kind: TypeKind) -> Self {
-        Encoding::held_by_value(kind).map_or(Produces::AtRuntime, Produces::Fixed)
+    pub fn of_cpu_value(kind: TypeKind) -> Self {
+        Encoding::of_cpu_value(kind).map_or(Produces::AtRuntime, Produces::Fixed)
     }
 }
 
@@ -310,16 +310,11 @@ impl Accepts {
         Accepts::List(vec![encoding])
     }
 
-    /// Whatever arrives, as it is (`Accepts::Any`).
-    pub fn any() -> Self {
-        Accepts::Any
-    }
-
-    /// The encoding a CPU value of `kind` is held in (`Encoding::held_by_value`):
+    /// The encoding a CPU value of `kind` is held in (`Encoding::of_cpu_value`):
     /// what a CPU op reading a value accepts, as nothing else can arrive.
     /// Any for a kind whose values have no such encoding yet.
-    pub fn held_by_value(kind: TypeKind) -> Self {
-        Encoding::held_by_value(kind).map_or(Accepts::Any, Accepts::only)
+    pub fn of_cpu_value(kind: TypeKind) -> Self {
+        Encoding::of_cpu_value(kind).map_or(Accepts::Any, Accepts::only)
     }
 
     /// How a colour with alpha loses it when converted to an accepted one
@@ -632,7 +627,7 @@ mod tests {
         let srgb_u8 = color(ColorSpace::Srgb, AlphaEncoding::Straight, ColorStorage::U8);
         for incoming in [Some(&srgb_u8), None] {
             assert_eq!(
-                Accepts::any().conversion(&TypeKind::Color, incoming),
+                Accepts::Any.conversion(&TypeKind::Color, incoming),
                 EncodingConversion::Accepted
             );
         }

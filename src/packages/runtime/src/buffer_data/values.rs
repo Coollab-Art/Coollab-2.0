@@ -108,7 +108,7 @@ impl BufferData {
     /// of its kind holds.
     fn as_a_value_holds(&self, components: &[f64]) -> Result<[f64; 4]> {
         let kind = self.encoding.kind();
-        let held = Encoding::held_by_value(kind)
+        let held = Encoding::of_cpu_value(kind)
             .with_internal_context(|| format!("no value holds a {kind:?}"))?;
         EncodingConversion::between(&self.encoding, &held)?.applied_to(components)
     }

@@ -492,11 +492,7 @@ const LIGHT_F32: Encoding = Encoding::Radiance {
 
 /// Linear `Color`s, kept past 1: what a reading's result is read back
 /// in, a tonemap applying only into a `Color`.
-const LINEAR_COLOR_F32: Encoding = Encoding::Color {
-    storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
-    space: ColorSpace::LinearSrgb,
-    alpha: AlphaEncoding::Straight,
-};
+const LINEAR_COLOR_F32: Encoding = Encoding::linear_float_color(AlphaEncoding::Straight);
 
 /// A one-pixel-high HDR image of linear `pixels`, under `key`.
 fn hdr_image(key: u32, pixels: &[[f32; 3]]) -> ImageData {

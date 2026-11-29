@@ -2,7 +2,7 @@ use crate::gpu_helpers::{DtnAllInOneComputePass, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use crate::shader_interface::shader_layout_of;
 use runtime::operations::prelude::DataType;
-use slots::{AngleUnit, Encoding, FloatWidth, SlotType, TimeEncoding, TypeKind};
+use slots::{Encoding, FloatWidth, SlotType, TypeKind};
 use utils::Result;
 
 /// The resources a generated shader declares, all in group 0, each at the binding after the one
@@ -88,7 +88,7 @@ pub(super) fn connect_array(
         DataType::Plumbing { .. } | DataType::AnyImage { .. } => None,
     };
     match column {
-        Some(column) if column.kind() == &TypeKind::Number && is_a_number(&element) => {
+        Some(column) if column.kind() == &TypeKind::Number && element.holds_plain_numbers() => {
             pass.declare_storage_element(name, Encoding::Number(FloatWidth::F32))?;
         }
         // A colour without alpha, which gains one of 1 where it is bound.
@@ -98,17 +98,4 @@ pub(super) fn connect_array(
         _ => pass.declare_storage_element(name, element)?,
     }
     pass.input_pin(name)?.connect(buffer)
-}
-
-/// Whether a number stands for a value of `encoding` as it holds it, in its unit.
-pub(super) fn is_a_number(encoding: &Encoding) -> bool {
-    matches!(
-        encoding,
-        Encoding::Normalized(_)
-            | Encoding::Duration(TimeEncoding::Seconds(_))
-            | Encoding::Rotation2D {
-                unit: AngleUnit::Radians,
-                ..
-            }
-    )
 }

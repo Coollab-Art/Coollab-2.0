@@ -97,7 +97,7 @@ pub(crate) fn binding_slot(
         // What a pass samples accepts what its builder declares
         // (`TextureReads`); what it writes, it writes in whatever encoding
         // the resource holds.
-        resource: InputPin::new_connected(format!("binding.{name}"), producer, Accepts::any()),
+        resource: InputPin::new_connected(format!("binding.{name}"), producer, Accepts::Any),
         name,
         location,
         access,

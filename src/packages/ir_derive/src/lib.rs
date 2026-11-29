@@ -47,8 +47,10 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 /// - a pin field of a kind whose encoding has a choice beyond its width (a
 ///   colour, an image, a time) is built by `InputPin::new_accepting` with its
 ///   `#[data_node(accepts = <Accepts expression>)]`, which it cannot be built
-///   without: `InputPin::new` refuses such a kind. A pin generic over its kind
-///   takes `#[data_node(accepts_parts = ..)]` (`InputPin::new_accepting_parts`);
+///   without: `InputPin::new` refuses such a kind. A CPU op's pin takes
+///   `#[data_node(accepts_cpu_value)]`, what a value of its kind holds
+///   (`InputPin::new_accepting_cpu_value`); a pin generic over its kind
+///   `#[data_node(accepts_parts = ..)]` (`InputPin::new_accepting_parts`);
 /// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
 ///   a struct literal, plus `None` for every optional pin, for exactly those
 ///   hand-written constructors: `dtn_fft_with_pins!({ label: None, output_bin_count })`;
@@ -262,33 +264,47 @@ fn plain_pin_initializer(field: &syn::Field) -> proc_macro2::TokenStream {
 }
 
 /// A fresh pin of `field`, named from its identifier, accepting what its
-/// `accepts` or `accepts_parts` attribute says, if any.
+/// `accepts`, `accepts_parts` or `accepts_cpu_value` attribute says, if any.
 fn fresh_pin(field: &syn::Field) -> syn::Result<proc_macro2::TokenStream> {
     let ident = &field.ident;
-    if let Some(accepts) = data_node_value(&field.attrs, "accepts_parts")? {
-        if data_node_value(&field.attrs, "accepts")?.is_some() {
-            return Err(syn::Error::new_spanned(
-                field,
-                "a pin takes `accepts` or `accepts_parts`, not both",
-            ));
-        }
-        return Ok(
-            quote! { ::compiler::pin::InputPin::new_accepting_parts(stringify!(#ident), #accepts) },
-        );
-    }
-    Ok(match data_node_value(&field.attrs, "accepts")? {
-        Some(accepts) => {
+    let accepts = data_node_value(&field.attrs, "accepts")?;
+    let accepts_parts = data_node_value(&field.attrs, "accepts_parts")?;
+    let accepts_cpu_value = has_data_node_flag(&field.attrs, "accepts_cpu_value");
+    Ok(match (accepts, accepts_parts, accepts_cpu_value) {
+        (None, None, false) => quote! { ::compiler::pin::InputPin::new(stringify!(#ident)) },
+        (Some(accepts), None, false) => {
             quote! { ::compiler::pin::InputPin::new_accepting(stringify!(#ident), #accepts) }
         }
-        None => quote! { ::compiler::pin::InputPin::new(stringify!(#ident)) },
+        (None, Some(accepts), false) => {
+            quote! { ::compiler::pin::InputPin::new_accepting_parts(stringify!(#ident), #accepts) }
+        }
+        (None, None, true) => {
+            quote! { ::compiler::pin::InputPin::new_accepting_cpu_value(stringify!(#ident)) }
+        }
+        _ => {
+            return Err(syn::Error::new_spanned(
+                field,
+                "a pin takes one of `accepts`, `accepts_parts` and `accepts_cpu_value`",
+            ));
+        }
     })
 }
 
 /// The expression of a `#[data_node(<name> = ..)]` attribute, if present.
 fn data_node_value(attrs: &[syn::Attribute], name: &str) -> syn::Result<Option<syn::Expr>> {
+    attribute_value(attrs, "data_node", name)
+}
+
+/// The expression of a `#[<attribute>(<name> = ..)]` attribute, if present;
+/// its other keys skipped.
+fn attribute_value(
+    attrs: &[syn::Attribute],
+    attribute: &str,
+    name: &str,
+) -> syn::Result<Option<syn::Expr>> {
     let mut found = None;
     for attr in attrs {
-        if !attr.path().is_ident("data_node") {
+        if !attr.path().is_ident(attribute) {
             continue;
         }
         attr.parse_nested_meta(|meta| {
@@ -407,22 +423,11 @@ fn with_pins_macro(
 
 /// The `OpX` of a `#[data_node(op = OpX)]` attribute, if present.
 fn op_path(attrs: &[syn::Attribute]) -> syn::Result<Option<syn::Path>> {
-    let mut found = None;
-    for attr in attrs {
-        if !attr.path().is_ident("data_node") {
-            continue;
-        }
-        attr.parse_nested_meta(|meta| {
-            if meta.path.is_ident("op") {
-                found = Some(meta.value()?.parse()?);
-            } else if meta.input.peek(syn::Token![=]) {
-                // Another flag's value (`pin_in = ".."`): skip it.
-                let _: syn::Lit = meta.value()?.parse()?;
-            }
-            Ok(())
-        })?;
+    match data_node_value(attrs, "op")? {
+        None => Ok(None),
+        Some(syn::Expr::Path(op)) => Ok(Some(op.path)),
+        Some(other) => Err(syn::Error::new_spanned(other, "expected `op = OpX`")),
     }
-    Ok(found)
 }
 
 /// `Lower` for a DataNode mapping field for field onto `op`: each pin lowered to
@@ -624,21 +629,7 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
 
 /// The expression of a field's `#[output(produces = ..)]` attribute, if present.
 fn output_produces(attrs: &[syn::Attribute]) -> syn::Result<Option<syn::Expr>> {
-    let mut found = None;
-    for attr in attrs {
-        if !attr.path().is_ident("output") {
-            continue;
-        }
-        attr.parse_nested_meta(|meta| {
-            if meta.path.is_ident("produces") {
-                found = Some(meta.value()?.parse()?);
-                Ok(())
-            } else {
-                Err(meta.error("expected `produces = ..`"))
-            }
-        })?;
-    }
-    Ok(found)
+    attribute_value(attrs, "output", "produces")
 }
 
 /// Implements `InputPinGroup` for an enum: each variant's pins are its

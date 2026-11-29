@@ -2,6 +2,7 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, same_as_pin};
 use runtime::operations::prelude::*;
+use slots::Accepts;
 use slots::Produces;
 
 /// A color attachment that binds an image and an optional clear color (no clear
@@ -11,10 +12,10 @@ use slots::Produces;
 pub struct DtnColorAttachment {
     pub label: Option<String>,
     /// Rendered into in whatever encoding it holds.
-    #[data_node(accepts = ::slots::Accepts::any())]
+    #[data_node(accepts = Accepts::Any)]
     pub image: InputPin<DtyAnyImage>,
     /// Absent, the pass loads/preserves the incoming image instead of clearing.
-    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Color))]
+    #[data_node(accepts_cpu_value)]
     pub(crate) clear_color: Option<InputPin<DtyColor>>,
 }
 

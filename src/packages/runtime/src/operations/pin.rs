@@ -1,5 +1,5 @@
 use slots::prelude::Value;
-use slots::{EditingSpec, Shape, SimpleType, SlotType, TypeKind};
+use slots::{EditingSpec, Encoding, Shape, SimpleType, SlotType, TypeKind};
 use std::fmt;
 
 /// Index of an operation in `Function::operations` (topological order).
@@ -67,29 +67,20 @@ pub trait PinKind {
     /// included, `WidthOnly` for the others, `DeclaredAtConstruction` when
     /// the data type is a runtime fact. What lets a static pin of such a
     /// kind not be built without its declaration.
-    type Declaration: EncodingDeclaration;
+    type Declaration: 'static;
 }
 
-/// What a pin of a `PinKind` declares of its encoding (`PinKind::Declaration`).
-pub trait EncodingDeclaration {}
-
 /// A kind whose encoding is only its width, which a reader takes as it
-/// arrives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// arrives (`PinKind::Declaration`).
 pub struct WidthOnly;
-impl EncodingDeclaration for WidthOnly {}
 
 /// A kind whose encoding has a choice beyond its width: a pin of it
-/// declares the encoding it accepts or produces.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// declares the encoding it accepts or produces (`PinKind::Declaration`).
 pub struct DeclaresEncoding;
-impl EncodingDeclaration for DeclaresEncoding {}
 
 /// A data type known only once the pin is built, whose declaration is
-/// checked when compiling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// checked when compiling (`PinKind::Declaration`).
 pub struct DeclaredAtConstruction;
-impl EncodingDeclaration for DeclaredAtConstruction {}
 
 /// `WithDataType` + `PinKind` for one static `Dty*` marker. Per marker, not a
 /// blanket `impl<T: WithDataType> PinKind for T`, which would coherence-conflict
@@ -110,16 +101,26 @@ macro_rules! impl_static_pin_kind {
 
 /// What a pin of a static marker declares of its encoding
 /// (`PinKind::Declaration`): the kinds `TypeKind::has_encoding_choice`
-/// names, and their images. Checked against it per value kind by
+/// names, and their images. Every marker listed, so a new one names its
+/// own; checked against `has_encoding_choice` per value kind by
 /// `every_value_marker_declares_as_its_kind_says`.
 macro_rules! declaration_of {
     (Color) => {
         DeclaresEncoding
     };
-    (Radiance) => {
+    (Angle) => {
         DeclaresEncoding
     };
-    (Angle) => {
+    (Direction3D) => {
+        DeclaresEncoding
+    };
+    (Duration) => {
+        DeclaresEncoding
+    };
+    (Position3D) => {
+        DeclaresEncoding
+    };
+    (Radiance) => {
         DeclaresEncoding
     };
     (Rotation2D) => {
@@ -128,22 +129,148 @@ macro_rules! declaration_of {
     (TimePoint) => {
         DeclaresEncoding
     };
-    (Duration) => {
-        DeclaresEncoding
-    };
-    (Direction3D) => {
-        DeclaresEncoding
-    };
-    (Position3D) => {
-        DeclaresEncoding
-    };
     (ColorImage) => {
         DeclaresEncoding
     };
     (RadianceImage) => {
         DeclaresEncoding
     };
-    ($other:ident) => {
+    (Number) => {
+        WidthOnly
+    };
+    (Integer) => {
+        WidthOnly
+    };
+    (Enum) => {
+        WidthOnly
+    };
+    (Bool) => {
+        WidthOnly
+    };
+    (Event) => {
+        WidthOnly
+    };
+    (Vector2) => {
+        WidthOnly
+    };
+    (Vector3) => {
+        WidthOnly
+    };
+    (Vector4) => {
+        WidthOnly
+    };
+    (IntVector2) => {
+        WidthOnly
+    };
+    (IntVector3) => {
+        WidthOnly
+    };
+    (IntVector4) => {
+        WidthOnly
+    };
+    (Matrix3) => {
+        WidthOnly
+    };
+    (Matrix4) => {
+        WidthOnly
+    };
+    (Date) => {
+        WidthOnly
+    };
+    (Text) => {
+        WidthOnly
+    };
+    (RichText) => {
+        WidthOnly
+    };
+    (Path) => {
+        WidthOnly
+    };
+    (ImageSize) => {
+        WidthOnly
+    };
+    (ImageEncoding) => {
+        WidthOnly
+    };
+    (Depth) => {
+        WidthOnly
+    };
+    (Direction2D) => {
+        WidthOnly
+    };
+    (Displacement2D) => {
+        WidthOnly
+    };
+    (Frequency) => {
+        WidthOnly
+    };
+    (Length) => {
+        WidthOnly
+    };
+    (Normalized) => {
+        WidthOnly
+    };
+    (Position2D) => {
+        WidthOnly
+    };
+    (RelativeDepth) => {
+        WidthOnly
+    };
+    (SignedNormalized) => {
+        WidthOnly
+    };
+    (Size2D) => {
+        WidthOnly
+    };
+    (NumberImage) => {
+        WidthOnly
+    };
+    (DepthImage) => {
+        WidthOnly
+    };
+    (Bytes) => {
+        WidthOnly
+    };
+    (UniformBuffer) => {
+        WidthOnly
+    };
+    (Shader) => {
+        WidthOnly
+    };
+    (RenderPipeline) => {
+        WidthOnly
+    };
+    (ComputePipeline) => {
+        WidthOnly
+    };
+    (BindGroupLayout) => {
+        WidthOnly
+    };
+    (Sampler) => {
+        WidthOnly
+    };
+    (IndexBuffer) => {
+        WidthOnly
+    };
+    (VertexBuffer) => {
+        WidthOnly
+    };
+    (ColorAttachment) => {
+        WidthOnly
+    };
+    (DepthStencilAttachment) => {
+        WidthOnly
+    };
+    (FontSystem) => {
+        WidthOnly
+    };
+    (TextLayout) => {
+        WidthOnly
+    };
+    (GlyphInfoMap) => {
+        WidthOnly
+    };
+    (Count) => {
         WidthOnly
     };
 }
@@ -540,14 +667,15 @@ impl<Inner: PinType> PinType for DtyOption<Inner> {
 pub struct DtyBuffer<Element>(std::marker::PhantomData<Element>);
 
 impl<Element: ValueKind> WithDataType for DtyBuffer<Element> {
-    /// A colour's with alpha, as its value is (`value_kind_data_type`).
+    /// Of the values of its kind, a colour's with alpha.
     fn data_type() -> DataType {
-        let column = SimpleType::shaped(Element::KIND, Shape::Buffer);
-        DataType::Slot(SlotType::Simple(if Element::KIND.is_color() {
-            column.with_alpha()
-        } else {
-            column
-        }))
+        DataType::Slot(SlotType::Simple(
+            match Encoding::of_cpu_value(Element::KIND) {
+                Some(held) => SimpleType::storing(&held, Shape::Buffer),
+                // A length's, whose value holds no encoding yet.
+                None => SimpleType::shaped(Element::KIND, Shape::Buffer),
+            },
+        ))
     }
 }
 

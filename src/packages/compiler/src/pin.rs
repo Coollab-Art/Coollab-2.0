@@ -21,7 +21,7 @@ use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{
     DataType, DeclaredAtConstruction, DeclaresEncoding, DtyAnyImage, DtyColorImage, DtyCount,
-    DtyInteger, DtyNumberImage, DtyRadianceImage, PinKind, WidthOnly, WithDataType,
+    DtyInteger, DtyNumberImage, DtyRadianceImage, PinKind, ValueKind, WidthOnly, WithDataType,
 };
 use slots::prelude::Value;
 use slots::{
@@ -371,7 +371,7 @@ pub struct InputPin<K: PinKind> {
     /// path (`SlotType::leaves`): the pin itself, at the root, unless it is a
     /// Bundle. The compiler converts what arrives in another. Every part of
     /// a kind with an encoding choice (`TypeKind::has_encoding_choice`) is
-    /// listed, `Accepts::any()` where it takes whatever arrives: a static
+    /// listed, `Accepts::Any` where it takes whatever arrives: a static
     /// pin cannot be built without it (`new_accepting`), a runtime-typed one
     /// is checked when compiling (`verify_declared_encodings`). A part of
     /// another kind listed nowhere takes what arrives.
@@ -431,7 +431,7 @@ impl<K: PinKind> InputPin<K> {
     /// Each of its parts of a kind with an encoding choice that declares
     /// nothing yet accepting `accepts`, as `OutputPinSpec::with_part_produces`
     /// does: a Bundle passing them through (a Table's rows kept, sorted,
-    /// filtered) takes `Accepts::any()`.
+    /// filtered) takes `Accepts::Any`.
     pub fn with_part_accepts(mut self, accepts: Accepts) -> Self {
         for path in parts_with_encoding_choice(&self.data_type()) {
             if !self.accepts.iter().any(|(at, _)| *at == path) {
@@ -488,6 +488,14 @@ impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding>> InputPin<K> {
     /// (`TypeKind::has_encoding_choice`): a simple pin accepting `accepts`.
     pub fn new_accepting(name: impl Into<String>, accepts: Accepts) -> Self {
         Self::unplugged(name, vec![(MemberPath::root(), accepts)])
+    }
+}
+
+impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding> + ValueKind> InputPin<K> {
+    /// `new_accepting` what a CPU value of its kind holds
+    /// (`Accepts::of_cpu_value`): a CPU op's pin.
+    pub fn new_accepting_cpu_value(name: impl Into<String>) -> Self {
+        Self::new_accepting(name, Accepts::of_cpu_value(K::KIND))
     }
 }
 
@@ -778,10 +786,10 @@ mod tests {
     /// contract's listed members stay as listed (`argument_pin`).
     #[test]
     fn part_accepts_fill_only_what_declares_nothing() {
-        let declared = Accepts::held_by_value(slots::TypeKind::Color);
+        let declared = Accepts::of_cpu_value(slots::TypeKind::Color);
         let pin = InputPin::new_typed("a", DataType::COLOR_IMAGE)
             .with_accepts(declared.clone())
-            .with_part_accepts(Accepts::any());
+            .with_part_accepts(Accepts::Any);
         assert_eq!(pin.accepts, vec![(MemberPath::root(), declared)]);
     }
 
@@ -952,9 +960,9 @@ impl OutputPinSpec {
     }
 
     /// Each of its parts a CPU value, in the encoding a value holds it in
-    /// (`Produces::held_by_value`).
-    pub fn holding_values(self) -> Self {
-        self.with_part_produces(|part| Produces::held_by_value(*part.kind()))
+    /// (`Produces::of_cpu_value`).
+    pub fn producing_cpu_values(self) -> Self {
+        self.with_part_produces(|part| Produces::of_cpu_value(*part.kind()))
     }
 }
 

@@ -47,7 +47,7 @@ impl UboField {
     /// (`write_ubo_bytes`).
     pub(crate) fn value_pin(&self) -> InputPin<TypedAtConstruction> {
         InputPin::new_typed(self.name.clone(), self.value_type())
-            .with_part_accepts(Accepts::held_by_value(self.value_kind))
+            .with_part_accepts(Accepts::of_cpu_value(self.value_kind))
     }
 }
 

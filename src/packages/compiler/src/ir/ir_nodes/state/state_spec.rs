@@ -96,7 +96,7 @@ impl<T: WithDataType> StateSpec<T> {
                 InputPin::new_connected(
                     format!("seed_argument_{index}"),
                     argument.clone(),
-                    slots::Accepts::any(),
+                    slots::Accepts::Any,
                 )
             })
             .collect()

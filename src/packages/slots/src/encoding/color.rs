@@ -210,6 +210,17 @@ impl AlphaRemoval {
 }
 
 impl Encoding {
+    /// A colour in linear light, in 32-bit floats overshooting 1, its alpha
+    /// `alpha`: as exact as any image it is converted from, what blends and
+    /// adds up right.
+    pub const fn linear_float_color(alpha: AlphaEncoding) -> Encoding {
+        Encoding::Color {
+            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
+            space: ColorSpace::LinearSrgb,
+            alpha,
+        }
+    }
+
     /// An 8-bit sRGB colour with premultiplied alpha: what egui blends.
     pub const SRGB_U8_PREMULTIPLIED: Encoding = Encoding::Color {
         storage: ColorStorage::U8,

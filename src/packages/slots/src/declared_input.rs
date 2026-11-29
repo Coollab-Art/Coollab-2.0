@@ -212,11 +212,11 @@ impl DeclaredInput {
         // a value into (`write_ubo_bytes`); else what a value holds.
         let accepted = match self.declared_encoding().shader_encoding(&self.slot_type)? {
             Some(declared) => declared,
-            None if self.slot_type.kind() == &TypeKind::Frequency => {
-                Encoding::held_by_value(TypeKind::Frequency)
-                    .internal_context("a Frequency value holds no encoding")?
+            None => {
+                let kind = *self.slot_type.kind();
+                Encoding::of_cpu_value(kind)
+                    .ok_or_else(|| unsupported_error!("a declared input of {kind:?}"))?
             }
-            None => self.slot_type.value_encoding()?,
         };
         let mut contract = InputSlotContract::new(
             self.id.clone(),
@@ -374,17 +374,6 @@ impl DeclaredInput {
                 as_string: option.as_str().to_owned(),
             })
             .collect())
-    }
-}
-
-/// A colour image in linear light, its alpha `alpha` (straight, or none), in 32-bit floats, as
-/// exact as the image it was converted from: what the code of a file reads an image it declares
-/// as.
-pub fn linear_float_image_encoding(alpha: AlphaEncoding) -> Encoding {
-    Encoding::Color {
-        storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
-        space: ColorSpace::LinearSrgb,
-        alpha,
     }
 }
 

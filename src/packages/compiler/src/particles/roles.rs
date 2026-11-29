@@ -1,14 +1,13 @@
 //! What a particle attribute is on the GPU: the encoding each canonical role is stored in, in each
 //! dimension, its default, and which Table columns can play it, written once for every reader.
 
-use super::bindings::is_a_number;
 use super::{DeclaredAttribute, Derived, Dimension};
 use crate::shader_interface::encoding_of_value_type;
 use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
 use slots::{
-    AlphaEncoding, ColorRange, ColorSpace, ColorStorage, ElementRole, Encoding, FloatWidth,
-    IntWidth, Member, NormalizedWidth, SimpleType, Table, TimeEncoding, TypeKind,
+    AlphaEncoding, ElementRole, Encoding, FloatWidth, IntWidth, Member, NormalizedWidth,
+    SimpleType, Table, TimeEncoding, TypeKind,
 };
 use utils::{Result, unsupported_error, user_error};
 
@@ -45,11 +44,7 @@ pub fn attribute_wgsl_type(encoding: Encoding) -> Result<&'static str> {
 
 /// A particle's colour as its system stores it: in linear light, where colours blend and add up,
 /// its alpha straight, overshooting 1 to hold light brighter than white.
-pub const STORED_COLOR: Encoding = Encoding::Color {
-    storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
-    space: ColorSpace::LinearSrgb,
-    alpha: AlphaEncoding::Straight,
-};
+pub const STORED_COLOR: Encoding = Encoding::linear_float_color(AlphaEncoding::Straight);
 
 /// Where a particle born of a row of a Table takes an attribute from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -108,7 +103,8 @@ pub(super) fn column_read_encoding(
     if kind == stored.kind() {
         return Some(stored);
     }
-    (kind == TypeKind::Number && is_a_number(&stored)).then_some(Encoding::Number(FloatWidth::F32))
+    (kind == TypeKind::Number && stored.holds_plain_numbers())
+        .then_some(Encoding::Number(FloatWidth::F32))
 }
 
 /// The encoding a rule declaring `declared` reads and writes `role` in, in `dimension`: the one it
@@ -116,7 +112,7 @@ pub(super) fn column_read_encoding(
 /// alpha, a 2D `rotation`'s unit - which it must; else the role's storage, which it may not
 /// declare otherwise. A 3D `rotation` is a quaternion, of no unit: what a rule declares of it is
 /// its 2D one's.
-pub fn role_view(
+pub fn role_encoding_in_rule(
     role: ElementRole,
     dimension: Dimension,
     declared: &[DeclaredAttribute],

@@ -71,8 +71,7 @@ impl BufferLengthSlot {
             ));
         }
         // Only its length is read.
-        let mut pin =
-            InputPin::new_typed("like", like_type).with_part_accepts(slots::Accepts::any());
+        let mut pin = InputPin::new_typed("like", like_type).with_part_accepts(slots::Accepts::Any);
         pin.connect(like)?;
         Ok(Self::Like { like: pin })
     }

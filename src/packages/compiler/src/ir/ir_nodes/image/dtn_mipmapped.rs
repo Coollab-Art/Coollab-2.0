@@ -3,6 +3,7 @@ use crate::image::image_type_of;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, named_by_pin};
 use runtime::operations::prelude::*;
+use slots::Accepts;
 use slots::{ColorLosses, Encoding, Produces, SimpleType, SlotType};
 
 /// The image in the `target` encoding with its mip chain, for the passes
@@ -20,7 +21,7 @@ use slots::{ColorLosses, Encoding, Produces, SimpleType, SlotType};
 pub struct DtnMipmapped {
     pub label: Option<String>,
     /// Converted into its target as its chain is built.
-    #[data_node(accepts = ::slots::Accepts::any())]
+    #[data_node(accepts = Accepts::Any)]
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
     /// What else its readers accept: an image already in one of them keeps

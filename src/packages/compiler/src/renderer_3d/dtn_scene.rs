@@ -6,6 +6,7 @@ use crate::renderer_3d::pbr_deferred::DtnPbrDeferredRenderer;
 use runtime::operations::prelude::{
     DataType, DtyAngle, DtyBool, DtyImageSize, DtyNumber, DtyPath, DtyPosition3D,
 };
+use slots::Accepts;
 use slots::prelude::{BoolValue, NumberValue, PathValue, Value};
 use slots::{InheritedRole, SimpleType, SlotType, TypeKind};
 use std::path::PathBuf;
@@ -24,14 +25,14 @@ pub struct DtnScene {
     // TODO(Slots) a `Length`, once the length units are designed (`LengthUnit`).
     pub distance: InputPin<DtyNumber>,
     /// The camera turned around the up axis, from +Z towards +X.
-    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Angle))]
+    #[data_node(accepts_cpu_value)]
     pub azimuth: InputPin<DtyAngle>,
     /// The camera raised above the horizon.
-    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Angle))]
+    #[data_node(accepts_cpu_value)]
     pub elevation: InputPin<DtyAngle>,
     /// The world-space point the camera looks at.
     // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
-    #[data_node(accepts = ::slots::Accepts::Any)]
+    #[data_node(accepts = Accepts::Any)]
     pub target: InputPin<DtyPosition3D>,
     /// Path to the HDR environment map used for image-based lighting.
     pub lighting: InputPin<DtyPath>,

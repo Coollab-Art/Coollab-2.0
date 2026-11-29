@@ -174,14 +174,14 @@ impl SimpleType {
     }
 
     /// The 64-bit form the CPU holds one value of this type in, its shape
-    /// aside (`Encoding::held_by_value`). Errs on a type not supported here
+    /// aside (`Encoding::of_cpu_value`). Errs on a type not supported here
     /// yet.
-    // TODO(Slots) every kind `Encoding::held_by_value` holds, once what asks
+    // TODO(Slots) every kind `Encoding::of_cpu_value` holds, once what asks
     // this (a Table's column, a CSV) supports it.
     pub fn value_encoding(&self) -> Result<Encoding> {
         let kind = *self.kind();
         let held = || {
-            Encoding::held_by_value(kind)
+            Encoding::of_cpu_value(kind)
                 .with_internal_context(|| format!("a value of {kind:?} holds no encoding"))
         };
         let encoding = match kind {

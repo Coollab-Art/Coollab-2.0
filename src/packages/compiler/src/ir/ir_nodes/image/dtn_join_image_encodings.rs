@@ -23,10 +23,8 @@ impl DtnJoinImageEncodings {
     /// Joins `image`'s encoding too (pin named `image_N`, N its position).
     pub fn add_image<P: ConnectInto<DtyColorImage>>(&mut self, image: P) -> P::Output {
         // It joins the encodings that arrive, whichever they are.
-        let mut pin = InputPin::new_accepting(
-            format!("image_{}", self.images.len()),
-            slots::Accepts::any(),
-        );
+        let mut pin =
+            InputPin::new_accepting(format!("image_{}", self.images.len()), slots::Accepts::Any);
         let result = pin.connect(image);
         self.images.push(pin);
         result

@@ -2,6 +2,7 @@ use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_by_pin};
 use runtime::operations::prelude::*;
+use slots::Accepts;
 use slots::{
     ColorLosses, Encoding, KindStep, MemberPath, Produces, ResolvedConversion, ResolvedReading,
     SimpleType, SlotType, WireReading,
@@ -15,7 +16,7 @@ use slots::{
 #[data_node(no_default)]
 pub struct DtnConvertImage {
     pub label: Option<String>,
-    #[data_node(accepts = ::slots::Accepts::any())]
+    #[data_node(accepts = Accepts::Any)]
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
     /// What else passes through as it is: the other encodings its reader

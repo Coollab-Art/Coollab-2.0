@@ -46,7 +46,7 @@ use utils::{OptionExt, Result};
 /// Every atomic in the editable IR - operations and sources alike, with no
 /// distinction between them (that is `codegen`'s job: operations become ordered
 /// `Operation`s, sources become the resolved-on-reference pool).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, strum::IntoStaticStr)]
 pub enum IrNode {
     // Operations.
     RenderPass(Box<DtnRenderPass>),

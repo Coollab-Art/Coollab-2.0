@@ -32,7 +32,7 @@ impl DtnFlatImage {
                     Shape::Single,
                 ))),
             )
-            .with_part_accepts(slots::Accepts::held_by_value(encoding.kind())),
+            .with_part_accepts(slots::Accepts::of_cpu_value(encoding.kind())),
             size: InputPin::new("size"),
             encoding,
         })

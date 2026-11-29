@@ -10,10 +10,9 @@ use runtime::gpu::texel_conversion::luminance_wgsl;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
-    Accepts, AlphaEncoding, Bundle, BundleContract, ColorRange, ColorSpace, ColorStorage,
-    ElementRole, Encoding, EnumValueBridge, FloatWidth, IntWidth, Member, OutputSlotContract,
-    Produces, ResolvedConversion, Role, Rounding, SimpleType, SlotId, SlotType, Table, WireReading,
-    linear_float_image_encoding,
+    Accepts, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding, EnumValueBridge,
+    FloatWidth, IntWidth, Member, OutputSlotContract, Produces, ResolvedConversion, Role, Rounding,
+    Shape, SimpleType, SlotId, SlotType, Table, WireReading,
 };
 use utils::{OptionExt, Result};
 
@@ -62,11 +61,7 @@ const COLUMNS: [(ElementRole, Encoding, &str); 2] = [
     ),
     (
         ElementRole::Color,
-        Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
-            space: ColorSpace::LinearSrgb,
-            alpha: AlphaEncoding::Straight,
-        },
+        Encoding::linear_float_color(AlphaEncoding::Straight),
         "colors",
     ),
 ];
@@ -91,7 +86,7 @@ impl DtnImagePixels {
     /// The encoding it reads its image in, which is also what its `color` column holds: linear,
     /// straight alpha, f32 (`284-Image Inputs and Image Pixels.md`).
     pub fn image_accepts() -> Accepts {
-        Accepts::only(linear_float_image_encoding(AlphaEncoding::Straight))
+        Accepts::only(Encoding::linear_float_color(AlphaEncoding::Straight))
     }
 
     /// The Table it gives: `position`, `color`, each playing its role.
@@ -112,7 +107,7 @@ impl DtnImagePixels {
             .map(|(role, encoding, _)| {
                 OutputSlotContract::column(
                     role.slot_id(),
-                    SimpleType::column_holding(encoding),
+                    SimpleType::storing(encoding, Shape::Buffer),
                     Produces::Fixed(*encoding),
                 )
                 .with_role(Role::Element(*role))

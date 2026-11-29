@@ -2,6 +2,7 @@ use crate::data_graph::{DataNode, StaticOutputs};
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin};
 use runtime::operations::prelude::*;
+use slots::{Encoding, Produces};
 
 /// Rasterizes the glyphs of a shaped text into a packed atlas bitmap. The atlas
 /// accumulates across frames: a glyph is rasterized once and reused.
@@ -27,7 +28,7 @@ impl DtnGenerateGlyphAtlas {
 #[derive(StaticOutputs)]
 pub struct GlyphAtlasOutputs {
     /// sRGB in 8 bits, its glyphs' coverage premultiplied.
-    #[output(produces = slots::Produces::Fixed(slots::Encoding::SRGB_U8_PREMULTIPLIED))]
+    #[output(produces = Produces::Fixed(Encoding::SRGB_U8_PREMULTIPLIED))]
     pub image: OutputPin<DtyColorImage>,
     pub glyph_info: OutputPin<DtyGlyphInfoMap>,
 }

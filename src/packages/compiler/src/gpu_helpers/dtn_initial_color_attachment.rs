@@ -18,7 +18,7 @@ pub struct DtnInitialColorAttachment {
     #[data_node(pin_group)]
     encoding: EncodingSlot,
     pub size: InputPin<DtyImageSize>,
-    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Color))]
+    #[data_node(accepts_cpu_value)]
     pub clear_color: InputPin<DtyColor>,
 }
 

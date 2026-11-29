@@ -33,7 +33,7 @@ impl DtnGrowBuffer {
                 "buffer",
                 DataType::Slot(SlotType::column_holding(&element)),
             )
-            .with_part_accepts(slots::Accepts::any()),
+            .with_part_accepts(slots::Accepts::Any),
             capacity: InputPin::new("capacity"),
         })
     }

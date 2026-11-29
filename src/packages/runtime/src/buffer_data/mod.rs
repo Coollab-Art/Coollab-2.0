@@ -5,9 +5,9 @@ mod sort_by_keys;
 mod text_column;
 mod values;
 
-pub use elements::*;
 #[cfg(test)]
 pub(crate) use conversion::mapped_on_gpu;
+pub use elements::*;
 pub use sort_by_keys::{KeyBits, KeyWord, KeyWordOutput, sorted_by_keys};
 pub use text_column::{TextColumn, TextColumnBuilder};
 
@@ -910,11 +910,7 @@ mod tests {
     }
 
     fn linear_f32(alpha: AlphaEncoding) -> Encoding {
-        Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
-            space: ColorSpace::LinearSrgb,
-            alpha,
-        }
+        Encoding::linear_float_color(alpha)
     }
 
     fn assert_close(actual: &[f32], expected: &[f32]) {

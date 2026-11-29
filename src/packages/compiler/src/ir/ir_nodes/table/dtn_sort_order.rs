@@ -26,7 +26,7 @@ impl DtnSortOrder {
             label: None,
             // Only its key column is read, which holds no encoding choice.
             table: InputPin::new_typed("table", DataType::Slot(table.slot_type()))
-                .with_part_accepts(slots::Accepts::any()),
+                .with_part_accepts(slots::Accepts::Any),
             key: InputPin::new("key"),
             descending: InputPin::new("descending"),
             table_type: table,

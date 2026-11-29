@@ -1309,7 +1309,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                 let key = (attribute_key(rule, field))
                     .internal_context("every field but `force` is an attribute")?;
                 let read = self.neighbor_attribute_wgsl(&key, neighbors)?;
-                match self.rule_view(rule, &key)? {
+                match self.stored_and_rule_encodings(rule, &key)? {
                     Some((stored, view)) => converted_wgsl(&read, &stored, &view),
                     None => Ok(read),
                 }
@@ -1428,7 +1428,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     }
 
     /// The statement composing `written`, what `rule` wrote of `key`, onto `key`'s local as `mode`
-    /// says, in the encoding `rule` writes it in: a local in another (`Entry::rule_view`) is
+    /// says, in the encoding `rule` writes it in: a local in another (`Entry::stored_and_rule_encodings`) is
     /// converted into it, combined, and converted back, so a rule's Multiply means what its
     /// author wrote.
     fn write_statement(
@@ -1444,26 +1444,28 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             WriteMode::Multiply => Some("*"),
             WriteMode::Add => Some("+"),
         };
-        Ok(match (self.rule_view(rule, key)?, operator) {
-            (None, None) => format!("{local} = {written};"),
-            (None, Some(operator)) => format!("{local} {operator}= {written};"),
-            (Some((stored, view)), None) => {
-                format!("{local} = {};", converted_wgsl(written, &view, &stored)?)
-            }
-            (Some((stored, view)), Some(operator)) => {
-                let combined = format!(
-                    "{} {operator} {written}",
-                    converted_wgsl(&local, &stored, &view)?
-                );
-                format!("{local} = {};", converted_wgsl(&combined, &view, &stored)?)
-            }
-        })
+        Ok(
+            match (self.stored_and_rule_encodings(rule, key)?, operator) {
+                (None, None) => format!("{local} = {written};"),
+                (None, Some(operator)) => format!("{local} {operator}= {written};"),
+                (Some((stored, view)), None) => {
+                    format!("{local} = {};", converted_wgsl(written, &view, &stored)?)
+                }
+                (Some((stored, view)), Some(operator)) => {
+                    let combined = format!(
+                        "{} {operator} {written}",
+                        converted_wgsl(&local, &stored, &view)?
+                    );
+                    format!("{local} = {};", converted_wgsl(&combined, &view, &stored)?)
+                }
+            },
+        )
     }
 
     /// The encodings `key` is stored in and `rule` reads and writes it in, when they differ: a role
-    /// it declares another encoding of (`ReflectedRule::role_view`). `None` where they are one.
+    /// it declares another encoding of (`ReflectedRule::role_encoding_in_rule`). `None` where they are one.
     /// Per rule, never one hidden working encoding: see `305-Every Encoding Declared.md`.
-    fn rule_view(
+    fn stored_and_rule_encodings(
         &self,
         rule: &RuleInstance,
         key: &AttributeKey,
@@ -1472,7 +1474,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             return Ok(None);
         };
         let stored = role_encoding(*role, self.dimension);
-        let view = rule.rule.role_view(*role, self.dimension)?;
+        let view = rule.rule.role_encoding_in_rule(*role, self.dimension)?;
         Ok((stored != view).then_some((stored, view)))
     }
 
@@ -1585,7 +1587,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
                     let key = (attribute_key(rule, field))
                         .internal_context("every field but `force` is an attribute")?;
                     let read = self.attribute_read_wgsl(&key)?;
-                    match self.rule_view(rule, &key)? {
+                    match self.stored_and_rule_encodings(rule, &key)? {
                         Some((stored, view)) => converted_wgsl(&read, &stored, &view),
                         None => Ok(read),
                     }

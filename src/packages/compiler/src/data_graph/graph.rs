@@ -615,11 +615,11 @@ mod tests {
             slots: vec![
                 Slot {
                     _group: 0,
-                    pin: InputPin::new_accepting("first", Accepts::any()),
+                    pin: InputPin::new_accepting("first", Accepts::Any),
                 },
                 Slot {
                     _group: 2,
-                    pin: InputPin::new_accepting("second", Accepts::any()),
+                    pin: InputPin::new_accepting("second", Accepts::Any),
                 },
             ],
         };

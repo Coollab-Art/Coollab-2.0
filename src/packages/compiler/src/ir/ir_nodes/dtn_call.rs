@@ -186,7 +186,7 @@ fn clock_pin<T: StaticPinKind + ValueKind>(role: ClockRole) -> InputPin<T> {
     let role = InheritedRole::Clock(role);
     InputPin::new_accepting_parts(
         own_pin_name(role.slot_id().as_str()),
-        Accepts::held_by_value(T::KIND),
+        Accepts::of_cpu_value(T::KIND),
     )
     .with_role(Role::Inherited(role))
 }
@@ -366,7 +366,7 @@ pub fn argument_pin(
     pin.accepts = slot.contract.bound_leaf_accepts(bound_types)?;
     // A generic Bundle's members its contract does not list take what arrives, as it arrives.
     if slot.contract.generic {
-        pin = pin.with_part_accepts(Accepts::any());
+        pin = pin.with_part_accepts(Accepts::Any);
     }
     if let Some(default) = &slot.default {
         pin.default = Some(default.clone());

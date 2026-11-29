@@ -19,7 +19,7 @@ impl DtnImageSize {
         Self {
             label: None,
             // Only its size is read.
-            image: InputPin::new_connected("image", producer, slots::Accepts::any()),
+            image: InputPin::new_connected("image", producer, slots::Accepts::Any),
         }
     }
 }

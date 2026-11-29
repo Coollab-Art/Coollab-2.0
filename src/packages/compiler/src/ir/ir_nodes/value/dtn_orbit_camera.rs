@@ -3,6 +3,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin};
 use runtime::operations::prelude::*;
 use slots::InheritedRole;
+use slots::{Accepts, Produces};
 
 /// A view-projection matrix and world-space eye position, from spherical orbit
 /// parameters around a look-at target: `distance` away, turned `azimuth`
@@ -13,12 +14,12 @@ pub struct DtnOrbitCamera {
     pub label: Option<String>,
     // TODO(Slots) a `Length`, once the length units are designed (`LengthUnit`).
     pub distance: InputPin<DtyNumber>,
-    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Angle))]
+    #[data_node(accepts_cpu_value)]
     pub azimuth: InputPin<DtyAngle>,
-    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::Angle))]
+    #[data_node(accepts_cpu_value)]
     pub elevation: InputPin<DtyAngle>,
     // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
-    #[data_node(accepts = ::slots::Accepts::Any)]
+    #[data_node(accepts = Accepts::Any)]
     pub target: InputPin<DtyPosition3D>,
     #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
@@ -37,7 +38,7 @@ impl DtnOrbitCamera {
 pub struct OrbitCameraOutputs {
     pub view_proj: OutputPin<DtyMatrix4>,
     // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
-    #[output(produces = ::slots::Produces::AtRuntime)]
+    #[output(produces = Produces::AtRuntime)]
     pub eye_pos: OutputPin<DtyPosition3D>,
     pub inv_view_proj: OutputPin<DtyMatrix4>,
 }

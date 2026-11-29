@@ -39,7 +39,7 @@ pub use reflect::{
 };
 pub use roles::{
     AtBirth, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_at_birth,
-    role_default_wgsl, role_encoding, role_view,
+    role_default_wgsl, role_encoding, role_encoding_in_rule,
 };
 pub use shape::{DtyParticleShape, ParticleShape};
 pub use sprites::{DtnParticleSprites, DtySpriteShape, SpriteShape};

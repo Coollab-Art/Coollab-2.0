@@ -33,7 +33,7 @@ impl DtnGatherElements {
             label: None,
             // Gathered as it is.
             buffer: InputPin::new_typed("buffer", buffer_type)
-                .with_part_accepts(slots::Accepts::any()),
+                .with_part_accepts(slots::Accepts::Any),
             indices: InputPin::new("indices"),
         })
     }

@@ -10,7 +10,7 @@ use super::taint::{StageReach, slots_reaching_result};
 use super::{
     AttributeKey, DeclaredAttribute, Derived, Dimension, MAX_ITERATIONS, Need, ParticleRuleSource,
     ParticleShape, SizePart, attribute_encoding_of, attribute_wgsl_type, force_encoding,
-    role_encoding, role_view,
+    role_encoding, role_encoding_in_rule,
 };
 use crate::parse_wgsl::parse_validated_wgsl;
 use crate::shader_interface::shader_layout_of;
@@ -241,7 +241,7 @@ pub struct ReflectedRule {
     /// input following the dimension.
     pub interfaces: Vec<(Dimension, Vec<InputSlot>)>,
     pub attributes: Vec<CustomAttribute>,
-    /// The roles it declares the encoding it reads and writes them in (`role_view`).
+    /// The roles it declares the encoding it reads and writes them in (`role_encoding_in_rule`).
     pub declared_roles: Vec<DeclaredAttribute>,
     /// The attributes it multiplies or adds to rather than sets.
     pub write_modes: HashMap<Field, WriteMode>,
@@ -301,9 +301,13 @@ impl ReflectedRule {
         self.stages.iter().any(|stage| stage.draws_random)
     }
 
-    /// The encoding it reads and writes `role` in, in `dimension` (`role_view`).
-    pub fn role_view(&self, role: ElementRole, dimension: Dimension) -> Result<Encoding> {
-        role_view(role, dimension, &self.declared_roles)
+    /// The encoding it reads and writes `role` in, in `dimension` (`role_encoding_in_rule`).
+    pub fn role_encoding_in_rule(
+        &self,
+        role: ElementRole,
+        dimension: Dimension,
+    ) -> Result<Encoding> {
+        role_encoding_in_rule(role, dimension, &self.declared_roles)
     }
 
     pub fn write_mode(&self, field: &Field) -> WriteMode {
@@ -1109,7 +1113,7 @@ impl StageReader<'_> {
                             .fix("read it only: it identifies the particle for its whole life"));
                     }
                     verify_type(role_encoding(*role, self.dimension))?;
-                    role_view(*role, self.dimension, self.attributes)?;
+                    role_encoding_in_rule(*role, self.dimension, self.attributes)?;
                 }
                 Field::Force => {
                     if (kind, side) != (StageKind::Force, Side::Output) {

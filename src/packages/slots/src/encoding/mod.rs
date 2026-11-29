@@ -295,6 +295,21 @@ impl Encoding {
     }
 
     /// The width of its integer components, for an encoding of integers.
+    /// Whether a plain number is a value of this encoding as it is, in its
+    /// unit: an opacity, a duration in seconds, a 2D rotation in radians -
+    /// what a CSV's column of numbers stands for.
+    pub fn holds_plain_numbers(&self) -> bool {
+        matches!(
+            self,
+            Encoding::Normalized(_)
+                | Encoding::Duration(TimeEncoding::Seconds(_))
+                | Encoding::Rotation2D {
+                    unit: AngleUnit::Radians,
+                    ..
+                }
+        )
+    }
+
     pub fn int_width(&self) -> Option<IntWidth> {
         match self {
             Encoding::Integer(width)
@@ -397,7 +412,7 @@ impl Encoding {
     /// is a number: there is one per kind, a `Value` carrying no encoding at
     /// runtime. `None` for a length, whose unit is not designed yet, and for
     /// a depth, whose `f64` no `DepthWidth` names.
-    pub fn held_by_value(kind: TypeKind) -> Option<Encoding> {
+    pub fn of_cpu_value(kind: TypeKind) -> Option<Encoding> {
         use crate::prelude::{ColorValue, RadianceValue};
         Some(match kind {
             TypeKind::Number => Encoding::Number(FloatWidth::F64),
@@ -482,12 +497,12 @@ mod tests {
     }
 
     /// A value's encoding stores its own kind, so a CPU value pin accepting
-    /// it (`Accepts::held_by_value`) reads what arrives as it is.
+    /// it (`Accepts::of_cpu_value`) reads what arrives as it is.
     #[test]
     fn a_value_holds_an_encoding_of_its_own_kind() {
         use strum::IntoEnumIterator;
         for kind in TypeKind::iter() {
-            if let Some(encoding) = Encoding::held_by_value(kind) {
+            if let Some(encoding) = Encoding::of_cpu_value(kind) {
                 assert!(encoding.stores(&kind), "{kind:?} held as {encoding:?}");
             }
         }

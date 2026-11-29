@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::particles::ParticleShape;
 use crate::particles::shape::SHAPE_CONSTANT;

@@ -50,11 +50,9 @@ impl FilePixels {
         };
         match self {
             // A float file holds linear values, which may go past 1.
-            FilePixels::Color if depth == FileDepth::Float => Encoding::Color {
-                storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
-                space: ColorSpace::LinearSrgb,
-                alpha: AlphaEncoding::Straight,
-            },
+            FilePixels::Color if depth == FileDepth::Float => {
+                Encoding::linear_float_color(AlphaEncoding::Straight)
+            }
             // In range even as floats: a 16-bit file holds [0, 1].
             FilePixels::Color => Encoding::Color {
                 storage: ColorStorage::new(normalized_width, ColorRange::InRange),

@@ -32,7 +32,7 @@ impl DtnMatchOption {
     ) -> Self {
         // Its value is handed to its case as it arrives.
         let option = InputPin::new_typed("option", inner.clone().optional())
-            .with_part_accepts(slots::Accepts::any());
+            .with_part_accepts(slots::Accepts::Any);
         let (some, none) = branches(inner, output.clone(), some, none);
         Self {
             label: None,

@@ -13,7 +13,7 @@ pub struct DtnAnimateTextScale {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,
     #[data_node(inherited_role = InheritedRole::Clock(ClockRole::CurrentTime))]
-    #[data_node(accepts = ::slots::Accepts::held_by_value(::slots::TypeKind::TimePoint))]
+    #[data_node(accepts_cpu_value)]
     pub current_time: InputPin<DtyTimePoint>,
     /// How long each character's scaling lasts, in seconds.
     pub duration: InputPin<DtyNumber>,

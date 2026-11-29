@@ -69,7 +69,7 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<Vec<Error>> {
 
 /// Every part of a kind with an encoding choice (`TypeKind::has_encoding_choice`)
 /// of every IrNode's inputs declares what it accepts, and of its outputs what
-/// they produce (`Accepts::any()`, `Produces::AtRuntime` where that is what
+/// they produce (`Accepts::Any`, `Produces::AtRuntime` where that is what
 /// it means): a static pin cannot be built without it, this catches a pin
 /// typed at runtime. Our bug otherwise.
 fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
@@ -77,10 +77,7 @@ fn verify_declared_encodings(graph: &IrGraph) -> Result<()> {
         // Its variant, for an IrNode no label names.
         let named = || match node.label() {
             Some(label) => format!("'{label}'"),
-            None => format!("{node:?}")
-                .chars()
-                .take_while(|character| character.is_alphanumeric())
-                .collect(),
+            None => <&'static str>::from(node).to_owned(),
         };
         let part = |path: &MemberPath| {
             if path.is_root() {
@@ -656,11 +653,7 @@ mod tests {
         });
         let (graph, _) = converted_reading(radiance, clamping);
         assert_eq!(radiance_shown(&graph), Some(RadianceToColor::Clamp));
-        let overshoot = Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
-            space: ColorSpace::LinearSrgb,
-            alpha: AlphaEncoding::Straight,
-        };
+        let overshoot = Encoding::linear_float_color(AlphaEncoding::Straight);
         let (graph, _) = converted_reading(overshoot, floats);
         assert_eq!(radiance_shown(&graph), None);
     }

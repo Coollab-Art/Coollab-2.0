@@ -30,7 +30,7 @@ impl DtnElementCount {
             label: None,
             // Only its length is read.
             buffer: InputPin::new_typed("buffer", buffer_type)
-                .with_part_accepts(slots::Accepts::any()),
+                .with_part_accepts(slots::Accepts::Any),
         })
     }
 

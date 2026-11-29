@@ -14,7 +14,7 @@
 //! `unit`), and in its `attributes`, the encoding it reads and writes each such role in -
 //! `{id: "color", space: "LinearSrgb", alpha: "Straight"}`, `{id: "rotation", unit: "Radians"}`,
 //! which its system converts from and into the role's storage around each call
-//! (`compiler::particles::role_view`). Either is required: an undeclared one is refused, naming
+//! (`compiler::particles::role_encoding_in_rule`). Either is required: an undeclared one is refused, naming
 //! it.
 
 use compiler::particles::{

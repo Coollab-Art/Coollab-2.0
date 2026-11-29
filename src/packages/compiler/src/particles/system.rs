@@ -1241,7 +1241,7 @@ fn rule_slots(
             if RuleInputKind::of(input) == RuleInputKind::Value
                 && let Some(simple) = slot.contract.simple_mut()
             {
-                simple.accepts = Accepts::held_by_value(*simple.slot_type.kind());
+                simple.accepts = Accepts::of_cpu_value(*simple.slot_type.kind());
             }
             slots.push((slot, (rule.id.clone(), input.contract.id.clone())));
         }

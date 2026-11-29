@@ -283,7 +283,7 @@ mod tests {
             graph.parameters.push(InputPin::new_connected(
                 "wired",
                 constant,
-                slots::Accepts::any(),
+                slots::Accepts::Any,
             ));
             graph
         };

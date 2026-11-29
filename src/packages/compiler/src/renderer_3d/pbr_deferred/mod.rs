@@ -98,7 +98,7 @@ pub struct DtnPbrDeferredRenderer {
     pub render_size: InputPin<DtyImageSize>,
     pub view_proj: InputPin<DtyMatrix4>,
     // TODO(Slots) a world `Position3D` in its length unit, once the length units are designed (`LengthUnit`): until then a position value holds no encoding to declare.
-    #[data_node(accepts = ::slots::Accepts::Any)]
+    #[data_node(accepts = Accepts::Any)]
     pub eye_pos: InputPin<DtyPosition3D>,
     pub inv_view_proj: InputPin<DtyMatrix4>,
     pub lighting: InputPin<DtyPath>,
@@ -1330,11 +1330,7 @@ const CONE_ANGLE_ENCODING: Encoding = Encoding::Angle {
 /// A colour of a model file, linear with straight alpha, as a colour value
 /// holds it (`ColorValue::ENCODING`); its uniform field converts it back.
 fn color_value_of_linear(channels: [f32; 4]) -> Result<ColorValue> {
-    let linear = Encoding::Color {
-        storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
-        space: ColorSpace::LinearSrgb,
-        alpha: AlphaEncoding::Straight,
-    };
+    let linear = Encoding::linear_float_color(AlphaEncoding::Straight);
     let [red, green, blue, alpha] = EncodingConversion::between(&linear, &ColorValue::ENCODING)?
         .applied_to_channels(channels)?;
     Ok(ColorValue::new(red, green, blue, alpha))

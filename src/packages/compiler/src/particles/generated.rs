@@ -13,9 +13,7 @@ use runtime::gpu::bilinear_filter::bilinear_filter_wgsl;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::luminance_wgsl;
 use slots::prelude::{AngleValue, FrequencyValue, Rotation2DValue, Value};
-use slots::{
-    AngleUnit, BoolWidth, Encoding, FloatWidth, InputSlot, NormalizedWidth, Shape, SlotType,
-};
+use slots::{BoolWidth, Encoding, FloatWidth, InputSlot, NormalizedWidth, Shape, SlotType};
 use utils::{OptionExt, Result, ResultExt, stable_hash, unsupported_error, user_error};
 
 /// The built-in every random draw of rule code goes through, itself or through another built-in
@@ -419,7 +417,7 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
         let kind = value.kind();
         let read_as =
             read_as.with_internal_context(|| format!("a {kind:?} read in no encoding"))?;
-        let held = Encoding::held_by_value(kind)
+        let held = Encoding::of_cpu_value(kind)
             .with_internal_context(|| format!("no value holds a {kind:?}"))?;
         EncodingConversion::between(&held, &read_as)?.applied_to(components)
     };
@@ -480,6 +478,7 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
 mod tests {
     use super::*;
     use crate::particles::ui_node_path;
+    use slots::AngleUnit;
     use slots::prelude::{IntegerValue, NumberValue, Vector2Value};
 
     #[test]

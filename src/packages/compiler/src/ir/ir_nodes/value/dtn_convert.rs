@@ -20,7 +20,7 @@ pub struct ConvertNode {
 impl ConvertNode {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.to.clone()).holding_values()]
+        vec![OutputPinSpec::new("output", self.to.clone()).producing_cpu_values()]
     }
 }
 
@@ -68,7 +68,7 @@ impl<To: WithDataType> DtnConvertTo<To> {
         let step = implicit_kind_step(&from, &To::data_type());
         Self {
             // It converts whatever arrives.
-            input: InputPin::new_typed("input", from).with_part_accepts(Accepts::any()),
+            input: InputPin::new_typed("input", from).with_part_accepts(Accepts::Any),
             conversion: ResolvedConversion::of_kind_step(step),
             to: PhantomData,
         }
@@ -80,7 +80,7 @@ impl<To: WithDataType> DtnConvertTo<To> {
 impl<To: WithDataType> DtnConvertTo<To> {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", To::data_type()).holding_values()]
+        vec![OutputPinSpec::new("output", To::data_type()).producing_cpu_values()]
     }
 }
 

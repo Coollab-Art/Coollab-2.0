@@ -17,7 +17,7 @@ pub fn role_input(role: &InheritedRole) -> InputPin<TypedAtConstruction> {
     let slot_type = role.slot_type();
     let accepts = slot_type
         .single_kind()
-        .map_or(Accepts::any(), |kind| Accepts::held_by_value(*kind));
+        .map_or(Accepts::Any, |kind| Accepts::of_cpu_value(*kind));
     InputPin::new_typed(role.slot_id().as_str(), DataType::Slot(slot_type))
         .with_part_accepts(accepts)
         .with_role(Role::Inherited(role.clone()))

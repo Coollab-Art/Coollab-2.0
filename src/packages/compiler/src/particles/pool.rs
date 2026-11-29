@@ -125,7 +125,7 @@ fn particles_output(table: &Table, plan: &ParticleSystemPlan) -> Result<OutputSl
     for (id, encoding) in plan.copied_columns() {
         members.push(OutputSlotContract::column(
             id,
-            SimpleType::column_holding(&encoding),
+            SimpleType::storing(&encoding, Shape::Buffer),
             Produces::Fixed(encoding),
         ));
     }

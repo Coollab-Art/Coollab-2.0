@@ -164,7 +164,7 @@ fn write_ubo_bytes(
             write_floats(buffer, direction.0.to_array());
         }
         // A value set on an input is in the scene's frame
-        // (`Encoding::held_by_value`).
+        // (`Encoding::of_cpu_value`).
         (
             Encoding::Direction3D {
                 storage: DirectionStorage::Float(F32),
@@ -417,11 +417,7 @@ mod tests {
     #[test]
     fn a_colour_is_written_in_its_fields_space_and_alpha() {
         let color = Value::Color(ColorValue::new(0.5, 1., 0., 0.5));
-        let linear = |alpha| Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
-            space: ColorSpace::LinearSrgb,
-            alpha,
-        };
+        let linear = |alpha| Encoding::linear_float_color(alpha);
         let floats = |encoding| -> Vec<f32> {
             bytes_of(&color, encoding)
                 .unwrap()

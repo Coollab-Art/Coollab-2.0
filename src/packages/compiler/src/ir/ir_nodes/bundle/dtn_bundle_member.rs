@@ -39,7 +39,7 @@ impl DtnBundleMember {
                 "bundle",
                 DataType::Slot(SlotType::Bundle { bundle, optional }),
             )
-            .with_part_accepts(slots::Accepts::any()),
+            .with_part_accepts(slots::Accepts::Any),
             member,
         })
     }

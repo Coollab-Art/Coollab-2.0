@@ -84,11 +84,7 @@ impl TexelConversion {
     ) -> Result<Self> {
         // A number read as a grey is a level of linear light, which the
         // reading copies from its first channel into the others.
-        let grey_source = Encoding::Color {
-            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
-            space: ColorSpace::LinearSrgb,
-            alpha: AlphaEncoding::Opaque,
-        };
+        let grey_source = Encoding::linear_float_color(AlphaEncoding::Opaque);
         let from = match reading.kind {
             Some(PixelKindStep::Grey) => &grey_source,
             Some(
