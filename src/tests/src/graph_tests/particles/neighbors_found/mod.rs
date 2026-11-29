@@ -8,6 +8,7 @@
 //! numbers. In a fixed population, and in a pool - a Table spawner giving birth to the rows -
 //! whose grid sorts by `element_id` too.
 
+use slots::Role;
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -173,7 +174,7 @@ fn column(id: &str, kind: ValueType) -> Result<Member> {
     Ok(Member {
         id: SlotId::new(id)?,
         slot_type: SlotType::column_of(kind),
-        role: None,
+        role: ElementRole::named(id).map(Role::Element),
     })
 }
 

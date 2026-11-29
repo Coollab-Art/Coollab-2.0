@@ -4,6 +4,7 @@
 //! every ball still in the box, two seconds later: without the rule, they would have fallen far
 //! out of the image.
 
+use slots::{ElementRole, Role};
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -139,7 +140,7 @@ fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         Ok(Member {
             id: SlotId::new(id)?,
             slot_type: SlotType::column_of(kind),
-            role: None,
+            role: ElementRole::named(id).map(Role::Element),
         })
     };
     let table = Table::new(

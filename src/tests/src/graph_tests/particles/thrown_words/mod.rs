@@ -4,6 +4,7 @@
 //! which only a velocity the seeding kernel gave can do, since nothing else pushes sideways:
 //! without the Init rule, the words would fall straight down.
 
+use slots::{ElementRole, Role};
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -93,7 +94,7 @@ fn words(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)
         Ok(Member {
             id: SlotId::new(id)?,
             slot_type: SlotType::column_of(kind),
-            role: None,
+            role: ElementRole::named(id).map(Role::Element),
         })
     };
     let table = Table::new(

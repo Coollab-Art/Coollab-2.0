@@ -6,6 +6,7 @@
 //! same: a state carried from step to step, as a system seeded again every frame would show the
 //! Table's layout forever.
 
+use slots::{ElementRole, Role};
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -95,7 +96,7 @@ fn words(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)
         Ok(Member {
             id: SlotId::new(id)?,
             slot_type: SlotType::column_of(kind),
-            role: None,
+            role: ElementRole::named(id).map(Role::Element),
         })
     };
     let table = Table::new(

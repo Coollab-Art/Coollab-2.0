@@ -6,6 +6,7 @@
 //! so the CSV compares exactly on every GPU, whose `sqrt` and `cos` round apart. 2D only: a fixed
 //! population's 3D positions are no state yet.
 
+use slots::Role;
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -151,7 +152,7 @@ fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         vec![Member {
             id: SlotId::new("position")?,
             slot_type: SlotType::column_of(ValueType::Vector2),
-            role: None,
+            role: Some(Role::Element(ElementRole::Position)),
         }],
         vec![],
     )?;

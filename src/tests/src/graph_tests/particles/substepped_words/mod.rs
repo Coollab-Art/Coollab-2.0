@@ -6,6 +6,7 @@
 //! word's oscillation by 75 degrees. Frame 30, one second in, is 60 substeps, twelve turns and a
 //! half: it shows each word mirrored through the centre from where it started.
 
+use slots::{ElementRole, Role};
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -79,7 +80,7 @@ fn words(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)
         Ok(Member {
             id: SlotId::new(id)?,
             slot_type: SlotType::column_of(kind),
-            role: None,
+            role: ElementRole::named(id).map(Role::Element),
         })
     };
     let table = Table::new(

@@ -4,6 +4,7 @@
 //! passes are done, so Bounce in Bounds never bounces a push back as if it were the particle's
 //! own speed. The second run draws the same images.
 
+use slots::{ElementRole, Role};
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -140,7 +141,7 @@ fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         Ok(Member {
             id: SlotId::new(id)?,
             slot_type: SlotType::column_of(kind),
-            role: None,
+            role: ElementRole::named(id).map(Role::Element),
         })
     };
     let table = Table::new(

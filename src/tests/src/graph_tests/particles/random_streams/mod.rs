@@ -8,6 +8,7 @@
 //! arithmetic turned into a float by a power of two, so the CSV compares exactly on every GPU,
 //! and a second run of the same graph draws the same.
 
+use slots::Role;
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -156,7 +157,7 @@ fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
         vec![Member {
             id: SlotId::new("position")?,
             slot_type: SlotType::column_of(ValueType::Vector2),
-            role: None,
+            role: Some(Role::Element(ElementRole::Position)),
         }],
         vec![],
     )?;

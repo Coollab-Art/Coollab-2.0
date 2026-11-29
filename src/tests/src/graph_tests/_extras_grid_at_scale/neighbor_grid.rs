@@ -4,6 +4,7 @@
 //! their Table puts them, on a jittered lattice over the image, each thrown in a direction of its
 //! own.
 
+use slots::{ElementRole, Role};
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -107,7 +108,7 @@ fn column(id: &str, kind: ValueType) -> Result<Member> {
     Ok(Member {
         id: SlotId::new(id)?,
         slot_type: SlotType::column_of(kind),
-        role: None,
+        role: ElementRole::named(id).map(Role::Element),
     })
 }
 

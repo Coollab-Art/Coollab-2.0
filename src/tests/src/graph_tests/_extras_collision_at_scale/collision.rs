@@ -6,6 +6,7 @@
 //! `_extras_grid_at_scale` times a grid read by a force. The image shows them where their Table
 //! puts them.
 
+use slots::{ElementRole, Role};
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
@@ -103,7 +104,7 @@ fn column(id: &str, kind: ValueType) -> Result<Member> {
     Ok(Member {
         id: SlotId::new(id)?,
         slot_type: SlotType::column_of(kind),
-        role: None,
+        role: ElementRole::named(id).map(Role::Element),
     })
 }
 

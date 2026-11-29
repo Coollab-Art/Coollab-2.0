@@ -5,6 +5,7 @@
 //! placement's draw) and `second` (the second's) differ. A second run draws the same, the
 //! placement coming from the UiNodes' ids alone.
 
+use slots::Role;
 use crate::Result;
 use compiler::Callee;
 use compiler::hir_graph::*;
@@ -180,7 +181,7 @@ fn points(
         vec![Member {
             id: SlotId::new("position")?,
             slot_type: SlotType::column_of(ValueType::Vector2),
-            role: None,
+            role: Some(Role::Element(ElementRole::Position)),
         }],
         vec![],
     )?;
