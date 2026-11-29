@@ -88,7 +88,7 @@ pub mod test_harness;
 mod tests;
 mod theme;
 mod toasts;
-mod type_colors;
+mod type_look;
 mod ui_tree;
 mod watching;
 mod whos_here;

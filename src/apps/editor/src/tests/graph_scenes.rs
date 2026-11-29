@@ -14,7 +14,7 @@ use crate::document::{
 };
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
-use crate::type_colors::Family;
+use crate::type_look::Family;
 use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, VALUE_INPUT, built_in_scenes};
 use coollab_scenes::LibraryEntryId;
 use egui::Pos2;

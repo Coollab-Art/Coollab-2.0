@@ -1,7 +1,7 @@
-use super::{
-    NodeShape, PinShape, Selection, WireLine, distance_to_polyline, polyline_intersects_rect,
+use super::{NodeShape, Selection, WireLine, distance_to_polyline, polyline_intersects_rect};
+use crate::{
+    AnyPin, ConnectionPolicy, InPin, InputId, NodeIdentifier, OutPin, OutputId, PinLook, Wire,
 };
-use crate::{AnyPin, ConnectionPolicy, InPin, InputId, NodeIdentifier, OutPin, OutputId, Wire};
 use egui::{Color32, Galley, Pos2, Rect, Vec2, emath::TSTransform};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -47,9 +47,7 @@ pub struct InputPinLayout {
     pub id: InputId,
     /// The drawn pin, not the grab area.
     pub rect: Rect,
-    pub color: Color32,
-    pub dots: u8,
-    pub shape: PinShape,
+    pub look: PinLook,
     pub policy: ConnectionPolicy,
 }
 
@@ -58,9 +56,7 @@ pub struct OutputPinLayout {
     pub id: OutputId,
     /// The drawn pin, not the grab area.
     pub rect: Rect,
-    pub color: Color32,
-    pub dots: u8,
-    pub shape: PinShape,
+    pub look: PinLook,
 }
 
 #[derive(Clone, Debug)]
@@ -136,19 +132,19 @@ impl NodeLayout {
         inputs.chain(outputs)
     }
 
-    /// How a pin of this node was drawn: its fill, its dots and its shape.
-    pub fn pin_look<I>(&self, pin: AnyPin<I>) -> Option<(Color32, u8, PinShape)> {
+    /// How a pin of this node was drawn.
+    pub fn pin_look<I>(&self, pin: AnyPin<I>) -> Option<PinLook> {
         match pin {
             AnyPin::In(pin) => self
                 .inputs
                 .iter()
                 .find(|layout| layout.id == pin.input)
-                .map(|layout| (layout.color, layout.dots, layout.shape)),
+                .map(|layout| layout.look),
             AnyPin::Out(pin) => self
                 .outputs
                 .iter()
                 .find(|layout| layout.id == pin.output)
-                .map(|layout| (layout.color, layout.dots, layout.shape)),
+                .map(|layout| layout.look),
         }
     }
 
@@ -318,7 +314,7 @@ impl<I: NodeIdentifier> GraphLayout<I> {
         }
     }
 
-    pub fn pin_look(&self, pin: AnyPin<I>) -> Option<(Color32, u8, PinShape)> {
+    pub fn pin_look(&self, pin: AnyPin<I>) -> Option<PinLook> {
         self.nodes.get(&pin.node())?.pin_look(pin)
     }
 }
@@ -326,6 +322,7 @@ impl<I: NodeIdentifier> GraphLayout<I> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PinShape;
     use crate::SequentialNodeId as NodeId;
     use egui::{pos2, vec2};
 
@@ -413,17 +410,21 @@ mod tests {
             InputPinLayout {
                 id: InputId(0),
                 rect: Rect::from_center_size(pos2(0.0, 20.0), vec2(8.0, 8.0)),
-                color: Color32::WHITE,
-                dots: 0,
-                shape: PinShape::Circle,
+                look: PinLook {
+                    color: Color32::WHITE,
+                    dots: 0,
+                    shape: PinShape::Circle,
+                },
                 policy: ConnectionPolicy::Single,
             },
             InputPinLayout {
                 id: InputId(1),
                 rect: Rect::from_center_size(pos2(0.0, 30.0), vec2(8.0, 8.0)),
-                color: Color32::WHITE,
-                dots: 0,
-                shape: PinShape::Circle,
+                look: PinLook {
+                    color: Color32::WHITE,
+                    dots: 0,
+                    shape: PinShape::Circle,
+                },
                 policy: ConnectionPolicy::Single,
             },
         ];

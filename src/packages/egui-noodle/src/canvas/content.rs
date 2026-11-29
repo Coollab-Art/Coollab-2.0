@@ -137,26 +137,27 @@ pub enum WireLine {
     Double,
 }
 
-pub struct InputSpec {
-    pub id: InputId,
-    pub label: String,
+/// How a pin is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PinLook {
     /// The pin's fill.
     pub color: Color32,
     /// Small dots drawn inside the pin, 0 for none and at most
     /// [`MAX_PIN_DOTS`](crate::MAX_PIN_DOTS): a count the application gives
     /// meaning to (a value's dimension, say).
     pub dots: u8,
-    /// How the pin is drawn.
     pub shape: PinShape,
+}
+
+pub struct InputSpec {
+    pub id: InputId,
+    pub label: String,
+    pub look: PinLook,
     pub policy: ConnectionPolicy,
 }
 
 pub struct OutputSpec {
     pub id: OutputId,
     pub label: String,
-    pub color: Color32,
-    /// As an input's ([`InputSpec::dots`]).
-    pub dots: u8,
-    /// As an input's ([`InputSpec::shape`]).
-    pub shape: PinShape,
+    pub look: PinLook,
 }

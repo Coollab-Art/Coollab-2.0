@@ -20,7 +20,7 @@ use crate::document::{
 use crate::node_graph::{GraphContent, NodesMenuRequest, canvas_style};
 use crate::placeable::{self, DanglingWire, Fits, PlaceAt, WireToFit};
 use crate::theme::Theme;
-use crate::type_colors::Family;
+use crate::type_look::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::{Dimension, ReflectedRule};
 use coollab_formats::{AuthoredSceneKind, EntryKind, RuleId, intrinsic_ui_node_entry};

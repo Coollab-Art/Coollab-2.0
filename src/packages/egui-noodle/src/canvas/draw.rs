@@ -150,7 +150,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                     polyline,
                     // The source pin's colour: a wire carries what the output
                     // produces, whatever the input it feeds is drawn as.
-                    color: from_pin.color,
+                    color: from_pin.look.color,
                     line: content.wire_line(wire),
                     badge: None,
                 };
@@ -287,7 +287,8 @@ fn width_of(line: WireLine, style: &CanvasStyle) -> f32 {
 mod layout_tests {
     use super::*;
     use crate::{
-        ConnectionPolicy, InputId, InputSpec, OutputId, OutputSpec, PinShape, SequentialNodeId,
+        ConnectionPolicy, InputId, InputSpec, OutputId, OutputSpec, PinLook, PinShape,
+        SequentialNodeId,
     };
     use egui::{Color32, Vec2, pos2};
 
@@ -304,9 +305,11 @@ mod layout_tests {
                 .map(|(index, label)| InputSpec {
                     id: InputId(index as u64),
                     label: (*label).to_owned(),
-                    color: Color32::RED,
-                    dots: 0,
-                    shape: PinShape::Circle,
+                    look: PinLook {
+                        color: Color32::RED,
+                        dots: 0,
+                        shape: PinShape::Circle,
+                    },
                     policy: ConnectionPolicy::Single,
                 })
                 .collect()
@@ -316,9 +319,11 @@ mod layout_tests {
             vec![OutputSpec {
                 id: OutputId(0),
                 label: "image".to_owned(),
-                color: Color32::GREEN,
-                dots: 0,
-                shape: PinShape::Circle,
+                look: PinLook {
+                    color: Color32::GREEN,
+                    dots: 0,
+                    shape: PinShape::Circle,
+                },
             }]
         }
 

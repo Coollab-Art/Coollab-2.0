@@ -17,12 +17,12 @@ use crate::document::{
 use crate::preview_profile::PreviewProfile;
 use crate::theme::Theme;
 use crate::theme::with_alpha;
-use crate::type_colors::{Family, header_color, pin_dots, pin_shape};
+use crate::type_look::{header_color, pin_look};
 use crate::widgets::{icon_toggle, read_only_icon_toggle};
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
     ConnectionPolicy, InPin, InputId, InputSpec, NodeContent, NodeShape, OutPin, OutputId,
-    OutputSpec, Tip, Wire, WireLine,
+    OutputSpec, PinLook, Tip, Wire, WireLine,
 };
 use slots::prelude::{BoolValue, Value};
 
@@ -90,19 +90,20 @@ impl NodeContent for GraphContent<'_> {
         node.input_pins()
             .into_iter()
             .map(|pin| {
-                let color = Family::of(&pin.slot_type).color(self.theme);
+                let look = pin_look(&pin.slot_type, self.theme);
                 InputSpec {
                     id: pin.id,
                     label: match pin.kind {
                         PinKind::Split => format!("{} (rest)", pin.label),
                         PinKind::Plain | PinKind::Inherited => pin.label.clone(),
                     },
-                    color: match pin.kind {
-                        PinKind::Inherited => color.gamma_multiply(INHERITED_PIN_OPACITY),
-                        PinKind::Plain | PinKind::Split => color,
+                    look: match pin.kind {
+                        PinKind::Inherited => PinLook {
+                            color: look.color.gamma_multiply(INHERITED_PIN_OPACITY),
+                            ..look
+                        },
+                        PinKind::Plain | PinKind::Split => look,
                     },
-                    dots: pin_dots(&pin.slot_type),
-                    shape: pin_shape(&pin.slot_type),
                     policy: ConnectionPolicy::Single,
                 }
             })
@@ -114,9 +115,7 @@ impl NodeContent for GraphContent<'_> {
             .into_iter()
             .map(|pin| OutputSpec {
                 id: pin.id,
-                color: Family::of(&pin.slot_type).color(self.theme),
-                dots: pin_dots(&pin.slot_type),
-                shape: pin_shape(&pin.slot_type),
+                look: pin_look(&pin.slot_type, self.theme),
                 label: pin.label,
             })
             .collect()

@@ -55,7 +55,7 @@ pub(super) fn v1_style(palette: &Palette) -> CanvasStyle {
 
         // Pins: small shapes sitting on the node edge so labels inside the
         // frame never overlap the pin, each drawn for its form
-        // (`type_colors::pin_shape`). The hit area is grown well past the
+        // (`type_look::pin_shape`). The hit area is grown well past the
         // shape - grabbing a wire is a precision task, and an 8px pin is a
         // needlessly small target. See `174-Node Graph Navigation.md`.
         pin_size: 8.0,

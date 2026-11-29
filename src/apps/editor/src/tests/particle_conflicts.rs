@@ -23,7 +23,7 @@ use crate::placeable::DanglingWire;
 use crate::placeable::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
-use crate::type_colors::Family;
+use crate::type_look::Family;
 use compiler::particles::Dimension;
 use coollab_formats::ui_graph::ParticleHint;
 use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene};

@@ -20,7 +20,7 @@ use crate::placeable;
 use crate::placeable::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
-use crate::type_colors::Family;
+use crate::type_look::Family;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};

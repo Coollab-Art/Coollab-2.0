@@ -1,7 +1,7 @@
 use super::{
     CanvasStyle, InputPinLayout, NodeContent, NodeLayout, NodeShape, OutputPinLayout, PinShape,
 };
-use crate::{AnyPin, NodeIdentifier};
+use crate::{AnyPin, NodeIdentifier, PinLook};
 use egui::{
     Align, CornerRadius, Frame, Id, Layout, Margin, Rect, Shape, Stroke, StrokeKind, Style,
     TextWrapMode, Ui, UiBuilder, Vec2, emath::TSTransform, epaint::RectShape, pos2,
@@ -248,9 +248,7 @@ fn pin_layouts(
         .map(|(input, y)| InputPinLayout {
             id: input.id,
             rect: Rect::from_center_size(pos2(rect.left(), y), pin_size),
-            color: input.color,
-            dots: input.dots,
-            shape: input.shape,
+            look: input.look,
             policy: input.policy,
         })
         .collect();
@@ -259,9 +257,7 @@ fn pin_layouts(
         .map(|(output, y)| OutputPinLayout {
             id: output.id,
             rect: Rect::from_center_size(pos2(rect.right(), y), pin_size),
-            color: output.color,
-            dots: output.dots,
-            shape: output.shape,
+            look: output.look,
         })
         .collect();
     (inputs, outputs)
@@ -322,15 +318,19 @@ pub(super) fn draw_marks<I: NodeIdentifier>(
     }
     let pin_stroke = Stroke::new(style.pin_stroke.width * scale, style.pin_stroke.color);
     for (pin, rect) in layout.pins(id) {
-        let Some((color, dots, shape)) = layout.pin_look(pin) else {
+        let Some(look) = layout.pin_look(pin) else {
             continue;
         };
-        let (rect, color) = if marks.hovered_pin == Some(pin) {
-            (rect.expand(style.pin_size * 0.35), highlight(color))
+        let (rect, look) = if marks.hovered_pin == Some(pin) {
+            let color = highlight(look.color);
+            (
+                rect.expand(style.pin_size * 0.35),
+                PinLook { color, ..look },
+            )
         } else {
-            (rect, color)
+            (rect, look)
         };
-        draw_pin(painter, shape, to_scaled * rect, color, dots, pin_stroke);
+        draw_pin(painter, look, to_scaled * rect, pin_stroke);
     }
 }
 
@@ -369,14 +369,12 @@ fn draw_above<C: NodeContent>(
 /// How many dots fit in a pin.
 pub const MAX_PIN_DOTS: u8 = 4;
 
-pub(super) fn draw_pin(
-    painter: &egui::Painter,
-    shape: PinShape,
-    rect: Rect,
-    fill: egui::Color32,
-    dots: u8,
-    stroke: Stroke,
-) {
+pub(super) fn draw_pin(painter: &egui::Painter, look: PinLook, rect: Rect, stroke: Stroke) {
+    let PinLook {
+        color: fill,
+        dots,
+        shape,
+    } = look;
     match shape {
         PinShape::Circle => painter.circle(rect.center(), rect.width() / 2.0, fill, stroke),
         PinShape::Square => painter.rect(rect, 0.0, fill, stroke, StrokeKind::Middle),

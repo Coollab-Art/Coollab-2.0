@@ -8,7 +8,7 @@
 use egui::{Color32, Rect, pos2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, ConnectionPolicy, Graph, InPin, InputId, InputSpec,
-    NodeContent, OutPin, OutputId, OutputSpec, PinShape, SequentialNodeId, Wire,
+    NodeContent, OutPin, OutputId, OutputSpec, PinLook, PinShape, SequentialNodeId, Wire,
 };
 
 fn main() -> eframe::Result {
@@ -42,9 +42,11 @@ impl NodeContent for DemoContent {
             .map(|(index, label)| InputSpec {
                 id: InputId(index as u64),
                 label: label.to_string(),
-                color: pin_color(label),
-                dots: pin_dots(label),
-                shape: pin_shape(label),
+                look: PinLook {
+                    color: pin_color(label),
+                    dots: pin_dots(label),
+                    shape: pin_shape(label),
+                },
                 policy: ConnectionPolicy::Single,
             })
             .collect()
@@ -57,9 +59,11 @@ impl NodeContent for DemoContent {
             .map(|(index, label)| OutputSpec {
                 id: OutputId(index as u64),
                 label: label.to_string(),
-                color: pin_color(label),
-                dots: pin_dots(label),
-                shape: pin_shape(label),
+                look: PinLook {
+                    color: pin_color(label),
+                    dots: pin_dots(label),
+                    shape: pin_shape(label),
+                },
             })
             .collect()
     }

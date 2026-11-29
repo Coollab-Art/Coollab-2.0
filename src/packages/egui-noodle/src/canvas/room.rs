@@ -144,7 +144,8 @@ impl<I: NodeIdentifier> Canvas<I> {
 mod tests {
     use super::*;
     use crate::{
-        InPin, InputId, InputSpec, NodeContent, OutPin, OutputId, OutputSpec, SequentialNodeId,
+        InPin, InputId, InputSpec, NodeContent, OutPin, OutputId, OutputSpec, PinLook,
+        SequentialNodeId,
     };
     use egui::{Color32, pos2, vec2};
 
@@ -158,9 +159,11 @@ mod tests {
             vec![InputSpec {
                 id: InputId(0),
                 label: "in".to_owned(),
-                color: Color32::RED,
-                dots: 0,
-                shape: crate::PinShape::Circle,
+                look: PinLook {
+                    color: Color32::RED,
+                    dots: 0,
+                    shape: crate::PinShape::Circle,
+                },
                 policy: crate::ConnectionPolicy::Single,
             }]
         }
@@ -169,9 +172,11 @@ mod tests {
             vec![OutputSpec {
                 id: OutputId(0),
                 label: "out".to_owned(),
-                color: Color32::GREEN,
-                dots: 0,
-                shape: crate::PinShape::Circle,
+                look: PinLook {
+                    color: Color32::GREEN,
+                    dots: 0,
+                    shape: crate::PinShape::Circle,
+                },
             }]
         }
 
