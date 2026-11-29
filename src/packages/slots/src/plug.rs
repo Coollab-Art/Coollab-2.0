@@ -1,6 +1,6 @@
 use crate::{
     AlphaRemoval, Domain, Feeding, InputSlotContract, KindStep, Offer, OptionId,
-    OutputSlotContract, RadianceToColor, Shape, SimpleType, SlotType, TypeKind, WireReading,
+    OutputSlotContract, RadianceToColor, Shape, SimpleType, SlotType, ValueType, WireReading,
     refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
@@ -175,8 +175,8 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         return plug_as_is(from.slot_type, to.end.slot_type);
     };
     // An Enum only plugs into one that has every option it can send.
-    if *from_type.kind() == TypeKind::Enum
-        && *to_type.kind() == TypeKind::Enum
+    if *from_type.kind() == ValueType::Enum
+        && *to_type.kind() == ValueType::Enum
         && from
             .options
             .iter()
@@ -187,7 +187,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     if from_type.shape() != Shape::Single && to_type.shape() == Shape::Single {
         return Plug::Refused(Refusal::Types(
             match (from_type.shape(), from_type.kind()) {
-                (Shape::Image, TypeKind::Color | TypeKind::Radiance) => {
+                (Shape::Image, ValueType::Color | ValueType::Radiance) => {
                     vec![QuickFix::SampleImage, QuickFix::AverageColor]
                 }
                 (Shape::Image, _) => vec![QuickFix::SampleImage],
@@ -311,7 +311,7 @@ fn alpha_step(
     }
     let is_composited = matches!(
         to.kind(),
-        TypeKind::Color | TypeKind::Radiance | TypeKind::Number | TypeKind::Normalized
+        ValueType::Color | ValueType::Radiance | ValueType::Number | ValueType::Normalized
     );
     Some(if is_composited {
         alpha_removal
@@ -328,21 +328,21 @@ mod tests {
         RadianceToColor, Rounding, TimeUnit, TruthThreshold, WireReading,
     };
 
-    fn single(kind: TypeKind) -> SlotType {
+    fn single(kind: ValueType) -> SlotType {
         SlotType::single(kind)
     }
 
-    fn plugged(from: TypeKind, to: TypeKind) -> Plug {
+    fn plugged(from: ValueType, to: ValueType) -> Plug {
         plug(PlugEnd::new(&single(from)), PlugTo::new(&single(to)))
     }
 
     /// A Value's value takes no wire, even of its own type.
     #[test]
     fn nothing_plugs_into_an_input_no_wire_feeds() {
-        let number = single(TypeKind::Number);
+        let number = single(ValueType::Number);
         let contract = InputSlotContract::new(
             crate::SlotId::new("value").unwrap(),
-            SimpleType::single(TypeKind::Number),
+            SimpleType::single(ValueType::Number),
             crate::Accepts::only(crate::Encoding::Number(crate::FloatWidth::F64)),
         )
         .value_only();
@@ -356,10 +356,10 @@ mod tests {
     /// Nor does a compile-time input.
     #[test]
     fn nothing_plugs_into_a_compile_time_input() {
-        let number = single(TypeKind::Number);
+        let number = single(ValueType::Number);
         let mut contract = InputSlotContract::new(
             crate::SlotId::new("value").unwrap(),
-            SimpleType::single(TypeKind::Number),
+            SimpleType::single(ValueType::Number),
             crate::Accepts::only(crate::Encoding::Number(crate::FloatWidth::F64)),
         );
         contract.compile_time = true;
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn the_same_type_plugs_with_no_conversion() {
-        let offer = allowed(plugged(TypeKind::Number, TypeKind::Number));
+        let offer = allowed(plugged(ValueType::Number, ValueType::Number));
         assert!(!offer.has_choice());
         assert!(offer.is_implicit(&offer.default_choice()));
     }
@@ -399,10 +399,10 @@ mod tests {
     #[test]
     fn a_subtype_plugs_without_asking() {
         for (from, to) in [
-            (TypeKind::Integer, TypeKind::Number),
-            (TypeKind::Normalized, TypeKind::Color),
-            (TypeKind::Number, TypeKind::Radiance),
-            (TypeKind::Color, TypeKind::Radiance),
+            (ValueType::Integer, ValueType::Number),
+            (ValueType::Normalized, ValueType::Color),
+            (ValueType::Number, ValueType::Radiance),
+            (ValueType::Color, ValueType::Radiance),
         ] {
             let offer = allowed(plugged(from, to));
             assert_eq!(offer.kind_step(), Some(KindStep::Subtype));
@@ -415,7 +415,7 @@ mod tests {
     #[test]
     fn an_enum_plugs_only_into_one_with_all_its_options() {
         let option = |id: &str| OptionId::new(id).unwrap();
-        let mode = single(TypeKind::Enum);
+        let mode = single(ValueType::Enum);
         let fast = [option("fast")];
         let fast_or_slow = [option("fast"), option("slow")];
         let left = [option("left")];
@@ -449,21 +449,21 @@ mod tests {
     #[test]
     fn a_plug_with_several_readings_asks_with_a_default() {
         assert_eq!(
-            kind_of(plugged(TypeKind::Normalized, TypeKind::Number)),
+            kind_of(plugged(ValueType::Normalized, ValueType::Number)),
             reading(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs))
         );
-        let narrowed = plugged(TypeKind::Number, TypeKind::Normalized);
+        let narrowed = plugged(ValueType::Number, ValueType::Normalized);
         assert_eq!(kind_of(narrowed.clone()), Some(KindStep::Narrowed));
         assert_eq!(fit_of(narrowed), Some(Domain::UNIT));
         assert_eq!(
-            kind_of(plugged(TypeKind::Number, TypeKind::Integer)),
+            kind_of(plugged(ValueType::Number, ValueType::Integer)),
             reading(WireReading::NumberToInteger(Rounding::Round))
         );
         assert_eq!(
-            kind_of(plugged(TypeKind::Radiance, TypeKind::Color)),
+            kind_of(plugged(ValueType::Radiance, ValueType::Color)),
             reading(WireReading::RadianceToColor(RadianceToColor::Tonemap))
         );
-        let luminance = plugged(TypeKind::Color, TypeKind::Normalized);
+        let luminance = plugged(ValueType::Color, ValueType::Normalized);
         assert_eq!(
             kind_of(luminance.clone()),
             reading(WireReading::ColorToNumber(ColorToNumber::Luminance))
@@ -474,11 +474,11 @@ mod tests {
             "a Color can overshoot"
         );
         assert_eq!(
-            fit_of(plugged(TypeKind::Radiance, TypeKind::Normalized)),
+            fit_of(plugged(ValueType::Radiance, ValueType::Normalized)),
             Some(Domain::UNIT),
             "Radiance's luminance can exceed 1"
         );
-        let integer = plugged(TypeKind::Integer, TypeKind::Normalized);
+        let integer = plugged(ValueType::Integer, ValueType::Normalized);
         assert_eq!(kind_of(integer.clone()), Some(KindStep::Narrowed));
         assert_eq!(fit_of(integer), Some(Domain::UNIT));
     }
@@ -486,52 +486,52 @@ mod tests {
     #[test]
     fn times_frequencies_and_sizes_are_read_in_a_unit() {
         assert_eq!(
-            kind_of(plugged(TypeKind::Duration, TypeKind::Number)),
+            kind_of(plugged(ValueType::Duration, ValueType::Number)),
             reading(WireReading::DurationToNumber(TimeUnit::Seconds))
         );
         assert_eq!(
-            kind_of(plugged(TypeKind::TimePoint, TypeKind::Number)),
+            kind_of(plugged(ValueType::TimePoint, ValueType::Number)),
             reading(WireReading::TimePointToNumber(TimeUnit::Seconds))
         );
         assert_eq!(
-            kind_of(plugged(TypeKind::Frequency, TypeKind::Number)),
+            kind_of(plugged(ValueType::Frequency, ValueType::Number)),
             reading(WireReading::FrequencyToNumber(FrequencyUnit::Hertz))
         );
         assert_eq!(
-            kind_of(plugged(TypeKind::Size2D, TypeKind::ImageSize)),
+            kind_of(plugged(ValueType::Size2D, ValueType::ImageSize)),
             reading(WireReading::Size2DToImageSize(Rounding::Round))
         );
         assert_eq!(
-            kind_of(plugged(TypeKind::ImageSize, TypeKind::Size2D)),
+            kind_of(plugged(ValueType::ImageSize, ValueType::Size2D)),
             Some(KindStep::Subtype)
         );
     }
 
     #[test]
     fn a_bool_and_a_number_are_read_as_each_other() {
-        for into in [TypeKind::Number, TypeKind::Color, TypeKind::Radiance] {
+        for into in [ValueType::Number, ValueType::Color, ValueType::Radiance] {
             assert_eq!(
-                kind_of(plugged(TypeKind::Bool, into)),
+                kind_of(plugged(ValueType::Bool, into)),
                 Some(KindStep::Subtype),
                 "into {into:?}: black or white once a colour"
             );
         }
-        for into in [TypeKind::Integer, TypeKind::Normalized] {
+        for into in [ValueType::Integer, ValueType::Normalized] {
             assert_eq!(
-                kind_of(plugged(TypeKind::Bool, into)),
+                kind_of(plugged(ValueType::Bool, into)),
                 reading(WireReading::BoolToNumber),
                 "into {into:?}"
             );
         }
-        for from in [TypeKind::Number, TypeKind::Integer, TypeKind::Normalized] {
+        for from in [ValueType::Number, ValueType::Integer, ValueType::Normalized] {
             assert_eq!(
-                kind_of(plugged(from, TypeKind::Bool)),
+                kind_of(plugged(from, ValueType::Bool)),
                 reading(WireReading::NumberToBool(TruthThreshold::DEFAULT)),
                 "from {from:?}"
             );
         }
         assert_eq!(
-            kind_of(plugged(TypeKind::SignedNormalized, TypeKind::Bool)),
+            kind_of(plugged(ValueType::SignedNormalized, ValueType::Bool)),
             reading(WireReading::NumberToBool(TruthThreshold::SIGNED)),
             "true when positive"
         );
@@ -540,15 +540,15 @@ mod tests {
     #[test]
     fn unrelated_kinds_are_refused() {
         assert_eq!(
-            plugged(TypeKind::Text, TypeKind::Number),
+            plugged(ValueType::Text, ValueType::Number),
             Plug::Refused(Refusal::Types(vec![]))
         );
     }
 
     #[test]
     fn an_image_into_a_single_value_offers_an_operation_instead() {
-        let image = SlotType::image(TypeKind::Color);
-        let refused = plug(PlugEnd::new(&image), PlugTo::new(&single(TypeKind::Color)));
+        let image = SlotType::image(ValueType::Color);
+        let refused = plug(PlugEnd::new(&image), PlugTo::new(&single(ValueType::Color)));
         assert_eq!(
             refused,
             Plug::Refused(Refusal::Types(vec![
@@ -562,8 +562,8 @@ mod tests {
     /// drops it, as a glTF OPAQUE material does.
     #[test]
     fn removing_alpha_follows_the_reader_compositing_by_default() {
-        let with_alpha = SlotType::Simple(SimpleType::single(TypeKind::Color).with_alpha());
-        let color = single(TypeKind::Color);
+        let with_alpha = SlotType::Simple(SimpleType::single(ValueType::Color).with_alpha());
+        let color = single(ValueType::Color);
         let alpha_of =
             |reader: PlugTo<'_>| allowed(plug(PlugEnd::new(&with_alpha), reader)).alpha_removal();
         assert_eq!(
@@ -584,15 +584,15 @@ mod tests {
         let optional = |kind| single(kind).optional();
         assert_eq!(
             plug(
-                PlugEnd::new(&optional(TypeKind::Number)),
-                PlugTo::new(&single(TypeKind::Number))
+                PlugEnd::new(&optional(ValueType::Number)),
+                PlugTo::new(&single(ValueType::Number))
             ),
             Plug::Refused(Refusal::Types(vec![QuickFix::HandleAbsence]))
         );
         assert_eq!(
             plug(
-                PlugEnd::new(&optional(TypeKind::Text)),
-                PlugTo::new(&single(TypeKind::Number))
+                PlugEnd::new(&optional(ValueType::Text)),
+                PlugTo::new(&single(ValueType::Number))
             ),
             Plug::Refused(Refusal::Types(vec![]))
         );
@@ -605,15 +605,15 @@ mod tests {
         let column = |kind| SlotType::column_of(kind);
         assert_eq!(
             plug(
-                PlugEnd::new(&column(TypeKind::Integer)),
-                PlugTo::new(&column(TypeKind::Number))
+                PlugEnd::new(&column(ValueType::Integer)),
+                PlugTo::new(&column(ValueType::Number))
             ),
             Plug::Refused(Refusal::Types(vec![]))
         );
         assert_eq!(
             plug(
-                PlugEnd::new(&column(TypeKind::Number)),
-                PlugTo::new(&column(TypeKind::Number))
+                PlugEnd::new(&column(ValueType::Number)),
+                PlugTo::new(&column(ValueType::Number))
             ),
             Plug::Allowed(Offer::NOTHING)
         );
@@ -622,7 +622,7 @@ mod tests {
     /// A clamp is only emitted where the source's domain doesn't fit.
     #[test]
     fn a_domain_that_fits_emits_no_clamp() {
-        let number = single(TypeKind::Number);
+        let number = single(ValueType::Number);
         let up_to_ten = Domain::inclusive(0.0, 10.0).unwrap();
         let unit = Domain::inclusive(0.0, 1.0).unwrap();
         let from = |slot_type, domain| PlugEnd {
@@ -645,7 +645,7 @@ mod tests {
             fit(plug(from(&number, None), to(&number, Some(&up_to_ten)))),
             Some(up_to_ten)
         );
-        let normalized = single(TypeKind::Normalized);
+        let normalized = single(ValueType::Normalized);
         assert_eq!(
             fit(plug(
                 from(&normalized, None),

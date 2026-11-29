@@ -122,7 +122,7 @@ mod tests {
     fn every_clock_role_is_given_a_value_of_its_type() {
         let clock = Clock::starting_at(0, 60.0);
         for role in ClockRole::iter() {
-            let expected = DataType::Slot(SlotType::single(role.type_kind()));
+            let expected = DataType::Slot(SlotType::single(role.value_type()));
             assert_eq!(
                 DataType::of_value(&clock.value_of(role)),
                 expected,

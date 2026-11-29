@@ -23,7 +23,7 @@ use glam::DVec2;
 use runtime::{NodeId, ValueKey};
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{BoolValue, NormalizedValue, NumberValue, Value, Vector2Value};
-use slots::{EditingSpec, SlotId, SlotPath, SlotType, TypeKind};
+use slots::{EditingSpec, SlotId, SlotPath, SlotType, ValueType};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -93,7 +93,7 @@ fn fountain_graph() -> Result<UiGraph> {
     let origin = InputDeclaration {
         id: SlotId::new("origin")?,
         label: "Origin".to_owned(),
-        slot_type: SlotType::single(TypeKind::Vector2),
+        slot_type: SlotType::single(ValueType::Vector2),
         editing_spec: EditingSpec::default(),
         archetype_part: None,
     };

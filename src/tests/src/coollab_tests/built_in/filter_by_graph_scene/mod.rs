@@ -21,7 +21,7 @@ use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{NumberValue, Value};
-use slots::{EditingSpec, SlotId, SlotPath, SlotType, TypeKind};
+use slots::{EditingSpec, SlotId, SlotPath, SlotType, ValueType};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -110,7 +110,7 @@ fn number_input(label: &str) -> Result<InputDeclaration> {
     Ok(InputDeclaration {
         id: SlotId::new(label)?,
         label: label.to_owned(),
-        slot_type: SlotType::single(TypeKind::Number),
+        slot_type: SlotType::single(ValueType::Number),
         editing_spec: EditingSpec::default(),
         archetype_part: None,
     })
@@ -119,7 +119,7 @@ fn number_input(label: &str) -> Result<InputDeclaration> {
 fn number_value(label: &str) -> ValueDeclaration {
     ValueDeclaration {
         label: label.to_owned(),
-        slot_type: SlotType::single(TypeKind::Number),
+        slot_type: SlotType::single(ValueType::Number),
         editing_spec: EditingSpec::default(),
     }
 }
@@ -128,7 +128,7 @@ fn bool_output(label: &str) -> Result<OutputDeclaration> {
     Ok(OutputDeclaration {
         id: SlotId::new(label)?,
         label: label.to_owned(),
-        slot_type: SlotType::single(TypeKind::Bool),
+        slot_type: SlotType::single(ValueType::Bool),
         archetype_part: None,
     })
 }

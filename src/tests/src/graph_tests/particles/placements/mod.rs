@@ -18,7 +18,7 @@ use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::{
     BoundTypes, Bundle, ElementRole, InputSlot, Interface, Member, SlotId, SlotType, Table,
-    TypeKind,
+    ValueType,
 };
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -179,7 +179,7 @@ fn points(
     let table = Table::new(
         vec![Member {
             id: SlotId::new("position")?,
-            slot_type: SlotType::column_of(TypeKind::Vector2),
+            slot_type: SlotType::column_of(ValueType::Vector2),
             role: None,
         }],
         vec![],

@@ -190,7 +190,7 @@ mod tests {
     use super::*;
     use crate::{
         Accepts, BundleContract, Encoding, FloatWidth, InputSlot, InputSlotContract, Member,
-        OutputSlot, OutputSlotContract, Produces, Shape, SimpleType, Table, TypeKind,
+        OutputSlot, OutputSlotContract, Produces, Shape, SimpleType, Table, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -202,7 +202,7 @@ mod tests {
         let number = |name: &str| {
             InputSlot::new(InputSlotContract::new(
                 id(name),
-                SimpleType::single(TypeKind::Number),
+                SimpleType::single(ValueType::Number),
                 Accepts::only(Encoding::Number(FloatWidth::F64)),
             ))
         };
@@ -210,7 +210,7 @@ mod tests {
             inputs: vec![number("x"), number("y")],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 id("sum"),
-                SimpleType::single(TypeKind::Number),
+                SimpleType::single(ValueType::Number),
                 Produces::AtRuntime,
             ))],
             functions: Vec::new(),
@@ -227,10 +227,10 @@ mod tests {
     /// a text is refused.
     #[test]
     fn a_wire_plugs_reads_rows_or_is_refused() {
-        let number = SlotType::Simple(SimpleType::single(TypeKind::Number));
+        let number = SlotType::Simple(SimpleType::single(ValueType::Number));
         assert!(matches!(plugging_into_x(&number), PlugInto::Allowed(_)));
         assert!(matches!(plugging_into_x(&table_of_x()), PlugInto::RowsRead));
-        let text = SlotType::Simple(SimpleType::single(TypeKind::Text));
+        let text = SlotType::Simple(SimpleType::single(ValueType::Text));
         assert!(matches!(plugging_into_x(&text), PlugInto::Refused { .. }));
     }
 
@@ -258,7 +258,7 @@ mod tests {
     fn table_of_x() -> SlotType {
         let x = Member {
             id: id("x"),
-            slot_type: SlotType::column_of(TypeKind::Number),
+            slot_type: SlotType::column_of(ValueType::Number),
             role: None,
         };
         Table::new(vec![x], vec![]).unwrap().slot_type()
@@ -272,7 +272,7 @@ mod tests {
         let placement = interface
             .placement(|input| match input.as_str() {
                 "x" => Some(table_of_x()),
-                _ => Some(SlotType::single(TypeKind::Number)),
+                _ => Some(SlotType::single(ValueType::Number)),
             })
             .unwrap();
         assert!(placement.is_per_row());
@@ -280,7 +280,7 @@ mod tests {
         assert_eq!(
             placement.output_types,
             [Some(SlotType::Simple(
-                SimpleType::single(TypeKind::Number).in_shape(Shape::Buffer)
+                SimpleType::single(ValueType::Number).in_shape(Shape::Buffer)
             ))]
         );
     }
@@ -288,12 +288,12 @@ mod tests {
     #[test]
     fn single_values_keep_each_output_single() {
         let placement = adding()
-            .placement(|_| Some(SlotType::single(TypeKind::Number)))
+            .placement(|_| Some(SlotType::single(ValueType::Number)))
             .unwrap();
         assert!(!placement.is_per_row());
         assert_eq!(
             placement.output_types,
-            [Some(SlotType::single(TypeKind::Number))]
+            [Some(SlotType::single(ValueType::Number))]
         );
     }
 
@@ -321,7 +321,7 @@ mod tests {
         let mut interface = adding();
         interface.inputs[0].contract = interface.inputs[0].contract.clone().value_only();
         let wired = interface.placement(|input| match input.as_str() {
-            "x" => Some(SlotType::single(TypeKind::Number)),
+            "x" => Some(SlotType::single(ValueType::Number)),
             _ => None,
         });
         assert!(wired.is_err());
@@ -335,7 +335,7 @@ mod tests {
         let mut interface = adding();
         interface.inputs[0].contract.compile_time = true;
         let wired = interface.placement(|input| match input.as_str() {
-            "x" => Some(SlotType::single(TypeKind::Number)),
+            "x" => Some(SlotType::single(ValueType::Number)),
             _ => None,
         });
         assert!(wired.is_err());

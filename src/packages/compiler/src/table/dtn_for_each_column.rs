@@ -123,7 +123,7 @@ mod tests {
     use crate::ir::{DtnAudioInput, DtnFft, DtnParameterDyn};
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::Operation;
-    use slots::{ChannelRole, Role, SlotId, TypeKind};
+    use slots::{ChannelRole, Role, SlotId, ValueType};
     use std::time::Duration;
 
     /// A 2-channel Table into a per-column FFT: one FFT per column, gathered
@@ -178,7 +178,7 @@ mod tests {
     fn a_bundle_with_no_column_is_refused() {
         let rate = Member {
             id: SlotId::new("rate").unwrap(),
-            slot_type: SlotType::single(TypeKind::Number),
+            slot_type: SlotType::single(ValueType::Number),
             role: None,
         };
         let values = DataType::Slot(SlotType::bundle(Bundle::new(vec![rate], false).unwrap()));

@@ -79,7 +79,7 @@ fn clock_parameters() -> BTreeMap<usize, Parameter> {
     ];
     let parameters = clock_roles.iter().enumerate().map(|(index, &role)| {
         let parameter = Parameter {
-            data_type: DataType::Slot(SlotType::single(role.type_kind())),
+            data_type: DataType::Slot(SlotType::single(role.value_type())),
             role: Some(Role::Inherited(InheritedRole::Clock(role))),
             name: None,
         };

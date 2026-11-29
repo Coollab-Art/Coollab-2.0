@@ -205,14 +205,14 @@ mod tests {
     use super::*;
     use crate::{
         Accepts, ArchetypePart, BundleContract, Encoding, FloatWidth, InputSlot, InputSlotContract,
-        OutputSlot, OutputSlotContract, Produces, Role, Table, TypeKind,
+        OutputSlot, OutputSlotContract, Produces, Role, Table, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
         SlotId::new(text).unwrap()
     }
 
-    fn input(name: &str, kind: TypeKind) -> InputSlot {
+    fn input(name: &str, kind: ValueType) -> InputSlot {
         InputSlot::new(InputSlotContract::new(
             id(name),
             SimpleType::single(kind),
@@ -233,9 +233,9 @@ mod tests {
         Interface {
             inputs: inputs
                 .iter()
-                .map(|name| input(name, TypeKind::Number))
+                .map(|name| input(name, ValueType::Number))
                 .collect(),
-            outputs: vec![output("passes", SimpleType::single(TypeKind::Bool))],
+            outputs: vec![output("passes", SimpleType::single(ValueType::Bool))],
             functions: Vec::new(),
         }
     }
@@ -244,7 +244,7 @@ mod tests {
     fn on_row() -> FunctionConstraint {
         FunctionConstraint::OnRow {
             table: id("table"),
-            gives: vec![SimpleType::single(TypeKind::Bool)],
+            gives: vec![SimpleType::single(ValueType::Bool)],
         }
     }
 
@@ -252,7 +252,7 @@ mod tests {
     fn bound_to_sizes_and_weights() -> BoundTypes {
         let column = |name: &str| Member {
             id: id(name),
-            slot_type: SlotType::column_of(TypeKind::Number),
+            slot_type: SlotType::column_of(ValueType::Number),
             role: None,
         };
         let table =
@@ -290,7 +290,7 @@ mod tests {
         assert_eq!(missing.unwrap_err().kind(), utils::ErrorKind::User);
         // A member of the right name but of another type does not either.
         let mut text = predicate(&[]);
-        text.inputs.push(input("size", TypeKind::Text));
+        text.inputs.push(input("size", ValueType::Text));
         assert!(on_row().fit(&text, &bound_types).is_err());
     }
 
@@ -301,10 +301,10 @@ mod tests {
         let bound_types = bound_to_sizes_and_weights();
         let gives_a_number = FunctionConstraint::OnRow {
             table: id("table"),
-            gives: vec![SimpleType::single(TypeKind::Number)],
+            gives: vec![SimpleType::single(ValueType::Number)],
         };
         let mut number = predicate(&["size"]);
-        number.outputs = vec![output("doubled", SimpleType::single(TypeKind::Number))];
+        number.outputs = vec![output("doubled", SimpleType::single(ValueType::Number))];
         let fit = |candidate: &Interface| gives_a_number.fit(candidate, &bound_types).unwrap();
         assert_eq!(fit(&number), FunctionFit::Exact);
         assert_eq!(fit(&predicate(&["size"])), FunctionFit::Subkind);
@@ -315,11 +315,11 @@ mod tests {
     fn a_function_giving_another_type_does_not_fit() {
         let bound_types = bound_to_sizes_and_weights();
         let mut number = predicate(&["size"]);
-        number.outputs = vec![output("passes", SimpleType::single(TypeKind::Number))];
+        number.outputs = vec![output("passes", SimpleType::single(ValueType::Number))];
         assert!(on_row().fit(&number, &bound_types).is_err());
         let mut two = predicate(&["size"]);
         two.outputs
-            .push(output("also", SimpleType::single(TypeKind::Bool)));
+            .push(output("also", SimpleType::single(ValueType::Bool)));
         assert!(on_row().fit(&two, &bound_types).is_err());
     }
 
@@ -368,7 +368,7 @@ mod tests {
                 part(image_input("from"), ArchetypePart::TransitionFrom),
                 part(image_input("to"), ArchetypePart::TransitionTo),
                 part(
-                    input("progress", TypeKind::Number),
+                    input("progress", ValueType::Number),
                     ArchetypePart::TransitionProgress,
                 ),
             ],

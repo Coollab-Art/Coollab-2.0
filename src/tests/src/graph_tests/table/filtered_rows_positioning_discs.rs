@@ -19,7 +19,7 @@ use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{
     Accepts, Bundle, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, Member,
-    OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, TypeKind,
+    OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, ValueType,
 };
 use std::sync::Arc;
 
@@ -53,12 +53,12 @@ fn x_past_six_tenths() -> Result<BoundFunction> {
     let interface = Interface {
         inputs: vec![InputSlot::new(InputSlotContract::new(
             SlotId::new("x")?,
-            SimpleType::single(TypeKind::Number),
+            SimpleType::single(ValueType::Number),
             Accepts::only(Encoding::Number(FloatWidth::F64)),
         ))],
         outputs: vec![OutputSlot::new(OutputSlotContract::new(
             SlotId::new("passes")?,
-            SimpleType::single(TypeKind::Bool),
+            SimpleType::single(ValueType::Bool),
             Produces::AtRuntime,
         ))],
         functions: Vec::new(),
@@ -95,10 +95,10 @@ fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
     };
     let table_type = Table::new(
         vec![
-            column("name", TypeKind::Text)?,
-            column("x", TypeKind::Number)?,
-            column("y", TypeKind::Number)?,
-            column("radius", TypeKind::Integer)?,
+            column("name", ValueType::Text)?,
+            column("x", ValueType::Number)?,
+            column("y", ValueType::Number)?,
+            column("radius", ValueType::Integer)?,
         ],
         vec![],
     )?;

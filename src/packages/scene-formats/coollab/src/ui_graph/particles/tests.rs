@@ -15,7 +15,7 @@ use runtime::{NodeId, UiNodePath, ValueKey};
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes, SceneId};
 use shader_utils::NAGA_STACK_SIZE;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
-use slots::{ElementRole, Interface, Role, SlotId, SlotPath, SlotType, TypeKind};
+use slots::{ElementRole, Interface, Role, SlotId, SlotPath, SlotType, ValueType};
 use std::sync::Arc;
 use table::{ColumnDeclaration, RowsLocation, TableSource};
 use tasks::{Config, Tasks};
@@ -65,21 +65,21 @@ fn scenes() -> CallableScenes {
         columns: vec![
             ColumnDeclaration {
                 id: SlotId::new("text").unwrap(),
-                kind: TypeKind::Text,
+                kind: ValueType::Text,
                 alpha: None,
                 role: None,
                 label: None,
             },
             ColumnDeclaration {
                 id: SlotId::new("at").unwrap(),
-                kind: TypeKind::Vector2,
+                kind: ValueType::Vector2,
                 alpha: None,
                 role: Some(Role::Element(ElementRole::Position)),
                 label: None,
             },
             ColumnDeclaration {
                 id: SlotId::new("weight").unwrap(),
-                kind: TypeKind::Number,
+                kind: ValueType::Number,
                 alpha: None,
                 role: None,
                 label: None,

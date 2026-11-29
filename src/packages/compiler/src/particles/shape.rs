@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use slots::{
     Encoding, EnumValueBridge, Member, OptionId, OutputContent, OutputSlotContract, Produces,
-    SimpleType, SlotId, SlotType, Table, TypeKind,
+    SimpleType, SlotId, SlotType, Table, ValueType,
 };
 use utils::Result;
 
@@ -46,7 +46,7 @@ const SHAPE_MEMBER: &str = "particle_shape";
 pub(super) fn shape_member() -> Result<Member> {
     Ok(Member {
         id: SlotId::new(SHAPE_MEMBER)?,
-        slot_type: SlotType::Simple(SimpleType::single(TypeKind::Enum)),
+        slot_type: SlotType::Simple(SimpleType::single(ValueType::Enum)),
         role: None,
     })
 }
@@ -55,7 +55,7 @@ pub(super) fn shape_member() -> Result<Member> {
 pub(super) fn shape_member_contract() -> Result<OutputSlotContract> {
     let mut contract = OutputSlotContract::new(
         SlotId::new(SHAPE_MEMBER)?,
-        SimpleType::single(TypeKind::Enum),
+        SimpleType::single(ValueType::Enum),
         Produces::Fixed(Encoding::Enum),
     );
     if let OutputContent::Simple(simple) = &mut contract.content {
@@ -69,7 +69,7 @@ pub(super) fn shape_member_contract() -> Result<OutputSlotContract> {
 pub(super) fn shape_member_of(table: &Table) -> Option<&Member> {
     (table.members().iter()).find(|member| {
         member.id.as_str() == SHAPE_MEMBER
-            && member.slot_type.single_kind() == Some(&TypeKind::Enum)
+            && member.slot_type.single_kind() == Some(&ValueType::Enum)
     })
 }
 

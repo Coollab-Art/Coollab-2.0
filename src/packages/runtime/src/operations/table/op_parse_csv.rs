@@ -127,9 +127,9 @@ fn parse_csv(bytes: &[u8], schema: &[CsvColumn], keys: Vec<Key>) -> Result<Vec<B
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{SimpleType, TypeKind};
+    use slots::{SimpleType, ValueType};
 
-    fn column(id: &str, kind: TypeKind) -> CsvColumn {
+    fn column(id: &str, kind: ValueType) -> CsvColumn {
         CsvColumn {
             id: SlotId::new(id).unwrap(),
             encoding: SimpleType::single(kind).column_encoding().unwrap(),
@@ -149,8 +149,8 @@ mod tests {
         let columns = parse(
             csv,
             &[
-                column("count", TypeKind::Integer),
-                column("weight", TypeKind::Number),
+                column("count", ValueType::Integer),
+                column("weight", ValueType::Number),
             ],
         )
         .unwrap();
@@ -164,8 +164,8 @@ mod tests {
         let columns = parse(
             csv,
             &[
-                column("x_2", TypeKind::Number),
-                column("x", TypeKind::Number),
+                column("x_2", ValueType::Number),
+                column("x", ValueType::Number),
             ],
         )
         .unwrap();
@@ -176,7 +176,7 @@ mod tests {
     /// A file with a header and no row is an empty Table, not an error.
     #[test]
     fn a_header_alone_gives_empty_columns() {
-        let columns = parse("weight\n", &[column("weight", TypeKind::Number)]).unwrap();
+        let columns = parse("weight\n", &[column("weight", ValueType::Number)]).unwrap();
         assert_eq!(columns[0].known_len().unwrap(), 0);
     }
 
@@ -186,8 +186,8 @@ mod tests {
         let error = parse(
             csv,
             &[
-                column("weight", TypeKind::Number),
-                column("count", TypeKind::Integer),
+                column("weight", ValueType::Number),
+                column("count", ValueType::Integer),
             ],
         )
         .unwrap_err();
@@ -199,15 +199,15 @@ mod tests {
 
     #[test]
     fn a_fraction_in_an_integer_column_is_refused() {
-        assert!(parse("count\n1.5\n", &[column("count", TypeKind::Integer)]).is_err());
+        assert!(parse("count\n1.5\n", &[column("count", ValueType::Integer)]).is_err());
     }
 
     #[test]
     fn a_short_rows_missing_cell_is_not_a_number() {
         let csv = "weight,count\n1,2\n3\n";
         let schema = [
-            column("weight", TypeKind::Number),
-            column("count", TypeKind::Integer),
+            column("weight", ValueType::Number),
+            column("count", ValueType::Integer),
         ];
         let error = parse(csv, &schema).unwrap_err();
         assert!(error.to_string().contains("row 2"), "{error}");
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn a_column_missing_from_the_file_is_an_error() {
-        assert!(parse("weight\n1\n", &[column("count", TypeKind::Integer)]).is_err());
+        assert!(parse("weight\n1\n", &[column("count", ValueType::Integer)]).is_err());
     }
 
     /// A text cell is read as it is, trimmed as every cell is, a number in
@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn a_text_column_holds_its_cells_as_written() {
         let csv = "word,weight\n star ,1\n42,2\n,3\n";
-        let columns = parse(csv, &[column("word", TypeKind::Text)]).unwrap();
+        let columns = parse(csv, &[column("word", ValueType::Text)]).unwrap();
         let words: Vec<&str> = columns[0].texts().unwrap().iter().collect();
         assert_eq!(words, ["star", "42", ""]);
     }
@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn a_bool_column_holds_true_or_false() {
         let csv = "shown\ntrue\nFALSE\n";
-        let columns = parse(csv, &[column("shown", TypeKind::Bool)]).unwrap();
+        let columns = parse(csv, &[column("shown", ValueType::Bool)]).unwrap();
         let shown: Vec<bool> = columns[0]
             .elements::<BoolByte>()
             .unwrap()
@@ -245,7 +245,7 @@ mod tests {
             columns[0].element_value(0).unwrap(),
             slots::prelude::Value::Bool(slots::prelude::BoolValue(true))
         );
-        let error = parse("shown\nyes\n", &[column("shown", TypeKind::Bool)]).unwrap_err();
+        let error = parse("shown\nyes\n", &[column("shown", ValueType::Bool)]).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
     }
 
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn a_vector_column_is_read_from_a_column_per_component() {
         let csv = "Position.Y,name,position x\n2,star,1\n-4,moon,3.5\n";
-        let columns = parse(csv, &[column("position", TypeKind::Vector2)]).unwrap();
+        let columns = parse(csv, &[column("position", ValueType::Vector2)]).unwrap();
         assert_eq!(
             columns[0].elements::<[f64; 2]>().unwrap(),
             [[1.0, 2.0], [3.5, -4.0]]
@@ -264,9 +264,9 @@ mod tests {
     #[test]
     fn a_colour_column_holds_its_alpha_only_when_declared_with_it() {
         let csv = "color r,color g,color b,color a\n1,0.5,0,0.25\n";
-        let opaque = column("color", TypeKind::Color);
+        let opaque = column("color", ValueType::Color);
         let straight = CsvColumn {
-            encoding: SimpleType::single(TypeKind::Color)
+            encoding: SimpleType::single(ValueType::Color)
                 .with_alpha()
                 .column_encoding()
                 .unwrap(),
@@ -285,13 +285,13 @@ mod tests {
 
     #[test]
     fn a_colour_component_outside_0_to_1_is_a_user_error() {
-        let error = parse("c r,c g,c b\n255,0,0\n", &[column("c", TypeKind::Color)]).unwrap_err();
+        let error = parse("c r,c g,c b\n255,0,0\n", &[column("c", ValueType::Color)]).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
     }
 
     #[test]
     fn a_vector_missing_a_component_column_is_an_error() {
         let csv = "position x,position y\n1,2\n";
-        assert!(parse(csv, &[column("position", TypeKind::Vector3)]).is_err());
+        assert!(parse(csv, &[column("position", ValueType::Vector3)]).is_err());
     }
 }

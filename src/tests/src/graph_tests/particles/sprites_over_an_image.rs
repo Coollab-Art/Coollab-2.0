@@ -15,7 +15,7 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
 use slots::prelude::*;
-use slots::{Accepts, ElementRole, Member, Role, SlotType, Table, TypeKind};
+use slots::{Accepts, ElementRole, Member, Role, SlotType, Table, ValueType};
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -79,9 +79,9 @@ fn disks(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
     };
     let table = Table::new(
         vec![
-            column(ElementRole::Position, TypeKind::Vector2)?,
-            column(ElementRole::Size, TypeKind::Vector2)?,
-            column(ElementRole::Opacity, TypeKind::Number)?,
+            column(ElementRole::Position, ValueType::Vector2)?,
+            column(ElementRole::Size, ValueType::Vector2)?,
+            column(ElementRole::Opacity, ValueType::Number)?,
         ],
         vec![],
     )?;

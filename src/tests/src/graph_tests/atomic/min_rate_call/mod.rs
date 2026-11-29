@@ -16,7 +16,7 @@ use runtime::operations::prelude::{DataType, DtyFrequency, DtyNumber, FloatTextF
 use slots::prelude::*;
 use slots::{
     BoundTypes, ClockRole, EditingSpec, InheritedRole, InputSlot, Interface, OutputSlot,
-    OutputSlotContract, Produces, ResolvedConversion, SimpleType, SlotId, TimeUnit, TypeKind,
+    OutputSlotContract, Produces, ResolvedConversion, SimpleType, SlotId, TimeUnit, ValueType,
     WireReading,
 };
 use std::num::NonZeroUsize;
@@ -51,7 +51,7 @@ fn interface() -> Result<Interface> {
         ))],
         outputs: vec![OutputSlot::new(OutputSlotContract::new(
             SlotId::new("position")?,
-            SimpleType::single(TypeKind::Number),
+            SimpleType::single(ValueType::Number),
             Produces::AtRuntime,
         ))],
         functions: Vec::new(),

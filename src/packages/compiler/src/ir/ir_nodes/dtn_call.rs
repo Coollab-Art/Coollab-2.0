@@ -7,7 +7,7 @@ use crate::pin::{
 };
 use runtime::UiNodePath;
 use runtime::operations::prelude::{
-    DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint, ValueKind,
+    DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint, StaticValueType,
 };
 use slots::{
     Accepts, BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role,
@@ -182,7 +182,7 @@ fn rate_pin(producer: Option<OutputPin<DtyFrequency>>) -> InputPin<DtyFrequency>
 
 /// The pin of the caller's clock playing `role`, named after it: a value,
 /// a time or a duration in the nanoseconds a value holds.
-fn clock_pin<T: StaticPinKind + ValueKind>(role: ClockRole) -> InputPin<T> {
+fn clock_pin<T: StaticPinKind + StaticValueType>(role: ClockRole) -> InputPin<T> {
     let role = InheritedRole::Clock(role);
     InputPin::new_accepting_parts(
         own_pin_name(role.slot_id().as_str()),

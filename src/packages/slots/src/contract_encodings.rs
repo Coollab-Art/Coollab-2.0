@@ -1,6 +1,6 @@
 use crate::{
     AlphaEncoding, AlphaRemoval, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
-    NormalizedWidth, RadianceToColor, RadianceUnit, SlotId, TypeKind,
+    NormalizedWidth, RadianceToColor, RadianceUnit, SlotId, ValueType,
 };
 use serde::{Deserialize, Serialize};
 
@@ -90,9 +90,9 @@ impl ColorAccepts {
     /// once bound (`InputSlotContract::bound_leaf_accepts`). Bound to a
     /// `Color`, it reads no `Radiance`; bound to `Radiance`, a `Color` only
     /// in what holds as `Radiance` (linear light, a float width).
-    pub fn of_kind(&self, kind: &TypeKind) -> ColorAccepts {
+    pub fn of_kind(&self, kind: &ValueType) -> ColorAccepts {
         match kind {
-            TypeKind::Radiance => ColorAccepts {
+            ValueType::Radiance => ColorAccepts {
                 color: self.color.as_ref().map(|color| ColorParts {
                     spaces: Part::List(vec![ColorSpace::LinearSrgb]),
                     widths: match &color.widths {
@@ -124,10 +124,10 @@ impl ColorAccepts {
     /// The kind it reads a colour of `kind` as: its own, unless it reads
     /// none of it - then `Radiance` is shown as a `Color`, and a `Color`
     /// read as `Radiance`.
-    pub fn reads_as(&self, kind: TypeKind) -> TypeKind {
+    pub fn reads_as(&self, kind: ValueType) -> ValueType {
         match kind {
-            TypeKind::Radiance if self.radiance.is_none() => TypeKind::Color,
-            TypeKind::Color if self.color.is_none() => TypeKind::Radiance,
+            ValueType::Radiance if self.radiance.is_none() => ValueType::Color,
+            ValueType::Color if self.color.is_none() => ValueType::Radiance,
             kind => kind,
         }
     }
@@ -272,7 +272,7 @@ impl Produces {
     /// What a CPU value of `kind` is produced in (`Encoding::of_cpu_value`):
     /// known only at runtime for a kind whose values have no such encoding
     /// yet.
-    pub fn of_cpu_value(kind: TypeKind) -> Self {
+    pub fn of_cpu_value(kind: ValueType) -> Self {
         Encoding::of_cpu_value(kind).map_or(Produces::AtRuntime, Produces::Fixed)
     }
 }
@@ -313,7 +313,7 @@ impl Accepts {
     /// The encoding a CPU value of `kind` is held in (`Encoding::of_cpu_value`):
     /// what a CPU op reading a value accepts, as nothing else can arrive.
     /// Any for a kind whose values have no such encoding yet.
-    pub fn of_cpu_value(kind: TypeKind) -> Self {
+    pub fn of_cpu_value(kind: ValueType) -> Self {
         Encoding::of_cpu_value(kind).map_or(Accepts::Any, Accepts::only)
     }
 
@@ -338,15 +338,15 @@ impl Accepts {
     /// The encodings it accepts for `kind`, best first, none for a kind it
     /// reads none of; `None` when a part is another input's, known only at
     /// runtime, or when it takes any.
-    pub fn listed(&self, kind: &TypeKind) -> Option<Vec<Encoding>> {
+    pub fn listed(&self, kind: &ValueType) -> Option<Vec<Encoding>> {
         let colors = match self {
             Accepts::Any => return None,
             Accepts::List(list) => return Some(list.clone()),
             Accepts::Color(colors) => colors,
         };
         match (kind, &colors.color, &colors.radiance) {
-            (TypeKind::Color, Some(color), _) => color.listed(),
-            (TypeKind::Radiance, _, Some(radiance)) => radiance.listed(),
+            (ValueType::Color, Some(color), _) => color.listed(),
+            (ValueType::Radiance, _, Some(radiance)) => radiance.listed(),
             _ => Some(Vec::new()),
         }
     }
@@ -354,7 +354,7 @@ impl Accepts {
     /// `Some` when every encoding it accepts for `kind` holds [0, 1] only:
     /// the reason it declares, else `ClampReason::Storage` (an 8-bit width).
     /// `None` when it keeps an overshoot, or decides at runtime.
-    pub fn clamp_reason(&self, kind: &TypeKind) -> Option<ClampReason> {
+    pub fn clamp_reason(&self, kind: &ValueType) -> Option<ClampReason> {
         let listed = self.listed(kind)?;
         if listed.is_empty() || !listed.iter().all(Encoding::is_in_range) {
             return None;
@@ -374,7 +374,7 @@ impl Accepts {
 
     /// What a value of `kind` arriving `incoming` - `None` when known only at
     /// runtime - needs.
-    pub fn conversion(&self, kind: &TypeKind, incoming: Option<&Encoding>) -> EncodingConversion {
+    pub fn conversion(&self, kind: &ValueType, incoming: Option<&Encoding>) -> EncodingConversion {
         if *self == Accepts::Any {
             return EncodingConversion::Accepted;
         }
@@ -457,12 +457,12 @@ mod tests {
         );
         let srgb_u8_straight = color(ColorSpace::Srgb, AlphaEncoding::Straight, ColorStorage::U8);
         assert_eq!(
-            accepts.conversion(&TypeKind::Color, Some(&linear_f16)),
+            accepts.conversion(&ValueType::Color, Some(&linear_f16)),
             EncodingConversion::Accepted
         );
         // Linear in 8 bits is skipped: it would band.
         assert_eq!(
-            accepts.conversion(&TypeKind::Color, Some(&srgb_u8_straight)),
+            accepts.conversion(&ValueType::Color, Some(&srgb_u8_straight)),
             EncodingConversion::To(linear_f16)
         );
     }
@@ -484,7 +484,7 @@ mod tests {
             ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
         );
         assert_eq!(
-            isf_image.conversion(&TypeKind::Color, Some(&linear_overshoot)),
+            isf_image.conversion(&ValueType::Color, Some(&linear_overshoot)),
             EncodingConversion::To(srgb(ColorStorage::float(
                 FloatWidth::F16,
                 ColorRange::Overshoot
@@ -496,7 +496,7 @@ mod tests {
             ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
         );
         assert_eq!(
-            isf_image.conversion(&TypeKind::Color, Some(&linear_in_range)),
+            isf_image.conversion(&ValueType::Color, Some(&linear_in_range)),
             EncodingConversion::To(srgb(ColorStorage::U8))
         );
     }
@@ -528,7 +528,7 @@ mod tests {
             AlphaEncoding::Premultiplied,
             ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
         );
-        for kind in [TypeKind::Color, TypeKind::Radiance] {
+        for kind in [ValueType::Color, ValueType::Radiance] {
             assert_eq!(
                 linear_f16(AcceptedRange::Overshoot).conversion(&kind, Some(&arriving)),
                 EncodingConversion::Accepted
@@ -540,7 +540,7 @@ mod tests {
             ColorStorage::U8,
         );
         assert_ne!(
-            linear_f16(AcceptedRange::Overshoot).conversion(&TypeKind::Radiance, Some(&unorm)),
+            linear_f16(AcceptedRange::Overshoot).conversion(&ValueType::Radiance, Some(&unorm)),
             EncodingConversion::Accepted
         );
         let overshooting = color(
@@ -550,7 +550,7 @@ mod tests {
         );
         assert_eq!(
             linear_f16(AcceptedRange::InRange(ClampReason::Display))
-                .conversion(&TypeKind::Color, Some(&overshooting)),
+                .conversion(&ValueType::Color, Some(&overshooting)),
             EncodingConversion::To(arriving),
             "clamped into range"
         );
@@ -569,11 +569,11 @@ mod tests {
             unreachable!()
         };
         assert_eq!(
-            Accepts::Color(srgb.clone()).listed(&TypeKind::Radiance),
+            Accepts::Color(srgb.clone()).listed(&ValueType::Radiance),
             Some(Vec::new())
         );
-        assert_eq!(srgb.reads_as(TypeKind::Radiance), TypeKind::Color);
-        assert_eq!(srgb.reads_as(TypeKind::Color), TypeKind::Color);
+        assert_eq!(srgb.reads_as(ValueType::Radiance), ValueType::Color);
+        assert_eq!(srgb.reads_as(ValueType::Color), ValueType::Color);
         let radiance_alone = ColorAccepts {
             color: None,
             radiance: Some(RadianceParts {
@@ -582,7 +582,7 @@ mod tests {
             }),
             ..srgb
         };
-        assert_eq!(radiance_alone.reads_as(TypeKind::Color), TypeKind::Radiance);
+        assert_eq!(radiance_alone.reads_as(ValueType::Color), ValueType::Radiance);
     }
 
     /// An input reading [0, 1] only says why; one listing 8-bit encodings
@@ -602,21 +602,21 @@ mod tests {
             AcceptedRange::InRange(ClampReason::Display),
         );
         assert_eq!(
-            sink.clamp_reason(&TypeKind::Color),
+            sink.clamp_reason(&ValueType::Color),
             Some(ClampReason::Display)
         );
         let eight_bits = srgb(vec![NormalizedWidth::U8], AcceptedRange::Overshoot);
         assert_eq!(
-            eight_bits.clamp_reason(&TypeKind::Color),
+            eight_bits.clamp_reason(&ValueType::Color),
             Some(ClampReason::Storage)
         );
         let floats = srgb(
             vec![NormalizedWidth::U8, NormalizedWidth::F16],
             AcceptedRange::Overshoot,
         );
-        assert_eq!(floats.clamp_reason(&TypeKind::Color), None);
+        assert_eq!(floats.clamp_reason(&ValueType::Color), None);
         assert_eq!(
-            Accepts::only(Encoding::SRGB_U8_STRAIGHT).clamp_reason(&TypeKind::Color),
+            Accepts::only(Encoding::SRGB_U8_STRAIGHT).clamp_reason(&ValueType::Color),
             Some(ClampReason::Storage)
         );
     }
@@ -627,7 +627,7 @@ mod tests {
         let srgb_u8 = color(ColorSpace::Srgb, AlphaEncoding::Straight, ColorStorage::U8);
         for incoming in [Some(&srgb_u8), None] {
             assert_eq!(
-                Accepts::Any.conversion(&TypeKind::Color, incoming),
+                Accepts::Any.conversion(&ValueType::Color, incoming),
                 EncodingConversion::Accepted
             );
         }
@@ -638,7 +638,7 @@ mod tests {
     fn a_runtime_encoding_is_checked_at_runtime() {
         let accepts = Accepts::only(Encoding::Number(FloatWidth::F32));
         assert_eq!(
-            accepts.conversion(&TypeKind::Number, None),
+            accepts.conversion(&ValueType::Number, None),
             EncodingConversion::AtRuntime
         );
         let from_slot = Accepts::Color(ColorAccepts {
@@ -658,7 +658,7 @@ mod tests {
             ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
         );
         assert_eq!(
-            from_slot.conversion(&TypeKind::Color, Some(&incoming)),
+            from_slot.conversion(&ValueType::Color, Some(&incoming)),
             EncodingConversion::AtRuntime
         );
     }

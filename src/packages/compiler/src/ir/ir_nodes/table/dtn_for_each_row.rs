@@ -209,7 +209,7 @@ mod tests {
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{
         Accepts, BoundTypes, FloatWidth, InputSlot, InputSlotContract, Interface, OutputSlot,
-        OutputSlotContract, SimpleType, SlotType, TypeKind,
+        OutputSlotContract, SimpleType, SlotType, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
@@ -219,7 +219,7 @@ mod tests {
     fn number_input(slot: &str) -> InputSlot {
         InputSlot::new(InputSlotContract::new(
             id(slot),
-            SimpleType::single(TypeKind::Number),
+            SimpleType::single(ValueType::Number),
             Accepts::List(vec![Encoding::Number(FloatWidth::F64)]),
         ))
     }
@@ -239,7 +239,7 @@ mod tests {
             let parameter = body.add_node(DtnParameterDyn::new(index, DataType::NUMBER));
             body.add_output(name, parameter);
         }
-        let number = SimpleType::single(TypeKind::Number);
+        let number = SimpleType::single(ValueType::Number);
         let interface = Interface {
             inputs: vec![number_input("x"), number_input("y")],
             outputs: vec![output("x", number.clone()), output("y", number)],
@@ -267,7 +267,7 @@ mod tests {
     fn table() -> SlotType {
         let column = |name: &str| Member {
             id: id(name),
-            slot_type: SlotType::column_of(TypeKind::Number),
+            slot_type: SlotType::column_of(ValueType::Number),
             role: None,
         };
         Table::new(vec![column("x"), column("y")], vec![])
@@ -393,7 +393,7 @@ mod tests {
         body.add_output("width", split.width);
         let interface = Interface {
             inputs: vec![number_input("x")],
-            outputs: vec![output("width", SimpleType::single(TypeKind::Integer))],
+            outputs: vec![output("width", SimpleType::single(ValueType::Integer))],
             functions: Vec::new(),
         };
         let mut graph = DataGraph::new();

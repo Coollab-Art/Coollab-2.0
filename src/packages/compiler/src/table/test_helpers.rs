@@ -5,11 +5,11 @@ use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, OperationKind};
 use slots::{
     Accepts, Encoding, InputSlot, InputSlotContract, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, TypeKind,
+    OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, ValueType,
 };
 use std::sync::Arc;
 
-pub(super) fn column(id: &str, kind: TypeKind) -> Member {
+pub(super) fn column(id: &str, kind: ValueType) -> Member {
     Member {
         id: SlotId::new(id).unwrap(),
         slot_type: SlotType::column_of(kind),
@@ -19,7 +19,7 @@ pub(super) fn column(id: &str, kind: TypeKind) -> Member {
 
 /// A function taking the number `x` and giving it doubled, `twice`.
 pub(super) fn doubling_x() -> BoundFunction {
-    let number = SimpleType::single(TypeKind::Number);
+    let number = SimpleType::single(ValueType::Number);
     let interface = Interface {
         inputs: vec![InputSlot::new(InputSlotContract::new(
             SlotId::new("x").unwrap(),
@@ -51,7 +51,7 @@ pub(super) fn doubling_x() -> BoundFunction {
 /// A Table of the numbers `x` and `y`, as parameter 0 of `graph`.
 pub(super) fn x_and_y(graph: &mut DataGraph) -> (Table, OutputPin<TypedAtConstruction>) {
     let table = Table::new(
-        vec![column("x", TypeKind::Number), column("y", TypeKind::Number)],
+        vec![column("x", ValueType::Number), column("y", ValueType::Number)],
         vec![],
     )
     .unwrap();

@@ -15,7 +15,7 @@ use slots::{
     Accepts, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec, Encoding,
     FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
     OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, Shape, SimpleType, SlotId,
-    SlotPath, SlotType, TypeKind,
+    SlotPath, SlotType, ValueType,
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -235,7 +235,7 @@ pub struct ValueDeclaration {
 /// (`OutputDeclaration::interface_slot`).
 pub enum ShownKind<'a> {
     /// Whatever its graph is placed with.
-    Fixed(TypeKind),
+    Fixed(ValueType),
     /// The kind the generic image input is bound to: that of what is wired
     /// into it on the UiNode placing the graph.
     Of(&'a InputSlotContract),
@@ -702,7 +702,7 @@ impl OutputDeclaration {
     /// The colour kind it shows with `wired` wired into it, as its pin binds
     /// it (`Interface::bind`): `None` for an output of no image of any
     /// colour, or one wired what it does not take.
-    pub fn shown_kind(&self, wired: Option<SlotType>) -> Option<TypeKind> {
+    pub fn shown_kind(&self, wired: Option<SlotType>) -> Option<ValueType> {
         let pin = self.ui_node_pin().ok()?;
         if !pin.contract.generic {
             return None;
@@ -770,7 +770,7 @@ fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot
 /// Whether a graph's input or output of type `simple` is an image of any
 /// colour: declared of `Radiance`, the widest colour kind.
 fn is_image_of_any_colour(simple: &SimpleType) -> bool {
-    simple.shape() == Shape::Image && *simple.kind() == TypeKind::Radiance
+    simple.shape() == Shape::Image && *simple.kind() == ValueType::Radiance
 }
 
 /// What a graph's image input of any colour, of type `simple`, accepts: every
@@ -839,7 +839,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
     let value_inputs = values
         .iter()
         // "Date Input" is the inherited one: the date the scene is shown at.
-        .filter(|(kind, _)| *kind != TypeKind::Date)
+        .filter(|(kind, _)| *kind != ValueType::Date)
         .map(|(kind, slot_type)| (Some(*kind), slot_type.clone()))
         .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
     for (kind, slot_type) in value_inputs {
@@ -914,7 +914,7 @@ pub fn inherited_input_name(role: &InheritedRole) -> String {
 
 /// The id and the label of the value type `kind`, or of an image for
 /// `None`.
-fn type_id_and_label(kind: Option<TypeKind>) -> (&'static str, &'static str) {
+fn type_id_and_label(kind: Option<ValueType>) -> (&'static str, &'static str) {
     match kind {
         Some(kind) => (kind.id(), kind.label()),
         None => ("image", "Image"),
@@ -924,8 +924,8 @@ fn type_id_and_label(kind: Option<TypeKind>) -> (&'static str, &'static str) {
 /// Each kind a graph's input, output or value may be: one with a
 /// `SimpleType::value_encoding` and a default value. A colour is offered
 /// with its alpha.
-fn value_types() -> Vec<(TypeKind, SlotType)> {
-    TypeKind::iter()
+fn value_types() -> Vec<(ValueType, SlotType)> {
+    ValueType::iter()
         .filter_map(|kind| {
             let simple = SimpleType::single(kind);
             [simple.clone(), simple.with_alpha()]
@@ -989,10 +989,10 @@ fn encoding(simple: &SimpleType) -> Result<Encoding> {
 /// conversion writes where its reader lists nothing.
 pub(crate) fn image_working_encoding(simple: &SimpleType) -> Result<Encoding> {
     match simple.kind() {
-        TypeKind::Color => Ok(Encoding::working_color(simple.working_alpha())),
-        TypeKind::Radiance => Ok(Encoding::working_radiance(simple.working_alpha())),
-        TypeKind::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F16)),
-        TypeKind::Number => Ok(Encoding::Number(FloatWidth::F16)),
+        ValueType::Color => Ok(Encoding::working_color(simple.working_alpha())),
+        ValueType::Radiance => Ok(Encoding::working_radiance(simple.working_alpha())),
+        ValueType::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F16)),
+        ValueType::Number => Ok(Encoding::Number(FloatWidth::F16)),
         kind => Err(unsupported_error!(
             "an image of {kind:?} in a float encoding"
         )),

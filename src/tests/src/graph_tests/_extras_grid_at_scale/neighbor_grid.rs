@@ -15,7 +15,7 @@ use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{Member, SlotId, SlotType, Table, TypeKind};
+use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::Arc;
@@ -43,8 +43,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let table = Table::new(
         vec![
-            column("position", TypeKind::Vector2)?,
-            column("size", TypeKind::Vector2)?,
+            column("position", ValueType::Vector2)?,
+            column("size", ValueType::Vector2)?,
         ],
         vec![],
     )?;
@@ -103,7 +103,7 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     })
 }
 
-fn column(id: &str, kind: TypeKind) -> Result<Member> {
+fn column(id: &str, kind: ValueType) -> Result<Member> {
     Ok(Member {
         id: SlotId::new(id)?,
         slot_type: SlotType::column_of(kind),

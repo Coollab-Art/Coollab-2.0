@@ -21,12 +21,12 @@ use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{
     DataType, DeclaredAtConstruction, DeclaresEncoding, DtyAnyImage, DtyColorImage, DtyCount,
-    DtyInteger, DtyNumberImage, DtyRadianceImage, PinKind, ValueKind, WidthOnly, WithDataType,
+    DtyInteger, DtyNumberImage, DtyRadianceImage, PinKind, StaticValueType, WidthOnly, WithDataType,
 };
 use slots::prelude::Value;
 use slots::{
     Accepts, EditingSpec, InheritedRole, MemberPath, Produces, Role, Shape, SimpleType, SlotId,
-    SlotType, TypeKind,
+    SlotType, ValueType,
 };
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
 
@@ -301,9 +301,9 @@ fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) 
         return false;
     };
     from.shape() == Shape::Image
-        && *from.kind() == TypeKind::Radiance
-        && *to.kind() == TypeKind::Color
-        && SimpleType::new(TypeKind::Color, from.shape(), from.wrappers())
+        && *from.kind() == ValueType::Radiance
+        && *to.kind() == ValueType::Color
+        && SimpleType::new(ValueType::Color, from.shape(), from.wrappers())
             .is_ok_and(|shown| DataType::Slot(SlotType::Simple(shown)).plugs_into(expected))
 }
 
@@ -370,7 +370,7 @@ pub struct InputPin<K: PinKind> {
     /// The encodings each of its simple parts accepts, best first, by its
     /// path (`SlotType::leaves`): the pin itself, at the root, unless it is a
     /// Bundle. The compiler converts what arrives in another. Every part of
-    /// a kind with an encoding choice (`TypeKind::has_encoding_choice`) is
+    /// a kind with an encoding choice (`ValueType::has_encoding_choice`) is
     /// listed, `Accepts::Any` where it takes whatever arrives: a static
     /// pin cannot be built without it (`new_accepting`), a runtime-typed one
     /// is checked when compiling (`verify_declared_encodings`). A part of
@@ -485,13 +485,13 @@ impl<K: StaticPinKind + PinKind<Declaration = WidthOnly>> InputPin<K> {
 
 impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding>> InputPin<K> {
     /// `new`, for a kind whose encoding has a choice beyond its width
-    /// (`TypeKind::has_encoding_choice`): a simple pin accepting `accepts`.
+    /// (`ValueType::has_encoding_choice`): a simple pin accepting `accepts`.
     pub fn new_accepting(name: impl Into<String>, accepts: Accepts) -> Self {
         Self::unplugged(name, vec![(MemberPath::root(), accepts)])
     }
 }
 
-impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding> + ValueKind> InputPin<K> {
+impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding> + StaticValueType> InputPin<K> {
     /// `new_accepting` what a CPU value of its kind holds
     /// (`Accepts::of_cpu_value`): a CPU op's pin.
     pub fn new_accepting_cpu_value(name: impl Into<String>) -> Self {
@@ -769,7 +769,7 @@ mod tests {
     /// contract's listed members stay as listed (`argument_pin`).
     #[test]
     fn part_accepts_fill_only_what_declares_nothing() {
-        let declared = Accepts::of_cpu_value(slots::TypeKind::Color);
+        let declared = Accepts::of_cpu_value(slots::ValueType::Color);
         let pin = InputPin::new_typed("a", DataType::COLOR_IMAGE)
             .with_accepts(declared.clone())
             .with_part_accepts(Accepts::Any);
@@ -783,7 +783,7 @@ mod tests {
     /// normal map.
     #[test]
     fn any_image_connects_into_a_pin_reading_any_and_radiance_into_color() {
-        use slots::TypeKind;
+        use slots::ValueType;
         let image_of =
             |kind| DataType::Slot(SlotType::Simple(SimpleType::image(kind).with_alpha()));
         let address = OutputPinAddress::new(NodeIndex(0));
@@ -793,7 +793,7 @@ mod tests {
                 .is_ok()
         };
 
-        for kind in [TypeKind::Color, TypeKind::Radiance, TypeKind::Vector4] {
+        for kind in [ValueType::Color, ValueType::Radiance, ValueType::Vector4] {
             assert!(
                 connects_into(DataType::ANY_IMAGE, image_of(kind)),
                 "{kind:?}"
@@ -810,11 +810,11 @@ mod tests {
         ));
         assert!(!connects_into(
             DataType::COLOR_IMAGE,
-            image_of(TypeKind::Vector4)
+            image_of(ValueType::Vector4)
         ));
         assert!(!connects_into(
             DataType::COLOR_IMAGE,
-            DataType::Slot(SlotType::Simple(SimpleType::single(TypeKind::Radiance)))
+            DataType::Slot(SlotType::Simple(SimpleType::single(ValueType::Radiance)))
         ));
         assert!(connects_into(
             DataType::RADIANCE_IMAGE,
@@ -822,7 +822,7 @@ mod tests {
         ));
         assert!(!connects_into(
             DataType::RADIANCE_IMAGE,
-            image_of(TypeKind::Vector4)
+            image_of(ValueType::Vector4)
         ));
         assert!(!connects_into(
             DataType::RADIANCE_IMAGE,

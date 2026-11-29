@@ -19,7 +19,7 @@ use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{ElementRole, Member, SlotId, SlotType, Table, TypeKind};
+use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::Arc;
@@ -39,8 +39,8 @@ fn neighbors_found(in_a_pool: bool) -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let table = Table::new(
         vec![
-            column("position", TypeKind::Vector2)?,
-            column("rotation", TypeKind::Number)?,
+            column("position", ValueType::Vector2)?,
+            column("rotation", ValueType::Number)?,
         ],
         vec![],
     )?;
@@ -169,7 +169,7 @@ fn csv() -> String {
     csv
 }
 
-fn column(id: &str, kind: TypeKind) -> Result<Member> {
+fn column(id: &str, kind: ValueType) -> Result<Member> {
     Ok(Member {
         id: SlotId::new(id)?,
         slot_type: SlotType::column_of(kind),

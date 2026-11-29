@@ -8,7 +8,7 @@ use loro::{LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
 use runtime::ColumnId;
 use scene_format::EntryMetadata;
 use serde::{Deserialize, Serialize};
-use slots::{Role, TypeKind};
+use slots::{Role, ValueType};
 use std::collections::BTreeMap;
 use table::{AuthoredTable, Column, ColumnAlpha, Row, RowId};
 use utils::{OptionExt, Result, ResultExt};
@@ -21,7 +21,7 @@ pub(super) const COLUMN_FIELDS: [&str; 4] = [NAME, KIND, ALPHA, ROLE];
 #[derive(Serialize, Deserialize)]
 pub(super) struct ColumnFields {
     name: String,
-    kind: TypeKind,
+    kind: ValueType,
     /// A colour's: a column written without one reads as opaque.
     alpha: Option<ColumnAlpha>,
     role: Option<Role>,

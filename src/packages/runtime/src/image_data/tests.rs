@@ -595,7 +595,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
     };
     use slots::{
         Bound, ColorToNumber, Domain, DomainFit, KindStep, NormalizedToNumber, RadianceToColor,
-        ResolvedConversion, ResolvedDomainFit, ResolvedReading, Rounding, TypeKind, ValueRange,
+        ResolvedConversion, ResolvedDomainFit, ResolvedReading, Rounding, ValueType, ValueRange,
         WireReading,
     };
     let fit = |fit, domain: Domain, kind| Some(ResolvedDomainFit::new(fit, &domain, kind).unwrap());
@@ -615,7 +615,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::NUMBER,
             ResolvedReading {
                 kind: None,
-                fit: fit(DomainFit::Clamp, middle, TypeKind::Number),
+                fit: fit(DomainFit::Clamp, middle, ValueType::Number),
             },
         ),
         (
@@ -624,7 +624,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::NUMBER,
             ResolvedReading {
                 kind: None,
-                fit: fit(DomainFit::Clamp, half_open, TypeKind::Number),
+                fit: fit(DomainFit::Clamp, half_open, ValueType::Number),
             },
         ),
         (
@@ -633,7 +633,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::NUMBER,
             ResolvedReading {
                 kind: None,
-                fit: fit(DomainFit::Wrap, half_open, TypeKind::Number),
+                fit: fit(DomainFit::Wrap, half_open, ValueType::Number),
             },
         ),
         (
@@ -642,7 +642,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             DataType::NUMBER,
             ResolvedReading {
                 kind: None,
-                fit: fit(DomainFit::Wrap, half_open, TypeKind::Number),
+                fit: fit(DomainFit::Wrap, half_open, ValueType::Number),
             },
         ),
         (
@@ -654,7 +654,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
                 fit: fit(
                     DomainFit::Remap(ValueRange::new(0., 2.)),
                     half_open,
-                    TypeKind::Number,
+                    ValueType::Number,
                 ),
             },
         ),
@@ -667,7 +667,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
                 fit: fit(
                     DomainFit::Wrap,
                     Domain::inclusive(0., 1.).unwrap(),
-                    TypeKind::Integer,
+                    ValueType::Integer,
                 ),
             },
         ),

@@ -22,7 +22,7 @@ use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::value_type_of;
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
-use slots::{Encoding, Role, SlotType, TypeKind};
+use slots::{Encoding, Role, SlotType, ValueType};
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -213,7 +213,7 @@ impl ShaderInterface {
         &mut self,
         inputs: &mut [InputPin<TypedAtConstruction>],
         name: &str,
-        value_kind: TypeKind,
+        value_kind: ValueType,
         encoding: Encoding,
         role: Option<Role>,
     ) -> Result<()> {

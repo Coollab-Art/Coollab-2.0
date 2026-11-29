@@ -1,7 +1,7 @@
 use crate::number_widget::{NumberWidget, gesture_ended};
 use egui::{Response, RichText, Ui};
 use slots::prelude::*;
-use slots::{ColorSpace, DragSpeed, InputSlot, SoftRange, TypeKind, ValueRange};
+use slots::{ColorSpace, DragSpeed, InputSlot, SoftRange, ValueType, ValueRange};
 use utils::Clamped;
 
 /// A widget editing `value`, of `slot`, as its editing spec says, what it
@@ -47,7 +47,7 @@ pub(super) fn value_widget(
 fn component_widgets<T: egui::emath::Numeric>(
     ui: &mut Ui,
     components: &mut [T],
-    kind: TypeKind,
+    kind: ValueType,
     slot: &InputSlot,
 ) -> Response {
     let spec = &slot.editing_spec;

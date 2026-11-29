@@ -7,7 +7,7 @@ use crate::document::{Edit, SceneId};
 use runtime::ColumnId;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::TypeKind;
+use slots::ValueType;
 use table::{Column, ColumnAlpha};
 use utils::Result;
 
@@ -26,7 +26,7 @@ pub struct AddColumn {
     /// vector's or a colour's cell holds its components separated by spaces
     /// (`0.5 1`), a Bool's `true` or `false`. `"Number"` when left out.
     #[schemars(with = "String")]
-    pub kind: TypeKind,
+    pub kind: ValueType,
     /// A `"Color"`'s: `"Straight"`, its alpha after its red, green and
     /// blue, or `"Opaque"`, without, when left out. Refused on another kind.
     pub alpha: Option<ColumnAlpha>,
@@ -39,7 +39,7 @@ impl Default for AddColumn {
         Self {
             scene: None,
             name: "column".to_owned(),
-            kind: TypeKind::Number,
+            kind: ValueType::Number,
             alpha: None,
         }
     }

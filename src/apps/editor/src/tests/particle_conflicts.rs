@@ -32,7 +32,7 @@ use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_noodle::{InPin, NodeMove, OutPin};
 use slots::prelude::{BoolValue, NumberValue, Value};
-use slots::{ElementRole, SlotId, TypeKind};
+use slots::{ElementRole, SlotId, ValueType};
 use std::collections::BTreeSet;
 
 /// A particle scene shown, its hints expected whenever they come.
@@ -734,7 +734,7 @@ fn positioned_table_into_a_population(editor: &mut TestEditor, particles: SceneI
         .run_command(table::AddColumn {
             scene: Some(table),
             name: "at".to_owned(),
-            kind: TypeKind::Vector2,
+            kind: ValueType::Vector2,
             alpha: None,
         })
         .unwrap();
@@ -743,7 +743,7 @@ fn positioned_table_into_a_population(editor: &mut TestEditor, particles: SceneI
             scene: table,
             column: SlotId::new("at").unwrap(),
             name: "at".to_owned(),
-            kind: TypeKind::Vector2,
+            kind: ValueType::Vector2,
             alpha: None,
             role: Some(slots::Role::Element(ElementRole::Position)),
         })

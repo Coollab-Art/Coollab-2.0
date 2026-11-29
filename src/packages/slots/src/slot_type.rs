@@ -19,7 +19,7 @@ pub enum SlotType {
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(try_from = "SimpleTypeParts", into = "SimpleTypeParts")]
 pub struct SimpleType {
-    kind: TypeKind,
+    kind: ValueType,
     shape: Shape,
     wrappers: Wrappers,
 }
@@ -38,7 +38,7 @@ pub struct Wrappers {
 /// A slot's meaning, regardless of how many values it holds (its shape) or
 /// how they are stored (its encoding).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter)]
-pub enum TypeKind {
+pub enum ValueType {
     Number,
     Integer,
     /// A number in [0, 1].
@@ -137,17 +137,17 @@ impl SlotType {
     pub const RADIANCE_IMAGE: SlotType = SlotType::Simple(SimpleType::RADIANCE_IMAGE);
 
     /// One value of `kind`, with no wrapper.
-    pub const fn single(kind: TypeKind) -> Self {
+    pub const fn single(kind: ValueType) -> Self {
         SlotType::Simple(SimpleType::single(kind))
     }
 
     /// An image of `kind`.
-    pub const fn image(kind: TypeKind) -> Self {
+    pub const fn image(kind: ValueType) -> Self {
         SlotType::Simple(SimpleType::image(kind))
     }
 
     /// A column of `kind`: a buffer of its values, with no wrapper.
-    pub const fn column_of(kind: TypeKind) -> Self {
+    pub const fn column_of(kind: ValueType) -> Self {
         SlotType::Simple(SimpleType::shaped(kind, Shape::Buffer))
     }
 
@@ -165,7 +165,7 @@ impl SlotType {
 
     /// The kind of a single value, wrapped or not; `None` for a shaped type
     /// or a Bundle.
-    pub fn single_kind(&self) -> Option<&TypeKind> {
+    pub fn single_kind(&self) -> Option<&ValueType> {
         self.as_simple()
             .filter(|simple| simple.shape() == Shape::Single)
             .map(SimpleType::kind)
@@ -185,7 +185,7 @@ impl SlotType {
 
     /// A single Event, wrapped or not.
     pub fn is_event(&self) -> bool {
-        self.single_kind() == Some(&TypeKind::Event)
+        self.single_kind() == Some(&ValueType::Event)
     }
 
     pub fn optional(self) -> Self {
@@ -740,11 +740,11 @@ impl SimpleType {
     /// `Radiance` with alpha, the widest colour kind, which every colour
     /// image is a subtype of: what an image of any colour is declared until
     /// a placement binds it.
-    pub const RADIANCE_IMAGE: SimpleType = SimpleType::image(TypeKind::Radiance).with_alpha();
+    pub const RADIANCE_IMAGE: SimpleType = SimpleType::image(ValueType::Radiance).with_alpha();
     /// `Color`s with alpha: what an ISF reads and shows.
-    pub const COLOR_IMAGE: SimpleType = SimpleType::image(TypeKind::Color).with_alpha();
+    pub const COLOR_IMAGE: SimpleType = SimpleType::image(ValueType::Color).with_alpha();
 
-    pub fn new(kind: TypeKind, shape: Shape, wrappers: Wrappers) -> Result<Self> {
+    pub fn new(kind: ValueType, shape: Shape, wrappers: Wrappers) -> Result<Self> {
         if wrappers.maybe_infinite && !kind.is_numeric() {
             return Err(user_error!("{kind:?} cannot be infinite"));
         }
@@ -755,17 +755,17 @@ impl SimpleType {
         })
     }
 
-    pub const fn single(kind: TypeKind) -> Self {
+    pub const fn single(kind: ValueType) -> Self {
         Self::shaped(kind, Shape::Single)
     }
 
-    pub const fn image(kind: TypeKind) -> Self {
+    pub const fn image(kind: ValueType) -> Self {
         Self::shaped(kind, Shape::Image)
     }
 
     /// `kind` in `shape`, with no wrapper: always valid, since only infinity
     /// is refused to some kinds.
-    pub const fn shaped(kind: TypeKind, shape: Shape) -> Self {
+    pub const fn shaped(kind: ValueType, shape: Shape) -> Self {
         Self {
             kind,
             shape,
@@ -833,7 +833,7 @@ impl SimpleType {
         Self { wrappers, ..self }
     }
 
-    pub fn kind(&self) -> &TypeKind {
+    pub fn kind(&self) -> &ValueType {
         &self.kind
     }
 
@@ -984,47 +984,47 @@ impl SlotType {
     }
 }
 
-impl TypeKind {
+impl ValueType {
     /// What the user reads it as: "Number", "Position 2D".
     pub fn label(&self) -> &'static str {
         match self {
-            TypeKind::Number => "Number",
-            TypeKind::Integer => "Integer",
-            TypeKind::Normalized => "Normalized",
-            TypeKind::SignedNormalized => "Signed Normalized",
-            TypeKind::Bool => "Bool",
-            TypeKind::Text => "Text",
-            TypeKind::RichText => "Rich Text",
-            TypeKind::Path => "Path",
-            TypeKind::Enum => "Enum",
-            TypeKind::Event => "Event",
-            TypeKind::Color => "Color",
-            TypeKind::Radiance => "Radiance",
-            TypeKind::Angle => "Angle",
-            TypeKind::Length => "Length",
-            TypeKind::Position2D => "Position 2D",
-            TypeKind::Position3D => "Position 3D",
-            TypeKind::Displacement2D => "Displacement 2D",
-            TypeKind::Direction2D => "Direction 2D",
-            TypeKind::Direction3D => "Direction 3D",
-            TypeKind::Rotation2D => "Rotation 2D",
-            TypeKind::Frequency => "Frequency",
-            TypeKind::Size2D => "Size 2D",
-            TypeKind::ImageSize => "Image Size",
-            TypeKind::ImageEncoding => "Image Encoding",
-            TypeKind::TimePoint => "Time Point",
-            TypeKind::Duration => "Duration",
-            TypeKind::Date => "Date",
-            TypeKind::Depth => "Depth",
-            TypeKind::RelativeDepth => "Relative Depth",
-            TypeKind::Vector2 => "Vector 2",
-            TypeKind::Vector3 => "Vector 3",
-            TypeKind::Vector4 => "Vector 4",
-            TypeKind::IntVector2 => "Integer Vector 2",
-            TypeKind::IntVector3 => "Integer Vector 3",
-            TypeKind::IntVector4 => "Integer Vector 4",
-            TypeKind::Matrix3 => "Matrix 3",
-            TypeKind::Matrix4 => "Matrix 4",
+            ValueType::Number => "Number",
+            ValueType::Integer => "Integer",
+            ValueType::Normalized => "Normalized",
+            ValueType::SignedNormalized => "Signed Normalized",
+            ValueType::Bool => "Bool",
+            ValueType::Text => "Text",
+            ValueType::RichText => "Rich Text",
+            ValueType::Path => "Path",
+            ValueType::Enum => "Enum",
+            ValueType::Event => "Event",
+            ValueType::Color => "Color",
+            ValueType::Radiance => "Radiance",
+            ValueType::Angle => "Angle",
+            ValueType::Length => "Length",
+            ValueType::Position2D => "Position 2D",
+            ValueType::Position3D => "Position 3D",
+            ValueType::Displacement2D => "Displacement 2D",
+            ValueType::Direction2D => "Direction 2D",
+            ValueType::Direction3D => "Direction 3D",
+            ValueType::Rotation2D => "Rotation 2D",
+            ValueType::Frequency => "Frequency",
+            ValueType::Size2D => "Size 2D",
+            ValueType::ImageSize => "Image Size",
+            ValueType::ImageEncoding => "Image Encoding",
+            ValueType::TimePoint => "Time Point",
+            ValueType::Duration => "Duration",
+            ValueType::Date => "Date",
+            ValueType::Depth => "Depth",
+            ValueType::RelativeDepth => "Relative Depth",
+            ValueType::Vector2 => "Vector 2",
+            ValueType::Vector3 => "Vector 3",
+            ValueType::Vector4 => "Vector 4",
+            ValueType::IntVector2 => "Integer Vector 2",
+            ValueType::IntVector3 => "Integer Vector 3",
+            ValueType::IntVector4 => "Integer Vector 4",
+            ValueType::Matrix3 => "Matrix 3",
+            ValueType::Matrix4 => "Matrix 4",
         }
     }
 
@@ -1032,43 +1032,43 @@ impl TypeKind {
     /// "position_2d". Stable, unlike [`Self::label`].
     pub fn id(&self) -> &'static str {
         match self {
-            TypeKind::Number => "number",
-            TypeKind::Integer => "integer",
-            TypeKind::Normalized => "normalized",
-            TypeKind::SignedNormalized => "signed_normalized",
-            TypeKind::Bool => "bool",
-            TypeKind::Text => "text",
-            TypeKind::RichText => "rich_text",
-            TypeKind::Path => "path",
-            TypeKind::Enum => "enum",
-            TypeKind::Event => "event",
-            TypeKind::Color => "color",
-            TypeKind::Radiance => "radiance",
-            TypeKind::Angle => "angle",
-            TypeKind::Length => "length",
-            TypeKind::Position2D => "position_2d",
-            TypeKind::Position3D => "position_3d",
-            TypeKind::Displacement2D => "displacement_2d",
-            TypeKind::Direction2D => "direction_2d",
-            TypeKind::Direction3D => "direction_3d",
-            TypeKind::Rotation2D => "rotation_2d",
-            TypeKind::Frequency => "frequency",
-            TypeKind::Size2D => "size_2d",
-            TypeKind::ImageSize => "image_size",
-            TypeKind::ImageEncoding => "image_encoding",
-            TypeKind::TimePoint => "time_point",
-            TypeKind::Duration => "duration",
-            TypeKind::Date => "date",
-            TypeKind::Depth => "depth",
-            TypeKind::RelativeDepth => "relative_depth",
-            TypeKind::Vector2 => "vector_2",
-            TypeKind::Vector3 => "vector_3",
-            TypeKind::Vector4 => "vector_4",
-            TypeKind::IntVector2 => "integer_vector_2",
-            TypeKind::IntVector3 => "integer_vector_3",
-            TypeKind::IntVector4 => "integer_vector_4",
-            TypeKind::Matrix3 => "matrix_3",
-            TypeKind::Matrix4 => "matrix_4",
+            ValueType::Number => "number",
+            ValueType::Integer => "integer",
+            ValueType::Normalized => "normalized",
+            ValueType::SignedNormalized => "signed_normalized",
+            ValueType::Bool => "bool",
+            ValueType::Text => "text",
+            ValueType::RichText => "rich_text",
+            ValueType::Path => "path",
+            ValueType::Enum => "enum",
+            ValueType::Event => "event",
+            ValueType::Color => "color",
+            ValueType::Radiance => "radiance",
+            ValueType::Angle => "angle",
+            ValueType::Length => "length",
+            ValueType::Position2D => "position_2d",
+            ValueType::Position3D => "position_3d",
+            ValueType::Displacement2D => "displacement_2d",
+            ValueType::Direction2D => "direction_2d",
+            ValueType::Direction3D => "direction_3d",
+            ValueType::Rotation2D => "rotation_2d",
+            ValueType::Frequency => "frequency",
+            ValueType::Size2D => "size_2d",
+            ValueType::ImageSize => "image_size",
+            ValueType::ImageEncoding => "image_encoding",
+            ValueType::TimePoint => "time_point",
+            ValueType::Duration => "duration",
+            ValueType::Date => "date",
+            ValueType::Depth => "depth",
+            ValueType::RelativeDepth => "relative_depth",
+            ValueType::Vector2 => "vector_2",
+            ValueType::Vector3 => "vector_3",
+            ValueType::Vector4 => "vector_4",
+            ValueType::IntVector2 => "integer_vector_2",
+            ValueType::IntVector3 => "integer_vector_3",
+            ValueType::IntVector4 => "integer_vector_4",
+            ValueType::Matrix3 => "matrix_3",
+            ValueType::Matrix4 => "matrix_4",
         }
     }
 
@@ -1079,7 +1079,7 @@ impl TypeKind {
 
     /// `Color` or `Radiance`: what a colour encoding stores.
     pub fn is_color(&self) -> bool {
-        matches!(self, TypeKind::Color | TypeKind::Radiance)
+        matches!(self, ValueType::Color | ValueType::Radiance)
     }
 
     /// Whether its encoding has a choice beyond its width (a colour's space,
@@ -1088,52 +1088,52 @@ impl TypeKind {
     /// shader's type says only its width.
     pub fn has_encoding_choice(&self) -> bool {
         match self {
-            TypeKind::Color
-            | TypeKind::Radiance
-            | TypeKind::Angle
-            | TypeKind::Rotation2D
-            | TypeKind::TimePoint
-            | TypeKind::Duration
-            | TypeKind::Direction3D
-            | TypeKind::Position3D => true,
+            ValueType::Color
+            | ValueType::Radiance
+            | ValueType::Angle
+            | ValueType::Rotation2D
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::Direction3D
+            | ValueType::Position3D => true,
             // TODO(Slots) a length's unit is a choice too, declared once the
             // length units are designed: `LengthUnit` is only
             // `Pixels | Meters`, which a particle's position is in neither.
-            TypeKind::Length
-            | TypeKind::Position2D
-            | TypeKind::Displacement2D
-            | TypeKind::Size2D => false,
-            TypeKind::Number
-            | TypeKind::Integer
-            | TypeKind::Normalized
-            | TypeKind::SignedNormalized
-            | TypeKind::Bool
-            | TypeKind::Text
-            | TypeKind::RichText
-            | TypeKind::Path
-            | TypeKind::Enum
-            | TypeKind::Event
-            | TypeKind::Direction2D
-            | TypeKind::Frequency
-            | TypeKind::ImageSize
-            | TypeKind::ImageEncoding
-            | TypeKind::Date
-            | TypeKind::Depth
-            | TypeKind::RelativeDepth
-            | TypeKind::Vector2
-            | TypeKind::Vector3
-            | TypeKind::Vector4
-            | TypeKind::IntVector2
-            | TypeKind::IntVector3
-            | TypeKind::IntVector4
-            | TypeKind::Matrix3
-            | TypeKind::Matrix4 => false,
+            ValueType::Length
+            | ValueType::Position2D
+            | ValueType::Displacement2D
+            | ValueType::Size2D => false,
+            ValueType::Number
+            | ValueType::Integer
+            | ValueType::Normalized
+            | ValueType::SignedNormalized
+            | ValueType::Bool
+            | ValueType::Text
+            | ValueType::RichText
+            | ValueType::Path
+            | ValueType::Enum
+            | ValueType::Event
+            | ValueType::Direction2D
+            | ValueType::Frequency
+            | ValueType::ImageSize
+            | ValueType::ImageEncoding
+            | ValueType::Date
+            | ValueType::Depth
+            | ValueType::RelativeDepth
+            | ValueType::Vector2
+            | ValueType::Vector3
+            | ValueType::Vector4
+            | ValueType::IntVector2
+            | ValueType::IntVector3
+            | ValueType::IntVector4
+            | ValueType::Matrix3
+            | ValueType::Matrix4 => false,
         }
     }
 
     /// `self` is `other`, or reaches it through the direct subkind relations
     /// ([`superkinds`]).
-    pub fn is_subkind_of(&self, other: &TypeKind) -> bool {
+    pub fn is_subkind_of(&self, other: &ValueType) -> bool {
         self == other
             || superkinds(*self)
                 .iter()
@@ -1145,11 +1145,11 @@ impl TypeKind {
     pub fn is_integer(self) -> bool {
         matches!(
             self,
-            TypeKind::Integer
-                | TypeKind::IntVector2
-                | TypeKind::IntVector3
-                | TypeKind::IntVector4
-                | TypeKind::ImageSize
+            ValueType::Integer
+                | ValueType::IntVector2
+                | ValueType::IntVector3
+                | ValueType::IntVector4
+                | ValueType::ImageSize
         )
     }
 
@@ -1157,48 +1157,48 @@ impl TypeKind {
     /// numbers.
     pub fn component_count(self) -> Option<u8> {
         match self {
-            TypeKind::Number
-            | TypeKind::Integer
-            | TypeKind::Normalized
-            | TypeKind::SignedNormalized
-            | TypeKind::Bool
-            | TypeKind::Angle
-            | TypeKind::Length
-            | TypeKind::Rotation2D
-            | TypeKind::Frequency
-            | TypeKind::TimePoint
-            | TypeKind::Duration
-            | TypeKind::Date
-            | TypeKind::Depth
-            | TypeKind::RelativeDepth => Some(1),
-            TypeKind::Position2D
-            | TypeKind::Displacement2D
-            | TypeKind::Direction2D
-            | TypeKind::Size2D
-            | TypeKind::ImageSize
-            | TypeKind::Vector2
-            | TypeKind::IntVector2 => Some(2),
-            TypeKind::Position3D
-            | TypeKind::Direction3D
-            | TypeKind::Vector3
-            | TypeKind::IntVector3 => Some(3),
-            TypeKind::Vector4 | TypeKind::IntVector4 | TypeKind::Color | TypeKind::Radiance => {
+            ValueType::Number
+            | ValueType::Integer
+            | ValueType::Normalized
+            | ValueType::SignedNormalized
+            | ValueType::Bool
+            | ValueType::Angle
+            | ValueType::Length
+            | ValueType::Rotation2D
+            | ValueType::Frequency
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::Date
+            | ValueType::Depth
+            | ValueType::RelativeDepth => Some(1),
+            ValueType::Position2D
+            | ValueType::Displacement2D
+            | ValueType::Direction2D
+            | ValueType::Size2D
+            | ValueType::ImageSize
+            | ValueType::Vector2
+            | ValueType::IntVector2 => Some(2),
+            ValueType::Position3D
+            | ValueType::Direction3D
+            | ValueType::Vector3
+            | ValueType::IntVector3 => Some(3),
+            ValueType::Vector4 | ValueType::IntVector4 | ValueType::Color | ValueType::Radiance => {
                 Some(4)
             }
-            TypeKind::Matrix3 => Some(9),
-            TypeKind::Matrix4 => Some(16),
-            TypeKind::Text
-            | TypeKind::RichText
-            | TypeKind::Path
-            | TypeKind::Enum
-            | TypeKind::Event
-            | TypeKind::ImageEncoding => None,
+            ValueType::Matrix3 => Some(9),
+            ValueType::Matrix4 => Some(16),
+            ValueType::Text
+            | ValueType::RichText
+            | ValueType::Path
+            | ValueType::Enum
+            | ValueType::Event
+            | ValueType::ImageEncoding => None,
         }
     }
 
     /// The kinds it converts into directly, with a single sensible reading:
     /// the steps of a subtype conversion.
-    pub fn superkinds(self) -> &'static [TypeKind] {
+    pub fn superkinds(self) -> &'static [ValueType] {
         superkinds(self)
     }
 }
@@ -1207,52 +1207,52 @@ impl TypeKind {
 /// (`Integer` into `Number`), a greyscale read as grey (`Number` into
 /// `Color`), a `Color` read as `Radiance` (1 is the reference white), a
 /// meaningful vector read as a generic one.
-fn superkinds(kind: TypeKind) -> &'static [TypeKind] {
+fn superkinds(kind: ValueType) -> &'static [ValueType] {
     match kind {
         // False 0, true 1: black or white once a colour (`292-Bool Wires.md`).
-        TypeKind::Integer | TypeKind::Bool => &[TypeKind::Number],
+        ValueType::Integer | ValueType::Bool => &[ValueType::Number],
         // `Normalized` is no subkind of `Number` (two readings: as is,
         // remapped), so it lists `Color` itself rather than reaching it
         // through `Number`.
-        TypeKind::Normalized | TypeKind::Number => &[TypeKind::Color],
-        TypeKind::Color => &[TypeKind::Radiance],
-        TypeKind::Text => &[TypeKind::RichText],
-        TypeKind::ImageSize => &[TypeKind::Size2D, TypeKind::IntVector2],
-        TypeKind::Position2D
-        | TypeKind::Displacement2D
-        | TypeKind::Direction2D
-        | TypeKind::Size2D
-        | TypeKind::IntVector2 => &[TypeKind::Vector2],
-        TypeKind::Position3D | TypeKind::Direction3D | TypeKind::IntVector3 => &[TypeKind::Vector3],
-        TypeKind::IntVector4 => &[TypeKind::Vector4],
-        TypeKind::SignedNormalized
-        | TypeKind::RichText
-        | TypeKind::Path
-        | TypeKind::Enum
-        | TypeKind::Event
-        | TypeKind::Radiance
-        | TypeKind::Angle
-        | TypeKind::Length
-        | TypeKind::Rotation2D
-        | TypeKind::Frequency
-        | TypeKind::TimePoint
-        | TypeKind::Duration
-        | TypeKind::Date
-        | TypeKind::Depth
-        | TypeKind::RelativeDepth
-        | TypeKind::ImageEncoding
-        | TypeKind::Vector2
-        | TypeKind::Vector3
-        | TypeKind::Vector4
-        | TypeKind::Matrix3
-        | TypeKind::Matrix4 => &[],
+        ValueType::Normalized | ValueType::Number => &[ValueType::Color],
+        ValueType::Color => &[ValueType::Radiance],
+        ValueType::Text => &[ValueType::RichText],
+        ValueType::ImageSize => &[ValueType::Size2D, ValueType::IntVector2],
+        ValueType::Position2D
+        | ValueType::Displacement2D
+        | ValueType::Direction2D
+        | ValueType::Size2D
+        | ValueType::IntVector2 => &[ValueType::Vector2],
+        ValueType::Position3D | ValueType::Direction3D | ValueType::IntVector3 => &[ValueType::Vector3],
+        ValueType::IntVector4 => &[ValueType::Vector4],
+        ValueType::SignedNormalized
+        | ValueType::RichText
+        | ValueType::Path
+        | ValueType::Enum
+        | ValueType::Event
+        | ValueType::Radiance
+        | ValueType::Angle
+        | ValueType::Length
+        | ValueType::Rotation2D
+        | ValueType::Frequency
+        | ValueType::TimePoint
+        | ValueType::Duration
+        | ValueType::Date
+        | ValueType::Depth
+        | ValueType::RelativeDepth
+        | ValueType::ImageEncoding
+        | ValueType::Vector2
+        | ValueType::Vector3
+        | ValueType::Vector4
+        | ValueType::Matrix3
+        | ValueType::Matrix4 => &[],
     }
 }
 
 /// The serialized form, checked by [`SimpleType::new`] when read.
 #[derive(Serialize, Deserialize)]
 struct SimpleTypeParts {
-    kind: TypeKind,
+    kind: ValueType,
     #[serde(default)]
     shape: Shape,
     #[serde(flatten)]
@@ -1305,7 +1305,7 @@ mod tests {
     use super::*;
     use crate::{ArchetypePart, ElementRole};
 
-    fn single(kind: TypeKind) -> SimpleType {
+    fn single(kind: ValueType) -> SimpleType {
         SimpleType::single(kind)
     }
 
@@ -1318,10 +1318,10 @@ mod tests {
     }
 
     fn depth_member(id: &str) -> Member {
-        member(id, SlotType::single(TypeKind::Depth), None)
+        member(id, SlotType::single(ValueType::Depth), None)
     }
 
-    fn column(id: &str, kind: TypeKind, role: Option<Role>) -> Member {
+    fn column(id: &str, kind: ValueType, role: Option<Role>) -> Member {
         let buffer = SimpleType::new(kind, Shape::Buffer, Wrappers::default()).unwrap();
         member(id, SlotType::Simple(buffer), role)
     }
@@ -1342,7 +1342,7 @@ mod tests {
         let positions = table(
             vec![member(
                 "position",
-                SlotType::column_of(TypeKind::Vector2),
+                SlotType::column_of(ValueType::Vector2),
                 position(),
             )],
             vec![],
@@ -1351,7 +1351,7 @@ mod tests {
         assert!(positions.is_subtype_of(&any_table));
         let unshared = SlotType::bundle(Bundle::new(vec![depth_member("depth")], false).unwrap());
         assert!(!unshared.is_subtype_of(&any_table));
-        assert!(!SlotType::single(TypeKind::Number).is_subtype_of(&any_table));
+        assert!(!SlotType::single(ValueType::Number).is_subtype_of(&any_table));
     }
 
     #[test]
@@ -1375,10 +1375,10 @@ mod tests {
     fn a_bundle_matches_a_superset_of_members_by_role() {
         let particles = table(
             vec![
-                column("where", TypeKind::Position2D, position()),
+                column("where", ValueType::Position2D, position()),
                 column(
                     "speed",
-                    TypeKind::Displacement2D,
+                    ValueType::Displacement2D,
                     Some(Role::Element(ElementRole::Velocity)),
                 ),
             ],
@@ -1386,7 +1386,7 @@ mod tests {
         )
         .unwrap();
         let positions = table(
-            vec![column("position", TypeKind::Vector2, position())],
+            vec![column("position", ValueType::Vector2, position())],
             vec![],
         )
         .unwrap();
@@ -1400,13 +1400,13 @@ mod tests {
     fn an_ambiguous_role_matches_nothing() {
         let two_positions = table(
             vec![
-                column("a", TypeKind::Position2D, position()),
-                column("b", TypeKind::Position2D, position()),
+                column("a", ValueType::Position2D, position()),
+                column("b", ValueType::Position2D, position()),
             ],
             vec![],
         )
         .unwrap();
-        let positions = table(vec![column("a", TypeKind::Position2D, position())], vec![]).unwrap();
+        let positions = table(vec![column("a", ValueType::Position2D, position())], vec![]).unwrap();
         assert!(!two_positions.is_subtype_of(&positions));
     }
 
@@ -1423,10 +1423,10 @@ mod tests {
             )
         };
         let full = mesh(vec![
-            column("position", TypeKind::Position3D, position()),
-            column("uv", TypeKind::Vector2, None),
+            column("position", ValueType::Position3D, position()),
+            column("uv", ValueType::Vector2, None),
         ]);
-        let wanted = mesh(vec![column("position", TypeKind::Position3D, position())]);
+        let wanted = mesh(vec![column("position", ValueType::Position3D, position())]);
         assert!(full.is_subtype_of(&wanted));
         assert!(!wanted.is_subtype_of(&full));
     }
@@ -1435,7 +1435,7 @@ mod tests {
     /// make: it plugs into no Table, though a Table plugs into it.
     #[test]
     fn a_bundle_sharing_an_extent_takes_only_one_sharing_it() {
-        let columns = || vec![column("a", TypeKind::Number, None)];
+        let columns = || vec![column("a", ValueType::Number, None)];
         let shared = table(columns(), vec![]).unwrap();
         let loose = SlotType::bundle(Bundle::new(columns(), false).unwrap());
         assert!(!loose.is_subtype_of(&shared));
@@ -1547,7 +1547,7 @@ mod tests {
     #[test]
     fn members_sharing_an_extent_share_a_shape() {
         let image = member("image", SlotType::RADIANCE_IMAGE, None);
-        let buffer = column("buffer", TypeKind::Number, None);
+        let buffer = column("buffer", ValueType::Number, None);
         assert!(Bundle::new(vec![image.clone(), buffer.clone()], true).is_err());
         assert!(Bundle::new(vec![image, buffer], false).is_ok());
         assert!(
@@ -1561,34 +1561,34 @@ mod tests {
 
     #[test]
     fn only_numeric_kinds_can_be_infinite() {
-        assert!(single(TypeKind::Integer).allowing_infinity().is_ok());
-        assert!(single(TypeKind::Duration).allowing_infinity().is_ok());
-        assert!(single(TypeKind::Text).allowing_infinity().is_err());
+        assert!(single(ValueType::Integer).allowing_infinity().is_ok());
+        assert!(single(ValueType::Duration).allowing_infinity().is_ok());
+        assert!(single(ValueType::Text).allowing_infinity().is_err());
     }
 
     /// The subkind relations, transitive ones included.
     #[test]
     fn subkinds_follow_the_single_sensible_conversions() {
-        let subkind = |kind: TypeKind, of: TypeKind| kind.is_subkind_of(&of);
-        assert!(subkind(TypeKind::Integer, TypeKind::Number));
-        assert!(subkind(TypeKind::Number, TypeKind::Color));
-        assert!(subkind(TypeKind::Color, TypeKind::Radiance));
-        assert!(subkind(TypeKind::Number, TypeKind::Radiance));
-        assert!(subkind(TypeKind::Normalized, TypeKind::Color));
-        assert!(subkind(TypeKind::ImageSize, TypeKind::Size2D));
-        assert!(subkind(TypeKind::ImageSize, TypeKind::Vector2));
-        assert!(subkind(TypeKind::Position2D, TypeKind::Vector2));
-        assert!(subkind(TypeKind::Text, TypeKind::RichText));
+        let subkind = |kind: ValueType, of: ValueType| kind.is_subkind_of(&of);
+        assert!(subkind(ValueType::Integer, ValueType::Number));
+        assert!(subkind(ValueType::Number, ValueType::Color));
+        assert!(subkind(ValueType::Color, ValueType::Radiance));
+        assert!(subkind(ValueType::Number, ValueType::Radiance));
+        assert!(subkind(ValueType::Normalized, ValueType::Color));
+        assert!(subkind(ValueType::ImageSize, ValueType::Size2D));
+        assert!(subkind(ValueType::ImageSize, ValueType::Vector2));
+        assert!(subkind(ValueType::Position2D, ValueType::Vector2));
+        assert!(subkind(ValueType::Text, ValueType::RichText));
         // Two readings, so a wire policy, never a subtype.
-        assert!(!subkind(TypeKind::Normalized, TypeKind::Number));
-        assert!(!subkind(TypeKind::Radiance, TypeKind::Color));
-        assert!(!subkind(TypeKind::Vector2, TypeKind::Position2D));
-        assert!(!subkind(TypeKind::Number, TypeKind::Integer));
+        assert!(!subkind(ValueType::Normalized, ValueType::Number));
+        assert!(!subkind(ValueType::Radiance, ValueType::Color));
+        assert!(!subkind(ValueType::Vector2, ValueType::Position2D));
+        assert!(!subkind(ValueType::Number, ValueType::Integer));
     }
 
     #[test]
     fn a_wrapper_can_be_added_by_a_subtype_but_never_dropped() {
-        let number = single(TypeKind::Number);
+        let number = single(ValueType::Number);
         let optional = number.clone().optional();
         let with_alpha = number.clone().with_alpha();
         let infinite = number.clone().allowing_infinity().unwrap();
@@ -1600,9 +1600,9 @@ mod tests {
 
     #[test]
     fn a_single_value_is_a_constant_image_but_an_image_is_no_single_value() {
-        let color = single(TypeKind::Color);
-        let image = SimpleType::image(TypeKind::Color);
-        let buffer = SimpleType::new(TypeKind::Color, Shape::Buffer, Wrappers::default()).unwrap();
+        let color = single(ValueType::Color);
+        let image = SimpleType::image(ValueType::Color);
+        let buffer = SimpleType::new(ValueType::Color, Shape::Buffer, Wrappers::default()).unwrap();
         assert!(color.is_subtype_of(&image));
         assert!(!image.is_subtype_of(&color));
         assert!(!color.is_subtype_of(&buffer));
@@ -1642,7 +1642,7 @@ mod tests {
             .then(&SlotId::new("depth").unwrap());
         assert_eq!(
             outer.member_type(&path),
-            Some(SlotType::single(TypeKind::Depth).optional())
+            Some(SlotType::single(ValueType::Depth).optional())
         );
         let missing = MemberPath::root().then(&SlotId::new("nope").unwrap());
         assert_eq!(outer.member_type(&missing), None);
@@ -1650,10 +1650,10 @@ mod tests {
 
     #[test]
     fn a_kind_counts_its_numbers() {
-        assert_eq!(TypeKind::Number.component_count(), Some(1));
-        assert_eq!(TypeKind::Duration.component_count(), Some(1));
-        assert_eq!(TypeKind::Position2D.component_count(), Some(2));
-        assert_eq!(TypeKind::Direction3D.component_count(), Some(3));
-        assert_eq!(TypeKind::Text.component_count(), None);
+        assert_eq!(ValueType::Number.component_count(), Some(1));
+        assert_eq!(ValueType::Duration.component_count(), Some(1));
+        assert_eq!(ValueType::Position2D.component_count(), Some(2));
+        assert_eq!(ValueType::Direction3D.component_count(), Some(3));
+        assert_eq!(ValueType::Text.component_count(), None);
     }
 }

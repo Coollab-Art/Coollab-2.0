@@ -9,7 +9,7 @@ use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::glsl_type_of;
 use slots::{
     ClockRole, Encoding, FloatWidth, InheritedRole, IntWidth, Role, SlotType, TimeEncoding,
-    TypeKind,
+    ValueType,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result};
@@ -81,7 +81,7 @@ pub struct GlslUniformField {
     pub name: String,
     /// What `producer` makes, which the compiler converts to `encoding`'s
     /// kind when they differ (`UboField::value_kind`).
-    pub value_kind: TypeKind,
+    pub value_kind: ValueType,
     pub encoding: Encoding,
     pub role: Option<Role>,
     pub producer: OutputPin<TypedAtConstruction>,

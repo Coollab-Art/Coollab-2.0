@@ -80,20 +80,20 @@ mod tests {
     use crate::ir::{DtnConstant, DtnParameterDyn};
     use crate::table::test_helpers::{column, count_of};
     use runtime::operations::prelude::OperationKind;
-    use slots::{Member, SlotId, SlotType, TypeKind};
+    use slots::{Member, SlotId, SlotType, ValueType};
 
     /// A Table of a column `word` of texts and `weight` of numbers, and a
     /// table-wide `rate`.
     fn words() -> Table {
         let rate = Member {
             id: SlotId::new("rate").unwrap(),
-            slot_type: SlotType::single(TypeKind::Number),
+            slot_type: SlotType::single(ValueType::Number),
             role: None,
         };
         Table::new(
             vec![
-                column("word", TypeKind::Text),
-                column("weight", TypeKind::Number),
+                column("word", ValueType::Text),
+                column("weight", ValueType::Number),
             ],
             vec![rate],
         )

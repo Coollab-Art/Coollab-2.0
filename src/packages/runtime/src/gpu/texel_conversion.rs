@@ -4,7 +4,7 @@ use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
     ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, KindStep,
     NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
-    RadianceUnit, ResolvedDomainFit, ResolvedReading, Rounding, TypeKind, WireReading,
+    RadianceUnit, ResolvedDomainFit, ResolvedReading, Rounding, ValueType, WireReading,
 };
 use utils::Clamped;
 use utils::{Result, internal_error, unsupported_error};
@@ -338,7 +338,7 @@ fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> E
         AlphaEncoding::Opaque
     };
     match to {
-        Encoding::Color { .. } | Encoding::Radiance { .. } if from.kind() == TypeKind::Radiance => {
+        Encoding::Color { .. } | Encoding::Radiance { .. } if from.kind() == ValueType::Radiance => {
             Encoding::radiance(FloatWidth::F32, RadianceUnit::Relative, alpha)
         }
         Encoding::Color { .. } | Encoding::Radiance { .. } => Encoding::Color {
@@ -503,13 +503,13 @@ impl TexelSteps {
         let clamps = from.is_clamped_into(to);
         // The compiler shows `Radiance` as a `Color` where an image is
         // declared `Radiance`, which it holds.
-        if losses.radiance.is_some() && from.kind() != TypeKind::Radiance {
+        if losses.radiance.is_some() && from.kind() != ValueType::Radiance {
             return Err(internal_error!(
                 "an image declared `Radiance`, to show as a `Color`, holds {from:?}"
             ));
         }
         let tonemaps =
-            losses.radiance == Some(RadianceToColor::Tonemap) && to.kind() == TypeKind::Color;
+            losses.radiance == Some(RadianceToColor::Tonemap) && to.kind() == ValueType::Color;
         let is_nits = |encoding: &Encoding| encoding.radiance_unit() == Some(RadianceUnit::Nits);
         // Premultiplied colours are multiplied in their own space: one
         // changing space, clamped or tonemapped, is unpremultiplied first,

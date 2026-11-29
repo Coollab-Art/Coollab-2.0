@@ -11,7 +11,7 @@ use runtime::operations::prelude::{ClampedReading, DataType};
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
 use slots::{
     Accepts, AlphaRemoval, ClampReason, ColorLosses, Encoding, EncodingConversion, RadianceToColor,
-    Shape, SimpleType, SlotType, TypeKind,
+    Shape, SimpleType, SlotType, ValueType,
 };
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
 
@@ -212,7 +212,7 @@ pub(super) fn leaf_conversion(
     simple: &SimpleType,
     accepts: &Accepts,
     name: &str,
-    produced_kind: Option<TypeKind>,
+    produced_kind: Option<ValueType>,
     produced_encoding: impl FnOnce() -> Result<Option<Encoding>>,
 ) -> Result<Option<ImageConversion>> {
     let kind = simple.kind();
@@ -240,8 +240,8 @@ pub(super) fn leaf_conversion(
         Shape::Single | Shape::Volume => {}
     }
     let held = match kind {
-        TypeKind::Color => ColorValue::ENCODING,
-        TypeKind::Radiance => RadianceValue::ENCODING,
+        ValueType::Color => ColorValue::ENCODING,
+        ValueType::Radiance => RadianceValue::ENCODING,
         _ => return Ok(None),
     };
     match accepts.conversion(kind, Some(&held)) {
@@ -278,7 +278,7 @@ pub(super) fn leaf_conversion(
 /// than it is declared. `Radiance` read where `Color` is is shown as the
 /// input declares (`radiance_shown_as`).
 pub(crate) fn image_conversion(
-    produced_kind: &TypeKind,
+    produced_kind: &ValueType,
     accepts: &Accepts,
     name: &str,
     produced: Option<&Encoding>,
@@ -297,7 +297,7 @@ pub(crate) fn image_conversion(
         Accepts::Any => return Ok(None),
         Accepts::List(listed) => listed.first().map_or(*produced_kind, Encoding::kind),
         Accepts::Color(colors) if held_kind.is_color() => colors.reads_as(held_kind),
-        Accepts::Color(_) => TypeKind::Color,
+        Accepts::Color(_) => ValueType::Color,
     };
     // Known when compiling even where the encoding is not: an image's kind
     // is its declared type's.
@@ -364,10 +364,10 @@ fn overshoot_loss(
 /// holds (`TexelSteps::between` errs on one that does not).
 fn radiance_shown_as(
     accepts: &Accepts,
-    kind: &TypeKind,
-    produced_kind: &TypeKind,
+    kind: &ValueType,
+    produced_kind: &ValueType,
 ) -> Option<RadianceToColor> {
-    let shows_radiance = *kind == TypeKind::Color && *produced_kind == TypeKind::Radiance;
+    let shows_radiance = *kind == ValueType::Color && *produced_kind == ValueType::Radiance;
     shows_radiance.then(|| accepts.radiance_to_color())
 }
 
@@ -376,7 +376,7 @@ fn radiance_shown_as(
 /// (`Accepts::best_target`), and the other encodings it passes through as.
 fn runtime_target(
     accepts: &Accepts,
-    kind: TypeKind,
+    kind: ValueType,
     name: &str,
 ) -> Result<(Encoding, Vec<Encoding>)> {
     let Some(mut accepted) = accepts.listed(&kind) else {
@@ -452,6 +452,6 @@ impl PendingConversion {
 }
 
 /// The kind of the images `data_type` declares; `None` for anything else.
-pub(super) fn declared_kind(data_type: &DataType) -> Option<TypeKind> {
+pub(super) fn declared_kind(data_type: &DataType) -> Option<ValueType> {
     image_simple_type(data_type).map(|simple| *simple.kind())
 }

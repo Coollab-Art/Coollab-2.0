@@ -9,7 +9,7 @@
 
 use runtime::gpu::shader_type::ShaderType;
 use runtime::operations::prelude::DataType;
-use slots::{Encoding, Shape, SimpleType, SlotType, TypeKind};
+use slots::{Encoding, Shape, SimpleType, SlotType, ValueType};
 use utils::{Result, unsupported_error};
 
 /// Errors for an encoding no uniform holds (a 64-bit width, a text).
@@ -30,7 +30,7 @@ pub(crate) fn authoring_data_type_of(encoding: Encoding) -> DataType {
 
 /// The type of the value a field storing `encoding` takes, of `value_kind`
 /// (`UboField::value_kind`).
-pub(crate) fn value_type_of(value_kind: TypeKind, encoding: Encoding) -> DataType {
+pub(crate) fn value_type_of(value_kind: ValueType, encoding: Encoding) -> DataType {
     if value_kind == encoding.kind() {
         authoring_data_type_of(encoding)
     } else {
@@ -41,7 +41,7 @@ pub(crate) fn value_type_of(value_kind: TypeKind, encoding: Encoding) -> DataTyp
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{BoolWidth, DirectionStorage, FloatWidth, IntWidth, NormalizedWidth, TypeKind};
+    use slots::{BoolWidth, DirectionStorage, FloatWidth, IntWidth, NormalizedWidth, ValueType};
 
     /// A shader's `uint` field is fed by the same signed `Integer` as its
     /// `int` field: being unsigned is a domain, not a type.
@@ -53,7 +53,7 @@ mod tests {
         );
         assert_eq!(
             authoring_data_type_of(Encoding::Bool(BoolWidth::U32)),
-            DataType::Slot(SlotType::single(TypeKind::Bool))
+            DataType::Slot(SlotType::single(ValueType::Bool))
         );
     }
 

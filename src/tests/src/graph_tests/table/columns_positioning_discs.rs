@@ -12,7 +12,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use slots::{Bundle, Member, SlotId, SlotType, Table, TypeKind};
+use slots::{Bundle, Member, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -46,10 +46,10 @@ fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
     };
     let table_type = Table::new(
         vec![
-            column("name", TypeKind::Text)?,
-            column("x", TypeKind::Number)?,
-            column("y", TypeKind::Number)?,
-            column("radius", TypeKind::Integer)?,
+            column("name", ValueType::Text)?,
+            column("x", ValueType::Number)?,
+            column("y", ValueType::Number)?,
+            column("radius", ValueType::Integer)?,
         ],
         vec![],
     )?;

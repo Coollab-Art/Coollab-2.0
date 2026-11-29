@@ -9,7 +9,7 @@
 
 use crate::{
     Accepts, InputSlotContract, Interface, MemberPath, OutputContent, OutputSlotContract, Produces,
-    SimpleType, SlotId, SlotType, TypeKind, columns_added_produces, same_as_produces,
+    SimpleType, SlotId, SlotType, ValueType, columns_added_produces, same_as_produces,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error, user_error};
@@ -112,7 +112,7 @@ fn bound_colour(
 ) -> Result<SlotType> {
     let declared_type = SlotType::Simple(declared.clone());
     let kind = match wired {
-        None => TypeKind::Color,
+        None => ValueType::Color,
         Some(wired) if !wired.is_subtype_of(&declared_type) => {
             return Err(
                 user_error!("'{input}' takes any colour, but a {wired} is wired into it")
@@ -120,8 +120,8 @@ fn bound_colour(
             );
         }
         Some(wired) => match wired.as_simple().map(SimpleType::kind) {
-            Some(TypeKind::Radiance) => TypeKind::Radiance,
-            Some(_) | None => TypeKind::Color,
+            Some(ValueType::Radiance) => ValueType::Radiance,
+            Some(_) | None => ValueType::Color,
         },
     };
     Ok(SlotType::Simple(SimpleType::new(
@@ -244,14 +244,14 @@ mod tests {
     use crate::{
         AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ColorAccepts, ColorParts,
         ColorSpace, ElementRole, Encoding, FloatWidth, InputSlot, NormalizedWidth, OutputSlot,
-        Part, RadianceParts, RadianceToColor, Role, Shape, Signature, SimpleType, TypeKind,
+        Part, RadianceParts, RadianceToColor, Role, Shape, Signature, SimpleType, ValueType,
     };
 
     fn id(text: &str) -> SlotId {
         SlotId::new(text).unwrap()
     }
 
-    fn column(name: &str, kind: TypeKind, role: Option<Role>) -> InputSlotContract {
+    fn column(name: &str, kind: ValueType, role: Option<Role>) -> InputSlotContract {
         let contract = InputSlotContract::new(
             id(name),
             SimpleType::shaped(kind, crate::Shape::Buffer),
@@ -269,7 +269,7 @@ mod tests {
         let positions = BundleContract::new(
             vec![column(
                 "position",
-                TypeKind::Vector2,
+                ValueType::Vector2,
                 Some(Role::Element(ElementRole::Position)),
             )],
             true,
@@ -285,7 +285,7 @@ mod tests {
     }
 
     fn points_table(position_id: &str) -> SlotType {
-        let member = |name: &str, kind: TypeKind, role: Option<Role>| crate::Member {
+        let member = |name: &str, kind: ValueType, role: Option<Role>| crate::Member {
             id: id(name),
             slot_type: SlotType::column_of(kind),
             role,
@@ -293,10 +293,10 @@ mod tests {
         SlotType::bundle(
             crate::Table::new(
                 vec![
-                    member("size", TypeKind::Number, None),
+                    member("size", ValueType::Number, None),
                     member(
                         position_id,
-                        TypeKind::Vector2,
+                        ValueType::Vector2,
                         Some(Role::Element(ElementRole::Position)),
                     ),
                 ],
@@ -350,7 +350,7 @@ mod tests {
         }
     }
 
-    fn table_of(columns: &[(&str, TypeKind)]) -> SlotType {
+    fn table_of(columns: &[(&str, ValueType)]) -> SlotType {
         let columns = columns
             .iter()
             .map(|(name, kind)| crate::Member {
@@ -372,8 +372,8 @@ mod tests {
         let bound_types = interface
             .bind(|input| {
                 Some(match input.as_str() {
-                    "table" => table_of(&[("x", TypeKind::Number), ("word", TypeKind::Text)]),
-                    _ => table_of(&[("size", TypeKind::Number), ("x", TypeKind::Integer)]),
+                    "table" => table_of(&[("x", ValueType::Number), ("word", ValueType::Text)]),
+                    _ => table_of(&[("size", ValueType::Number), ("x", ValueType::Integer)]),
                 })
             })
             .unwrap();
@@ -381,9 +381,9 @@ mod tests {
         assert_eq!(
             output.bound_type(&bound_types).unwrap(),
             table_of(&[
-                ("x", TypeKind::Integer),
-                ("word", TypeKind::Text),
-                ("size", TypeKind::Number)
+                ("x", ValueType::Integer),
+                ("word", ValueType::Text),
+                ("size", ValueType::Number)
             ])
         );
         let from: Vec<String> = output
@@ -400,8 +400,8 @@ mod tests {
 
     #[test]
     fn columns_are_added_only_from_a_table_to_a_table() {
-        let column = SlotType::column_of(TypeKind::Number);
-        let table = table_of(&[("x", TypeKind::Number)]);
+        let column = SlotType::column_of(ValueType::Number);
+        let table = table_of(&[("x", ValueType::Number)]);
         assert!(table.with_columns_of(&column).is_err());
         assert!(column.with_columns_of(&table).is_err());
     }
@@ -414,7 +414,7 @@ mod tests {
             crate::Table::new(
                 vec![crate::Member {
                     id: id("size"),
-                    slot_type: SlotType::column_of(TypeKind::Number),
+                    slot_type: SlotType::column_of(ValueType::Number),
                     role: None,
                 }],
                 vec![],
@@ -480,14 +480,14 @@ mod tests {
             *bound.as_simple().unwrap().kind()
         };
         let image = |kind| Some(SlotType::Simple(SimpleType::image(kind)));
-        assert_eq!(bound_kind(image(TypeKind::Radiance)), TypeKind::Radiance);
-        assert_eq!(bound_kind(image(TypeKind::Color)), TypeKind::Color);
+        assert_eq!(bound_kind(image(ValueType::Radiance)), ValueType::Radiance);
+        assert_eq!(bound_kind(image(ValueType::Color)), ValueType::Color);
         assert_eq!(
-            bound_kind(Some(SlotType::single(TypeKind::Number))),
-            TypeKind::Color
+            bound_kind(Some(SlotType::single(ValueType::Number))),
+            ValueType::Color
         );
-        assert_eq!(bound_kind(None), TypeKind::Color);
-        assert!(interface.bind(|_| image(TypeKind::Text)).is_err());
+        assert_eq!(bound_kind(None), ValueType::Color);
+        assert!(interface.bind(|_| image(ValueType::Text)).is_err());
     }
 
     /// An output of an input's colour kind takes that kind, keeping its own
@@ -499,11 +499,11 @@ mod tests {
         interface.outputs = vec![OutputSlot::new(OutputSlotContract::kind_of(
             id("shown"),
             &input,
-            SimpleType::image(TypeKind::Radiance),
+            SimpleType::image(ValueType::Radiance),
         ))];
         interface.signature().verify().unwrap();
         let output = &interface.outputs[0].contract;
-        for kind in [TypeKind::Color, TypeKind::Radiance] {
+        for kind in [ValueType::Color, ValueType::Radiance] {
             let bound_types = interface
                 .bind(|_| Some(SlotType::Simple(SimpleType::image(kind).with_alpha())))
                 .unwrap();
@@ -541,10 +541,10 @@ mod tests {
             accepts.listed(&kind).unwrap()
         };
         assert_eq!(
-            accepts_when_bound_to(TypeKind::Color),
-            srgb_any_width().listed(&TypeKind::Color).unwrap()
+            accepts_when_bound_to(ValueType::Color),
+            srgb_any_width().listed(&ValueType::Color).unwrap()
         );
-        let light = accepts_when_bound_to(TypeKind::Radiance);
+        let light = accepts_when_bound_to(ValueType::Radiance);
         assert_eq!(light.len(), 2, "F16 and F32: {light:?}");
         assert!(light.iter().all(|encoding| {
             matches!(encoding, Encoding::Radiance { .. }) && !encoding.is_in_range()
@@ -564,11 +564,11 @@ mod tests {
             .is_ok()
         };
         assert!(verifies(
-            SimpleType::single(TypeKind::Radiance).with_alpha(),
+            SimpleType::single(ValueType::Radiance).with_alpha(),
             srgb_any_width()
         ));
         assert!(!verifies(
-            SimpleType::single(TypeKind::Number),
+            SimpleType::single(ValueType::Number),
             Accepts::only(Encoding::Number(FloatWidth::F32)),
         ));
         assert!(
@@ -576,7 +576,7 @@ mod tests {
             "a Color binds only itself"
         );
         assert!(!verifies(
-            SimpleType::shaped(TypeKind::Radiance, Shape::Buffer).with_alpha(),
+            SimpleType::shaped(ValueType::Radiance, Shape::Buffer).with_alpha(),
             srgb_any_width()
         ));
         assert!(

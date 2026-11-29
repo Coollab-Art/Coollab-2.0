@@ -18,7 +18,7 @@ use coollab_scenes::{CopySource, LibraryEntryId, SceneCopySource};
 use egui::Pos2;
 use runtime::Data;
 use slots::prelude::{BoolValue, IntegerValue, TextValue, Value};
-use slots::{ElementRole, Role, SlotId, SlotType, TypeKind};
+use slots::{ElementRole, Role, SlotId, SlotType, ValueType};
 use std::collections::BTreeSet;
 use utils::AlreadyExists;
 
@@ -191,7 +191,7 @@ fn a_column_added_changes_the_schema() {
         .run_command(table::AddColumn {
             scene: Some(scene),
             name: "Size".to_owned(),
-            kind: TypeKind::Integer,
+            kind: ValueType::Integer,
             alpha: None,
         })
         .unwrap();
@@ -204,7 +204,7 @@ fn a_column_added_changes_the_schema() {
             scene,
             column: id("size"),
             name: "count".to_owned(),
-            kind: TypeKind::Number,
+            kind: ValueType::Number,
             alpha: None,
             role: None,
         })
@@ -245,7 +245,7 @@ fn a_column_retyped_converts_its_cells() {
         alpha: None,
         role: None,
     };
-    editor.run_command(set_kind(TypeKind::Vector2)).unwrap();
+    editor.run_command(set_kind(ValueType::Vector2)).unwrap();
     editor.settle();
     assert_eq!(cell(&editor, scene, 1, "y"), format!("{old} 0"));
 
@@ -253,7 +253,7 @@ fn a_column_retyped_converts_its_cells() {
     editor.settle();
     assert_eq!(cell(&editor, scene, 1, "y"), old);
     let table = authored(&editor, scene);
-    assert_eq!(table.columns_by_slot_id()[&id("y")].kind, TypeKind::Number);
+    assert_eq!(table.columns_by_slot_id()[&id("y")].kind, ValueType::Number);
 }
 
 /// Two columns of one name: the one made second has the suffix, and
@@ -266,7 +266,7 @@ fn a_name_two_columns_share_is_told_apart_when_read() {
         .run_command(table::AddColumn {
             scene: Some(scene),
             name: "x".to_owned(),
-            kind: TypeKind::Number,
+            kind: ValueType::Number,
             alpha: None,
         })
         .unwrap();
@@ -419,7 +419,7 @@ fn components_merge_into_one_column_read_from_the_file_or_the_document() {
         (member.slot_type, member.role)
     };
     let merged = (
-        SlotType::Simple(::table::column_type(TypeKind::Vector2, None)),
+        SlotType::Simple(::table::column_type(ValueType::Vector2, None)),
         Some(Role::Element(ElementRole::Position)),
     );
     assert_eq!(position(&editor), merged);
@@ -456,7 +456,7 @@ fn a_colour_column_keeps_its_alpha_and_only_a_colour_has_one() {
         .run_command(table::AddColumn {
             scene: Some(scene),
             name: "tint".to_owned(),
-            kind: TypeKind::Color,
+            kind: ValueType::Color,
             alpha: Some(ColumnAlpha::Straight),
         })
         .unwrap();
@@ -464,7 +464,7 @@ fn a_colour_column_keeps_its_alpha_and_only_a_colour_has_one() {
         .run_command(table::AddColumn {
             scene: Some(scene),
             name: "shade".to_owned(),
-            kind: TypeKind::Color,
+            kind: ValueType::Color,
             alpha: None,
         })
         .unwrap();
@@ -472,7 +472,7 @@ fn a_colour_column_keeps_its_alpha_and_only_a_colour_has_one() {
         editor.run_command(table::AddColumn {
             scene: Some(scene),
             name: "size".to_owned(),
-            kind: TypeKind::Number,
+            kind: ValueType::Number,
             alpha: Some(ColumnAlpha::Opaque),
         }),
         Ok(CommandCompletion::Unavailable { .. })
@@ -487,7 +487,7 @@ fn a_colour_column_keeps_its_alpha_and_only_a_colour_has_one() {
             scene,
             column: id("tint"),
             name: "tint".to_owned(),
-            kind: TypeKind::Vector4,
+            kind: ValueType::Vector4,
             alpha: None,
             role: None,
         })
@@ -818,7 +818,7 @@ fn a_table_into_an_input_of_one_number_draws_its_wire_double() {
             scene: table,
             column: id("x"),
             name: "amount".to_owned(),
-            kind: TypeKind::Number,
+            kind: ValueType::Number,
             alpha: None,
             role: None,
         })

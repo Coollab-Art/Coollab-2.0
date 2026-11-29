@@ -44,7 +44,7 @@ use slots::prelude::{BoolValue, EventValue, FrequencyValue, IntegerValue, Value}
 use slots::{
     Accepts, BoolWidth, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, Role, Shape, SimpleType, SlotId, SlotType, Table, TypeKind,
+    OutputSlotContract, Produces, Role, Shape, SimpleType, SlotId, SlotType, Table, ValueType,
 };
 use std::num::{NonZeroU32, NonZeroUsize};
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -110,7 +110,7 @@ pub(super) fn pool_outputs(
         OutputSlot::new(
             OutputSlotContract::new(
                 SlotId::new("finished")?,
-                SimpleType::single(TypeKind::Event),
+                SimpleType::single(ValueType::Event),
                 Produces::AtRuntime,
             )
             .with_role(Role::Finished),
@@ -324,13 +324,13 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
     let integer = |id: &str| -> Result<InputSlot> {
         Ok(InputSlot::new(InputSlotContract::new(
             SlotId::new(id)?,
-            SimpleType::single(TypeKind::Integer),
+            SimpleType::single(ValueType::Integer),
             Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
         )))
     };
     let frame_start = InputSlot::new(InputSlotContract::new(
         SlotId::new(FRAME_START)?,
-        SimpleType::single(TypeKind::Event),
+        SimpleType::single(ValueType::Event),
         Accepts::List(vec![Encoding::Event(BoolWidth::Native)]),
     ));
     let output_table = pool_output_table(plan, dimension)?;
@@ -372,7 +372,7 @@ fn step_interface(parts: &PoolParts) -> Result<Interface> {
             deaths_output(&deaths_table(plan, dimension)?, plan)?,
             OutputSlot::new(OutputSlotContract::new(
                 SlotId::new(COUNTERS_OUTPUT)?,
-                SimpleType::shaped(TypeKind::Integer, Shape::Buffer),
+                SimpleType::shaped(ValueType::Integer, Shape::Buffer),
                 Produces::Fixed(SLOT),
             )),
         ]

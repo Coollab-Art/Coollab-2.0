@@ -22,7 +22,7 @@ use slots::prelude::NumberValue;
 use slots::{
     Accepts, BoundTypes, Bundle, ElementRole, Encoding, FloatWidth, InputSlot, InputSlotContract,
     Interface, Member, OutputSlot, OutputSlotContract, Produces, Role, SimpleType, SlotId,
-    SlotType, Table, TypeKind,
+    SlotType, Table, ValueType,
 };
 use std::sync::Arc;
 
@@ -39,7 +39,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             UpdateRate::EveryFrame,
         )?;
         let placement = interface.placement(|input| match input.as_str() {
-            "scale" => Some(SlotType::single(TypeKind::Number)),
+            "scale" => Some(SlotType::single(ValueType::Number)),
             _ => Some(table.clone()),
         })?;
         let mut discs = DtnForEachRow::new(disc, &placement.rows_read)?;
@@ -88,12 +88,12 @@ fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, SlotTy
         vec![
             Member {
                 id: SlotId::new("position")?,
-                slot_type: SlotType::column_of(TypeKind::Vector2),
+                slot_type: SlotType::column_of(ValueType::Vector2),
                 role: Some(Role::Element(ElementRole::Position)),
             },
             Member {
                 id: SlotId::new("weight")?,
-                slot_type: SlotType::column_of(TypeKind::Number),
+                slot_type: SlotType::column_of(ValueType::Number),
                 role: None,
             },
         ],
@@ -125,7 +125,7 @@ fn disc_interface() -> Result<Interface> {
     };
     let center = input(
         "center",
-        TypeKind::Vector2,
+        ValueType::Vector2,
         Encoding::Vector2(FloatWidth::F64),
     )?
     .with_role(Role::Element(ElementRole::Position));
@@ -134,18 +134,18 @@ fn disc_interface() -> Result<Interface> {
             InputSlot::new(center),
             InputSlot::new(input(
                 "weight",
-                TypeKind::Number,
+                ValueType::Number,
                 Encoding::Number(FloatWidth::F64),
             )?),
             InputSlot::new(input(
                 "scale",
-                TypeKind::Number,
+                ValueType::Number,
                 Encoding::Number(FloatWidth::F64),
             )?),
         ],
         outputs: vec![
-            output("center", TypeKind::Vector2)?,
-            output("radius", TypeKind::Number)?,
+            output("center", ValueType::Vector2)?,
+            output("radius", ValueType::Number)?,
         ],
         functions: Vec::new(),
     })

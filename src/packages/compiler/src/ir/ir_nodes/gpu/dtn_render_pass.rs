@@ -187,14 +187,14 @@ impl TypedDataNode for DtnRenderPass {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::TypeKind;
+    use slots::ValueType;
 
     /// A float colour target may be declared to hold `Radiance`; an 8-bit
     /// one, or one of numbers, can't hold it.
     #[test]
     fn only_a_float_colour_target_holds_radiance() {
         let radiance = radiance_image_type_of_format(wgpu::TextureFormat::Rgba16Float).unwrap();
-        assert_eq!(*radiance.kind(), TypeKind::Radiance);
+        assert_eq!(*radiance.kind(), ValueType::Radiance);
         assert!(radiance_image_type_of_format(wgpu::TextureFormat::Rgba8Unorm).is_err());
         assert!(radiance_image_type_of_format(wgpu::TextureFormat::R16Float).is_err());
     }

@@ -325,7 +325,7 @@ mod tests {
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
         Accepts, BundleContract, Encoding, InputSlot, InputSlotContract, IntWidth, Member,
-        OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, TypeKind,
+        OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, ValueType,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
@@ -347,7 +347,7 @@ mod tests {
                 inputs: Vec::new(),
                 outputs: vec![OutputSlot::new(OutputSlotContract::new(
                     SlotId::new("value").unwrap(),
-                    SimpleType::single(TypeKind::Number),
+                    SimpleType::single(ValueType::Number),
                     Produces::AtRuntime,
                 ))],
                 functions: Vec::new(),
@@ -396,7 +396,7 @@ mod tests {
         let kept = OutputSlotContract::same_as(SlotId::new("kept").unwrap(), &any_table);
         let count = InputSlotContract::new(
             SlotId::new("count").unwrap(),
-            SimpleType::single(TypeKind::Integer),
+            SimpleType::single(ValueType::Integer),
             Accepts::only(Encoding::Integer(IntWidth::I64)),
         );
         Interface {
@@ -460,7 +460,7 @@ mod tests {
                 .iter()
                 .map(|id| Member {
                     id: SlotId::new(*id).unwrap(),
-                    slot_type: SlotType::column_of(TypeKind::Number),
+                    slot_type: SlotType::column_of(ValueType::Number),
                     role: None,
                 })
                 .collect(),
@@ -559,7 +559,7 @@ mod tests {
             .map(|index| {
                 let column = Member {
                     id: SlotId::new(format!("x{index}")).unwrap(),
-                    slot_type: SlotType::column_of(TypeKind::Number),
+                    slot_type: SlotType::column_of(ValueType::Number),
                     role: None,
                 };
                 let table = Table::new(vec![column], vec![]).unwrap().slot_type();

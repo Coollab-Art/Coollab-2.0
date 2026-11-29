@@ -32,7 +32,7 @@ use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop, BoolWidth,
     ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
     DirectionStorage, Encoding, FloatWidth, InheritedRole, NormalizedWidth, Part, RadianceParts,
-    RadianceToColor, RadianceUnit, Shape, SimpleType, SlotType, TypeKind,
+    RadianceToColor, RadianceUnit, Shape, SimpleType, SlotType, ValueType,
 };
 use utils::OptionExt;
 use utils::Result;
@@ -753,7 +753,7 @@ fn add_target(
     attachment: OutputPin<DtyColorAttachment>,
 ) -> Result<()> {
     pass.add_color_target(name, texture_format_of(encoding)?.into(), attachment)?;
-    if encoding.kind() == TypeKind::Radiance {
+    if encoding.kind() == ValueType::Radiance {
         pass.declare_radiance_target(name)?;
     }
     Ok(())

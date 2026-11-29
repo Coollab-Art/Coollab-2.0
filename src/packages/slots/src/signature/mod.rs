@@ -697,7 +697,7 @@ mod tests {
     use super::*;
     use crate::val_bool::BoolValue;
     use crate::val_enum::EnumValue;
-    use crate::{Encoding, FloatWidth, TypeKind};
+    use crate::{Encoding, FloatWidth, ValueType};
 
     pub(super) fn id(text: &str) -> SlotId {
         SlotId::new(text).unwrap()
@@ -706,7 +706,7 @@ mod tests {
     pub(super) fn number(name: &str) -> InputSlotContract {
         InputSlotContract::new(
             id(name),
-            SimpleType::single(TypeKind::Number),
+            SimpleType::single(ValueType::Number),
             Accepts::List(vec![Encoding::Number(FloatWidth::F32)]),
         )
     }

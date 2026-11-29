@@ -1,4 +1,4 @@
-use crate::{DomainFit, ResolvedDomainFit, TypeKind, ValueRange};
+use crate::{DomainFit, ResolvedDomainFit, ValueType, ValueRange};
 use serde::{Deserialize, Serialize};
 use utils::{FloatBits, Result, user_error};
 
@@ -112,56 +112,56 @@ impl Domain {
     /// How a value of `kind` no wire brings comes into it: wrapped round a
     /// cycle, clamped otherwise ([`DomainFit::default_for`]). Errors on a
     /// domain holding no value of `kind`.
-    pub fn default_fit(&self, kind: TypeKind) -> Result<ResolvedDomainFit> {
+    pub fn default_fit(&self, kind: ValueType) -> Result<ResolvedDomainFit> {
         ResolvedDomainFit::new(DomainFit::default_for(self), self, kind)
     }
 
     /// The values a slot of `kind` can hold when it declares no domain, or
     /// `None` for a kind with no domain at all: only the numeric kinds have
     /// one. Some carry a restriction in themselves (`Normalized` in [0, 1]).
-    pub fn of_kind(kind: &TypeKind) -> Option<Self> {
+    pub fn of_kind(kind: &ValueType) -> Option<Self> {
         match kind {
-            TypeKind::Normalized => Some(Self::UNIT),
-            TypeKind::SignedNormalized => Some(Self {
+            ValueType::Normalized => Some(Self::UNIT),
+            ValueType::SignedNormalized => Some(Self {
                 min: Bound::inclusive(-1.0),
                 max: Bound::inclusive(1.0),
                 periodic: false,
             }),
-            TypeKind::Number
-            | TypeKind::Integer
-            | TypeKind::Angle
-            | TypeKind::Length
-            | TypeKind::Frequency
-            | TypeKind::TimePoint
-            | TypeKind::Duration
-            | TypeKind::Depth
-            | TypeKind::RelativeDepth => Some(Self::UNBOUNDED),
-            TypeKind::Bool
-            | TypeKind::Text
-            | TypeKind::RichText
-            | TypeKind::Path
-            | TypeKind::ImageEncoding
-            | TypeKind::Enum
-            | TypeKind::Event
-            | TypeKind::Color
-            | TypeKind::Radiance
-            | TypeKind::Position2D
-            | TypeKind::Position3D
-            | TypeKind::Displacement2D
-            | TypeKind::Direction2D
-            | TypeKind::Direction3D
-            | TypeKind::Rotation2D
-            | TypeKind::Size2D
-            | TypeKind::ImageSize
-            | TypeKind::Date
-            | TypeKind::Vector2
-            | TypeKind::Vector3
-            | TypeKind::Vector4
-            | TypeKind::IntVector2
-            | TypeKind::IntVector3
-            | TypeKind::IntVector4
-            | TypeKind::Matrix3
-            | TypeKind::Matrix4 => None,
+            ValueType::Number
+            | ValueType::Integer
+            | ValueType::Angle
+            | ValueType::Length
+            | ValueType::Frequency
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::Depth
+            | ValueType::RelativeDepth => Some(Self::UNBOUNDED),
+            ValueType::Bool
+            | ValueType::Text
+            | ValueType::RichText
+            | ValueType::Path
+            | ValueType::ImageEncoding
+            | ValueType::Enum
+            | ValueType::Event
+            | ValueType::Color
+            | ValueType::Radiance
+            | ValueType::Position2D
+            | ValueType::Position3D
+            | ValueType::Displacement2D
+            | ValueType::Direction2D
+            | ValueType::Direction3D
+            | ValueType::Rotation2D
+            | ValueType::Size2D
+            | ValueType::ImageSize
+            | ValueType::Date
+            | ValueType::Vector2
+            | ValueType::Vector3
+            | ValueType::Vector4
+            | ValueType::IntVector2
+            | ValueType::IntVector3
+            | ValueType::IntVector4
+            | ValueType::Matrix3
+            | ValueType::Matrix4 => None,
         }
     }
 
@@ -303,15 +303,15 @@ mod tests {
     #[test]
     fn a_value_with_no_wire_wraps_round_a_cycle_and_is_clamped_otherwise() {
         let cycle = Domain::periodic(0.0, 1.0).unwrap();
-        assert!((cycle.default_fit(TypeKind::Number).unwrap().fitted(1.25) - 0.25).abs() < 1e-12);
-        assert!((cycle.default_fit(TypeKind::Number).unwrap().fitted(-0.25) - 0.75).abs() < 1e-12);
+        assert!((cycle.default_fit(ValueType::Number).unwrap().fitted(1.25) - 0.25).abs() < 1e-12);
+        assert!((cycle.default_fit(ValueType::Number).unwrap().fitted(-0.25) - 0.75).abs() < 1e-12);
         let unit = inclusive(0.0, 1.0);
         assert_eq!(
-            unit.default_fit(TypeKind::Number).unwrap().fitted(1.25),
+            unit.default_fit(ValueType::Number).unwrap().fitted(1.25),
             1.0
         );
         assert_eq!(
-            unit.default_fit(TypeKind::Number).unwrap().fitted(-3.0),
+            unit.default_fit(ValueType::Number).unwrap().fitted(-3.0),
             0.0
         );
     }
@@ -319,7 +319,7 @@ mod tests {
     #[test]
     fn an_exclusive_end_fits_inside_it() {
         let below_one = Domain::new(Bound::inclusive(0.0), Bound::exclusive(1.0)).unwrap();
-        assert!(below_one.default_fit(TypeKind::Number).unwrap().fitted(5.0) < 1.0);
+        assert!(below_one.default_fit(ValueType::Number).unwrap().fitted(5.0) < 1.0);
     }
 
     #[test]
@@ -341,11 +341,11 @@ mod tests {
 
     #[test]
     fn only_numeric_kinds_have_a_domain() {
-        assert_eq!(Domain::of_kind(&TypeKind::Number), Some(Domain::UNBOUNDED));
+        assert_eq!(Domain::of_kind(&ValueType::Number), Some(Domain::UNBOUNDED));
         assert_eq!(
-            Domain::of_kind(&TypeKind::Normalized),
+            Domain::of_kind(&ValueType::Normalized),
             Some(inclusive(0.0, 1.0))
         );
-        assert_eq!(Domain::of_kind(&TypeKind::Text), None);
+        assert_eq!(Domain::of_kind(&ValueType::Text), None);
     }
 }

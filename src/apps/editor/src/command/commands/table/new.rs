@@ -11,7 +11,7 @@ use runtime::ColumnId;
 use scene_format::EntryMetadata;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::TypeKind;
+use slots::ValueType;
 use table::{AuthoredTable, Column, Row, RowId};
 use utils::{OptionExt, Result};
 
@@ -37,7 +37,7 @@ impl Command for New {
                 Ok(Column {
                     id: ColumnId::from_raw(new_id()?),
                     name: name.to_owned(),
-                    kind: TypeKind::Number,
+                    kind: ValueType::Number,
                     alpha: None,
                     role: None,
                     creation_rank,

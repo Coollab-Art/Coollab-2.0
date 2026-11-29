@@ -22,7 +22,7 @@ use serde::Deserialize;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
     Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
-    InputSlotContract, Interface, SimpleType, SlotId, TypeKind,
+    InputSlotContract, Interface, SimpleType, SlotId, ValueType,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
@@ -730,7 +730,7 @@ fn neighbor_reach(
             .fix("name one of its inputs, a Number")
         })?;
     if input.contract.compile_time
-        || input.contract.slot_type().single_kind() != Some(&TypeKind::Number)
+        || input.contract.slot_type().single_kind() != Some(&ValueType::Number)
     {
         return Err(
             user_error!("its neighbours' radius, the input `{radius}`, is no Number")
@@ -1224,7 +1224,7 @@ pub fn drive_toggle(role: ElementRole) -> InputSlot {
 pub fn compile_time_toggle(id: SlotId, label: String) -> InputSlot {
     let mut contract = InputSlotContract::new(
         id,
-        SimpleType::single(TypeKind::Bool),
+        SimpleType::single(ValueType::Bool),
         Accepts::only(Encoding::Bool(BoolWidth::Native)),
     );
     contract.compile_time = true;

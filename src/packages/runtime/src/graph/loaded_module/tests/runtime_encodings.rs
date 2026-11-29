@@ -12,11 +12,11 @@ use crate::operations::{
 };
 use slots::{
     AlphaEncoding, ColorLosses, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
-    ResolvedReading, SlotType, TypeKind,
+    ResolvedReading, SlotType, ValueType,
 };
 
 fn image_encoding_type() -> DataType {
-    DataType::Slot(SlotType::single(TypeKind::ImageEncoding))
+    DataType::Slot(SlotType::single(ValueType::ImageEncoding))
 }
 
 fn srgb_f16_overshoot() -> Encoding {

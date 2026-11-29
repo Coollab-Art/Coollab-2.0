@@ -18,7 +18,7 @@ pub(super) fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Mo
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     let clock_parameter = |role: ClockRole| Parameter {
-        data_type: DataType::Slot(SlotType::single(role.type_kind())),
+        data_type: DataType::Slot(SlotType::single(role.value_type())),
         role: Some(Role::Inherited(InheritedRole::Clock(role))),
         name: None,
     };

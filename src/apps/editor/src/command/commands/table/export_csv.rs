@@ -141,7 +141,7 @@ pub(super) mod task {
             let x = Column {
                 id: ColumnId::from_raw(1),
                 name: "x".to_owned(),
-                kind: slots::TypeKind::Number,
+                kind: slots::ValueType::Number,
                 alpha: None,
                 role: None,
                 creation_rank: 0,

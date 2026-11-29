@@ -193,7 +193,7 @@ fn decode(bytes: &[u8], pixels: FilePixels, key: Key) -> Result<ImageData> {
 mod tests {
     use super::*;
     use image::{DynamicImage, ImageFormat, Rgba, Rgba32FImage, RgbaImage};
-    use slots::TypeKind;
+    use slots::ValueType;
 
     fn encoded(image: DynamicImage, format: ImageFormat) -> Vec<u8> {
         let mut bytes = std::io::Cursor::new(Vec::new());
@@ -213,7 +213,7 @@ mod tests {
             Key::of(&()),
         )
         .unwrap();
-        assert_eq!(image.encoding().kind(), TypeKind::Color);
+        assert_eq!(image.encoding().kind(), ValueType::Color);
         assert!(!image.encoding().is_in_range());
     }
 
@@ -224,7 +224,7 @@ mod tests {
         let depth = FileDepth::Bits8;
         assert_eq!(
             FilePixels::Radiance.encoding(depth).kind(),
-            TypeKind::Radiance
+            ValueType::Radiance
         );
         let linear = FilePixels::Radiance.as_declared(srgb, depth).into_rgba32f();
         let [red, green, blue, alpha] = linear.get_pixel(0, 0).0;

@@ -18,7 +18,7 @@ use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{Member, SlotId, SlotType, Table, TypeKind};
+use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -84,9 +84,9 @@ fn words(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table
     };
     let table = Table::new(
         vec![
-            column("text", TypeKind::Text)?,
-            column("position", TypeKind::Vector2)?,
-            column("size", TypeKind::Vector2)?,
+            column("text", ValueType::Text)?,
+            column("position", ValueType::Vector2)?,
+            column("size", ValueType::Vector2)?,
         ],
         vec![],
     )?;

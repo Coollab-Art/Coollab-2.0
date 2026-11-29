@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     Accepts, AlphaEncoding, AlphaRemoval, ColorProduces, Domain, Encoding, InheritedRole, OptionId,
-    Produced, Produces, Role, Shape, Side, SimpleType, SlotId, SlotType, TypeKind,
+    Produced, Produces, Role, Shape, Side, SimpleType, SlotId, SlotType, ValueType,
 };
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
@@ -46,7 +46,7 @@ impl Signature {
                 // `Color`, its `Radiance` part checked on its own.
                 let accepted_kind = if input.generic {
                     verify_any_colour(simple)?;
-                    &TypeKind::Color
+                    &ValueType::Color
                 } else {
                     simple.slot_type.kind()
                 };
@@ -131,7 +131,7 @@ impl Signature {
     /// What `input` accepts holds `kind`, its kind (or the `Color`
     /// "any colour" may be bound to), accepts something, reads only inputs
     /// that exist, and stores an alpha exactly for a type with one.
-    fn verify_accepts(&self, input: &SimpleInput, kind: &TypeKind) -> Result<()> {
+    fn verify_accepts(&self, input: &SimpleInput, kind: &ValueType) -> Result<()> {
         let colors = match &input.accepts {
             Accepts::Any => return Ok(()),
             Accepts::List(list) => {
@@ -197,7 +197,7 @@ impl Signature {
     /// What `kind_of` gives is an image of `Radiance` until bound, of the
     /// kind of a generic input of one colour.
     fn verify_kind_of(&self, kind_of: &KindOf) -> Result<()> {
-        if *kind_of.declared.kind() != TypeKind::Radiance
+        if *kind_of.declared.kind() != ValueType::Radiance
             || kind_of.declared.shape() != Shape::Image
         {
             return Err(user_error!(
@@ -247,7 +247,7 @@ impl Signature {
             Produces::SameAs(slot) | Produces::NamedBy(slot) => self.verify_reads_inputs([slot]),
             Produces::AtRuntime => Ok(()),
             Produces::Join(joined) => {
-                if !matches!(kind, TypeKind::Color) {
+                if !matches!(kind, ValueType::Color) {
                     return Err(user_error!(
                         "a {kind:?} joins no encodings: only `Color`s join"
                     ));
@@ -290,13 +290,13 @@ impl Signature {
             let Some(input) = self
                 .input(slot)
                 .and_then(InputSlotContract::simple)
-                .filter(|input| *input.slot_type.kind() == TypeKind::Color)
+                .filter(|input| *input.slot_type.kind() == ValueType::Color)
             else {
                 return Err(user_error!(
                     "it joins the encoding of `{slot}`, which holds no `Color`"
                 ));
             };
-            let pairs: HashSet<_> = (input.accepts.listed(&TypeKind::Color))
+            let pairs: HashSet<_> = (input.accepts.listed(&ValueType::Color))
                 .unwrap_or_default()
                 .iter()
                 .map(|encoding| (encoding.color_space(), encoding.alpha()))
@@ -399,8 +399,8 @@ impl Signature {
         };
         let target_kind = target.slot_type().single_kind().copied();
         match (target_kind, options) {
-            (Some(TypeKind::Bool), None) => Ok(()),
-            (Some(TypeKind::Enum), Some(options)) => {
+            (Some(ValueType::Bool), None) => Ok(()),
+            (Some(ValueType::Enum), Some(options)) => {
                 let declared = target
                     .simple()
                     .map(|simple| simple.options.as_slice())
@@ -457,7 +457,7 @@ fn verify_not_empty<Slot>(bundle: &BundleContract<Slot>) -> Result<()> {
 /// `Radiance`: declared `Radiance`, the widest colour kind, as one value or
 /// an image, accepting colours part by part, of either kind.
 fn verify_any_colour(input: &SimpleInput) -> Result<()> {
-    if *input.slot_type.kind() != TypeKind::Radiance
+    if *input.slot_type.kind() != ValueType::Radiance
         || !matches!(input.slot_type.shape(), Shape::Single | Shape::Image)
     {
         return Err(user_error!(
@@ -471,7 +471,7 @@ fn verify_any_colour(input: &SimpleInput) -> Result<()> {
             "a generic colour input accepts colours part by part, to be bound to either kind"
         ));
     };
-    match Accepts::Color(colors.clone()).listed(&TypeKind::Radiance) {
+    match Accepts::Color(colors.clone()).listed(&ValueType::Radiance) {
         Some(listed) if listed.is_empty() => Err(user_error!(
             "a generic colour input accepts no `Radiance`, which it may be bound to"
         )
@@ -500,7 +500,7 @@ fn verify_bundle_member(member: &InputSlotContract) -> Result<()> {
     Ok(())
 }
 
-fn verify_encodings(kind: &TypeKind, declared: &[Encoding]) -> Result<()> {
+fn verify_encodings(kind: &ValueType, declared: &[Encoding]) -> Result<()> {
     if declared.is_empty() {
         return Err(user_error!("it lists no encoding").fix("list the encodings it accepts"));
     }
@@ -542,7 +542,7 @@ fn produced_slot<T>(produced: &Produced<T>) -> Option<&SlotId> {
 fn verify_options(slot_type: &SlotType, options: &[OptionId]) -> Result<()> {
     let is_enum = slot_type
         .as_simple()
-        .is_some_and(|simple| *simple.kind() == TypeKind::Enum);
+        .is_some_and(|simple| *simple.kind() == ValueType::Enum);
     match (is_enum, options.is_empty()) {
         (true, true) => Err(user_error!("an Enum has no option").fix("list its options")),
         (false, false) => Err(user_error!(
@@ -601,7 +601,7 @@ mod tests {
     fn toggle(name: &str) -> InputSlotContract {
         InputSlotContract::new(
             id(name),
-            SimpleType::single(TypeKind::Bool),
+            SimpleType::single(ValueType::Bool),
             Accepts::List(vec![Encoding::Bool(BoolWidth::Native)]),
         )
     }
@@ -609,7 +609,7 @@ mod tests {
     fn enumeration(name: &str, options: Vec<OptionId>) -> InputSlotContract {
         let mut mode = InputSlotContract::new(
             id(name),
-            SimpleType::single(TypeKind::Enum),
+            SimpleType::single(ValueType::Enum),
             Accepts::List(vec![Encoding::Enum]),
         );
         if let Some(simple) = mode.simple_mut() {
@@ -661,7 +661,7 @@ mod tests {
         assert!(join(&[]).verify().is_err());
         assert!(join(&["image", "missing"]).verify().is_err());
         assert!(join(&["image", "amount"]).verify().is_err());
-        let numbers = SimpleType::single(TypeKind::Number);
+        let numbers = SimpleType::single(ValueType::Number);
         assert!(joining(numbers, &["image"], images()).verify().is_err());
         let radiance = InputSlotContract::new(
             id("radiance"),
@@ -758,7 +758,7 @@ mod tests {
     /// A colour without alpha has nothing to premultiply by.
     #[test]
     fn a_colour_without_alpha_is_never_premultiplied() {
-        let without_alpha = SimpleType::single(TypeKind::Color);
+        let without_alpha = SimpleType::single(ValueType::Color);
         let premultiplied = tint(without_alpha.clone(), AlphaEncoding::Premultiplied);
         assert!(signature(vec![premultiplied]).verify().is_err());
         let opaque = tint(without_alpha, AlphaEncoding::Opaque);
@@ -768,7 +768,7 @@ mod tests {
     /// An encoding without alpha would lose a colour's.
     #[test]
     fn a_colour_with_alpha_is_never_stored_opaque() {
-        let with_alpha = SimpleType::single(TypeKind::Color).with_alpha();
+        let with_alpha = SimpleType::single(ValueType::Color).with_alpha();
         let opaque = tint(with_alpha.clone(), AlphaEncoding::Opaque);
         assert!(signature(vec![opaque]).verify().is_err());
         let premultiplied = tint(with_alpha, AlphaEncoding::Premultiplied);
@@ -796,7 +796,7 @@ mod tests {
                 }),
             )
         };
-        let image = SimpleType::image(TypeKind::Color);
+        let image = SimpleType::image(ValueType::Color);
         let without_alpha = dropping(image.clone(), AlphaEncoding::Opaque);
         assert!(signature(vec![without_alpha]).verify().is_ok());
         let with_alpha = dropping(image.with_alpha(), AlphaEncoding::Straight);
@@ -948,7 +948,7 @@ mod tests {
         let count = |domain| {
             let count = InputSlotContract::new(
                 id("count"),
-                SimpleType::single(TypeKind::Integer),
+                SimpleType::single(ValueType::Integer),
                 Accepts::List(vec![Encoding::Integer(IntWidth::U32)]),
             );
             with_simple(count, |simple| simple.domain = domain)
@@ -968,7 +968,7 @@ mod tests {
         assert!(signature(vec![time]).verify().is_err());
         let finished = InputSlotContract::new(
             id("done"),
-            SimpleType::single(TypeKind::Event),
+            SimpleType::single(ValueType::Event),
             Accepts::List(vec![Encoding::Event(BoolWidth::Native)]),
         );
         assert!(
@@ -985,7 +985,7 @@ mod tests {
         assert!(signature(vec![on_toggle]).verify().is_err());
         let normalized = InputSlotContract::new(
             id("amount"),
-            SimpleType::single(TypeKind::Normalized),
+            SimpleType::single(ValueType::Normalized),
             Accepts::List(vec![Encoding::Normalized(NormalizedWidth::F32)]),
         );
         let too_wide = with_simple(normalized, |simple| {
@@ -1016,7 +1016,7 @@ mod tests {
         let size = |outputs: Vec<SlotId>| {
             InputSlotContract::new(
                 id("size"),
-                SimpleType::single(TypeKind::ImageSize),
+                SimpleType::single(ValueType::ImageSize),
                 Accepts::List(vec![Encoding::ImageSize(IntWidth::I32)]),
             )
             .with_role(Role::Inherited(InheritedRole::RenderSize {

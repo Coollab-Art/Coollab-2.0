@@ -19,7 +19,7 @@ use slots::prelude::{FrequencyValue, Value};
 use slots::{
     Accepts, ArchetypePart, Bound, Domain, EditingSpec, ElementRole, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, Interface, OutputContent, OutputSlot, Produces,
-    Role, Shape, SimpleType, SlotId, SlotType, Table, TypeKind,
+    Role, Shape, SimpleType, SlotId, SlotType, Table, ValueType,
 };
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -311,7 +311,7 @@ pub(super) fn particle_table(name: &str, wired: Option<SlotType>) -> Result<Tabl
 fn min_rate_slot() -> Result<InputSlot> {
     let mut contract = InputSlotContract::new(
         SlotId::new(MIN_RATE_INPUT)?,
-        SimpleType::single(TypeKind::Frequency),
+        SimpleType::single(ValueType::Frequency),
         Accepts::List(vec![Encoding::Frequency(FloatWidth::F64)]),
     );
     if let Some(simple) = contract.simple_mut() {

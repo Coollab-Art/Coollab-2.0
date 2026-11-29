@@ -18,7 +18,7 @@ use slots::{
     Accepts, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
     OutputSlotContract, Produces, RadianceToColor, RadianceUnit, SimpleType, SlotId, SlotType,
-    TypeKind,
+    ValueType,
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -1502,14 +1502,14 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
             UboField {
                 name: "a".to_owned(),
                 offset: 0,
-                value_kind: TypeKind::Number,
+                value_kind: ValueType::Number,
                 encoding: Encoding::Number(FloatWidth::F32),
                 role: None,
             },
             UboField {
                 name: "b".to_owned(),
                 offset: 16,
-                value_kind: TypeKind::Vector4,
+                value_kind: ValueType::Vector4,
                 encoding: Encoding::Vector4(FloatWidth::F32),
                 role: None,
             },
@@ -1568,7 +1568,7 @@ fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
         fields: vec![UboField {
             name: "date".to_owned(),
             offset: 0,
-            value_kind: TypeKind::Vector4,
+            value_kind: ValueType::Vector4,
             encoding: Encoding::Vector4(FloatWidth::F32),
             role: None,
         }],
@@ -1576,7 +1576,7 @@ fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
     layout
         .declare_field(
             "date",
-            TypeKind::Date,
+            ValueType::Date,
             Encoding::Vector4(FloatWidth::F32),
             None,
         )
@@ -2354,7 +2354,7 @@ fn reads_b() -> (Callee, Interface) {
     graph.set_output(b);
     let member = InputSlotContract::new(
         slot_id("b"),
-        SimpleType::single(TypeKind::Integer),
+        SimpleType::single(ValueType::Integer),
         Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
     );
     let interface = Interface {

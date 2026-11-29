@@ -93,7 +93,7 @@ mod tests {
     use crate::data_graph::DataGraph;
     use crate::table::test_helpers::{column, doubling_x, x_and_y};
     use runtime::operations::prelude::Operation;
-    use slots::TypeKind;
+    use slots::ValueType;
 
     /// The function reads the member of its input's id, once per row, and
     /// its output is a column of what it gave.
@@ -124,7 +124,7 @@ mod tests {
     /// A row with no member for what the function takes cannot call it.
     #[test]
     fn a_function_reading_a_member_the_rows_lack_is_refused() {
-        let table = Table::new(vec![column("y", TypeKind::Number)], vec![]).unwrap();
+        let table = Table::new(vec![column("y", ValueType::Number)], vec![]).unwrap();
         let refused = DtnCallOnEachRow::new(table, &doubling_x());
         assert_eq!(refused.unwrap_err().kind(), utils::ErrorKind::User);
     }

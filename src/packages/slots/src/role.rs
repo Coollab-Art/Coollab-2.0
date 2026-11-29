@@ -1,6 +1,6 @@
 use crate::{
     BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, Shape, SimpleType, SlotId,
-    SlotType, TimeEncoding, TypeKind,
+    SlotType, TimeEncoding, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -229,25 +229,25 @@ impl Role {
         let Some(simple) = slot_type.as_simple() else {
             return false;
         };
-        let single = |kind: TypeKind| simple.shape() == Shape::Single && *simple.kind() == kind;
+        let single = |kind: ValueType| simple.shape() == Shape::Single && *simple.kind() == kind;
         match self {
             Role::Inherited(role) => role
                 .slot_type()
                 .as_simple()
                 .is_some_and(|expected| single(*expected.kind())),
-            Role::Seed => single(TypeKind::Integer),
-            Role::RequestExit | Role::Finished => single(TypeKind::Event),
-            Role::Intensity => single(TypeKind::Normalized),
+            Role::Seed => single(ValueType::Integer),
+            Role::RequestExit | Role::Finished => single(ValueType::Event),
+            Role::Intensity => single(ValueType::Normalized),
             Role::Mask => {
                 simple.shape() == Shape::Image
-                    && *simple.kind() == TypeKind::Normalized
+                    && *simple.kind() == ValueType::Normalized
                     && simple.wrappers().optional
             }
-            Role::SurfaceNormal => *simple.kind() == TypeKind::Direction3D,
-            Role::MotionVectors => *simple.kind() == TypeKind::Displacement2D,
+            Role::SurfaceNormal => *simple.kind() == ValueType::Direction3D,
+            Role::MotionVectors => *simple.kind() == ValueType::Displacement2D,
             Role::Channel(_) => {
                 matches!(simple.shape(), Shape::Buffer | Shape::Single)
-                    && *simple.kind() == TypeKind::Number
+                    && *simple.kind() == ValueType::Number
             }
             Role::Archetype(_) | Role::Element(_) => true,
         }
@@ -293,12 +293,12 @@ impl InheritedRole {
 
     pub fn simple_type(&self) -> SimpleType {
         SimpleType::single(match self {
-            InheritedRole::Clock(role) => role.type_kind(),
-            InheritedRole::CurrentDate => TypeKind::Date,
-            InheritedRole::RenderSize { .. } => TypeKind::ImageSize,
-            InheritedRole::TickProgress => TypeKind::Normalized,
-            InheritedRole::OutputEncoding => TypeKind::ImageEncoding,
-            InheritedRole::Placement => TypeKind::Integer,
+            InheritedRole::Clock(role) => role.value_type(),
+            InheritedRole::CurrentDate => ValueType::Date,
+            InheritedRole::RenderSize { .. } => ValueType::ImageSize,
+            InheritedRole::TickProgress => ValueType::Normalized,
+            InheritedRole::OutputEncoding => ValueType::ImageEncoding,
+            InheritedRole::Placement => ValueType::Integer,
         })
     }
 
@@ -356,13 +356,13 @@ impl ClockRole {
         }
     }
 
-    pub fn type_kind(self) -> TypeKind {
+    pub fn value_type(self) -> ValueType {
         match self {
-            ClockRole::CurrentTime => TypeKind::TimePoint,
-            ClockRole::FrameDelta => TypeKind::Duration,
-            ClockRole::FrameIndex | ClockRole::StepIndex => TypeKind::Integer,
-            ClockRole::FrameRate => TypeKind::Frequency,
-            ClockRole::TimeJump => TypeKind::Event,
+            ClockRole::CurrentTime => ValueType::TimePoint,
+            ClockRole::FrameDelta => ValueType::Duration,
+            ClockRole::FrameIndex | ClockRole::StepIndex => ValueType::Integer,
+            ClockRole::FrameRate => ValueType::Frequency,
+            ClockRole::TimeJump => ValueType::Event,
         }
     }
 
@@ -552,13 +552,13 @@ mod tests {
     use super::*;
     use crate::{
         Accepts, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, OutputSlot,
-        OutputSlotContract, Produces, SimpleType, SlotId, TypeKind,
+        OutputSlotContract, Produces, SimpleType, SlotId, ValueType,
     };
 
     /// An interface whose inputs play `parts` in that order, plus the
     /// output playing `output`.
     fn playing(parts: &[ArchetypePart], output: ArchetypePart) -> Interface {
-        let number = || SimpleType::single(TypeKind::Number);
+        let number = || SimpleType::single(ValueType::Number);
         let input = |index: usize, part: ArchetypePart| {
             let mut contract = InputSlotContract::new(
                 SlotId::new(format!("input_{index}")).unwrap(),
@@ -667,12 +667,12 @@ mod tests {
 
     #[test]
     fn a_role_constrains_its_type_but_an_archetype_part_does_not() {
-        let time = SlotType::single(TypeKind::TimePoint);
+        let time = SlotType::single(ValueType::TimePoint);
         assert!(Role::Inherited(InheritedRole::Clock(ClockRole::CurrentTime)).accepts(&time));
         assert!(!Role::Inherited(InheritedRole::Clock(ClockRole::FrameDelta)).accepts(&time));
-        let text = SlotType::single(TypeKind::Text);
+        let text = SlotType::single(ValueType::Text);
         assert!(Role::Archetype(ArchetypePart::TransitionFrom).accepts(&text));
-        let mask = SlotType::image(TypeKind::Normalized);
+        let mask = SlotType::image(ValueType::Normalized);
         assert!(
             !Role::Mask.accepts(&mask),
             "a mask must be optional: absent means everywhere"

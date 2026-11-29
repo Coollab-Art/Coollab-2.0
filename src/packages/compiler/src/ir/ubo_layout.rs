@@ -1,7 +1,7 @@
 use crate::pin::{InputPin, TypedAtConstruction};
 use crate::uniform_field::{authoring_data_type_of, glsl_type_of, value_type_of};
 use runtime::operations::prelude::{DataType, is_convertible};
-use slots::{Accepts, Encoding, Role, SlotType, TypeKind};
+use slots::{Accepts, Encoding, Role, SlotType, ValueType};
 use utils::{OptionExt, Result, internal_error};
 
 /// The std140 byte layout of a uniform buffer, reflected off the consuming
@@ -26,7 +26,7 @@ pub struct UboField {
     /// a shader has no type for it (a date in a `vec4`, an enum in an `int`):
     /// `convert_uniform_fields` then inserts the conversion to `encoding`'s
     /// kind before codegen.
-    pub value_kind: TypeKind,
+    pub value_kind: ValueType,
     /// What the field stores, as reflected from the shader's type (a `float`
     /// is a `Number`), unless the code declaring it says more
     /// (`UboLayout::declare_field`).
@@ -61,7 +61,7 @@ impl UboLayout {
     pub fn declare_field(
         &mut self,
         name: &str,
-        value_kind: TypeKind,
+        value_kind: ValueType,
         encoding: Encoding,
         role: Option<Role>,
     ) -> Result<()> {
@@ -118,7 +118,7 @@ mod tests {
         layout
             .declare_field(
                 "a",
-                TypeKind::Date,
+                ValueType::Date,
                 Encoding::Vector4(FloatWidth::F32),
                 None,
             )
@@ -133,7 +133,7 @@ mod tests {
             layout
                 .declare_field(
                     "a",
-                    TypeKind::Path,
+                    ValueType::Path,
                     Encoding::Vector4(FloatWidth::F32),
                     None
                 )
@@ -143,7 +143,7 @@ mod tests {
             layout
                 .declare_field(
                     "a",
-                    TypeKind::Integer,
+                    ValueType::Integer,
                     Encoding::Integer(IntWidth::I32),
                     None
                 )

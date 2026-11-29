@@ -1,4 +1,4 @@
-use crate::{AlphaRemoval, Bound, Domain, EnumValueBridge, Shape, TypeKind};
+use crate::{AlphaRemoval, Bound, Domain, EnumValueBridge, Shape, ValueType};
 use serde::{Deserialize, Serialize};
 use std::mem::discriminant;
 use utils::{FloatBits, Result, internal_error, user_error};
@@ -266,7 +266,7 @@ pub struct Offer {
     fit_into: Option<Domain>,
     /// The target's kind and shape (a single value or an image); `None` for
     /// a Bundle, which converts nothing.
-    target: Option<(TypeKind, Shape)>,
+    target: Option<(ValueType, Shape)>,
 }
 
 /// The conversion a wire applies, from what is stored on it.
@@ -292,7 +292,7 @@ impl Offer {
         kind: Option<KindStep>,
         alpha_removal: Option<AlphaRemoval>,
         fit_into: Option<Domain>,
-        target: (TypeKind, Shape),
+        target: (ValueType, Shape),
     ) -> Self {
         Self {
             kind,
@@ -465,48 +465,48 @@ impl KindStep {
     /// reaching an entry through a subkind (`Integer` into `Normalized`,
     /// through `Number`) takes that entry. Never `ShaderStorage`, which only
     /// the runtime knows.
-    pub fn between(from: &TypeKind, to: &TypeKind) -> Option<KindStep> {
+    pub fn between(from: &ValueType, to: &ValueType) -> Option<KindStep> {
         if from.is_subkind_of(to) {
             return Some(KindStep::Subtype);
         }
-        let reaches = |kind: TypeKind| from.is_subkind_of(&kind);
+        let reaches = |kind: ValueType| from.is_subkind_of(&kind);
         let reading = match to {
-            TypeKind::Integer | TypeKind::Normalized | TypeKind::SignedNormalized
-                if reaches(TypeKind::Bool) =>
+            ValueType::Integer | ValueType::Normalized | ValueType::SignedNormalized
+                if reaches(ValueType::Bool) =>
             {
                 WireReading::BoolToNumber
             }
-            TypeKind::Bool if reaches(TypeKind::SignedNormalized) => {
+            ValueType::Bool if reaches(ValueType::SignedNormalized) => {
                 WireReading::NumberToBool(TruthThreshold::SIGNED)
             }
-            TypeKind::Bool if reaches(TypeKind::Number) || reaches(TypeKind::Normalized) => {
+            ValueType::Bool if reaches(ValueType::Number) || reaches(ValueType::Normalized) => {
                 WireReading::NumberToBool(TruthThreshold::DEFAULT)
             }
-            TypeKind::Number if reaches(TypeKind::Normalized) => {
+            ValueType::Number if reaches(ValueType::Normalized) => {
                 WireReading::NormalizedToNumber(NormalizedToNumber::default())
             }
-            TypeKind::Number | TypeKind::Normalized
-                if reaches(TypeKind::Radiance) && !reaches(TypeKind::Number) =>
+            ValueType::Number | ValueType::Normalized
+                if reaches(ValueType::Radiance) && !reaches(ValueType::Number) =>
             {
                 WireReading::ColorToNumber(ColorToNumber::default())
             }
-            TypeKind::Normalized if reaches(TypeKind::Number) => return Some(KindStep::Narrowed),
-            TypeKind::Integer if reaches(TypeKind::Number) => {
+            ValueType::Normalized if reaches(ValueType::Number) => return Some(KindStep::Narrowed),
+            ValueType::Integer if reaches(ValueType::Number) => {
                 WireReading::NumberToInteger(Rounding::default())
             }
-            TypeKind::Color if reaches(TypeKind::Radiance) => {
+            ValueType::Color if reaches(ValueType::Radiance) => {
                 WireReading::RadianceToColor(RadianceToColor::default())
             }
-            TypeKind::Number if reaches(TypeKind::Duration) => {
+            ValueType::Number if reaches(ValueType::Duration) => {
                 WireReading::DurationToNumber(TimeUnit::default())
             }
-            TypeKind::Number if reaches(TypeKind::TimePoint) => {
+            ValueType::Number if reaches(ValueType::TimePoint) => {
                 WireReading::TimePointToNumber(TimeUnit::default())
             }
-            TypeKind::Number if reaches(TypeKind::Frequency) => {
+            ValueType::Number if reaches(ValueType::Frequency) => {
                 WireReading::FrequencyToNumber(FrequencyUnit::default())
             }
-            TypeKind::ImageSize if reaches(TypeKind::Size2D) => {
+            ValueType::ImageSize if reaches(ValueType::Size2D) => {
                 WireReading::Size2DToImageSize(Rounding::default())
             }
             _ => return None,
@@ -559,7 +559,7 @@ impl ResolvedDomainFit {
     /// integer to the whole values inside, among which it wraps. Errs on a
     /// domain holding none of them, and on a wrap or a remap into a domain
     /// open at one end, which `DomainFit::suits` rules out.
-    pub fn new(fit: DomainFit, domain: &Domain, kind: TypeKind) -> Result<Self> {
+    pub fn new(fit: DomainFit, domain: &Domain, kind: ValueType) -> Result<Self> {
         let is_integer = kind.is_integer();
         let (mut min, mut max) = (
             match domain.min() {
@@ -712,12 +712,12 @@ pub fn number_as_bool(number: f64, threshold: TruthThreshold) -> bool {
 mod tests {
     use super::*;
 
-    fn resolved_fit(fit: DomainFit, domain: Domain, kind: TypeKind) -> ResolvedDomainFit {
+    fn resolved_fit(fit: DomainFit, domain: Domain, kind: ValueType) -> ResolvedDomainFit {
         ResolvedDomainFit::new(fit, &domain, kind).unwrap()
     }
 
     fn number_fit(fit: DomainFit, min: f64, max: f64) -> ResolvedDomainFit {
-        resolved_fit(fit, Domain::inclusive(min, max).unwrap(), TypeKind::Number)
+        resolved_fit(fit, Domain::inclusive(min, max).unwrap(), ValueType::Number)
     }
 
     #[test]
@@ -738,7 +738,7 @@ mod tests {
         let whole = resolved_fit(
             DomainFit::Wrap,
             Domain::inclusive(0., 9.).unwrap(),
-            TypeKind::Integer,
+            ValueType::Integer,
         );
         assert_eq!(whole.fitted(-1.), 9., "an integer wraps among 0..=9");
         assert_eq!(whole.fitted(10.), 0.);
@@ -747,13 +747,13 @@ mod tests {
     #[test]
     fn a_clamp_stays_inside_an_excluded_bound() {
         let below_one = Domain::new(Bound::inclusive(0.), Bound::exclusive(1.)).unwrap();
-        let clamped = resolved_fit(DomainFit::Clamp, below_one, TypeKind::Number).fitted(3.);
+        let clamped = resolved_fit(DomainFit::Clamp, below_one, ValueType::Number).fitted(3.);
         assert!(clamped < 1. && clamped > 0.99);
         assert!((clamped as f32) < 1., "still inside once an f32");
         let remapped = resolved_fit(
             DomainFit::Remap(ValueRange::new(0., 2.)),
             below_one,
-            TypeKind::Number,
+            ValueType::Number,
         );
         assert!(remapped.fitted(2.) < 1., "a remap lands inside too");
     }
@@ -764,17 +764,17 @@ mod tests {
     fn an_integer_clamps_to_the_whole_values_inside() {
         let half = Domain::inclusive(0., 0.5).unwrap();
         assert_eq!(
-            resolved_fit(DomainFit::Clamp, half, TypeKind::Integer).fitted(3.),
+            resolved_fit(DomainFit::Clamp, half, ValueType::Integer).fitted(3.),
             0.
         );
         let none = Domain::inclusive(0.2, 0.8).unwrap();
-        assert!(ResolvedDomainFit::new(DomainFit::Clamp, &none, TypeKind::Integer).is_err());
+        assert!(ResolvedDomainFit::new(DomainFit::Clamp, &none, ValueType::Integer).is_err());
     }
 
     #[test]
     fn a_wrap_into_a_domain_open_at_one_end_is_refused() {
         assert!(
-            ResolvedDomainFit::new(DomainFit::Wrap, &Domain::NON_NEGATIVE, TypeKind::Number)
+            ResolvedDomainFit::new(DomainFit::Wrap, &Domain::NON_NEGATIVE, ValueType::Number)
                 .is_err()
         );
     }
@@ -786,7 +786,7 @@ mod tests {
             ))),
             None,
             None,
-            (TypeKind::Integer, Shape::Single),
+            (ValueType::Integer, Shape::Single),
         )
     }
 
@@ -810,7 +810,7 @@ mod tests {
 
     #[test]
     fn a_wrap_falls_back_into_a_domain_open_at_one_end() {
-        let into = |domain| Offer::new(None, None, Some(domain), (TypeKind::Number, Shape::Single));
+        let into = |domain| Offer::new(None, None, Some(domain), (ValueType::Number, Shape::Single));
         let wrap = Conversion {
             domain: Some(DomainFit::Wrap),
             ..Conversion::default()
@@ -832,7 +832,7 @@ mod tests {
                 None,
                 Some(AlphaRemoval::Drop),
                 None,
-                (TypeKind::Color, shape),
+                (ValueType::Color, shape),
             )
         };
         let default = Conversion::default();
@@ -885,12 +885,12 @@ mod tests {
         use crate::{Plug, PlugEnd, PlugTo, SimpleType, SlotType, plug};
         let offer = |shape: Shape, radiance_to_color| {
             let shaped = |kind| SlotType::Simple(SimpleType::shaped(kind, shape));
-            let to = shaped(TypeKind::Color);
+            let to = shaped(ValueType::Color);
             let reader = PlugTo {
                 radiance_to_color,
                 ..PlugTo::new(&to)
             };
-            let Plug::Allowed(offer) = plug(PlugEnd::new(&shaped(TypeKind::Radiance)), reader)
+            let Plug::Allowed(offer) = plug(PlugEnd::new(&shaped(ValueType::Radiance)), reader)
             else {
                 panic!("`Radiance` plugs into a `Color`");
             };
@@ -929,21 +929,21 @@ mod tests {
     #[test]
     fn light_into_a_display_colour_is_read_not_a_subtype() {
         assert_eq!(
-            KindStep::between(&TypeKind::Number, &TypeKind::Radiance),
+            KindStep::between(&ValueType::Number, &ValueType::Radiance),
             Some(KindStep::Subtype)
         );
         assert_eq!(
-            KindStep::between(&TypeKind::Color, &TypeKind::Radiance),
+            KindStep::between(&ValueType::Color, &ValueType::Radiance),
             Some(KindStep::Subtype)
         );
         assert_eq!(
-            KindStep::between(&TypeKind::Radiance, &TypeKind::Color),
+            KindStep::between(&ValueType::Radiance, &ValueType::Color),
             Some(KindStep::Reading(WireReading::RadianceToColor(
                 RadianceToColor::Tonemap
             )))
         );
         assert_eq!(
-            KindStep::between(&TypeKind::Radiance, &TypeKind::Number),
+            KindStep::between(&ValueType::Radiance, &ValueType::Number),
             Some(KindStep::Reading(WireReading::ColorToNumber(
                 ColorToNumber::Luminance
             )))

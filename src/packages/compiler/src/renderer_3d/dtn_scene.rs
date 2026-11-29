@@ -8,7 +8,7 @@ use runtime::operations::prelude::{
 };
 use slots::Accepts;
 use slots::prelude::{BoolValue, NumberValue, PathValue, Value};
-use slots::{InheritedRole, SimpleType, SlotType, TypeKind};
+use slots::{InheritedRole, SimpleType, SlotType, ValueType};
 use std::path::PathBuf;
 use utils::Result;
 
@@ -85,7 +85,7 @@ impl DtnScene {
 impl DynOutputNode for DtnScene {
     fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Simple(
-            SimpleType::image(TypeKind::Radiance).with_alpha(),
+            SimpleType::image(ValueType::Radiance).with_alpha(),
         ))
     }
 }

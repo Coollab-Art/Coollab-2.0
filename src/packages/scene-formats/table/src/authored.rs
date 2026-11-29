@@ -10,7 +10,7 @@ use runtime::operations::{
 use runtime::{ColumnCells, ColumnId, TableCells, TableId};
 use serde::{Deserialize, Serialize};
 use slots::{
-    Encoding, Role, SimpleType, SlotId, TruthThreshold, TypeKind, bool_as_number, number_as_bool,
+    Encoding, Role, SimpleType, SlotId, TruthThreshold, ValueType, bool_as_number, number_as_bool,
 };
 use std::collections::BTreeMap;
 use std::iter;
@@ -38,7 +38,7 @@ pub struct Column {
     /// when read ([`AuthoredTable::slot_ids`]), never renamed.
     pub name: String,
     #[schemars(with = "String")]
-    pub kind: TypeKind,
+    pub kind: ValueType,
     /// A colour's, `Some` once normalized ([`ColumnAlpha::for_kind`]); `None`
     /// for any other kind, and for a colour written without one, read as
     /// opaque.
@@ -353,7 +353,7 @@ impl AuthoredTable {
 mod tests {
     use super::*;
 
-    fn column(id: u64, name: &str, kind: TypeKind, creation_rank: u64) -> Column {
+    fn column(id: u64, name: &str, kind: ValueType, creation_rank: u64) -> Column {
         Column {
             id: ColumnId::from_raw(id),
             name: name.to_owned(),
@@ -374,9 +374,9 @@ mod tests {
     fn two_columns_of_one_name_are_told_apart_by_which_came_second() {
         let table = AuthoredTable {
             columns: vec![
-                column(1, "Size", TypeKind::Number, 3),
-                column(2, "count", TypeKind::Number, 0),
-                column(3, "size", TypeKind::Number, 1),
+                column(1, "Size", ValueType::Number, 3),
+                column(2, "count", ValueType::Number, 0),
+                column(3, "size", ValueType::Number, 1),
             ],
             rows: Vec::new(),
         };
@@ -392,8 +392,8 @@ mod tests {
     fn a_tie_in_rank_is_broken_by_id() {
         let table = AuthoredTable {
             columns: vec![
-                column(9, "size", TypeKind::Number, 2),
-                column(4, "size", TypeKind::Number, 2),
+                column(9, "size", ValueType::Number, 2),
+                column(4, "size", ValueType::Number, 2),
             ],
             rows: Vec::new(),
         };
@@ -404,8 +404,8 @@ mod tests {
     /// removed since is left out.
     #[test]
     fn the_cells_hold_every_column_and_no_removed_one() {
-        let x = column(1, "x", TypeKind::Number, 0);
-        let word = column(2, "word", TypeKind::Text, 1);
+        let x = column(1, "x", ValueType::Number, 0);
+        let word = column(2, "word", ValueType::Text, 1);
         let removed = ColumnId::from_raw(3);
         let table = AuthoredTable {
             columns: vec![x.clone(), word.clone()],
@@ -430,7 +430,7 @@ mod tests {
             .zip(["Word Weight", "x", "X"])
             .map(|(id, header)| ColumnDeclaration {
                 label: (header != id).then(|| header.to_owned()),
-                ..ColumnDeclaration::new(SlotId::new(id).unwrap(), TypeKind::Number)
+                ..ColumnDeclaration::new(SlotId::new(id).unwrap(), ValueType::Number)
             })
             .collect();
         let mut next = 0;
@@ -478,7 +478,7 @@ star,1,2.5,1,0,0.5,0.25
         let columns = table.columns_by_slot_id();
         let position = columns[&SlotId::new("position").unwrap()];
         assert_eq!(position.name, "Position");
-        assert_eq!(position.kind, TypeKind::Vector2);
+        assert_eq!(position.kind, ValueType::Vector2);
         assert_eq!(
             position.role,
             Some(Role::Element(slots::ElementRole::Position))
@@ -507,7 +507,7 @@ star,1,2.5,1,0,0.5,0.25
     fn colour(alpha: ColumnAlpha) -> Column {
         Column {
             alpha: Some(alpha),
-            ..column(1, "c", TypeKind::Color, 0)
+            ..column(1, "c", ValueType::Color, 0)
         }
     }
 
@@ -517,23 +517,23 @@ star,1,2.5,1,0,0.5,0.25
     fn a_retyped_cell_keeps_its_numbers_as_far_as_they_go() {
         let of = |kind| column(1, "c", kind, 0);
         let cases = [
-            (of(TypeKind::Number), of(TypeKind::Vector2), "1.5", "1.5 0"),
-            (of(TypeKind::Integer), of(TypeKind::Vector3), "3", "3 0 0"),
-            (of(TypeKind::Vector3), of(TypeKind::Number), "1 2 3", "1"),
+            (of(ValueType::Number), of(ValueType::Vector2), "1.5", "1.5 0"),
+            (of(ValueType::Integer), of(ValueType::Vector3), "3", "3 0 0"),
+            (of(ValueType::Vector3), of(ValueType::Number), "1 2 3", "1"),
             (
-                of(TypeKind::Vector4),
-                of(TypeKind::Vector2),
+                of(ValueType::Vector4),
+                of(ValueType::Vector2),
                 "1 2 3 4",
                 "1 2",
             ),
-            (of(TypeKind::Number), of(TypeKind::Integer), "2.6", "3"),
-            (of(TypeKind::Bool), of(TypeKind::Number), "true", "1"),
-            (of(TypeKind::Number), of(TypeKind::Bool), "0", "false"),
-            (of(TypeKind::Number), of(TypeKind::Bool), "0.3", "false"),
-            (of(TypeKind::Number), of(TypeKind::Bool), "3", "true"),
-            (of(TypeKind::Text), of(TypeKind::Bool), "TRUE", "true"),
-            (of(TypeKind::Text), of(TypeKind::Vector2), " 4  5 ", "4 5"),
-            (of(TypeKind::Vector2), of(TypeKind::Text), "1 2", "1 2"),
+            (of(ValueType::Number), of(ValueType::Integer), "2.6", "3"),
+            (of(ValueType::Bool), of(ValueType::Number), "true", "1"),
+            (of(ValueType::Number), of(ValueType::Bool), "0", "false"),
+            (of(ValueType::Number), of(ValueType::Bool), "0.3", "false"),
+            (of(ValueType::Number), of(ValueType::Bool), "3", "true"),
+            (of(ValueType::Text), of(ValueType::Bool), "TRUE", "true"),
+            (of(ValueType::Text), of(ValueType::Vector2), " 4  5 ", "4 5"),
+            (of(ValueType::Vector2), of(ValueType::Text), "1 2", "1 2"),
         ];
         for (from, to, text, expected) in cases {
             let (from_kind, to_kind) = (from.kind, to.kind);
@@ -549,7 +549,7 @@ star,1,2.5,1,0,0.5,0.25
     /// is opaque.
     #[test]
     fn a_cell_retyped_as_a_colour_is_one() {
-        let number = column(1, "c", TypeKind::Number, 0);
+        let number = column(1, "c", ValueType::Number, 0);
         let straight = colour(ColumnAlpha::Straight);
         assert_eq!(
             retyped(number, straight.clone(), "2").as_deref(),
@@ -569,12 +569,12 @@ star,1,2.5,1,0,0.5,0.25
     /// Text holding no number goes back to the column's start.
     #[test]
     fn a_retyped_cell_reading_as_nothing_of_its_type_goes_back_to_its_start() {
-        let text = column(1, "c", TypeKind::Text, 0);
+        let text = column(1, "c", ValueType::Text, 0);
         for to in [
-            TypeKind::Number,
-            TypeKind::Integer,
-            TypeKind::Bool,
-            TypeKind::Vector2,
+            ValueType::Number,
+            ValueType::Integer,
+            ValueType::Bool,
+            ValueType::Vector2,
         ] {
             let to = column(1, "c", to, 0);
             assert_eq!(retyped(text.clone(), to, "star"), None);
@@ -585,7 +585,7 @@ star,1,2.5,1,0,0.5,0.25
     /// one nobody wrote takes the new type's start already.
     #[test]
     fn retyping_a_column_lists_the_cells_it_changes() {
-        let size = column(1, "size", TypeKind::Number, 0);
+        let size = column(1, "size", ValueType::Number, 0);
         let rows = [Some("2"), None, Some("star")]
             .into_iter()
             .zip(1..)
@@ -602,7 +602,7 @@ star,1,2.5,1,0,0.5,0.25
             rows,
         };
         let vector = Column {
-            kind: TypeKind::Vector2,
+            kind: ValueType::Vector2,
             ..size.clone()
         };
         assert_eq!(
@@ -620,7 +620,7 @@ star,1,2.5,1,0,0.5,0.25
     fn a_colour_nobody_wrote_has_an_alpha_of_1() {
         let tint = Column {
             alpha: Some(ColumnAlpha::Straight),
-            ..column(1, "tint", TypeKind::Color, 0)
+            ..column(1, "tint", ValueType::Color, 0)
         };
         assert_eq!(tint.initial_cell_text().unwrap(), "0 0 0 1");
     }

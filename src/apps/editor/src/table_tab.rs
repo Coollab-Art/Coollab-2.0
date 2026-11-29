@@ -14,7 +14,7 @@ use crate::widgets::{self, Enabled};
 use egui::{Button, Response, TextEdit, Ui};
 use egui_extras::{Column as TableColumn, TableBuilder};
 use runtime::operations::{bool_cell_text, parse_bool_cell};
-use slots::{ElementRole, Role, SlotId, TypeKind};
+use slots::{ElementRole, Role, SlotId, ValueType};
 use std::str::FromStr;
 use strum::IntoEnumIterator;
 use table::{AuthoredTable, COLUMN_KINDS, Column, ColumnAlpha};
@@ -117,7 +117,7 @@ fn show_header(
     slot_id: &SlotId,
     commands: &mut CommandQueue,
 ) {
-    let set_column = |name: String, kind: TypeKind, role: Option<Role>| table_commands::SetColumn {
+    let set_column = |name: String, kind: ValueType, role: Option<Role>| table_commands::SetColumn {
         scene,
         column: slot_id.clone(),
         name,
@@ -177,7 +177,7 @@ fn show_rename(ui: &mut Ui, column: &Column, slot_id: &SlotId) -> Option<String>
 }
 
 /// A choice of the column's kind: the kind picked, when it changed.
-fn show_kind_choice(ui: &mut Ui, column: &Column) -> Option<TypeKind> {
+fn show_kind_choice(ui: &mut Ui, column: &Column) -> Option<ValueType> {
     ui.label("Type");
     let mut picked = None;
     for kind in COLUMN_KINDS {
@@ -228,9 +228,9 @@ fn show_cell(
         text,
     };
     let (response, edited): (Response, Option<String>) = match column.kind {
-        TypeKind::Number => drag_cell::<f64>(ui, text),
-        TypeKind::Integer => drag_cell::<i64>(ui, text),
-        TypeKind::Bool => bool_cell(ui, text),
+        ValueType::Number => drag_cell::<f64>(ui, text),
+        ValueType::Integer => drag_cell::<i64>(ui, text),
+        ValueType::Bool => bool_cell(ui, text),
         _ => text_cell(ui, text),
     };
     if let Some(text) = edited {

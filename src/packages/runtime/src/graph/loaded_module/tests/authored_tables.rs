@@ -4,14 +4,14 @@
 use super::*;
 use crate::Await;
 use crate::tables::{ColumnCells, ColumnId, TableCells, TableId};
-use slots::TypeKind;
+use slots::ValueType;
 
 const TABLE: TableId = TableId::from_raw(7);
 const X: ColumnId = ColumnId::from_raw(1);
 const WORD: ColumnId = ColumnId::from_raw(2);
 
 /// A module outputting the columns `columns` of `TABLE`.
-fn reading(columns: &[(ColumnId, TypeKind)]) -> Arc<Module> {
+fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Module> {
     let schema = columns
         .iter()
         .map(|(id, kind)| TableColumn {
@@ -47,8 +47,8 @@ fn cells(x: &[&str], words: &[&str]) -> TableCells {
     TableCells {
         row_count: x.len(),
         columns: [
-            (X, column(TypeKind::Number, x)),
-            (WORD, column(TypeKind::Text, words)),
+            (X, column(ValueType::Number, x)),
+            (WORD, column(ValueType::Text, words)),
         ]
         .into(),
     }
@@ -74,7 +74,7 @@ fn columns(runtime: &mut Runtime, simulation: &mut Simulation) -> Vec<BufferData
 fn an_edit_re_keys_the_table_and_no_edit_reads_nothing_again() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(reading(&[(X, TypeKind::Number), (WORD, TypeKind::Text)]))
+        .instantiate(reading(&[(X, ValueType::Number), (WORD, ValueType::Text)]))
         .unwrap();
     simulation
         .tables_mut()
@@ -103,7 +103,7 @@ fn a_module_asking_a_column_the_table_lacks_reads_it_as_cells_nobody_wrote() {
     let mut runtime = Runtime::new_headless().unwrap();
     let gone = ColumnId::from_raw(99);
     let mut simulation = runtime
-        .instantiate(reading(&[(X, TypeKind::Number), (gone, TypeKind::Integer)]))
+        .instantiate(reading(&[(X, ValueType::Number), (gone, ValueType::Integer)]))
         .unwrap();
     simulation
         .tables_mut()
@@ -116,7 +116,7 @@ fn a_module_asking_a_column_the_table_lacks_reads_it_as_cells_nobody_wrote() {
 #[test]
 fn a_simulation_takes_the_tables_of_the_one_it_replaces() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let module = reading(&[(X, TypeKind::Number)]);
+    let module = reading(&[(X, ValueType::Number)]);
     let mut previous = runtime.instantiate(module.clone()).unwrap();
     previous.tables_mut().set(TABLE, cells(&["5"], &["star"]));
     let mut next = runtime.instantiate(module).unwrap();

@@ -19,7 +19,7 @@ use drag::Drag;
 use egui::emath::Numeric;
 use egui::{CursorIcon, Id, Rect, Response, Sense, Stroke, Ui, Widget, WidgetInfo, vec2};
 use math::{LogMapping, fill, fill_anchor, near_zero, travel_in_position};
-use slots::{Domain, DragSpeed, EditingSpec, ResolvedDomainFit, SoftRange, Step, TypeKind};
+use slots::{Domain, DragSpeed, EditingSpec, ResolvedDomainFit, SoftRange, Step, ValueType};
 use typing::Typing;
 use utils::Error;
 
@@ -106,11 +106,11 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
 }
 
 /// The kind a number of `T` is fitted and dragged as.
-fn kind_of<T: Numeric>() -> TypeKind {
+fn kind_of<T: Numeric>() -> ValueType {
     if T::INTEGRAL {
-        TypeKind::Integer
+        ValueType::Integer
     } else {
-        TypeKind::Number
+        ValueType::Number
     }
 }
 

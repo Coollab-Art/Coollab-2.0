@@ -16,7 +16,7 @@ use coollab_formats::read_particle_rule;
 use glam::DVec2;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{Member, SlotId, SlotType, Table, TypeKind};
+use slots::{Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::Arc;
@@ -159,8 +159,8 @@ fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Tabl
     };
     let table = Table::new(
         vec![
-            column("position", TypeKind::Vector2)?,
-            column("size", TypeKind::Vector2)?,
+            column("position", ValueType::Vector2)?,
+            column("size", ValueType::Vector2)?,
         ],
         vec![],
     )?;

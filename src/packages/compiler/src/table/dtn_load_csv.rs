@@ -85,7 +85,7 @@ mod tests {
     use crate::ir::DtnConstant;
     use crate::table::test_helpers::column;
     use crate::test_utils::codegen_blocking;
-    use slots::TypeKind;
+    use slots::ValueType;
     use slots::prelude::PathValue;
 
     /// The load and both of its cases (the file's rows, no row while no
@@ -95,9 +95,9 @@ mod tests {
     fn a_table_loaded_from_a_csv_codegens_to_one_output_per_column() {
         let table = Table::new(
             vec![
-                column("weight", TypeKind::Number),
-                column("count", TypeKind::Integer),
-                column("word", TypeKind::Text),
+                column("weight", ValueType::Number),
+                column("count", ValueType::Integer),
+                column("word", ValueType::Text),
             ],
             vec![],
         )

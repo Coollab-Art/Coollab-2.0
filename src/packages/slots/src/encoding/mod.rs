@@ -1,4 +1,4 @@
-use crate::TypeKind;
+use crate::ValueType;
 use serde::{Deserialize, Serialize};
 
 mod color;
@@ -359,50 +359,50 @@ impl Encoding {
     }
 
     /// Whether this encoding stores values of `kind`.
-    pub fn stores(&self, kind: &TypeKind) -> bool {
+    pub fn stores(&self, kind: &ValueType) -> bool {
         self.kind() == *kind
     }
 
     /// The kind this encoding stores.
-    pub fn kind(&self) -> TypeKind {
+    pub fn kind(&self) -> ValueType {
         match self {
-            Encoding::Number(_) => TypeKind::Number,
-            Encoding::Integer(_) => TypeKind::Integer,
-            Encoding::Normalized(_) => TypeKind::Normalized,
-            Encoding::SignedNormalized(_) => TypeKind::SignedNormalized,
-            Encoding::Bool(_) => TypeKind::Bool,
-            Encoding::Text => TypeKind::Text,
-            Encoding::RichText => TypeKind::RichText,
-            Encoding::Path => TypeKind::Path,
-            Encoding::Enum => TypeKind::Enum,
-            Encoding::Event(_) => TypeKind::Event,
-            Encoding::Color { .. } => TypeKind::Color,
-            Encoding::Radiance { .. } => TypeKind::Radiance,
-            Encoding::Angle { .. } => TypeKind::Angle,
-            Encoding::Length { .. } => TypeKind::Length,
-            Encoding::Position2D { .. } => TypeKind::Position2D,
-            Encoding::Position3D { .. } => TypeKind::Position3D,
-            Encoding::Displacement2D { .. } => TypeKind::Displacement2D,
-            Encoding::Direction2D(_) => TypeKind::Direction2D,
-            Encoding::Direction3D { .. } => TypeKind::Direction3D,
-            Encoding::Rotation2D { .. } => TypeKind::Rotation2D,
-            Encoding::Frequency(_) => TypeKind::Frequency,
-            Encoding::Size2D { .. } => TypeKind::Size2D,
-            Encoding::ImageSize(_) => TypeKind::ImageSize,
-            Encoding::TimePoint(_) => TypeKind::TimePoint,
-            Encoding::Duration(_) => TypeKind::Duration,
-            Encoding::Date => TypeKind::Date,
-            Encoding::Depth(_) => TypeKind::Depth,
-            Encoding::RelativeDepth(_) => TypeKind::RelativeDepth,
-            Encoding::ImageEncoding => TypeKind::ImageEncoding,
-            Encoding::Vector2(_) => TypeKind::Vector2,
-            Encoding::Vector3(_) => TypeKind::Vector3,
-            Encoding::Vector4(_) => TypeKind::Vector4,
-            Encoding::IntVector2(_) => TypeKind::IntVector2,
-            Encoding::IntVector3(_) => TypeKind::IntVector3,
-            Encoding::IntVector4(_) => TypeKind::IntVector4,
-            Encoding::Matrix3(_) => TypeKind::Matrix3,
-            Encoding::Matrix4(_) => TypeKind::Matrix4,
+            Encoding::Number(_) => ValueType::Number,
+            Encoding::Integer(_) => ValueType::Integer,
+            Encoding::Normalized(_) => ValueType::Normalized,
+            Encoding::SignedNormalized(_) => ValueType::SignedNormalized,
+            Encoding::Bool(_) => ValueType::Bool,
+            Encoding::Text => ValueType::Text,
+            Encoding::RichText => ValueType::RichText,
+            Encoding::Path => ValueType::Path,
+            Encoding::Enum => ValueType::Enum,
+            Encoding::Event(_) => ValueType::Event,
+            Encoding::Color { .. } => ValueType::Color,
+            Encoding::Radiance { .. } => ValueType::Radiance,
+            Encoding::Angle { .. } => ValueType::Angle,
+            Encoding::Length { .. } => ValueType::Length,
+            Encoding::Position2D { .. } => ValueType::Position2D,
+            Encoding::Position3D { .. } => ValueType::Position3D,
+            Encoding::Displacement2D { .. } => ValueType::Displacement2D,
+            Encoding::Direction2D(_) => ValueType::Direction2D,
+            Encoding::Direction3D { .. } => ValueType::Direction3D,
+            Encoding::Rotation2D { .. } => ValueType::Rotation2D,
+            Encoding::Frequency(_) => ValueType::Frequency,
+            Encoding::Size2D { .. } => ValueType::Size2D,
+            Encoding::ImageSize(_) => ValueType::ImageSize,
+            Encoding::TimePoint(_) => ValueType::TimePoint,
+            Encoding::Duration(_) => ValueType::Duration,
+            Encoding::Date => ValueType::Date,
+            Encoding::Depth(_) => ValueType::Depth,
+            Encoding::RelativeDepth(_) => ValueType::RelativeDepth,
+            Encoding::ImageEncoding => ValueType::ImageEncoding,
+            Encoding::Vector2(_) => ValueType::Vector2,
+            Encoding::Vector3(_) => ValueType::Vector3,
+            Encoding::Vector4(_) => ValueType::Vector4,
+            Encoding::IntVector2(_) => ValueType::IntVector2,
+            Encoding::IntVector3(_) => ValueType::IntVector3,
+            Encoding::IntVector4(_) => ValueType::IntVector4,
+            Encoding::Matrix3(_) => ValueType::Matrix3,
+            Encoding::Matrix4(_) => ValueType::Matrix4,
         }
     }
 }
@@ -412,58 +412,58 @@ impl Encoding {
     /// is a number: there is one per kind, a `Value` carrying no encoding at
     /// runtime. `None` for a length, whose unit is not designed yet, and for
     /// a depth, whose `f64` no `DepthWidth` names.
-    pub fn of_cpu_value(kind: TypeKind) -> Option<Encoding> {
+    pub fn of_cpu_value(kind: ValueType) -> Option<Encoding> {
         use crate::prelude::{ColorValue, RadianceValue};
         Some(match kind {
-            TypeKind::Number => Encoding::Number(FloatWidth::F64),
-            TypeKind::Integer => Encoding::Integer(IntWidth::I64),
-            TypeKind::Normalized => Encoding::Normalized(NormalizedWidth::F64),
-            TypeKind::SignedNormalized => Encoding::SignedNormalized(SignedNormalizedWidth::F64),
-            TypeKind::Bool => Encoding::Bool(BoolWidth::Native),
-            TypeKind::Text => Encoding::Text,
-            TypeKind::RichText => Encoding::RichText,
-            TypeKind::Path => Encoding::Path,
-            TypeKind::Enum => Encoding::Enum,
-            TypeKind::Event => Encoding::Event(BoolWidth::Native),
-            TypeKind::Color => ColorValue::ENCODING,
-            TypeKind::Radiance => RadianceValue::ENCODING,
-            TypeKind::Angle => Encoding::Angle {
+            ValueType::Number => Encoding::Number(FloatWidth::F64),
+            ValueType::Integer => Encoding::Integer(IntWidth::I64),
+            ValueType::Normalized => Encoding::Normalized(NormalizedWidth::F64),
+            ValueType::SignedNormalized => Encoding::SignedNormalized(SignedNormalizedWidth::F64),
+            ValueType::Bool => Encoding::Bool(BoolWidth::Native),
+            ValueType::Text => Encoding::Text,
+            ValueType::RichText => Encoding::RichText,
+            ValueType::Path => Encoding::Path,
+            ValueType::Enum => Encoding::Enum,
+            ValueType::Event => Encoding::Event(BoolWidth::Native),
+            ValueType::Color => ColorValue::ENCODING,
+            ValueType::Radiance => RadianceValue::ENCODING,
+            ValueType::Angle => Encoding::Angle {
                 width: FloatWidth::F64,
                 unit: AngleUnit::Radians,
             },
-            TypeKind::Rotation2D => Encoding::Rotation2D {
+            ValueType::Rotation2D => Encoding::Rotation2D {
                 width: FloatWidth::F64,
                 unit: AngleUnit::Radians,
             },
             // TODO(Slots) the unit a length value holds, once the length
             // units are designed (`LengthUnit`).
-            TypeKind::Length
-            | TypeKind::Position2D
-            | TypeKind::Position3D
-            | TypeKind::Displacement2D
-            | TypeKind::Size2D => return None,
-            TypeKind::Direction2D => Encoding::Direction2D(FloatWidth::F64),
+            ValueType::Length
+            | ValueType::Position2D
+            | ValueType::Position3D
+            | ValueType::Displacement2D
+            | ValueType::Size2D => return None,
+            ValueType::Direction2D => Encoding::Direction2D(FloatWidth::F64),
             // A value set on an input is in the scene's frame.
-            TypeKind::Direction3D => Encoding::Direction3D {
+            ValueType::Direction3D => Encoding::Direction3D {
                 storage: DirectionStorage::Float(FloatWidth::F64),
                 space: CoordinateSpace::World,
             },
-            TypeKind::Frequency => Encoding::Frequency(FloatWidth::F64),
-            TypeKind::ImageSize => Encoding::ImageSize(IntWidth::U32),
-            TypeKind::ImageEncoding => Encoding::ImageEncoding,
-            TypeKind::TimePoint => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
-            TypeKind::Duration => Encoding::Duration(TimeEncoding::NanosecondsI64),
-            TypeKind::Date => Encoding::Date,
-            TypeKind::Depth => return None,
-            TypeKind::RelativeDepth => Encoding::RelativeDepth(FloatWidth::F64),
-            TypeKind::Vector2 => Encoding::Vector2(FloatWidth::F64),
-            TypeKind::Vector3 => Encoding::Vector3(FloatWidth::F64),
-            TypeKind::Vector4 => Encoding::Vector4(FloatWidth::F64),
-            TypeKind::IntVector2 => Encoding::IntVector2(IntWidth::I64),
-            TypeKind::IntVector3 => Encoding::IntVector3(IntWidth::I64),
-            TypeKind::IntVector4 => Encoding::IntVector4(IntWidth::I64),
-            TypeKind::Matrix3 => Encoding::Matrix3(FloatWidth::F64),
-            TypeKind::Matrix4 => Encoding::Matrix4(FloatWidth::F64),
+            ValueType::Frequency => Encoding::Frequency(FloatWidth::F64),
+            ValueType::ImageSize => Encoding::ImageSize(IntWidth::U32),
+            ValueType::ImageEncoding => Encoding::ImageEncoding,
+            ValueType::TimePoint => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
+            ValueType::Duration => Encoding::Duration(TimeEncoding::NanosecondsI64),
+            ValueType::Date => Encoding::Date,
+            ValueType::Depth => return None,
+            ValueType::RelativeDepth => Encoding::RelativeDepth(FloatWidth::F64),
+            ValueType::Vector2 => Encoding::Vector2(FloatWidth::F64),
+            ValueType::Vector3 => Encoding::Vector3(FloatWidth::F64),
+            ValueType::Vector4 => Encoding::Vector4(FloatWidth::F64),
+            ValueType::IntVector2 => Encoding::IntVector2(IntWidth::I64),
+            ValueType::IntVector3 => Encoding::IntVector3(IntWidth::I64),
+            ValueType::IntVector4 => Encoding::IntVector4(IntWidth::I64),
+            ValueType::Matrix3 => Encoding::Matrix3(FloatWidth::F64),
+            ValueType::Matrix4 => Encoding::Matrix4(FloatWidth::F64),
         })
     }
 }
@@ -485,15 +485,15 @@ mod tests {
 
     #[test]
     fn an_encoding_stores_its_own_kind_only() {
-        assert!(Encoding::Number(FloatWidth::F32).stores(&TypeKind::Number));
-        assert!(!Encoding::Number(FloatWidth::F32).stores(&TypeKind::Integer));
-        assert!(Encoding::Enum.stores(&TypeKind::Enum));
+        assert!(Encoding::Number(FloatWidth::F32).stores(&ValueType::Number));
+        assert!(!Encoding::Number(FloatWidth::F32).stores(&ValueType::Integer));
+        assert!(Encoding::Enum.stores(&ValueType::Enum));
         let light = Encoding::Radiance {
             width: FloatWidth::F16,
             unit: RadianceUnit::Relative,
             alpha: AlphaEncoding::Straight,
         };
-        assert!(!light.stores(&TypeKind::Color));
+        assert!(!light.stores(&ValueType::Color));
     }
 
     /// A value's encoding stores its own kind, so a CPU value pin accepting
@@ -501,7 +501,7 @@ mod tests {
     #[test]
     fn a_value_holds_an_encoding_of_its_own_kind() {
         use strum::IntoEnumIterator;
-        for kind in TypeKind::iter() {
+        for kind in ValueType::iter() {
             if let Some(encoding) = Encoding::of_cpu_value(kind) {
                 assert!(encoding.stores(&kind), "{kind:?} held as {encoding:?}");
             }

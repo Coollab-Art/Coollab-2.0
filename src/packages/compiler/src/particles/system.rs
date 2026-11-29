@@ -39,7 +39,7 @@ use slots::prelude::FrequencyValue;
 use slots::{
     Accepts, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, Role, Shape, SimpleType, SlotId, SlotType, Table, TypeKind,
+    OutputSlotContract, Produces, Role, Shape, SimpleType, SlotId, SlotType, Table, ValueType,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -429,7 +429,7 @@ impl DtnParticleSystem {
             (SystemMode::Pool { .. }, MinRateFrom::Input) => {
                 Some(InputSlot::new(InputSlotContract::new(
                     SlotId::new(MIN_RATE)?,
-                    SimpleType::single(TypeKind::Frequency),
+                    SimpleType::single(ValueType::Frequency),
                     Accepts::List(vec![Encoding::Frequency(FloatWidth::F64)]),
                 )))
             }
@@ -897,7 +897,7 @@ enum NotCopied {
     Matrix,
     /// An earlier Table spawner's column of its name holds another kind: the two would be one
     /// column of the particle Table.
-    NameTaken(TypeKind),
+    NameTaken(ValueType),
     /// Named like a role it does not play (`age`): the particle Table's column of that role
     /// holds the name.
     NamedLikeARole,
@@ -933,44 +933,44 @@ impl NotCopied {
 
 /// The encoding the GPU reads a role-less column of `kind` in, when a Table spawner's particles
 /// copy it at birth: a number, or a 2- or 4-component vector of them.
-fn copied_encoding(kind: TypeKind) -> std::result::Result<Encoding, NotCopied> {
+fn copied_encoding(kind: ValueType) -> std::result::Result<Encoding, NotCopied> {
     match kind {
-        TypeKind::Number => Ok(Encoding::Number(FloatWidth::F32)),
-        TypeKind::Vector2 => Ok(Encoding::Vector2(FloatWidth::F32)),
-        TypeKind::Vector4 => Ok(Encoding::Vector4(FloatWidth::F32)),
-        TypeKind::Text
-        | TypeKind::RichText
-        | TypeKind::Path
-        | TypeKind::Enum
-        | TypeKind::Date
-        | TypeKind::ImageEncoding
-        | TypeKind::Bool
-        | TypeKind::Event => Err(NotCopied::HeldByTheCpu),
-        TypeKind::Integer | TypeKind::IntVector2 | TypeKind::IntVector4 | TypeKind::ImageSize => {
+        ValueType::Number => Ok(Encoding::Number(FloatWidth::F32)),
+        ValueType::Vector2 => Ok(Encoding::Vector2(FloatWidth::F32)),
+        ValueType::Vector4 => Ok(Encoding::Vector4(FloatWidth::F32)),
+        ValueType::Text
+        | ValueType::RichText
+        | ValueType::Path
+        | ValueType::Enum
+        | ValueType::Date
+        | ValueType::ImageEncoding
+        | ValueType::Bool
+        | ValueType::Event => Err(NotCopied::HeldByTheCpu),
+        ValueType::Integer | ValueType::IntVector2 | ValueType::IntVector4 | ValueType::ImageSize => {
             Err(NotCopied::Integers)
         }
-        TypeKind::Normalized
-        | TypeKind::SignedNormalized
-        | TypeKind::Color
-        | TypeKind::Radiance
-        | TypeKind::Angle
-        | TypeKind::Length
-        | TypeKind::Position2D
-        | TypeKind::Displacement2D
-        | TypeKind::Direction2D
-        | TypeKind::Rotation2D
-        | TypeKind::Frequency
-        | TypeKind::Size2D
-        | TypeKind::TimePoint
-        | TypeKind::Duration
-        | TypeKind::Depth
-        | TypeKind::RelativeDepth => Err(NotCopied::OfAMeaning),
-        TypeKind::Vector3
-        | TypeKind::IntVector3
-        | TypeKind::Position3D
-        | TypeKind::Direction3D
-        | TypeKind::Matrix3 => Err(NotCopied::Padded),
-        TypeKind::Matrix4 => Err(NotCopied::Matrix),
+        ValueType::Normalized
+        | ValueType::SignedNormalized
+        | ValueType::Color
+        | ValueType::Radiance
+        | ValueType::Angle
+        | ValueType::Length
+        | ValueType::Position2D
+        | ValueType::Displacement2D
+        | ValueType::Direction2D
+        | ValueType::Rotation2D
+        | ValueType::Frequency
+        | ValueType::Size2D
+        | ValueType::TimePoint
+        | ValueType::Duration
+        | ValueType::Depth
+        | ValueType::RelativeDepth => Err(NotCopied::OfAMeaning),
+        ValueType::Vector3
+        | ValueType::IntVector3
+        | ValueType::Position3D
+        | ValueType::Direction3D
+        | ValueType::Matrix3 => Err(NotCopied::Padded),
+        ValueType::Matrix4 => Err(NotCopied::Matrix),
     }
 }
 
@@ -1802,9 +1802,9 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.color * amount() * p.op
     fn a_colour_column_plays_the_colour_role_and_a_number_one_the_opacity() {
         let table = Table::new(
             vec![
-                column("position", TypeKind::Vector2, Some(ElementRole::Position)),
-                column("tint", TypeKind::Color, Some(ElementRole::Color)),
-                column("alpha", TypeKind::Number, Some(ElementRole::Opacity)),
+                column("position", ValueType::Vector2, Some(ElementRole::Position)),
+                column("tint", ValueType::Color, Some(ElementRole::Color)),
+                column("alpha", ValueType::Number, Some(ElementRole::Opacity)),
             ],
             vec![],
         )
@@ -2297,10 +2297,10 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
     fn a_column_named_like_a_role_or_a_builtin_is_not_copied() {
         let table = Table::new(
             vec![
-                column("age", TypeKind::Number, None),
-                column("length", TypeKind::Number, None),
-                column("weight", TypeKind::Number, None),
-                column("position", TypeKind::Vector2, Some(ElementRole::Position)),
+                column("age", ValueType::Number, None),
+                column("length", ValueType::Number, None),
+                column("weight", ValueType::Number, None),
+                column("position", ValueType::Vector2, Some(ElementRole::Position)),
             ],
             vec![],
         )
@@ -2331,9 +2331,9 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
     fn a_pool_spawning_from_a_table_compiles_and_copies_its_numbers() {
         let table = Table::new(
             vec![
-                column("text", TypeKind::Text, None),
-                column("weight", TypeKind::Number, None),
-                column("position", TypeKind::Vector2, Some(ElementRole::Position)),
+                column("text", ValueType::Text, None),
+                column("weight", ValueType::Number, None),
+                column("position", ValueType::Vector2, Some(ElementRole::Position)),
             ],
             vec![],
         )
@@ -2402,8 +2402,8 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         let table = |heading| {
             Table::new(
                 vec![
-                    column("position", TypeKind::Vector2, Some(ElementRole::Position)),
-                    column("weight", TypeKind::Number, None),
+                    column("position", ValueType::Vector2, Some(ElementRole::Position)),
+                    column("weight", ValueType::Number, None),
                     column("heading", heading, None),
                 ],
                 vec![],
@@ -2423,11 +2423,11 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             table_spawners: vec![
                 ParticleTableSpawner {
                     id: first,
-                    table: table(TypeKind::Vector2),
+                    table: table(ValueType::Vector2),
                 },
                 ParticleTableSpawner {
                     id: second.clone(),
-                    table: table(TypeKind::Number),
+                    table: table(ValueType::Number),
                 },
             ],
             renderer_filters: vec![weighted.clone()],
@@ -2455,17 +2455,17 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             .unwrap()
             .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
             .unwrap();
-        let has = |table: &Table, id: &str, kind: TypeKind| {
+        let has = |table: &Table, id: &str, kind: ValueType| {
             (table.members().iter()).any(|member| {
                 member.id.as_str() == id
                     && member.slot_type.column_type().map(SimpleType::kind) == Some(&kind)
             })
         };
         let output_table = system.output_table().clone();
-        assert!(has(&output_table, "weight", TypeKind::Number));
-        assert!(has(&output_table, "heading", TypeKind::Vector2));
+        assert!(has(&output_table, "weight", ValueType::Number));
+        assert!(has(&output_table, "heading", ValueType::Vector2));
         let (drawn_id, drawn_table) = system.drawn_output(0).unwrap();
-        assert!(has(&drawn_table, "weight", TypeKind::Number));
+        assert!(has(&drawn_table, "weight", ValueType::Number));
         let left_out = system.left_out_columns();
         assert!(
             matches!(&left_out[..], [(spawner, _)] if *spawner == second),
@@ -2559,7 +2559,7 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         let table = Table::new(
             vec![column(
                 "position",
-                TypeKind::Number,
+                ValueType::Number,
                 Some(ElementRole::Position),
             )],
             vec![],
@@ -2792,15 +2792,15 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
     fn words() -> Table {
         Table::new(
             vec![
-                column("text", TypeKind::Text, None),
-                column("position", TypeKind::Vector2, Some(ElementRole::Position)),
+                column("text", ValueType::Text, None),
+                column("position", ValueType::Vector2, Some(ElementRole::Position)),
             ],
             vec![],
         )
         .unwrap()
     }
 
-    fn column(id: &str, kind: TypeKind, role: Option<ElementRole>) -> Member {
+    fn column(id: &str, kind: ValueType, role: Option<ElementRole>) -> Member {
         Member {
             id: SlotId::new(id).unwrap(),
             slot_type: SlotType::column_of(kind),

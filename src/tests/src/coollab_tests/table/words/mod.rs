@@ -15,7 +15,7 @@ use coollab_formats::{SceneCall, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use runtime::{AuthoredTables, ColumnId, NodeId, TableId};
 use scene_format::{CallableScene, CallableScenes, FileFormat, FileOnDisk, SceneHashes, SceneId};
-use slots::{ElementRole, Role, TypeKind};
+use slots::{ElementRole, Role, ValueType};
 use std::collections::BTreeSet;
 use std::path::Path;
 use table::{AuthoredTable, Column, Row, RowId};
@@ -89,12 +89,12 @@ fn words() -> AuthoredTable {
         creation_rank: raw_id,
     };
     let columns = vec![
-        column(0, "word", TypeKind::Text, None),
-        column(1, "weight", TypeKind::Number, None),
+        column(0, "word", ValueType::Text, None),
+        column(1, "weight", ValueType::Number, None),
         column(
             2,
             "position",
-            TypeKind::Vector2,
+            ValueType::Vector2,
             Some(Role::Element(ElementRole::Position)),
         ),
     ];

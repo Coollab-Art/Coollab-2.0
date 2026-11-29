@@ -116,21 +116,21 @@ mod tests {
     use crate::ir::DtnParameterDyn;
     use crate::table::test_helpers::{column, count_of};
     use runtime::operations::prelude::OperationKind;
-    use slots::{SlotType, TypeKind};
+    use slots::{SlotType, ValueType};
 
     /// The second Table's `x` replaces the first's, its `size` comes after:
     /// the rows are paired once, each column gathered from its own Table.
     #[test]
     fn adding_columns_merges_the_two_tables() {
         let first = Table::new(
-            vec![column("x", TypeKind::Number), column("y", TypeKind::Number)],
+            vec![column("x", ValueType::Number), column("y", ValueType::Number)],
             vec![],
         )
         .unwrap();
         let second = Table::new(
             vec![
-                column("size", TypeKind::Number),
-                column("x", TypeKind::Integer),
+                column("size", ValueType::Number),
+                column("x", ValueType::Integer),
             ],
             vec![],
         )
@@ -164,9 +164,9 @@ mod tests {
         assert_eq!(
             members,
             [
-                ("x".to_owned(), column_of(TypeKind::Integer)),
-                ("y".to_owned(), column_of(TypeKind::Number)),
-                ("size".to_owned(), column_of(TypeKind::Number)),
+                ("x".to_owned(), column_of(ValueType::Integer)),
+                ("y".to_owned(), column_of(ValueType::Number)),
+                ("size".to_owned(), column_of(ValueType::Number)),
             ]
         );
         graph.set_output(merged);

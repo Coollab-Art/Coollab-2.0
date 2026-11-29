@@ -22,7 +22,7 @@ use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use runtime::Data;
 use slots::prelude::{NumberValue, TimePointValue, Value};
-use slots::{EditingSpec, SlotId, SlotType, TypeKind};
+use slots::{EditingSpec, SlotId, SlotType, ValueType};
 
 /// Where the library lists the built-in scene `id`.
 fn built_in(id: &str) -> LibraryEntryId {
@@ -172,7 +172,7 @@ fn an_input_pasted_beside_itself_gets_an_id_of_its_own() {
     let x = InputDeclaration {
         id: SlotId::new("number").unwrap(),
         label: "Number".to_owned(),
-        slot_type: SlotType::single(TypeKind::Number),
+        slot_type: SlotType::single(ValueType::Number),
         editing_spec: EditingSpec::default(),
         archetype_part: None,
     };

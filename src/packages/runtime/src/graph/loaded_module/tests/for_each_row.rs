@@ -6,7 +6,7 @@
 use super::*;
 use crate::operations::{OpForEachRow, OpReadTable, RowArgument, RowTable, TableColumn};
 use crate::tables::{ColumnCells, ColumnId, TableCells, TableId};
-use slots::TypeKind;
+use slots::ValueType;
 
 const FIRST: TableId = TableId::from_raw(1);
 const SECOND: TableId = TableId::from_raw(2);
@@ -22,9 +22,9 @@ fn read_table(table: TableId, with_ids: bool) -> Operation {
         name: id.to_string(),
         encoding: slots::SimpleType::single(kind).column_encoding().unwrap(),
     };
-    let mut schema = vec![column(VALUE, TypeKind::Number)];
+    let mut schema = vec![column(VALUE, ValueType::Number)];
     if with_ids {
-        schema.push(column(ID, TypeKind::Integer));
+        schema.push(column(ID, ValueType::Integer));
     }
     Operation::ReadTable(OpReadTable { table, schema })
 }
@@ -109,7 +109,7 @@ fn cells(values: &[f64], ids: Option<&[i64]>) -> TableCells {
     let mut columns = BTreeMap::from([(
         VALUE,
         column(
-            TypeKind::Number,
+            ValueType::Number,
             values.iter().map(ToString::to_string).collect(),
         ),
     )]);
@@ -117,7 +117,7 @@ fn cells(values: &[f64], ids: Option<&[i64]>) -> TableCells {
         columns.insert(
             ID,
             column(
-                TypeKind::Integer,
+                ValueType::Integer,
                 ids.iter().map(ToString::to_string).collect(),
             ),
         );

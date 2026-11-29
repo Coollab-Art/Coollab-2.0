@@ -2,7 +2,7 @@
 // integer - see `162-Value Widths and Shader Types.md`. A shader's 32-bit
 // encodings are an `Encoding`, not a `Value`.
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
-use crate::{Encoding, ResolvedDomainFit, TypeKind};
+use crate::{Encoding, ResolvedDomainFit, ValueType};
 use std::path::PathBuf;
 use utils::{Error, OptionExt, ResultExt, user_error};
 use utils::{ImageSize, Result};
@@ -112,9 +112,9 @@ macro_rules! define_value_types {
         }
 
         impl Value {
-            pub fn kind(&self) -> TypeKind {
+            pub fn kind(&self) -> ValueType {
                 match self {
-                    $(Value::$variant(..) => TypeKind::$variant,)*
+                    $(Value::$variant(..) => ValueType::$variant,)*
                 }
             }
         }
@@ -325,7 +325,7 @@ impl Value {
 
     /// A value of `kind` from its serialized payload without the kind around it: `9.81` for a
     /// Number, `[0, 1]` for a Vector2.
-    pub fn from_payload(kind: TypeKind, payload: &serde_json::Value) -> Result<Value> {
+    pub fn from_payload(kind: ValueType, payload: &serde_json::Value) -> Result<Value> {
         // A `Value` is serialized tagged with its variant, named as its kind is.
         let kind_name = serde_json::to_value(kind).internal_context("naming a kind")?;
         let kind_name = kind_name
@@ -342,50 +342,50 @@ impl Value {
     /// What a value of `kind` starts at when nothing says otherwise: zero,
     /// black, the identity matrix, a Full HD image size... `None` for an
     /// Enum, whose options are its slot's, not its kind's.
-    pub fn default_of_kind(kind: TypeKind) -> Option<Value> {
+    pub fn default_of_kind(kind: ValueType) -> Option<Value> {
         Some(match kind {
-            TypeKind::Number => Value::Number(NumberValue(0.0)),
-            TypeKind::Integer => Value::Integer(IntegerValue(0)),
-            TypeKind::Enum => return None,
-            TypeKind::Bool => Value::Bool(BoolValue(false)),
-            TypeKind::Event => Value::Event(EventValue::default()),
-            TypeKind::Vector2 => Value::Vector2(Vector2Value(glam::DVec2::ZERO)),
-            TypeKind::Vector3 => Value::Vector3(Vector3Value(glam::DVec3::ZERO)),
-            TypeKind::Vector4 => Value::Vector4(Vector4Value(glam::DVec4::ZERO)),
-            TypeKind::IntVector2 => Value::IntVector2(IntVector2Value(glam::I64Vec2::ZERO)),
-            TypeKind::IntVector3 => Value::IntVector3(IntVector3Value(glam::I64Vec3::ZERO)),
-            TypeKind::IntVector4 => Value::IntVector4(IntVector4Value(glam::I64Vec4::ZERO)),
-            TypeKind::Matrix3 => Value::Matrix3(Matrix3Value(glam::DMat3::IDENTITY)),
-            TypeKind::Matrix4 => Value::Matrix4(Matrix4Value(glam::DMat4::IDENTITY)),
-            TypeKind::Color => Value::Color(ColorValue::BLACK),
-            TypeKind::Date => Value::Date(DateValue::ZERO),
-            TypeKind::Text => Value::Text(TextValue(String::new())),
-            TypeKind::RichText => Value::RichText(RichTextValue::default()),
-            TypeKind::Path => Value::Path(PathValue::new(PathBuf::new())),
-            TypeKind::ImageSize => Value::ImageSize(ImageSizeValue(ImageSize::FULL_HD)),
-            TypeKind::ImageEncoding => {
+            ValueType::Number => Value::Number(NumberValue(0.0)),
+            ValueType::Integer => Value::Integer(IntegerValue(0)),
+            ValueType::Enum => return None,
+            ValueType::Bool => Value::Bool(BoolValue(false)),
+            ValueType::Event => Value::Event(EventValue::default()),
+            ValueType::Vector2 => Value::Vector2(Vector2Value(glam::DVec2::ZERO)),
+            ValueType::Vector3 => Value::Vector3(Vector3Value(glam::DVec3::ZERO)),
+            ValueType::Vector4 => Value::Vector4(Vector4Value(glam::DVec4::ZERO)),
+            ValueType::IntVector2 => Value::IntVector2(IntVector2Value(glam::I64Vec2::ZERO)),
+            ValueType::IntVector3 => Value::IntVector3(IntVector3Value(glam::I64Vec3::ZERO)),
+            ValueType::IntVector4 => Value::IntVector4(IntVector4Value(glam::I64Vec4::ZERO)),
+            ValueType::Matrix3 => Value::Matrix3(Matrix3Value(glam::DMat3::IDENTITY)),
+            ValueType::Matrix4 => Value::Matrix4(Matrix4Value(glam::DMat4::IDENTITY)),
+            ValueType::Color => Value::Color(ColorValue::BLACK),
+            ValueType::Date => Value::Date(DateValue::ZERO),
+            ValueType::Text => Value::Text(TextValue(String::new())),
+            ValueType::RichText => Value::RichText(RichTextValue::default()),
+            ValueType::Path => Value::Path(PathValue::new(PathBuf::new())),
+            ValueType::ImageSize => Value::ImageSize(ImageSizeValue(ImageSize::FULL_HD)),
+            ValueType::ImageEncoding => {
                 Value::ImageEncoding(ImageEncodingValue(Encoding::SRGB_U8_STRAIGHT))
             }
-            TypeKind::Angle => Value::Angle(AngleValue(0.0)),
-            TypeKind::Depth => Value::Depth(DepthValue(0.0)),
+            ValueType::Angle => Value::Angle(AngleValue(0.0)),
+            ValueType::Depth => Value::Depth(DepthValue(0.0)),
             // A unit vector: a zero one would normalize to NaN.
-            TypeKind::Direction2D => Value::Direction2D(Direction2DValue(glam::DVec2::X)),
-            TypeKind::Direction3D => Value::Direction3D(Direction3DValue(glam::DVec3::Z)),
-            TypeKind::Displacement2D => {
+            ValueType::Direction2D => Value::Direction2D(Direction2DValue(glam::DVec2::X)),
+            ValueType::Direction3D => Value::Direction3D(Direction3DValue(glam::DVec3::Z)),
+            ValueType::Displacement2D => {
                 Value::Displacement2D(Displacement2DValue(glam::DVec2::ZERO))
             }
-            TypeKind::Duration => Value::Duration(DurationValue(0)),
-            TypeKind::Frequency => Value::Frequency(FrequencyValue(0.0)),
-            TypeKind::Length => Value::Length(LengthValue(0.0)),
-            TypeKind::Normalized => Value::Normalized(NormalizedValue(0.0)),
-            TypeKind::Position2D => Value::Position2D(Position2DValue(glam::DVec2::ZERO)),
-            TypeKind::Position3D => Value::Position3D(Position3DValue(glam::DVec3::ZERO)),
-            TypeKind::RelativeDepth => Value::RelativeDepth(RelativeDepthValue(0.0)),
-            TypeKind::Rotation2D => Value::Rotation2D(Rotation2DValue(0.0)),
-            TypeKind::Radiance => Value::Radiance(RadianceValue::BLACK),
-            TypeKind::SignedNormalized => Value::SignedNormalized(SignedNormalizedValue(0.0)),
-            TypeKind::Size2D => Value::Size2D(Size2DValue(glam::DVec2::ZERO)),
-            TypeKind::TimePoint => Value::TimePoint(TimePointValue(0)),
+            ValueType::Duration => Value::Duration(DurationValue(0)),
+            ValueType::Frequency => Value::Frequency(FrequencyValue(0.0)),
+            ValueType::Length => Value::Length(LengthValue(0.0)),
+            ValueType::Normalized => Value::Normalized(NormalizedValue(0.0)),
+            ValueType::Position2D => Value::Position2D(Position2DValue(glam::DVec2::ZERO)),
+            ValueType::Position3D => Value::Position3D(Position3DValue(glam::DVec3::ZERO)),
+            ValueType::RelativeDepth => Value::RelativeDepth(RelativeDepthValue(0.0)),
+            ValueType::Rotation2D => Value::Rotation2D(Rotation2DValue(0.0)),
+            ValueType::Radiance => Value::Radiance(RadianceValue::BLACK),
+            ValueType::SignedNormalized => Value::SignedNormalized(SignedNormalizedValue(0.0)),
+            ValueType::Size2D => Value::Size2D(Size2DValue(glam::DVec2::ZERO)),
+            ValueType::TimePoint => Value::TimePoint(TimePointValue(0)),
         })
     }
 }
@@ -648,10 +648,10 @@ mod tests {
     #[test]
     fn each_kind_s_default_is_of_that_kind() {
         use strum::IntoEnumIterator;
-        for kind in TypeKind::iter() {
+        for kind in ValueType::iter() {
             match Value::default_of_kind(kind) {
                 Some(value) => assert_eq!(value.variant_name(), format!("{kind:?}"), "{kind:?}"),
-                None => assert_eq!(kind, TypeKind::Enum),
+                None => assert_eq!(kind, ValueType::Enum),
             }
         }
     }

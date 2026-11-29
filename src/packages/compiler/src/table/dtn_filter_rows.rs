@@ -4,7 +4,7 @@ use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{DtnIndicesOfTrue, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
-use slots::{BoundTypes, FunctionConstraint, SimpleType, SlotId, Table, TypeKind};
+use slots::{BoundTypes, FunctionConstraint, SimpleType, SlotId, Table, ValueType};
 use utils::{Result, ResultExt};
 
 /// Keeps the rows of a Table, whatever its columns, for which a predicate -
@@ -49,7 +49,7 @@ impl DtnFilterRows {
     pub fn predicate_constraint() -> Result<FunctionConstraint> {
         Ok(FunctionConstraint::OnRow {
             table: SlotId::new(TABLE)?,
-            gives: vec![SimpleType::single(TypeKind::Bool)],
+            gives: vec![SimpleType::single(ValueType::Bool)],
         })
     }
 
@@ -106,12 +106,12 @@ mod tests {
         let interface = Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("x").unwrap(),
-                SimpleType::single(TypeKind::Number),
+                SimpleType::single(ValueType::Number),
                 Accepts::only(Encoding::Number(slots::FloatWidth::F64)),
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("passes").unwrap(),
-                SimpleType::single(TypeKind::Bool),
+                SimpleType::single(ValueType::Bool),
                 Produces::AtRuntime,
             ))],
             functions: Vec::new(),

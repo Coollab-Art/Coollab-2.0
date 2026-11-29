@@ -37,7 +37,7 @@ use crate::node_graph::NodeGraphState;
 use crate::preview_png::WriteMode;
 use crate::random::random_u64;
 use coollab_scenes::{CopySource, SceneCopySource};
-use slots::{SlotId, TypeKind};
+use slots::{SlotId, ValueType};
 use std::path::{Path, PathBuf};
 use table::{
     AuthoredTable, COLUMN_KINDS, Column, ColumnAlpha, RowId, RowsLocation, TableSource, column_type,
@@ -156,7 +156,7 @@ fn require_row(ctx: &CommandContext, scene: SceneId, row: usize) -> Availability
 
 /// Available while a column can be declared as `kind` ([`COLUMN_KINDS`]),
 /// with alpha `alpha`, which only a colour has.
-fn require_column_type(kind: TypeKind, alpha: Option<ColumnAlpha>) -> Availability {
+fn require_column_type(kind: ValueType, alpha: Option<ColumnAlpha>) -> Availability {
     if !COLUMN_KINDS.contains(&kind) {
         return Availability::unavailable(format!(
             "a column cannot be declared as {kind:?}: declare it as one of {COLUMN_KINDS:?}"

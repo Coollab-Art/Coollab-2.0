@@ -318,7 +318,7 @@ mod tests {
     use coollab_scenes::{CopySource, SceneCopySource};
     use runtime::{NodeId, UiNodePath};
     use slots::prelude::ColorValue;
-    use slots::{ElementRole, Member, SlotId, SlotType, Table, TypeKind};
+    use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
     use std::collections::HashSet;
     use std::sync::Arc;
 
@@ -640,7 +640,7 @@ void main() { gl_FragColor = vec4(1.0); }
         let table = Table::new(
             vec![Member {
                 id: SlotId::new("position")?,
-                slot_type: SlotType::column_of(TypeKind::Vector2),
+                slot_type: SlotType::column_of(ValueType::Vector2),
                 role: None,
             }],
             Vec::new(),

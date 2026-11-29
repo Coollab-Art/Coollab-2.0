@@ -31,7 +31,7 @@ use slots::{
     Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, EnumValueBridge, FloatWidth,
     FunctionSlot, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
     NormalizedWidth, OutputSlot, OutputSlotContract, Produces, QuickFix, Role, Shape, SimpleType,
-    SlotId, Table, TypeKind,
+    SlotId, Table, ValueType,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, user_error};
@@ -320,7 +320,7 @@ fn keep_first_rows_interface() -> Result<Interface> {
     let kept = as_modifier_output(OutputSlotContract::same_as(SlotId::new("kept")?, &table));
     let count = InputSlot::new(InputSlotContract::new(
         SlotId::new("count")?,
-        SimpleType::single(TypeKind::Integer),
+        SimpleType::single(ValueType::Integer),
         Accepts::only(Encoding::Integer(IntWidth::I64)),
     ))
     .with_default(
@@ -344,7 +344,7 @@ fn sort_interface() -> Result<Interface> {
     let sorted = as_modifier_output(OutputSlotContract::same_as(SlotId::new("sorted")?, &table));
     let key = InputSlot::new(InputSlotContract::new(
         SlotId::new("key")?,
-        SimpleType::single(TypeKind::Text),
+        SimpleType::single(ValueType::Text),
         Accepts::only(Encoding::Text),
     ))
     .with_default(
@@ -353,7 +353,7 @@ fn sort_interface() -> Result<Interface> {
     );
     let descending = InputSlot::new(InputSlotContract::new(
         SlotId::new("descending")?,
-        SimpleType::single(TypeKind::Bool),
+        SimpleType::single(ValueType::Bool),
         Accepts::only(Encoding::Bool(BoolWidth::Native)),
     ))
     .with_default(Value::Bool(BoolValue(false)), EditingSpec::default());
@@ -406,7 +406,7 @@ fn image_pixels_interface() -> Result<Interface> {
     ));
     let keep_by = InputSlot::new(InputSlotContract::new(
         SlotId::new("keep_by")?,
-        SimpleType::single(TypeKind::Enum),
+        SimpleType::single(ValueType::Enum),
         Accepts::only(Encoding::Enum),
     ))
     .with_default(
@@ -416,7 +416,7 @@ fn image_pixels_interface() -> Result<Interface> {
     );
     let threshold = InputSlot::new(InputSlotContract::new(
         SlotId::new("threshold")?,
-        SimpleType::single(TypeKind::Number),
+        SimpleType::single(ValueType::Number),
         Accepts::only(Encoding::Number(FloatWidth::F64)),
     ))
     .with_default(
@@ -425,7 +425,7 @@ fn image_pixels_interface() -> Result<Interface> {
     );
     let stride = InputSlot::new(InputSlotContract::new(
         SlotId::new("stride")?,
-        SimpleType::single(TypeKind::Integer),
+        SimpleType::single(ValueType::Integer),
         Accepts::only(Encoding::Integer(IntWidth::I64)),
     ))
     .with_default(
@@ -448,7 +448,7 @@ fn particle_sprites_interface() -> Result<Interface> {
         any_table(PARTICLES_INPUT)?.with_role(Role::Archetype(ArchetypePart::RendererInput));
     let hardness = InputSlot::new(InputSlotContract::new(
         SlotId::new("hardness")?,
-        SimpleType::single(TypeKind::Normalized),
+        SimpleType::single(ValueType::Normalized),
         Accepts::only(Encoding::Normalized(NormalizedWidth::F64)),
     ))
     .with_default(
@@ -457,7 +457,7 @@ fn particle_sprites_interface() -> Result<Interface> {
     );
     let shape = InputSlot::new(InputSlotContract::new(
         SlotId::new("shape")?,
-        SimpleType::single(TypeKind::Enum),
+        SimpleType::single(ValueType::Enum),
         Accepts::only(Encoding::Enum),
     ))
     .with_default(
@@ -498,13 +498,13 @@ mod test_scenes {
     use slots::{
         Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
         FunctionConstraint, FunctionSlot, InputSlot, InputSlotContract, Interface, OutputSlot,
-        OutputSlotContract, Produces, QuickFix, Shape, SimpleType, SlotId, TypeKind,
+        OutputSlotContract, Produces, QuickFix, Shape, SimpleType, SlotId, ValueType,
     };
     use utils::{Result, unsupported_error};
 
     /// A colour image in, a colour out.
     fn sample_image_interface() -> Result<Interface> {
-        let color = SimpleType::single(TypeKind::Color);
+        let color = SimpleType::single(ValueType::Color);
         Ok(Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("image")?,
@@ -583,7 +583,7 @@ mod test_scenes {
     };
 
     fn number() -> SimpleType {
-        SimpleType::single(TypeKind::Number)
+        SimpleType::single(ValueType::Number)
     }
 
     /// Any Table, a function giving a number called on each of its rows, and
@@ -630,7 +630,7 @@ mod test_scenes {
             inputs: vec![number("x")?, number("y")?],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("passes")?,
-                SimpleType::single(TypeKind::Bool),
+                SimpleType::single(ValueType::Bool),
                 Produces::AtRuntime,
             ))],
             functions: Vec::new(),
@@ -713,7 +713,7 @@ mod tests {
                     .bind(|input| {
                         let column = Member {
                             id: input.clone(),
-                            slot_type: SlotType::column_of(TypeKind::Number),
+                            slot_type: SlotType::column_of(ValueType::Number),
                             role: None,
                         };
                         Some(Table::new(vec![column], vec![]).unwrap().slot_type())
@@ -804,7 +804,7 @@ mod tests {
             let table_type = Table::new(
                 vec![Member {
                     id: SlotId::new("x").unwrap(),
-                    slot_type: SlotType::column_of(slots::TypeKind::Number),
+                    slot_type: SlotType::column_of(slots::ValueType::Number),
                     role: None,
                 }],
                 vec![],

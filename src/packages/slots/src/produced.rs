@@ -5,7 +5,7 @@
 
 use crate::{
     AlphaEncoding, ColorSpace, ColorStorage, Encoding, MemberPath, Produced, Produces,
-    RadianceUnit, SlotId, TypeKind,
+    RadianceUnit, SlotId, ValueType,
 };
 use utils::{Result, ResultExt, internal_error};
 
@@ -28,7 +28,7 @@ pub trait ProducerInputs {
 /// conversion - each followed along the wires into it.
 pub fn resolve_produced(
     produces: &Produces,
-    kind: Option<&TypeKind>,
+    kind: Option<&ValueType>,
     path: &MemberPath,
     inputs: &mut impl ProducerInputs,
 ) -> Result<Option<Encoding>> {
@@ -85,14 +85,14 @@ fn resolve_part<T: Copy>(
 /// A colour of `kind` from its parts: a `Color` as given, `Radiance` only
 /// in linear light and a float width, relative to the reference white.
 fn color_of_kind(
-    kind: &TypeKind,
+    kind: &ValueType,
     space: ColorSpace,
     alpha: AlphaEncoding,
     storage: ColorStorage,
 ) -> Result<Encoding> {
     match kind {
-        TypeKind::Color => Encoding::color(space, alpha, storage),
-        TypeKind::Radiance => match (space, storage) {
+        ValueType::Color => Encoding::color(space, alpha, storage),
+        ValueType::Radiance => match (space, storage) {
             (ColorSpace::LinearSrgb, ColorStorage::Float { width, .. }) => {
                 Ok(Encoding::radiance(width, RadianceUnit::Relative, alpha))
             }
@@ -147,7 +147,7 @@ mod tests {
         let resolve = |known: Vec<(&'static str, Encoding)>| {
             resolve_produced(
                 &produces,
-                Some(&TypeKind::Color),
+                Some(&ValueType::Color),
                 &MemberPath::root(),
                 &mut Known(known),
             )
@@ -175,7 +175,7 @@ mod tests {
         });
         let resolved = resolve_produced(
             &produces,
-            Some(&TypeKind::Color),
+            Some(&ValueType::Color),
             &MemberPath::root(),
             &mut inputs,
         )
@@ -197,7 +197,7 @@ mod tests {
         assert_eq!(
             resolve_produced(
                 &picked,
-                Some(&TypeKind::Color),
+                Some(&ValueType::Color),
                 &MemberPath::root(),
                 &mut inputs
             )

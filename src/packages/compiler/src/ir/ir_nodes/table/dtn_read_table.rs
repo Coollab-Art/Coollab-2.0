@@ -102,9 +102,9 @@ impl IntoIrNode for DtnReadTable {
 mod tests {
     use super::*;
     use crate::test_utils::codegen_blocking;
-    use slots::{Member, SlotId, SlotType, TypeKind};
+    use slots::{Member, SlotId, SlotType, ValueType};
 
-    fn column(id: &str, kind: TypeKind) -> Member {
+    fn column(id: &str, kind: ValueType) -> Member {
         Member {
             id: SlotId::new(id).unwrap(),
             slot_type: SlotType::column_of(kind),
@@ -116,8 +116,8 @@ mod tests {
     fn a_table_read_from_the_store_codegens_to_one_output_per_column() {
         let table = Table::new(
             vec![
-                column("x", TypeKind::Number),
-                column("word", TypeKind::Text),
+                column("x", ValueType::Number),
+                column("word", ValueType::Text),
             ],
             vec![],
         )

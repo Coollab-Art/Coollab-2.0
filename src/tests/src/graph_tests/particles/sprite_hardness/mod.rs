@@ -10,7 +10,7 @@ use compiler::particles::{DtnParticleSprites, SpriteShape};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::*;
-use slots::{EditingSpec, ElementRole, Member, Role, SlotType, Table, TypeKind};
+use slots::{EditingSpec, ElementRole, Member, Role, SlotType, Table, ValueType};
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -45,8 +45,8 @@ fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Tabl
     };
     let table = Table::new(
         vec![
-            column(ElementRole::Position, TypeKind::Vector2)?,
-            column(ElementRole::Size, TypeKind::Vector2)?,
+            column(ElementRole::Position, ValueType::Vector2)?,
+            column(ElementRole::Size, ValueType::Vector2)?,
         ],
         vec![],
     )?;

@@ -120,12 +120,12 @@ fn read_table(
 mod tests {
     use super::*;
     use crate::tables::ColumnCells;
-    use slots::{SimpleType, TypeKind};
+    use slots::{SimpleType, ValueType};
 
     const WEIGHT: ColumnId = ColumnId::from_raw(1);
     const WORD: ColumnId = ColumnId::from_raw(2);
 
-    fn column(id: ColumnId, kind: TypeKind) -> TableColumn {
+    fn column(id: ColumnId, kind: ValueType) -> TableColumn {
         TableColumn {
             id,
             name: id.to_string(),
@@ -134,7 +134,7 @@ mod tests {
     }
 
     /// Each column's cells, written for a column of its kind.
-    fn cells(columns: &[(ColumnId, TypeKind, &[&str])]) -> TableCells {
+    fn cells(columns: &[(ColumnId, ValueType, &[&str])]) -> TableCells {
         TableCells {
             row_count: columns.first().map_or(0, |(_, _, texts)| texts.len()),
             columns: (columns.iter())
@@ -162,7 +162,7 @@ mod tests {
                 table: TableId::from_raw(1),
                 schema: vec![TableColumn {
                     name: name.to_owned(),
-                    ..column(WEIGHT, TypeKind::Number)
+                    ..column(WEIGHT, ValueType::Number)
                 }],
             };
             let mut hasher = std::hash::DefaultHasher::new();
@@ -175,14 +175,14 @@ mod tests {
     #[test]
     fn each_column_is_read_by_its_id_in_the_schemas_order() {
         let cells = cells(&[
-            (WORD, TypeKind::Text, &["star", "moon"]),
-            (WEIGHT, TypeKind::Number, &[" 1.5", "-2"]),
+            (WORD, ValueType::Text, &["star", "moon"]),
+            (WEIGHT, ValueType::Number, &[" 1.5", "-2"]),
         ]);
         let columns = read(
             &cells,
             &[
-                column(WEIGHT, TypeKind::Number),
-                column(WORD, TypeKind::Text),
+                column(WEIGHT, ValueType::Number),
+                column(WORD, ValueType::Text),
             ],
         )
         .unwrap();
@@ -195,8 +195,8 @@ mod tests {
     /// cells nobody wrote, as many as the table has rows.
     #[test]
     fn a_column_the_cells_lack_reads_as_cells_nobody_wrote() {
-        let cells = cells(&[(WORD, TypeKind::Text, &["star", "moon"])]);
-        let columns = read(&cells, &[column(WEIGHT, TypeKind::Integer)]).unwrap();
+        let cells = cells(&[(WORD, ValueType::Text, &["star", "moon"])]);
+        let columns = read(&cells, &[column(WEIGHT, ValueType::Integer)]).unwrap();
         assert_eq!(columns[0].elements::<i64>().unwrap(), [0, 0]);
     }
 
@@ -205,23 +205,23 @@ mod tests {
     /// until the recompile lands.
     #[test]
     fn a_column_retyped_since_reads_as_cells_nobody_wrote() {
-        let cells = cells(&[(WEIGHT, TypeKind::Vector2, &["1 2", "3 4"])]);
-        let columns = read(&cells, &[column(WEIGHT, TypeKind::Number)]).unwrap();
+        let cells = cells(&[(WEIGHT, ValueType::Vector2, &["1 2", "3 4"])]);
+        let columns = read(&cells, &[column(WEIGHT, ValueType::Number)]).unwrap();
         assert_eq!(columns[0].elements::<f64>().unwrap(), [0.0, 0.0]);
     }
 
     #[test]
     fn a_bad_cell_is_a_user_error() {
-        let cells = cells(&[(WEIGHT, TypeKind::Number, &["1", "many"])]);
-        let error = read(&cells, &[column(WEIGHT, TypeKind::Number)]).unwrap_err();
+        let cells = cells(&[(WEIGHT, ValueType::Number, &["1", "many"])]);
+        let error = read(&cells, &[column(WEIGHT, ValueType::Number)]).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
     }
 
     /// A vector's components are written in one cell, separated by spaces.
     #[test]
     fn a_vector_cell_holds_its_components_separated_by_spaces() {
-        let cells = cells(&[(WEIGHT, TypeKind::Vector2, &[" 0.5  -1 ", "2 3"])]);
-        let columns = read(&cells, &[column(WEIGHT, TypeKind::Vector2)]).unwrap();
+        let cells = cells(&[(WEIGHT, ValueType::Vector2, &[" 0.5  -1 ", "2 3"])]);
+        let columns = read(&cells, &[column(WEIGHT, ValueType::Vector2)]).unwrap();
         assert_eq!(
             columns[0].elements::<[f64; 2]>().unwrap(),
             [[0.5, -1.0], [2.0, 3.0]]
@@ -230,21 +230,21 @@ mod tests {
 
     #[test]
     fn a_vector_cell_of_too_few_components_is_a_user_error() {
-        let cells = cells(&[(WEIGHT, TypeKind::Vector3, &["1 2"])]);
-        let error = read(&cells, &[column(WEIGHT, TypeKind::Vector3)]).unwrap_err();
+        let cells = cells(&[(WEIGHT, ValueType::Vector3, &["1 2"])]);
+        let error = read(&cells, &[column(WEIGHT, ValueType::Vector3)]).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
     }
 
     /// Nobody wrote it: opaque black, not transparent.
     #[test]
     fn a_colour_nobody_wrote_has_an_alpha_of_1() {
-        let cells = cells(&[(WORD, TypeKind::Text, &["star"])]);
+        let cells = cells(&[(WORD, ValueType::Text, &["star"])]);
         let straight = TableColumn {
-            encoding: SimpleType::single(TypeKind::Color)
+            encoding: SimpleType::single(ValueType::Color)
                 .with_alpha()
                 .column_encoding()
                 .unwrap(),
-            ..column(WEIGHT, TypeKind::Color)
+            ..column(WEIGHT, ValueType::Color)
         };
         let columns = read(&cells, &[straight]).unwrap();
         assert_eq!(

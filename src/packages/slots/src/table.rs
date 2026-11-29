@@ -1,5 +1,5 @@
 use crate::slot_type::MemberMatch;
-use crate::{Bundle, ElementRole, Encoding, Member, Role, SimpleType, SlotType, TypeKind};
+use crate::{Bundle, ElementRole, Encoding, Member, Role, SimpleType, SlotType, ValueType};
 use std::ops::Deref;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -85,7 +85,7 @@ impl Table {
         let wanted = Member {
             id: role.slot_id(),
             // Unread by the search, which matches by role then by id.
-            slot_type: SlotType::column_of(TypeKind::Number),
+            slot_type: SlotType::column_of(ValueType::Number),
             role: Some(Role::Element(role)),
         };
         match self.0.find(&wanted) {
@@ -156,17 +156,17 @@ impl SimpleType {
         match self.kind() {
             // sRGB in [0, 1], what a CSV's colours usually are: the parser
             // refuses a component outside it.
-            TypeKind::Color => Ok(if self.wrappers().with_alpha {
+            ValueType::Color => Ok(if self.wrappers().with_alpha {
                 Encoding::SRGB_F64_STRAIGHT
             } else {
                 Encoding::SRGB_F64_OPAQUE
             }),
-            kind @ (TypeKind::Radiance
-            | TypeKind::Normalized
-            | TypeKind::TimePoint
-            | TypeKind::Duration
-            | TypeKind::Date
-            | TypeKind::Event) => Err(unsupported_error!("a Table's column of {kind:?}")),
+            kind @ (ValueType::Radiance
+            | ValueType::Normalized
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::Date
+            | ValueType::Event) => Err(unsupported_error!("a Table's column of {kind:?}")),
             _ => self
                 .value_encoding()
                 .with_context(|| format!("a Table's column of {:?}", self.kind())),
@@ -185,22 +185,22 @@ impl SimpleType {
                 .with_internal_context(|| format!("a value of {kind:?} holds no encoding"))
         };
         let encoding = match kind {
-            TypeKind::Color | TypeKind::Radiance => return held(),
-            TypeKind::Normalized
-            | TypeKind::TimePoint
-            | TypeKind::Duration
-            | TypeKind::Date
-            | TypeKind::Number
-            | TypeKind::Integer
-            | TypeKind::Text
-            | TypeKind::Enum
-            | TypeKind::Bool
-            | TypeKind::Event
-            | TypeKind::Vector2
-            | TypeKind::Vector3
-            | TypeKind::Vector4
-            | TypeKind::Direction2D
-            | TypeKind::Direction3D => held()?,
+            ValueType::Color | ValueType::Radiance => return held(),
+            ValueType::Normalized
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::Date
+            | ValueType::Number
+            | ValueType::Integer
+            | ValueType::Text
+            | ValueType::Enum
+            | ValueType::Bool
+            | ValueType::Event
+            | ValueType::Vector2
+            | ValueType::Vector3
+            | ValueType::Vector4
+            | ValueType::Direction2D
+            | ValueType::Direction3D => held()?,
             kind => return Err(unsupported_error!("a single value of {kind:?}")),
         };
         if self.wrappers().with_alpha {
@@ -231,12 +231,12 @@ mod tests {
     fn a_column_is_found_by_its_role_then_by_its_name() {
         let speed = Member {
             role: Some(Role::Element(ElementRole::Velocity)),
-            ..member("speed", SlotType::column_of(TypeKind::Number))
+            ..member("speed", SlotType::column_of(ValueType::Number))
         };
         let table = Table::new(
             vec![
                 speed,
-                member("position", SlotType::column_of(TypeKind::Number)),
+                member("position", SlotType::column_of(ValueType::Number)),
             ],
             Vec::new(),
         )
@@ -253,8 +253,8 @@ mod tests {
 
     #[test]
     fn only_columns_and_single_values_make_a_table() {
-        let column = member("x", SlotType::column_of(TypeKind::Number));
-        let single = member("rate", SlotType::single(TypeKind::Number));
+        let column = member("x", SlotType::column_of(ValueType::Number));
+        let single = member("rate", SlotType::single(ValueType::Number));
         let image = member("image", SlotType::RADIANCE_IMAGE);
         assert!(Table::new(vec![column.clone()], vec![single.clone()]).is_ok());
         assert!(Table::new(vec![single.clone()], vec![]).is_err());

@@ -1,5 +1,5 @@
 use crate::val_enum::EnumOption;
-use crate::{Bound, Domain, TypeKind, ValueRange};
+use crate::{Bound, Domain, ValueType, ValueRange};
 use serde::{Deserialize, Serialize};
 use utils::{FloatBits, Result, user_error};
 
@@ -134,7 +134,7 @@ impl EditingSpec {
     /// value of `kind`. Never from the step.
     // A step snaps to whole multiples or caps the precision: neither says how
     // fast a drag should go.
-    pub fn drag_speed(&self, domain: Option<&Domain>, kind: TypeKind) -> DragSpeed {
+    pub fn drag_speed(&self, domain: Option<&Domain>, kind: ValueType) -> DragSpeed {
         let range = self.display_range(domain).both_ends();
         match self.scale {
             Scale::Linear { drag_speed } => DragSpeed::Linear {
@@ -171,7 +171,7 @@ impl DragSpeed {
     /// The speed of a drag over `range`, a range belonging to no input: as an
     /// input spanning it would drag ([`EditingSpec::drag_speed`]).
     pub fn across(range: ValueRange) -> Self {
-        EditingSpec::of_soft_range(range.min.0, range.max.0).drag_speed(None, TypeKind::Number)
+        EditingSpec::of_soft_range(range.min.0, range.max.0).drag_speed(None, ValueType::Number)
     }
 
     /// Its number, per CSS cm, in its scale's unit: the value's, or decades.
@@ -475,21 +475,21 @@ mod tests {
     fn a_missing_speed_crosses_the_display_range_or_suits_the_kind() {
         let declared = spec(r#"{"drag_speed": 3}"#).unwrap();
         assert_eq!(
-            declared.drag_speed(None, TypeKind::Number),
+            declared.drag_speed(None, ValueType::Number),
             DragSpeed::Linear { per_cm: 3.0 }
         );
         let ranged = EditingSpec::of_soft_range(0.0, 10.0);
         assert_eq!(
-            ranged.drag_speed(None, TypeKind::Number),
+            ranged.drag_speed(None, ValueType::Number),
             DragSpeed::Linear { per_cm: 0.5 }
         );
         let open = EditingSpec::default();
         assert_eq!(
-            open.drag_speed(Some(&Domain::UNBOUNDED), TypeKind::Integer),
+            open.drag_speed(Some(&Domain::UNBOUNDED), ValueType::Integer),
             DragSpeed::Linear { per_cm: 0.25 }
         );
         let log = spec(r#"{"scale": "log", "soft_range": {"min": 0.01, "max": 100}}"#).unwrap();
-        let DragSpeed::Logarithmic { decades_per_cm } = log.drag_speed(None, TypeKind::Number)
+        let DragSpeed::Logarithmic { decades_per_cm } = log.drag_speed(None, ValueType::Number)
         else {
             panic!("a logarithmic scale drags in decades");
         };

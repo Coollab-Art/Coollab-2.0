@@ -6,7 +6,7 @@
 use compiler::particles::{Field, ReflectedRule, StageKind};
 use coollab_formats::UiNodeKind;
 use scene_format::EntryMetadata;
-use slots::{Archetype, ArchetypePart, ElementRole, Interface, Role, Shape, SlotType, TypeKind};
+use slots::{Archetype, ArchetypePart, ElementRole, Interface, Role, Shape, SlotType, ValueType};
 
 /// What an entry works on: the menu's tabs on the left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::EnumIter)]
@@ -114,39 +114,39 @@ impl MainTab {
             return MainTab::Images;
         }
         match simple.kind() {
-            TypeKind::Color | TypeKind::Radiance => MainTab::Images,
-            TypeKind::Text | TypeKind::RichText | TypeKind::Path | TypeKind::Enum => MainTab::Text,
-            TypeKind::Event => MainTab::Events,
-            TypeKind::Bool
-            | TypeKind::Number
-            | TypeKind::Integer
-            | TypeKind::Normalized
-            | TypeKind::SignedNormalized
-            | TypeKind::Angle
-            | TypeKind::Length
-            | TypeKind::Position2D
-            | TypeKind::Position3D
-            | TypeKind::Displacement2D
-            | TypeKind::Direction2D
-            | TypeKind::Direction3D
-            | TypeKind::Rotation2D
-            | TypeKind::Frequency
-            | TypeKind::Size2D
-            | TypeKind::ImageSize
-            | TypeKind::ImageEncoding
-            | TypeKind::TimePoint
-            | TypeKind::Duration
-            | TypeKind::Date
-            | TypeKind::Depth
-            | TypeKind::RelativeDepth
-            | TypeKind::Vector2
-            | TypeKind::Vector3
-            | TypeKind::Vector4
-            | TypeKind::IntVector2
-            | TypeKind::IntVector3
-            | TypeKind::IntVector4
-            | TypeKind::Matrix3
-            | TypeKind::Matrix4 => MainTab::Math,
+            ValueType::Color | ValueType::Radiance => MainTab::Images,
+            ValueType::Text | ValueType::RichText | ValueType::Path | ValueType::Enum => MainTab::Text,
+            ValueType::Event => MainTab::Events,
+            ValueType::Bool
+            | ValueType::Number
+            | ValueType::Integer
+            | ValueType::Normalized
+            | ValueType::SignedNormalized
+            | ValueType::Angle
+            | ValueType::Length
+            | ValueType::Position2D
+            | ValueType::Position3D
+            | ValueType::Displacement2D
+            | ValueType::Direction2D
+            | ValueType::Direction3D
+            | ValueType::Rotation2D
+            | ValueType::Frequency
+            | ValueType::Size2D
+            | ValueType::ImageSize
+            | ValueType::ImageEncoding
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::Date
+            | ValueType::Depth
+            | ValueType::RelativeDepth
+            | ValueType::Vector2
+            | ValueType::Vector3
+            | ValueType::Vector4
+            | ValueType::IntVector2
+            | ValueType::IntVector3
+            | ValueType::IntVector4
+            | ValueType::Matrix3
+            | ValueType::Matrix4 => MainTab::Math,
         }
     }
 
@@ -653,13 +653,13 @@ fn init() -> InitOut { return InitOut(vec4(1.0), Vec(0.1), 0.0); }
 
     #[test]
     fn images_and_single_colours_go_in_images_numbers_in_math() {
-        let number = SimpleType::single(TypeKind::Number);
+        let number = SimpleType::single(ValueType::Number);
         assert_eq!(
             MainTab::of(&SlotType::Simple(number.clone().in_shape(Shape::Image))),
             MainTab::Images
         );
         assert_eq!(
-            MainTab::of(&SlotType::Simple(SimpleType::single(TypeKind::Color))),
+            MainTab::of(&SlotType::Simple(SimpleType::single(ValueType::Color))),
             MainTab::Images
         );
         assert_eq!(MainTab::of(&SlotType::Simple(number)), MainTab::Math);

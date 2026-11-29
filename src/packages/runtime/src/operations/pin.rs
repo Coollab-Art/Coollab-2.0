@@ -1,5 +1,5 @@
 use slots::prelude::Value;
-use slots::{EditingSpec, Encoding, MemberPath, Shape, SimpleType, SlotType, TypeKind};
+use slots::{EditingSpec, Encoding, MemberPath, Shape, SimpleType, SlotType, ValueType};
 use std::fmt;
 
 /// Index of an operation in `Function::operations` (topological order).
@@ -63,7 +63,7 @@ pub trait PinKind {
     fn editable_default(stored: &Self::Stored) -> Option<(Value, EditingSpec)>;
     /// Whether a pin of this kind declares the encoding it accepts or
     /// produces: `DeclaresEncoding` for a kind whose encoding has a choice
-    /// beyond its width (`TypeKind::has_encoding_choice`), its image's
+    /// beyond its width (`ValueType::has_encoding_choice`), its image's
     /// included, `WidthOnly` for the others, `DeclaredAtConstruction` when
     /// the data type is a runtime fact. What lets a static pin of such a
     /// kind not be built without its declaration.
@@ -100,7 +100,7 @@ macro_rules! impl_static_pin_kind {
 }
 
 /// What a pin of a static marker declares of its encoding
-/// (`PinKind::Declaration`): the kinds `TypeKind::has_encoding_choice`
+/// (`PinKind::Declaration`): the kinds `ValueType::has_encoding_choice`
 /// names, and their images. Every marker listed, so a new one names its
 /// own; checked against `has_encoding_choice` per value kind by
 /// `every_value_marker_declares_as_its_kind_says`.
@@ -283,16 +283,16 @@ macro_rules! declaration_of {
 macro_rules! value_kind_data_type {
     (Color) => {
         DataType::Slot(SlotType::Simple(
-            SimpleType::single(TypeKind::Color).with_alpha(),
+            SimpleType::single(ValueType::Color).with_alpha(),
         ))
     };
     (Radiance) => {
         DataType::Slot(SlotType::Simple(
-            SimpleType::single(TypeKind::Radiance).with_alpha(),
+            SimpleType::single(ValueType::Radiance).with_alpha(),
         ))
     };
     ($variant:ident) => {
-        DataType::Slot(SlotType::single(TypeKind::$variant))
+        DataType::Slot(SlotType::single(ValueType::$variant))
     };
 }
 
@@ -397,10 +397,10 @@ macro_rules! define_pin_data_types {
             /// `Radiance` with alpha.
             pub const RADIANCE_IMAGE: DataType = DataType::Slot(SlotType::RADIANCE_IMAGE);
             /// Numbers, one per pixel.
-            pub const NUMBER_IMAGE: DataType = DataType::Slot(SlotType::image(TypeKind::Number));
-            pub const DEPTH_IMAGE: DataType = DataType::Slot(SlotType::image(TypeKind::Depth));
+            pub const NUMBER_IMAGE: DataType = DataType::Slot(SlotType::image(ValueType::Number));
+            pub const DEPTH_IMAGE: DataType = DataType::Slot(SlotType::image(ValueType::Depth));
             /// A buffer of numbers: a column of an audio Table.
-            pub const NUMBER_BUFFER: DataType = DataType::column_of(TypeKind::Number);
+            pub const NUMBER_BUFFER: DataType = DataType::column_of(ValueType::Number);
             pub const BYTES: DataType = DataType::plumbing(Plumbing::Bytes);
             pub const UNIFORM_BUFFER: DataType = DataType::plumbing(Plumbing::UniformBuffer);
             pub const SHADER: DataType = DataType::plumbing(Plumbing::Shader);
@@ -426,7 +426,7 @@ macro_rules! define_pin_data_types {
             }
 
             /// A column of `kind` (`SlotType::column_of`).
-            pub const fn column_of(kind: TypeKind) -> DataType {
+            pub const fn column_of(kind: ValueType) -> DataType {
                 DataType::Slot(SlotType::column_of(kind))
             }
 
@@ -441,7 +441,7 @@ macro_rules! define_pin_data_types {
                     }
                     (DataType::Slot(SlotType::Simple(produced)), DataType::AnyImage { optional }) => {
                         produced.shape() == Shape::Image
-                            && *produced.kind() != TypeKind::Depth
+                            && *produced.kind() != ValueType::Depth
                             && produced.wrappers().optional == *optional
                     }
                     _ => self == target,
@@ -497,11 +497,11 @@ macro_rules! define_pin_data_types {
         $( impl_static_pin_kind!($variant); )*
 
         /// A value-kind marker: what a `DtyBuffer` holds.
-        pub trait ValueKind: Send + Sync {
-            const KIND: TypeKind;
+        pub trait StaticValueType: Send + Sync {
+            const KIND: ValueType;
         }
         pastey::paste! {
-            $( impl ValueKind for [<Dty $variant>] { const KIND: TypeKind = TypeKind::$variant; } )*
+            $( impl StaticValueType for [<Dty $variant>] { const KIND: ValueType = ValueType::$variant; } )*
         }
 
         impl DataType {
@@ -522,7 +522,7 @@ macro_rules! define_pin_data_types {
             pub fn default_value(&self) -> Option<Value> {
                 $(
                     if *self == value_kind_data_type!($variant) {
-                        return Value::default_of_kind(TypeKind::$variant);
+                        return Value::default_of_kind(ValueType::$variant);
                     }
                 )*
                 // Every non-value data type, present and future, is not value-drivable.
@@ -666,7 +666,7 @@ impl<Inner: PinType> PinType for DtyOption<Inner> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DtyBuffer<Element>(std::marker::PhantomData<Element>);
 
-impl<Element: ValueKind> WithDataType for DtyBuffer<Element> {
+impl<Element: StaticValueType> WithDataType for DtyBuffer<Element> {
     /// Of the values of its kind, a colour's with alpha.
     fn data_type() -> DataType {
         DataType::Slot(SlotType::Simple(
@@ -679,7 +679,7 @@ impl<Element: ValueKind> WithDataType for DtyBuffer<Element> {
     }
 }
 
-impl<Element: ValueKind + PinKind> PinKind for DtyBuffer<Element> {
+impl<Element: StaticValueType + PinKind> PinKind for DtyBuffer<Element> {
     type Stored = ();
     type Declaration = Element::Declaration;
     fn data_type_of(_: &()) -> DataType {
@@ -690,7 +690,7 @@ impl<Element: ValueKind + PinKind> PinKind for DtyBuffer<Element> {
     }
 }
 
-impl<Element: ValueKind> PinType for DtyBuffer<Element> {
+impl<Element: StaticValueType> PinType for DtyBuffer<Element> {
     type Output = crate::buffer_data::BufferData;
     fn from_data(data: crate::graph::Data) -> Result<Self::Output, Box<crate::graph::Data>> {
         match data {
@@ -723,7 +723,7 @@ impl DataType {
     }
 
     /// The paths of its parts of a kind with an encoding choice
-    /// (`TypeKind::has_encoding_choice`), which a pin of it declares what it
+    /// (`ValueType::has_encoding_choice`), which a pin of it declares what it
     /// accepts and an output what it produces of - what a static marker's
     /// `DeclaresEncoding` says of its type: an image of any kind, which may
     /// be a colour, is one.
@@ -772,7 +772,7 @@ mod tests {
                 assert_eq!(
                     TypeId::of::<<[<Dty $variant>] as PinKind>::Declaration>()
                         == TypeId::of::<DeclaresEncoding>(),
-                    TypeKind::$variant.has_encoding_choice(),
+                    ValueType::$variant.has_encoding_choice(),
                     stringify!($variant)
                 );
             )* } };

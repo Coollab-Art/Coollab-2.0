@@ -21,7 +21,7 @@ use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{NumberValue, Value};
-use slots::{EditingSpec, SlotPath, SlotType, TypeKind};
+use slots::{EditingSpec, SlotPath, SlotType, ValueType};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -88,7 +88,7 @@ fn scenes() -> Result<CallableScenes> {
 fn number_value(label: &str) -> ValueDeclaration {
     ValueDeclaration {
         label: label.to_owned(),
-        slot_type: SlotType::single(TypeKind::Number),
+        slot_type: SlotType::single(ValueType::Number),
         editing_spec: EditingSpec::default(),
     }
 }

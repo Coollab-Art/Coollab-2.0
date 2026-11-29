@@ -24,7 +24,7 @@ use compiler::particles::{
 use scene_format::{EntryMetadata, FileFormat, ReadBy, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
-use slots::{DeclaredInput, InputSlot, Interface, SlotId, TypeKind, declared_input_slots};
+use slots::{DeclaredInput, InputSlot, Interface, SlotId, ValueType, declared_input_slots};
 use std::num::NonZeroU32;
 use std::path::Path;
 use utils::{
@@ -194,7 +194,7 @@ fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_
         *slot_kind = serde_json::to_value(kind).internal_context("naming a kind")?;
     }
     // A 3D direction's frame, which a 2D one has not.
-    if kind == TypeKind::Direction2D
+    if kind == ValueType::Direction2D
         && let Some(declaration) = input.as_object_mut()
     {
         declaration.remove("space");
@@ -217,10 +217,10 @@ fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_
 
 /// The kind `family`, a kind named without its dimension, is in `dimension`: `None` for a name
 /// that is no family.
-fn kind_in_dimension(family: &str, dimension: Dimension) -> Result<Option<TypeKind>> {
+fn kind_in_dimension(family: &str, dimension: Dimension) -> Result<Option<ValueType>> {
     let (two, three) = match family {
-        "Direction" => (TypeKind::Direction2D, TypeKind::Direction3D),
-        "Vector" => (TypeKind::Vector2, TypeKind::Vector3),
+        "Direction" => (ValueType::Direction2D, ValueType::Direction3D),
+        "Vector" => (ValueType::Vector2, ValueType::Vector3),
         // TODO(Slots) Accepted once a position and a displacement have a value an input holds,
         // which waits for the unit of the space particles live in.
         "Position" | "Displacement" => {
@@ -345,11 +345,11 @@ fn force(p: ForceIn) -> ForceOut {
         let (flat, deep) = (toward(Dimension::Two), toward(Dimension::Three));
         assert_eq!(
             flat.contract.slot_type().single_kind(),
-            Some(&TypeKind::Direction2D)
+            Some(&ValueType::Direction2D)
         );
         assert_eq!(
             deep.contract.slot_type().single_kind(),
-            Some(&TypeKind::Direction3D)
+            Some(&ValueType::Direction3D)
         );
         let components = |input: &InputSlot| {
             input

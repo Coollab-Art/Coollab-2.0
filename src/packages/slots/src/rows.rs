@@ -123,7 +123,7 @@ fn no_column_for(input: &Member) -> utils::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ElementRole, Role, Table, TypeKind};
+    use crate::{ElementRole, Role, Table, ValueType};
 
     fn member(id: &str, slot_type: SlotType, role: Option<Role>) -> Member {
         Member {
@@ -133,11 +133,11 @@ mod tests {
         }
     }
 
-    fn input(id: &str, kind: TypeKind, role: Option<Role>) -> Member {
+    fn input(id: &str, kind: ValueType, role: Option<Role>) -> Member {
         member(id, SlotType::single(kind), role)
     }
 
-    fn column(id: &str, kind: TypeKind, role: Option<Role>) -> Member {
+    fn column(id: &str, kind: ValueType, role: Option<Role>) -> Member {
         member(id, SlotType::column_of(kind), role)
     }
 
@@ -153,11 +153,11 @@ mod tests {
     #[test]
     fn a_table_feeds_an_input_the_column_of_its_id() {
         let rows = table(vec![
-            column("name", TypeKind::Text, None),
-            column("size", TypeKind::Number, None),
+            column("name", ValueType::Text, None),
+            column("size", ValueType::Number, None),
         ]);
         let source = rows
-            .row_source_for(&input("size", TypeKind::Number, None))
+            .row_source_for(&input("size", ValueType::Number, None))
             .unwrap()
             .unwrap();
         assert_eq!(source.column_leaf, 1);
@@ -169,11 +169,11 @@ mod tests {
     #[test]
     fn a_table_feeds_an_input_the_column_playing_its_role() {
         let rows = table(vec![
-            column("size", TypeKind::Number, None),
-            column("where", TypeKind::Vector2, position()),
+            column("size", ValueType::Number, None),
+            column("where", ValueType::Vector2, position()),
         ]);
         let source = rows
-            .row_source_for(&input("center", TypeKind::Vector2, position()))
+            .row_source_for(&input("center", ValueType::Vector2, position()))
             .unwrap()
             .unwrap();
         assert_eq!(source.column_leaf, 1);
@@ -182,11 +182,11 @@ mod tests {
     #[test]
     fn a_table_with_element_ids_says_where_they_are() {
         let rows = table(vec![
-            column("x", TypeKind::Number, None),
-            column("element_id", TypeKind::Integer, None),
+            column("x", ValueType::Number, None),
+            column("element_id", ValueType::Integer, None),
         ]);
         let source = rows
-            .row_source_for(&input("x", TypeKind::Number, None))
+            .row_source_for(&input("x", ValueType::Number, None))
             .unwrap()
             .unwrap();
         assert_eq!(source.element_ids_leaf, Some(1));
@@ -196,24 +196,24 @@ mod tests {
     /// other column to choose from.
     #[test]
     fn a_column_feeds_an_input_of_its_values_whatever_its_id() {
-        let column = SlotType::column_of(TypeKind::Number);
+        let column = SlotType::column_of(ValueType::Number);
         let source = column
-            .row_source_for(&input("size", TypeKind::Number, None))
+            .row_source_for(&input("size", ValueType::Number, None))
             .unwrap()
             .unwrap();
         assert_eq!(source.column_leaf, 0);
         assert!(
             column
-                .row_source_for(&input("count", TypeKind::Integer, None))
+                .row_source_for(&input("count", ValueType::Integer, None))
                 .is_err()
         );
     }
 
     #[test]
     fn a_table_with_no_column_for_the_input_is_refused() {
-        let rows = table(vec![column("x", TypeKind::Number, None)]);
+        let rows = table(vec![column("x", ValueType::Number, None)]);
         assert!(
-            rows.row_source_for(&input("size", TypeKind::Number, None))
+            rows.row_source_for(&input("size", ValueType::Number, None))
                 .is_err()
         );
     }
@@ -222,9 +222,9 @@ mod tests {
     /// number.
     #[test]
     fn a_column_of_another_type_is_refused() {
-        let rows = table(vec![column("size", TypeKind::Integer, None)]);
+        let rows = table(vec![column("size", ValueType::Integer, None)]);
         assert!(
-            rows.row_source_for(&input("size", TypeKind::Number, None))
+            rows.row_source_for(&input("size", ValueType::Number, None))
                 .is_err()
         );
     }
@@ -233,19 +233,19 @@ mod tests {
     /// wired whole; and a single value is no rows.
     #[test]
     fn what_is_no_rows_or_feeds_no_single_value_is_taken_whole() {
-        let rows = table(vec![column("x", TypeKind::Number, None)]);
+        let rows = table(vec![column("x", ValueType::Number, None)]);
         let any_table = member(
             "table",
             Table::new(vec![], vec![]).unwrap().slot_type(),
             None,
         );
         assert_eq!(rows.row_source_for(&any_table).unwrap(), None);
-        let buffer = member("x", SlotType::column_of(TypeKind::Number), None);
+        let buffer = member("x", SlotType::column_of(ValueType::Number), None);
         assert_eq!(rows.row_source_for(&buffer).unwrap(), None);
-        let single = SlotType::single(TypeKind::Number);
+        let single = SlotType::single(ValueType::Number);
         assert_eq!(
             single
-                .row_source_for(&input("x", TypeKind::Number, None))
+                .row_source_for(&input("x", ValueType::Number, None))
                 .unwrap(),
             None
         );

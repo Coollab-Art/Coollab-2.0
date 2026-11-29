@@ -67,7 +67,7 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<Vec<Error>> {
     Ok(warnings)
 }
 
-/// Every part of a kind with an encoding choice (`TypeKind::has_encoding_choice`)
+/// Every part of a kind with an encoding choice (`ValueType::has_encoding_choice`)
 /// of every IrNode's inputs declares what it accepts, and of its outputs what
 /// they produce (`Accepts::Any`, `Produces::AtRuntime` where that is what
 /// it means): a static pin cannot be built without it, this catches a pin
@@ -356,7 +356,7 @@ mod tests {
         Produces, RadianceToColor, SimpleType, SlotId,
     };
     use slots::{
-        Accepts, Encoding, RadianceUnit, ResolvedConversion, ResolvedReading, SlotType, TypeKind,
+        Accepts, Encoding, RadianceUnit, ResolvedConversion, ResolvedReading, SlotType, ValueType,
         WireReading,
     };
 
@@ -990,7 +990,7 @@ mod tests {
         let number = |id: &str| {
             InputSlotContract::new(
                 SlotId::new(id).unwrap(),
-                SimpleType::single(TypeKind::Number),
+                SimpleType::single(ValueType::Number),
                 Accepts::List(vec![Encoding::Number(FloatWidth::F32)]),
             )
         };
@@ -1018,7 +1018,7 @@ mod tests {
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                SimpleType::single(TypeKind::Number).optional(),
+                SimpleType::single(ValueType::Number).optional(),
                 Produces::Fixed(Encoding::Number(FloatWidth::F32)),
             ))],
             functions: Vec::new(),

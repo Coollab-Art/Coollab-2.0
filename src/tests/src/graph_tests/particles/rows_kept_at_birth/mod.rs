@@ -20,7 +20,7 @@ use compiler::table::DtnSortRows;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{Bundle, ElementRole, Member, Role, SlotId, SlotType, Table, TypeKind};
+use slots::{Bundle, ElementRole, Member, Role, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -81,8 +81,8 @@ fn spawned(
 fn kept_table() -> Result<Table> {
     Table::new(
         vec![
-            column("weight", TypeKind::Number, None)?,
-            column("position", TypeKind::Vector2, Some(ElementRole::Position))?,
+            column("weight", ValueType::Number, None)?,
+            column("position", ValueType::Vector2, Some(ElementRole::Position))?,
         ],
         vec![],
     )
@@ -128,8 +128,8 @@ fn empty(table: &Table) -> Result<DataGraph> {
 fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let table = Table::new(
         vec![
-            column("at", TypeKind::Vector2, Some(ElementRole::Position))?,
-            column("weight", TypeKind::Number, None)?,
+            column("at", ValueType::Vector2, Some(ElementRole::Position))?,
+            column("weight", ValueType::Number, None)?,
         ],
         vec![],
     )?;
@@ -140,7 +140,7 @@ fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)
     Ok((graph.add_node(parse), table))
 }
 
-fn column(id: &str, kind: TypeKind, role: Option<ElementRole>) -> Result<Member> {
+fn column(id: &str, kind: ValueType, role: Option<ElementRole>) -> Result<Member> {
     Ok(Member {
         id: SlotId::new(id)?,
         slot_type: SlotType::column_of(kind),

@@ -2,7 +2,7 @@ use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{ChannelRole, Member, Role, SlotId, SlotType, Table, TypeKind};
+use slots::{ChannelRole, Member, Role, SlotId, SlotType, Table, ValueType};
 use std::time::Duration;
 use utils::Result;
 
@@ -62,13 +62,13 @@ pub fn audio_table(channels: &[ChannelRole]) -> Result<Table> {
         .iter()
         .map(|channel| Member {
             id: channel.slot_id(),
-            slot_type: SlotType::column_of(TypeKind::Number),
+            slot_type: SlotType::column_of(ValueType::Number),
             role: Some(Role::Channel(*channel)),
         })
         .collect();
     let sample_rate = Member {
         id: SlotId::new("sample_rate")?,
-        slot_type: SlotType::single(TypeKind::Frequency),
+        slot_type: SlotType::single(ValueType::Frequency),
         role: None,
     };
     Table::new(columns, vec![sample_rate])

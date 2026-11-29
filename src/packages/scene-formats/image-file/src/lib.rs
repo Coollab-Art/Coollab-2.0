@@ -116,7 +116,7 @@ mod tests {
     use slots::{
         AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
         FloatWidth, InputSlot, InputSlotContract, NormalizedWidth, OutputSlot, OutputSlotContract,
-        Part, RadianceParts, RadianceToColor, SimpleType, SlotId, TypeKind,
+        Part, RadianceParts, RadianceToColor, SimpleType, SlotId, ValueType,
     };
 
     #[test]
@@ -180,7 +180,7 @@ mod tests {
             let bound = blur.outputs[0].contract.bound_type(&bound_types).unwrap();
             *bound.as_simple().unwrap().kind()
         };
-        assert_eq!(bound_kind("photo.png"), TypeKind::Color);
-        assert_eq!(bound_kind("sky.exr"), TypeKind::Radiance);
+        assert_eq!(bound_kind("photo.png"), ValueType::Color);
+        assert_eq!(bound_kind("sky.exr"), ValueType::Radiance);
     }
 }

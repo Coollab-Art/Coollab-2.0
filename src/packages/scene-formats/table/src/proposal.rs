@@ -8,7 +8,7 @@ use crate::{ColumnAlpha, ColumnDeclaration};
 use runtime::operations::{
     CsvRows, csv_column_ids, csv_components, parse_bool_cell, parse_float_cell,
 };
-use slots::{ElementRole, Encoding, FloatWidth, Role, SimpleType, SlotId, TypeKind};
+use slots::{ElementRole, Encoding, FloatWidth, Role, SimpleType, SlotId, ValueType};
 use utils::Result;
 
 /// The columns a CSV's header proposes ([`CsvRows`] gives each its id).
@@ -61,9 +61,9 @@ pub(crate) fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
             None => {
                 // A CSV of no row is all numbers.
                 let kind = match (is_numeric.get(position), is_bool.get(position)) {
-                    (Some(true), _) => TypeKind::Number,
-                    (_, Some(true)) => TypeKind::Bool,
-                    (Some(false) | None, Some(false) | None) => TypeKind::Text,
+                    (Some(true), _) => ValueType::Number,
+                    (_, Some(true)) => ValueType::Bool,
+                    (Some(false) | None, Some(false) | None) => ValueType::Text,
                 };
                 columns.push(ColumnDeclaration {
                     role: element_role_named(&id),
@@ -90,11 +90,11 @@ struct Merge {
 /// set of components first, and a stem merges once.
 fn merged_types() -> [SimpleType; 5] {
     [
-        SimpleType::single(TypeKind::Vector4),
-        SimpleType::single(TypeKind::Vector3),
-        SimpleType::single(TypeKind::Vector2),
-        SimpleType::single(TypeKind::Color).with_alpha(),
-        SimpleType::single(TypeKind::Color),
+        SimpleType::single(ValueType::Vector4),
+        SimpleType::single(ValueType::Vector3),
+        SimpleType::single(ValueType::Vector2),
+        SimpleType::single(ValueType::Color).with_alpha(),
+        SimpleType::single(ValueType::Color),
     ]
 }
 
@@ -193,14 +193,14 @@ mod tests {
     }
 
     /// Each column's id, kind and alpha.
-    fn shapes(csv: &str) -> Vec<(String, TypeKind, Option<ColumnAlpha>)> {
+    fn shapes(csv: &str) -> Vec<(String, ValueType, Option<ColumnAlpha>)> {
         columns(csv)
             .into_iter()
             .map(|column| (column.id.to_string(), column.kind, column.alpha))
             .collect()
     }
 
-    fn shape(id: &str, kind: TypeKind) -> (String, TypeKind, Option<ColumnAlpha>) {
+    fn shape(id: &str, kind: ValueType) -> (String, ValueType, Option<ColumnAlpha>) {
         (id.to_owned(), kind, ColumnAlpha::for_kind(kind, None))
     }
 
@@ -223,21 +223,21 @@ mod tests {
 
     #[test]
     fn a_column_is_a_number_only_when_every_cell_is_one() {
-        let kinds: Vec<TypeKind> = columns("word,weight,mixed\nstar,1.5,2\nwars,-3,n/a\n")
+        let kinds: Vec<ValueType> = columns("word,weight,mixed\nstar,1.5,2\nwars,-3,n/a\n")
             .into_iter()
             .map(|column| column.kind)
             .collect();
-        assert_eq!(kinds, [TypeKind::Text, TypeKind::Number, TypeKind::Text]);
+        assert_eq!(kinds, [ValueType::Text, ValueType::Number, ValueType::Text]);
     }
 
     /// What a spreadsheet writes, `TRUE`, reads as a truth value too.
     #[test]
     fn a_column_is_a_bool_only_when_every_cell_is_true_or_false() {
-        let kinds: Vec<TypeKind> = columns("shown,mixed\ntrue,true\nFALSE,1\n")
+        let kinds: Vec<ValueType> = columns("shown,mixed\ntrue,true\nFALSE,1\n")
             .into_iter()
             .map(|column| column.kind)
             .collect();
-        assert_eq!(kinds, [TypeKind::Bool, TypeKind::Text]);
+        assert_eq!(kinds, [ValueType::Bool, ValueType::Text]);
     }
 
     #[test]
@@ -255,9 +255,9 @@ mod tests {
         assert_eq!(
             shapes("p x,p y,q x,q y,q z,s x,s y,s z,s w\n1,2,3,4,5,6,7,8,9\n"),
             [
-                shape("p", TypeKind::Vector2),
-                shape("q", TypeKind::Vector3),
-                shape("s", TypeKind::Vector4)
+                shape("p", ValueType::Vector2),
+                shape("q", ValueType::Vector3),
+                shape("s", ValueType::Vector4)
             ]
         );
     }
@@ -267,9 +267,9 @@ mod tests {
         assert_eq!(
             shapes("a.x,a.y,B_X,B_Y,cX,cY\n1,2,3,4,5,6\n"),
             [
-                shape("a", TypeKind::Vector2),
-                shape("b", TypeKind::Vector2),
-                shape("c", TypeKind::Vector2)
+                shape("a", ValueType::Vector2),
+                shape("b", ValueType::Vector2),
+                shape("c", ValueType::Vector2)
             ]
         );
     }
@@ -287,7 +287,7 @@ mod tests {
     fn components_merge_wherever_they_are() {
         assert_eq!(
             shapes("p y,name,p x\n1,star,2\n"),
-            [shape("p", TypeKind::Vector2), shape("name", TypeKind::Text)]
+            [shape("p", ValueType::Vector2), shape("name", ValueType::Text)]
         );
     }
 
@@ -296,9 +296,9 @@ mod tests {
         assert_eq!(
             shapes("p x,q x,q z\n1,2,3\n"),
             [
-                shape("p_x", TypeKind::Number),
-                shape("q_x", TypeKind::Number),
-                shape("q_z", TypeKind::Number)
+                shape("p_x", ValueType::Number),
+                shape("q_x", ValueType::Number),
+                shape("q_z", ValueType::Number)
             ]
         );
     }
@@ -307,7 +307,7 @@ mod tests {
     fn components_without_a_stem_do_not_merge() {
         assert_eq!(
             shapes("x,y\n1,2\n"),
-            [shape("x", TypeKind::Number), shape("y", TypeKind::Number)]
+            [shape("x", ValueType::Number), shape("y", ValueType::Number)]
         );
     }
 
@@ -315,7 +315,7 @@ mod tests {
     fn components_whose_cells_are_not_all_numbers_do_not_merge() {
         assert_eq!(
             shapes("p x,p y\n1,2\n3,n/a\n"),
-            [shape("p_x", TypeKind::Number), shape("p_y", TypeKind::Text)]
+            [shape("p_x", ValueType::Number), shape("p_y", ValueType::Text)]
         );
     }
 
@@ -325,9 +325,9 @@ mod tests {
         assert_eq!(
             shapes("p,p x,p y\n1,2,3\n"),
             [
-                shape("p", TypeKind::Number),
-                shape("p_x", TypeKind::Number),
-                shape("p_y", TypeKind::Number)
+                shape("p", ValueType::Number),
+                shape("p_x", ValueType::Number),
+                shape("p_y", ValueType::Number)
             ]
         );
     }
@@ -337,8 +337,8 @@ mod tests {
         assert_eq!(
             shapes("tint r,tint g,tint b,c r,c g,c b,c a\n1,0.5,0,0,0,1,0.5\n"),
             [
-                shape("tint", TypeKind::Color),
-                ("c".to_owned(), TypeKind::Color, Some(ColumnAlpha::Straight))
+                shape("tint", ValueType::Color),
+                ("c".to_owned(), ValueType::Color, Some(ColumnAlpha::Straight))
             ]
         );
     }
@@ -349,9 +349,9 @@ mod tests {
         assert_eq!(
             shapes("c r,c g,c b\n255,0,0\n"),
             [
-                shape("c_r", TypeKind::Number),
-                shape("c_g", TypeKind::Number),
-                shape("c_b", TypeKind::Number)
+                shape("c_r", ValueType::Number),
+                shape("c_g", ValueType::Number),
+                shape("c_b", ValueType::Number)
             ]
         );
     }

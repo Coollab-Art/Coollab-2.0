@@ -826,7 +826,7 @@ mod tests {
         Column {
             id: ColumnId::from_raw(id),
             name: name.to_owned(),
-            kind: slots::TypeKind::Number,
+            kind: slots::ValueType::Number,
             alpha: None,
             role: None,
             creation_rank,
@@ -917,7 +917,7 @@ mod tests {
                 scene,
                 column: Column {
                     name: "height".to_owned(),
-                    kind: slots::TypeKind::Text,
+                    kind: slots::ValueType::Text,
                     ..y.clone()
                 },
             },

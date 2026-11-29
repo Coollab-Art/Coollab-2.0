@@ -18,7 +18,7 @@ use compiler::plug_unwired_value_inputs_with_constants;
 use coollab_formats::read_particle_rule;
 use runtime::{NodeId, UiNodePath};
 use slots::prelude::*;
-use slots::{ElementRole, Member, Role, Shape, SimpleType, SlotId, SlotType, Table, TypeKind};
+use slots::{ElementRole, Member, Role, Shape, SimpleType, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -120,7 +120,7 @@ fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)
             id: SlotId::new(id)?,
             slot_type: match kind {
                 // Colours with alpha, in sRGB as a CSV's are.
-                TypeKind::Color => {
+                ValueType::Color => {
                     SlotType::Simple(SimpleType::shaped(kind, Shape::Buffer).with_alpha())
                 }
                 _ => SlotType::column_of(kind),
@@ -130,9 +130,9 @@ fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)
     };
     let table = Table::new(
         vec![
-            column("at", TypeKind::Vector2, Some(ElementRole::Position))?,
-            column("tint", TypeKind::Color, Some(ElementRole::Color))?,
-            column("weight", TypeKind::Number, None)?,
+            column("at", ValueType::Vector2, Some(ElementRole::Position))?,
+            column("tint", ValueType::Color, Some(ElementRole::Color))?,
+            column("weight", ValueType::Number, None)?,
         ],
         vec![],
     )?;

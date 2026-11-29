@@ -4,7 +4,7 @@ use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     Accepts, AlphaEncoding, AngleUnit, ColorRange, ColorSpace, ColorStorage, Condition,
     CoordinateSpace, DirectionStorage, Domain, EditingSpec, Encoding, FloatWidth, InputSlot,
-    InputSlotContract, Interface, OptionId, Shape, SimpleType, SlotId, TimeEncoding, TypeKind,
+    InputSlotContract, Interface, OptionId, Shape, SimpleType, SlotId, TimeEncoding, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
@@ -61,7 +61,7 @@ pub enum DeclaredSpace {
 
 /// The parts of an encoding beyond its width a file declares its code reads a value in: what a
 /// WGSL type cannot say. Required for a kind whose encoding has that choice
-/// (`TypeKind::has_encoding_choice`), refused for any other.
+/// (`ValueType::has_encoding_choice`), refused for any other.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DeclaredEncoding {
     pub space: Option<DeclaredSpace>,
@@ -88,7 +88,7 @@ impl DeclaredEncoding {
             Ok(())
         };
         Ok(Some(match kind {
-            TypeKind::Color => {
+            ValueType::Color => {
                 refuse("unit", unit.is_some())?;
                 let Some(DeclaredSpace::Color(space)) = space else {
                     return Err(user_error!(
@@ -118,7 +118,7 @@ impl DeclaredEncoding {
                     alpha,
                 }
             }
-            TypeKind::Angle | TypeKind::Rotation2D => {
+            ValueType::Angle | ValueType::Rotation2D => {
                 refuse("space", space.is_some())?;
                 refuse("alpha", alpha.is_some())?;
                 let unit = unit.ok_or_else(|| {
@@ -128,11 +128,11 @@ impl DeclaredEncoding {
                 })?;
                 let width = FloatWidth::F32;
                 match kind {
-                    TypeKind::Angle => Encoding::Angle { width, unit },
+                    ValueType::Angle => Encoding::Angle { width, unit },
                     _ => Encoding::Rotation2D { width, unit },
                 }
             }
-            TypeKind::Direction3D => {
+            ValueType::Direction3D => {
                 refuse("alpha", alpha.is_some())?;
                 refuse("unit", unit.is_some())?;
                 let Some(DeclaredSpace::Coordinate(space)) = space else {
@@ -147,17 +147,17 @@ impl DeclaredEncoding {
                 }
             }
             // Seconds in a 32-bit float: a shader holds a time no other way.
-            TypeKind::TimePoint | TypeKind::Duration => {
+            ValueType::TimePoint | ValueType::Duration => {
                 refuse("space", space.is_some())?;
                 refuse("alpha", alpha.is_some())?;
                 refuse("unit", unit.is_some())?;
                 let seconds = TimeEncoding::Seconds(FloatWidth::F32);
                 match kind {
-                    TypeKind::TimePoint => Encoding::TimePoint(seconds),
+                    ValueType::TimePoint => Encoding::TimePoint(seconds),
                     _ => Encoding::Duration(seconds),
                 }
             }
-            TypeKind::Radiance | TypeKind::Position3D => {
+            ValueType::Radiance | ValueType::Position3D => {
                 return Err(unsupported_error!(
                     "a declared {} read by a shader",
                     kind.label()
@@ -227,13 +227,13 @@ impl DeclaredInput {
             simple.domain = self.domain;
             // An Enum's are its dropdown's (`InputSlot::with_default`); any other kind's are
             // refused by the verification.
-            if self.slot_type.kind() != &TypeKind::Enum {
+            if self.slot_type.kind() != &ValueType::Enum {
                 simple.options = self.options.clone();
             }
         }
         contract.used_when = self.used_when.clone();
         let (default, editing_spec) = match self.slot_type.kind() {
-            TypeKind::Enum => {
+            ValueType::Enum => {
                 if !is_default_editing(&self.editing) {
                     return Err(user_error!("an Enum declares how it is edited").fix(
                         "remove `editing`: an Enum is edited by the dropdown of its options",
@@ -259,7 +259,7 @@ impl DeclaredInput {
             return Ok(None);
         };
         Ok(Some(match self.slot_type.kind() {
-            TypeKind::Enum => {
+            ValueType::Enum => {
                 Value::Enum(self.enum_option(payload, "identity", slot.editing_spec.options())?)
             }
             kind => Value::from_payload(*kind, payload).context("reading its identity")?,
@@ -268,7 +268,7 @@ impl DeclaredInput {
 
     /// An image: no default, domain, options nor editing, which only a value has.
     fn image_slot(&self) -> Result<InputSlot> {
-        if self.slot_type.kind() != &TypeKind::Color {
+        if self.slot_type.kind() != &ValueType::Color {
             return Err(unsupported_error!(
                 "a declared image of {:?}",
                 self.slot_type.kind()
@@ -309,7 +309,7 @@ impl DeclaredInput {
         }
     }
 
-    fn default_value(&self, kind: TypeKind) -> Result<Value> {
+    fn default_value(&self, kind: ValueType) -> Result<Value> {
         match &self.default {
             Some(payload) => Value::from_payload(kind, payload).context("reading its default"),
             None => Value::default_of_kind(kind)
@@ -413,7 +413,7 @@ mod tests {
             slots[1].default,
             Some(Value::Vector2(Vector2Value(glam::DVec2::new(0., -1.))))
         );
-        assert_eq!(slots[2].default, Value::default_of_kind(TypeKind::Number));
+        assert_eq!(slots[2].default, Value::default_of_kind(ValueType::Number));
     }
 
     #[test]
@@ -493,7 +493,7 @@ mod tests {
                 .simple()
                 .unwrap()
                 .accepts
-                .listed(&TypeKind::Color);
+                .listed(&ValueType::Color);
             match accepted.unwrap().as_slice() {
                 [Encoding::Color { alpha, .. }] => *alpha,
                 other => panic!("an image accepting {other:?}"),

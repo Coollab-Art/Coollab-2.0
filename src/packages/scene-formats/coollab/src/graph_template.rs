@@ -1,6 +1,6 @@
 use crate::{InputDeclaration, OutputDeclaration, UiNodeKind};
 use serde::{Deserialize, Serialize};
-use slots::{Archetype, ArchetypePart, EditingSpec, Side, SlotId, SlotType, TypeKind};
+use slots::{Archetype, ArchetypePart, EditingSpec, Side, SlotId, SlotType, ValueType};
 
 /// What a node graph scene is made from: the Input and Output UiNodes playing
 /// its archetype's parts, locked for its whole life. Nothing stores it: the
@@ -56,7 +56,7 @@ impl GraphTemplate {
                 let label = template_label(part);
                 // Every template is of images, but for a transition's progress.
                 let slot_type = match part {
-                    ArchetypePart::TransitionProgress => SlotType::single(TypeKind::Normalized),
+                    ArchetypePart::TransitionProgress => SlotType::single(ValueType::Normalized),
                     _ => SlotType::RADIANCE_IMAGE,
                 };
                 match part.side() {

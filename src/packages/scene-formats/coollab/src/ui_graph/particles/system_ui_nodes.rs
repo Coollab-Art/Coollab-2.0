@@ -12,7 +12,7 @@ use compiler::particles::{
 use runtime::{NodeId, UiNodePath};
 use scene_format::SceneId;
 use slots::prelude::FrequencyValue;
-use slots::{ElementRole, InputSlot, Interface, SlotId, Table, TypeKind};
+use slots::{ElementRole, InputSlot, Interface, SlotId, Table, ValueType};
 use std::collections::HashSet;
 use strum::IntoEnumIterator;
 use utils::{Error, Result, first_per_key, internal_error, user_error};
@@ -264,7 +264,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
         (index, node): (UiNodeIndex, &UiNode),
         table_use: TableUse,
     ) -> Option<Table> {
-        let wired = wired_type(parts.ui_graph, parts.scenes, index, &|_| TypeKind::Color);
+        let wired = wired_type(parts.ui_graph, parts.scenes, index, &|_| ValueType::Color);
         let read = particle_table(table_use.name(), wired).or_else(|error| {
             self.errors.push(at_node(node)(error));
             Table::new(Vec::new(), Vec::new())

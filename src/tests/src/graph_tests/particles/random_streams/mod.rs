@@ -19,7 +19,7 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_particle_rule;
 use runtime::operations::prelude::DataType;
 use runtime::{NodeId, UiNodePath};
-use slots::{ElementRole, Member, SlotId, SlotType, Table, TypeKind};
+use slots::{ElementRole, Member, SlotId, SlotType, Table, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -155,7 +155,7 @@ fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Tabl
     let table = Table::new(
         vec![Member {
             id: SlotId::new("position")?,
-            slot_type: SlotType::column_of(TypeKind::Vector2),
+            slot_type: SlotType::column_of(ValueType::Vector2),
             role: None,
         }],
         vec![],

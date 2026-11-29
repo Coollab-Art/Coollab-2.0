@@ -72,7 +72,7 @@ mod tests {
     use crate::table::test_helpers::column;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::Operation;
-    use slots::{Member, SlotId, SlotType, TypeKind};
+    use slots::{Member, SlotId, SlotType, ValueType};
 
     /// Built against the Table it is placed on: each column is cut, a
     /// table-wide value passes through, and what comes out is a Table of
@@ -81,13 +81,13 @@ mod tests {
     fn the_first_rows_of_any_table_cut_each_column_and_keep_its_values() {
         let rate = Member {
             id: SlotId::new("rate").unwrap(),
-            slot_type: SlotType::single(TypeKind::Number),
+            slot_type: SlotType::single(ValueType::Number),
             role: None,
         };
         let table = Table::new(
             vec![
-                column("weight", TypeKind::Number),
-                column("word", TypeKind::Text),
+                column("weight", ValueType::Number),
+                column("word", ValueType::Text),
             ],
             vec![rate],
         )

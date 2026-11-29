@@ -3,7 +3,7 @@ use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
     ColorToNumber, FrequencyUnit, KindStep, NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS,
-    RadianceToColor, ResolvedConversion, Rounding, SlotType, TimeUnit, TypeKind, WireReading,
+    RadianceToColor, ResolvedConversion, Rounding, SlotType, TimeUnit, ValueType, WireReading,
     bool_as_number, number_as_bool,
 };
 use utils::Clamped;
@@ -119,7 +119,7 @@ pub fn verify_kind_step(from: &DataType, to: &DataType, step: Option<&KindStep>)
         None => from_kind == to_kind,
         Some(KindStep::ShaderStorage) => shader_storage(from_kind, to_kind).is_some(),
         Some(KindStep::EnumPosition(_)) => {
-            from_kind == TypeKind::Enum && to_kind == TypeKind::Integer
+            from_kind == ValueType::Enum && to_kind == ValueType::Integer
         }
         Some(step) => KindStep::between(&from_kind, &to_kind)
             .is_some_and(|between| between.is_same_step_as(step)),
@@ -133,7 +133,7 @@ pub fn verify_kind_step(from: &DataType, to: &DataType, step: Option<&KindStep>)
     }
 }
 
-fn single_kind_of(data_type: &DataType) -> Result<TypeKind> {
+fn single_kind_of(data_type: &DataType) -> Result<ValueType> {
     data_type
         .as_slot()
         .and_then(SlotType::single_kind)
@@ -158,7 +158,7 @@ fn without_alpha(value: &Value, removal: AlphaRemoval) -> Result<Value> {
     }
 }
 
-fn converted_kind(value: &Value, step: &KindStep, to_kind: TypeKind) -> Result<Value> {
+fn converted_kind(value: &Value, step: &KindStep, to_kind: ValueType) -> Result<Value> {
     let converted = match step {
         KindStep::Subtype => widened(value.clone(), to_kind),
         KindStep::ShaderStorage => {
@@ -181,10 +181,10 @@ fn converted_kind(value: &Value, step: &KindStep, to_kind: TypeKind) -> Result<V
 
 /// `value` read as `reading` says, into a value of `to_kind`: `None` for a
 /// value of another kind than the reading's.
-fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Option<Value>> {
+fn read_as(value: &Value, reading: &WireReading, to_kind: ValueType) -> Result<Option<Value>> {
     Ok(match reading {
         WireReading::NumberToInteger(rounding) => {
-            number_of(&widened_to(value, TypeKind::Number)?).map(|number| {
+            number_of(&widened_to(value, ValueType::Number)?).map(|number| {
                 // A float cast saturates at the integer bounds, and NaN becomes 0.
                 Value::Integer(IntegerValue(rounded(number, *rounding) as i64))
             })
@@ -200,7 +200,7 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
             _ => None,
         },
         WireReading::RadianceToColor(reading) => {
-            let Value::Radiance(light) = widened_to(value, TypeKind::Radiance)? else {
+            let Value::Radiance(light) = widened_to(value, ValueType::Radiance)? else {
                 return Err(internal_error!(
                     "a value widened into something other than light"
                 ));
@@ -214,7 +214,7 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
             Some(Value::Color(ColorValue::new(r, g, b, light.a)))
         }
         WireReading::ColorToNumber(reading) => {
-            let [r, g, b] = match widened_to(value, TypeKind::Radiance)? {
+            let [r, g, b] = match widened_to(value, ValueType::Radiance)? {
                 Value::Radiance(light) => [light.r, light.g, light.b],
                 _ => return Err(internal_error!("only a colour is read as a number")),
             };
@@ -273,7 +273,7 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
     })
 }
 
-fn widened_to(value: &Value, kind: TypeKind) -> Result<Value> {
+fn widened_to(value: &Value, kind: ValueType) -> Result<Value> {
     widened(value.clone(), kind).with_internal_context(|| {
         format!(
             "a {:?} value is no subtype of {kind:?}",
@@ -284,7 +284,7 @@ fn widened_to(value: &Value, kind: TypeKind) -> Result<Value> {
 
 /// `value` converted to `kind`, a superkind of its own, one subtype step at
 /// a time.
-fn widened(value: Value, kind: TypeKind) -> Option<Value> {
+fn widened(value: Value, kind: ValueType) -> Option<Value> {
     let own = value.kind();
     if own == kind {
         return Some(value);
@@ -297,9 +297,9 @@ fn widened(value: Value, kind: TypeKind) -> Option<Value> {
 }
 
 /// `value` as a value of `superkind`, one of its kind's superkinds
-/// (`TypeKind::superkinds`, which a test keeps in step with it): `None` for
+/// (`ValueType::superkinds`, which a test keeps in step with it): `None` for
 /// any other.
-fn subtype_step(value: &Value, superkind: TypeKind) -> Option<Value> {
+fn subtype_step(value: &Value, superkind: ValueType) -> Option<Value> {
     // A level of linear light, as a pixel read as a grey is
     // (`PixelKindStep::Grey`), encoded as a colour value holds it.
     // TODO(Color) a perceptual space (Oklab) would space the greys more evenly.
@@ -308,21 +308,21 @@ fn subtype_step(value: &Value, superkind: TypeKind) -> Option<Value> {
         ColorValue::new(encoded, encoded, encoded, 1.)
     };
     let converted = match (value, superkind) {
-        (Value::Integer(IntegerValue(integer)), TypeKind::Number) => {
+        (Value::Integer(IntegerValue(integer)), ValueType::Number) => {
             Value::Number(NumberValue(*integer as f64))
         }
-        (Value::Bool(BoolValue(value)), TypeKind::Number) => {
+        (Value::Bool(BoolValue(value)), ValueType::Number) => {
             Value::Number(NumberValue(bool_as_number(*value)))
         }
-        (Value::Normalized(NormalizedValue(level)), TypeKind::Color)
-        | (Value::Number(NumberValue(level)), TypeKind::Color) => Value::Color(grey(*level as f32)),
+        (Value::Normalized(NormalizedValue(level)), ValueType::Color)
+        | (Value::Number(NumberValue(level)), ValueType::Color) => Value::Color(grey(*level as f32)),
         // The light it shows, 1 being the reference white.
-        (Value::Color(color), TypeKind::Radiance) => {
+        (Value::Color(color), ValueType::Radiance) => {
             let [r, g, b] = [color.r, color.g, color.b]
                 .map(|channel| ColorSpace::Srgb.channel_to_linear(channel));
             Value::Radiance(RadianceValue::new(r, g, b, color.a))
         }
-        (Value::Text(TextValue(text)), TypeKind::RichText) => Value::RichText(RichTextValue(
+        (Value::Text(TextValue(text)), ValueType::RichText) => Value::RichText(RichTextValue(
             text.chars()
                 .map(|character| RichChar {
                     character,
@@ -330,32 +330,32 @@ fn subtype_step(value: &Value, superkind: TypeKind) -> Option<Value> {
                 })
                 .collect(),
         )),
-        (Value::ImageSize(ImageSizeValue(size)), TypeKind::Size2D) => Value::Size2D(Size2DValue(
+        (Value::ImageSize(ImageSizeValue(size)), ValueType::Size2D) => Value::Size2D(Size2DValue(
             glam::DVec2::new(f64::from(size.width()), f64::from(size.height())),
         )),
-        (Value::ImageSize(ImageSizeValue(size)), TypeKind::IntVector2) => {
+        (Value::ImageSize(ImageSizeValue(size)), ValueType::IntVector2) => {
             Value::IntVector2(IntVector2Value(glam::I64Vec2::new(
                 size.width().into(),
                 size.height().into(),
             )))
         }
-        (Value::Position2D(Position2DValue(vector)), TypeKind::Vector2)
-        | (Value::Displacement2D(Displacement2DValue(vector)), TypeKind::Vector2)
-        | (Value::Direction2D(Direction2DValue(vector)), TypeKind::Vector2)
-        | (Value::Size2D(Size2DValue(vector)), TypeKind::Vector2) => {
+        (Value::Position2D(Position2DValue(vector)), ValueType::Vector2)
+        | (Value::Displacement2D(Displacement2DValue(vector)), ValueType::Vector2)
+        | (Value::Direction2D(Direction2DValue(vector)), ValueType::Vector2)
+        | (Value::Size2D(Size2DValue(vector)), ValueType::Vector2) => {
             Value::Vector2(Vector2Value(*vector))
         }
-        (Value::IntVector2(IntVector2Value(vector)), TypeKind::Vector2) => {
+        (Value::IntVector2(IntVector2Value(vector)), ValueType::Vector2) => {
             Value::Vector2(Vector2Value(vector.as_dvec2()))
         }
-        (Value::Position3D(Position3DValue(vector)), TypeKind::Vector3)
-        | (Value::Direction3D(Direction3DValue(vector)), TypeKind::Vector3) => {
+        (Value::Position3D(Position3DValue(vector)), ValueType::Vector3)
+        | (Value::Direction3D(Direction3DValue(vector)), ValueType::Vector3) => {
             Value::Vector3(Vector3Value(*vector))
         }
-        (Value::IntVector3(IntVector3Value(vector)), TypeKind::Vector3) => {
+        (Value::IntVector3(IntVector3Value(vector)), ValueType::Vector3) => {
             Value::Vector3(Vector3Value(vector.as_dvec3()))
         }
-        (Value::IntVector4(IntVector4Value(vector)), TypeKind::Vector4) => {
+        (Value::IntVector4(IntVector4Value(vector)), ValueType::Vector4) => {
             Value::Vector4(Vector4Value(vector.as_dvec4()))
         }
         _ => return None,
@@ -368,13 +368,13 @@ type StorageConversion = fn(&Value) -> Option<Value>;
 
 /// Into the kind a shader stores a value of `from` as, which is no subtype
 /// of it: the one table of them.
-fn shader_storage(from: TypeKind, to: TypeKind) -> Option<StorageConversion> {
+fn shader_storage(from: ValueType, to: ValueType) -> Option<StorageConversion> {
     let conversion: StorageConversion = match (from, to) {
-        (TypeKind::Bool, TypeKind::Integer) => |value| match value {
+        (ValueType::Bool, ValueType::Integer) => |value| match value {
             Value::Bool(BoolValue(value)) => Some(Value::Integer(IntegerValue(i64::from(*value)))),
             _ => None,
         },
-        (TypeKind::Event, TypeKind::Integer) => |value| match value {
+        (ValueType::Event, ValueType::Integer) => |value| match value {
             Value::Event(value) => Some(Value::Integer(IntegerValue(if value.triggered() {
                 1
             } else {
@@ -382,17 +382,17 @@ fn shader_storage(from: TypeKind, to: TypeKind) -> Option<StorageConversion> {
             }))),
             _ => None,
         },
-        (TypeKind::Enum, TypeKind::Integer) => |value| match value {
+        (ValueType::Enum, ValueType::Integer) => |value| match value {
             Value::Enum(value) => Some(Value::Integer(IntegerValue(enum_as_int(value)))),
             _ => None,
         },
-        (TypeKind::Enum, TypeKind::Number) => |value| match value {
+        (ValueType::Enum, ValueType::Number) => |value| match value {
             Value::Enum(value) => Some(Value::Number(NumberValue(enum_as_int(value) as f64))),
             _ => None,
         },
         // TODO(Convert) graduates to a dedicated op carrying a colorspace
         // config when one is needed. See `120-Convert Redesign.md`.
-        (TypeKind::Color, TypeKind::Vector4) => |value| match value {
+        (ValueType::Color, ValueType::Vector4) => |value| match value {
             Value::Color(value) => Some(Value::Vector4(Vector4Value(glam::DVec4::new(
                 value.r as f64,
                 value.g as f64,
@@ -403,7 +403,7 @@ fn shader_storage(from: TypeKind, to: TypeKind) -> Option<StorageConversion> {
         },
         // TODO(Convert) graduates to a dedicated op carrying a component
         // config when one is needed. See `120-Convert Redesign.md`.
-        (TypeKind::Date, TypeKind::Vector4) => |value| match value {
+        (ValueType::Date, ValueType::Vector4) => |value| match value {
             Value::Date(value) => Some(Value::Vector4(Vector4Value(value.0))),
             _ => None,
         },
@@ -414,8 +414,8 @@ fn shader_storage(from: TypeKind, to: TypeKind) -> Option<StorageConversion> {
 
 /// A value of `kind` holding `number`, an integer's rounded: `None` for a
 /// kind that is no number.
-fn value_of_kind(kind: TypeKind, number: f64) -> Option<Value> {
-    if kind == TypeKind::Integer {
+fn value_of_kind(kind: ValueType, number: f64) -> Option<Value> {
+    if kind == ValueType::Integer {
         return Some(Value::Integer(IntegerValue(number.round() as i64)));
     }
     let mut value = Value::default_of_kind(kind)?;
@@ -653,7 +653,7 @@ mod tests {
     /// by itself, is one a value of it converts to.
     #[test]
     fn every_superkind_is_a_step_a_value_takes() {
-        for kind in TypeKind::iter() {
+        for kind in ValueType::iter() {
             for superkind in kind.superkinds() {
                 let Some(sample) = Value::default_of_kind(kind) else {
                     panic!("no {kind:?} value to convert to {superkind:?}");
@@ -672,7 +672,7 @@ mod tests {
     fn a_number_narrowed_into_a_normalized_is_one() {
         let mut narrowed = op(DataType::NORMALIZED, Some(KindStep::Narrowed));
         narrowed.conversion.reading.fit = Some(
-            ResolvedDomainFit::new(DomainFit::Clamp, &Domain::UNIT, TypeKind::Normalized).unwrap(),
+            ResolvedDomainFit::new(DomainFit::Clamp, &Domain::UNIT, ValueType::Normalized).unwrap(),
         );
         assert_eq!(
             narrowed.converted(&Value::Number(NumberValue(3.))).unwrap(),

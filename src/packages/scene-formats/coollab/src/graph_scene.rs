@@ -11,7 +11,7 @@ use compiler::data_graph::DataGraph;
 use scene_format::{CallableScenes, SceneFormat};
 use slots::{
     InheritedRole, InputSlot, InputSlotContract, Interface, OutputSlot, Shape, SimpleType, SlotId,
-    SlotPath, SlotType, TypeKind,
+    SlotPath, SlotType, ValueType,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -137,9 +137,9 @@ fn shown_kind<'a>(
     let shown_with = |radiance: Option<&SlotId>| {
         let wired = wired_type(ui_graph, scenes, index, &|input: &SlotId| {
             if Some(input) == radiance {
-                TypeKind::Radiance
+                ValueType::Radiance
             } else {
-                TypeKind::Color
+                ValueType::Color
             }
         })?;
         output.shown_kind(Some(wired))
@@ -163,7 +163,7 @@ pub(crate) fn wired_type(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
     index: UiNodeIndex,
-    input_kind: &dyn Fn(&SlotId) -> TypeKind,
+    input_kind: &dyn Fn(&SlotId) -> ValueType,
 ) -> Option<SlotType> {
     let order = upstream_of(ui_graph, &[index]).ok()?;
     let mut outputs: HashMap<UiNodeIndex, Vec<(SlotId, SlotType)>> = HashMap::new();

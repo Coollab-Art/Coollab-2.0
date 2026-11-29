@@ -34,7 +34,7 @@ use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
 use slots::Archetype;
 use slots::prelude::{FrequencyValue, Value};
-use slots::{EditingSpec, ElementRole, SlotId, SlotType, TypeKind};
+use slots::{EditingSpec, ElementRole, SlotId, SlotType, ValueType};
 use std::collections::BTreeSet;
 
 const SPRAY: &str = "spray.clbparticlerule";
@@ -618,7 +618,7 @@ fn an_input_is_never_minted_the_id_of_the_minimum_rate() {
     let input = UiNodeKind::Input(InputDeclaration {
         id: SlotId::new(MIN_RATE_INPUT).unwrap(),
         label: MIN_RATE_INPUT.to_owned(),
-        slot_type: SlotType::single(TypeKind::Frequency),
+        slot_type: SlotType::single(ValueType::Frequency),
         editing_spec: EditingSpec::default(),
         archetype_part: None,
     });
@@ -1156,7 +1156,7 @@ fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId
         .run_command(table::AddColumn {
             scene: Some(table),
             name: "at".to_owned(),
-            kind: TypeKind::Vector2,
+            kind: ValueType::Vector2,
             alpha: None,
         })
         .unwrap();
@@ -1165,7 +1165,7 @@ fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId
             scene: table,
             column: SlotId::new("at").unwrap(),
             name: "at".to_owned(),
-            kind: TypeKind::Vector2,
+            kind: ValueType::Vector2,
             alpha: None,
             role: Some(slots::Role::Element(ElementRole::Position)),
         })

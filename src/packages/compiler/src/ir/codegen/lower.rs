@@ -7,7 +7,7 @@ use crate::pin::InputPin as GraphInputPin;
 use runtime::operations::wgpu;
 use runtime::operations::{CallRate, FixedRate, MinRate};
 use runtime::{Placeholder, UiNodePath, attached_to_ui_node};
-use slots::{Narrowing, SlotType, Table, TypeKind};
+use slots::{Narrowing, SlotType, Table, ValueType};
 use utils::unsupported_error;
 
 impl Lower for DtnRenderPass {
@@ -792,7 +792,7 @@ impl DtnCall {
                     .as_slot()
                     .and_then(SlotType::as_simple)
                     .map(|simple| *simple.kind())
-                    .filter(TypeKind::is_color)
+                    .filter(ValueType::is_color)
             };
             let is_image_of_a_subtype = data_type.is_image()
                 && returned.data_type.plugs_into(data_type)

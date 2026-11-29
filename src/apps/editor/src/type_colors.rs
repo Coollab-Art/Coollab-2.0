@@ -133,7 +133,7 @@ mod tests {
     use coollab_formats::SceneCall;
     use egui::ecolor;
     use runtime::SceneId;
-    use slots::{Shape, SimpleType, TypeKind};
+    use slots::{Shape, SimpleType, ValueType};
     use strum::IntoEnumIterator;
     use utils::Clamped;
 
@@ -254,13 +254,13 @@ mod tests {
     #[test]
     fn a_type_s_family_is_what_it_is_for() {
         let single = |kind| SlotType::Simple(SimpleType::single(kind));
-        let image = SlotType::Simple(SimpleType::single(TypeKind::Number).in_shape(Shape::Image));
+        let image = SlotType::Simple(SimpleType::single(ValueType::Number).in_shape(Shape::Image));
         assert_eq!(Family::of(&image), Family::Images);
-        assert_eq!(Family::of(&single(TypeKind::Color)), Family::Images);
-        assert_eq!(Family::of(&single(TypeKind::Duration)), Family::Math);
-        assert_eq!(Family::of(&single(TypeKind::Bool)), Family::Math);
-        assert_eq!(Family::of(&single(TypeKind::Event)), Family::Events);
-        assert_eq!(pin_dots(&single(TypeKind::Position2D)), 2);
+        assert_eq!(Family::of(&single(ValueType::Color)), Family::Images);
+        assert_eq!(Family::of(&single(ValueType::Duration)), Family::Math);
+        assert_eq!(Family::of(&single(ValueType::Bool)), Family::Math);
+        assert_eq!(Family::of(&single(ValueType::Event)), Family::Events);
+        assert_eq!(pin_dots(&single(ValueType::Position2D)), 2);
         assert_eq!(pin_dots(&image), 0);
     }
 }

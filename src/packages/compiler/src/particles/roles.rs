@@ -7,7 +7,7 @@ use naga::TypeInner;
 use runtime::gpu::shader_type::ShaderType;
 use slots::{
     AlphaEncoding, ElementRole, Encoding, FloatWidth, IntWidth, Member, NormalizedWidth, Shape,
-    SimpleType, Table, TimeEncoding, TypeKind,
+    SimpleType, Table, TimeEncoding, ValueType,
 };
 use utils::{Result, unsupported_error, user_error};
 
@@ -95,7 +95,7 @@ pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
 /// an age or a lifetime in seconds, a 2D rotation in radians): what a CSV's column of them is.
 /// `None` for a column that cannot play it.
 pub(super) fn column_read_encoding(
-    kind: TypeKind,
+    kind: ValueType,
     role: ElementRole,
     dimension: Dimension,
 ) -> Option<Encoding> {
@@ -106,11 +106,11 @@ pub(super) fn column_read_encoding(
 /// for a column of its kind - converted into it where it is bound - or a Number's, for a column of
 /// numbers standing for what a number is as it is (`Encoding::holds_plain_numbers`). `None` for a
 /// column that cannot stand for it.
-pub(super) fn read_encoding_of_column(kind: TypeKind, element: Encoding) -> Option<Encoding> {
+pub(super) fn read_encoding_of_column(kind: ValueType, element: Encoding) -> Option<Encoding> {
     if kind == element.kind() {
         return Some(element);
     }
-    (kind == TypeKind::Number && element.holds_plain_numbers())
+    (kind == ValueType::Number && element.holds_plain_numbers())
         .then_some(Encoding::Number(FloatWidth::F32))
 }
 
@@ -233,19 +233,19 @@ mod tests {
     fn a_column_plays_a_role_of_its_kind_or_a_number_one() {
         let two = Dimension::Two;
         assert_eq!(
-            column_read_encoding(TypeKind::Color, ElementRole::Color, two),
+            column_read_encoding(ValueType::Color, ElementRole::Color, two),
             Some(STORED_COLOR)
         );
         assert_eq!(
-            column_read_encoding(TypeKind::Number, ElementRole::Opacity, two),
+            column_read_encoding(ValueType::Number, ElementRole::Opacity, two),
             Some(Encoding::Number(FloatWidth::F32))
         );
         assert_eq!(
-            column_read_encoding(TypeKind::Vector4, ElementRole::Color, two),
+            column_read_encoding(ValueType::Vector4, ElementRole::Color, two),
             None
         );
         assert_eq!(
-            column_read_encoding(TypeKind::Number, ElementRole::Color, two),
+            column_read_encoding(ValueType::Number, ElementRole::Color, two),
             None
         );
     }

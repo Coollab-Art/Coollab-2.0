@@ -15,7 +15,7 @@ use compiler::plug_unwired_value_inputs_with_constants;
 use compiler::table::DtnRowCount;
 use slots::prelude::*;
 use slots::{Bundle, ElementRole, Encoding, FloatWidth, IntWidth, Member, Role, SlotId, SlotType};
-use slots::{Table, TypeKind};
+use slots::{Table, ValueType};
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -95,9 +95,9 @@ pub(super) fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruc
     };
     let table = Table::new(
         vec![
-            column(ElementRole::Position, TypeKind::Vector2)?,
-            column(ElementRole::Size, TypeKind::Vector2)?,
-            column(ElementRole::Id, TypeKind::Integer)?,
+            column(ElementRole::Position, ValueType::Vector2)?,
+            column(ElementRole::Size, ValueType::Vector2)?,
+            column(ElementRole::Id, ValueType::Integer)?,
         ],
         vec![],
     )?;

@@ -638,7 +638,7 @@ mod tests {
         use scene_format::EntryMetadata;
         use shader_utils::NAGA_STACK_SIZE;
         use slots::prelude::{NumberValue, Value};
-        use slots::{EditingSpec, SlotId, SlotType, TypeKind};
+        use slots::{EditingSpec, SlotId, SlotType, ValueType};
         use tasks::{Config, Tasks};
 
         fn new_graph(document: &mut Document, name: &str) -> SceneId {
@@ -909,7 +909,7 @@ mod tests {
             let declaration = InputDeclaration {
                 id: SlotId::new("speed").unwrap(),
                 label: "speed".to_owned(),
-                slot_type: SlotType::single(TypeKind::Number),
+                slot_type: SlotType::single(ValueType::Number),
                 editing_spec: EditingSpec::default(),
                 archetype_part: None,
             };
@@ -970,7 +970,7 @@ mod tests {
                 UiNodeKind::Input(InputDeclaration {
                     id: SlotId::new("speed").unwrap(),
                     label: "speed".to_owned(),
-                    slot_type: SlotType::single(TypeKind::Number),
+                    slot_type: SlotType::single(ValueType::Number),
                     editing_spec: EditingSpec::default(),
                     archetype_part: None,
                 }),

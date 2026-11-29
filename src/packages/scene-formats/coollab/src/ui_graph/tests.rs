@@ -591,7 +591,7 @@ mod scenes_of_numbers {
     use slots::{
         Accepts, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot, InputSlotContract,
         IntWidth, Interface, KindStep, NormalizedToNumber, NormalizedWidth, OutputSlot,
-        OutputSlotContract, Produces, ResolvedDomainFit, SimpleType, SlotId, TypeKind, WireReading,
+        OutputSlotContract, Produces, ResolvedDomainFit, SimpleType, SlotId, ValueType, WireReading,
     };
     use tasks::TaskContext;
 
@@ -662,12 +662,12 @@ mod scenes_of_numbers {
                 NumberScene::TakesLevel => Interface {
                     inputs: vec![InputSlot::new(InputSlotContract::new(
                         id("level"),
-                        SimpleType::single(TypeKind::Normalized),
+                        SimpleType::single(ValueType::Normalized),
                         Accepts::List(vec![Encoding::Normalized(NormalizedWidth::F64)]),
                     ))],
                     outputs: vec![OutputSlot::new(OutputSlotContract::new(
                         id("out"),
-                        SimpleType::single(TypeKind::Normalized),
+                        SimpleType::single(ValueType::Normalized),
                         Produces::AtRuntime,
                     ))],
                     functions: Vec::new(),
@@ -691,8 +691,8 @@ mod scenes_of_numbers {
                         id("rows"),
                         BundleContract::new(
                             vec![
-                                column_output("x", TypeKind::Number),
-                                column_output("n", TypeKind::Integer),
+                                column_output("x", ValueType::Number),
+                                column_output("n", ValueType::Integer),
                             ],
                             true,
                         )
@@ -779,7 +779,7 @@ mod scenes_of_numbers {
     fn number_input(slot: &str) -> InputSlotContract {
         InputSlotContract::new(
             id(slot),
-            SimpleType::single(TypeKind::Number),
+            SimpleType::single(ValueType::Number),
             Accepts::List(vec![Encoding::Number(FloatWidth::F64)]),
         )
     }
@@ -788,7 +788,7 @@ mod scenes_of_numbers {
     fn pair_input() -> InputSlotContract {
         let integer = InputSlotContract::new(
             id("b"),
-            SimpleType::single(TypeKind::Integer),
+            SimpleType::single(ValueType::Integer),
             Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
         );
         InputSlotContract::bundle(
@@ -800,12 +800,12 @@ mod scenes_of_numbers {
     fn number_output(slot: &str) -> OutputSlotContract {
         OutputSlotContract::new(
             id(slot),
-            SimpleType::single(TypeKind::Number),
+            SimpleType::single(ValueType::Number),
             Produces::AtRuntime,
         )
     }
 
-    fn column_output(slot: &str, kind: TypeKind) -> OutputSlotContract {
+    fn column_output(slot: &str, kind: ValueType) -> OutputSlotContract {
         OutputSlotContract::new(
             id(slot),
             SimpleType::shaped(kind, slots::Shape::Buffer),
@@ -816,7 +816,7 @@ mod scenes_of_numbers {
     fn pair_output() -> OutputSlot {
         let integer = OutputSlotContract::new(
             id("b"),
-            SimpleType::single(TypeKind::Integer),
+            SimpleType::single(ValueType::Integer),
             Produces::AtRuntime,
         );
         OutputSlot::new(OutputSlotContract::bundle(
@@ -1517,14 +1517,14 @@ mod scenes_of_numbers {
             let input = InputDeclaration {
                 id: super::id(id),
                 label: label.to_owned(),
-                slot_type: SlotType::single(TypeKind::Number),
+                slot_type: SlotType::single(ValueType::Number),
                 editing_spec: EditingSpec::default(),
                 archetype_part: None,
             };
             ui_node_of(UiNodeKind::Input(input), &format!("{label} input"))
         }
 
-        fn output(label: &str, kind: TypeKind) -> UiNode {
+        fn output(label: &str, kind: ValueType) -> UiNode {
             let output = OutputDeclaration {
                 id: super::id(label),
                 label: label.to_owned(),
@@ -1552,7 +1552,7 @@ mod scenes_of_numbers {
                 nodes: vec![
                     number_input("x", "x"),
                     ui_node(TAKES_NUMBER_ID, "takes number"),
-                    output("out", TypeKind::Number),
+                    output("out", ValueType::Number),
                 ],
                 connections: vec![from_input(0, 1, "x"), into_output(1, "out", 2)],
             }
@@ -1611,7 +1611,7 @@ mod scenes_of_numbers {
                     number_input("speed", "speed"),
                     ui_node(FIVE_ID, "five"),
                     number_input("amount", "amount"),
-                    output("out", TypeKind::Number),
+                    output("out", ValueType::Number),
                 ],
                 connections: Vec::new(),
             };
@@ -1682,7 +1682,7 @@ mod scenes_of_numbers {
         fn an_output_with_nothing_wired_into_it_is_an_error_on_its_ui_node() {
             let graph = UiGraph {
                 scene: GRAPH_ID,
-                nodes: vec![number_input("x", "x"), output("out", TypeKind::Number)],
+                nodes: vec![number_input("x", "x"), output("out", ValueType::Number)],
                 connections: Vec::new(),
             };
             let interface = graph_interface(&graph, &number_scenes()).unwrap();
@@ -1740,7 +1740,7 @@ mod scenes_of_numbers {
 
         /// The kind of the one output of the graph scene `id` of `scenes`,
         /// at a placement wiring an image of `wired` into its image input.
-        fn output_kind(scenes: &CallableScenes, id: SceneId, wired: TypeKind) -> TypeKind {
+        fn output_kind(scenes: &CallableScenes, id: SceneId, wired: ValueType) -> ValueType {
             let interface = scenes.interface(id).unwrap();
             let bound_types = interface
                 .bind(|_| Some(SlotType::Simple(slots::SimpleType::image(wired))))
@@ -1776,29 +1776,29 @@ mod scenes_of_numbers {
                 (
                     "a PNG",
                     showing(ui_node(PNG_ID, "photo"), false),
-                    TypeKind::Color,
-                    TypeKind::Color,
+                    ValueType::Color,
+                    ValueType::Color,
                 ),
                 (
                     "an HDR file",
                     showing(ui_node(HDR_ID, "sky"), false),
-                    TypeKind::Radiance,
-                    TypeKind::Radiance,
+                    ValueType::Radiance,
+                    ValueType::Radiance,
                 ),
                 (
                     "an ISF of its input",
                     showing(ui_node(POST_ID, "post"), true),
-                    TypeKind::Color,
-                    TypeKind::Color,
+                    ValueType::Color,
+                    ValueType::Color,
                 ),
             ] {
                 assert_eq!(
-                    output_kind(&scenes, CHILD_ID, TypeKind::Color),
+                    output_kind(&scenes, CHILD_ID, ValueType::Color),
                     placed_with_color,
                     "{case}"
                 );
                 assert_eq!(
-                    output_kind(&scenes, CHILD_ID, TypeKind::Radiance),
+                    output_kind(&scenes, CHILD_ID, ValueType::Radiance),
                     placed_with_radiance,
                     "{case}"
                 );
@@ -1810,12 +1810,12 @@ mod scenes_of_numbers {
             };
             let scenes = with_scene(image_scenes(), CHILD_ID, passing_through);
             assert_eq!(
-                output_kind(&scenes, CHILD_ID, TypeKind::Color),
-                TypeKind::Color
+                output_kind(&scenes, CHILD_ID, ValueType::Color),
+                ValueType::Color
             );
             assert_eq!(
-                output_kind(&scenes, CHILD_ID, TypeKind::Radiance),
-                TypeKind::Radiance
+                output_kind(&scenes, CHILD_ID, ValueType::Radiance),
+                ValueType::Radiance
             );
         }
 
@@ -1831,7 +1831,7 @@ mod scenes_of_numbers {
             let scenes = with_scene(image_scenes(), CHILD_ID, passing_through);
             let interface = scenes.interface(CHILD_ID).unwrap();
             let bound_types = interface
-                .bind(|_| Some(SlotType::Simple(slots::SimpleType::image(TypeKind::Color))))
+                .bind(|_| Some(SlotType::Simple(slots::SimpleType::image(ValueType::Color))))
                 .unwrap();
             let accepts = interface.inputs[0]
                 .contract
@@ -1843,7 +1843,7 @@ mod scenes_of_numbers {
                 slots::ColorStorage::U8,
             )
             .unwrap();
-            let listed = accepts[0].1.listed(&TypeKind::Color).unwrap();
+            let listed = accepts[0].1.listed(&ValueType::Color).unwrap();
             assert!(listed.contains(&png), "{listed:?}");
         }
 
@@ -1906,7 +1906,7 @@ mod scenes_of_numbers {
         fn number_value(label: &str) -> UiNode {
             let value = ValueDeclaration {
                 label: label.to_owned(),
-                slot_type: SlotType::single(TypeKind::Number),
+                slot_type: SlotType::single(ValueType::Number),
                 editing_spec: EditingSpec::default(),
             };
             ui_node_of(UiNodeKind::Value(value), &format!("{label} value"))
@@ -1976,7 +1976,7 @@ mod scenes_of_numbers {
         fn clock_graph() -> UiGraph {
             UiGraph {
                 scene: GRAPH_ID,
-                nodes: vec![time_input(), output("now", TypeKind::TimePoint)],
+                nodes: vec![time_input(), output("now", ValueType::TimePoint)],
                 connections: vec![into_output(0, GRAPH_UI_NODE_PIN, 1)],
             }
         }
@@ -2043,7 +2043,7 @@ mod scenes_of_numbers {
             let cases = [
                 (
                     "a Time Input",
-                    vec![time_input(), output("now", TypeKind::TimePoint)],
+                    vec![time_input(), output("now", ValueType::TimePoint)],
                     vec![into_output(0, GRAPH_UI_NODE_PIN, 1)],
                     vec![time.clone()],
                 ),
@@ -2128,7 +2128,7 @@ mod scenes_of_numbers {
             let scenes = with_scene(number_scenes(), CHILD_ID, clock_graph());
             let now = ValueDeclaration {
                 label: "now".to_owned(),
-                slot_type: SlotType::single(TypeKind::TimePoint),
+                slot_type: SlotType::single(ValueType::TimePoint),
                 editing_spec: EditingSpec::default(),
             };
             let current_time = InheritedRole::Clock(ClockRole::CurrentTime);
@@ -2160,7 +2160,7 @@ mod scenes_of_numbers {
                 nodes: vec![
                     number_input("x", "x"),
                     ui_node(X_GREATER_THAN_Y_ID, "x greater than y"),
-                    output("keep", TypeKind::Bool),
+                    output("keep", ValueType::Bool),
                 ],
                 connections: vec![
                     from_input(0, 1, "x"),

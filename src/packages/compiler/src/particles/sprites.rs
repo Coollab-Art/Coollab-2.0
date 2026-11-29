@@ -349,7 +349,7 @@ mod tests {
     use crate::data_graph::DataGraph;
     use crate::plug_unwired_value_inputs_with_constants;
     use crate::test_utils::compile_blocking;
-    use slots::{Member, SlotId, SlotType, TypeKind};
+    use slots::{Member, SlotId, SlotType, ValueType};
 
     /// The columns it finds by role reach its vertex stage, the roles it lacks reading their
     /// default: it codegens with a position and no colour, opacity or size.
@@ -357,8 +357,8 @@ mod tests {
     fn a_table_with_only_positions_draws() {
         let table = Table::new(
             vec![
-                column("text", TypeKind::Text),
-                column("position", TypeKind::Vector2),
+                column("text", ValueType::Text),
+                column("position", ValueType::Vector2),
             ],
             vec![],
         )
@@ -375,11 +375,11 @@ mod tests {
 
     #[test]
     fn a_column_not_holding_the_role_it_plays_is_refused() {
-        let table = Table::new(vec![column("size", TypeKind::Number)], vec![]).unwrap();
+        let table = Table::new(vec![column("size", ValueType::Number)], vec![]).unwrap();
         assert!(DtnParticleSprites::new(table).is_err());
     }
 
-    fn column(id: &str, kind: TypeKind) -> Member {
+    fn column(id: &str, kind: ValueType) -> Member {
         Member {
             id: SlotId::new(id).unwrap(),
             slot_type: SlotType::column_of(kind),
