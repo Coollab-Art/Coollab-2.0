@@ -23,6 +23,7 @@ mod shadertoy;
 mod switcher;
 mod table;
 mod text;
+mod value_function;
 
 use crate::Result;
 use crate::load_variants::load_variants;
@@ -58,6 +59,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
     all.extend(switcher::tests());
     all.extend(table::tests());
     all.extend(text::tests());
+    all.extend(value_function::tests());
     verify_all_files_registered(&all, "graph_tests")?;
     Ok(all)
 }

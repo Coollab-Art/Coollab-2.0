@@ -233,6 +233,10 @@ fn test_output(node: &dyn ErasedHirNode) -> Result<(TestOutput, Vec<String>)> {
         ([image], _) if connects(image, &DataType::ANY_IMAGE) => {
             Ok((TestOutput::Image, Vec::new()))
         }
+        // Baked by `compile_root`.
+        ([DataType::ValueFunction(function_type)], _) if function_type.is_image() => {
+            Ok((TestOutput::Image, Vec::new()))
+        }
         // An Event is snapshotted as the word it reads as (`text_of`).
         ([DataType::TEXT | DataType::EVENT], _) => Ok((TestOutput::Text, Vec::new())),
         (_, [spec]) if let Some(header) = table_header(spec) => Ok((TestOutput::Table, header)),
