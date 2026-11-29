@@ -71,11 +71,9 @@ Each crate's `lib.rs` (`main.rs` for an app without a library) says what it is f
 2. **Compiler** (`src/packages/compiler`) - app-agnostic and shareable (MapGyver, etc.), decoupled from wgpu details. Its phases have exact names, not interchangeable in code, comments or docs:
 
    ```
-     a scene's format    |                compiler                     |            runtime
+                      |                    compiler                    | runtime
    UiGraph --format--> HirGraph --expand--> IrGraph --codegen--> Module --instantiate--> Simulation
    ```
-
-   The `HirGraph` (high-level IR) is the common language every format lowers a scene to; its HirNodes are composites the expansion lowers into the `IrGraph`'s atomics. The three node kinds form a ladder, UiNode -> HirNode -> IrNode.
 
    **compile** (`compile_unit`, the only way to a `Module`: codegen is not exported) is expand, then the passes between (`insert_conversions`), then codegen, run once per compilation unit - the root, and each gated body, a `DataFunction` its container calls; compilation ends at the `Module`. A scene placed in a graph is compiled on its own, once, and linked in by the `HirCall` placing it - or by the `HirForEachRow` calling it once per row, when a Table is wired into an input taking one value. Whatever a unit calls - a scene, a gated body - is a `Callee`, which builds its HirNode (a format its scene's graph) for the compiler to compile: `codegen` is async, building and compiling every callee of the graph in parallel, each in a task, before linking them, while `expand` stays synchronous and compiles no shader. See `compiler/src/lib.rs`.
 

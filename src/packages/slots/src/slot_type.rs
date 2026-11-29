@@ -97,7 +97,8 @@ pub enum ValueType {
 }
 
 /// What a leaf's values are a function of. Never storage: the runtime's
-/// [`Storage`] derives from it, and only the runtime names it.
+/// [`Storage`] derives from it, and only the runtime names it. See
+/// `306-Function Types.md`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Form {
     /// One value.
@@ -1095,7 +1096,7 @@ impl Bundle {
     /// The member standing for `wanted`: the one playing its role when it
     /// has one - never one merely sharing its id, whoever made the Bundle
     /// deducing roles from ids where they mean one (a CSV's `position`
-    /// column) - else the one with its id.
+    /// column) - else the one with its id. See `306-Function Types.md`.
     pub(crate) fn find(&self, wanted: &Member) -> MemberMatch<'_> {
         if let Some(role) = &wanted.role {
             let mut playing = self

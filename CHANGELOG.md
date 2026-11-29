@@ -42,6 +42,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- 🤏 A pin's shape says what flows through it: a circle for a single value, a square for an image, a diamond for any other function, a stack for a list or a Table
+- 💥 A particle rule declares an image input as a function of a position (`parameters: [{id: "position", type: "Position2D"}]`), and a Table column feeds an input playing a role only when it plays that role too: a CSV column named like a role (`position`) is given it when imported
 - 🐛 Particles show the colour you picked instead of a lighter one, and Init Color Between Two and Color over Life blend their colours in linear light, without a muddy middle
 - ✨ A Table's colour column colours the particles it spawns or seeds, as it is, without retyping it as a vector
 - ✨ A particle rule's inputs can be angles, durations and frequencies, and a rule says in its `attributes` whether it reads colours in linear light or in sRGB, and angles in radians, degrees or turns
