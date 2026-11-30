@@ -35,6 +35,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - **Tables**: make one or import a CSV, edit it together, and work on it with nodes - sort, filter, keep the first rows, join two, or run any node once per row.
 - **Particles**: build particle effects from ready-made rules from the library - sprays, gravity, drag, attractors, vortices, flocks, bouncing or wrapping in a box, colliding into piles, colours and sizes changing over a particle's life - or write your own.
 - **Your work is always saved**: every change is written as you make it, and your project reopens where you left it.
+- **Shapes that flow from node to node**, as in Coollab 1: a Disk wired into an Outline is drawn as one image, and moving a slider never recompiles - and you can write such nodes yourself, in a few lines of WGSL.
 - **Export images** of your creations.
 - **A first step towards accessibility**: menus and panels work with screen readers (the node canvas doesn't yet).
 - **Scriptable**: tools and AI agents can drive Coollab (over HTTP and MCP).
@@ -42,6 +43,11 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- 🟦 Disk: a disk, as a shape you can pass on to other nodes, or see drawn white on transparent
+- 🟦 Outline: the outline of a shape, of the thickness you choose; with nothing wired in, it outlines a disk
+- 🟦 Invert Color: turns an image into its negative, keeping its transparency; with nothing wired in, it inverts a checkerboard
+- 🟦 Checkerboard: squares alternating with transparent ones
+- ✨ Write your own nodes as `.clbbrick` files in your library folder: a few lines of WGSL computing a shape, a pattern or a colour, with inputs that show as sliders or pins
 - 🤏 A pin's shape says what flows through it: a circle for a single value, a square for an image, a diamond for any other function, a stack for a list or a Table
 - 💥 A particle rule declares an image input as a function of a position (`parameters: [{id: "position", type: "Position2D"}]`), and a Table column feeds an input playing a role only when it plays that role too: a CSV column named like a role (`position`) is given it when imported
 - 🐛 Particles show the colour you picked instead of a lighter one, and Init Color Between Two and Color over Life blend their colours in linear light, without a muddy middle

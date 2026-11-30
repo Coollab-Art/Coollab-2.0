@@ -177,7 +177,7 @@ impl Document {
     /// placed by an unwired input, of those at `paths` and theirs, that the project holds no
     /// copy of yet ([`Self::default_functions_to_copy`]), each named unlike the project's scenes
     /// and `beside`: what adding or updating a scene copies along, so no way of bringing a
-    /// scene in can forget them.
+    /// scene in can forget them (`309-Default Functions.md`).
     fn default_function_edits(
         &self,
         paths: &[String],

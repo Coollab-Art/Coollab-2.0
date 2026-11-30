@@ -188,7 +188,7 @@ fn is_drawn(produced: &LeafType, expected: &LeafType) -> bool {
 /// ValueType, or a colour for a shape, drawn, into a pin reading colours or any image - a shape
 /// stored in an image could only be drawn per texel. A constant function fills the image. `None`
 /// where it is baked into nothing: a function of anything but one position, a pin of images of
-/// another ValueType or of other data.
+/// another ValueType or of other data. See `308-Called and Inlined Scenes.md`.
 pub(crate) fn baked_value_type(
     function: &ValueFunctionType,
     data_type: &DataType,

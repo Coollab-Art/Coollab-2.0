@@ -413,7 +413,7 @@ impl<'a> SceneLowering<'a> {
         placing.push(path.to_owned());
         self.plug_default_functions(graph, &mut inlined, interface, placing)?;
         placing.pop();
-        // Nothing edits them: no UiNode shows the default.
+        // Nothing edits them: no UiNode shows the default (`309-Default Functions.md`).
         plug_unwired_value_inputs_with_constants(graph, &mut inlined)?;
         graph.add_node(inlined).output_pin()
     }

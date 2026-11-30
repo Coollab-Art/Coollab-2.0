@@ -233,7 +233,7 @@ pub(super) fn refresh_derived_entries(
 /// The copy each default function resolves to, by its library path
 /// (`slots::InputSlot::default_function`): a scene copied from a library, the
 /// user's library's where the project holds a copy from each, as the user's
-/// shadows a shipped one in the library.
+/// shadows a shipped one in the library. See `309-Default Functions.md`.
 fn default_functions(stored: &BTreeMap<SceneId, StoredScene>) -> BTreeMap<String, SceneId> {
     let mut found: BTreeMap<String, (Library, SceneId)> = BTreeMap::new();
     for (&id, entry) in stored {

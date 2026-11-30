@@ -271,7 +271,8 @@ const DRAWN_SHAPE_ENCODING: Encoding = Encoding::linear_float_color(AlphaEncodin
 /// then converted to the encoding it is read in: its own when of that ValueType - or of a colour
 /// ValueType read as another, which its encoding conversion shows as one - else the one the step
 /// between the two ValueTypes gives (`ValueTypeStep::between`): [`DRAWN_SHAPE_ENCODING`] for a
-/// shape drawn. Errs on a step no shader takes.
+/// shape drawn. Errs on a step no shader takes. Composed here rather than by `insert_conversions`,
+/// which runs once every ValueFunction is spliced (`308-Called and Inlined Scenes.md`).
 pub(crate) fn encoding_read_as(computed: &Encoding, value_type: ValueType) -> Result<Encoding> {
     let from = computed.value_type();
     if from == value_type || (from.is_color() && value_type.is_color()) {

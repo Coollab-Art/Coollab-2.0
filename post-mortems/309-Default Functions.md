@@ -1,0 +1,17 @@
+# Default Functions
+
+*2026 November 30*
+
+A Brick's function input - Outline's shape, Invert Color's image - takes a ValueFunction, and a UiNode placed with nothing wired into it had nothing to compute. Step 3a of the functions plan gave every function input a default function, placed implicitly where it is unwired, so Outline alone draws the outline of a disk and Invert Color alone inverts a checkerboard.
+
+## Alternatives considered
+
+**An unwired function input places a default function, its declared one else its type's, vs refusing it unwired.** Decided with the user. An input may declare its default by library path (`default: "Shapes/Disk"`); one declaring none takes its type's, from one table in `coollab-formats` (`default_function.rs`: `Position2D -> SignedDistance` a Disk, `Position2D -> Color` a Checkerboard), so a Brick author names a default only where the type's would be wrong. A function input of a type no function stands in for, declaring none, is a user error naming it. A single-value input keeps its slider: only a function form gets a default function. The Checkerboard stands in for the designed test card, moved out of 3a with the user (a `TODO(Functions)` on the table).
+
+**The default copied into the project, hidden, vs read from the library, vs shown.** A project holds everything it renders with (`211-Scenes and Library Copies.md`), so a default is a library copy like any placed entry: copied at its version, once per project, shared by every UiNode using it, its own defaults copied along. It is never shown in the project's scenes - in the user's words, the user does not need to know. Hidden does not mean forgotten: the cleanup of unused entries counts a default an unwired input places as used (`Document::unused`; the first version deleted it), the Update button of a UiNode includes the defaults it uses, and the debug option `project.hidden_entries` lists them.
+
+**Copying the defaults part of the document's own edits, vs a step each command runs after placing.** First landed as `copy_default_functions`, called by the command copying an entry after placing it: importing a file, pasting into another project and updating a copy each had to remember it, and a new way of bringing a scene in would have to as well. The review moved it into the edits that add or update a scene (`Document::add_edits`, `update_edits`, from the paths a `NewVersion` carries, `default_functions`), so no way of bringing a scene into a project can forget them; the copies one change adds are named apart from each other (`unused_copy_name_beside`).
+
+**A default copy's value inputs fixed at their defaults, vs editable.** No UiNode shows the default, so nothing could edit its value inputs: they are plugged with constants (`plug_unwired_value_inputs_with_constants`), not the stored reads a placed Brick's sliders are. Editing them waits for an inspector of what a UiNode nests. A default placing itself, through its own defaults, is a user error naming the chain.
+
+**Which copy a default resolves to: derived from the project's copies.** Nothing stores it: `scene_format::Scenes` holds a library-path to `SceneId` map the editor derives from the copies whose origin is a library entry - the user library's copy first, as the user's library shadows the shipped one, else the lowest id. A project holding two copies of one entry resolves every default to one of them by that rule; a stored reference from the input to its copy is planned.

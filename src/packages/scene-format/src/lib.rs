@@ -11,9 +11,9 @@
 //! the implementation detail behind a scene, which the user sees as a black
 //! box with inputs and outputs. A format hands out its scene's graph;
 //! compiling it is the compiler's, through `compiler::compile_unit` like
-//! every unit. See `214-Scene Formats.md` and
-//! `224-Scenes as Called Functions.md`. Every entry also has its metadata
-//! ([`EntryMetadata`]): what its file declares, merged with the `.clbmeta`
+//! every unit. See `214-Scene Formats.md`,
+//! `224-Scenes as Called Functions.md` and `308-Called and Inlined Scenes.md`.
+//! Every entry also has its metadata ([`EntryMetadata`]): what its file declares, merged with the `.clbmeta`
 //! sidecar beside it (`288-Entry Metadata.md`).
 
 mod compilable;
@@ -97,7 +97,7 @@ impl Loaded {
 /// [`SceneFormat::build_graph`]; or inlined, its graph built when it is loaded and copied into
 /// each graph placing it - a scene of ValueFunctions, which never cross a compilation unit.
 /// Decided by its format, for now. A format says which, a [`Scene`] holds the compiles or the
-/// graph, and placing one gives the call or the copy.
+/// graph, and placing one gives the call or the copy. See `308-Called and Inlined Scenes.md`.
 // TODO(Functions) decided by the scene's content: inlined where it is a graph of ValueFunctions
 // (step 11 of the functions plan).
 #[derive(Debug, Clone)]
