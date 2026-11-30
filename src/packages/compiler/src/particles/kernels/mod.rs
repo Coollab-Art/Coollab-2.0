@@ -22,7 +22,7 @@ use super::{
 };
 use crate::gpu_helpers::{HirAllInOneComputePass, TextureReads, UniformFields};
 use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction};
-use crate::wgsl_composer::{PartNames, WgslComposer, WrittenNames};
+use crate::wgsl_composer::{NoModules, PartNames, WgslComposer, WrittenNames};
 use runtime::UiNodePath;
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::encoding_conversion_wgsl;
@@ -478,7 +478,13 @@ fn compose_kernel(
                 .any(|parameter| parameter.rule == rule.id && parameter.slot == *slot)
                 .then(|| rule_input_name(index, slot))
         })?;
-        let part = composer.add_part(&format!("{}\n{slot_functions}", rule.rule.wgsl), &[])?;
+        // TODO(Particles) a rule's imports resolve through its holder, once a rule carries its
+        // resolver.
+        let part = composer.add_part(
+            &format!("{}\n{slot_functions}", rule.rule.wgsl),
+            &[],
+            &NoModules,
+        )?;
         parts.insert(rule.id.clone(), (index, part));
         let filters_a_called_stage =
             (called_stages(rule, called)).any(|stage| stage.kind.is_filtered());
@@ -486,7 +492,10 @@ fn compose_kernel(
             && let Some(condition) =
                 (rule.filter).condition_wgsl(&plan.copied_columns(), source.dimension)?
         {
-            conditions.insert(rule.id.clone(), composer.add_part(&condition, &[])?);
+            conditions.insert(
+                rule.id.clone(),
+                composer.add_part(&condition, &[], &NoModules)?,
+            );
         }
     }
     let element_id = local_name(&AttributeKey::Role(ElementRole::Id), &rules)?;

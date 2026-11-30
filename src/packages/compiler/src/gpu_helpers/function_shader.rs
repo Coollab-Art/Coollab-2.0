@@ -4,7 +4,7 @@
 use crate::ir::{HirValueFunction, IrGraph, IrNode, ValueFunctionType, output_spec};
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
-use crate::wgsl_composer::{ComposedShader, PartFunction, WgslComposer, WrittenNames};
+use crate::wgsl_composer::{ComposedShader, NoModules, PartFunction, WgslComposer, WrittenNames};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::encoding_conversion_wgsl;
 use slots::{AlphaEncoding, Encoding, Form, ValueType, ValueTypeStep};
@@ -223,8 +223,10 @@ fn add_part(
             let bound = (bound_functions.iter())
                 .map(|(id, index)| Ok((id.as_str(), part_of(parts, *index)?)))
                 .collect::<Result<Vec<_>>>()?;
+            // TODO(Compiler) a Brick's imports resolve through its holder, once a
+            // `HirValueFunction` carries its resolver.
             let main = composer
-                .add_part(function.wgsl(), &bound)?
+                .add_part(function.wgsl(), &bound, &NoModules)?
                 .function(function.function_name())?;
             let computed = function.computed_type();
             // A constant one called as a function ignores its arguments.
@@ -237,7 +239,7 @@ fn add_part(
                 }
                 .wgsl_function_returning("constant", "computed()")?;
                 composer
-                    .add_part(&wrapper, &[("computed", main)])?
+                    .add_part(&wrapper, &[("computed", main)], &NoModules)?
                     .function("constant")?
             };
             let (called, encoding) = read_as_value_type(composer, called, computed.encoding, read)?;
@@ -253,13 +255,16 @@ fn add_part(
                 .add_part(
                     &read.wgsl_function_returning("converted", &converted)?,
                     &[("computed", called)],
+                    &NoModules,
                 )?
                 .function("converted")
         }
         Called::Constant { field, read } => {
             let constant =
                 read.wgsl_function_returning("constant", &format!("{UNIFORM_VARIABLE}.{field}"))?;
-            composer.add_part(&constant, &[])?.function("constant")
+            composer
+                .add_part(&constant, &[], &NoModules)?
+                .function("constant")
         }
     }
 }
@@ -314,7 +319,11 @@ fn read_as_value_type(
         &format!("vec4f(coverage(computed({})))", read.arguments()?),
     )?;
     let drawn = composer
-        .add_part(&format!("{coverage}\n{drawn}"), &[("computed", called)])?
+        .add_part(
+            &format!("{coverage}\n{drawn}"),
+            &[("computed", called)],
+            &NoModules,
+        )?
         .function("drawn")?;
     Ok((drawn, encoding))
 }

@@ -2,7 +2,7 @@ use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
-use crate::wgsl_composer::WgslComposer;
+use crate::wgsl_composer::{NoModules, WgslComposer};
 use slots::{Encoding, Form, LeafType, SlotId, ValueType};
 use utils::{
     Error, Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error,
@@ -155,12 +155,14 @@ fn verify_function(
         .map(|input| {
             let zero = format!("{}()", wgsl_type_of(&input.reads.encoding)?);
             let stub = input.reads.wgsl_function_returning("stub", &zero)?;
-            let stub = composer.add_part(&stub, &[])?.function("stub")?;
+            let stub = composer
+                .add_part(&stub, &[], &NoModules)?
+                .function("stub")?;
             Ok((input.pin.name.as_str(), stub))
         })
         .collect::<Result<Vec<_>>>()?;
     let part = composer
-        .add_part(wgsl, &stubs)
+        .add_part(wgsl, &stubs, &NoModules)
         .context("checking the ValueFunction")?;
     let found = part.find_function(function).ok_or_else(|| {
         user_error!("the code declares no `fn {function}`").fix(format!(

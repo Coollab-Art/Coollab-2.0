@@ -1,12 +1,12 @@
-//! Importing a part's module into the composed one: its own items renamed apart, the prelude's
-//! mapped by name onto the composed module's single copy, every module-level handle remapped.
+//! Copying a part's or an imported module's naga module into the composed one: its own items
+//! renamed apart, the names bound for it (the prelude's, a stub's) mapped onto the composed
+//! module's items, every module-level handle remapped.
 //!
 //! Every naga item, type and expression carrying a handle is destructured in full, so a naga
 //! update adding a field or a variant is a compile error here rather than a reference left
-//! pointing into the part's module. Statements are matched by variant only: their handles are
+//! pointing into the source's module. Statements are matched by variant only: their handles are
 //! their function's expressions, but for a call's function.
 
-use super::PartFunction;
 use naga::diagnostic_filter::DiagnosticFilterNode;
 use naga::proc::NameKey;
 use naga::{
@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use utils::{Error, Result, unsupported_error};
 
 /// A named item of a composed module.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Item {
     Type(Handle<Type>),
     Constant(Handle<Constant>),
@@ -40,7 +40,7 @@ impl Item {
 }
 
 /// The prelude's named items, by name, with their handles in the composed module: the prelude is
-/// the composed module's start, and importing only appends to it. One map holds every kind, since
+/// the composed module's start, and copying only appends to it. One map holds every kind, since
 /// WGSL declares no two module-scope items of one name.
 pub(super) struct PreludeItems(HashMap<String, Item>);
 
@@ -75,28 +75,26 @@ impl PreludeItems {
         self.0.get(name).copied()
     }
 
-    fn item_named(&self, name: &Option<String>) -> Option<Item> {
-        self.item(name.as_deref()?)
+    pub(super) fn items(&self) -> &HashMap<String, Item> {
+        &self.0
     }
 }
 
-/// Imports every item `part` declares beyond the prelude, named `<prefix><name>`, its functions'
-/// arguments and locals too (naga's writer names them before the globals, so one named like a
-/// binding would rename it). A function named as one of `bound_functions` is a stub, its calls
-/// imported as calls to the function bound to its name. Returns the part's own named items, by
-/// the name the part wrote.
-pub(super) fn import_part(
-    part: &Module,
+/// Copies every item `source` declares beyond `bound` - the names it uses, which the prelude or a
+/// stub declares for it - named `<prefix><name>`, its functions' arguments and locals too (naga's
+/// writer names them before the globals, so one named like a binding would rename it). Every use
+/// of a name of `bound` is copied as a use of the item bound to it. Returns the source's own named
+/// items, by the name it wrote.
+pub(super) fn copy_items(
+    source: &Module,
     composed: &mut Module,
-    prelude: &PreludeItems,
-    bound_functions: &[(String, PartFunction)],
+    bound: &HashMap<String, Item>,
     prefix: &str,
 ) -> Result<HashMap<String, Item>> {
-    let mut importer = Importer {
-        part,
+    let mut copier = Copier {
+        source,
         composed,
-        prelude,
-        bound_functions,
+        bound,
         prefix,
         types: HashMap::new(),
         constants: HashMap::new(),
@@ -107,62 +105,54 @@ pub(super) fn import_part(
         diagnostic_filters: HashMap::new(),
     };
     // A predeclared type (`modf`'s result) is found by its key when an expression's type is
-    // resolved, never through a handle the import would follow.
-    for &predeclared in part.special_types.predeclared_types.values() {
-        importer.import_type(predeclared)?;
+    // resolved, never through a handle the copy would follow.
+    for &predeclared in source.special_types.predeclared_types.values() {
+        copier.copy_type(predeclared)?;
     }
 
-    // Only named items are the part's to name; an unnamed one (an array type) is imported by
-    // what refers to it. A named item the prelude declares is the prelude's: the part was parsed
-    // with the prelude after it.
+    // Only named items are the source's to name; an unnamed one (an array type) is copied by
+    // what refers to it.
     let mut own_items = HashMap::new();
     let own = |name: &Option<String>| {
         name.as_ref()
-            .filter(|name| prelude.item(name).is_none() && bound(bound_functions, name).is_none())
+            .filter(|name| !bound.contains_key(*name))
             .cloned()
     };
-    for (handle, ty) in part.types.iter() {
+    for (handle, ty) in source.types.iter() {
         if let Some(name) = own(&ty.name)
-            && importer.predeclared_key(handle).is_none()
+            && copier.predeclared_key(handle).is_none()
         {
-            own_items.insert(name, Item::Type(importer.import_type(handle)?));
+            own_items.insert(name, Item::Type(copier.copy_type(handle)?));
         }
     }
-    for (handle, constant) in part.constants.iter() {
+    for (handle, constant) in source.constants.iter() {
         if let Some(name) = own(&constant.name) {
-            own_items.insert(name, Item::Constant(importer.import_constant(handle)?));
+            own_items.insert(name, Item::Constant(copier.copy_constant(handle)?));
         }
     }
-    for (handle, item) in part.overrides.iter() {
+    for (handle, item) in source.overrides.iter() {
         if let Some(name) = own(&item.name) {
-            own_items.insert(name, Item::Override(importer.import_override(handle)?));
+            own_items.insert(name, Item::Override(copier.copy_override(handle)?));
         }
     }
-    for (handle, global) in part.global_variables.iter() {
+    for (handle, global) in source.global_variables.iter() {
         if let Some(name) = own(&global.name) {
-            own_items.insert(name, Item::Global(importer.import_global(handle)?));
+            own_items.insert(name, Item::Global(copier.copy_global(handle)?));
         }
     }
-    for (handle, function) in part.functions.iter() {
+    for (handle, function) in source.functions.iter() {
         if let Some(name) = own(&function.name) {
-            own_items.insert(name, Item::Function(importer.import_function(handle)?));
+            own_items.insert(name, Item::Function(copier.copy_function(handle)?));
         }
     }
     Ok(own_items)
 }
 
-fn bound(bound_functions: &[(String, PartFunction)], name: &str) -> Option<Handle<Function>> {
-    (bound_functions.iter())
-        .find(|(bound, _)| bound == name)
-        .map(|(_, PartFunction(function))| *function)
-}
-
-/// Imports a part's items into the composed module, each once, and returns its handle there.
-struct Importer<'a> {
-    part: &'a Module,
+/// Copies a source's items into the composed module, each once, and returns its handle there.
+struct Copier<'a> {
+    source: &'a Module,
     composed: &'a mut Module,
-    prelude: &'a PreludeItems,
-    bound_functions: &'a [(String, PartFunction)],
+    bound: &'a HashMap<String, Item>,
     prefix: &'a str,
     types: HashMap<Handle<Type>, Handle<Type>>,
     constants: HashMap<Handle<Constant>, Handle<Constant>>,
@@ -181,49 +171,49 @@ enum Scope {
     Function,
 }
 
-impl<'a> Importer<'a> {
-    fn import_type(&mut self, handle: Handle<Type>) -> Result<Handle<Type>> {
-        if let Some(&imported) = self.types.get(&handle) {
-            return Ok(imported);
+impl<'a> Copier<'a> {
+    fn copy_type(&mut self, handle: Handle<Type>) -> Result<Handle<Type>> {
+        if let Some(&copied) = self.types.get(&handle) {
+            return Ok(copied);
         }
-        let part = self.part;
-        let Type { name, inner } = &part.types[handle];
-        let imported = if let Some(Item::Type(prelude)) = self.prelude.item_named(name) {
-            prelude
+        let source = self.source;
+        let Type { name, inner } = &source.types[handle];
+        let copied = if let Some(Item::Type(bound)) = self.bound_item(name) {
+            bound
         } else if let Some(key) = self.predeclared_key(handle) {
             // A predeclared type (`modf`'s result) keeps its name: the composed module has one per
             // key, shared by the parts.
             match self.composed.special_types.predeclared_types.get(key) {
                 Some(&existing) => existing,
                 None => {
-                    let inner = self.import_type_inner(inner)?;
-                    let imported = self.composed.types.insert(
+                    let inner = self.copy_type_inner(inner)?;
+                    let copied = self.composed.types.insert(
                         Type {
                             name: name.clone(),
                             inner,
                         },
-                        part.types.get_span(handle),
+                        source.types.get_span(handle),
                     );
                     self.composed
                         .special_types
                         .predeclared_types
-                        .insert(key.clone(), imported);
-                    imported
+                        .insert(key.clone(), copied);
+                    copied
                 }
             }
         } else {
             self.verify_no_ray_tracing_or_external_texture(handle)?;
-            let inner = self.import_type_inner(inner)?;
+            let inner = self.copy_type_inner(inner)?;
             self.composed.types.insert(
                 Type {
                     name: self.renamed(name),
                     inner,
                 },
-                part.types.get_span(handle),
+                source.types.get_span(handle),
             )
         };
-        self.types.insert(handle, imported);
-        Ok(imported)
+        self.types.insert(handle, copied);
+        Ok(copied)
     }
 
     fn verify_no_ray_tracing_or_external_texture(&self, handle: Handle<Type>) -> Result<()> {
@@ -234,7 +224,7 @@ impl<'a> Importer<'a> {
             external_texture_params,
             external_texture_transfer_function,
             predeclared_types: _,
-        } = &self.part.special_types;
+        } = &self.source.special_types;
         if [
             ray_desc,
             ray_intersection,
@@ -251,7 +241,7 @@ impl<'a> Importer<'a> {
         Ok(())
     }
 
-    fn import_type_inner(&mut self, inner: &TypeInner) -> Result<TypeInner> {
+    fn copy_type_inner(&mut self, inner: &TypeInner) -> Result<TypeInner> {
         Ok(match inner {
             TypeInner::Scalar(_)
             | TypeInner::Vector { .. }
@@ -264,17 +254,17 @@ impl<'a> Importer<'a> {
             | TypeInner::AccelerationStructure { .. }
             | TypeInner::RayQuery { .. } => inner.clone(),
             TypeInner::Pointer { base, space } => TypeInner::Pointer {
-                base: self.import_type(*base)?,
+                base: self.copy_type(*base)?,
                 space: *space,
             },
             TypeInner::Array { base, size, stride } => TypeInner::Array {
-                base: self.import_type(*base)?,
-                size: self.import_array_size(*size)?,
+                base: self.copy_type(*base)?,
+                size: self.copy_array_size(*size)?,
                 stride: *stride,
             },
             TypeInner::BindingArray { base, size } => TypeInner::BindingArray {
-                base: self.import_type(*base)?,
-                size: self.import_array_size(*size)?,
+                base: self.copy_type(*base)?,
+                size: self.copy_array_size(*size)?,
             },
             TypeInner::Struct { members, span } => TypeInner::Struct {
                 members: members
@@ -288,7 +278,7 @@ impl<'a> Importer<'a> {
                         } = member;
                         Ok(StructMember {
                             name: name.clone(),
-                            ty: self.import_type(*ty)?,
+                            ty: self.copy_type(*ty)?,
                             binding: binding.clone(),
                             offset: *offset,
                         })
@@ -299,67 +289,67 @@ impl<'a> Importer<'a> {
         })
     }
 
-    fn import_array_size(&mut self, size: ArraySize) -> Result<ArraySize> {
+    fn copy_array_size(&mut self, size: ArraySize) -> Result<ArraySize> {
         Ok(match size {
             ArraySize::Constant(_) | ArraySize::Dynamic => size,
-            ArraySize::Pending(item) => ArraySize::Pending(self.import_override(item)?),
+            ArraySize::Pending(item) => ArraySize::Pending(self.copy_override(item)?),
         })
     }
 
-    fn import_constant(&mut self, handle: Handle<Constant>) -> Result<Handle<Constant>> {
-        if let Some(&imported) = self.constants.get(&handle) {
-            return Ok(imported);
+    fn copy_constant(&mut self, handle: Handle<Constant>) -> Result<Handle<Constant>> {
+        if let Some(&copied) = self.constants.get(&handle) {
+            return Ok(copied);
         }
-        let part = self.part;
-        let Constant { name, ty, init } = &part.constants[handle];
-        let imported = match self.prelude.item_named(name) {
-            Some(Item::Constant(prelude)) => prelude,
+        let source = self.source;
+        let Constant { name, ty, init } = &source.constants[handle];
+        let copied = match self.bound_item(name) {
+            Some(Item::Constant(bound)) => bound,
             Some(_) | None => {
                 let constant = Constant {
                     name: self.renamed(name),
-                    ty: self.import_type(*ty)?,
-                    init: self.import_global_expression(*init)?,
+                    ty: self.copy_type(*ty)?,
+                    init: self.copy_global_expression(*init)?,
                 };
                 self.composed
                     .constants
-                    .append(constant, part.constants.get_span(handle))
+                    .append(constant, source.constants.get_span(handle))
             }
         };
-        self.constants.insert(handle, imported);
-        Ok(imported)
+        self.constants.insert(handle, copied);
+        Ok(copied)
     }
 
-    fn import_override(&mut self, handle: Handle<Override>) -> Result<Handle<Override>> {
-        if let Some(&imported) = self.overrides.get(&handle) {
-            return Ok(imported);
+    fn copy_override(&mut self, handle: Handle<Override>) -> Result<Handle<Override>> {
+        if let Some(&copied) = self.overrides.get(&handle) {
+            return Ok(copied);
         }
-        let part = self.part;
-        let Override { name, id, ty, init } = &part.overrides[handle];
-        let imported = match self.prelude.item_named(name) {
-            Some(Item::Override(prelude)) => prelude,
+        let source = self.source;
+        let Override { name, id, ty, init } = &source.overrides[handle];
+        let copied = match self.bound_item(name) {
+            Some(Item::Override(bound)) => bound,
             Some(_) | None => {
                 let item = Override {
                     name: self.renamed(name),
                     id: *id,
-                    ty: self.import_type(*ty)?,
+                    ty: self.copy_type(*ty)?,
                     init: init
-                        .map(|init| self.import_global_expression(init))
+                        .map(|init| self.copy_global_expression(init))
                         .transpose()?,
                 };
                 self.composed
                     .overrides
-                    .append(item, part.overrides.get_span(handle))
+                    .append(item, source.overrides.get_span(handle))
             }
         };
-        self.overrides.insert(handle, imported);
-        Ok(imported)
+        self.overrides.insert(handle, copied);
+        Ok(copied)
     }
 
-    fn import_global(&mut self, handle: Handle<GlobalVariable>) -> Result<Handle<GlobalVariable>> {
-        if let Some(&imported) = self.globals.get(&handle) {
-            return Ok(imported);
+    fn copy_global(&mut self, handle: Handle<GlobalVariable>) -> Result<Handle<GlobalVariable>> {
+        if let Some(&copied) = self.globals.get(&handle) {
+            return Ok(copied);
         }
-        let part = self.part;
+        let source = self.source;
         let GlobalVariable {
             name,
             space,
@@ -367,51 +357,49 @@ impl<'a> Importer<'a> {
             ty,
             init,
             memory_decorations,
-        } = &part.global_variables[handle];
-        let imported = match self.prelude.item_named(name) {
-            Some(Item::Global(prelude)) => prelude,
+        } = &source.global_variables[handle];
+        let copied = match self.bound_item(name) {
+            Some(Item::Global(bound)) => bound,
             Some(_) | None => {
                 let global = GlobalVariable {
                     name: self.renamed(name),
                     space: *space,
                     binding: *binding,
-                    ty: self.import_type(*ty)?,
+                    ty: self.copy_type(*ty)?,
                     init: init
-                        .map(|init| self.import_global_expression(init))
+                        .map(|init| self.copy_global_expression(init))
                         .transpose()?,
                     memory_decorations: *memory_decorations,
                 };
                 self.composed
                     .global_variables
-                    .append(global, part.global_variables.get_span(handle))
+                    .append(global, source.global_variables.get_span(handle))
             }
         };
-        self.globals.insert(handle, imported);
-        Ok(imported)
+        self.globals.insert(handle, copied);
+        Ok(copied)
     }
 
-    fn import_global_expression(
-        &mut self,
-        handle: Handle<Expression>,
-    ) -> Result<Handle<Expression>> {
-        if let Some(&imported) = self.global_expressions.get(&handle) {
-            return Ok(imported);
+    fn copy_global_expression(&mut self, handle: Handle<Expression>) -> Result<Handle<Expression>> {
+        if let Some(&copied) = self.global_expressions.get(&handle) {
+            return Ok(copied);
         }
-        let part = self.part;
-        let expression = self.remap_expression(&part.global_expressions[handle], Scope::Module)?;
-        let imported = self
+        let source = self.source;
+        let expression =
+            self.remap_expression(&source.global_expressions[handle], Scope::Module)?;
+        let copied = self
             .composed
             .global_expressions
-            .append(expression, part.global_expressions.get_span(handle));
-        self.global_expressions.insert(handle, imported);
-        Ok(imported)
+            .append(expression, source.global_expressions.get_span(handle));
+        self.global_expressions.insert(handle, copied);
+        Ok(copied)
     }
 
-    fn import_function(&mut self, handle: Handle<Function>) -> Result<Handle<Function>> {
-        if let Some(&imported) = self.functions.get(&handle) {
-            return Ok(imported);
+    fn copy_function(&mut self, handle: Handle<Function>) -> Result<Handle<Function>> {
+        if let Some(&copied) = self.functions.get(&handle) {
+            return Ok(copied);
         }
-        let part = self.part;
+        let source = self.source;
         let Function {
             name,
             arguments,
@@ -421,14 +409,11 @@ impl<'a> Importer<'a> {
             named_expressions,
             body,
             diagnostic_filter_leaf,
-        } = &part.functions[handle];
-        if let Some(Item::Function(prelude)) = self.prelude.item_named(name) {
-            self.functions.insert(handle, prelude);
-            return Ok(prelude);
-        }
-        if let Some(called) = (name.as_deref()).and_then(|name| bound(self.bound_functions, name)) {
-            self.functions.insert(handle, called);
-            return Ok(called);
+        } = &source.functions[handle];
+        // A stub's calls are calls of the function bound to its name.
+        if let Some(Item::Function(bound)) = self.bound_item(name) {
+            self.functions.insert(handle, bound);
+            return Ok(bound);
         }
 
         let arguments = arguments
@@ -436,7 +421,7 @@ impl<'a> Importer<'a> {
             .map(|FunctionArgument { name, ty, binding }| {
                 Ok(FunctionArgument {
                     name: self.renamed(name),
-                    ty: self.import_type(*ty)?,
+                    ty: self.copy_type(*ty)?,
                     binding: binding.clone(),
                 })
             })
@@ -445,24 +430,24 @@ impl<'a> Importer<'a> {
             .as_ref()
             .map(|FunctionResult { ty, binding }| {
                 Ok::<_, Error>(FunctionResult {
-                    ty: self.import_type(*ty)?,
+                    ty: self.copy_type(*ty)?,
                     binding: binding.clone(),
                 })
             })
             .transpose()?;
-        let mut imported_locals = Arena::new();
+        let mut copied_locals = Arena::new();
         for (local, LocalVariable { name, ty, init }) in local_variables.iter() {
             let local_variable = LocalVariable {
                 name: self.renamed(name),
-                ty: self.import_type(*ty)?,
+                ty: self.copy_type(*ty)?,
                 init: *init,
             };
-            imported_locals.append(local_variable, local_variables.get_span(local));
+            copied_locals.append(local_variable, local_variables.get_span(local));
         }
-        let mut imported_expressions = Arena::new();
+        let mut copied_expressions = Arena::new();
         for (expression_handle, expression) in expressions.iter() {
             let expression = self.remap_expression(expression, Scope::Function)?;
-            imported_expressions.append(expression, expressions.get_span(expression_handle));
+            copied_expressions.append(expression, expressions.get_span(expression_handle));
         }
         let mut body = body.clone();
         self.remap_block(&mut body)?;
@@ -471,46 +456,46 @@ impl<'a> Importer<'a> {
             name: self.renamed(name),
             arguments,
             result,
-            local_variables: imported_locals,
-            expressions: imported_expressions,
+            local_variables: copied_locals,
+            expressions: copied_expressions,
             named_expressions: named_expressions
                 .iter()
                 .map(|(expression, name)| (*expression, self.prefixed(name)))
                 .collect(),
             body,
             diagnostic_filter_leaf: diagnostic_filter_leaf
-                .map(|filter| self.import_diagnostic_filter(filter))
+                .map(|filter| self.copy_diagnostic_filter(filter))
                 .transpose()?,
         };
-        let imported = self
+        let copied = self
             .composed
             .functions
-            .append(function, part.functions.get_span(handle));
-        self.functions.insert(handle, imported);
-        Ok(imported)
+            .append(function, source.functions.get_span(handle));
+        self.functions.insert(handle, copied);
+        Ok(copied)
     }
 
-    fn import_diagnostic_filter(
+    fn copy_diagnostic_filter(
         &mut self,
         handle: Handle<DiagnosticFilterNode>,
     ) -> Result<Handle<DiagnosticFilterNode>> {
-        if let Some(&imported) = self.diagnostic_filters.get(&handle) {
-            return Ok(imported);
+        if let Some(&copied) = self.diagnostic_filters.get(&handle) {
+            return Ok(copied);
         }
-        let part = self.part;
-        let DiagnosticFilterNode { inner, parent } = &part.diagnostic_filters[handle];
+        let source = self.source;
+        let DiagnosticFilterNode { inner, parent } = &source.diagnostic_filters[handle];
         let node = DiagnosticFilterNode {
             inner: inner.clone(),
             parent: parent
-                .map(|parent| self.import_diagnostic_filter(parent))
+                .map(|parent| self.copy_diagnostic_filter(parent))
                 .transpose()?,
         };
-        let imported = self
+        let copied = self
             .composed
             .diagnostic_filters
-            .append(node, part.diagnostic_filters.get_span(handle));
-        self.diagnostic_filters.insert(handle, imported);
-        Ok(imported)
+            .append(node, source.diagnostic_filters.get_span(handle));
+        self.diagnostic_filters.insert(handle, copied);
+        Ok(copied)
     }
 
     /// Only a call names a module-level item; every other handle in a statement is one of its
@@ -522,7 +507,7 @@ impl<'a> Importer<'a> {
                     function,
                     arguments: _,
                     result: _,
-                } => *function = self.import_function(*function)?,
+                } => *function = self.copy_function(*function)?,
                 Statement::Block(inner) => self.remap_block(inner)?,
                 Statement::If {
                     condition: _,
@@ -576,16 +561,16 @@ impl<'a> Importer<'a> {
             | Expression::LocalVariable(_)
             | Expression::RayQueryProceedResult
             | Expression::SubgroupBallotResult => {}
-            Expression::Constant(constant) => *constant = self.import_constant(*constant)?,
-            Expression::Override(item) => *item = self.import_override(*item)?,
+            Expression::Constant(constant) => *constant = self.copy_constant(*constant)?,
+            Expression::Override(item) => *item = self.copy_override(*item)?,
             Expression::ZeroValue(ty)
             | Expression::AtomicResult { ty, comparison: _ }
             | Expression::WorkGroupUniformLoadResult { ty }
-            | Expression::SubgroupOperationResult { ty } => *ty = self.import_type(*ty)?,
-            Expression::GlobalVariable(global) => *global = self.import_global(*global)?,
-            Expression::CallResult(function) => *function = self.import_function(*function)?,
+            | Expression::SubgroupOperationResult { ty } => *ty = self.copy_type(*ty)?,
+            Expression::GlobalVariable(global) => *global = self.copy_global(*global)?,
+            Expression::CallResult(function) => *function = self.copy_function(*function)?,
             Expression::Compose { ty, components } => {
-                *ty = self.import_type(*ty)?;
+                *ty = self.copy_type(*ty)?;
                 for component in components {
                     self.remap_operand(component, scope)?;
                 }
@@ -721,7 +706,7 @@ impl<'a> Importer<'a> {
 
     fn remap_operand(&mut self, operand: &mut Handle<Expression>, scope: Scope) -> Result<()> {
         match scope {
-            Scope::Module => *operand = self.import_global_expression(*operand)?,
+            Scope::Module => *operand = self.copy_global_expression(*operand)?,
             Scope::Function => {}
         }
         Ok(())
@@ -746,9 +731,13 @@ impl<'a> Importer<'a> {
         format!("{}{name}", self.prefix)
     }
 
+    fn bound_item(&self, name: &Option<String>) -> Option<Item> {
+        self.bound.get(name.as_deref()?).copied()
+    }
+
     fn predeclared_key(&self, handle: Handle<Type>) -> Option<&'a PredeclaredType> {
-        let part = self.part;
-        (part.special_types.predeclared_types.iter())
+        let source = self.source;
+        (source.special_types.predeclared_types.iter())
             .find_map(|(key, predeclared)| (*predeclared == handle).then_some(key))
     }
 }
