@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use utils::{Result, first_duplicate, user_error};
 
-/// What a leaf's values are a function of, never how they are stored: the
-/// runtime derives its `Storage` from it. See `306-Function Types.md`.
+/// What a leaf's values are a function of, never how they are stored. See
+/// `306-Function Types.md`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Form {
     /// One value.

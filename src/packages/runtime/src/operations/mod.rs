@@ -36,7 +36,6 @@ mod operation;
 mod pin;
 pub mod prelude;
 mod state;
-mod storage;
 mod table;
 mod text;
 mod typed_value;
