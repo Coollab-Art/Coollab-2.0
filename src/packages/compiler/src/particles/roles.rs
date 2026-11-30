@@ -89,28 +89,31 @@ pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
     }
 }
 
-/// The encoding a shader reads a column of `kind` playing `role` in, in `dimension`: the role's
-/// own, for a column of its ValueType - converted into its storage where it is bound - or a
+/// The encoding a shader reads a column of `value_type` playing `role` in, in `dimension`: the
+/// role's own, for a column of its ValueType - converted into its storage where it is bound - or a
 /// Number's, for a column of numbers playing a role a number stands for, as the role holds it (an
 /// opacity, an age or a lifetime in seconds, a 2D rotation in radians): what a CSV's column of
 /// them is. `None` for a column that cannot play it.
 pub(super) fn column_read_encoding(
-    kind: ValueType,
+    value_type: ValueType,
     role: ElementRole,
     dimension: Dimension,
 ) -> Option<Encoding> {
-    read_encoding_of_column(kind, role_encoding(role, dimension))
+    read_encoding_of_column(value_type, role_encoding(role, dimension))
 }
 
-/// The encoding a shader reads a column of `kind` standing for elements of `element` in: `element`,
-/// for a column of its ValueType - converted into it where it is bound - or a Number's, for a
-/// column of numbers standing for what a number is as it is (`Encoding::holds_plain_numbers`).
-/// `None` for a column that cannot stand for it.
-pub(super) fn read_encoding_of_column(kind: ValueType, element: Encoding) -> Option<Encoding> {
-    if kind == element.value_type() {
+/// The encoding a shader reads a column of `value_type` standing for elements of `element` in:
+/// `element`, for a column of its ValueType - converted into it where it is bound - or a Number's,
+/// for a column of numbers standing for what a number is as it is
+/// (`Encoding::holds_plain_numbers`). `None` for a column that cannot stand for it.
+pub(super) fn read_encoding_of_column(
+    value_type: ValueType,
+    element: Encoding,
+) -> Option<Encoding> {
+    if value_type == element.value_type() {
         return Some(element);
     }
-    (kind == ValueType::Number && element.holds_plain_numbers())
+    (value_type == ValueType::Number && element.holds_plain_numbers())
         .then_some(Encoding::Number(FloatWidth::F32))
 }
 

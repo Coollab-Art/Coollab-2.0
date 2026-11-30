@@ -99,10 +99,10 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
     })
 }
 
-fn column(id: &str, kind: ValueType) -> Result<Member> {
+fn column(id: &str, value_type: ValueType) -> Result<Member> {
     Ok(Member::deducing_role(
         SlotId::new(id)?,
-        SlotType::column_of(kind),
+        SlotType::column_of(value_type),
     ))
 }
 

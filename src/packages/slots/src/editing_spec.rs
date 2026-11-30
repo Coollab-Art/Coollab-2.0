@@ -131,17 +131,17 @@ impl EditingSpec {
     /// How fast a drag goes: the declared speed, else the display range
     /// crossed in [`CM_TO_CROSS_A_RANGE`] cm when it has both ends (on a
     /// logarithmic scale, both of one sign and non-zero), else one suiting a
-    /// value of `kind`. Never from the step.
+    /// value of `value_type`. Never from the step.
     // A step snaps to whole multiples or caps the precision: neither says how
     // fast a drag should go.
-    pub fn drag_speed(&self, domain: Option<&Domain>, kind: ValueType) -> DragSpeed {
+    pub fn drag_speed(&self, domain: Option<&Domain>, value_type: ValueType) -> DragSpeed {
         let range = self.display_range(domain).both_ends();
         match self.scale {
             Scale::Linear { drag_speed } => DragSpeed::Linear {
                 per_cm: drag_speed.map(|speed| speed.0).unwrap_or_else(|| {
                     match range.filter(|range| range.max.0 > range.min.0) {
                         Some(range) => (range.max.0 - range.min.0) / CM_TO_CROSS_A_RANGE,
-                        None if kind.is_integer() => 0.25,
+                        None if value_type.is_integer() => 0.25,
                         None => 0.025,
                     }
                 }),

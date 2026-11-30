@@ -288,7 +288,7 @@ fn convert_encodings(graph: &mut IrGraph) -> Result<Vec<Error>> {
 }
 
 /// Feeds each uniform field taking another ValueType than it stores
-/// (`UboField::value_kind`: a shader has no type for a date or an enum, so a
+/// (`UboField::taken_value_type`: a shader has no type for a date or an enum, so a
 /// `vec4` or an `int` stores it) through a conversion to the ValueType it stores.
 /// The uniform write then only narrows a value to its field's width.
 // TODO(Compiler) an op-fusion pass would fold each conversion into the

@@ -342,8 +342,8 @@ pub(crate) fn is_subtype_conversion(produced: &DataType, expected: &DataType) ->
         return false;
     };
     produced != expected
-        && from.single_kind().is_some()
-        && to.single_kind().is_some()
+        && from.single_value_type().is_some()
+        && to.single_value_type().is_some()
         && from.is_optional() == to.is_optional()
         && from.is_subtype_of(to)
 }
@@ -785,7 +785,8 @@ mod tests {
     #[test]
     fn any_image_connects_into_a_pin_reading_any_and_radiance_into_color() {
         use slots::ValueType;
-        let image_of = |kind| DataType::Slot(SlotType::Leaf(LeafType::image(kind).with_alpha()));
+        let image_of =
+            |value_type| DataType::Slot(SlotType::Leaf(LeafType::image(value_type).with_alpha()));
         let address = OutputPinAddress::new(NodeIndex(0));
         let connects_into = |pin_type: DataType, produced: DataType| {
             InputPin::new_typed("a", pin_type)
@@ -793,10 +794,10 @@ mod tests {
                 .is_ok()
         };
 
-        for kind in [ValueType::Color, ValueType::Radiance, ValueType::Vector4] {
+        for value_type in [ValueType::Color, ValueType::Radiance, ValueType::Vector4] {
             assert!(
-                connects_into(DataType::ANY_IMAGE, image_of(kind)),
-                "{kind:?}"
+                connects_into(DataType::ANY_IMAGE, image_of(value_type)),
+                "{value_type:?}"
             );
         }
         assert!(!connects_into(DataType::ANY_IMAGE, DataType::DEPTH_IMAGE));

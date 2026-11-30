@@ -109,18 +109,18 @@ impl Domain {
         self.periodic
     }
 
-    /// How a value of `kind` no wire brings comes into it: wrapped round a
+    /// How a value of `value_type` no wire brings comes into it: wrapped round a
     /// cycle, clamped otherwise ([`DomainFit::default_for`]). Errors on a
-    /// domain holding no value of `kind`.
-    pub fn default_fit(&self, kind: ValueType) -> Result<ResolvedDomainFit> {
-        ResolvedDomainFit::new(DomainFit::default_for(self), self, kind)
+    /// domain holding no value of `value_type`.
+    pub fn default_fit(&self, value_type: ValueType) -> Result<ResolvedDomainFit> {
+        ResolvedDomainFit::new(DomainFit::default_for(self), self, value_type)
     }
 
-    /// The values a slot of `kind` can hold when it declares no domain, or
+    /// The values a slot of `value_type` can hold when it declares no domain, or
     /// `None` for a ValueType with no domain at all: only the numeric ValueTypes have
     /// one. Some carry a restriction in themselves (`Normalized` in [0, 1]).
-    pub fn of_kind(kind: &ValueType) -> Option<Self> {
-        match kind {
+    pub fn of_value_type(value_type: &ValueType) -> Option<Self> {
+        match value_type {
             ValueType::Normalized => Some(Self::UNIT),
             ValueType::Index => Some(Self {
                 min: Bound::inclusive(0.0),
@@ -352,11 +352,14 @@ mod tests {
 
     #[test]
     fn only_numeric_kinds_have_a_domain() {
-        assert_eq!(Domain::of_kind(&ValueType::Number), Some(Domain::UNBOUNDED));
         assert_eq!(
-            Domain::of_kind(&ValueType::Normalized),
+            Domain::of_value_type(&ValueType::Number),
+            Some(Domain::UNBOUNDED)
+        );
+        assert_eq!(
+            Domain::of_value_type(&ValueType::Normalized),
             Some(inclusive(0.0, 1.0))
         );
-        assert_eq!(Domain::of_kind(&ValueType::Text), None);
+        assert_eq!(Domain::of_value_type(&ValueType::Text), None);
     }
 }

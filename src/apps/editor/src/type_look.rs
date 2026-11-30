@@ -86,7 +86,7 @@ impl Family {
                 let follows = match &output.contract.content {
                     OutputContent::SameAs(same_as) => Some(&same_as.input),
                     OutputContent::ColumnsAdded(added) => Some(&added.base.input),
-                    OutputContent::KindOf(kind_of) => Some(&kind_of.input),
+                    OutputContent::ValueTypeOf(value_type_of) => Some(&value_type_of.input),
                     OutputContent::Leaf(_) | OutputContent::Bundle(_) => None,
                 };
                 (Side::Output, &output.contract.id, follows)
@@ -150,8 +150,8 @@ fn pin_shape(slot_type: &SlotType) -> PinShape {
 fn pin_dots(slot_type: &SlotType) -> u8 {
     // TODO(Editor) the four-component and matrix ValueTypes show no dimension
     // yet: rare on a user's graph.
-    (slot_type.single_kind())
-        .and_then(|kind| kind.component_count())
+    (slot_type.single_value_type())
+        .and_then(|value_type| value_type.component_count())
         .filter(|count| *count <= 3)
         .unwrap_or(0)
 }
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn a_type_s_family_is_what_it_is_for() {
-        let single = |kind| SlotType::Leaf(LeafType::single(kind));
+        let single = |value_type| SlotType::Leaf(LeafType::single(value_type));
         let image = SlotType::Leaf(LeafType::image(ValueType::Number));
         assert_eq!(Family::of(&image), Family::Images);
         assert_eq!(Family::of(&single(ValueType::Color)), Family::Images);

@@ -144,7 +144,7 @@ impl HirFullscreenPass {
             self.interface.declare_ubo_field(
                 &mut self.inputs,
                 &field.name,
-                field.value_kind,
+                field.taken_value_type,
                 field.encoding,
                 field.role,
             )?;
@@ -698,7 +698,10 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 _ => None,
             })
             .unwrap();
-        assert_eq!(constant_encoding(&executable, conversion.target.from), floats);
+        assert_eq!(
+            constant_encoding(&executable, conversion.target.from),
+            floats
+        );
     }
 
     /// An image of one ValueType bound where a pass reads another is our wiring

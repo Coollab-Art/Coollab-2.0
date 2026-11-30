@@ -26,7 +26,7 @@ impl Table {
         }
         if let Some(value) = table_wide
             .iter()
-            .find(|value| value.slot_type.single_kind().is_none())
+            .find(|value| value.slot_type.single_value_type().is_none())
         {
             return Err(user_error!(
                 "`{}`, a value of a whole Table, is not a single value",
@@ -122,7 +122,7 @@ impl TryFrom<Bundle> for Table {
 }
 
 fn is_table_member(member: &Member) -> bool {
-    member.slot_type.column_type().is_some() || member.slot_type.single_kind().is_some()
+    member.slot_type.column_type().is_some() || member.slot_type.single_value_type().is_some()
 }
 
 impl SlotType {
@@ -167,12 +167,12 @@ impl LeafType {
             } else {
                 Encoding::SRGB_F64_OPAQUE
             }),
-            kind @ (ValueType::Radiance
+            value_type @ (ValueType::Radiance
             | ValueType::Normalized
             | ValueType::TimePoint
             | ValueType::Duration
             | ValueType::Date
-            | ValueType::Event) => Err(unsupported_error!("a Table's column of {kind:?}")),
+            | ValueType::Event) => Err(unsupported_error!("a Table's column of {value_type:?}")),
             _ => self
                 .value_encoding()
                 .with_context(|| format!("a Table's column of {:?}", self.value_type())),
@@ -185,12 +185,12 @@ impl LeafType {
     // TODO(Slots) every ValueType `Encoding::of_cpu_value` holds, once what asks
     // this (a Table's column, a CSV) supports it.
     pub fn value_encoding(&self) -> Result<Encoding> {
-        let kind = *self.value_type();
+        let value_type = *self.value_type();
         let held = || {
-            Encoding::of_cpu_value(kind)
-                .with_internal_context(|| format!("a value of {kind:?} holds no encoding"))
+            Encoding::of_cpu_value(value_type)
+                .with_internal_context(|| format!("a value of {value_type:?} holds no encoding"))
         };
-        let encoding = match kind {
+        let encoding = match value_type {
             ValueType::Color | ValueType::Radiance => return held(),
             ValueType::Normalized
             | ValueType::TimePoint
@@ -207,7 +207,7 @@ impl LeafType {
             | ValueType::Vector4
             | ValueType::Direction2D
             | ValueType::Direction3D => held()?,
-            kind => return Err(unsupported_error!("a single value of {kind:?}")),
+            value_type => return Err(unsupported_error!("a single value of {value_type:?}")),
         };
         if self.wrappers().with_alpha {
             Err(unsupported_error!(

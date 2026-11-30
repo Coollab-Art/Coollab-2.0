@@ -229,7 +229,7 @@ impl Role {
         let Some(leaf) = slot_type.as_leaf() else {
             return false;
         };
-        let single = |kind: ValueType| slot_type.single_kind() == Some(&kind);
+        let single = |value_type: ValueType| slot_type.single_value_type() == Some(&value_type);
         match self {
             Role::Inherited(role) => role
                 .slot_type()

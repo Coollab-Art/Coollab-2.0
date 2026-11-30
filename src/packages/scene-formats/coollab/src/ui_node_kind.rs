@@ -233,7 +233,7 @@ pub struct ValueDeclaration {
 
 /// The colour ValueType of what a graph's image Output gives
 /// (`OutputDeclaration::interface_slot`).
-pub enum ShownKind<'a> {
+pub enum ShownValueType<'a> {
     /// Whatever its graph is placed with.
     Fixed(ValueType),
     /// The ValueType the generic image input is bound to: that of what is wired
@@ -670,7 +670,7 @@ impl InputDeclaration {
 impl OutputDeclaration {
     /// The output it declares in its graph's interface, an image of the
     /// colour ValueType `shown` says, its ValueType declared otherwise.
-    pub fn interface_slot(&self, shown: Option<ShownKind>) -> Result<OutputSlot> {
+    pub fn interface_slot(&self, shown: Option<ShownValueType>) -> Result<OutputSlot> {
         let mut slot = self.interface_slot_without_part(shown)?;
         if let Some(part) = self.archetype_part {
             slot.contract.role = Some(Role::Archetype(part));
@@ -679,17 +679,17 @@ impl OutputDeclaration {
     }
 
     /// [`Self::interface_slot`], playing no part of its graph's archetype.
-    fn interface_slot_without_part(&self, shown: Option<ShownKind>) -> Result<OutputSlot> {
+    fn interface_slot_without_part(&self, shown: Option<ShownValueType>) -> Result<OutputSlot> {
         let Some(shown) = shown else {
             return output_slot(self.id.clone(), &self.label, &self.slot_type);
         };
         let leaf = leaf_type(&self.slot_type)?;
         let mut slot = match shown {
-            ShownKind::Fixed(kind) => {
-                let slot_type = LeafType::new(kind, leaf.form().clone(), leaf.wrappers())?;
+            ShownValueType::Fixed(value_type) => {
+                let slot_type = LeafType::new(value_type, leaf.form().clone(), leaf.wrappers())?;
                 return output_slot(self.id.clone(), &self.label, &SlotType::Leaf(slot_type));
             }
-            ShownKind::Of(input) => OutputSlot::new(OutputSlotContract::kind_of(
+            ShownValueType::Of(input) => OutputSlot::new(OutputSlotContract::value_type_of(
                 self.id.clone(),
                 input,
                 leaf.clone(),
@@ -702,7 +702,7 @@ impl OutputDeclaration {
     /// The colour ValueType it shows with `wired` wired into it, as its pin binds
     /// it (`Interface::bind`): `None` for an output of no image of any
     /// colour, or one wired what it does not take.
-    pub fn shown_kind(&self, wired: Option<SlotType>) -> Option<ValueType> {
+    pub fn shown_value_type(&self, wired: Option<SlotType>) -> Option<ValueType> {
         let pin = self.ui_node_pin().ok()?;
         if !pin.contract.generic {
             return None;
@@ -822,11 +822,11 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
     let values = value_types();
     let mut entries: Vec<IntrinsicUiNodeEntry> = values
         .iter()
-        .map(|(kind, slot_type)| IntrinsicUiNodeEntry {
-            id: format!("value.{}", kind.id()),
-            name: kind.label().to_owned(),
+        .map(|(value_type, slot_type)| IntrinsicUiNodeEntry {
+            id: format!("value.{}", value_type.id()),
+            name: value_type.label().to_owned(),
             kind: UiNodeKind::Value(ValueDeclaration {
-                label: kind.label().to_owned(),
+                label: value_type.label().to_owned(),
                 slot_type: slot_type.clone(),
                 editing_spec: EditingSpec::default(),
             }),
@@ -835,11 +835,11 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
     let value_inputs = values
         .iter()
         // "Date Input" is the inherited one: the date the scene is shown at.
-        .filter(|(kind, _)| *kind != ValueType::Date)
-        .map(|(kind, slot_type)| (Some(*kind), slot_type.clone()))
+        .filter(|(value_type, _)| *value_type != ValueType::Date)
+        .map(|(value_type, slot_type)| (Some(*value_type), slot_type.clone()))
         .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
-    for (kind, slot_type) in value_inputs {
-        let (id, label) = type_id_and_label(kind);
+    for (value_type, slot_type) in value_inputs {
+        let (id, label) = type_id_and_label(value_type);
         entries.push(IntrinsicUiNodeEntry {
             id: format!("input.{id}"),
             name: format!("{label} Input"),
@@ -865,10 +865,10 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
     }
     let outputs = values
         .iter()
-        .map(|(kind, slot_type)| (Some(*kind), slot_type.clone()))
+        .map(|(value_type, slot_type)| (Some(*value_type), slot_type.clone()))
         .chain(std::iter::once((None, SlotType::RADIANCE_IMAGE)));
-    for (kind, slot_type) in outputs {
-        let (id, label) = type_id_and_label(kind);
+    for (value_type, slot_type) in outputs {
+        let (id, label) = type_id_and_label(value_type);
         entries.push(IntrinsicUiNodeEntry {
             id: format!("output.{id}"),
             name: format!("{label} Output"),
@@ -908,11 +908,10 @@ pub fn inherited_input_name(role: &InheritedRole) -> String {
     format!("{} Input", role.label())
 }
 
-/// The id and the label of the value type `kind`, or of an image for
-/// `None`.
-fn type_id_and_label(kind: Option<ValueType>) -> (&'static str, &'static str) {
-    match kind {
-        Some(kind) => (kind.id(), kind.label()),
+/// The id and the label of `value_type`, or of an image for `None`.
+fn type_id_and_label(value_type: Option<ValueType>) -> (&'static str, &'static str) {
+    match value_type {
+        Some(value_type) => (value_type.id(), value_type.label()),
         None => ("image", "Image"),
     }
 }
@@ -922,15 +921,15 @@ fn type_id_and_label(kind: Option<ValueType>) -> (&'static str, &'static str) {
 /// with its alpha.
 fn value_types() -> Vec<(ValueType, SlotType)> {
     ValueType::iter()
-        .filter_map(|kind| {
-            let leaf = LeafType::single(kind);
+        .filter_map(|value_type| {
+            let leaf = LeafType::single(value_type);
             [leaf.clone(), leaf.with_alpha()]
                 .into_iter()
                 .find_map(|leaf| {
                     leaf.value_encoding().ok()?;
                     let slot_type = SlotType::Leaf(leaf);
                     DataType::Slot(slot_type.clone()).default_value()?;
-                    Some((kind, slot_type))
+                    Some((value_type, slot_type))
                 })
         })
         .collect()
@@ -991,8 +990,8 @@ pub(crate) fn image_working_encoding(leaf: &LeafType) -> Result<Encoding> {
         ValueType::Radiance => Ok(Encoding::working_radiance(leaf.working_alpha())),
         ValueType::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F16)),
         ValueType::Number => Ok(Encoding::Number(FloatWidth::F16)),
-        kind => Err(unsupported_error!(
-            "an image of {kind:?} in a float encoding"
+        value_type => Err(unsupported_error!(
+            "an image of {value_type:?} in a float encoding"
         )),
     }
 }

@@ -62,7 +62,7 @@ impl InputSlot {
     pub fn domain(&self) -> Option<Domain> {
         let leaf = self.contract.leaf()?;
         leaf.domain
-            .or_else(|| Domain::of_kind(leaf.slot_type.value_type()))
+            .or_else(|| Domain::of_value_type(leaf.slot_type.value_type()))
     }
 
     /// `value` brought into its domain as a value no wire brings is

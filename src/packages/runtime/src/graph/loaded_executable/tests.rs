@@ -608,7 +608,9 @@ fn two_outputs_of_one_op_key_their_readers_apart() {
     };
     let mut runtime = Runtime::new_headless().unwrap();
     for _ in 0..3 {
-        let mut simulation = runtime.instantiate(executable_of(function.clone())).unwrap();
+        let mut simulation = runtime
+            .instantiate(executable_of(function.clone()))
+            .unwrap();
         step(&mut runtime, &mut simulation);
         let outputs = runtime
             .render::<Await>(&simulation, &roles_at(size()), None)

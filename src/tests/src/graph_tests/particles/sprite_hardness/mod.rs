@@ -36,10 +36,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 
 /// `CSV` parsed into a Table, its columns playing the roles they are named after, and its type.
 fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
-    let column = |role: ElementRole, kind| -> Result<Member> {
+    let column = |role: ElementRole, value_type| -> Result<Member> {
         Ok(Member {
             id: role.slot_id(),
-            slot_type: SlotType::column_of(kind),
+            slot_type: SlotType::column_of(value_type),
             role: Some(Role::Element(role)),
         })
     };

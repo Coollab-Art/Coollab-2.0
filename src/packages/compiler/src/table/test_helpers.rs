@@ -9,10 +9,10 @@ use slots::{
 };
 use std::sync::Arc;
 
-pub(super) fn column(id: &str, kind: ValueType) -> Member {
+pub(super) fn column(id: &str, value_type: ValueType) -> Member {
     Member {
         id: SlotId::new(id).unwrap(),
-        slot_type: SlotType::column_of(kind),
+        slot_type: SlotType::column_of(value_type),
         role: None,
     }
 }

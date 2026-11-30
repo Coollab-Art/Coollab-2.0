@@ -63,13 +63,13 @@ pub enum RowsLocation<Location> {
     },
 }
 
-/// A column as its author declares it: its contract, a buffer of `kind`
+/// A column as its author declares it: its contract, a buffer of `value_type`
 /// playing `role`, and what only the UI reads.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ColumnDeclaration {
     pub id: SlotId,
-    pub kind: ValueType,
-    /// A colour's, `Some` once normalized ([`ColumnAlpha::for_kind`]); `None`
+    pub value_type: ValueType,
+    /// A colour's, `Some` once normalized ([`ColumnAlpha::for_value_type`]); `None`
     /// for any other ValueType, and for a colour written without one, read as
     /// opaque.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,7 +86,7 @@ pub struct ColumnDeclaration {
 
 /// The ValueTypes a column can be declared as, each of which a CSV holds
 /// (`LeafType::column_encoding`).
-pub const COLUMN_KINDS: [ValueType; 8] = [
+pub const COLUMN_VALUE_TYPES: [ValueType; 8] = [
     ValueType::Number,
     ValueType::Integer,
     ValueType::Text,
@@ -109,21 +109,24 @@ pub enum ColumnAlpha {
 }
 
 impl ColumnAlpha {
-    /// The alpha a column of `kind` declared with `declared` has: a colour's,
+    /// The alpha a column of `value_type` declared with `declared` has: a colour's,
     /// opaque when it declares none; none for any other ValueType.
-    pub fn for_kind(kind: ValueType, declared: Option<ColumnAlpha>) -> Option<ColumnAlpha> {
-        match kind {
+    pub fn for_value_type(
+        value_type: ValueType,
+        declared: Option<ColumnAlpha>,
+    ) -> Option<ColumnAlpha> {
+        match value_type {
             ValueType::Color => Some(declared.unwrap_or(ColumnAlpha::Opaque)),
             _ => None,
         }
     }
 }
 
-/// A column's type: a List of `kind`, its alpha beside it when straight. A
+/// A column's type: a List of `value_type`, its alpha beside it when straight. A
 /// colour declaring none is opaque; an alpha on another ValueType is no type a
 /// column holds (`LeafType::column_encoding` errs).
-pub fn column_type(kind: ValueType, alpha: Option<ColumnAlpha>) -> LeafType {
-    let column = LeafType::list(kind);
+pub fn column_type(value_type: ValueType, alpha: Option<ColumnAlpha>) -> LeafType {
+    let column = LeafType::list(value_type);
     match alpha {
         Some(ColumnAlpha::Straight) => column.with_alpha(),
         Some(ColumnAlpha::Opaque) | None => column,
@@ -186,20 +189,20 @@ impl<Location> TableSource<Location> {
 }
 
 impl ColumnDeclaration {
-    /// A column of `kind` playing the role its id names (`Member::role_named_by`: a `position`
-    /// column plays Position), labelled by its id.
-    pub fn new(id: SlotId, kind: ValueType) -> Self {
+    /// A column of `value_type` playing the role its id names (`Member::role_named_by`: a
+    /// `position` column plays Position), labelled by its id.
+    pub fn new(id: SlotId, value_type: ValueType) -> Self {
         Self {
             role: Member::role_named_by(&id),
             id,
-            kind,
-            alpha: ColumnAlpha::for_kind(kind, None),
+            value_type,
+            alpha: ColumnAlpha::for_value_type(value_type, None),
             label: None,
         }
     }
 
     pub fn column_type(&self) -> LeafType {
-        column_type(self.kind, self.alpha)
+        column_type(self.value_type, self.alpha)
     }
 
     /// Errs on a ValueType a table column can't hold yet.
@@ -259,7 +262,7 @@ impl FileFormat for TableSource<FileOnDisk> {
 }
 
 impl SceneFormat for TableSource<FileOnDisk> {
-    /// A column of a ValueType a table can't hold (none of `COLUMN_KINDS`, from a
+    /// A column of a ValueType a table can't hold (none of `COLUMN_VALUE_TYPES`, from a
     /// project written by hand) is left out, with a warning: the others still
     /// load.
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
@@ -383,7 +386,7 @@ mod tests {
     #[test]
     fn a_colour_column_stores_the_alpha_it_declares() {
         let stored_alpha = |alpha| {
-            let declared = ColumnAlpha::for_kind(ValueType::Color, alpha);
+            let declared = ColumnAlpha::for_value_type(ValueType::Color, alpha);
             let encoding = column_type(ValueType::Color, declared)
                 .column_encoding()
                 .unwrap();
@@ -408,7 +411,7 @@ mod tests {
     #[test]
     fn an_alpha_on_another_kind_is_refused() {
         assert_eq!(
-            ColumnAlpha::for_kind(ValueType::Number, Some(ColumnAlpha::Straight)),
+            ColumnAlpha::for_value_type(ValueType::Number, Some(ColumnAlpha::Straight)),
             None
         );
         let typed = column_type(ValueType::Number, Some(ColumnAlpha::Straight));
@@ -429,7 +432,7 @@ mod tests {
     #[test]
     fn a_column_of_a_kind_no_csv_holds_is_left_out_with_a_warning() {
         let mut declared = columns("word,weight\nstar,1\n");
-        declared[0].kind = ValueType::Radiance;
+        declared[0].value_type = ValueType::Radiance;
         assert_eq!(column_ids(&source(declared)), (vec!["weight".into()], 1));
     }
 

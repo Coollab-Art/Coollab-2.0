@@ -280,7 +280,7 @@ macro_rules! declaration_of {
 // TODO(Color) a slot without alpha, of values or of images, plugs nothing
 // with alpha until a wire drops it (an `OpConvert` whose alpha step is
 // `AlphaRemoval::Drop`), or a value without alpha of its own.
-macro_rules! value_kind_data_type {
+macro_rules! value_type_data_type {
     (Color) => {
         DataType::Slot(SlotType::Leaf(LeafType::of_with_alpha(
             ValueType::Color,
@@ -426,16 +426,16 @@ macro_rules! define_pin_data_types {
             pub const GLYPH_INFO_MAP: DataType = DataType::plumbing(Plumbing::GlyphInfoMap);
             pub const COUNT: DataType = DataType::plumbing(Plumbing::Count);
             pastey::paste! {
-                $( pub const [<$variant:snake:upper>]: DataType = value_kind_data_type!($variant); )*
+                $( pub const [<$variant:snake:upper>]: DataType = value_type_data_type!($variant); )*
             }
 
             pub const fn plumbing(kind: Plumbing) -> DataType {
                 DataType::Plumbing { kind, optional: false }
             }
 
-            /// A column of `kind` (`SlotType::column_of`).
-            pub const fn column_of(kind: ValueType) -> DataType {
-                DataType::Slot(SlotType::column_of(kind))
+            /// A column of `value_type` (`SlotType::column_of`).
+            pub const fn column_of(value_type: ValueType) -> DataType {
+                DataType::Slot(SlotType::column_of(value_type))
             }
 
             /// Whether a producer of `self` feeds a pin of `target` with
@@ -533,12 +533,12 @@ macro_rules! define_pin_data_types {
             /// The data type of a concrete `Value`, for typing `Constant` sources.
             pub fn of_value(value: &slots::prelude::Value) -> DataType {
                 match value {
-                    $( slots::prelude::Value::$variant(..) => value_kind_data_type!($variant), )*
+                    $( slots::prelude::Value::$variant(..) => value_type_data_type!($variant), )*
                 }
             }
 
             /// What a pin of this type starts at when nothing says otherwise
-            /// (`Value::default_of_kind`). `None` for the non-value data types
+            /// (`Value::default_of_value_type`). `None` for the non-value data types
             /// (Image, Buffer, Sampler, ...), which no `Value` - and therefore
             /// no entry of the value store - can ever drive, and for `Enum`,
             /// whose options are unknowable from the bare `DataType` - only a
@@ -546,8 +546,8 @@ macro_rules! define_pin_data_types {
             /// (`PinKind::editable_default`). See `133-ISF Inputs as Boundary Ports.md`.
             pub fn default_value(&self) -> Option<Value> {
                 $(
-                    if *self == value_kind_data_type!($variant) {
-                        return Value::default_of_kind(ValueType::$variant);
+                    if *self == value_type_data_type!($variant) {
+                        return Value::default_of_value_type(ValueType::$variant);
                     }
                 )*
                 // Every non-value data type, present and future, is not value-drivable.

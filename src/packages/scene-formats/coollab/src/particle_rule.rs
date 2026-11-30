@@ -187,14 +187,14 @@ fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_
         return Ok(input);
     };
     let family = family.to_owned();
-    let Some(kind) = value_type_in_dimension(&family, dimension)? else {
+    let Some(value_type) = value_type_in_dimension(&family, dimension)? else {
         return Ok(input);
     };
     if let Some(slot_kind) = input.pointer_mut("/type/kind") {
-        *slot_kind = serde_json::to_value(kind).internal_context("naming a kind")?;
+        *slot_kind = serde_json::to_value(value_type).internal_context("naming a ValueType")?;
     }
     // A 3D direction's frame, which a 2D one has not.
-    if kind == ValueType::Direction2D
+    if value_type == ValueType::Direction2D
         && let Some(declaration) = input.as_object_mut()
     {
         declaration.remove("space");
@@ -344,11 +344,11 @@ fn force(p: ForceIn) -> ForceOut {
         let toward = |dimension| rule.inputs(dimension).unwrap()[1].clone();
         let (flat, deep) = (toward(Dimension::Two), toward(Dimension::Three));
         assert_eq!(
-            flat.contract.slot_type().single_kind(),
+            flat.contract.slot_type().single_value_type(),
             Some(&ValueType::Direction2D)
         );
         assert_eq!(
-            deep.contract.slot_type().single_kind(),
+            deep.contract.slot_type().single_value_type(),
             Some(&ValueType::Direction3D)
         );
         let components = |input: &InputSlot| {

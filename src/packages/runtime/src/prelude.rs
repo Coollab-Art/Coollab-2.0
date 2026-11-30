@@ -4,9 +4,9 @@ pub use crate::gpu::cache_store::{
     BufferSpec, CacheStore, Handover, Holding, PooledBuffer, PooledHandle, PooledTexture,
     Retention, Taken, TextureSpec, padded_buffer_size,
 };
+pub use crate::gpu::encoding_conversion::EncodingConversion;
 pub use crate::gpu::frame_encoder::FrameEncoder;
 pub use crate::gpu::mipmap_pipeline::max_mip_levels;
-pub use crate::gpu::encoding_conversion::EncodingConversion;
 pub use crate::gpu::texel_conversion::{ColorClamp, TexelConversion, TexelReading};
 pub use crate::gpu::texture_blitter::BlitSettings;
 pub use crate::gpu::wgpu_context::{GpuDevice, WgpuContext};

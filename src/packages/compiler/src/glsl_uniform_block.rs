@@ -80,8 +80,8 @@ pub struct GlslUniformBlock {
 pub struct GlslUniformField {
     pub name: String,
     /// What `producer` makes, which the compiler converts to `encoding`'s
-    /// ValueType when they differ (`UboField::value_kind`).
-    pub value_kind: ValueType,
+    /// ValueType when they differ (`UboField::taken_value_type`).
+    pub taken_value_type: ValueType,
     pub encoding: Encoding,
     pub role: Option<Role>,
     pub producer: OutputPin<TypedAtConstruction>,
@@ -105,9 +105,9 @@ impl GlslUniformBlock {
     ) -> Result<()> {
         let producer = producer.into_output_pin();
         let data_type = producer.data_type();
-        let value_kind = *data_type
+        let taken_value_type = *data_type
             .as_slot()
-            .and_then(SlotType::single_kind)
+            .and_then(SlotType::single_value_type)
             .with_internal_context(|| {
                 format!(
                     "the uniform field '{name}' is fed a {data_type:?}, which is no single value"
@@ -116,7 +116,7 @@ impl GlslUniformBlock {
         self.declarations += &format!("{} {name};\n", glsl_type_of(encoding)?);
         self.fields.push(GlslUniformField {
             name: name.to_owned(),
-            value_kind,
+            taken_value_type,
             encoding,
             role,
             producer,
@@ -131,7 +131,12 @@ impl GlslUniformBlock {
         self.fields
             .into_iter()
             .map(|field| {
-                layout.declare_field(&field.name, field.value_kind, field.encoding, field.role)?;
+                layout.declare_field(
+                    &field.name,
+                    field.taken_value_type,
+                    field.encoding,
+                    field.role,
+                )?;
                 Ok((field.name, field.producer))
             })
             .collect()

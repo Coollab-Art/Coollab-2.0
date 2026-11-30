@@ -53,7 +53,7 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
     pub fn new(value: &'a mut T) -> Self {
         Self {
             value,
-            speed: EditingSpec::default().drag_speed(None, kind_of::<T>()),
+            speed: EditingSpec::default().drag_speed(None, value_type_of::<T>()),
             range: SoftRange::default(),
             domain: None,
             identity: None,
@@ -106,7 +106,7 @@ impl<'a, T: Numeric> NumberWidget<'a, T> {
 }
 
 /// The ValueType a number of `T` is fitted and dragged as.
-fn kind_of<T: Numeric>() -> ValueType {
+fn value_type_of<T: Numeric>() -> ValueType {
     if T::INTEGRAL {
         ValueType::Integer
     } else {
@@ -167,7 +167,7 @@ struct Field<'w, 'a, T: Numeric> {
 
 impl<'w, 'a, T: Numeric> Field<'w, 'a, T> {
     fn new(widget: &'w NumberWidget<'a, T>) -> Self {
-        let fit = (widget.domain.as_ref()).map(|domain| domain.default_fit(kind_of::<T>()));
+        let fit = (widget.domain.as_ref()).map(|domain| domain.default_fit(value_type_of::<T>()));
         let (fit, unfit) = match fit.transpose() {
             Ok(fit) => (fit, None),
             Err(error) => (None, Some(error)),

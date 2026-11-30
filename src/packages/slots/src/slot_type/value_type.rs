@@ -151,7 +151,7 @@ impl ValueType {
 
     /// The ValueTypes with a [`crate::Domain`], which alone may be infinite.
     pub fn is_numeric(&self) -> bool {
-        crate::Domain::of_kind(self).is_some()
+        crate::Domain::of_value_type(self).is_some()
     }
 
     /// `Color` or `Radiance`: what a colour encoding stores.
@@ -223,7 +223,7 @@ impl ValueType {
     pub fn held_as(self) -> ValueType {
         match self {
             ValueType::Index => ValueType::Integer,
-            kind => kind,
+            value_type => value_type,
         }
     }
 
@@ -292,12 +292,12 @@ impl ValueType {
     }
 }
 
-/// The ValueTypes `kind` converts into with a single sensible reading: a value kept
+/// The ValueTypes `value_type` converts into with a single sensible reading: a value kept
 /// (`Integer` into `Number`), a greyscale read as grey (`Number` into
 /// `Color`), a `Color` read as `Radiance` (1 is the reference white), a
 /// meaningful vector read as a generic one.
-fn supertypes(kind: ValueType) -> &'static [ValueType] {
-    match kind {
+fn supertypes(value_type: ValueType) -> &'static [ValueType] {
+    match value_type {
         ValueType::Index => &[ValueType::Integer],
         // False 0, true 1: black or white once a colour (`292-Bool Wires.md`).
         ValueType::Integer | ValueType::Bool => &[ValueType::Number],

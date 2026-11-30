@@ -167,7 +167,7 @@ mod tests {
             outputs: vec![OutputSlot::new(blurred)],
             functions: Vec::new(),
         };
-        let bound_kind = |file: &str| {
+        let bound_value_type = |file: &str| {
             let source = ImageSource {
                 image: FileOnDisk {
                     path: file.into(),
@@ -180,7 +180,7 @@ mod tests {
             let bound = blur.outputs[0].contract.bound_type(&bound_types).unwrap();
             *bound.as_leaf().unwrap().value_type()
         };
-        assert_eq!(bound_kind("photo.png"), ValueType::Color);
-        assert_eq!(bound_kind("sky.exr"), ValueType::Radiance);
+        assert_eq!(bound_value_type("photo.png"), ValueType::Color);
+        assert_eq!(bound_value_type("sky.exr"), ValueType::Radiance);
     }
 }

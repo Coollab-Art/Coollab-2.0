@@ -1,7 +1,7 @@
 use super::{
     ALPHA, COLUMN_ORDER, COLUMNS, KIND, NAME, ORIGIN, ROLE, ROW_ORDER, ROWS, SCENES, SOURCE,
-    SceneFields, SourceFields, TABLE_SCENE, child_list, child_map, from_loro, new_scene, scene,
-    to_loro, write_fields,
+    SceneFields, SourceFields, TABLE_SCENE, VALUE_TYPE, child_list, child_map, from_loro,
+    new_scene, scene, to_loro, write_fields,
 };
 use crate::document::{Origin, SceneId};
 use loro::{LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
@@ -15,13 +15,13 @@ use utils::{OptionExt, Result, ResultExt};
 
 /// The fields of a column [`set_column`] writes, each on its own, which an
 /// undo keeps a teammate's change to.
-pub(super) const COLUMN_FIELDS: [&str; 4] = [NAME, KIND, ALPHA, ROLE];
+pub(super) const COLUMN_FIELDS: [&str; 4] = [NAME, VALUE_TYPE, ALPHA, ROLE];
 
 /// A column of an authored table, as its map holds it: its id is its key.
 #[derive(Serialize, Deserialize)]
 pub(super) struct ColumnFields {
     name: String,
-    kind: ValueType,
+    value_type: ValueType,
     /// A colour's: a column written without one reads as opaque.
     alpha: Option<ColumnAlpha>,
     role: Option<Role>,
@@ -32,7 +32,7 @@ impl ColumnFields {
     fn of(column: &Column) -> Self {
         Self {
             name: column.name.clone(),
-            kind: column.kind,
+            value_type: column.value_type,
             alpha: column.alpha,
             role: column.role.clone(),
             creation_rank: column.creation_rank,
@@ -147,7 +147,7 @@ pub(in crate::document) fn set_column(
         .with_internal_context(|| format!("column {} is not in table {scene}", column.id))?;
     let values: [LoroValue; 4] = [
         column.name.as_str().into(),
-        to_loro(&column.kind)?,
+        to_loro(&column.value_type)?,
         to_loro(&column.alpha)?,
         to_loro(&column.role)?,
     ];
@@ -289,7 +289,7 @@ pub(super) fn authored_table(
                 Ok(Column {
                     id: key.parse()?,
                     name: fields.name,
-                    kind: fields.kind,
+                    value_type: fields.value_type,
                     alpha: fields.alpha,
                     role: fields.role,
                     creation_rank: fields.creation_rank,

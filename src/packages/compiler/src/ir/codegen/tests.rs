@@ -1501,14 +1501,14 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
             UboField {
                 name: "a".to_owned(),
                 offset: 0,
-                value_kind: ValueType::Number,
+                taken_value_type: ValueType::Number,
                 encoding: Encoding::Number(FloatWidth::F32),
                 role: None,
             },
             UboField {
                 name: "b".to_owned(),
                 offset: 16,
-                value_kind: ValueType::Vector4,
+                taken_value_type: ValueType::Vector4,
                 encoding: Encoding::Vector4(FloatWidth::F32),
                 role: None,
             },
@@ -1567,7 +1567,7 @@ fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
         fields: vec![UboField {
             name: "date".to_owned(),
             offset: 0,
-            value_kind: ValueType::Vector4,
+            taken_value_type: ValueType::Vector4,
             encoding: Encoding::Vector4(FloatWidth::F32),
             role: None,
         }],

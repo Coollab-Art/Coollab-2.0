@@ -1,6 +1,6 @@
 use super::{
-    BundleContract, Condition, InputContent, InputSlotContract, KindOf, LeafInput, LeafOutput,
-    OutputContent, OutputSlotContract, SameAsInput, Signature,
+    BundleContract, Condition, InputContent, InputSlotContract, LeafInput, LeafOutput,
+    OutputContent, OutputSlotContract, SameAsInput, Signature, ValueTypeOf,
 };
 use crate::{
     Accepts, AlphaEncoding, AlphaRemoval, ColorProduces, ConvertedInto, Domain, Encoding,
@@ -44,13 +44,13 @@ impl Signature {
             InputContent::Leaf(leaf) => {
                 // "Any colour" accepts what it declares when bound to a
                 // `Color`, its `Radiance` part checked on its own.
-                let accepted_kind = if input.generic {
+                let accepted_value_type = if input.generic {
                     verify_any_colour(leaf)?;
                     &ValueType::Color
                 } else {
                     leaf.slot_type.value_type()
                 };
-                self.verify_accepts(leaf, accepted_kind)?;
+                self.verify_accepts(leaf, accepted_value_type)?;
                 self.verify_same_encoding_as(leaf)?;
                 verify_domain(&slot_type, leaf.domain.as_ref())?;
                 verify_options(&slot_type, &leaf.options)?;
@@ -92,7 +92,7 @@ impl Signature {
                         member.content,
                         OutputContent::SameAs(_)
                             | OutputContent::ColumnsAdded(_)
-                            | OutputContent::KindOf(_)
+                            | OutputContent::ValueTypeOf(_)
                     ) {
                         return Err(user_error!(
                             "the member `{}` is what an input received: only a whole output is",
@@ -120,7 +120,9 @@ impl Signature {
                     ));
                 }
             }
-            OutputContent::KindOf(kind_of) => self.verify_kind_of(kind_of)?,
+            OutputContent::ValueTypeOf(value_type_of) => {
+                self.verify_value_type_of(value_type_of)?
+            }
         }
         if let Some(role) = &output.role {
             self.verify_role(&slot_type, role, Side::Output)?;
@@ -128,21 +130,21 @@ impl Signature {
         Ok(())
     }
 
-    /// What `input` accepts holds `kind`, its ValueType (or the `Color`
+    /// What `input` accepts holds `value_type`, its ValueType (or the `Color`
     /// "any colour" may be bound to), accepts something, reads only inputs
     /// that exist, and stores an alpha exactly for a type with one.
-    fn verify_accepts(&self, input: &LeafInput, kind: &ValueType) -> Result<()> {
+    fn verify_accepts(&self, input: &LeafInput, value_type: &ValueType) -> Result<()> {
         let colors = match &input.accepts {
             Accepts::Any => return Ok(()),
             Accepts::List(list) => {
-                verify_encodings(kind, list)?;
+                verify_encodings(value_type, list)?;
                 verify_unsigned(list, input.domain.as_ref())?;
                 return verify_alpha(&input.slot_type, list.iter().filter_map(Encoding::alpha));
             }
             Accepts::Color(colors) => colors,
         };
-        if !kind.is_color() {
-            return Err(user_error!("a {kind:?} accepts no colour parts"));
+        if !value_type.is_color() {
+            return Err(user_error!("a {value_type:?} accepts no colour parts"));
         }
         if colors.color.is_none() && colors.radiance.is_none() {
             return Err(user_error!("it accepts colours of neither kind"));
@@ -159,9 +161,9 @@ impl Signature {
                 "it drops the alpha of what it reads, but accepts no colour without alpha"
             ));
         }
-        match input.accepts.listed(kind) {
+        match input.accepts.listed(value_type) {
             Some(listed) if listed.is_empty() => Err(user_error!(
-                "none of the colour encodings it lists can hold a {kind:?}"
+                "none of the colour encodings it lists can hold a {value_type:?}"
             )
             .fix("list a float width, or sRGB in 8 bits")),
             Some(_) | None => Ok(()),
@@ -194,22 +196,24 @@ impl Signature {
         Ok(())
     }
 
-    /// What `kind_of` gives is an image of `Radiance` until bound, of the
+    /// What `value_type_of` gives is an image of `Radiance` until bound, of the
     /// ValueType of a generic input of one colour.
-    fn verify_kind_of(&self, kind_of: &KindOf) -> Result<()> {
-        if *kind_of.declared.value_type() != ValueType::Radiance || !kind_of.declared.is_image() {
+    fn verify_value_type_of(&self, value_type_of: &ValueTypeOf) -> Result<()> {
+        if *value_type_of.declared.value_type() != ValueType::Radiance
+            || !value_type_of.declared.is_image()
+        {
             return Err(user_error!(
                 "it is of the colour kind of `{}`, but declared a {}",
-                kind_of.input,
-                SlotType::Leaf(kind_of.declared.clone())
+                value_type_of.input,
+                SlotType::Leaf(value_type_of.declared.clone())
             )
             .fix("declare it an image of `Radiance`"));
         }
-        match self.input(&kind_of.input) {
+        match self.input(&value_type_of.input) {
             Some(input) if input.generic && input.leaf().is_some() => Ok(()),
             Some(_) | None => Err(user_error!(
                 "it is of the colour kind of `{}`, which is no generic colour input",
-                kind_of.input
+                value_type_of.input
             )),
         }
     }
@@ -219,9 +223,9 @@ impl Signature {
         let Some(shared) = &input.same_encoding_as else {
             return Ok(());
         };
-        let kind = input.slot_type.value_type();
+        let value_type = input.slot_type.value_type();
         match self.input(shared).and_then(InputSlotContract::leaf) {
-            Some(other) if other.slot_type.value_type() == kind => Ok(()),
+            Some(other) if other.slot_type.value_type() == value_type => Ok(()),
             Some(_) => Err(user_error!(
                 "it shares its encoding with `{shared}`, of another kind"
             )),
@@ -234,20 +238,20 @@ impl Signature {
     /// What `output` produces holds its ValueType, reads only inputs that exist,
     /// and stores an alpha exactly for a type with one.
     fn verify_produces(&self, output: &LeafOutput) -> Result<()> {
-        let kind = output.slot_type.value_type();
+        let value_type = output.slot_type.value_type();
         match &output.produces {
             Produces::Fixed(encoding) => {
                 let encodings = std::slice::from_ref(encoding);
-                verify_encodings(kind, encodings)?;
+                verify_encodings(value_type, encodings)?;
                 verify_unsigned(encodings, output.domain.as_ref())?;
                 verify_alpha(&output.slot_type, encoding.alpha())
             }
             Produces::SameAs(slot) | Produces::NamedBy(slot) => self.verify_reads_inputs([slot]),
             Produces::AtRuntime => Ok(()),
             Produces::Join(joined) => {
-                if !matches!(kind, ValueType::Color) {
+                if !matches!(value_type, ValueType::Color) {
                     return Err(user_error!(
-                        "a {kind:?} joins no encodings: only `Color`s join"
+                        "a {value_type:?} joins no encodings: only `Color`s join"
                     ));
                 }
                 if joined.is_empty() {
@@ -261,8 +265,8 @@ impl Signature {
                 alpha,
                 storage,
             }) => {
-                if !kind.is_color() {
-                    return Err(user_error!("a {kind:?} produces no colour parts"));
+                if !value_type.is_color() {
+                    return Err(user_error!("a {value_type:?} produces no colour parts"));
                 }
                 if let Produced::Fixed(alpha) = alpha {
                     verify_alpha(&output.slot_type, Some(*alpha))?;
@@ -391,8 +395,8 @@ impl Signature {
                 "it is used depending on `{controlling}`, which is not an input"
             ));
         };
-        let target_kind = target.slot_type().single_kind().copied();
-        match (target_kind, options) {
+        let target_value_type = target.slot_type().single_value_type().copied();
+        match (target_value_type, options) {
             (Some(ValueType::Bool), None) => Ok(()),
             (Some(ValueType::Enum), Some(options)) => {
                 let declared = target
@@ -494,12 +498,15 @@ fn verify_bundle_member(member: &InputSlotContract) -> Result<()> {
     Ok(())
 }
 
-fn verify_encodings(kind: &ValueType, declared: &[Encoding]) -> Result<()> {
+fn verify_encodings(value_type: &ValueType, declared: &[Encoding]) -> Result<()> {
     if declared.is_empty() {
         return Err(user_error!("it lists no encoding").fix("list the encodings it accepts"));
     }
-    match declared.iter().find(|encoding| !encoding.stores(kind)) {
-        Some(foreign) => Err(user_error!("{foreign:?} does not store a {kind:?}")),
+    match declared
+        .iter()
+        .find(|encoding| !encoding.stores(value_type))
+    {
+        Some(foreign) => Err(user_error!("{foreign:?} does not store a {value_type:?}")),
         None => Ok(()),
     }
 }
@@ -568,13 +575,13 @@ fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
     let Some(domain) = domain else {
         return Ok(());
     };
-    let of_kind = slot_type
+    let value_type_domain = slot_type
         .as_leaf()
-        .and_then(|leaf| Domain::of_kind(leaf.value_type()));
-    let Some(of_kind) = of_kind else {
+        .and_then(|leaf| Domain::of_value_type(leaf.value_type()));
+    let Some(value_type_domain) = value_type_domain else {
         return Err(user_error!("a {slot_type:?} has no domain"));
     };
-    if !of_kind.contains(domain) {
+    if !value_type_domain.contains(domain) {
         return Err(user_error!(
             "its domain reaches outside what a {slot_type:?} holds"
         ));

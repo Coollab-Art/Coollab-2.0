@@ -104,10 +104,10 @@ mod tests {
     use crate::test_utils::codegen_blocking;
     use slots::{Member, SlotId, SlotType, ValueType};
 
-    fn column(id: &str, kind: ValueType) -> Member {
+    fn column(id: &str, value_type: ValueType) -> Member {
         Member {
             id: SlotId::new(id).unwrap(),
-            slot_type: SlotType::column_of(kind),
+            slot_type: SlotType::column_of(value_type),
             role: None,
         }
     }

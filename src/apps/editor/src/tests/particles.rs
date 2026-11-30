@@ -1156,7 +1156,7 @@ fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId
         .run_command(table::AddColumn {
             scene: Some(table),
             name: "at".to_owned(),
-            kind: ValueType::Vector2,
+            value_type: ValueType::Vector2,
             alpha: None,
         })
         .unwrap();
@@ -1165,7 +1165,7 @@ fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId
             scene: table,
             column: SlotId::new("at").unwrap(),
             name: "at".to_owned(),
-            kind: ValueType::Vector2,
+            value_type: ValueType::Vector2,
             alpha: None,
             role: Some(slots::Role::Element(ElementRole::Position)),
         })

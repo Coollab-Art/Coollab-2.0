@@ -17,7 +17,7 @@ use runtime::operations::{bool_cell_text, parse_bool_cell};
 use slots::{ElementRole, Role, SlotId, ValueType};
 use std::str::FromStr;
 use strum::IntoEnumIterator;
-use table::{AuthoredTable, COLUMN_KINDS, Column, ColumnAlpha};
+use table::{AuthoredTable, COLUMN_VALUE_TYPES, Column, ColumnAlpha};
 
 pub fn show_table_tab(
     ui: &mut Ui,
@@ -118,26 +118,30 @@ fn show_header(
     commands: &mut CommandQueue,
 ) {
     let set_column =
-        |name: String, kind: ValueType, role: Option<Role>| table_commands::SetColumn {
+        |name: String, value_type: ValueType, role: Option<Role>| table_commands::SetColumn {
             scene,
             column: slot_id.clone(),
             name,
-            kind,
+            value_type,
             // Only a colour has alpha: retyped, a column drops it.
-            alpha: ColumnAlpha::for_kind(kind, column.alpha),
+            alpha: ColumnAlpha::for_value_type(value_type, column.alpha),
             role,
         };
     ui.menu_button(&column.name, |ui| {
         if let Some(name) = show_rename(ui, column, slot_id) {
-            commands.push(set_column(name, column.kind, column.role.clone()));
+            commands.push(set_column(name, column.value_type, column.role.clone()));
         }
         ui.separator();
-        if let Some(kind) = show_kind_choice(ui, column) {
-            commands.push(set_column(column.name.clone(), kind, column.role.clone()));
+        if let Some(value_type) = show_value_type_choice(ui, column) {
+            commands.push(set_column(
+                column.name.clone(),
+                value_type,
+                column.role.clone(),
+            ));
         }
         ui.separator();
         if let Some(role) = show_role_choice(ui, column) {
-            commands.push(set_column(column.name.clone(), column.kind, role));
+            commands.push(set_column(column.name.clone(), column.value_type, role));
         }
         ui.separator();
         if ui.button("Remove the column").clicked() {
@@ -178,12 +182,16 @@ fn show_rename(ui: &mut Ui, column: &Column, slot_id: &SlotId) -> Option<String>
 }
 
 /// A choice of the column's ValueType: the ValueType picked, when it changed.
-fn show_kind_choice(ui: &mut Ui, column: &Column) -> Option<ValueType> {
+fn show_value_type_choice(ui: &mut Ui, column: &Column) -> Option<ValueType> {
     ui.label("Type");
     let mut picked = None;
-    for kind in COLUMN_KINDS {
-        if ui.radio(column.kind == kind, format!("{kind:?}")).clicked() && column.kind != kind {
-            picked = Some(kind);
+    for value_type in COLUMN_VALUE_TYPES {
+        if ui
+            .radio(column.value_type == value_type, format!("{value_type:?}"))
+            .clicked()
+            && column.value_type != value_type
+        {
+            picked = Some(value_type);
         }
     }
     picked
@@ -228,7 +236,7 @@ fn show_cell(
         column: slot_id.clone(),
         text,
     };
-    let (response, edited): (Response, Option<String>) = match column.kind {
+    let (response, edited): (Response, Option<String>) = match column.value_type {
         ValueType::Number => drag_cell::<f64>(ui, text),
         ValueType::Integer => drag_cell::<i64>(ui, text),
         ValueType::Bool => bool_cell(ui, text),

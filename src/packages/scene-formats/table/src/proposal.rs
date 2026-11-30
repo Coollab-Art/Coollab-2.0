@@ -60,14 +60,14 @@ pub(crate) fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
             Some(_) => {}
             None => {
                 // A CSV of no row is all numbers.
-                let kind = match (is_numeric.get(position), is_bool.get(position)) {
+                let value_type = match (is_numeric.get(position), is_bool.get(position)) {
                     (Some(true), _) => ValueType::Number,
                     (_, Some(true)) => ValueType::Bool,
                     (Some(false) | None, Some(false) | None) => ValueType::Text,
                 };
                 columns.push(ColumnDeclaration {
                     label: (header != id.as_str()).then(|| header.clone()),
-                    ..ColumnDeclaration::new(id, kind)
+                    ..ColumnDeclaration::new(id, value_type)
                 });
             }
         }
@@ -164,7 +164,7 @@ fn stem_of(header: &str) -> &str {
 fn declaration(id: SlotId, label: &str, encoding: &Encoding) -> ColumnDeclaration {
     ColumnDeclaration {
         // A CSV holds straight colours, as a picker shows them.
-        alpha: ColumnAlpha::for_kind(
+        alpha: ColumnAlpha::for_value_type(
             encoding.value_type(),
             encoding.has_alpha().then_some(ColumnAlpha::Straight),
         ),
@@ -186,12 +186,16 @@ mod tests {
     fn shapes(csv: &str) -> Vec<(String, ValueType, Option<ColumnAlpha>)> {
         columns(csv)
             .into_iter()
-            .map(|column| (column.id.to_string(), column.kind, column.alpha))
+            .map(|column| (column.id.to_string(), column.value_type, column.alpha))
             .collect()
     }
 
-    fn shape(id: &str, kind: ValueType) -> (String, ValueType, Option<ColumnAlpha>) {
-        (id.to_owned(), kind, ColumnAlpha::for_kind(kind, None))
+    fn shape(id: &str, value_type: ValueType) -> (String, ValueType, Option<ColumnAlpha>) {
+        (
+            id.to_owned(),
+            value_type,
+            ColumnAlpha::for_value_type(value_type, None),
+        )
     }
 
     #[test]
@@ -213,21 +217,24 @@ mod tests {
 
     #[test]
     fn a_column_is_a_number_only_when_every_cell_is_one() {
-        let kinds: Vec<ValueType> = columns("word,weight,mixed\nstar,1.5,2\nwars,-3,n/a\n")
+        let value_types: Vec<ValueType> = columns("word,weight,mixed\nstar,1.5,2\nwars,-3,n/a\n")
             .into_iter()
-            .map(|column| column.kind)
+            .map(|column| column.value_type)
             .collect();
-        assert_eq!(kinds, [ValueType::Text, ValueType::Number, ValueType::Text]);
+        assert_eq!(
+            value_types,
+            [ValueType::Text, ValueType::Number, ValueType::Text]
+        );
     }
 
     /// What a spreadsheet writes, `TRUE`, reads as a truth value too.
     #[test]
     fn a_column_is_a_bool_only_when_every_cell_is_true_or_false() {
-        let kinds: Vec<ValueType> = columns("shown,mixed\ntrue,true\nFALSE,1\n")
+        let value_types: Vec<ValueType> = columns("shown,mixed\ntrue,true\nFALSE,1\n")
             .into_iter()
-            .map(|column| column.kind)
+            .map(|column| column.value_type)
             .collect();
-        assert_eq!(kinds, [ValueType::Bool, ValueType::Text]);
+        assert_eq!(value_types, [ValueType::Bool, ValueType::Text]);
     }
 
     #[test]

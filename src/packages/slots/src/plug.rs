@@ -211,7 +211,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         .end
         .domain
         .copied()
-        .or_else(|| Domain::of_kind(to_type.value_type()))
+        .or_else(|| Domain::of_value_type(to_type.value_type()))
         .filter(|target| !target.contains(&source_range(from_type, from.domain)));
     Plug::Allowed(Offer::new(
         kind,
@@ -261,7 +261,7 @@ fn plug_as_is(from: &SlotType, to: &SlotType) -> Plug {
 fn source_range(slot_type: &LeafType, declared: Option<&Domain>) -> Domain {
     declared
         .copied()
-        .or_else(|| Domain::of_kind(slot_type.value_type()))
+        .or_else(|| Domain::of_value_type(slot_type.value_type()))
         .unwrap_or(Domain::UNBOUNDED)
 }
 
@@ -325,8 +325,8 @@ mod tests {
         RadianceToColor, Rounding, TimeUnit, TruthThreshold, WireReading,
     };
 
-    fn single(kind: ValueType) -> SlotType {
-        SlotType::single(kind)
+    fn single(value_type: ValueType) -> SlotType {
+        SlotType::single(value_type)
     }
 
     fn plugged(from: ValueType, to: ValueType) -> Plug {
@@ -578,7 +578,7 @@ mod tests {
 
     #[test]
     fn an_optional_needs_its_absence_handled_only_when_the_rest_plugs() {
-        let optional = |kind| single(kind).optional();
+        let optional = |value_type| single(value_type).optional();
         assert_eq!(
             plug(
                 PlugEnd::new(&optional(ValueType::Number)),
@@ -599,7 +599,7 @@ mod tests {
     /// is refused rather than let through to fail when compiled.
     #[test]
     fn a_column_or_a_bundle_plugs_only_as_it_is() {
-        let column = |kind| SlotType::column_of(kind);
+        let column = |value_type| SlotType::column_of(value_type);
         assert_eq!(
             plug(
                 PlugEnd::new(&column(ValueType::Integer)),

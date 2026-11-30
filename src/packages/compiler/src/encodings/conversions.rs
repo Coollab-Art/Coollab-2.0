@@ -97,8 +97,9 @@ pub(super) fn pending_conversion_of(
             return pending_image_conversion(graph, known, from, accepts, pin.name());
         }
         DataType::Slot(SlotType::Leaf(leaf)) => {
-            let produced_kind = declared_kind(&output_spec(&graph.nodes, from)?.data_type);
-            leaf_conversion(&leaf, accepts, pin.name(), produced_kind, || {
+            let produced_value_type =
+                declared_value_type(&output_spec(&graph.nodes, from)?.data_type);
+            leaf_conversion(&leaf, accepts, pin.name(), produced_value_type, || {
                 produced_encoding(graph, known, from)
             })?
         }
@@ -132,10 +133,10 @@ fn pending_image_conversion(
     accepts: &Accepts,
     name: &str,
 ) -> Result<Option<PendingConversion>> {
-    let produced_kind = declared_kind(&output_spec(&graph.nodes, from)?.data_type)
+    let produced_value_type = declared_value_type(&output_spec(&graph.nodes, from)?.data_type)
         .with_internal_context(|| format!("`{name}` reads an image, but is fed none"))?;
     let produced = produced_encoding(graph, known, from)?;
-    let conversion = image_conversion(&produced_kind, accepts, name, produced.as_ref())?;
+    let conversion = image_conversion(&produced_value_type, accepts, name, produced.as_ref())?;
     Ok(conversion.map(|conversion| PendingConversion::new(from, conversion)))
 }
 
@@ -185,11 +186,11 @@ pub(super) fn pending_conversion_to_leader(
     if produced.is_some_and(|produced| produced.holds_as(&agreed)) {
         return Ok(None);
     }
-    let produced_kind =
-        declared_kind(&output_spec(&graph.nodes, from)?.data_type).unwrap_or(agreed.value_type());
+    let produced_value_type = declared_value_type(&output_spec(&graph.nodes, from)?.data_type)
+        .unwrap_or(agreed.value_type());
     let losses = ColorLosses {
         alpha: accepts.alpha_removal(),
-        radiance: radiance_shown_as(accepts, &agreed.value_type(), &produced_kind),
+        radiance: radiance_shown_as(accepts, &agreed.value_type(), &produced_value_type),
     };
     Ok(Some(PendingConversion::new(
         from,
@@ -204,7 +205,7 @@ pub(super) fn pending_conversion_to_leader(
 
 /// The conversion an input of `leaf` accepting `accepts`, named `name`,
 /// needs when it reads an image in an encoding it does not accept
-/// (`image_conversion`), what feeds it declaring images of `produced_kind`
+/// (`image_conversion`), what feeds it declaring images of `produced_value_type`
 /// (`None`: of the input's own) in `produced_encoding`. A colour value
 /// carries no encoding at runtime, so one
 /// asked in another space, or premultiplied, is refused; one asked without
@@ -214,14 +215,14 @@ pub(super) fn leaf_conversion(
     leaf: &LeafType,
     accepts: &Accepts,
     name: &str,
-    produced_kind: Option<ValueType>,
+    produced_value_type: Option<ValueType>,
     produced_encoding: impl FnOnce() -> Result<Option<Encoding>>,
 ) -> Result<Option<ImageConversion>> {
-    let kind = leaf.value_type();
+    let value_type = leaf.value_type();
     match leaf.form() {
         form if form.is_image() => {
             return image_conversion(
-                &produced_kind.unwrap_or(*kind),
+                &produced_value_type.unwrap_or(*value_type),
                 accepts,
                 name,
                 produced_encoding()?.as_ref(),
@@ -232,7 +233,7 @@ pub(super) fn leaf_conversion(
         // then checks.
         Form::List => {
             let produced = produced_encoding()?;
-            return match accepts.conversion(kind, produced.as_ref()) {
+            return match accepts.conversion(value_type, produced.as_ref()) {
                 EncodingConversion::To(target) => Err(unsupported_error!(
                     "converting a buffer of {produced:?} to one of {target:?}, which the input `{name}` reads"
                 )),
@@ -248,12 +249,12 @@ pub(super) fn leaf_conversion(
             ));
         }
     }
-    let held = match kind {
+    let held = match value_type {
         ValueType::Color => ColorValue::ENCODING,
         ValueType::Radiance => RadianceValue::ENCODING,
         _ => return Ok(None),
     };
-    match accepts.conversion(kind, Some(&held)) {
+    match accepts.conversion(value_type, Some(&held)) {
         // A value's width narrows - into [0, 1], into nits - and its alpha is
         // composited over black, at a uniform's write, nowhere else.
         EncodingConversion::To(target)
@@ -278,7 +279,7 @@ pub(super) fn leaf_conversion(
 }
 
 /// The conversion an image input named `name` accepting `accepts` needs when
-/// what arrives - an image its producer declares of `produced_kind`, in
+/// what arrives - an image its producer declares of `produced_value_type`, in
 /// `produced`, `None` when known only at runtime - is not accepted; `None`
 /// when it is. The input reads images of its accepted encodings' ValueType (for a
 /// colour accepted part by part, `ColorAccepts::reads_as` the ValueType its
@@ -287,50 +288,52 @@ pub(super) fn leaf_conversion(
 /// than it is declared. `Radiance` read where `Color` is is shown as the
 /// input declares (`radiance_shown_as`).
 pub(crate) fn image_conversion(
-    produced_kind: &ValueType,
+    produced_value_type: &ValueType,
     accepts: &Accepts,
     name: &str,
     produced: Option<&Encoding>,
 ) -> Result<Option<ImageConversion>> {
     if let Some(produced) = produced
-        && produced_kind.is_color()
+        && produced_value_type.is_color()
         && produced.value_type().is_color()
-        && produced.value_type() != *produced_kind
+        && produced.value_type() != *produced_value_type
     {
         return Err(internal_error!(
-            "the image arriving at `{name}` is declared of {produced_kind:?}, but encoded {produced:?}"
+            "the image arriving at `{name}` is declared of {produced_value_type:?}, but encoded {produced:?}"
         ));
     }
-    let held_kind = produced.map_or(*produced_kind, Encoding::value_type);
-    let kind = match accepts {
+    let held_value_type = produced.map_or(*produced_value_type, Encoding::value_type);
+    let value_type = match accepts {
         Accepts::Any => return Ok(None),
-        Accepts::List(listed) => listed.first().map_or(*produced_kind, Encoding::value_type),
-        Accepts::Color(colors) if held_kind.is_color() => colors.reads_as(held_kind),
+        Accepts::List(listed) => listed
+            .first()
+            .map_or(*produced_value_type, Encoding::value_type),
+        Accepts::Color(colors) if held_value_type.is_color() => colors.reads_as(held_value_type),
         Accepts::Color(_) => ValueType::Color,
     };
     // Known when compiling even where the encoding is not: an image's ValueType
     // is its declared type's.
-    if held_kind != kind && !(held_kind.is_color() && kind.is_color()) {
+    if held_value_type != value_type && !(held_value_type.is_color() && value_type.is_color()) {
         return Err(internal_error!(
-            "the input `{name}` reads images of {kind:?}, but receives one of {held_kind:?}"
+            "the input `{name}` reads images of {value_type:?}, but receives one of {held_value_type:?}"
         ));
     }
-    let radiance_to_color = radiance_shown_as(accepts, &kind, produced_kind);
+    let radiance_to_color = radiance_shown_as(accepts, &value_type, produced_value_type);
     let (target, also_accepted) = if radiance_to_color.is_some() && produced.is_some() {
-        let listed = accepts.listed(&kind).with_internal_context(|| {
+        let listed = accepts.listed(&value_type).with_internal_context(|| {
             format!("the input `{name}` reads `Radiance` whose encoding is another input's")
         })?;
         // What `Radiance` is shown as is in [0, 1]: the first accepted holds
         // it.
         let shown = listed
             .first()
-            .with_internal_context(|| format!("the input `{name}` accepts no {kind:?}"))?;
+            .with_internal_context(|| format!("the input `{name}` accepts no {value_type:?}"))?;
         (target_showing(*shown, radiance_to_color), Vec::new())
     } else {
-        match accepts.conversion(&kind, produced) {
+        match accepts.conversion(&value_type, produced) {
             EncodingConversion::Accepted => return Ok(None),
             EncodingConversion::To(target) => (target, Vec::new()),
-            EncodingConversion::AtRuntime => runtime_target(accepts, kind, name)?,
+            EncodingConversion::AtRuntime => runtime_target(accepts, value_type, name)?,
         }
     };
     let losses = ColorLosses {
@@ -365,7 +368,7 @@ fn overshoot_loss(
     }
 }
 
-/// How an image its producer declares of `produced_kind`, read as `kind` by
+/// How an image its producer declares of `produced_value_type`, read as `value_type` by
 /// an input accepting `accepts`, shows `Radiance` as a `Color`: as the input
 /// declares (`Accepts::radiance_to_color`), exactly where an image declared
 /// `Radiance` is read as a `Color`; `None` elsewhere - a `Color` is never
@@ -373,28 +376,30 @@ fn overshoot_loss(
 /// holds (`TexelSteps::between` errs on one that does not).
 fn radiance_shown_as(
     accepts: &Accepts,
-    kind: &ValueType,
-    produced_kind: &ValueType,
+    value_type: &ValueType,
+    produced_value_type: &ValueType,
 ) -> Option<RadianceToColor> {
-    let shows_radiance = *kind == ValueType::Color && *produced_kind == ValueType::Radiance;
+    let shows_radiance =
+        *value_type == ValueType::Color && *produced_value_type == ValueType::Radiance;
     shows_radiance.then(|| accepts.radiance_to_color())
 }
 
 /// What an image known only at runtime, arriving at an input named `name`
-/// reading `kind` as `accepts` says, is converted to
+/// reading `value_type` as `accepts` says, is converted to
 /// (`Accepts::best_target`), and the other encodings it passes through as.
 fn runtime_target(
     accepts: &Accepts,
-    kind: ValueType,
+    value_type: ValueType,
     name: &str,
 ) -> Result<(Encoding, Vec<Encoding>)> {
-    let Some(mut accepted) = accepts.listed(&kind) else {
+    let Some(mut accepted) = accepts.listed(&value_type) else {
         return Err(unsupported_error!(
             "an input whose encoding is another input's"
         ));
     };
-    let best = Accepts::best_target(&accepted, None)
-        .with_internal_context(|| format!("the input `{name}` accepts no {kind:?} encoding"))?;
+    let best = Accepts::best_target(&accepted, None).with_internal_context(|| {
+        format!("the input `{name}` accepts no {value_type:?} encoding")
+    })?;
     accepted.retain(|encoding| *encoding != best);
     Ok((best, accepted))
 }
@@ -461,6 +466,6 @@ impl PendingConversion {
 }
 
 /// The ValueType of the images `data_type` declares; `None` for anything else.
-pub(super) fn declared_kind(data_type: &DataType) -> Option<ValueType> {
+pub(super) fn declared_value_type(data_type: &DataType) -> Option<ValueType> {
     image_leaf_type(data_type).map(|leaf| *leaf.value_type())
 }

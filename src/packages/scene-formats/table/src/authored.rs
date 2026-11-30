@@ -39,8 +39,8 @@ pub struct Column {
     /// when read ([`AuthoredTable::slot_ids`]), never renamed.
     pub name: String,
     #[schemars(with = "String")]
-    pub kind: ValueType,
-    /// A colour's, `Some` once normalized ([`ColumnAlpha::for_kind`]); `None`
+    pub value_type: ValueType,
+    /// A colour's, `Some` once normalized ([`ColumnAlpha::for_value_type`]); `None`
     /// for any other ValueType, and for a colour written without one, read as
     /// opaque.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -65,11 +65,11 @@ pub struct Row {
 impl Column {
     /// A column named `name` by the user, playing the role its name names, as an import's
     /// column does ([`ColumnDeclaration::new`]), its alpha normalized to its ValueType
-    /// ([`ColumnAlpha::for_kind`]).
+    /// ([`ColumnAlpha::for_value_type`]).
     pub fn new(
         id: ColumnId,
         name: String,
-        kind: ValueType,
+        value_type: ValueType,
         alpha: Option<ColumnAlpha>,
         creation_rank: u64,
     ) -> Self {
@@ -77,14 +77,14 @@ impl Column {
             role: Member::role_named_by(&SlotId::normalized_from(&name)),
             id,
             name,
-            kind,
-            alpha: ColumnAlpha::for_kind(kind, alpha),
+            value_type,
+            alpha: ColumnAlpha::for_value_type(value_type, alpha),
             creation_rank,
         }
     }
 
     pub fn column_type(&self) -> LeafType {
-        column_type(self.kind, self.alpha)
+        column_type(self.value_type, self.alpha)
     }
 
     /// What a cell nobody wrote holds: 0 for each number, a colour's alpha
@@ -182,7 +182,7 @@ impl AuthoredTable {
             .zip(self.slot_ids())
             .map(|(column, id)| ColumnDeclaration {
                 label: (column.name != id.as_str()).then(|| column.name.clone()),
-                kind: column.kind,
+                value_type: column.value_type,
                 alpha: column.alpha,
                 role: column.role.clone(),
                 id,
@@ -290,7 +290,7 @@ impl AuthoredTable {
                     .label
                     .clone()
                     .unwrap_or_else(|| declaration.id.to_string()),
-                kind: declaration.kind,
+                value_type: declaration.value_type,
                 alpha: declaration.alpha,
                 role: declaration.role.clone(),
                 creation_rank,
@@ -374,12 +374,12 @@ impl AuthoredTable {
 mod tests {
     use super::*;
 
-    fn column(id: u64, name: &str, kind: ValueType, creation_rank: u64) -> Column {
+    fn column(id: u64, name: &str, value_type: ValueType, creation_rank: u64) -> Column {
         Column {
             id: ColumnId::from_raw(id),
             name: name.to_owned(),
-            kind,
-            alpha: ColumnAlpha::for_kind(kind, None),
+            value_type,
+            alpha: ColumnAlpha::for_value_type(value_type, None),
             role: None,
             creation_rank,
         }
@@ -499,7 +499,7 @@ star,1,2.5,1,0,0.5,0.25
         let columns = table.columns_by_slot_id();
         let position = columns[&SlotId::new("position").unwrap()];
         assert_eq!(position.name, "Position");
-        assert_eq!(position.kind, ValueType::Vector2);
+        assert_eq!(position.value_type, ValueType::Vector2);
         assert_eq!(
             position.role,
             Some(Role::Element(slots::ElementRole::Position))
@@ -536,7 +536,7 @@ star,1,2.5,1,0,0.5,0.25
     /// cell nobody wrote holds them; narrowed back, it keeps the first.
     #[test]
     fn a_retyped_cell_keeps_its_numbers_as_far_as_they_go() {
-        let of = |kind| column(1, "c", kind, 0);
+        let of = |value_type| column(1, "c", value_type, 0);
         let cases = [
             (
                 of(ValueType::Number),
@@ -562,11 +562,11 @@ star,1,2.5,1,0,0.5,0.25
             (of(ValueType::Vector2), of(ValueType::Text), "1 2", "1 2"),
         ];
         for (from, to, text, expected) in cases {
-            let (from_kind, to_kind) = (from.kind, to.kind);
+            let (from_value_type, to_value_type) = (from.value_type, to.value_type);
             assert_eq!(
                 retyped(from, to, text).as_deref(),
                 Some(expected),
-                "`{text}` from {from_kind:?} to {to_kind:?}"
+                "`{text}` from {from_value_type:?} to {to_value_type:?}"
             );
         }
     }
@@ -628,7 +628,7 @@ star,1,2.5,1,0,0.5,0.25
             rows,
         };
         let vector = Column {
-            kind: ValueType::Vector2,
+            value_type: ValueType::Vector2,
             ..size.clone()
         };
         assert_eq!(

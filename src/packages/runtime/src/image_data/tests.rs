@@ -598,7 +598,9 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
         ResolvedConversion, ResolvedDomainFit, ResolvedReading, Rounding, ValueRange, ValueType,
         ValueTypeStep, WireReading,
     };
-    let fit = |fit, domain: Domain, kind| Some(ResolvedDomainFit::new(fit, &domain, kind).unwrap());
+    let fit = |fit, domain: Domain, value_type| {
+        Some(ResolvedDomainFit::new(fit, &domain, value_type).unwrap())
+    };
     let half_open = Domain::new(Bound::inclusive(0.2), Bound::exclusive(0.6)).unwrap();
     let middle = Domain::inclusive(0.25, 0.75).unwrap();
     let reading = |reading| Some(ValueTypeStep::Reading(reading));

@@ -61,8 +61,11 @@ impl SimulationState {
             let Some(resolved) = resolver.resolve(&path)? else {
                 continue;
             };
-            if let Some(Operation::Switcher(_)) =
-                executable.function(resolved.current)?.code.operations.get(op.0)
+            if let Some(Operation::Switcher(_)) = executable
+                .function(resolved.current)?
+                .code
+                .operations
+                .get(op.0)
             {
                 self.switchers.insert((path, op), switcher.carried_over());
             }

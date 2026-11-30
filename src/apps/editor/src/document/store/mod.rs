@@ -119,6 +119,9 @@ const ROWS: &str = "rows";
 const ROW_ORDER: &str = "row_order";
 const ROLE: &str = "role";
 const ALPHA: &str = "alpha";
+/// A column's ValueType: `ColumnFields`'s field of that name, which serde
+/// reads by it.
+const VALUE_TYPE: &str = "value_type";
 /// Where a wire comes from: a UiNode, and its output.
 const WIRE_NODE: &str = "node";
 const WIRE_OUTPUT: &str = "output";

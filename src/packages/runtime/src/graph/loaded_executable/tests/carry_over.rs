@@ -75,7 +75,11 @@ pub(super) fn path_of_call_site(executable: &Executable, node: u64) -> CallPath 
 
 /// A simulation of `before`, stepped `steps` times, then one of `after`
 /// taking its state.
-fn recompiled(before: Arc<Executable>, steps: usize, after: Arc<Executable>) -> (Runtime, Simulation) {
+fn recompiled(
+    before: Arc<Executable>,
+    steps: usize,
+    after: Arc<Executable>,
+) -> (Runtime, Simulation) {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut previous = runtime.instantiate(before).unwrap();
     for _ in 0..steps {

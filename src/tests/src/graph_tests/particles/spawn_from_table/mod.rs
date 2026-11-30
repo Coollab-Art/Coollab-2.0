@@ -115,13 +115,13 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
 
 /// `CSV` parsed into a Table, and its type.
 fn rows(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
-    let column = |id: &str, kind, role: Option<ElementRole>| -> Result<Member> {
+    let column = |id: &str, value_type, role: Option<ElementRole>| -> Result<Member> {
         Ok(Member {
             id: SlotId::new(id)?,
-            slot_type: match kind {
+            slot_type: match value_type {
                 // Colours with alpha, in sRGB as a CSV's are.
-                ValueType::Color => SlotType::Leaf(LeafType::list(kind).with_alpha()),
-                _ => SlotType::column_of(kind),
+                ValueType::Color => SlotType::Leaf(LeafType::list(value_type).with_alpha()),
+                _ => SlotType::column_of(value_type),
             },
             role: role.map(Role::Element),
         })

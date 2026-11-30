@@ -400,8 +400,8 @@ impl Offer {
             (kind, _) => kind,
         };
         let fit = match (choice.domain, &self.fit_into, self.target) {
-            (Some(fit), Some(domain), Some((kind, _))) => {
-                Some(ResolvedDomainFit::new(fit, domain, kind)?)
+            (Some(fit), Some(domain), Some((value_type, _))) => {
+                Some(ResolvedDomainFit::new(fit, domain, value_type)?)
             }
             (Some(_), _, _) => return Err(internal_error!("a domain fit into no domain")),
             (None, _, _) => None,
@@ -491,7 +491,7 @@ impl ValueTypeStep {
         if from.is_subtype_of(to) {
             return Some(ValueTypeStep::Subtype);
         }
-        let reaches = |kind: ValueType| from.is_subtype_of(&kind);
+        let reaches = |value_type: ValueType| from.is_subtype_of(&value_type);
         let reading = match to {
             ValueType::Integer | ValueType::Normalized | ValueType::SignedNormalized
                 if reaches(ValueType::Bool) =>
@@ -578,13 +578,13 @@ impl DomainFit {
 }
 
 impl ResolvedDomainFit {
-    /// `fit` into `domain`, for a value of `kind`: an excluded bound clamps
-    /// one `f32` step inside it, the coarsest precision reading it, and an
-    /// integer to the whole values inside, among which it wraps. Errs on a
+    /// `fit` into `domain`, for a value of `value_type`: an excluded bound
+    /// clamps one `f32` step inside it, the coarsest precision reading it, and
+    /// an integer to the whole values inside, among which it wraps. Errs on a
     /// domain holding none of them, and on a wrap or a remap into a domain
     /// open at one end, which `DomainFit::suits` rules out.
-    pub fn new(fit: DomainFit, domain: &Domain, kind: ValueType) -> Result<Self> {
-        let is_integer = kind.is_integer();
+    pub fn new(fit: DomainFit, domain: &Domain, value_type: ValueType) -> Result<Self> {
+        let is_integer = value_type.is_integer();
         let (mut min, mut max) = (
             match domain.min() {
                 Bound::Unbounded => f64::NEG_INFINITY,
@@ -601,7 +601,7 @@ impl ResolvedDomainFit {
             (min, max) = (min.ceil(), max.floor());
         }
         if min > max {
-            return Err(user_error!("no {kind:?} value is in {domain:?}")
+            return Err(user_error!("no {value_type:?} value is in {domain:?}")
                 .fix("widen the input's range in its scene"));
         }
         let unbounded = || internal_error!("a {fit:?} fit into {domain:?}, open at one end");
@@ -736,8 +736,8 @@ pub fn number_as_bool(number: f64, threshold: TruthThreshold) -> bool {
 mod tests {
     use super::*;
 
-    fn resolved_fit(fit: DomainFit, domain: Domain, kind: ValueType) -> ResolvedDomainFit {
-        ResolvedDomainFit::new(fit, &domain, kind).unwrap()
+    fn resolved_fit(fit: DomainFit, domain: Domain, value_type: ValueType) -> ResolvedDomainFit {
+        ResolvedDomainFit::new(fit, &domain, value_type).unwrap()
     }
 
     fn number_fit(fit: DomainFit, min: f64, max: f64) -> ResolvedDomainFit {
@@ -918,7 +918,7 @@ mod tests {
     fn radiance_is_shown_as_its_reader_declares_unless_the_wire_chooses() {
         use crate::{Form, LeafType, Plug, PlugEnd, PlugTo, SlotType, plug};
         let offer = |form: Form, radiance_to_color| {
-            let stored = |kind| SlotType::Leaf(LeafType::of(kind, form.clone()));
+            let stored = |value_type| SlotType::Leaf(LeafType::of(value_type, form.clone()));
             let to = stored(ValueType::Color);
             let reader = PlugTo {
                 radiance_to_color,

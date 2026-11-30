@@ -113,29 +113,30 @@ fn texture_read(
         return Ok(None);
     }
     let data_type = output_spec(&graph.nodes, image)?.data_type;
-    let produced_kind = data_type
+    let produced_value_type = data_type
         .as_slot()
         .and_then(|slot_type| slot_type.as_leaf())
         .with_internal_context(|| format!("the texture `{}` is bound a {data_type:?}", slot.name))?
         .value_type();
     let produced = produced_encoding(graph, known, image)?;
-    let read_as = match image_conversion(produced_kind, accepts, &slot.name, produced.as_ref())? {
-        Some(conversion) => conversion,
-        None => ImageConversion {
-            target: produced.with_internal_context(|| {
-                format!(
-                    "the texture `{}` accepts an image of unknown encoding",
-                    slot.name
-                )
-            })?,
-            also_accepted: Vec::new(),
-            losses: ColorLosses {
-                alpha: accepts.alpha_removal(),
-                radiance: None,
+    let read_as =
+        match image_conversion(produced_value_type, accepts, &slot.name, produced.as_ref())? {
+            Some(conversion) => conversion,
+            None => ImageConversion {
+                target: produced.with_internal_context(|| {
+                    format!(
+                        "the texture `{}` accepts an image of unknown encoding",
+                        slot.name
+                    )
+                })?,
+                also_accepted: Vec::new(),
+                losses: ColorLosses {
+                    alpha: accepts.alpha_removal(),
+                    radiance: None,
+                },
+                overshoot_loss: OvershootLoss::None,
             },
-            overshoot_loss: OvershootLoss::None,
-        },
-    };
+        };
     Ok(Some(TextureRead { image, read_as }))
 }
 

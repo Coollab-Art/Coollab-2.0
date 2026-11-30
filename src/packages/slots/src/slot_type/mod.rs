@@ -28,7 +28,7 @@ pub enum SlotType {
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(try_from = "LeafTypeParts", into = "LeafTypeParts")]
 pub struct LeafType {
-    kind: ValueType,
+    value_type: ValueType,
     form: Form,
     wrappers: Wrappers,
 }
@@ -106,19 +106,19 @@ impl SlotType {
     /// `Radiance` with alpha (`LeafType::RADIANCE_IMAGE`).
     pub const RADIANCE_IMAGE: SlotType = SlotType::Leaf(LeafType::RADIANCE_IMAGE);
 
-    /// One value of `kind`, with no wrapper.
-    pub const fn single(kind: ValueType) -> Self {
-        SlotType::Leaf(LeafType::single(kind))
+    /// One value of `value_type`, with no wrapper.
+    pub const fn single(value_type: ValueType) -> Self {
+        SlotType::Leaf(LeafType::single(value_type))
     }
 
-    /// An image of `kind`.
-    pub const fn image(kind: ValueType) -> Self {
-        SlotType::Leaf(LeafType::image(kind))
+    /// An image of `value_type`.
+    pub const fn image(value_type: ValueType) -> Self {
+        SlotType::Leaf(LeafType::image(value_type))
     }
 
-    /// A column of `kind`: a `List` of its values, with no wrapper.
-    pub const fn column_of(kind: ValueType) -> Self {
-        SlotType::Leaf(LeafType::list(kind))
+    /// A column of `value_type`: a `List` of its values, with no wrapper.
+    pub const fn column_of(value_type: ValueType) -> Self {
+        SlotType::Leaf(LeafType::list(value_type))
     }
 
     /// A column of values stored as `element`: of its ValueType, with alpha where it has one.
@@ -135,7 +135,7 @@ impl SlotType {
 
     /// The ValueType of a single value, wrapped or not; `None` for a function, a
     /// list or a Bundle.
-    pub fn single_kind(&self) -> Option<&ValueType> {
+    pub fn single_value_type(&self) -> Option<&ValueType> {
         self.as_leaf()
             .filter(|leaf| *leaf.form() == Form::Value)
             .map(LeafType::value_type)
@@ -153,7 +153,7 @@ impl SlotType {
 
     /// A single Event, wrapped or not.
     pub fn is_event(&self) -> bool {
-        self.single_kind() == Some(&ValueType::Event)
+        self.single_value_type() == Some(&ValueType::Event)
     }
 
     pub fn optional(self) -> Self {
@@ -479,31 +479,31 @@ impl LeafType {
     pub const COLOR_IMAGE: LeafType = LeafType::of_with_alpha(ValueType::Color, Form::IMAGE);
 
     /// Errors on an infinite ValueType that is not numeric.
-    pub fn new(kind: ValueType, form: Form, wrappers: Wrappers) -> Result<Self> {
-        if wrappers.maybe_infinite && !kind.is_numeric() {
-            return Err(user_error!("{kind:?} cannot be infinite"));
+    pub fn new(value_type: ValueType, form: Form, wrappers: Wrappers) -> Result<Self> {
+        if wrappers.maybe_infinite && !value_type.is_numeric() {
+            return Err(user_error!("{value_type:?} cannot be infinite"));
         }
         Ok(Self {
-            kind,
+            value_type,
             form,
             wrappers,
         })
     }
 
-    pub const fn single(kind: ValueType) -> Self {
-        Self::of(kind, Form::Value)
+    pub const fn single(value_type: ValueType) -> Self {
+        Self::of(value_type, Form::Value)
     }
 
-    /// A function of a `Position2D` giving `kind`.
-    pub const fn image(kind: ValueType) -> Self {
-        Self::of(kind, Form::IMAGE)
+    /// A function of a `Position2D` giving `value_type`.
+    pub const fn image(value_type: ValueType) -> Self {
+        Self::of(value_type, Form::IMAGE)
     }
 
     /// [`Self::of`] with alpha, for a constant: `with_alpha` cannot be a
     /// const fn, a `LeafType` having drop glue (a function's parameters).
-    pub const fn of_with_alpha(kind: ValueType, form: Form) -> Self {
+    pub const fn of_with_alpha(value_type: ValueType, form: Form) -> Self {
         Self {
-            kind,
+            value_type,
             form,
             wrappers: Wrappers {
                 with_alpha: true,
@@ -512,16 +512,16 @@ impl LeafType {
         }
     }
 
-    /// A `List` of `kind`.
-    pub const fn list(kind: ValueType) -> Self {
-        Self::of(kind, Form::List)
+    /// A `List` of `value_type`.
+    pub const fn list(value_type: ValueType) -> Self {
+        Self::of(value_type, Form::List)
     }
 
-    /// `kind` in `form`, with no wrapper: always valid, since only infinity
+    /// `value_type` in `form`, with no wrapper: always valid, since only infinity
     /// is refused to some ValueTypes.
-    pub const fn of(kind: ValueType, form: Form) -> Self {
+    pub const fn of(value_type: ValueType, form: Form) -> Self {
         Self {
-            kind,
+            value_type,
             form,
             wrappers: Wrappers::NONE,
         }
@@ -569,7 +569,7 @@ impl LeafType {
             maybe_infinite: true,
             ..self.wrappers
         };
-        Self::new(self.kind, self.form, wrappers)
+        Self::new(self.value_type, self.form, wrappers)
     }
 
     pub fn optional(self) -> Self {
@@ -586,7 +586,7 @@ impl LeafType {
     }
 
     pub fn value_type(&self) -> &ValueType {
-        &self.kind
+        &self.value_type
     }
 
     pub fn form(&self) -> &Form {
@@ -610,7 +610,7 @@ impl LeafType {
             && (!wrappers.optional || others.optional)
             && (!wrappers.with_alpha || others.with_alpha)
             && (!wrappers.maybe_infinite || others.maybe_infinite)
-            && self.kind.is_subtype_of(&other.kind)
+            && self.value_type.is_subtype_of(&other.value_type)
     }
 }
 
@@ -745,7 +745,8 @@ impl SlotType {
 /// "position", type: "Position2D"}]}`.
 #[derive(Serialize, Deserialize)]
 struct LeafTypeParts {
-    kind: ValueType,
+    #[serde(rename = "kind")]
+    value_type: ValueType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parameters: Option<Vec<Parameter>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -769,7 +770,7 @@ impl TryFrom<LeafTypeParts> for LeafType {
                 ));
             }
         };
-        LeafType::new(parts.kind, form, parts.wrappers)
+        LeafType::new(parts.value_type, form, parts.wrappers)
     }
 }
 
@@ -781,7 +782,7 @@ impl From<LeafType> for LeafTypeParts {
             Form::Function { parameters } => (Some(parameters.0.into_owned()), false),
         };
         Self {
-            kind: leaf.kind,
+            value_type: leaf.value_type,
             parameters,
             list,
             wrappers: leaf.wrappers,

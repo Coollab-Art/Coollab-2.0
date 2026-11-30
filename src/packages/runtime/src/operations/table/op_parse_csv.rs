@@ -129,10 +129,10 @@ mod tests {
     use super::*;
     use slots::{LeafType, ValueType};
 
-    fn column(id: &str, kind: ValueType) -> CsvColumn {
+    fn column(id: &str, value_type: ValueType) -> CsvColumn {
         CsvColumn {
             id: SlotId::new(id).unwrap(),
-            encoding: LeafType::single(kind).column_encoding().unwrap(),
+            encoding: LeafType::single(value_type).column_encoding().unwrap(),
         }
     }
 

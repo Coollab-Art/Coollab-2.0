@@ -138,10 +138,10 @@ fn vector(x: f64, y: f64) -> Value {
 
 /// Points parsed from `CSV`, each with its size, and their Table's type.
 fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
-    let column = |id: &str, kind| -> Result<Member> {
+    let column = |id: &str, value_type| -> Result<Member> {
         Ok(Member::deducing_role(
             SlotId::new(id)?,
-            SlotType::column_of(kind),
+            SlotType::column_of(value_type),
         ))
     };
     let table = Table::new(

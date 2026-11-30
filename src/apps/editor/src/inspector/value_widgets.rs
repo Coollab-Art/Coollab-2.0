@@ -47,12 +47,12 @@ pub(super) fn value_widget(
 fn component_widgets<T: egui::emath::Numeric>(
     ui: &mut Ui,
     components: &mut [T],
-    kind: ValueType,
+    value_type: ValueType,
     slot: &InputSlot,
 ) -> Response {
     let spec = &slot.editing_spec;
     let domain = slot.domain();
-    let speed = spec.drag_speed(domain.as_ref(), kind);
+    let speed = spec.drag_speed(domain.as_ref(), value_type);
     let identity = (slot.identity.as_ref())
         .and_then(Value::numeric_components)
         .unwrap_or_default();

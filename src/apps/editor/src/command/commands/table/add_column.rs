@@ -21,12 +21,12 @@ pub struct AddColumn {
     pub scene: Option<SceneId>,
     /// What the user calls it: `"Word weight"`. `"column"` when left out.
     pub name: String,
-    /// One of `table::COLUMN_KINDS`: `"Number"`, `"Integer"`, `"Text"`,
+    /// One of `table::COLUMN_VALUE_TYPES`: `"Number"`, `"Integer"`, `"Text"`,
     /// `"Bool"`, `"Vector2"`, `"Vector3"`, `"Vector4"` or `"Color"`. A
     /// vector's or a colour's cell holds its components separated by spaces
     /// (`0.5 1`), a Bool's `true` or `false`. `"Number"` when left out.
     #[schemars(with = "String")]
-    pub kind: ValueType,
+    pub value_type: ValueType,
     /// A `"Color"`'s: `"Straight"`, its alpha after its red, green and
     /// blue, or `"Opaque"`, without, when left out. Refused on another ValueType.
     pub alpha: Option<ColumnAlpha>,
@@ -39,7 +39,7 @@ impl Default for AddColumn {
         Self {
             scene: None,
             name: "column".to_owned(),
-            kind: ValueType::Number,
+            value_type: ValueType::Number,
             alpha: None,
         }
     }
@@ -52,7 +52,7 @@ impl Command for AddColumn {
         let column = Column::new(
             ColumnId::from_raw(new_id()?),
             self.name,
-            self.kind,
+            self.value_type,
             self.alpha,
             table.next_creation_rank(),
         );
@@ -62,7 +62,7 @@ impl Command for AddColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_column_type(self.kind, self.alpha).and_then(|| require_table(ctx, self.scene))
+        require_column_type(self.value_type, self.alpha).and_then(|| require_table(ctx, self.scene))
     }
 
     fn display_name(&self) -> String {

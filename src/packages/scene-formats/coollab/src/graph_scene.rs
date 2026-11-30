@@ -5,7 +5,7 @@
 
 use crate::ui_graph::{UiGraph, UiNodeIndex, at_node, build_scene_graph, upstream_of};
 use crate::ui_node_kind::graph_ui_node_pin_id;
-use crate::{OutputDeclaration, ShownKind, UiNodeKind};
+use crate::{OutputDeclaration, ShownValueType, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use scene_format::{SceneFormat, Scenes};
@@ -62,7 +62,7 @@ impl SceneFormat for GraphScene {
 /// [`sort_in_interface_order`]; then an input per inherited role its
 /// UiNodes read ([`inherited_roles`]), which its callers fill. An image
 /// input takes any colour, and an image output gives the colour ValueType of
-/// what is wired into its Output UiNode ([`shown_kind`]): a graph showing
+/// what is wired into its Output UiNode ([`shown_value_type`]): a graph showing
 /// a PNG gives a `Color`, one showing what its image input received the
 /// ValueType it is placed with.
 // TODO(Slots) in the order and groups the user authors, in an inputs list of
@@ -71,7 +71,7 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface>
     let mut inputs = input_slots(ui_graph)?;
     let mut outputs: Vec<OutputSlot> = Vec::new();
     for (index, output) in ui_graph.output_nodes() {
-        let shown = shown_kind(ui_graph, scenes, index, output, &inputs);
+        let shown = shown_value_type(ui_graph, scenes, index, output, &inputs);
         let slot = output.interface_slot(shown).with_context(|| {
             let label = ui_graph
                 .nodes
@@ -116,19 +116,19 @@ pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
 
 /// The colour ValueType of what the image Output UiNode at `index`, declaring
 /// `output`, gives, its graph's inputs being `inputs`: that of what is wired
-/// into it, as its pin binds it (`OutputDeclaration::shown_kind`), its
+/// into it, as its pin binds it (`OutputDeclaration::shown_value_type`), its
 /// graph's image inputs placed with `Color`; or the ValueType of the one image
 /// input it follows, when placing that one with `Radiance` makes it
 /// `Radiance`. `None` for an output of no image of any colour, and one
 /// whose ValueType is not known - nothing wired into it, or a scene upstream that
 /// does not load - which keeps its declared ValueType: the graph does not build.
-fn shown_kind<'a>(
+fn shown_value_type<'a>(
     ui_graph: &UiGraph,
     scenes: &Scenes,
     index: UiNodeIndex,
     output: &OutputDeclaration,
     inputs: &'a [InputSlot],
-) -> Option<ShownKind<'a>> {
+) -> Option<ShownValueType<'a>> {
     let any_colour: Vec<&InputSlotContract> = inputs
         .iter()
         .map(|input| &input.contract)
@@ -142,28 +142,28 @@ fn shown_kind<'a>(
                 ValueType::Color
             }
         })?;
-        output.shown_kind(Some(wired))
+        output.shown_value_type(Some(wired))
     };
     let shown = shown_with(None)?;
     let followed = any_colour
         .into_iter()
         .find(|input| shown_with(Some(&input.id)) != Some(shown));
     Some(match followed {
-        Some(input) => ShownKind::Of(input),
-        None => ShownKind::Fixed(shown),
+        Some(input) => ShownValueType::Of(input),
+        None => ShownValueType::Fixed(shown),
     })
 }
 
 /// The type of what is wired whole into the one pin of the Output UiNode at
 /// `index`, each UiNode upstream placed as the compile places it
 /// (`Interface::placement`), its graph's image inputs of the ValueType
-/// `input_kind` gives. `None` when nothing is wired into it, or a UiNode
+/// `input_value_type` gives. `None` when nothing is wired into it, or a UiNode
 /// upstream does not place.
 pub(crate) fn wired_type(
     ui_graph: &UiGraph,
     scenes: &Scenes,
     index: UiNodeIndex,
-    input_kind: &dyn Fn(&SlotId) -> ValueType,
+    input_value_type: &dyn Fn(&SlotId) -> ValueType,
 ) -> Option<SlotType> {
     let order = upstream_of(ui_graph, &[index]).ok()?;
     let mut outputs: HashMap<UiNodeIndex, Vec<(SlotId, SlotType)>> = HashMap::new();
@@ -203,8 +203,12 @@ pub(crate) fn wired_type(
             UiNodeKind::Input(input) => {
                 let slot_type = match input.slot_type.as_leaf() {
                     Some(leaf) if leaf.is_image() => SlotType::Leaf(
-                        LeafType::new(input_kind(&input.id), leaf.form().clone(), leaf.wrappers())
-                            .ok()?,
+                        LeafType::new(
+                            input_value_type(&input.id),
+                            leaf.form().clone(),
+                            leaf.wrappers(),
+                        )
+                        .ok()?,
                     ),
                     Some(_) | None => input.slot_type.clone(),
                 };

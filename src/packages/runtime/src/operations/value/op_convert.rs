@@ -50,14 +50,14 @@ impl OpConvert {
     /// `value` as the op converts it. Errs on a result of another ValueType than
     /// `to`'s, which a step not converting into it would give.
     pub fn converted(&self, value: &Value) -> Result<Value> {
-        let to_kind = single_kind_of(&self.to)?;
+        let to_value_type = single_value_type_of(&self.to)?;
         let without_alpha = match self.conversion.alpha {
             Some(removal) => without_alpha(value, removal)?,
             None => value.clone(),
         };
         let reading = self.conversion.reading;
         let converted = match &reading.kind {
-            Some(step) => converted_kind(&without_alpha, step, to_kind)?,
+            Some(step) => converted_by_step(&without_alpha, step, to_value_type)?,
             None => without_alpha,
         };
         let fitted = match reading.fit {
@@ -70,9 +70,11 @@ impl OpConvert {
             None => Ok(converted),
         }
         .and_then(|fitted| {
-            let kind = fitted.value_type();
-            if kind != to_kind {
-                return Err(internal_error!("the conversion gave a {kind:?} value"));
+            let value_type = fitted.value_type();
+            if value_type != to_value_type {
+                return Err(internal_error!(
+                    "the conversion gave a {value_type:?} value"
+                ));
             }
             Ok(fitted)
         });
@@ -94,10 +96,12 @@ pub fn is_convertible(from: &DataType, to: &DataType) -> bool {
     let (Some(from), Some(to)) = (from.as_slot(), to.as_slot()) else {
         return false;
     };
-    let (Some(from_kind), Some(to_kind)) = (from.single_kind(), to.single_kind()) else {
+    let (Some(from_value_type), Some(to_value_type)) =
+        (from.single_value_type(), to.single_value_type())
+    else {
         return false;
     };
-    from.is_subtype_of(to) || shader_storage(*from_kind, *to_kind).is_some()
+    from.is_subtype_of(to) || shader_storage(*from_value_type, *to_value_type).is_some()
 }
 
 /// The ValueType step the compiler inserts by itself from `from` to `to`: a
@@ -121,14 +125,16 @@ pub fn verify_value_type_step(
     to: &DataType,
     step: Option<&ValueTypeStep>,
 ) -> Result<()> {
-    let (from_kind, to_kind) = (single_kind_of(from)?, single_kind_of(to)?);
+    let (from_value_type, to_value_type) = (single_value_type_of(from)?, single_value_type_of(to)?);
     let converts = match step {
-        None => from_kind == to_kind,
-        Some(ValueTypeStep::ShaderStorage) => shader_storage(from_kind, to_kind).is_some(),
-        Some(ValueTypeStep::EnumPosition(_)) => {
-            from_kind == ValueType::Enum && to_kind == ValueType::Integer
+        None => from_value_type == to_value_type,
+        Some(ValueTypeStep::ShaderStorage) => {
+            shader_storage(from_value_type, to_value_type).is_some()
         }
-        Some(step) => ValueTypeStep::between(&from_kind, &to_kind)
+        Some(ValueTypeStep::EnumPosition(_)) => {
+            from_value_type == ValueType::Enum && to_value_type == ValueType::Integer
+        }
+        Some(step) => ValueTypeStep::between(&from_value_type, &to_value_type)
             .is_some_and(|between| between.is_same_step_as(step)),
     };
     if converts {
@@ -140,10 +146,10 @@ pub fn verify_value_type_step(
     }
 }
 
-fn single_kind_of(data_type: &DataType) -> Result<ValueType> {
+fn single_value_type_of(data_type: &DataType) -> Result<ValueType> {
     data_type
         .as_slot()
-        .and_then(SlotType::single_kind)
+        .and_then(SlotType::single_value_type)
         .copied()
         .with_internal_context(|| format!("converting a value of {data_type:?}, which is no value"))
 }
@@ -165,24 +171,28 @@ fn without_alpha(value: &Value, removal: AlphaRemoval) -> Result<Value> {
     }
 }
 
-fn converted_kind(value: &Value, step: &ValueTypeStep, to_kind: ValueType) -> Result<Value> {
+fn converted_by_step(
+    value: &Value,
+    step: &ValueTypeStep,
+    to_value_type: ValueType,
+) -> Result<Value> {
     let converted = match step {
-        ValueTypeStep::Subtype => widened(value.clone(), to_kind),
+        ValueTypeStep::Subtype => widened(value.clone(), to_value_type),
         ValueTypeStep::ShaderStorage => {
-            shader_storage(value.value_type(), to_kind).and_then(|convert| convert(value))
+            shader_storage(value.value_type(), to_value_type).and_then(|convert| convert(value))
         }
         ValueTypeStep::Narrowed => {
-            number_of(value).and_then(|number| value_of_kind(to_kind, number))
+            number_of(value).and_then(|number| value_of_type(to_value_type, number))
         }
         ValueTypeStep::EnumPosition(labels) => match value {
             Value::Enum(value) => Some(Value::Integer(IntegerValue(enum_position(value, labels)?))),
             _ => None,
         },
-        ValueTypeStep::Reading(reading) => read_as(value, reading, to_kind)?,
+        ValueTypeStep::Reading(reading) => read_as(value, reading, to_value_type)?,
     };
     converted.with_internal_context(|| {
         format!(
-            "no {step:?} from a {:?} value to a {to_kind:?}",
+            "no {step:?} from a {:?} value to a {to_value_type:?}",
             DataType::of_value(value)
         )
     })
@@ -190,7 +200,11 @@ fn converted_kind(value: &Value, step: &ValueTypeStep, to_kind: ValueType) -> Re
 
 /// `value` read as `reading` says, into a value of `to_kind`: `None` for a
 /// value of another ValueType than the reading's.
-fn read_as(value: &Value, reading: &WireReading, to_kind: ValueType) -> Result<Option<Value>> {
+fn read_as(
+    value: &Value,
+    reading: &WireReading,
+    to_value_type: ValueType,
+) -> Result<Option<Value>> {
     Ok(match reading {
         WireReading::NumberToInteger(rounding) => {
             number_of(&widened_to(value, ValueType::Number)?).map(|number| {
@@ -199,8 +213,8 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: ValueType) -> Result<O
             })
         }
         WireReading::NormalizedToNumber(reading) => match value {
-            Value::Normalized(NormalizedValue(normalized)) => value_of_kind(
-                to_kind,
+            Value::Normalized(NormalizedValue(normalized)) => value_of_type(
+                to_value_type,
                 match reading {
                     NormalizedToNumber::AsIs => *normalized,
                     NormalizedToNumber::Remap(range) => range.from_unit().applied(*normalized),
@@ -234,21 +248,23 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: ValueType) -> Result<O
                 }
                 ColorToNumber::Average => (r + g + b) / 3.,
             };
-            value_of_kind(to_kind, f64::from(number))
+            value_of_type(to_value_type, f64::from(number))
         }
         WireReading::DurationToNumber(unit) => match value {
             Value::Duration(duration) => {
-                value_of_kind(to_kind, in_unit(duration.in_seconds_f64(), *unit))
+                value_of_type(to_value_type, in_unit(duration.in_seconds_f64(), *unit))
             }
             _ => None,
         },
         WireReading::TimePointToNumber(unit) => match value {
-            Value::TimePoint(time) => value_of_kind(to_kind, in_unit(time.in_seconds_f64(), *unit)),
+            Value::TimePoint(time) => {
+                value_of_type(to_value_type, in_unit(time.in_seconds_f64(), *unit))
+            }
             _ => None,
         },
         WireReading::FrequencyToNumber(unit) => match value {
-            Value::Frequency(FrequencyValue(hertz)) => value_of_kind(
-                to_kind,
+            Value::Frequency(FrequencyValue(hertz)) => value_of_type(
+                to_value_type,
                 match unit {
                     FrequencyUnit::Hertz => *hertz,
                     FrequencyUnit::Bpm => hertz * 60.,
@@ -274,7 +290,7 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: ValueType) -> Result<O
             _ => None,
         },
         WireReading::BoolToNumber => match value {
-            Value::Bool(BoolValue(value)) => value_of_kind(to_kind, bool_as_number(*value)),
+            Value::Bool(BoolValue(value)) => value_of_type(to_value_type, bool_as_number(*value)),
             _ => None,
         },
         WireReading::NumberToBool(threshold) => number_of(value)
@@ -282,27 +298,27 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: ValueType) -> Result<O
     })
 }
 
-fn widened_to(value: &Value, kind: ValueType) -> Result<Value> {
-    widened(value.clone(), kind).with_internal_context(|| {
+fn widened_to(value: &Value, value_type: ValueType) -> Result<Value> {
+    widened(value.clone(), value_type).with_internal_context(|| {
         format!(
-            "a {:?} value is no subtype of {kind:?}",
+            "a {:?} value is no subtype of {value_type:?}",
             DataType::of_value(value)
         )
     })
 }
 
-/// `value` converted to `kind`, a supertype of its own, one subtype step at
+/// `value` converted to `value_type`, a supertype of its own, one subtype step at
 /// a time.
-fn widened(value: Value, kind: ValueType) -> Option<Value> {
+fn widened(value: Value, value_type: ValueType) -> Option<Value> {
     let own = value.value_type();
-    if own == kind {
+    if own == value_type {
         return Some(value);
     }
     let step = own
         .supertypes()
         .iter()
-        .find(|supertype| supertype.is_subtype_of(&kind))?;
-    widened(subtype_step(&value, *step)?, kind)
+        .find(|supertype| supertype.is_subtype_of(&value_type))?;
+    widened(subtype_step(&value, *step)?, value_type)
 }
 
 /// `value` as a value of `supertype`, one of its ValueType's supertypes
@@ -423,13 +439,13 @@ fn shader_storage(from: ValueType, to: ValueType) -> Option<StorageConversion> {
     Some(conversion)
 }
 
-/// A value of `kind` holding `number`, an integer's rounded: `None` for a
+/// A value of `value_type` holding `number`, an integer's rounded: `None` for a
 /// ValueType that is no number.
-fn value_of_kind(kind: ValueType, number: f64) -> Option<Value> {
-    if kind == ValueType::Integer {
+fn value_of_type(value_type: ValueType, number: f64) -> Option<Value> {
+    if value_type == ValueType::Integer {
         return Some(Value::Integer(IntegerValue(number.round() as i64)));
     }
-    let mut value = Value::default_of_kind(kind)?;
+    let mut value = Value::default_of_value_type(value_type)?;
     *value.scalar_mut()? = number;
     Some(value)
 }
@@ -537,8 +553,8 @@ mod tests {
     }
 
     fn implicit(value: Value, to: DataType) -> Result<Value> {
-        let kind = implicit_value_type_step(&DataType::of_value(&value), &to);
-        op(to, Some(kind)).converted(&value)
+        let step = implicit_value_type_step(&DataType::of_value(&value), &to);
+        op(to, Some(step)).converted(&value)
     }
 
     fn number(value: &Value) -> f64 {
@@ -669,14 +685,15 @@ mod tests {
     /// (`ValueType::held_as`).
     #[test]
     fn every_supertype_is_a_step_a_value_takes() {
-        for kind in ValueType::iter() {
-            for supertype in kind.supertypes() {
-                let Some(sample) = Value::default_of_kind(kind) else {
-                    panic!("no {kind:?} value to convert to {supertype:?}");
+        for value_type in ValueType::iter() {
+            for supertype in value_type.supertypes() {
+                let Some(sample) = Value::default_of_value_type(value_type) else {
+                    panic!("no {value_type:?} value to convert to {supertype:?}");
                 };
                 assert!(
-                    kind.held_as() == *supertype || subtype_step(&sample, *supertype).is_some(),
-                    "a {kind:?} value does not convert to {supertype:?}"
+                    value_type.held_as() == *supertype
+                        || subtype_step(&sample, *supertype).is_some(),
+                    "a {value_type:?} value does not convert to {supertype:?}"
                 );
             }
         }

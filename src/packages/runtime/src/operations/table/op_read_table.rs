@@ -125,11 +125,11 @@ mod tests {
     const WEIGHT: ColumnId = ColumnId::from_raw(1);
     const WORD: ColumnId = ColumnId::from_raw(2);
 
-    fn column(id: ColumnId, kind: ValueType) -> TableColumn {
+    fn column(id: ColumnId, value_type: ValueType) -> TableColumn {
         TableColumn {
             id,
             name: id.to_string(),
-            encoding: LeafType::single(kind).column_encoding().unwrap(),
+            encoding: LeafType::single(value_type).column_encoding().unwrap(),
         }
     }
 
@@ -138,9 +138,9 @@ mod tests {
         TableCells {
             row_count: columns.first().map_or(0, |(_, _, texts)| texts.len()),
             columns: (columns.iter())
-                .map(|(id, kind, texts)| {
+                .map(|(id, value_type, texts)| {
                     let cells = ColumnCells {
-                        encoding: column(*id, *kind).encoding,
+                        encoding: column(*id, *value_type).encoding,
                         texts: texts.iter().map(|text| (*text).to_owned()).collect(),
                     };
                     (*id, cells)

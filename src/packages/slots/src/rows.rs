@@ -133,12 +133,12 @@ mod tests {
         }
     }
 
-    fn input(id: &str, kind: ValueType, role: Option<Role>) -> Member {
-        member(id, SlotType::single(kind), role)
+    fn input(id: &str, value_type: ValueType, role: Option<Role>) -> Member {
+        member(id, SlotType::single(value_type), role)
     }
 
-    fn column(id: &str, kind: ValueType, role: Option<Role>) -> Member {
-        member(id, SlotType::column_of(kind), role)
+    fn column(id: &str, value_type: ValueType, role: Option<Role>) -> Member {
+        member(id, SlotType::column_of(value_type), role)
     }
 
     fn position() -> Option<Role> {

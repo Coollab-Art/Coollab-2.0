@@ -1,8 +1,8 @@
 use super::*;
 use crate::{ArchetypePart, ElementRole};
 
-fn single(kind: ValueType) -> LeafType {
-    LeafType::single(kind)
+fn single(value_type: ValueType) -> LeafType {
+    LeafType::single(value_type)
 }
 
 fn member(id: &str, slot_type: SlotType, role: Option<Role>) -> Member {
@@ -17,8 +17,8 @@ fn depth_member(id: &str) -> Member {
     member(id, SlotType::single(ValueType::Depth), None)
 }
 
-fn column(id: &str, kind: ValueType, role: Option<Role>) -> Member {
-    member(id, SlotType::Leaf(LeafType::list(kind)), role)
+fn column(id: &str, value_type: ValueType, role: Option<Role>) -> Member {
+    member(id, SlotType::Leaf(LeafType::list(value_type)), role)
 }
 
 fn position() -> Option<Role> {
@@ -262,7 +262,7 @@ fn only_numeric_kinds_can_be_infinite() {
 /// The subtype relations, transitive ones included.
 #[test]
 fn subtypes_follow_the_single_sensible_conversions() {
-    let subtype = |kind: ValueType, of: ValueType| kind.is_subtype_of(&of);
+    let subtype = |value_type: ValueType, of: ValueType| value_type.is_subtype_of(&of);
     assert!(subtype(ValueType::Integer, ValueType::Number));
     assert!(subtype(ValueType::Number, ValueType::Color));
     assert!(subtype(ValueType::Color, ValueType::Radiance));
@@ -304,7 +304,7 @@ fn a_single_value_is_a_constant_function_but_never_a_list() {
     assert!(!image.is_subtype_of(&list));
 }
 
-fn function_of(parameters: &[ValueType], kind: ValueType) -> LeafType {
+fn function_of(parameters: &[ValueType], value_type: ValueType) -> LeafType {
     let parameters: Vec<Parameter> = parameters
         .iter()
         .enumerate()
@@ -314,7 +314,7 @@ fn function_of(parameters: &[ValueType], kind: ValueType) -> LeafType {
         })
         .collect();
     LeafType::new(
-        kind,
+        value_type,
         Form::Function {
             parameters: Parameters::new(parameters).unwrap(),
         },

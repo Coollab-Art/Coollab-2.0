@@ -191,7 +191,7 @@ fn a_column_added_changes_the_schema() {
         .run_command(table::AddColumn {
             scene: Some(scene),
             name: "Size".to_owned(),
-            kind: ValueType::Integer,
+            value_type: ValueType::Integer,
             alpha: None,
         })
         .unwrap();
@@ -204,7 +204,7 @@ fn a_column_added_changes_the_schema() {
             scene,
             column: id("size"),
             name: "count".to_owned(),
-            kind: ValueType::Number,
+            value_type: ValueType::Number,
             alpha: None,
             role: None,
         })
@@ -237,15 +237,17 @@ fn a_column_retyped_converts_its_cells() {
     editor.settle();
     let old = cell(&editor, scene, 1, "y");
 
-    let set_kind = |kind| table::SetColumn {
+    let set_value_type = |value_type| table::SetColumn {
         scene,
         column: id("y"),
         name: "y".to_owned(),
-        kind,
+        value_type,
         alpha: None,
         role: None,
     };
-    editor.run_command(set_kind(ValueType::Vector2)).unwrap();
+    editor
+        .run_command(set_value_type(ValueType::Vector2))
+        .unwrap();
     editor.settle();
     assert_eq!(cell(&editor, scene, 1, "y"), format!("{old} 0"));
 
@@ -253,7 +255,10 @@ fn a_column_retyped_converts_its_cells() {
     editor.settle();
     assert_eq!(cell(&editor, scene, 1, "y"), old);
     let table = authored(&editor, scene);
-    assert_eq!(table.columns_by_slot_id()[&id("y")].kind, ValueType::Number);
+    assert_eq!(
+        table.columns_by_slot_id()[&id("y")].value_type,
+        ValueType::Number
+    );
 }
 
 /// Two columns of one name: the one made second has the suffix, and
@@ -266,7 +271,7 @@ fn a_name_two_columns_share_is_told_apart_when_read() {
         .run_command(table::AddColumn {
             scene: Some(scene),
             name: "x".to_owned(),
-            kind: ValueType::Number,
+            value_type: ValueType::Number,
             alpha: None,
         })
         .unwrap();
@@ -456,7 +461,7 @@ fn a_colour_column_keeps_its_alpha_and_only_a_colour_has_one() {
         .run_command(table::AddColumn {
             scene: Some(scene),
             name: "tint".to_owned(),
-            kind: ValueType::Color,
+            value_type: ValueType::Color,
             alpha: Some(ColumnAlpha::Straight),
         })
         .unwrap();
@@ -464,7 +469,7 @@ fn a_colour_column_keeps_its_alpha_and_only_a_colour_has_one() {
         .run_command(table::AddColumn {
             scene: Some(scene),
             name: "shade".to_owned(),
-            kind: ValueType::Color,
+            value_type: ValueType::Color,
             alpha: None,
         })
         .unwrap();
@@ -472,7 +477,7 @@ fn a_colour_column_keeps_its_alpha_and_only_a_colour_has_one() {
         editor.run_command(table::AddColumn {
             scene: Some(scene),
             name: "size".to_owned(),
-            kind: ValueType::Number,
+            value_type: ValueType::Number,
             alpha: Some(ColumnAlpha::Opaque),
         }),
         Ok(CommandCompletion::Unavailable { .. })
@@ -487,7 +492,7 @@ fn a_colour_column_keeps_its_alpha_and_only_a_colour_has_one() {
             scene,
             column: id("tint"),
             name: "tint".to_owned(),
-            kind: ValueType::Vector4,
+            value_type: ValueType::Vector4,
             alpha: None,
             role: None,
         })
@@ -818,7 +823,7 @@ fn a_table_into_an_input_of_one_number_draws_its_wire_double() {
             scene: table,
             column: id("x"),
             name: "amount".to_owned(),
-            kind: ValueType::Number,
+            value_type: ValueType::Number,
             alpha: None,
             role: None,
         })

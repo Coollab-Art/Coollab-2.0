@@ -140,10 +140,10 @@ fn rows(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)>
     Ok((graph.add_node(parse), table))
 }
 
-fn column(id: &str, kind: ValueType, role: Option<ElementRole>) -> Result<Member> {
+fn column(id: &str, value_type: ValueType, role: Option<ElementRole>) -> Result<Member> {
     Ok(Member {
         id: SlotId::new(id)?,
-        slot_type: SlotType::column_of(kind),
+        slot_type: SlotType::column_of(value_type),
         role: role.map(Role::Element),
     })
 }

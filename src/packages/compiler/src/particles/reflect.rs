@@ -730,7 +730,7 @@ fn neighbor_reach(
             .fix("name one of its inputs, a Number")
         })?;
     if input.contract.compile_time
-        || input.contract.slot_type().single_kind() != Some(&ValueType::Number)
+        || input.contract.slot_type().single_value_type() != Some(&ValueType::Number)
     {
         return Err(
             user_error!("its neighbours' radius, the input `{radius}`, is no Number")

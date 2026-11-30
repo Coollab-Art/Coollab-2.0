@@ -238,7 +238,8 @@ void main() { gl_FragColor = vec4(1.0); }"#
             let (graph, mut warnings) = isf
                 .build_graph("a.fs", &BoundSlots::default(), &task)
                 .await?;
-            let (executable, compile_warnings) = compiler::compile_unit(Box::new(graph), &task).await?;
+            let (executable, compile_warnings) =
+                compiler::compile_unit(Box::new(graph), &task).await?;
             warnings.extend(compile_warnings);
             Ok((executable, warnings))
         });

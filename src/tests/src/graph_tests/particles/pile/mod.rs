@@ -142,10 +142,10 @@ fn vector(x: f64, y: f64) -> Value {
 /// 120 particles in 10 rows of 12 over the box's upper half, each moved off its lattice point by
 /// a fixed amount of its own, of sizes from 0.08 to 0.14, and their Table's type.
 fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
-    let column = |id: &str, kind| -> Result<Member> {
+    let column = |id: &str, value_type| -> Result<Member> {
         Ok(Member::deducing_role(
             SlotId::new(id)?,
-            SlotType::column_of(kind),
+            SlotType::column_of(value_type),
         ))
     };
     let table = Table::new(

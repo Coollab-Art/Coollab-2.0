@@ -220,7 +220,10 @@ fn compile_against(previewed: &Previewed, scenes: &Scenes) -> Result<Executable>
 /// Built, then compiled as the app compiles it: in a task, on workers
 /// with the stack naga needs. Also the warnings of the build and of the
 /// compile.
-fn compile_with_warnings(previewed: &Previewed, scenes: &Scenes) -> Result<(Executable, Vec<Error>)> {
+fn compile_with_warnings(
+    previewed: &Previewed,
+    scenes: &Scenes,
+) -> Result<(Executable, Vec<Error>)> {
     let (graph, warnings) = build_preview(previewed, scenes)?;
     compile_graph(graph, warnings)
 }
@@ -800,8 +803,8 @@ mod scenes_of_numbers {
         )
     }
 
-    fn column_output(slot: &str, kind: ValueType) -> OutputSlotContract {
-        OutputSlotContract::new(id(slot), LeafType::list(kind), Produces::AtRuntime)
+    fn column_output(slot: &str, value_type: ValueType) -> OutputSlotContract {
+        OutputSlotContract::new(id(slot), LeafType::list(value_type), Produces::AtRuntime)
     }
 
     fn pair_output() -> OutputSlot {
@@ -1521,11 +1524,11 @@ mod scenes_of_numbers {
             ui_node_of(UiNodeKind::Input(input), &format!("{label} input"))
         }
 
-        fn output(label: &str, kind: ValueType) -> UiNode {
+        fn output(label: &str, value_type: ValueType) -> UiNode {
             let output = OutputDeclaration {
                 id: super::id(label),
                 label: label.to_owned(),
-                slot_type: SlotType::single(kind),
+                slot_type: SlotType::single(value_type),
                 archetype_part: None,
             };
             ui_node_of(UiNodeKind::Output(output), &format!("{label} output"))
@@ -1669,7 +1672,8 @@ mod scenes_of_numbers {
                 .unwrap()
                 .callee_for(&BoundSlots::default());
             let child_executable = &compiled.compiled().unwrap().executable;
-            let (_, takes_number) = call_labelled(child_executable.entry_function(), "takes number");
+            let (_, takes_number) =
+                call_labelled(child_executable.entry_function(), "takes number");
             assert_eq!(arguments(&takes_number), [Operand::Parameter(0)]);
         }
 
@@ -1737,7 +1741,7 @@ mod scenes_of_numbers {
 
         /// The ValueType of the one output of the graph scene `id` of `scenes`,
         /// at a placement wiring an image of `wired` into its image input.
-        fn output_kind(scenes: &Scenes, id: SceneId, wired: ValueType) -> ValueType {
+        fn output_value_type(scenes: &Scenes, id: SceneId, wired: ValueType) -> ValueType {
             let interface = scenes.interface(id).unwrap();
             let bound_types = interface
                 .bind(|_| Some(SlotType::Leaf(slots::LeafType::image(wired))))
@@ -1790,12 +1794,12 @@ mod scenes_of_numbers {
                 ),
             ] {
                 assert_eq!(
-                    output_kind(&scenes, CHILD_ID, ValueType::Color),
+                    output_value_type(&scenes, CHILD_ID, ValueType::Color),
                     placed_with_color,
                     "{case}"
                 );
                 assert_eq!(
-                    output_kind(&scenes, CHILD_ID, ValueType::Radiance),
+                    output_value_type(&scenes, CHILD_ID, ValueType::Radiance),
                     placed_with_radiance,
                     "{case}"
                 );
@@ -1807,11 +1811,11 @@ mod scenes_of_numbers {
             };
             let scenes = with_scene(image_scenes(), CHILD_ID, passing_through);
             assert_eq!(
-                output_kind(&scenes, CHILD_ID, ValueType::Color),
+                output_value_type(&scenes, CHILD_ID, ValueType::Color),
                 ValueType::Color
             );
             assert_eq!(
-                output_kind(&scenes, CHILD_ID, ValueType::Radiance),
+                output_value_type(&scenes, CHILD_ID, ValueType::Radiance),
                 ValueType::Radiance
             );
         }

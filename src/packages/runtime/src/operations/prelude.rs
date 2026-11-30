@@ -3,6 +3,7 @@
 pub use crate::buffer_data::{KeyBits, KeyWordOutput};
 pub use crate::image_data::WriteMode;
 pub use crate::operations::audio::{OpAudioInput, OpAudioVolume, OpColumnsToImage, OpFft};
+pub use crate::operations::executable::{DataFunctionId, Executable, ExecutableBuilder};
 pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};
 pub use crate::operations::forwarded_roles::ForwardedRoles;
 pub use crate::operations::function::{
@@ -26,7 +27,6 @@ pub use crate::operations::image::{
 };
 pub use crate::operations::input_pin::InputPins;
 pub use crate::operations::interpolation_filter::*;
-pub use crate::operations::executable::{DataFunctionId, Executable, ExecutableBuilder};
 pub use crate::operations::op_call::OpCall;
 pub use crate::operations::op_match_option::OpMatchOption;
 pub use crate::operations::op_switcher::{OpSwitcher, Transition};

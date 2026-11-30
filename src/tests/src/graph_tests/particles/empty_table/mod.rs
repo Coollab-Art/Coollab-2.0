@@ -99,12 +99,12 @@ fn lifetime() -> Result<ParticleRuleInstance> {
 /// A Table of positions and colours with no row, parsed from a CSV of its header alone, and its
 /// type.
 fn empty_table(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
-    let column = |id: &str, kind, role| -> Result<Member> {
+    let column = |id: &str, value_type, role| -> Result<Member> {
         Ok(Member {
             id: SlotId::new(id)?,
-            slot_type: match kind {
-                ValueType::Color => SlotType::Leaf(LeafType::list(kind).with_alpha()),
-                _ => SlotType::column_of(kind),
+            slot_type: match value_type {
+                ValueType::Color => SlotType::Leaf(LeafType::list(value_type).with_alpha()),
+                _ => SlotType::column_of(value_type),
             },
             role: Some(Role::Element(role)),
         })

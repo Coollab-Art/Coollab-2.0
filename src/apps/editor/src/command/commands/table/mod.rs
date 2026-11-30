@@ -40,7 +40,8 @@ use coollab_scenes::{CopySource, SceneCopySource};
 use slots::{SlotId, ValueType};
 use std::path::{Path, PathBuf};
 use table::{
-    AuthoredTable, COLUMN_KINDS, Column, ColumnAlpha, RowId, RowsLocation, TableSource, column_type,
+    AuthoredTable, COLUMN_VALUE_TYPES, Column, ColumnAlpha, RowId, RowsLocation, TableSource,
+    column_type,
 };
 use utils::{Result, ResultExt, user_error};
 
@@ -154,20 +155,20 @@ fn require_row(ctx: &CommandContext, scene: SceneId, row: usize) -> Availability
     Availability::from(&row_id(ctx.document, scene, row))
 }
 
-/// Available while a column can be declared as `kind` ([`COLUMN_KINDS`]),
+/// Available while a column can be declared as `value_type` ([`COLUMN_VALUE_TYPES`]),
 /// with alpha `alpha`, which only a colour has.
-fn require_column_type(kind: ValueType, alpha: Option<ColumnAlpha>) -> Availability {
-    if !COLUMN_KINDS.contains(&kind) {
+fn require_column_type(value_type: ValueType, alpha: Option<ColumnAlpha>) -> Availability {
+    if !COLUMN_VALUE_TYPES.contains(&value_type) {
         return Availability::unavailable(format!(
-            "a column cannot be declared as {kind:?}: declare it as one of {COLUMN_KINDS:?}"
+            "a column cannot be declared as {value_type:?}: declare it as one of {COLUMN_VALUE_TYPES:?}"
         ));
     }
-    if alpha.is_some() && ColumnAlpha::for_kind(kind, alpha).is_none() {
+    if alpha.is_some() && ColumnAlpha::for_value_type(value_type, alpha).is_none() {
         return Availability::unavailable(format!(
-            "a column of {kind:?} has no alpha: leave `alpha` out"
+            "a column of {value_type:?} has no alpha: leave `alpha` out"
         ));
     }
-    Availability::from(&column_type(kind, alpha).column_encoding())
+    Availability::from(&column_type(value_type, alpha).column_encoding())
 }
 
 /// A fresh id for a column or a row, drawn at random so two people adding

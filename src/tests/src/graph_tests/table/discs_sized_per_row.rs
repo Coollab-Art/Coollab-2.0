@@ -108,17 +108,17 @@ fn rows(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, SlotTyp
 /// Takes a disc's `center`, an element's position, its `weight` and a
 /// `scale`; gives the center back, and the radius `scale * weight`.
 fn disc_interface() -> Result<Interface> {
-    let input = |id: &str, kind, encoding| -> Result<InputSlotContract> {
+    let input = |id: &str, value_type, encoding| -> Result<InputSlotContract> {
         Ok(InputSlotContract::new(
             SlotId::new(id)?,
-            LeafType::single(kind),
+            LeafType::single(value_type),
             Accepts::List(vec![encoding]),
         ))
     };
-    let output = |id: &str, kind| -> Result<OutputSlot> {
+    let output = |id: &str, value_type| -> Result<OutputSlot> {
         Ok(OutputSlot::new(OutputSlotContract::new(
             SlotId::new(id)?,
-            LeafType::single(kind),
+            LeafType::single(value_type),
             Produces::AtRuntime,
         )))
     };

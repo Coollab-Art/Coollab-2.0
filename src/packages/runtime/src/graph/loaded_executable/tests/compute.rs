@@ -931,7 +931,9 @@ fn a_pass_dispatched_by_a_count_of_0_passes_its_written_input_on_uncopied() {
     let mut runtime = Runtime::new_headless().unwrap();
     // A constant graph: it may run as soon as it is instantiated.
     let (counted, outputs) = counted(&mut runtime, |runtime| {
-        let mut simulation = runtime.instantiate(dispatched_by_zero_executable()).unwrap();
+        let mut simulation = runtime
+            .instantiate(dispatched_by_zero_executable())
+            .unwrap();
         step(runtime, &mut simulation);
         runtime
             .render::<Await>(&simulation, &roles_at(size()), None)

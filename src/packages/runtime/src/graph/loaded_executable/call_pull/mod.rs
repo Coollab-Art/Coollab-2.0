@@ -503,7 +503,13 @@ impl<'a> CallPull<'a> {
         for (index, operation) in operations.iter().enumerate() {
             if self.masks.decided[index] {
                 let kept = self
-                    .decide_op(executable, OpIndex(index), operation, state.reborrow(), shared)
+                    .decide_op(
+                        executable,
+                        OpIndex(index),
+                        operation,
+                        state.reborrow(),
+                        shared,
+                    )
                     .map_err(|error| {
                         op_failure(
                             function,
@@ -610,7 +616,13 @@ impl<'a> CallPull<'a> {
                 self.plan_op(executable, op, operation, state.reborrow(), shared)?
             }
             None => {
-                match self.status_after_its_path(executable, op, operation, state.reborrow(), shared)? {
+                match self.status_after_its_path(
+                    executable,
+                    op,
+                    operation,
+                    state.reborrow(),
+                    shared,
+                )? {
                     Some(status) => (status, None),
                     None => match self.kept_key(op, operation) {
                         Some(key) => {

@@ -68,7 +68,7 @@ pub(super) fn shape_member_contract() -> Result<OutputSlotContract> {
 pub(super) fn shape_member_of(table: &Table) -> Option<&Member> {
     (table.members().iter()).find(|member| {
         member.id.as_str() == SHAPE_MEMBER
-            && member.slot_type.single_kind() == Some(&ValueType::Enum)
+            && member.slot_type.single_value_type() == Some(&ValueType::Enum)
     })
 }
 

@@ -200,12 +200,12 @@ fn binding_resource(
     let declared_data_type = data_type_of_binding(ty, slot.storage)?;
     // A column of colours with alpha or without: bound converted into what the shader declares
     // (`BufferData::to_gpu_buffer`), an alpha of 1 gained.
-    let column_kind = |data_type: &DataType| match data_type {
+    let column_value_type = |data_type: &DataType| match data_type {
         DataType::Slot(slot_type) => slot_type.column_type().map(|column| *column.value_type()),
         DataType::Plumbing { .. } | DataType::AnyImage { .. } | DataType::ValueFunction(_) => None,
     };
-    let same_column = column_kind(&data_type).is_some_and(|kind| kind.is_color())
-        && column_kind(&data_type) == column_kind(&declared_data_type);
+    let same_column = column_value_type(&data_type).is_some_and(|value_type| value_type.is_color())
+        && column_value_type(&data_type) == column_value_type(&declared_data_type);
     if !same_column && !connects(&data_type, &declared_data_type) {
         return Err(internal_error!(
             "kind mismatch: the layout wants {ty:?}, fed by a {declared_data_type:?} producer, got a {data_type:?} producer"

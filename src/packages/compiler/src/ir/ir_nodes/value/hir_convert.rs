@@ -54,9 +54,11 @@ impl<To: WithDataType> HirConvertTo<To> {
     /// no wire converts the one into the other.
     pub fn as_a_wire_reads(from: DataType) -> Result<Self> {
         let to = To::data_type();
-        let step = (from.as_slot().and_then(SlotType::single_kind))
-            .zip(to.as_slot().and_then(SlotType::single_kind))
-            .and_then(|(from_kind, to_kind)| ValueTypeStep::between(from_kind, to_kind))
+        let step = (from.as_slot().and_then(SlotType::single_value_type))
+            .zip(to.as_slot().and_then(SlotType::single_value_type))
+            .and_then(|(from_value_type, to_value_type)| {
+                ValueTypeStep::between(from_value_type, to_value_type)
+            })
             .with_internal_context(|| format!("no wire reads a {from:?} as a {to:?}"))?;
         Ok(Self {
             conversion: ResolvedConversion::of_value_type_step(step),

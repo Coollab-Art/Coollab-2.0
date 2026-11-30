@@ -14,10 +14,12 @@ const WORD: ColumnId = ColumnId::from_raw(2);
 fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Executable> {
     let schema = columns
         .iter()
-        .map(|(id, kind)| TableColumn {
+        .map(|(id, value_type)| TableColumn {
             id: *id,
             name: id.to_string(),
-            encoding: slots::LeafType::single(*kind).column_encoding().unwrap(),
+            encoding: slots::LeafType::single(*value_type)
+                .column_encoding()
+                .unwrap(),
         })
         .collect();
     let entry = DataFunctionCode {
@@ -40,8 +42,10 @@ fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Executable> {
 
 /// Its cells, of a column `X` of numbers and a column `WORD` of text.
 fn cells(x: &[&str], words: &[&str]) -> TableCells {
-    let column = |kind, cells: &[&str]| ColumnCells {
-        encoding: slots::LeafType::single(kind).column_encoding().unwrap(),
+    let column = |value_type, cells: &[&str]| ColumnCells {
+        encoding: slots::LeafType::single(value_type)
+            .column_encoding()
+            .unwrap(),
         texts: cells.iter().map(|cell| (*cell).to_owned()).collect(),
     };
     TableCells {

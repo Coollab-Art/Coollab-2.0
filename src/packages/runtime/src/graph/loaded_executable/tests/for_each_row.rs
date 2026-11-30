@@ -17,10 +17,12 @@ const STATE: StateId = StateId(3);
 /// Reads the table `table` from the store: its column `VALUE`, of numbers,
 /// then, `with_ids`, its column `ID` of integers.
 fn read_table(table: TableId, with_ids: bool) -> Operation {
-    let column = |id: ColumnId, kind| TableColumn {
+    let column = |id: ColumnId, value_type| TableColumn {
         id,
         name: id.to_string(),
-        encoding: slots::LeafType::single(kind).column_encoding().unwrap(),
+        encoding: slots::LeafType::single(value_type)
+            .column_encoding()
+            .unwrap(),
     };
     let mut schema = vec![column(VALUE, ValueType::Number)];
     if with_ids {
@@ -102,8 +104,10 @@ fn returning_its_parameters(functions: &mut ExecutableBuilder, count: usize) -> 
 
 /// `values` as a table's cells, named by `ids` when there are some.
 fn cells(values: &[f64], ids: Option<&[i64]>) -> TableCells {
-    let column = |kind, texts| ColumnCells {
-        encoding: slots::LeafType::single(kind).column_encoding().unwrap(),
+    let column = |value_type, texts| ColumnCells {
+        encoding: slots::LeafType::single(value_type)
+            .column_encoding()
+            .unwrap(),
         texts,
     };
     let mut columns = BTreeMap::from([(

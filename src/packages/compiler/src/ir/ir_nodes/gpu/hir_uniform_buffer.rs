@@ -11,7 +11,7 @@ pub type UniformProducers = Vec<(String, OutputPin<TypedAtConstruction>)>;
 
 /// A single uniform buffer, which may be shared between several render passes.
 /// Its fields are value pins derived from the reflected shader block (`new`),
-/// each typed by the value its field takes (`UboField::value_kind`) and
+/// each typed by the value its field takes (`UboField::taken_value_type`) and
 /// **named after the field it fills**, in field order. Wire each by name
 /// (`ubo.input_pin(NAME)?.connect(producer)`).
 /// See `6-Uniform Buffer as RuntimeNode.md`,
@@ -57,7 +57,7 @@ impl HirUniformBuffer {
     }
 
     /// The index and producer of each field whose value is another ValueType
-    /// than it stores (`UboField::value_kind`). `None` for an unplugged one,
+    /// than it stores (`UboField::taken_value_type`). `None` for an unplugged one,
     /// which codegen refuses.
     pub(crate) fn fields_to_convert(&self) -> Vec<(usize, Option<OutputPin<TypedAtConstruction>>)> {
         self.layout
@@ -65,7 +65,7 @@ impl HirUniformBuffer {
             .iter()
             .zip(&self.uniforms)
             .enumerate()
-            .filter(|(_, (field, _))| field.value_kind != field.encoding.value_type())
+            .filter(|(_, (field, _))| field.taken_value_type != field.encoding.value_type())
             .map(|(index, (_, pin))| (index, pin.producer()))
             .collect()
     }
@@ -82,7 +82,7 @@ impl HirUniformBuffer {
             .fields
             .get_mut(index)
             .internal_context("a uniform field out of its buffer")?;
-        field.value_kind = field.encoding.value_type();
+        field.taken_value_type = field.encoding.value_type();
         let mut pin = field.value_pin();
         pin.connect(converted)?;
         let replaced = self
@@ -111,7 +111,7 @@ mod tests {
                 .map(|(name, encoding)| UboField {
                     name: name.to_owned(),
                     offset: 0,
-                    value_kind: encoding.value_type(),
+                    taken_value_type: encoding.value_type(),
                     encoding,
                     role: None,
                 })

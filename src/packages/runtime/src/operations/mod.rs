@@ -20,6 +20,7 @@
 //! `91-IrNode Unification.md` and `222-Flat Module.md`.
 
 mod audio;
+mod executable;
 mod file;
 mod forwarded_roles;
 mod function;
@@ -27,7 +28,6 @@ mod gpu;
 mod image;
 pub mod input_pin; // Public module rather than a `prelude` re-export, so `InputPin` only enters a scope that asks for it by path - see the type's doc comment
 mod interpolation_filter;
-mod executable;
 mod op_call;
 mod op_match_option;
 mod op_switcher;
@@ -42,12 +42,12 @@ mod typed_value;
 mod value;
 
 pub use audio::*;
+pub use executable::*;
 pub use file::*;
 pub use forwarded_roles::*;
 pub use gpu::*;
 pub use image::*;
 pub use interpolation_filter::*;
-pub use executable::*;
 pub use op_call::*;
 pub use op_match_option::*;
 pub use op_switcher::*;

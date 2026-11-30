@@ -76,18 +76,19 @@ impl DeclaredEncoding {
     /// a shader. `None` for a ValueType with no choice, which its WGSL type says. A user error
     /// naming the key missing, or one its ValueType has no use for.
     pub fn shader_encoding(&self, slot_type: &LeafType) -> Result<Option<Encoding>> {
-        let kind = *slot_type.value_type();
+        let value_type = *slot_type.value_type();
         let DeclaredEncoding { space, alpha, unit } = *self;
         let refuse = |key: &str, present: bool| -> Result<()> {
             if present {
-                return Err(
-                    user_error!("it declares a `{key}`, which a {} has not", kind.label())
-                        .fix(format!("remove `{key}`")),
-                );
+                return Err(user_error!(
+                    "it declares a `{key}`, which a {} has not",
+                    value_type.label()
+                )
+                .fix(format!("remove `{key}`")));
             }
             Ok(())
         };
-        Ok(Some(match kind {
+        Ok(Some(match value_type {
             ValueType::Color => {
                 refuse("unit", unit.is_some())?;
                 let Some(DeclaredSpace::Color(space)) = space else {
@@ -127,7 +128,7 @@ impl DeclaredEncoding {
                     )
                 })?;
                 let width = FloatWidth::F32;
-                match kind {
+                match value_type {
                     ValueType::Angle => Encoding::Angle { width, unit },
                     _ => Encoding::Rotation2D { width, unit },
                 }
@@ -152,7 +153,7 @@ impl DeclaredEncoding {
                 refuse("alpha", alpha.is_some())?;
                 refuse("unit", unit.is_some())?;
                 let seconds = TimeEncoding::Seconds(FloatWidth::F32);
-                match kind {
+                match value_type {
                     ValueType::TimePoint => Encoding::TimePoint(seconds),
                     _ => Encoding::Duration(seconds),
                 }
@@ -160,7 +161,7 @@ impl DeclaredEncoding {
             ValueType::Radiance | ValueType::Position3D => {
                 return Err(unsupported_error!(
                     "a declared {} read by a shader",
-                    kind.label()
+                    value_type.label()
                 ));
             }
             _ => {
@@ -218,9 +219,9 @@ impl DeclaredInput {
         let accepted = match self.declared_encoding().shader_encoding(&self.slot_type)? {
             Some(declared) => declared,
             None => {
-                let kind = *self.slot_type.value_type();
-                Encoding::of_cpu_value(kind)
-                    .ok_or_else(|| unsupported_error!("a declared input of {kind:?}"))?
+                let value_type = *self.slot_type.value_type();
+                Encoding::of_cpu_value(value_type)
+                    .ok_or_else(|| unsupported_error!("a declared input of {value_type:?}"))?
             }
         };
         let mut contract = InputSlotContract::new(
@@ -248,7 +249,7 @@ impl DeclaredInput {
                 let default = Value::Enum(self.enum_default(&options)?);
                 (default, EditingSpec::of_options(options))
             }
-            kind => (self.default_value(*kind)?, self.editing.clone()),
+            value_type => (self.default_value(*value_type)?, self.editing.clone()),
         };
         let mut slot = InputSlot::new(contract).with_default(default, editing_spec);
         slot.label = self.label.clone();
@@ -267,7 +268,9 @@ impl DeclaredInput {
             ValueType::Enum => {
                 Value::Enum(self.enum_option(payload, "identity", slot.editing_spec.options())?)
             }
-            kind => Value::from_payload(*kind, payload).context("reading its identity")?,
+            value_type => {
+                Value::from_payload(*value_type, payload).context("reading its identity")?
+            }
         }))
     }
 
@@ -314,11 +317,13 @@ impl DeclaredInput {
         }
     }
 
-    fn default_value(&self, kind: ValueType) -> Result<Value> {
+    fn default_value(&self, value_type: ValueType) -> Result<Value> {
         match &self.default {
-            Some(payload) => Value::from_payload(kind, payload).context("reading its default"),
-            None => Value::default_of_kind(kind)
-                .with_internal_context(|| format!("a {kind:?} has no default of its kind")),
+            Some(payload) => {
+                Value::from_payload(value_type, payload).context("reading its default")
+            }
+            None => Value::default_of_value_type(value_type)
+                .with_internal_context(|| format!("a {value_type:?} has no default of its kind")),
         }
     }
 
@@ -418,7 +423,10 @@ mod tests {
             slots[1].default,
             Some(Value::Vector2(Vector2Value(glam::DVec2::new(0., -1.))))
         );
-        assert_eq!(slots[2].default, Value::default_of_kind(ValueType::Number));
+        assert_eq!(
+            slots[2].default,
+            Value::default_of_value_type(ValueType::Number)
+        );
     }
 
     #[test]
@@ -603,8 +611,8 @@ mod tests {
 
     fn accepted(slot: &InputSlot) -> Encoding {
         let leaf = slot.contract.leaf().unwrap();
-        let kind = leaf.slot_type.value_type();
-        leaf.accepts.listed(kind).unwrap()[0]
+        let value_type = leaf.slot_type.value_type();
+        leaf.accepts.listed(value_type).unwrap()[0]
     }
 
     /// Its code reads a colour in the space and alpha it declares, whatever a value holds.

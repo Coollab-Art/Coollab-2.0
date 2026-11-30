@@ -172,9 +172,14 @@ impl CallPull<'_> {
         };
         // Its outputs are values, which take no key of their own from it.
         let runs_under = op_key(op, operation, &self.key_context(shared))?;
-        let ran = self.run_in_context(executable, state.reborrow(), op, runs_under, shared, |ctx| {
-            inline.execute(ctx)
-        });
+        let ran = self.run_in_context(
+            executable,
+            state.reborrow(),
+            op,
+            runs_under,
+            shared,
+            |ctx| inline.execute(ctx),
+        );
         let (outputs, warnings) = match ran {
             Ok((ExecuteOutcome::Ready(outputs), warnings)) => (outputs, warnings),
             Ok((ExecuteOutcome::ReadyExceptUnread(_) | ExecuteOutcome::Pending, _)) => {

@@ -99,7 +99,7 @@ pub enum OutputContent {
     Bundle(BundleContract<OutputSlotContract>),
     SameAs(SameAsInput),
     ColumnsAdded(ColumnsAdded),
-    KindOf(KindOf),
+    ValueTypeOf(ValueTypeOf),
 }
 
 /// An output of the type a generic input is bound to, each of its parts
@@ -133,7 +133,7 @@ pub struct ColumnsAdded {
 /// graph scene's image Output fed from its image Input through UiNodes that
 /// may convert what they pass on.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub struct KindOf {
+pub struct ValueTypeOf {
     pub input: SlotId,
     /// Its type until a placement binds `input`: an image of `Radiance`,
     /// the widest colour ValueType.
@@ -414,12 +414,12 @@ impl OutputSlotContract {
     }
 
     /// An output `declared` an image of `Radiance`, of the colour ValueType the
-    /// generic `input` is bound to ([`KindOf`]).
-    pub fn kind_of(id: SlotId, input: &InputSlotContract, declared: LeafType) -> Self {
+    /// generic `input` is bound to ([`ValueTypeOf`]).
+    pub fn value_type_of(id: SlotId, input: &InputSlotContract, declared: LeafType) -> Self {
         Self {
             id,
             role: None,
-            content: OutputContent::KindOf(KindOf {
+            content: OutputContent::ValueTypeOf(ValueTypeOf {
                 input: input.id.clone(),
                 declared,
             }),
@@ -440,7 +440,7 @@ impl OutputSlotContract {
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
             | OutputContent::ColumnsAdded(_)
-            | OutputContent::KindOf(_) => None,
+            | OutputContent::ValueTypeOf(_) => None,
         }
     }
 
@@ -451,7 +451,7 @@ impl OutputSlotContract {
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
             | OutputContent::ColumnsAdded(_)
-            | OutputContent::KindOf(_) => None,
+            | OutputContent::ValueTypeOf(_) => None,
         }
     }
 
@@ -464,7 +464,9 @@ impl OutputSlotContract {
             OutputContent::Bundle(bundle) => bundle.slot_type(),
             OutputContent::SameAs(same_as) => same_as.declared.clone(),
             OutputContent::ColumnsAdded(columns_added) => columns_added.declared.clone(),
-            OutputContent::KindOf(kind_of) => SlotType::Leaf(kind_of.declared.clone()),
+            OutputContent::ValueTypeOf(value_type_of) => {
+                SlotType::Leaf(value_type_of.declared.clone())
+            }
         }
     }
 
@@ -484,7 +486,9 @@ impl OutputSlotContract {
                     &columns_added.columns_from.input,
                 );
             }
-            OutputContent::KindOf(_) => return vec![(MemberPath::root(), Produces::AtRuntime)],
+            OutputContent::ValueTypeOf(_) => {
+                return vec![(MemberPath::root(), Produces::AtRuntime)];
+            }
             OutputContent::Leaf(_) | OutputContent::Bundle(_) => {}
         }
         let mut leaves = Vec::new();
@@ -546,7 +550,7 @@ impl SlotTree for OutputSlotContract {
             },
             OutputContent::SameAs(_)
             | OutputContent::ColumnsAdded(_)
-            | OutputContent::KindOf(_) => Split::Unbound,
+            | OutputContent::ValueTypeOf(_) => Split::Unbound,
         }
     }
     fn member(member: &Self) -> (&SlotId, &Self) {

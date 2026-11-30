@@ -213,7 +213,7 @@ impl ShaderInterface {
         &mut self,
         inputs: &mut [InputPin<TypedAtConstruction>],
         name: &str,
-        value_kind: ValueType,
+        taken_value_type: ValueType,
         encoding: Encoding,
         role: Option<Role>,
     ) -> Result<()> {
@@ -222,10 +222,11 @@ impl ShaderInterface {
             .iter_mut()
             .find(|ubo| ubo.layout.fields.iter().any(|field| field.name == name))
             .with_internal_context(|| format!("no uniform block has a field '{name}'"))?;
-        ubo.layout.declare_field(name, value_kind, encoding, role)?;
+        ubo.layout
+            .declare_field(name, taken_value_type, encoding, role)?;
         *unplugged_pin(inputs, name)? =
-            InputPin::new_typed(name, value_type_of(value_kind, encoding))
-                .with_part_accepts(slots::Accepts::of_cpu_value(value_kind));
+            InputPin::new_typed(name, value_type_of(taken_value_type, encoding))
+                .with_part_accepts(slots::Accepts::of_cpu_value(taken_value_type));
         Ok(())
     }
 

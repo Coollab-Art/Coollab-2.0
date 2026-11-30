@@ -6,9 +6,9 @@
 pub mod bilinear_filter;
 pub(crate) mod buffer_pipeline;
 pub mod cache_store;
-pub mod encoding_conversion;
 pub mod capture;
 pub(crate) mod dispatch;
+pub mod encoding_conversion;
 pub mod frame_encoder;
 pub(crate) mod memory_budget;
 pub mod mipmap_pipeline;

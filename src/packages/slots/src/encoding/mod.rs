@@ -217,10 +217,11 @@ impl Encoding {
     /// storage - its width and, for a direction, whether it is mapped: a copy
     /// between them only rewrites each texel's number format.
     pub fn differs_only_in_storage(&self, other: &Encoding) -> bool {
-        let (kind, other_kind) = (self.value_type(), other.value_type());
+        let (value_type, other_value_type) = (self.value_type(), other.value_type());
         // A `Color` in linear light and `Radiance` relative to the
         // reference white hold the same numbers.
-        if kind != other_kind && !(kind.is_color() && other_kind.is_color()) {
+        if value_type != other_value_type && !(value_type.is_color() && other_value_type.is_color())
+        {
             return false;
         }
         match *self {
@@ -358,10 +359,10 @@ impl Encoding {
         self.int_width().is_some_and(IntWidth::is_unsigned)
     }
 
-    /// Whether this encoding stores values of `kind`, as `kind` is held
+    /// Whether this encoding stores values of `value_type`, as `value_type` is held
     /// ([`ValueType::held_as`]: an `Index` in an integer one).
-    pub fn stores(&self, kind: &ValueType) -> bool {
-        self.value_type() == kind.held_as()
+    pub fn stores(&self, value_type: &ValueType) -> bool {
+        self.value_type() == value_type.held_as()
     }
 
     /// The ValueType this encoding stores.
@@ -409,13 +410,13 @@ impl Encoding {
 }
 
 impl Encoding {
-    /// The form a CPU `Value` of `kind` holds its value in, 64-bit where it
+    /// The form a CPU `Value` of `value_type` holds its value in, 64-bit where it
     /// is a number: there is one per ValueType, a `Value` carrying no encoding at
     /// runtime. `None` for a length, whose unit is not designed yet, and for
     /// a depth, whose `f64` no `DepthWidth` names.
-    pub fn of_cpu_value(kind: ValueType) -> Option<Encoding> {
+    pub fn of_cpu_value(value_type: ValueType) -> Option<Encoding> {
         use crate::prelude::{ColorValue, RadianceValue};
-        Some(match kind {
+        Some(match value_type {
             ValueType::Number => Encoding::Number(FloatWidth::F64),
             ValueType::Integer | ValueType::Index => Encoding::Integer(IntWidth::I64),
             ValueType::Normalized => Encoding::Normalized(NormalizedWidth::F64),
@@ -502,9 +503,12 @@ mod tests {
     #[test]
     fn a_value_holds_an_encoding_of_its_own_kind() {
         use strum::IntoEnumIterator;
-        for kind in ValueType::iter() {
-            if let Some(encoding) = Encoding::of_cpu_value(kind) {
-                assert!(encoding.stores(&kind), "{kind:?} held as {encoding:?}");
+        for value_type in ValueType::iter() {
+            if let Some(encoding) = Encoding::of_cpu_value(value_type) {
+                assert!(
+                    encoding.stores(&value_type),
+                    "{value_type:?} held as {encoding:?}"
+                );
             }
         }
     }

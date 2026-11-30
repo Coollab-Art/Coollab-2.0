@@ -162,11 +162,11 @@ impl Lower for HirUniformBuffer {
             .iter()
             .zip(&self.layout.fields)
             .map(|(pin, field)| {
-                if field.value_kind != field.encoding.value_type() {
+                if field.taken_value_type != field.encoding.value_type() {
                     return Err(internal_error!(
                         "the uniform field '{}' takes a {:?} it stores as a {:?}, which nothing converted (`convert_uniform_fields`)",
                         field.name,
-                        field.value_kind,
+                        field.taken_value_type,
                         field.encoding
                     ));
                 }
@@ -787,7 +787,7 @@ impl HirCall {
             // which its caller would show tonemapped.
             let is_optional =
                 |data_type: &DataType| data_type.as_slot().is_some_and(SlotType::is_optional);
-            let color_kind = |data_type: &DataType| {
+            let color_value_type = |data_type: &DataType| {
                 data_type
                     .as_slot()
                     .and_then(SlotType::as_leaf)
@@ -798,7 +798,7 @@ impl HirCall {
                 && returned.data_type.plugs_into(data_type)
                 && is_optional(data_type) == is_optional(&returned.data_type)
                 && !matches!(
-                    (color_kind(data_type), color_kind(&returned.data_type)),
+                    (color_value_type(data_type), color_value_type(&returned.data_type)),
                     (Some(declared), Some(returned)) if declared != returned
                 );
             if !data_type.plugs_into(&returned.data_type) && !is_image_of_a_subtype {

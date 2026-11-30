@@ -916,9 +916,9 @@ impl NotCopied {
             }
             NotCopied::Padded => "the GPU reads no 3-component column yet".to_owned(),
             NotCopied::Matrix => "the GPU reads no matrix column yet".to_owned(),
-            NotCopied::NameTaken(kind) => format!(
+            NotCopied::NameTaken(value_type) => format!(
                 "another Table's column of this name holds {}, which the particle Table keeps",
-                kind.label()
+                value_type.label()
             ),
             NotCopied::NamedLikeARole => {
                 "it is named like a role it does not play: rename it, or give it that role"
@@ -931,10 +931,10 @@ impl NotCopied {
     }
 }
 
-/// The encoding the GPU reads a role-less column of `kind` in, when a Table spawner's particles
-/// copy it at birth: a number, or a 2- or 4-component vector of them.
-fn copied_encoding(kind: ValueType) -> std::result::Result<Encoding, NotCopied> {
-    match kind {
+/// The encoding the GPU reads a role-less column of `value_type` in, when a Table spawner's
+/// particles copy it at birth: a number, or a 2- or 4-component vector of them.
+fn copied_encoding(value_type: ValueType) -> std::result::Result<Encoding, NotCopied> {
+    match value_type {
         ValueType::Number => Ok(Encoding::Number(FloatWidth::F32)),
         ValueType::Vector2 => Ok(Encoding::Vector2(FloatWidth::F32)),
         ValueType::Vector4 => Ok(Encoding::Vector4(FloatWidth::F32)),
@@ -2451,10 +2451,10 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             .unwrap()
             .connect(graph.add_node(HirConstant::new(NumberValue(1.0))))
             .unwrap();
-        let has = |table: &Table, id: &str, kind: ValueType| {
+        let has = |table: &Table, id: &str, value_type: ValueType| {
             (table.members().iter()).any(|member| {
                 member.id.as_str() == id
-                    && member.slot_type.column_type().map(LeafType::value_type) == Some(&kind)
+                    && member.slot_type.column_type().map(LeafType::value_type) == Some(&value_type)
             })
         };
         let output_table = system.output_table().clone();
@@ -2796,10 +2796,10 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
         .unwrap()
     }
 
-    fn column(id: &str, kind: ValueType, role: Option<ElementRole>) -> Member {
+    fn column(id: &str, value_type: ValueType, role: Option<ElementRole>) -> Member {
         Member {
             id: SlotId::new(id).unwrap(),
-            slot_type: SlotType::column_of(kind),
+            slot_type: SlotType::column_of(value_type),
             role: role.map(Role::Element),
         }
     }

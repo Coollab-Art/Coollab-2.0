@@ -311,7 +311,7 @@ pub fn build_scene_graph(
         let producer = (lowering.built(*index))
             .internal_context("an Output node was not built")?
             .output_pin()?;
-        verify_shows_its_declared_kind(declaration, output, &bound.types, &producer)?;
+        verify_shows_its_declared_value_type(declaration, output, &bound.types, &producer)?;
         graph.add_output(output.contract.id.as_str(), producer);
     }
     verify_reads_only_declared_roles(&graph, interface)?;
@@ -323,18 +323,18 @@ pub fn build_scene_graph(
 /// `output` of its graph's interface declares at a placement binding
 /// `bound_types` (`graph_interface`'s prediction missed it): its caller
 /// would tonemap a `Color`, or show `Radiance` untonemapped.
-fn verify_shows_its_declared_kind(
+fn verify_shows_its_declared_value_type(
     declaration: &OutputDeclaration,
     output: &OutputSlot,
     bound_types: &BoundTypes,
     producer: &OutputPin<TypedAtConstruction>,
 ) -> Result<()> {
-    let Some(shown) = declaration.shown_kind(producer.data_type().as_slot().cloned()) else {
+    let Some(shown) = declaration.shown_value_type(producer.data_type().as_slot().cloned()) else {
         return Ok(());
     };
     let declared = output.contract.bound_type(bound_types)?;
     match declared.as_leaf().map(LeafType::value_type) {
-        Some(kind) if *kind == shown => Ok(()),
+        Some(value_type) if *value_type == shown => Ok(()),
         _ => Err(internal_error!(
             "the output '{}' is declared a {declared}, but shows an image of {shown:?}",
             output.contract.id

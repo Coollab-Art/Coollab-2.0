@@ -26,12 +26,12 @@ pub struct SetColumn {
     pub column: SlotId,
     /// What the user calls it from now on: its name again keeps it.
     pub name: String,
-    /// One of `table::COLUMN_KINDS`: `"Number"`, `"Integer"`, `"Text"`,
+    /// One of `table::COLUMN_VALUE_TYPES`: `"Number"`, `"Integer"`, `"Text"`,
     /// `"Bool"`, `"Vector2"`, `"Vector3"`, `"Vector4"` or `"Color"`. A
     /// vector's or a colour's cell holds its components separated by spaces
     /// (`0.5 1`), a Bool's `true` or `false`.
     #[schemars(with = "String")]
-    pub kind: ValueType,
+    pub value_type: ValueType,
     /// A `"Color"`'s: `"Straight"`, its alpha after its red, green and
     /// blue, or `"Opaque"`, without, when left out. Refused on another ValueType.
     #[serde(default)]
@@ -46,8 +46,8 @@ impl Command for SetColumn {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let column = Column {
             name: self.name,
-            kind: self.kind,
-            alpha: ColumnAlpha::for_kind(self.kind, self.alpha),
+            value_type: self.value_type,
+            alpha: ColumnAlpha::for_value_type(self.value_type, self.alpha),
             role: self.role,
             ..column_of(ctx.document, self.scene, &self.column)?.clone()
         };
@@ -71,7 +71,7 @@ impl Command for SetColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_column_type(self.kind, self.alpha)
+        require_column_type(self.value_type, self.alpha)
             .and_then(|| require_column(ctx, self.scene, &self.column))
     }
 

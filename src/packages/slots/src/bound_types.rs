@@ -107,7 +107,7 @@ impl Interface {
 /// a type that is no colour.
 fn bound_colour(input: &SlotId, declared: &LeafType, wired: Option<SlotType>) -> Result<SlotType> {
     let declared_type = SlotType::Leaf(declared.clone());
-    let kind = match wired {
+    let value_type = match wired {
         None => ValueType::Color,
         Some(wired) if !wired.is_subtype_of(&declared_type) => {
             return Err(
@@ -121,7 +121,7 @@ fn bound_colour(input: &SlotId, declared: &LeafType, wired: Option<SlotType>) ->
         },
     };
     Ok(SlotType::Leaf(LeafType::new(
-        kind,
+        value_type,
         declared.form().clone(),
         declared.wrappers(),
     )?))
@@ -143,7 +143,7 @@ impl InputSlotContract {
     /// in the type it is bound to, which may find a member by its role under
     /// another id - its other parts are listed nowhere: they take what
     /// arrives; "any colour" what it declares, for the colour ValueType it is
-    /// bound to (`ColorAccepts::of_kind`).
+    /// bound to (`ColorAccepts::of_value_type`).
     pub fn bound_leaf_accepts(
         &self,
         bound_types: &BoundTypes,
@@ -162,7 +162,7 @@ impl InputSlotContract {
             };
             return Ok(vec![(
                 MemberPath::root(),
-                Accepts::Color(colors.of_kind(bound.value_type())),
+                Accepts::Color(colors.of_value_type(bound.value_type())),
             )]);
         }
         let matched = bound
@@ -184,25 +184,28 @@ impl InputSlotContract {
 impl OutputSlotContract {
     /// Its type at a placement binding its scene's inputs `bound_types`: what a
     /// generic input received is that input's bound type, an image of its
-    /// colour ValueType is of that ValueType ([`crate::KindOf`]).
+    /// colour ValueType is of that ValueType ([`crate::ValueTypeOf`]).
     pub fn bound_type(&self, bound_types: &BoundTypes) -> Result<SlotType> {
         match &self.content {
             OutputContent::SameAs(same_as) => bound_types.require(&same_as.input).cloned(),
             OutputContent::ColumnsAdded(columns_added) => bound_types
                 .require(&columns_added.base.input)?
                 .with_columns_of(bound_types.require(&columns_added.columns_from.input)?),
-            OutputContent::KindOf(kind_of) => {
-                let bound = bound_types.require(&kind_of.input)?;
-                let kind = bound
+            OutputContent::ValueTypeOf(value_type_of) => {
+                let bound = bound_types.require(&value_type_of.input)?;
+                let value_type = bound
                     .as_leaf()
                     .map(LeafType::value_type)
                     .with_internal_context(|| {
-                        format!("`{}`, of one colour, is bound to a {bound}", kind_of.input)
+                        format!(
+                            "`{}`, of one colour, is bound to a {bound}",
+                            value_type_of.input
+                        )
                     })?;
                 Ok(SlotType::Leaf(LeafType::new(
-                    *kind,
-                    kind_of.declared.form().clone(),
-                    kind_of.declared.wrappers(),
+                    *value_type,
+                    value_type_of.declared.form().clone(),
+                    value_type_of.declared.wrappers(),
                 )?))
             }
             OutputContent::Leaf(_) | OutputContent::Bundle(_) => Ok(self.slot_type()),
@@ -227,7 +230,7 @@ impl OutputSlotContract {
                 &columns_added.base.input,
                 &columns_added.columns_from.input,
             )),
-            OutputContent::Leaf(_) | OutputContent::Bundle(_) | OutputContent::KindOf(_) => {
+            OutputContent::Leaf(_) | OutputContent::Bundle(_) | OutputContent::ValueTypeOf(_) => {
                 Ok(self.leaf_produces())
             }
         }
@@ -247,10 +250,10 @@ mod tests {
         SlotId::new(text).unwrap()
     }
 
-    fn column(name: &str, kind: ValueType, role: Option<Role>) -> InputSlotContract {
+    fn column(name: &str, value_type: ValueType, role: Option<Role>) -> InputSlotContract {
         let contract = InputSlotContract::new(
             id(name),
-            LeafType::list(kind),
+            LeafType::list(value_type),
             Accepts::only(Encoding::Vector2(FloatWidth::F64)),
         );
         match role {
@@ -281,9 +284,9 @@ mod tests {
     }
 
     fn points_table(position_id: &str) -> SlotType {
-        let member = |name: &str, kind: ValueType, role: Option<Role>| crate::Member {
+        let member = |name: &str, value_type: ValueType, role: Option<Role>| crate::Member {
             id: id(name),
-            slot_type: SlotType::column_of(kind),
+            slot_type: SlotType::column_of(value_type),
             role,
         };
         SlotType::bundle(
@@ -349,9 +352,9 @@ mod tests {
     fn table_of(columns: &[(&str, ValueType)]) -> SlotType {
         let columns = columns
             .iter()
-            .map(|(name, kind)| crate::Member {
+            .map(|(name, value_type)| crate::Member {
                 id: id(name),
-                slot_type: SlotType::column_of(*kind),
+                slot_type: SlotType::column_of(*value_type),
                 role: None,
             })
             .collect();
@@ -466,7 +469,7 @@ mod tests {
     #[test]
     fn a_generic_colour_input_binds_the_colour_kind_wired_into_it() {
         let interface = blurs();
-        let bound_kind = |wired: Option<SlotType>| {
+        let bound_value_type = |wired: Option<SlotType>| {
             let bound_types = interface.bind(|_| wired.clone()).unwrap();
             let output = interface.outputs[0].contract.bound_type(&bound_types);
             let bound = output.unwrap();
@@ -474,14 +477,17 @@ mod tests {
             assert!(bound.as_leaf().unwrap().wrappers().with_alpha);
             *bound.as_leaf().unwrap().value_type()
         };
-        let image = |kind| Some(SlotType::Leaf(LeafType::image(kind)));
-        assert_eq!(bound_kind(image(ValueType::Radiance)), ValueType::Radiance);
-        assert_eq!(bound_kind(image(ValueType::Color)), ValueType::Color);
+        let image = |value_type| Some(SlotType::Leaf(LeafType::image(value_type)));
         assert_eq!(
-            bound_kind(Some(SlotType::single(ValueType::Number))),
+            bound_value_type(image(ValueType::Radiance)),
+            ValueType::Radiance
+        );
+        assert_eq!(bound_value_type(image(ValueType::Color)), ValueType::Color);
+        assert_eq!(
+            bound_value_type(Some(SlotType::single(ValueType::Number))),
             ValueType::Color
         );
-        assert_eq!(bound_kind(None), ValueType::Color);
+        assert_eq!(bound_value_type(None), ValueType::Color);
         assert!(interface.bind(|_| image(ValueType::Text)).is_err());
     }
 
@@ -491,20 +497,20 @@ mod tests {
     fn an_output_of_a_generic_input_s_colour_kind_takes_its_kind_alone() {
         let mut interface = blurs();
         let input = interface.inputs[0].contract.clone();
-        interface.outputs = vec![OutputSlot::new(OutputSlotContract::kind_of(
+        interface.outputs = vec![OutputSlot::new(OutputSlotContract::value_type_of(
             id("shown"),
             &input,
             LeafType::image(ValueType::Radiance),
         ))];
         interface.signature().verify().unwrap();
         let output = &interface.outputs[0].contract;
-        for kind in [ValueType::Color, ValueType::Radiance] {
+        for value_type in [ValueType::Color, ValueType::Radiance] {
             let bound_types = interface
-                .bind(|_| Some(SlotType::Leaf(LeafType::image(kind).with_alpha())))
+                .bind(|_| Some(SlotType::Leaf(LeafType::image(value_type).with_alpha())))
                 .unwrap();
             assert_eq!(
                 output.bound_type(&bound_types).unwrap(),
-                SlotType::Leaf(LeafType::image(kind))
+                SlotType::Leaf(LeafType::image(value_type))
             );
             assert_eq!(
                 output.bound_leaf_produces(&bound_types).unwrap(),
@@ -525,15 +531,15 @@ mod tests {
     fn a_generic_colour_input_accepts_its_bound_kind() {
         let interface = blurs();
         let input = &interface.inputs[0].contract;
-        let accepts_when_bound_to = |kind| {
+        let accepts_when_bound_to = |value_type| {
             let bound_types = interface
-                .bind(|_| Some(SlotType::Leaf(LeafType::image(kind))))
+                .bind(|_| Some(SlotType::Leaf(LeafType::image(value_type))))
                 .unwrap();
             let [(path, accepts)] = &input.bound_leaf_accepts(&bound_types).unwrap()[..] else {
                 panic!("a leaf input has one leaf");
             };
             assert!(path.is_root());
-            accepts.listed(&kind).unwrap()
+            accepts.listed(&value_type).unwrap()
         };
         assert_eq!(
             accepts_when_bound_to(ValueType::Color),

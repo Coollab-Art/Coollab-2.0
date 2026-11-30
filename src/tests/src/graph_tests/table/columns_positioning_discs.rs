@@ -37,10 +37,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 
 /// `CSV` parsed into a Table, and its type.
 fn table(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
-    let column = |id: &str, kind| -> Result<Member> {
+    let column = |id: &str, value_type| -> Result<Member> {
         Ok(Member {
             id: SlotId::new(id)?,
-            slot_type: SlotType::column_of(kind),
+            slot_type: SlotType::column_of(value_type),
             role: None,
         })
     };

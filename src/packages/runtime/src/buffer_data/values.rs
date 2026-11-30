@@ -107,9 +107,9 @@ impl BufferData {
     /// `components`, of an element of its encoding, in the encoding a value
     /// of its ValueType holds.
     fn as_a_value_holds(&self, components: &[f64]) -> Result<[f64; 4]> {
-        let kind = self.encoding.value_type();
-        let held = Encoding::of_cpu_value(kind)
-            .with_internal_context(|| format!("no value holds a {kind:?}"))?;
+        let value_type = self.encoding.value_type();
+        let held = Encoding::of_cpu_value(value_type)
+            .with_internal_context(|| format!("no value holds a {value_type:?}"))?;
         EncodingConversion::between(&self.encoding, &held)?.applied_to(components)
     }
 

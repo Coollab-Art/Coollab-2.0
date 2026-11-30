@@ -734,7 +734,7 @@ fn positioned_table_into_a_population(editor: &mut TestEditor, particles: SceneI
         .run_command(table::AddColumn {
             scene: Some(table),
             name: "at".to_owned(),
-            kind: ValueType::Vector2,
+            value_type: ValueType::Vector2,
             alpha: None,
         })
         .unwrap();
@@ -743,7 +743,7 @@ fn positioned_table_into_a_population(editor: &mut TestEditor, particles: SceneI
             scene: table,
             column: SlotId::new("at").unwrap(),
             name: "at".to_owned(),
-            kind: ValueType::Vector2,
+            value_type: ValueType::Vector2,
             alpha: None,
             role: Some(slots::Role::Element(ElementRole::Position)),
         })

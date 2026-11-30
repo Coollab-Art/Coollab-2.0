@@ -421,11 +421,11 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
     };
     // A value of a ValueType with an encoding choice, in the one its code reads it in.
     let read_in = |components: &[f64]| -> Result<[f64; 4]> {
-        let kind = value.value_type();
+        let value_type = value.value_type();
         let read_as =
-            read_as.with_internal_context(|| format!("a {kind:?} read in no encoding"))?;
-        let held = Encoding::of_cpu_value(kind)
-            .with_internal_context(|| format!("no value holds a {kind:?}"))?;
+            read_as.with_internal_context(|| format!("a {value_type:?} read in no encoding"))?;
+        let held = Encoding::of_cpu_value(value_type)
+            .with_internal_context(|| format!("no value holds a {value_type:?}"))?;
         EncodingConversion::between(&held, &read_as)?.applied_to(components)
     };
     Ok(match value {

@@ -26,7 +26,7 @@ pub struct UboField {
     /// a shader has no type for it (a date in a `vec4`, an enum in an `int`):
     /// `convert_uniform_fields` then inserts the conversion to `encoding`'s
     /// ValueType before codegen.
-    pub value_kind: ValueType,
+    pub taken_value_type: ValueType,
     /// What the field stores, as reflected from the shader's type (a `float`
     /// is a `Number`), unless the code declaring it says more
     /// (`UboLayout::declare_field`).
@@ -39,7 +39,7 @@ pub struct UboField {
 impl UboField {
     /// The type of the value its pin takes.
     pub(crate) fn value_type(&self) -> DataType {
-        value_type_of(self.value_kind, self.encoding)
+        value_type_of(self.taken_value_type, self.encoding)
     }
 
     /// A fresh pin of the value it takes: a CPU value, in the encoding a
@@ -47,21 +47,21 @@ impl UboField {
     /// (`write_ubo_bytes`).
     pub(crate) fn value_pin(&self) -> InputPin<TypedAtConstruction> {
         InputPin::new_typed(self.name.clone(), self.value_type())
-            .with_part_accepts(Accepts::of_cpu_value(self.value_kind))
+            .with_part_accepts(Accepts::of_cpu_value(self.taken_value_type))
     }
 }
 
 impl UboLayout {
-    /// Declares that the field `name` takes a `value_kind` stored as
+    /// Declares that the field `name` takes a `taken_value_type` stored as
     /// `encoding`, which reflection cannot tell (a `float` holding a time in
     /// seconds, a `vec4` holding a date), playing `role`. Errs when the
     /// shader stores the field as another GLSL type, or when no conversion
-    /// turns a `value_kind` into what `encoding` stores. See
+    /// turns a `taken_value_type` into what `encoding` stores. See
     /// `250-Clock Roles.md`.
     pub fn declare_field(
         &mut self,
         name: &str,
-        value_kind: ValueType,
+        taken_value_type: ValueType,
         encoding: Encoding,
         role: Option<Role>,
     ) -> Result<()> {
@@ -76,16 +76,16 @@ impl UboLayout {
                 "the field '{name}' is declared a {declared}, but the shader stores a {stored}"
             ));
         }
-        let value_type = DataType::Slot(SlotType::single(value_kind));
-        if value_kind != encoding.value_type()
+        let value_type = DataType::Slot(SlotType::single(taken_value_type));
+        if taken_value_type != encoding.value_type()
             && !is_convertible(&value_type, &authoring_data_type_of(encoding))
         {
             return Err(internal_error!(
-                "the field '{name}' takes a {value_kind:?}, which converts to no {:?} for its {declared}",
+                "the field '{name}' takes a {taken_value_type:?}, which converts to no {:?} for its {declared}",
                 encoding.value_type()
             ));
         }
-        field.value_kind = value_kind;
+        field.taken_value_type = taken_value_type;
         field.encoding = encoding;
         field.role = role;
         Ok(())
@@ -104,7 +104,7 @@ mod tests {
             fields: vec![UboField {
                 name: "a".to_owned(),
                 offset: 0,
-                value_kind: encoding.value_type(),
+                taken_value_type: encoding.value_type(),
                 encoding,
                 role: None,
             }],

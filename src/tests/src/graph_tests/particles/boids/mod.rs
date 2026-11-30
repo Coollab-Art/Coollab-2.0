@@ -92,10 +92,10 @@ fn rule(counter: u64, text: &str) -> Result<ParticleRuleInstance> {
 /// 400 points on a jittered 20 by 20 lattice over the image, each moved off its lattice point by
 /// a fixed amount of its own, with a small size, and their Table's type.
 fn points(graph: &mut HirGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
-    let column = |id: &str, kind| -> Result<Member> {
+    let column = |id: &str, value_type| -> Result<Member> {
         Ok(Member::deducing_role(
             SlotId::new(id)?,
-            SlotType::column_of(kind),
+            SlotType::column_of(value_type),
         ))
     };
     let table = Table::new(

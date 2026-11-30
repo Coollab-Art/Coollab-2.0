@@ -120,7 +120,7 @@ fn fit_of_outputs(candidate: &Interface, gives: &[LeafType]) -> Result<FunctionF
                 output.contract.id
             ));
         }
-        if given.single_kind() != wanted.single_kind() {
+        if given.single_value_type() != wanted.single_value_type() {
             fit = FunctionFit::Subtype;
         }
     }
@@ -132,7 +132,7 @@ fn fit_of_outputs(candidate: &Interface, gives: &[LeafType]) -> Result<FunctionF
 fn verify_reads_a_row(member: &Member, row: Option<&SlotType>) -> Result<()> {
     let reads = match row {
         Some(table) => table.row_source_for(member)?.is_some(),
-        None => member.slot_type.single_kind().is_some(),
+        None => member.slot_type.single_value_type().is_some(),
     };
     if reads {
         Ok(())
@@ -209,10 +209,10 @@ mod tests {
         SlotId::new(text).unwrap()
     }
 
-    fn input(name: &str, kind: ValueType) -> InputSlot {
+    fn input(name: &str, value_type: ValueType) -> InputSlot {
         InputSlot::new(InputSlotContract::new(
             id(name),
-            LeafType::single(kind),
+            LeafType::single(value_type),
             Accepts::only(Encoding::Number(FloatWidth::F64)),
         ))
     }

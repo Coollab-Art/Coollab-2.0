@@ -80,10 +80,10 @@ fn scenes(words: SceneCopySource<FileOnDisk>) -> Scenes {
 /// What `words.csv` holds, as the app holds a table authored in it: a
 /// vector's components in one cell, separated by a space.
 fn words() -> AuthoredTable {
-    let column = |raw_id: u64, name: &str, kind, role| Column {
+    let column = |raw_id: u64, name: &str, value_type, role| Column {
         id: ColumnId::from_raw(raw_id),
         name: name.to_owned(),
-        kind,
+        value_type,
         alpha: None,
         role,
         creation_rank: raw_id,

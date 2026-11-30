@@ -379,8 +379,8 @@ mod tests {
         assert!(HirParticleSprites::new(table).is_err());
     }
 
-    /// A column of `kind` playing the role its id names, as a CSV import gives it one.
-    fn column(id: &str, kind: ValueType) -> Member {
-        Member::deducing_role(SlotId::new(id).unwrap(), SlotType::column_of(kind))
+    /// A column of `value_type` playing the role its id names, as a CSV import gives it one.
+    fn column(id: &str, value_type: ValueType) -> Member {
+        Member::deducing_role(SlotId::new(id).unwrap(), SlotType::column_of(value_type))
     }
 }

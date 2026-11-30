@@ -32,13 +32,13 @@ pub(crate) fn authoring_data_type_of(encoding: Encoding) -> DataType {
     DataType::Slot(SlotType::Leaf(LeafType::holding(&encoding, Form::Value)))
 }
 
-/// The type of the value a field storing `encoding` takes, of `value_kind`
-/// (`UboField::value_kind`).
-pub(crate) fn value_type_of(value_kind: ValueType, encoding: Encoding) -> DataType {
-    if value_kind == encoding.value_type() {
+/// The type of the value a field storing `encoding` takes, of `taken_value_type`
+/// (`UboField::taken_value_type`).
+pub(crate) fn value_type_of(taken_value_type: ValueType, encoding: Encoding) -> DataType {
+    if taken_value_type == encoding.value_type() {
         authoring_data_type_of(encoding)
     } else {
-        DataType::Slot(SlotType::single(value_kind))
+        DataType::Slot(SlotType::single(taken_value_type))
     }
 }
 

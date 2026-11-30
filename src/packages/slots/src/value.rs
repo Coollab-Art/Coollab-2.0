@@ -323,27 +323,28 @@ impl Value {
         Some(fitted)
     }
 
-    /// A value of `kind` from its serialized payload without the ValueType around it: `9.81` for a
-    /// Number, `[0, 1]` for a Vector2.
-    pub fn from_payload(kind: ValueType, payload: &serde_json::Value) -> Result<Value> {
+    /// A value of `value_type` from its serialized payload without the ValueType around it: `9.81`
+    /// for a Number, `[0, 1]` for a Vector2.
+    pub fn from_payload(value_type: ValueType, payload: &serde_json::Value) -> Result<Value> {
         // A `Value` is serialized tagged with its variant, named as its ValueType is.
-        let kind_name = serde_json::to_value(kind).internal_context("naming a kind")?;
-        let kind_name = kind_name
+        let value_type_name = serde_json::to_value(value_type).internal_context("naming a kind")?;
+        let value_type_name = value_type_name
             .as_str()
             .internal_context("a kind is serialized as its name")?;
         let tagged = serde_json::Value::Object(
-            [(kind_name.to_owned(), payload.clone())]
+            [(value_type_name.to_owned(), payload.clone())]
                 .into_iter()
                 .collect(),
         );
-        serde_json::from_value(tagged).with_context(|| format!("reading {payload} as a {kind:?}"))
+        serde_json::from_value(tagged)
+            .with_context(|| format!("reading {payload} as a {value_type:?}"))
     }
 
-    /// What a value of `kind` starts at when nothing says otherwise: zero,
+    /// What a value of `value_type` starts at when nothing says otherwise: zero,
     /// black, the identity matrix, a Full HD image size... `None` for an
     /// Enum, whose options are its slot's, not its ValueType's.
-    pub fn default_of_kind(kind: ValueType) -> Option<Value> {
-        Some(match kind {
+    pub fn default_of_value_type(value_type: ValueType) -> Option<Value> {
+        Some(match value_type {
             ValueType::Number => Value::Number(NumberValue(0.0)),
             ValueType::Integer | ValueType::Index => Value::Integer(IntegerValue(0)),
             ValueType::Enum => return None,
@@ -648,11 +649,13 @@ mod tests {
     #[test]
     fn each_kind_s_default_is_of_that_kind() {
         use strum::IntoEnumIterator;
-        for kind in ValueType::iter() {
-            let held = kind.held_as();
-            match Value::default_of_kind(kind) {
-                Some(value) => assert_eq!(value.variant_name(), format!("{held:?}"), "{kind:?}"),
-                None => assert_eq!(kind, ValueType::Enum),
+        for value_type in ValueType::iter() {
+            let held = value_type.held_as();
+            match Value::default_of_value_type(value_type) {
+                Some(value) => {
+                    assert_eq!(value.variant_name(), format!("{held:?}"), "{value_type:?}")
+                }
+                None => assert_eq!(value_type, ValueType::Enum),
             }
         }
     }

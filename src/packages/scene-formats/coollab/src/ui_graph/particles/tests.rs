@@ -65,21 +65,21 @@ fn scenes() -> Scenes {
         columns: vec![
             ColumnDeclaration {
                 id: SlotId::new("text").unwrap(),
-                kind: ValueType::Text,
+                value_type: ValueType::Text,
                 alpha: None,
                 role: None,
                 label: None,
             },
             ColumnDeclaration {
                 id: SlotId::new("at").unwrap(),
-                kind: ValueType::Vector2,
+                value_type: ValueType::Vector2,
                 alpha: None,
                 role: Some(Role::Element(ElementRole::Position)),
                 label: None,
             },
             ColumnDeclaration {
                 id: SlotId::new("weight").unwrap(),
-                kind: ValueType::Number,
+                value_type: ValueType::Number,
                 alpha: None,
                 role: None,
                 label: None,

@@ -8,7 +8,7 @@ use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirGraph, HirNode};
 use crate::ir::{HirConvertImage, IrGraph, codegen, verify_value_functions_stay_in_their_unit};
 use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction, connects};
 use runtime::operations::prelude::{
-    DataType, DtyImageEncoding, InterpolationFilter, Executable, ResizeBehaviour, ResizePlacement,
+    DataType, DtyImageEncoding, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
@@ -462,7 +462,8 @@ mod tests {
                 graph.add_node(image)
             };
             graph.set_output(image);
-            let executable = compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
+            let executable =
+                compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
             executable
                 .entry_function()
                 .code

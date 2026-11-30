@@ -86,12 +86,12 @@ impl ColorAccepts {
         }
     }
 
-    /// The same, for colours of `kind`: what a generic colour input accepts
+    /// The same, for colours of `value_type`: what a generic colour input accepts
     /// once bound (`InputSlotContract::bound_leaf_accepts`). Bound to a
     /// `Color`, it reads no `Radiance`; bound to `Radiance`, a `Color` only
     /// in what holds as `Radiance` (linear light, a float width).
-    pub fn of_kind(&self, kind: &ValueType) -> ColorAccepts {
-        match kind {
+    pub fn of_value_type(&self, value_type: &ValueType) -> ColorAccepts {
+        match value_type {
             ValueType::Radiance => ColorAccepts {
                 color: self.color.as_ref().map(|color| ColorParts {
                     spaces: Part::List(vec![ColorSpace::LinearSrgb]),
@@ -121,14 +121,14 @@ impl ColorAccepts {
         }
     }
 
-    /// The ValueType it reads a colour of `kind` as: its own, unless it reads
+    /// The ValueType it reads a colour of `value_type` as: its own, unless it reads
     /// none of it - then `Radiance` is shown as a `Color`, and a `Color`
     /// read as `Radiance`.
-    pub fn reads_as(&self, kind: ValueType) -> ValueType {
-        match kind {
+    pub fn reads_as(&self, value_type: ValueType) -> ValueType {
+        match value_type {
             ValueType::Radiance if self.radiance.is_none() => ValueType::Color,
             ValueType::Color if self.color.is_none() => ValueType::Radiance,
-            kind => kind,
+            value_type => value_type,
         }
     }
 
@@ -269,11 +269,11 @@ pub enum Produces {
 }
 
 impl Produces {
-    /// What a CPU value of `kind` is produced in (`Encoding::of_cpu_value`):
+    /// What a CPU value of `value_type` is produced in (`Encoding::of_cpu_value`):
     /// known only at runtime for a ValueType whose values have no such encoding
     /// yet.
-    pub fn of_cpu_value(kind: ValueType) -> Self {
-        Encoding::of_cpu_value(kind).map_or(Produces::AtRuntime, Produces::Fixed)
+    pub fn of_cpu_value(value_type: ValueType) -> Self {
+        Encoding::of_cpu_value(value_type).map_or(Produces::AtRuntime, Produces::Fixed)
     }
 }
 
@@ -310,11 +310,11 @@ impl Accepts {
         Accepts::List(vec![encoding])
     }
 
-    /// The encoding a CPU value of `kind` is held in (`Encoding::of_cpu_value`):
+    /// The encoding a CPU value of `value_type` is held in (`Encoding::of_cpu_value`):
     /// what a CPU op reading a value accepts, as nothing else can arrive.
     /// Any for a ValueType whose values have no such encoding yet.
-    pub fn of_cpu_value(kind: ValueType) -> Self {
-        Encoding::of_cpu_value(kind).map_or(Accepts::Any, Accepts::only)
+    pub fn of_cpu_value(value_type: ValueType) -> Self {
+        Encoding::of_cpu_value(value_type).map_or(Accepts::Any, Accepts::only)
     }
 
     /// How a colour with alpha loses it when converted to an accepted one
@@ -335,27 +335,27 @@ impl Accepts {
         }
     }
 
-    /// The encodings it accepts for `kind`, best first, none for a ValueType it
+    /// The encodings it accepts for `value_type`, best first, none for a ValueType it
     /// reads none of; `None` when a part is another input's, known only at
     /// runtime, or when it takes any.
-    pub fn listed(&self, kind: &ValueType) -> Option<Vec<Encoding>> {
+    pub fn listed(&self, value_type: &ValueType) -> Option<Vec<Encoding>> {
         let colors = match self {
             Accepts::Any => return None,
             Accepts::List(list) => return Some(list.clone()),
             Accepts::Color(colors) => colors,
         };
-        match (kind, &colors.color, &colors.radiance) {
+        match (value_type, &colors.color, &colors.radiance) {
             (ValueType::Color, Some(color), _) => color.listed(),
             (ValueType::Radiance, _, Some(radiance)) => radiance.listed(),
             _ => Some(Vec::new()),
         }
     }
 
-    /// `Some` when every encoding it accepts for `kind` holds [0, 1] only:
+    /// `Some` when every encoding it accepts for `value_type` holds [0, 1] only:
     /// the reason it declares, else `ClampReason::Storage` (an 8-bit width).
     /// `None` when it keeps an overshoot, or decides at runtime.
-    pub fn clamp_reason(&self, kind: &ValueType) -> Option<ClampReason> {
-        let listed = self.listed(kind)?;
+    pub fn clamp_reason(&self, value_type: &ValueType) -> Option<ClampReason> {
+        let listed = self.listed(value_type)?;
         if listed.is_empty() || !listed.iter().all(Encoding::is_in_range) {
             return None;
         }
@@ -372,13 +372,17 @@ impl Accepts {
         })
     }
 
-    /// What a value of `kind` arriving `incoming` - `None` when known only at
+    /// What a value of `value_type` arriving `incoming` - `None` when known only at
     /// runtime - needs.
-    pub fn conversion(&self, kind: &ValueType, incoming: Option<&Encoding>) -> EncodingConversion {
+    pub fn conversion(
+        &self,
+        value_type: &ValueType,
+        incoming: Option<&Encoding>,
+    ) -> EncodingConversion {
         if *self == Accepts::Any {
             return EncodingConversion::Accepted;
         }
-        let (Some(listed), Some(incoming)) = (self.listed(kind), incoming) else {
+        let (Some(listed), Some(incoming)) = (self.listed(value_type), incoming) else {
             return EncodingConversion::AtRuntime;
         };
         if listed.iter().any(|accepted| incoming.holds_as(accepted)) {
@@ -528,9 +532,9 @@ mod tests {
             AlphaEncoding::Premultiplied,
             ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
         );
-        for kind in [ValueType::Color, ValueType::Radiance] {
+        for value_type in [ValueType::Color, ValueType::Radiance] {
             assert_eq!(
-                linear_f16(AcceptedRange::Overshoot).conversion(&kind, Some(&arriving)),
+                linear_f16(AcceptedRange::Overshoot).conversion(&value_type, Some(&arriving)),
                 EncodingConversion::Accepted
             );
         }

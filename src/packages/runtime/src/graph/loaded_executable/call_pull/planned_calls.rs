@@ -758,9 +758,14 @@ impl<'a> CallPull<'a> {
                 Argument::OutputOf { call, output } => {
                     let made = {
                         let inputs = self.inputs(shared);
-                        make_call(earlier, *call, executable, state.reborrow(), shared, &|from| {
-                            inputs.resolve_data(from)
-                        })?
+                        make_call(
+                            earlier,
+                            *call,
+                            executable,
+                            state.reborrow(),
+                            shared,
+                            &|from| inputs.resolve_data(from),
+                        )?
                     };
                     let read = made.output(*call, *output)?;
                     self.ops[op.0].plan_warnings.extend(made.warnings);

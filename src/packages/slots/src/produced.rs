@@ -22,13 +22,13 @@ pub trait ProducerInputs {
 }
 
 /// The encoding `produces`, declared for the part at `path` of an output,
-/// a value of `kind` when known, stands for once its producer's `inputs`
+/// a value of `value_type` when known, stands for once its producer's `inputs`
 /// are known: `None` when only the data says, at runtime. The one reading of
 /// what any producer declares - a scene's output, a pass's attachment, a
 /// conversion - each followed along the wires into it.
 pub fn resolve_produced(
     produces: &Produces,
-    kind: Option<&ValueType>,
+    value_type: Option<&ValueType>,
     path: &MemberPath,
     inputs: &mut impl ProducerInputs,
 ) -> Result<Option<Encoding>> {
@@ -53,9 +53,9 @@ pub fn resolve_produced(
             let space = resolve_part(&parts.space, path, inputs, Encoding::color_space)?;
             let alpha = resolve_part(&parts.alpha, path, inputs, Encoding::alpha)?;
             let storage = resolve_part(&parts.storage, path, inputs, Encoding::color_storage)?;
-            match (kind, space, alpha, storage) {
-                (Some(kind), Some(space), Some(alpha), Some(storage)) => Some(
-                    color_of_kind(kind, space, alpha, storage)
+            match (value_type, space, alpha, storage) {
+                (Some(value_type), Some(space), Some(alpha), Some(storage)) => Some(
+                    color_of_value_type(value_type, space, alpha, storage)
                         .internal_context("resolving a colour produced part by part")?,
                 ),
                 _ => None,
@@ -82,15 +82,15 @@ fn resolve_part<T: Copy>(
     })
 }
 
-/// A colour of `kind` from its parts: a `Color` as given, `Radiance` only
+/// A colour of `value_type` from its parts: a `Color` as given, `Radiance` only
 /// in linear light and a float width, relative to the reference white.
-fn color_of_kind(
-    kind: &ValueType,
+fn color_of_value_type(
+    value_type: &ValueType,
     space: ColorSpace,
     alpha: AlphaEncoding,
     storage: ColorStorage,
 ) -> Result<Encoding> {
-    match kind {
+    match value_type {
         ValueType::Color => Encoding::color(space, alpha, storage),
         ValueType::Radiance => match (space, storage) {
             (ColorSpace::LinearSrgb, ColorStorage::Float { width, .. }) => {
@@ -100,7 +100,7 @@ fn color_of_kind(
                 "`Radiance` is linear in a float width, never {space:?} in {storage:?}"
             )),
         },
-        kind => Err(internal_error!("a {kind:?} is not a colour")),
+        value_type => Err(internal_error!("a {value_type:?} is not a colour")),
     }
 }
 
