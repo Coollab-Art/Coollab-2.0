@@ -8,6 +8,7 @@ use super::{WgslComposer, verify_declares_no_interface};
 use crate::parse_wgsl::parse_validated_wgsl;
 use naga::front::wgsl::parse_str;
 use std::collections::HashMap;
+use std::sync::Arc;
 use utils::{Error, Result, ResultExt, user_error};
 
 /// Says what module a path names, as whoever holds a part or a module sees it: a library its
@@ -36,6 +37,35 @@ pub struct NoModules;
 impl ModuleResolver for NoModules {
     fn resolve(&self, _: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
         Ok(None)
+    }
+}
+
+/// A resolver that code read through it keeps until it is composed: a `HirValueFunction` holds the
+/// one its holder read it with - a library its packages, a project its copies - so composing it
+/// later, in a compile task, resolves its imports as reading it did.
+#[derive(Clone)]
+pub struct SharedModuleResolver(Arc<dyn ModuleResolver + Send + Sync>);
+
+impl SharedModuleResolver {
+    pub fn new(resolver: impl ModuleResolver + Send + Sync + 'static) -> Self {
+        Self(Arc::new(resolver))
+    }
+
+    /// Resolves no path: for code read where no module can be imported.
+    pub fn none() -> Self {
+        Self::new(NoModules)
+    }
+}
+
+impl ModuleResolver for SharedModuleResolver {
+    fn resolve(&self, path: &ModulePath) -> Result<Option<ResolvedModule<'_>>> {
+        self.0.resolve(path)
+    }
+}
+
+impl std::fmt::Debug for SharedModuleResolver {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SharedModuleResolver")
     }
 }
 

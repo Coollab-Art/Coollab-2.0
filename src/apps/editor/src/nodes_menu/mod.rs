@@ -25,8 +25,8 @@ use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::{Dimension, ReflectedRule};
 use coollab_formats::{AuthoredSceneKind, EntryKind, RuleId, intrinsic_ui_node_entry};
 use coollab_scenes::{
-    EntrySpot, Format, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary, SecondaryTab,
-    SpotPlace, TypeColumn, scene_spots,
+    EntrySpot, Format, GroupBox, IntrinsicRow, Library, MainTab, ParticleBox, SceneLibrary,
+    SecondaryTab, SpotPlace, TypeColumn, scene_spots,
 };
 use egui::{Color32, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
@@ -55,6 +55,9 @@ const BOX_FOOTER_HEIGHT: f32 = 22.0;
 /// of the next, faded out, so more is visibly there.
 const COLLAPSED_ROWS: f32 = 1.5;
 const MAIN_TABS_WIDTH: f32 = 140.0;
+
+/// After the name of an entry of the user's library that another entry's name collides with.
+const USERS_MARKER: &str = "(yours)";
 
 /// The name of the entry importing image files.
 pub(crate) const IMPORT_IMAGE_FILES: &str = "Import Image File (png, jpeg, ...)";
@@ -287,9 +290,24 @@ fn menu_entries(
     wire: Option<WireToFit>,
 ) -> Vec<MenuEntry> {
     let placed_in = document.scene(into).and_then(EntryInProject::authored_spec);
-    let mut entries: Vec<MenuEntry> = placeable::entries(document, library, into)
-        .into_iter()
-        .map(|entry| MenuEntry {
+    let placeable = placeable::entries(document, library, into);
+    // Nothing shadows anything: an entry of the user's library is told from another of its name.
+    let users_namesakes: BTreeSet<usize> = {
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for entry in &placeable {
+            *counts.entry(entry.name).or_default() += 1;
+        }
+        (placeable.iter().enumerate())
+            .filter(|(_, entry)| counts.get(entry.name).is_some_and(|count| *count > 1))
+            .filter(|(_, entry)| {
+                matches!(&entry.placing, Placing::Scene(SceneToRun::Library(id))
+                    if id.library() == Some(Library::User))
+            })
+            .map(|(index, _)| index)
+            .collect()
+    };
+    let mut entries: Vec<MenuEntry> = (placeable.into_iter().enumerate())
+        .map(|(index, entry)| MenuEntry {
             as_placed: intrinsic_as_placed(document, &entry.placing, placed_in),
             fit: entry.fit(document, wire),
             belongs_to_project: entry.belongs_to_project(),
@@ -299,7 +317,11 @@ fn menu_entries(
                 .flat_map(|interface| interface.inputs.iter())
                 .map(|input| (input.contract.id.clone(), input.label().into_owned()))
                 .collect(),
-            name: entry.name.to_owned(),
+            name: if users_namesakes.contains(&index) {
+                format!("{} {USERS_MARKER}", entry.name)
+            } else {
+                entry.name.to_owned()
+            },
             description: entry.metadata.description.clone(),
             spots: entry.spots.into_owned(),
             pick: Pick::Place(entry.placing),
@@ -990,5 +1012,41 @@ fn rule_placing_notes(
             ui.visuals().warn_fg_color,
             format!("It overrides {}", placing.overrides.join(", ")),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::test_support::{GENERATOR, entry_id, library, scene};
+    use coollab_scenes::LibraryEntryId;
+
+    /// An entry of the user's library is marked where another is named as it - a shipped one at
+    /// its place - and only there.
+    #[test]
+    fn a_users_entry_named_as_another_is_marked_as_theirs() {
+        let mut library = library().with_user_root("user");
+        let user = |path: &str| LibraryEntryId::File {
+            library: Library::User,
+            path: path.to_owned(),
+        };
+        for id in [user("generator.fs"), user("mine.fs")] {
+            library.add_or_replace_isf(&id, GENERATOR.into()).unwrap();
+        }
+        let mut document = Document::new();
+        let into = scene(&mut document);
+        let entries = menu_entries(&document, &library, into, None);
+        let named = |placing: Placing| {
+            (entries.iter())
+                .find(|entry| entry.pick == Pick::Place(placing.clone()))
+                .map(|entry| entry.name.clone())
+                .unwrap()
+        };
+        assert_eq!(named(Placing::from(entry_id("generator.fs"))), "generator");
+        assert_eq!(
+            named(Placing::from(user("generator.fs"))),
+            format!("generator {USERS_MARKER}")
+        );
+        assert_eq!(named(Placing::from(user("mine.fs"))), "mine");
     }
 }

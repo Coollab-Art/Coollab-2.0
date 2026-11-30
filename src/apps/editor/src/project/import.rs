@@ -10,7 +10,7 @@ use scene_format::{EntryMetadata, FileFormat, FileOnDisk, metadata_of_file, read
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use utils::{Error, OptionExt, Result, ResultExt, internal_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// What becomes of a file bigger than the user's limit
 /// (`import_ask_above_in_megabytes`): the user's choice, asked for when
@@ -185,6 +185,15 @@ fn import_content(
         }
         (Format::Image, ImportMode::Link) => AssetFile::linked(path, folder, machine_id)?,
         (Format::Image, ImportMode::Move) => AssetFile::stored_like(path),
+        // TODO(Compiler) step 3b item 5 of the functions plan: a module comes in with the Bricks
+        // importing it, as a hidden copy.
+        (Format::Module, _) => {
+            return Err(user_error!(
+                "'{}' is a module, which no node places",
+                path.display()
+            )
+            .fix("put it in a package folder of your library, `Modules/user/`, where Bricks import it from"));
+        }
         (Format::BuiltIn, _) => {
             return Err(internal_error!(
                 "'{}' imported as a built-in scene, which no file holds",

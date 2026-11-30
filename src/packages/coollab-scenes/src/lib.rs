@@ -1,23 +1,28 @@
 //! The library of entries the user can place - scenes, and the particle
-//! rules, which no scene is: those built in, those we ship and the user's
-//! own. An entry holds its source, with the files it reads found on disk and
-//! hashed - what a project copies of it, so the project never depends on
-//! where the library is (`211-Scenes and Library Copies.md`) - its
-//! interface, the pins the menus show, and its metadata. Reading it is cheap
-//! for a scene: an ISF's header is parsed, no GLSL, no naga; a scene compiles
-//! once a project holds its copy and a graph placing it is built. A rule is
-//! reflected, its WGSL validated. See `214-Scene Formats.md` and
+//! rules, which no scene is - and of the modules their code imports: those
+//! built in, those we ship and the user's own. An entry holds its source,
+//! with the files it reads found on disk and hashed - what a project copies
+//! of it, so the project never depends on where the library is
+//! (`211-Scenes and Library Copies.md`) - its interface, the pins the menus
+//! show, and its metadata. Reading it is cheap for a scene: an ISF's header
+//! is parsed, no GLSL, no naga; a scene compiles once a project holds its
+//! copy and a graph placing it is built. A rule is reflected, its WGSL
+//! validated, and a Brick's code verified, its imports resolved through the
+//! library's packages (`modules`). See `214-Scene Formats.md` and
 //! `224-Scenes as Called Functions.md`.
 //!
 //! [`CopySource`] is the closed set of formats Coollab reads files of - a
-//! scene's ([`SceneCopySource`]), or a particle rule's - and the built-in
-//! one, scenes defined in Rust. Each format declares the extensions of its
-//! files and the files they read ([`Format::extensions`], [`Format::reads`]),
-//! which the editor watches, with the sidecars beside them.
+//! scene's ([`SceneCopySource`]), a particle rule's or a module's - and the
+//! built-in one, scenes defined in Rust. Each format declares the extensions
+//! of its files and the files they read ([`Format::extensions`],
+//! [`Format::reads`]), which the editor watches, with the sidecars beside
+//! them.
 
+mod modules;
 mod source;
 mod spots;
 
+pub use modules::{LibraryModules, MODULES_FOLDER, USER_PACKAGE};
 pub use source::{CopySource, Format, SceneCopySource};
 pub use spots::{
     EntrySpot, GroupBox, IntrinsicRow, MainTab, ParticleBox, SecondaryTab, SpotPlace, TypeColumn,
@@ -25,11 +30,13 @@ pub use spots::{
 };
 
 use compiler::particles::ReflectedRule;
-use coollab_formats::{BrickText, BuiltInScene, ParticleRuleText, built_in_scenes};
+use compiler::{ModulePath, SharedModuleResolver};
+use coollab_formats::{BrickText, BuiltInScene, ModuleText, ParticleRuleText, built_in_scenes};
 use isf::IsfSource;
 use scene_format::{EntryMetadata, FileFormat, FileOnDisk};
 use slots::Interface;
-use std::collections::BTreeMap;
+use source::hash_serialized;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -38,16 +45,18 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 /// and the built-in scenes, as one flat list sorted by path. Hot-reloaded by
 /// the editor as files change. Look up an entry with `find(LibraryEntryId)`.
 ///
-/// The list merges the libraries, and never says which an entry comes from:
-/// an entry of the user's library shadows a shipped one at the same path,
-/// which stays findable by its id. Where the menus show an entry is derived
-/// from its pins and its metadata, never from its folder.
+/// Nothing shadows anything: a user's entry at the place of a shipped one is
+/// listed beside it, and the menus tell the two apart where their names
+/// collide. Where the menus show an entry is derived from its pins and its
+/// metadata, never from its folder.
 #[derive(Debug, Clone)]
 pub struct SceneLibrary {
-    /// Sorted by place ([`LibraryEntryId::place`]), one per place.
+    /// Sorted by place ([`LibraryEntryId::place`]), then by library.
     entries: Vec<LibraryEntry>,
-    /// The shipped entries a user entry hides from `entries`.
-    shadowed: Vec<LibraryEntry>,
+    /// The texts of the module entries, which the others' code imports from: rebuilt whenever a
+    /// module is added, replaced or removed, so code read off the thread owning the library takes
+    /// a snapshot of it.
+    modules: Arc<LibraryModules>,
     /// Where each library's files live. Needed to read an entry, and held
     /// here so that nothing further down the chain has to be told about it.
     roots: BTreeMap<Library, PathBuf>,
@@ -56,8 +65,8 @@ pub struct SceneLibrary {
     revision: u64,
 }
 
-/// A scene or a particle rule at its place in a library: what a project
-/// copies of it, its pins, which the menus show, and its metadata.
+/// A scene, a particle rule or a module at its place in a library: what a
+/// project copies of it, its pins, which the menus show, and its metadata.
 #[derive(Debug, Clone)]
 pub struct LibraryEntry {
     pub id: LibraryEntryId,
@@ -71,6 +80,13 @@ pub struct LibraryEntry {
     /// `source`'s, hashed once as it is read, off the thread that owns the
     /// library. The metadata is not in it: editing a sidecar makes no new
     /// version.
+    source_hash: u64,
+    /// The modules its code imports, which its version includes.
+    imports: Vec<ModulePath>,
+    /// Its path as a module, for a module entry.
+    module_path: Option<ModulePath>,
+    /// `source_hash`, combined with the versions of the modules it imports, transitively: worked
+    /// out by the library, which knows them ([`SceneLibrary::derive_version_hashes`]).
     version_hash: u64,
     /// What its file says of itself, from the last time it was read.
     declared: EntryMetadata,
@@ -86,10 +102,15 @@ pub struct LibraryEntry {
 impl LibraryEntry {
     /// The entry of the file at `path` in the library at `root`, read with
     /// the files beside it it reads, without its sidecar; an error if its
-    /// interface does not load. Also what loaded differently than the file
-    /// asked for.
-    pub fn read(root: &Path, id: &LibraryEntryId) -> Result<(Self, Vec<Error>)> {
-        Self::from_source(id, CopySource::read(&id.path_in(root)?)?)
+    /// interface does not load, a Brick's imports resolved through `modules`,
+    /// the library's ([`SceneLibrary::modules`]). Also what loaded
+    /// differently than the file asked for.
+    pub fn read(
+        root: &Path,
+        id: &LibraryEntryId,
+        modules: &SharedModuleResolver,
+    ) -> Result<(Self, Vec<Error>)> {
+        Self::from_source(id, CopySource::read(&id.path_in(root)?)?, modules)
     }
 
     /// [`Self::read`] for a caller holding the fragment's text.
@@ -103,7 +124,11 @@ impl LibraryEntry {
             return Err(internal_error!("'{}' names no file", path.display()));
         };
         let source = IsfSource::read_beside(folder, &name.to_string_lossy(), fragment)?;
-        Self::from_source(id, CopySource::Scene(SceneCopySource::Isf(source)))
+        Self::from_source(
+            id,
+            CopySource::Scene(SceneCopySource::Isf(source)),
+            &SharedModuleResolver::none(),
+        )
     }
 
     /// The particle rule `text` at `id`, as reading its file gives it, for a
@@ -112,16 +137,31 @@ impl LibraryEntry {
         let source = CopySource::ParticleRule(ParticleRuleText {
             text: text.to_owned(),
         });
-        Self::from_source(id, source)
+        Self::from_source(id, source, &SharedModuleResolver::none())
     }
 
     /// The Brick `text` at `id`, as reading its file gives it, for a caller
-    /// holding the text; an error if it does not load.
-    pub fn of_brick(id: &LibraryEntryId, text: &str) -> Result<(Self, Vec<Error>)> {
+    /// holding the text, its imports resolved through `modules`; an error if
+    /// it does not load.
+    pub fn of_brick(
+        id: &LibraryEntryId,
+        text: &str,
+        modules: &SharedModuleResolver,
+    ) -> Result<(Self, Vec<Error>)> {
         let source = CopySource::Scene(SceneCopySource::Brick(BrickText {
             text: text.to_owned(),
         }));
-        Self::from_source(id, source)
+        Self::from_source(id, source, modules)
+    }
+
+    /// The module `text` at `id`, as reading its file gives it, for a caller
+    /// holding the text; an error if `id` is in no package.
+    pub fn of_module(id: &LibraryEntryId, text: &str) -> Result<Self> {
+        let source = CopySource::Module(ModuleText {
+            text: text.to_owned(),
+        });
+        let (entry, _) = Self::from_source(id, source, &SharedModuleResolver::none())?;
+        Ok(entry)
     }
 
     /// The entry listing the built-in `scene`.
@@ -130,33 +170,44 @@ impl LibraryEntry {
         let (entry, _) = Self::from_source(
             &id,
             CopySource::Scene(SceneCopySource::BuiltIn(scene.source())),
+            &SharedModuleResolver::none(),
         )
         .with_internal_context(|| format!("listing the built-in scene '{}'", scene.id))?;
         Ok(entry)
     }
 
     /// The entry at `id` holding `source`, with no sidecar; an error if its
-    /// interface does not load.
+    /// interface does not load, or if `id` is in no package for a module.
     fn from_source(
         id: &LibraryEntryId,
         source: CopySource<FileOnDisk>,
+        modules: &SharedModuleResolver,
     ) -> Result<(Self, Vec<Error>)> {
+        let module_path = match &source {
+            CopySource::Module(_) => Some(id.module_path()?),
+            CopySource::Scene(_) | CopySource::ParticleRule(_) => None,
+        };
+        let imports = source.imported_modules()?;
         let (interface, warnings, rule) = match &source {
             CopySource::ParticleRule(text) => {
                 let (rule, interface) = text.reflect_with_interface()?;
                 (interface, Vec::new(), Some(Arc::new(rule)))
             }
-            CopySource::Scene(_) => {
-                let (interface, warnings) = source.interface()?;
+            CopySource::Scene(_) | CopySource::Module(_) => {
+                let (interface, warnings) = source.interface(modules)?;
                 (interface, warnings, None)
             }
         };
         let declared = source.declared_metadata()?;
         let spots = entry_spots(rule.as_deref(), &interface, &declared);
+        let source_hash = source.version_hash();
         let entry = Self {
             id: id.clone(),
             interface: Arc::new(interface),
-            version_hash: source.version_hash(),
+            source_hash,
+            imports,
+            module_path,
+            version_hash: source_hash,
             metadata: declared.clone(),
             declared,
             sidecar: None,
@@ -181,9 +232,17 @@ impl LibraryEntry {
         &self.source
     }
 
-    /// Its source's [`CopySource::version_hash`].
+    /// What tells a version of it from another: its source's
+    /// [`CopySource::version_hash`], combined with the versions of the
+    /// modules it imports, theirs included, so an edit to one of them is a
+    /// new version of every entry importing it.
     pub fn version_hash(&self) -> u64 {
         self.version_hash
+    }
+
+    /// The modules its code imports.
+    pub fn imports(&self) -> &[ModulePath] {
+        &self.imports
     }
 
     /// What its file says of itself, merged with its sidecar.
@@ -201,6 +260,16 @@ impl LibraryEntry {
         self.sidecar = sidecar;
         self.metadata = self.declared.merged_with(self.sidecar.as_ref());
         self.spots = entry_spots(self.rule.as_deref(), &self.interface, &self.metadata);
+    }
+
+    /// For a module entry: its library, its path as a module, and its text.
+    pub fn module(&self) -> Option<(Library, &ModulePath, &str)> {
+        let (CopySource::Module(module), Some(path), Some(library)) =
+            (&self.source, &self.module_path, self.id.library())
+        else {
+            return None;
+        };
+        Some((library, path, &module.text))
     }
 }
 
@@ -227,7 +296,8 @@ enum Place<'a> {
     schemars::JsonSchema,
 )]
 pub enum Library {
-    /// The library we ship.
+    /// The library we ship. First: of two packages of one name, its own is
+    /// kept ([`LibraryModules::provider_of`]).
     Shipped,
     /// The user's own folder.
     User,
@@ -313,9 +383,49 @@ impl LibraryEntryId {
         }
     }
 
+    /// The library holding its file; `None` for a built-in scene.
+    pub fn library(&self) -> Option<Library> {
+        match self {
+            Self::File { library, .. } => Some(*library),
+            Self::BuiltIn { .. } => None,
+        }
+    }
+
+    /// Its path as a module: its file's under `Modules/`, the package its
+    /// first folder (`Modules/coollab/noise/value.wgsl` is
+    /// `coollab::noise::value`). A user error for a file in no package's
+    /// folder, or of a name an import cannot spell.
+    pub fn module_path(&self) -> Result<ModulePath> {
+        let in_no_package = || {
+            user_error!("the module '{self}' is in no package").fix(format!(
+                "move it into a package's folder: `{MODULES_FOLDER}/{USER_PACKAGE}/`"
+            ))
+        };
+        let Self::File { path, .. } = self else {
+            return Err(internal_error!(
+                "the built-in scene '{self}' read as a module"
+            ));
+        };
+        let in_modules = (path.strip_prefix(MODULES_FOLDER))
+            .and_then(|rest| rest.strip_prefix('/'))
+            .ok_or_else(in_no_package)?;
+        let mut segments: Vec<String> = in_modules.split('/').map(str::to_owned).collect();
+        if segments.len() < 2 {
+            return Err(in_no_package());
+        }
+        if let Some(file) = segments.last_mut()
+            && let Some(stem) = Path::new(file.as_str())
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+        {
+            *file = stem.to_owned();
+        }
+        ModulePath::new(segments).with_context(|| format!("the module '{self}'"))
+    }
+
     /// Where it sits in the library's list, whichever library it is from: a
-    /// user's file shadows a shipped one of the same place, and a built-in
-    /// scene never sits where a file does.
+    /// user's file beside a shipped one of the same place, and a built-in
+    /// scene never where a file does.
     fn place(&self) -> Place<'_> {
         match self {
             Self::File { path, .. } => Place::File(path),
@@ -323,14 +433,9 @@ impl LibraryEntryId {
         }
     }
 
-    fn is_user(&self) -> bool {
-        matches!(
-            self,
-            Self::File {
-                library: Library::User,
-                ..
-            }
-        )
+    /// Where it is in the library's list: by place, then by library.
+    fn sort_key(&self) -> (Place<'_>, Option<Library>) {
+        (self.place(), self.library())
     }
 
     /// Where its file is in the library at `root`; an internal error for a
@@ -379,7 +484,7 @@ impl SceneLibrary {
     pub fn new(shipped_root: impl Into<PathBuf>) -> Result<Self> {
         let mut library = Self {
             entries: vec![],
-            shadowed: vec![],
+            modules: Arc::default(),
             roots: BTreeMap::from([(Library::Shipped, shipped_root.into())]),
             revision: 0,
         };
@@ -401,6 +506,12 @@ impl SceneLibrary {
 
     pub fn root(&self, library: Library) -> Option<&Path> {
         self.roots.get(&library).map(PathBuf::as_path)
+    }
+
+    /// The modules of its packages: what an entry read off the thread owning
+    /// the library resolves its imports through ([`LibraryEntry::read`]).
+    pub fn modules(&self) -> &Arc<LibraryModules> {
+        &self.modules
     }
 
     /// Parses `fragment` as an ISF and inserts or updates the entry at `id`:
@@ -426,42 +537,27 @@ impl SceneLibrary {
     }
 
     /// Inserts or replaces the entry at `entry.id`, which keeps the sidecar
-    /// the library gave the entry it replaces. An entry of the version the
+    /// the library gave the entry it replaces. An entry of the source the
     /// library already has - an editor saving a file it did not change -
     /// changes nothing, not even the revision: the sidecar is the only part
-    /// of an entry outside its version.
+    /// of an entry outside its version, and the versions of the modules it
+    /// imports are the library's to follow.
     pub fn add_or_replace_entry(&mut self, mut entry: LibraryEntry) {
         if let Some(known) = self.find(&entry.id) {
-            if known.version_hash == entry.version_hash {
+            if known.source_hash == entry.source_hash {
                 return;
             }
             entry.set_sidecar(known.sidecar.clone());
         }
         self.revision += 1;
-        if let Some(shadowed) = self
-            .shadowed
-            .iter_mut()
-            .find(|shadowed| shadowed.id == entry.id)
-        {
-            *shadowed = entry;
-            return;
+        if let Some((library, path, text)) = entry.module() {
+            Arc::make_mut(&mut self.modules).insert(library, path.clone(), Arc::from(text));
         }
         match self.position_of(&entry.id) {
-            Ok(position) => {
-                let shown = &self.entries[position].id;
-                // A user entry hides a shipped one; a shipped one stays
-                // hidden behind the user's.
-                if shown.is_user() && !entry.id.is_user() {
-                    self.shadowed.push(entry);
-                } else if *shown == entry.id {
-                    self.entries[position] = entry;
-                } else {
-                    let hidden = std::mem::replace(&mut self.entries[position], entry);
-                    self.shadowed.push(hidden);
-                }
-            }
+            Ok(position) => self.entries[position] = entry,
             Err(position) => self.entries.insert(position, entry),
         }
+        self.derive_version_hashes();
     }
 
     /// Gives the entry at `id` the sidecar read beside its file, `None` once
@@ -478,36 +574,50 @@ impl SceneLibrary {
         }
     }
 
-    /// A shipped entry the removed one hid shows again. Removing an entry the
-    /// library lacks changes nothing, not even the revision.
+    /// Removing an entry the library lacks changes nothing, not even the
+    /// revision.
     pub fn remove_entry(&mut self, id: &LibraryEntryId) {
-        if let Some(position) = self.shadowed.iter().position(|shadowed| shadowed.id == *id) {
-            self.shadowed.remove(position);
-            self.revision += 1;
-            return;
-        }
-        let Some(position) = self.shown_position(id) else {
+        let Ok(position) = self.position_of(id) else {
             return;
         };
         self.revision += 1;
-        match (self.shadowed.iter()).position(|shadowed| shadowed.id.place() == id.place()) {
-            Some(hidden) => self.entries[position] = self.shadowed.remove(hidden),
-            None => {
-                self.entries.remove(position);
-            }
+        let removed = self.entries.remove(position);
+        if let Some((library, path, _)) = removed.module() {
+            Arc::make_mut(&mut self.modules).remove(library, path);
         }
+        self.derive_version_hashes();
     }
 
-    /// Where the entry shown at `id`'s place is in `entries`, whichever
-    /// library it is from; `Err` where one would be inserted.
+    /// Where `id` is in `entries`; `Err` where it would be inserted.
     fn position_of(&self, id: &LibraryEntryId) -> std::result::Result<usize, usize> {
-        (self.entries).binary_search_by(|entry| entry.id.place().cmp(&id.place()))
+        (self.entries).binary_search_by(|entry| entry.id.sort_key().cmp(&id.sort_key()))
     }
 
-    /// Where `id` itself is shown in `entries`; `None` when it is not, or
-    /// another library's entry is shown at its place.
-    fn shown_position(&self, id: &LibraryEntryId) -> Option<usize> {
-        (self.position_of(id).ok()).filter(|position| self.entries[*position].id == *id)
+    /// Works out the version of each entry again: its source's, combined with the versions of
+    /// the modules it imports - those its packages' providers hold ([`LibraryModules`]) -
+    /// theirs included. Hashes only: cheap enough for each change.
+    fn derive_version_hashes(&mut self) {
+        let provided: HashMap<&ModulePath, &LibraryEntry> = (self.entries.iter())
+            .filter_map(|entry| {
+                let (library, path, _) = entry.module()?;
+                let provider = self.modules.provider_of(path.package());
+                (provider == Some(library)).then_some((path, entry))
+            })
+            .collect();
+        let mut module_versions = HashMap::new();
+        let versions: Vec<u64> = (self.entries.iter())
+            .map(|entry| {
+                let imported = (entry.imports.iter())
+                    .map(|path| {
+                        module_version(path, &provided, &mut module_versions, &mut Vec::new())
+                    })
+                    .collect();
+                combined_version(entry.source_hash, imported)
+            })
+            .collect();
+        for (entry, version) in self.entries.iter_mut().zip(versions) {
+            entry.version_hash = version;
+        }
     }
 
     /// Changes whenever an entry is added, replaced or removed, or its
@@ -516,48 +626,127 @@ impl SceneLibrary {
         self.revision
     }
 
-    /// Shown or shadowed; `None` when no entry has that id (e.g. removed or
-    /// renamed by a hot-reload).
+    /// `None` when no entry has that id (e.g. removed or renamed by a
+    /// hot-reload).
     pub fn find(&self, id: &LibraryEntryId) -> Option<&LibraryEntry> {
-        (self.shown_position(id))
-            .map(|position| &self.entries[position])
-            .or_else(|| self.shadowed.iter().find(|shadowed| shadowed.id == *id))
+        (self.position_of(id).ok()).map(|position| &self.entries[position])
     }
 
     fn find_mut(&mut self, id: &LibraryEntryId) -> Option<&mut LibraryEntry> {
-        match self.shown_position(id) {
-            Some(position) => self.entries.get_mut(position),
-            None => self.shadowed.iter_mut().find(|shadowed| shadowed.id == *id),
-        }
+        let position = self.position_of(id).ok()?;
+        self.entries.get_mut(position)
     }
 
-    /// The entries shown, sorted by place: a shadowed one is not among them.
+    /// Every entry, sorted by place, a user's beside a shipped one at the same
+    /// place; modules included, which the menus leave out.
     pub fn entries(&self) -> &[LibraryEntry] {
         &self.entries
     }
 
-    /// The entry shown at the library path `path` ([`LibraryEntryId::library_path`]): the
-    /// user's, where it shadows a shipped one. `None` when none is there; a user error naming
-    /// both files when two of different extensions are (`Shapes/Disk.clbbrick` and
-    /// `Shapes/Disk.fs`), which a library path cannot tell apart.
-    pub fn find_by_library_path(&self, path: &str) -> Result<Option<&LibraryEntry>> {
-        let mut found = (self.entries.iter()).filter(|entry| entry.id.library_path() == Some(path));
-        let first = found.next();
-        if let (Some(first), Some(second)) = (first, found.next()) {
-            return Err(user_error!(
-                "two library files are at '{path}': '{}' and '{}'",
-                first.id,
-                second.id
-            )
-            .fix("rename one of them: what names a library file leaves its extension out"));
+    /// The entry at the library path `path` ([`LibraryEntryId::library_path`]) of the library
+    /// `declared_in` - the one of the entry naming it - else of the shipped library, which a
+    /// user's entry builds on, never the other way round. `None` when none is there; a user error
+    /// naming both files when two of different extensions are in one library
+    /// (`Shapes/Disk.clbbrick` and `Shapes/Disk.fs`), which a library path cannot tell apart.
+    pub fn find_by_library_path(
+        &self,
+        path: &str,
+        declared_in: Library,
+    ) -> Result<Option<&LibraryEntry>> {
+        for library in [declared_in, Library::Shipped] {
+            let mut found = (self.entries.iter()).filter(|entry| {
+                entry.id.library() == Some(library) && entry.id.library_path() == Some(path)
+            });
+            let first = found.next();
+            if let (Some(first), Some(second)) = (first, found.next()) {
+                return Err(user_error!(
+                    "two library files are at '{path}': '{}' and '{}'",
+                    first.id,
+                    second.id
+                )
+                .fix("rename one of them: what names a library file leaves its extension out"));
+            }
+            if first.is_some() {
+                return Ok(first);
+            }
         }
-        Ok(first)
+        Ok(None)
+    }
+
+    /// Errs naming the folders of each package two libraries hold, each refused but the first:
+    /// the shipped library's is kept, which every shipped entry may import from, and the user's
+    /// modules of that name are not loaded.
+    pub fn verify_packages(&self) -> Result<()> {
+        let refused: Vec<Error> = (self.modules.packages_held_twice().into_iter())
+            .map(|(package, libraries)| {
+                let folders: Vec<String> = (libraries.iter())
+                    .map(|library| match self.root(*library) {
+                        Some(root) => (root.join(MODULES_FOLDER).join(&package))
+                            .display()
+                            .to_string(),
+                        None => format!("{library:?}/{MODULES_FOLDER}/{package}"),
+                    })
+                    .collect();
+                let (kept, refused) = folders
+                    .split_first()
+                    .map_or(("", &[][..]), |(kept, refused)| (kept.as_str(), refused));
+                user_error!(
+                    "two packages are named `{package}`: '{kept}' and '{}'",
+                    refused.join("' and '")
+                )
+                .fix(format!(
+                    "rename '{}': its modules are not loaded while '{kept}' has its name",
+                    refused.join("' and '")
+                ))
+            })
+            .collect();
+        match Error::merged("some packages of modules are refused", refused) {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+}
+
+/// The version of the module at `path`, of those `provided`, memoized in `versions`; `None` for a
+/// module none provides, or one importing itself through `importers` - its importers' compiles
+/// name the cycle.
+fn module_version(
+    path: &ModulePath,
+    provided: &HashMap<&ModulePath, &LibraryEntry>,
+    versions: &mut HashMap<ModulePath, u64>,
+    importers: &mut Vec<ModulePath>,
+) -> Option<u64> {
+    if let Some(version) = versions.get(path) {
+        return Some(*version);
+    }
+    let module = provided.get(path)?;
+    if importers.contains(path) {
+        return None;
+    }
+    importers.push(path.clone());
+    let imported = (module.imports.iter())
+        .map(|imported| module_version(imported, provided, versions, importers))
+        .collect();
+    importers.pop();
+    let version = combined_version(module.source_hash, imported);
+    versions.insert(path.clone(), version);
+    Some(version)
+}
+
+/// `source_hash`, alone for code importing nothing, else with the versions of the modules it
+/// imports, `None` for one missing.
+fn combined_version(source_hash: u64, imported: Vec<Option<u64>>) -> u64 {
+    if imported.is_empty() {
+        source_hash
+    } else {
+        hash_serialized(&(source_hash, imported))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use compiler::ModuleResolver;
     use runtime::operations::prelude::DataType;
     use scene_format::read_sidecar_of;
     use std::collections::BTreeSet;
@@ -614,14 +803,25 @@ fn main() -> f32 { return 1.0; }
 ```
 "#;
         lib.add_or_replace_entry(
-            LibraryEntry::of_brick(&entry_id("Shapes/Disk.clbbrick"), brick)
-                .unwrap()
-                .0,
+            LibraryEntry::of_brick(
+                &entry_id("Shapes/Disk.clbbrick"),
+                brick,
+                &SharedModuleResolver::none(),
+            )
+            .unwrap()
+            .0,
         );
-        assert!(lib.find_by_library_path("Shapes/Disk").unwrap().is_some());
+        assert!(
+            lib.find_by_library_path("Shapes/Disk", Library::Shipped)
+                .unwrap()
+                .is_some()
+        );
         lib.add_or_replace_isf(&entry_id("Shapes/Disk.fs"), GENERATOR_ISF.into())
             .unwrap();
-        assert!(lib.find_by_library_path("Shapes/Disk").is_err());
+        assert!(
+            lib.find_by_library_path("Shapes/Disk", Library::Shipped)
+                .is_err()
+        );
     }
 
     /// An entry's inputs *are* the slots its format declares, so an input the
@@ -769,16 +969,20 @@ fn main() -> f32 { return 1.0; }
         lib.entries().iter().map(|entry| entry.id.clone()).collect()
     }
 
-    /// The user's entry hides the shipped one at the same place, which stays
-    /// findable - a project's copy still names it - and shows again once the
-    /// user's goes, whatever order the two arrive in.
-    #[test]
-    fn a_user_entry_shadows_a_shipped_one_at_the_same_place() {
-        let shipped = entry_id("node.fs");
-        let user = LibraryEntryId::File {
+    fn user_entry_id(path: &str) -> LibraryEntryId {
+        LibraryEntryId::File {
             library: Library::User,
-            path: "node.fs".into(),
-        };
+            path: path.into(),
+        }
+    }
+
+    /// Nothing shadows anything: the user's entry and the shipped one at one
+    /// place are both listed, whatever order they arrive in, and removing one
+    /// leaves the other.
+    #[test]
+    fn a_user_entry_and_a_shipped_one_at_one_place_are_both_listed() {
+        let shipped = entry_id("node.fs");
+        let user = user_entry_id("node.fs");
         for user_first in [false, true] {
             let mut lib = library().with_user_root("user");
             let order = if user_first {
@@ -790,12 +994,188 @@ fn main() -> f32 { return 1.0; }
                 lib.add_or_replace_isf(id, GENERATOR_ISF.into()).unwrap();
             }
             assert!(shown(&lib).contains(&user));
-            assert!(!shown(&lib).contains(&shipped));
-            assert!(lib.find(&shipped).is_some());
+            assert!(shown(&lib).contains(&shipped));
 
             lib.remove_entry(&user);
             assert!(shown(&lib).contains(&shipped));
             assert!(lib.find(&user).is_none());
+        }
+    }
+
+    /// A default function's library path names an entry of the library of
+    /// the entry declaring it, else a shipped one: a user's Disk never
+    /// replaces the one a shipped Brick places.
+    #[test]
+    fn a_library_path_resolves_in_the_declaring_library_then_the_shipped_one() {
+        let mut lib = library().with_user_root("user");
+        lib.add_or_replace_isf(&entry_id("Shapes/Disk.fs"), GENERATOR_ISF.into())
+            .unwrap();
+        let found = |lib: &SceneLibrary, library| {
+            (lib.find_by_library_path("Shapes/Disk", library).unwrap())
+                .map(|entry| entry.id.clone())
+        };
+        assert_eq!(found(&lib, Library::User), Some(entry_id("Shapes/Disk.fs")));
+        lib.add_or_replace_isf(&user_entry_id("Shapes/Disk.fs"), GENERATOR_ISF.into())
+            .unwrap();
+        assert_eq!(
+            found(&lib, Library::User),
+            Some(user_entry_id("Shapes/Disk.fs"))
+        );
+        assert_eq!(
+            found(&lib, Library::Shipped),
+            Some(entry_id("Shapes/Disk.fs"))
+        );
+    }
+
+    /// A Brick of a parameter `p` computing a colour, its code `wgsl`.
+    fn brick_of(wgsl: &str) -> String {
+        format!(
+            r#"
+```json5
+{{
+    parameter: {{id: "p", type: "Position2D"}},
+    outputs: [{{id: "main", type: {{kind: "Color", with_alpha: true}}, space: "LinearSrgb", alpha: "Premultiplied"}}],
+}}
+```
+
+```wgsl
+{wgsl}
+```
+"#
+        )
+    }
+
+    const TINTED: &str =
+        "import coollab::colors::tinted;\nfn main(p: vec2f) -> vec4f { return tinted(p.x); }";
+    const COLORS: &str =
+        "import coollab::base::base;\nfn tinted(x: f32) -> vec4f { return base() * x; }";
+    const BASE: &str = "fn base() -> vec4f { return vec4f(1.0, 0.5, 0.25, 1.0); }";
+
+    fn add_module(lib: &mut SceneLibrary, id: &LibraryEntryId, text: &str) {
+        lib.add_or_replace_entry(LibraryEntry::of_module(id, text).unwrap());
+    }
+
+    fn add_brick(lib: &mut SceneLibrary, id: &LibraryEntryId, text: &str) -> Result<()> {
+        let modules = SharedModuleResolver::new(lib.modules().as_ref().clone());
+        let (entry, _) = LibraryEntry::of_brick(id, text, &modules)?;
+        lib.add_or_replace_entry(entry);
+        Ok(())
+    }
+
+    /// The library of a Brick importing `coollab::colors`, which imports
+    /// `coollab::base`.
+    fn library_of_modules() -> (SceneLibrary, LibraryEntryId) {
+        let mut lib = library();
+        add_module(&mut lib, &entry_id("Modules/coollab/colors.wgsl"), COLORS);
+        add_module(&mut lib, &entry_id("Modules/coollab/base.wgsl"), BASE);
+        let brick = entry_id("Tinted.clbbrick");
+        add_brick(&mut lib, &brick, &brick_of(TINTED)).unwrap();
+        (lib, brick)
+    }
+
+    /// A Brick's code is verified with its imports resolved through the
+    /// library's packages: refused where no module is there, read where one
+    /// is, and its graph compiles.
+    #[test]
+    fn a_brick_importing_a_library_module_compiles() {
+        let mut empty = library();
+        assert!(add_brick(&mut empty, &entry_id("Tinted.clbbrick"), &brick_of(TINTED)).is_err());
+
+        let (lib, brick) = library_of_modules();
+        let CopySource::Scene(SceneCopySource::Brick(text)) = lib.find(&brick).unwrap().source()
+        else {
+            panic!("not a Brick");
+        };
+        let modules = SharedModuleResolver::new(lib.modules().as_ref().clone());
+        let scene_format::Linkage::Inlined(graph) =
+            text.load_with("tinted", &modules).unwrap().linkage
+        else {
+            panic!("a Brick is inlined");
+        };
+        let tasks = tasks::Tasks::new(tasks::Config {
+            worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
+            ..tasks::Config::default()
+        })
+        .unwrap();
+        let compiled = tasks.run_and_wait("compile", |task| async move {
+            compiler::compile_root(Box::new(graph), &task).await
+        });
+        tasks.shutdown();
+        compiled.unwrap();
+    }
+
+    /// A module's edit is a new version of every entry importing it, through
+    /// any module between them, and of nothing else.
+    #[test]
+    fn a_module_edit_gives_its_importers_new_versions() {
+        let (mut lib, brick) = library_of_modules();
+        let other = entry_id("node.fs");
+        lib.add_or_replace_isf(&other, GENERATOR_ISF.into())
+            .unwrap();
+        let version =
+            |lib: &SceneLibrary, id: &LibraryEntryId| lib.find(id).unwrap().version_hash();
+        let colors = entry_id("Modules/coollab/colors.wgsl");
+        let before = [
+            version(&lib, &brick),
+            version(&lib, &colors),
+            version(&lib, &other),
+        ];
+
+        add_module(
+            &mut lib,
+            &entry_id("Modules/coollab/base.wgsl"),
+            &BASE.replace("0.25", "0.75"),
+        );
+        assert_ne!(version(&lib, &brick), before[0]);
+        assert_ne!(version(&lib, &colors), before[1]);
+        assert_eq!(version(&lib, &other), before[2]);
+    }
+
+    /// A module is named by its path in its package's folder, in snake_case.
+    #[test]
+    fn a_module_outside_a_package_is_refused() {
+        assert!(LibraryEntry::of_module(&entry_id("Shapes/colors.wgsl"), BASE).is_err());
+        assert!(LibraryEntry::of_module(&entry_id("Modules/colors.wgsl"), BASE).is_err());
+        assert!(LibraryEntry::of_module(&entry_id("Modules/Coollab/colors.wgsl"), BASE).is_err());
+        let nested =
+            LibraryEntry::of_module(&entry_id("Modules/coollab/noise/value.wgsl"), BASE).unwrap();
+        assert_eq!(
+            nested.module_path.unwrap().to_string(),
+            "coollab::noise::value"
+        );
+    }
+
+    /// Two libraries holding a package of one name: the user's is refused,
+    /// whatever order they arrive in, its modules resolving to none, and the
+    /// shipped one kept; removing the user's mends it.
+    #[test]
+    fn two_packages_of_one_name_are_refused() {
+        let shipped = entry_id("Modules/coollab/base.wgsl");
+        let user = user_entry_id("Modules/coollab/base.wgsl");
+        let users_only = user_entry_id("Modules/coollab/extra.wgsl");
+        let user_base = BASE.replace("0.25", "0.75");
+        for user_first in [false, true] {
+            let mut lib = library().with_user_root("user");
+            if user_first {
+                add_module(&mut lib, &user, &user_base);
+                add_module(&mut lib, &users_only, BASE);
+            }
+            add_module(&mut lib, &shipped, BASE);
+            if !user_first {
+                add_module(&mut lib, &user, &user_base);
+                add_module(&mut lib, &users_only, BASE);
+            }
+            assert!(lib.verify_packages().is_err());
+            let resolved = |path: &str| {
+                let path = ModulePath::new(path.split("::").map(str::to_owned).collect()).unwrap();
+                (lib.modules().resolve(&path).unwrap()).map(|module| module.wgsl)
+            };
+            assert_eq!(resolved("coollab::base").as_deref(), Some(BASE));
+            assert_eq!(resolved("coollab::extra"), None);
+
+            lib.remove_entry(&user);
+            lib.remove_entry(&users_only);
+            assert!(lib.verify_packages().is_ok());
         }
     }
 
@@ -844,10 +1224,11 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.velocity * strength());
 "#;
         std::fs::write(folder.join("damp.clbparticlerule"), rule).unwrap();
         let id = entry_id("damp.clbparticlerule");
-        let (entry, _) = LibraryEntry::read(root.path(), &id).unwrap();
+        let (entry, _) =
+            LibraryEntry::read(root.path(), &id, &SharedModuleResolver::none()).unwrap();
         assert_eq!(
             entry.source().entry_kind(),
-            coollab_formats::EntryKind::Rule
+            Some(coollab_formats::EntryKind::Rule)
         );
         let inputs: Vec<&str> = (entry.interface().inputs.iter())
             .map(|input| input.contract.id.as_str())
@@ -890,7 +1271,9 @@ void main() { gl_FragColor = vec4(1.0); }"#;
         .unwrap();
         let mut lib = SceneLibrary::new(root.path()).unwrap();
         let read = |lib: &mut SceneLibrary, name: &str| {
-            let (entry, _) = LibraryEntry::read(root.path(), &entry_id(name)).unwrap();
+            let (entry, _) =
+                LibraryEntry::read(root.path(), &entry_id(name), &SharedModuleResolver::none())
+                    .unwrap();
             lib.add_or_replace_entry(entry);
             let sidecar = read_sidecar_of(&root.path().join(name)).unwrap();
             lib.set_sidecar(&entry_id(name), sidecar);

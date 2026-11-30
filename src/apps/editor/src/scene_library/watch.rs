@@ -180,8 +180,12 @@ impl Task for ReloadLibraryFiles {
         let Some(watcher) = watcher.upgrade() else {
             return Ok(());
         };
+        // What the entries read import from: a snapshot, cheap to take.
+        let modules = task
+            .main(|editor: &mut EditorState| editor.library_modules())
+            .await?;
         let (changes, watch_failure): (Vec<LibraryFileChange>, _) = task
-            .blocking(move || read_library_file_changes(&watcher, &roots))
+            .blocking(move || read_library_file_changes(&watcher, &roots, &modules))
             .await?;
         task.main(|editor: &mut EditorState| editor.apply_library_reload(changes, watch_failure))
             .await

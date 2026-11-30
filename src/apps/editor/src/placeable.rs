@@ -293,15 +293,18 @@ pub fn entries<'a>(
     library: &'a SceneLibrary,
     into: SceneId,
 ) -> Vec<PlaceableEntry<'a>> {
+    // A module is imported, never placed.
     let mut entries: Vec<PlaceableEntry> = (library.entries().iter())
-        .map(|entry| PlaceableEntry {
-            placing: Placing::from(entry.id.clone()),
-            name: entry.id.display_name(),
-            interface: Some(entry.interface().clone()),
-            metadata: entry.metadata(),
-            spots: Cow::Borrowed(entry.spots()),
-            placeable_here: document
-                .verify_may_place_entry_of_kind(into, entry.source().entry_kind()),
+        .filter_map(|entry| {
+            let kind = entry.source().entry_kind()?;
+            Some(PlaceableEntry {
+                placing: Placing::from(entry.id.clone()),
+                name: entry.id.display_name(),
+                interface: Some(entry.interface().clone()),
+                metadata: entry.metadata(),
+                spots: Cow::Borrowed(entry.spots()),
+                placeable_here: document.verify_may_place_entry_of_kind(into, kind),
+            })
         })
         .collect();
     entries.extend(project_entries(document, into));

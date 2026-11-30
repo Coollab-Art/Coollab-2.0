@@ -395,7 +395,10 @@ impl Document {
         let held = self.scene(entry).with_internal_context(|| {
             format!("placing the entry {entry}, which the project does not hold")
         })?;
-        Ok(held.entry_kind().placed_as(entry))
+        let kind = (held.entry_kind()).with_internal_context(|| {
+            format!("placing the module {entry}, which nothing places")
+        })?;
+        Ok(kind.placed_as(entry))
     }
 
     /// Whether the authored scene `into` may hold a UiNode of `kind`, placing
@@ -446,7 +449,7 @@ impl Document {
         .chain(kind.rule().map(|rule| (rule.entry(), EntryKind::Rule)));
         for (entry, placed_as) in placed {
             let held = self.scene(entry);
-            if held.is_some_and(|held| held.entry_kind() != placed_as) {
+            if held.is_some_and(|held| held.entry_kind() != Some(placed_as)) {
                 return Err(internal_error!(
                     "placing the entry {entry} as a {placed_as:?}, which it is not"
                 ));

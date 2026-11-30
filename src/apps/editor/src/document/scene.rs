@@ -7,10 +7,11 @@
 //! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
 use super::{AssetId, Edit, NodeId, NodeIdMinter, ProjectedPlug, SceneId, UiNode};
+use compiler::SharedModuleResolver;
 use coollab_formats::{
     AuthoredSceneKind, EntryKind, GraphTemplate, ParticleSceneSettings, UiNodeKind,
 };
-use coollab_scenes::{CopySource, LibraryEntry, LibraryEntryId};
+use coollab_scenes::{CopySource, Library, LibraryEntry, LibraryEntryId};
 use egui::Pos2;
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::{EntryMetadata, FileOnDisk};
@@ -151,7 +152,8 @@ pub enum Origin {
     /// Placed from a library: one of the copies no list shows.
     Library {
         entry: LibraryEntryId,
-        /// `CopySource::version_hash`.
+        /// `LibraryEntry::version_hash`: its source's, with the versions of the modules it
+        /// imports.
         #[serde(with = "utils::hash_as_string")]
         #[schemars(with = "String")]
         version_hash: u64,
@@ -227,8 +229,9 @@ impl<G> EntryInProject<G> {
         }
     }
 
-    /// What it is placed as: a scene, or a particle rule.
-    pub fn entry_kind(&self) -> EntryKind {
+    /// What it is placed as: a scene, or a particle rule; `None` for a module, which nothing
+    /// places.
+    pub fn entry_kind(&self) -> Option<EntryKind> {
         self.source.entry_kind()
     }
 
@@ -293,12 +296,13 @@ impl<G> EntrySource<G> {
         }
     }
 
-    /// What it is placed as: a scene, or a particle rule's copy.
-    pub fn entry_kind(&self) -> EntryKind {
+    /// What it is placed as: a scene, or a particle rule's copy; `None` for a module's copy,
+    /// which nothing places.
+    pub fn entry_kind(&self) -> Option<EntryKind> {
         match self {
             EntrySource::Graph(_)
             | EntrySource::Particles { .. }
-            | EntrySource::AuthoredTable(_) => EntryKind::Scene,
+            | EntrySource::AuthoredTable(_) => Some(EntryKind::Scene),
             EntrySource::Copy(source) => source.entry_kind(),
         }
     }
@@ -339,7 +343,8 @@ impl PortableScene {
 }
 
 impl Origin {
-    /// The `CopySource::version_hash` of what the scene held when it came in.
+    /// The version of what the scene held when it came in: a library entry's
+    /// (`LibraryEntry::version_hash`), a file's `CopySource::version_hash`.
     pub fn version_hash(&self) -> u64 {
         match self {
             Origin::Library { version_hash, .. } | Origin::File { version_hash, .. } => {
@@ -361,6 +366,16 @@ impl Origin {
         match self {
             Origin::File { path, .. } => Some(path),
             Origin::Library { .. } => None,
+        }
+    }
+
+    /// The library the library paths it names are looked for in first
+    /// (`SceneLibrary::find_by_library_path`): its entry's, the shipped one
+    /// for a built-in scene, the user's for a file of theirs.
+    pub fn library(&self) -> Library {
+        match self {
+            Origin::Library { entry, .. } => entry.library().unwrap_or(Library::Shipped),
+            Origin::File { .. } => Library::User,
         }
     }
 }
@@ -388,7 +403,9 @@ impl NewVersion {
             version_hash: source.version_hash(),
         };
         // One whose interface does not load places nothing: deriving it shows why.
-        let default_functions = (source.interface())
+        // TODO(Compiler) step 3b item 5 of the functions plan: a Brick's imports resolve through
+        // the project's copies of the modules, which importing the file copies.
+        let default_functions = (source.interface(&SharedModuleResolver::none()))
             .map(|(interface, _)| default_functions_of(&interface))
             .unwrap_or_default();
         Self {

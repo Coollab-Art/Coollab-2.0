@@ -2,7 +2,7 @@ use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
-use crate::wgsl_composer::{NoModules, WgslComposer};
+use crate::wgsl_composer::{NoModules, SharedModuleResolver, WgslComposer};
 use slots::{Encoding, Form, LeafType, SlotId, ValueType};
 use utils::{
     Error, Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error,
@@ -21,6 +21,8 @@ pub struct HirValueFunction {
     /// The name of the function of `wgsl` computing it: its other functions are its own helpers.
     function: String,
     computed_type: ValueFunctionType,
+    /// What its code's imports resolve through: its holder's modules.
+    modules: SharedModuleResolver,
     #[hir_node(pin_in = "pin")]
     pub(crate) inputs: Vec<ValueFunctionInput>,
 }
@@ -92,14 +94,16 @@ impl ValueFunctionType {
 }
 
 impl HirValueFunction {
-    /// `wgsl` defines `fn <function>`, computing `computed_type`, and calls each of `inputs` by its
-    /// id. Errs on two inputs of one id, and on code that does not compile or declares no
-    /// `fn <function>` of `computed_type`'s parameters and result, naming its line in `wgsl`.
+    /// `wgsl` defines `fn <function>`, computing `computed_type`, calls each of `inputs` by its id,
+    /// and imports from the modules `modules` resolves. Errs on two inputs of one id, and on code
+    /// that does not compile or declares no `fn <function>` of `computed_type`'s parameters and
+    /// result, naming its line in `wgsl`.
     pub fn new(
         wgsl: &str,
         function: &str,
         computed_type: ValueFunctionType,
         inputs: Vec<(SlotId, ValueFunctionType)>,
+        modules: SharedModuleResolver,
     ) -> Result<Self> {
         if let Some(id) = first_duplicate(inputs.iter().map(|(id, _)| id)) {
             return Err(internal_error!(
@@ -112,12 +116,13 @@ impl HirValueFunction {
                 reads,
             })
             .collect::<Vec<_>>();
-        verify_function(wgsl, function, &computed_type, &inputs)?;
+        verify_function(wgsl, function, &computed_type, &inputs, &modules)?;
         Ok(Self {
             label: None,
             wgsl: wgsl.to_owned(),
             function: function.to_owned(),
             computed_type,
+            modules,
             inputs,
         })
     }
@@ -135,6 +140,11 @@ impl HirValueFunction {
         &self.computed_type
     }
 
+    /// What its code's imports resolve through.
+    pub fn modules(&self) -> &SharedModuleResolver {
+        &self.modules
+    }
+
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", self.pin_type())]
@@ -149,6 +159,7 @@ fn verify_function(
     function: &str,
     computed_type: &ValueFunctionType,
     inputs: &[ValueFunctionInput],
+    modules: &SharedModuleResolver,
 ) -> Result<()> {
     let mut composer = WgslComposer::new("")?;
     let stubs = (inputs.iter())
@@ -162,7 +173,7 @@ fn verify_function(
         })
         .collect::<Result<Vec<_>>>()?;
     let part = composer
-        .add_part(wgsl, &stubs, &NoModules)
+        .add_part(wgsl, &stubs, modules)
         .context("checking the ValueFunction")?;
     let found = part.find_function(function).ok_or_else(|| {
         user_error!("the code declares no `fn {function}`").fix(format!(

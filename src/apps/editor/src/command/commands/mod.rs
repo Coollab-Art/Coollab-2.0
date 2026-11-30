@@ -286,10 +286,14 @@ fn require_placeable_in(placing: &Placing, ctx: &CommandContext, into: SceneId) 
     }
     let document: &Document = ctx.document;
     let placeable = match placing {
-        Placing::Scene(SceneToRun::Library(entry)) => (ctx.library.find(entry))
-            .map_or(Ok(()), |entry| {
-                document.verify_may_place_entry_of_kind(into, entry.source().entry_kind())
-            }),
+        Placing::Scene(SceneToRun::Library(entry)) => {
+            (ctx.library.find(entry)).map_or(Ok(()), |entry| {
+                let kind = (entry.source().entry_kind()).with_internal_context(|| {
+                    format!("placing the module '{}', which nothing places", entry.id)
+                })?;
+                document.verify_may_place_entry_of_kind(into, kind)
+            })
+        }
         Placing::Scene(SceneToRun::Scene(entry)) => (document.kind_placing(*entry))
             .and_then(|kind| document.verify_may_place(into, &kind, &document.placements())),
         Placing::Pack(packed) => {

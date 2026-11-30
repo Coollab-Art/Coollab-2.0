@@ -198,6 +198,7 @@ mod tests {
     use super::*;
     use crate::hir_graph::HirGraph;
     use crate::test_utils::{compile_blocking, compile_root_blocking};
+    use crate::wgsl_composer::SharedModuleResolver;
     use slots::prelude::NumberValue;
     use slots::{AlphaEncoding, FloatWidth, Form, SlotId, ValueType};
 
@@ -224,6 +225,7 @@ mod tests {
             "main",
             of_a_position(Encoding::Number(FloatWidth::F32)),
             vec![(SlotId::new("radius").unwrap(), number())],
+            SharedModuleResolver::none(),
         )
         .unwrap()
     }
@@ -232,7 +234,7 @@ mod tests {
         HirValueFunction::new("fn main(p: vec2f) -> vec4f { let t = clamp(gradient(p), 0.0, 1.0); return vec4f(t, 1.0 - t, 0.5, 1.0); }", "main", of_a_position(COLOR), vec![(
             SlotId::new("gradient").unwrap(),
             of_a_position(Encoding::Number(FloatWidth::F32)),
-        )])
+        )], SharedModuleResolver::none())
         .unwrap()
     }
 
@@ -321,6 +323,7 @@ mod tests {
                 "main",
                 of_a_position(Encoding::linear_float_color(AlphaEncoding::Straight)),
                 vec![],
+                SharedModuleResolver::none(),
             )
             .unwrap(),
         );
@@ -330,6 +333,7 @@ mod tests {
                 "main",
                 of_a_position(COLOR),
                 vec![(SlotId::new("color").unwrap(), of_a_position(COLOR))],
+                SharedModuleResolver::none(),
             )
             .unwrap();
             darken
@@ -351,6 +355,7 @@ mod tests {
             "main",
             of_a_position(Encoding::SignedDistance(FloatWidth::F32)),
             vec![],
+            SharedModuleResolver::none(),
         )
         .unwrap()
     }
@@ -366,6 +371,7 @@ mod tests {
                 "main",
                 of_a_position(COLOR),
                 vec![(SlotId::new("color").unwrap(), of_a_position(COLOR))],
+                SharedModuleResolver::none(),
             )
             .unwrap();
             darken.input_pin("color").unwrap().connect(disk).unwrap();
@@ -405,6 +411,7 @@ mod tests {
                     form: Form::Value,
                 },
                 vec![],
+                SharedModuleResolver::none(),
             )
             .unwrap(),
         );
@@ -419,6 +426,7 @@ mod tests {
             "main",
             of_a_position(Encoding::Number(FloatWidth::F32)),
             vec![],
+            SharedModuleResolver::none(),
         );
         assert!(function.is_err());
         let of_a_point_in_3d = HirValueFunction::new(
@@ -426,6 +434,7 @@ mod tests {
             "main",
             of_a_position(Encoding::Number(FloatWidth::F32)),
             vec![],
+            SharedModuleResolver::none(),
         );
         assert!(of_a_point_in_3d.is_err());
     }
@@ -437,6 +446,7 @@ mod tests {
             "main",
             of_a_position(Encoding::Number(FloatWidth::F32)),
             vec![],
+            SharedModuleResolver::none(),
         );
         assert!(function.is_err());
     }
@@ -448,6 +458,7 @@ mod tests {
             "main",
             of_a_position(Encoding::Number(FloatWidth::F32)),
             vec![],
+            SharedModuleResolver::none(),
         );
         assert!(function.is_err());
     }
@@ -496,6 +507,7 @@ mod tests {
                     form: Form::Value,
                 },
                 vec![],
+                SharedModuleResolver::none(),
             )
             .unwrap(),
         );

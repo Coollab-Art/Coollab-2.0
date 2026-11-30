@@ -17,10 +17,11 @@
 
 use crate::declared_code::{DeclaredCode, DeclaresMetadata, read_declared_code};
 use crate::default_function::type_default_function;
-use compiler::BoundSlots;
+use crate::module::ModuleText;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, ValueFunctionType};
 use compiler::pin::{InputPin, InputPinGroup};
+use compiler::{BoundSlots, ModulePath, SharedModuleResolver, imported_modules};
 use scene_format::{EntryMetadata, FileFormat, Linkage, Loaded, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::{
@@ -71,8 +72,11 @@ impl FileFormat for BrickText {
         vec!["clbbrick"]
     }
 
+    /// The modules it imports, which an edit to may break or mend it.
     fn reads() -> Vec<(&'static str, ReadBy)> {
-        Vec::new()
+        (ModuleText::extensions().into_iter())
+            .map(|extension| (extension, ReadBy::AnyFileOfEveryLibrary))
+            .collect()
     }
 
     // TODO(Web) a file the user picked reaches a browser build as bytes, not a path.
@@ -91,25 +95,51 @@ impl FileFormat for BrickText {
         })
     }
 
+    /// Read from its json5 and md blocks alone: no naga parse, no import resolved.
     fn declared_metadata(&self) -> Result<EntryMetadata> {
-        Ok(read_brick(&self.text)?.metadata)
+        Ok(read_declared_code::<BrickDeclaration>(&self.text)?.metadata())
     }
 }
 
-impl SceneFormat for BrickText {
-    /// Reads it, verifying its code: a naga parse.
-    fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        Ok((read_brick(&self.text)?.interface(), Vec::new()))
+impl BrickText {
+    /// The modules its code imports, each once: no import resolved, no naga parse.
+    pub fn imported_modules(&self) -> Result<Vec<ModulePath>> {
+        let code = read_declared_code::<BrickDeclaration>(&self.text)?;
+        imported_modules(&code.wgsl).context("in the wgsl block")
     }
 
-    /// Inlined: it is a ValueFunction, spliced into the shader of what reads it. Read once.
-    fn load(&self, scene_name: &str) -> Result<Loaded> {
-        let brick = read_brick(&self.text)?;
+    /// [`SceneFormat::interface`], its imports resolved through `modules`, its holder's.
+    pub fn interface_with(
+        &self,
+        modules: &SharedModuleResolver,
+    ) -> Result<(Interface, Vec<Error>)> {
+        Ok((read_brick(&self.text, modules)?.interface(), Vec::new()))
+    }
+
+    /// [`SceneFormat::load`], its imports resolved through `modules`, its holder's.
+    pub fn load_with(&self, scene_name: &str, modules: &SharedModuleResolver) -> Result<Loaded> {
+        let brick = read_brick(&self.text, modules)?;
         Ok(Loaded {
             interface: brick.interface(),
             warnings: Vec::new(),
             linkage: Linkage::Inlined(brick.graph(scene_name)?),
         })
+    }
+}
+
+/// As a project holds it, which resolves no import yet.
+// TODO(Compiler) step 3b item 5 of the functions plan: a project's copy resolves its imports
+// through the copies of the modules it stores, `interface_with` and `load_with` given the
+// project's resolver.
+impl SceneFormat for BrickText {
+    /// Reads it, verifying its code: a naga parse.
+    fn interface(&self) -> Result<(Interface, Vec<Error>)> {
+        self.interface_with(&SharedModuleResolver::none())
+    }
+
+    /// Inlined: it is a ValueFunction, spliced into the shader of what reads it. Read once.
+    fn load(&self, scene_name: &str) -> Result<Loaded> {
+        self.load_with(scene_name, &SharedModuleResolver::none())
     }
 
     /// Its graph, as it is inlined ([`Brick::graph`]).
@@ -119,7 +149,8 @@ impl SceneFormat for BrickText {
         _: &BoundSlots,
         _: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
-        Ok((read_brick(&self.text)?.graph(scene_name)?, Vec::new()))
+        let brick = read_brick(&self.text, &SharedModuleResolver::none())?;
+        Ok((brick.graph(scene_name)?, Vec::new()))
     }
 }
 
@@ -153,7 +184,8 @@ impl Brick {
     }
 }
 
-pub fn read_brick(text: &str) -> Result<Brick> {
+/// The Brick `text`, its code's imports resolved through `modules`, its holder's.
+pub fn read_brick(text: &str, modules: &SharedModuleResolver) -> Result<Brick> {
     let code = read_declared_code::<BrickDeclaration>(text)?;
     let metadata = code.metadata();
     let DeclaredCode {
@@ -192,8 +224,14 @@ pub fn read_brick(text: &str) -> Result<Brick> {
         })
         .collect::<Result<Vec<_>>>()
         .context("in the json5 block")?;
-    let function = HirValueFunction::new(&wgsl, output.id.as_str(), computed_type.clone(), reads)
-        .context("in the wgsl block")?;
+    let function = HirValueFunction::new(
+        &wgsl,
+        output.id.as_str(),
+        computed_type.clone(),
+        reads,
+        modules.clone(),
+    )
+    .context("in the wgsl block")?;
     let mut output_slot = OutputSlot::new(OutputSlotContract::new(
         output.id.clone(),
         computed_type.leaf_type(),
@@ -377,7 +415,7 @@ fn main() -> vec4f {
 
     #[test]
     fn a_brick_with_a_main_parameter_is_a_function_of_it() {
-        let brick = read_brick(DISK).unwrap();
+        let brick = read_brick(DISK, &SharedModuleResolver::none()).unwrap();
         let computed = brick.computed_type();
         assert!(computed.form.is_function_of(ValueType::Position2D));
         assert_eq!(computed.encoding.value_type(), ValueType::SignedDistance);
@@ -391,7 +429,10 @@ fn main() -> vec4f {
 
     #[test]
     fn a_brick_without_a_main_parameter_is_a_single_value() {
-        let computed = read_brick(WHITE).unwrap().computed_type().clone();
+        let computed = read_brick(WHITE, &SharedModuleResolver::none())
+            .unwrap()
+            .computed_type()
+            .clone();
         assert_eq!(computed.form, Form::Value);
         assert_eq!(computed.encoding.value_type(), ValueType::Color);
     }
@@ -399,10 +440,13 @@ fn main() -> vec4f {
     #[test]
     fn a_declared_output_with_no_function_of_its_id_is_refused() {
         let text = DISK.replace(r#"{id: "main", type"#, r#"{id: "distance", type"#);
-        assert!(read_brick(&text).is_err());
+        assert!(read_brick(&text, &SharedModuleResolver::none()).is_err());
         let renamed = text.replace("fn main(", "fn distance(");
         assert_eq!(
-            read_brick(&renamed).unwrap().function.function_name(),
+            read_brick(&renamed, &SharedModuleResolver::none())
+                .unwrap()
+                .function
+                .function_name(),
             "distance"
         );
     }
@@ -410,9 +454,12 @@ fn main() -> vec4f {
     /// Refused on the line of the function, in the file.
     #[test]
     fn a_function_taking_another_parameter_than_declared_is_refused() {
-        let error = read_brick(&DISK.replace("p: vec2f", "p: vec3f"))
-            .unwrap_err()
-            .to_string();
+        let error = read_brick(
+            &DISK.replace("p: vec2f", "p: vec3f"),
+            &SharedModuleResolver::none(),
+        )
+        .unwrap_err()
+        .to_string();
         let line = DISK
             .lines()
             .position(|line| line.starts_with("fn main"))
@@ -420,7 +467,7 @@ fn main() -> vec4f {
             + 1;
         assert!(error.contains(&format!("line {line}")), "{error}");
         assert!(
-            read_brick(&DISK.replace("p: vec2f", "")).is_err(),
+            read_brick(&DISK.replace("p: vec2f", ""), &SharedModuleResolver::none()).is_err(),
             "no argument"
         );
     }
@@ -430,12 +477,18 @@ fn main() -> vec4f {
         let text = DISK
             .replace("-> f32", "-> vec4f")
             .replace("length(p) - radius()", "vec4f(1.0)");
-        assert!(read_brick(&text).is_err());
+        assert!(read_brick(&text, &SharedModuleResolver::none()).is_err());
     }
 
     #[test]
     fn a_colour_output_declaring_no_encoding_is_refused() {
-        assert!(read_brick(&WHITE.replace(r#", space: "LinearSrgb""#, "")).is_err());
+        assert!(
+            read_brick(
+                &WHITE.replace(r#", space: "LinearSrgb""#, ""),
+                &SharedModuleResolver::none()
+            )
+            .is_err()
+        );
     }
 
     /// A colour's alpha is declared as an input's is: `with_alpha` in its type, and the `alpha`
@@ -443,12 +496,15 @@ fn main() -> vec4f {
     #[test]
     fn a_colour_output_declares_its_alpha_as_an_input_does() {
         let no_alpha = WHITE.replace(r#", alpha: "Premultiplied""#, "");
-        assert!(read_brick(&no_alpha).is_err());
+        assert!(read_brick(&no_alpha, &SharedModuleResolver::none()).is_err());
         let opaque = no_alpha.replace(", with_alpha: true", "");
-        let computed = read_brick(&opaque).unwrap().computed_type().clone();
+        let computed = read_brick(&opaque, &SharedModuleResolver::none())
+            .unwrap()
+            .computed_type()
+            .clone();
         assert!(!computed.leaf_type().wrappers().with_alpha);
         let alpha_of_no_alpha = WHITE.replace(", with_alpha: true", "");
-        assert!(read_brick(&alpha_of_no_alpha).is_err());
+        assert!(read_brick(&alpha_of_no_alpha, &SharedModuleResolver::none()).is_err());
     }
 
     /// Its main parameter gives an output its parameters.
@@ -458,7 +514,7 @@ fn main() -> vec4f {
             r#"type: {kind: "SignedDistance"}}"#,
             r#"type: {kind: "SignedDistance", parameters: [{id: "q", type: "Position2D"}]}}"#,
         );
-        assert!(read_brick(&text).is_err());
+        assert!(read_brick(&text, &SharedModuleResolver::none()).is_err());
     }
 
     #[test]
@@ -469,7 +525,9 @@ fn main() -> vec4f {
                 "return length(p) - radius();",
                 "return edge(length(p) - radius());",
             );
-        let interface = read_brick(&text).unwrap().interface();
+        let interface = read_brick(&text, &SharedModuleResolver::none())
+            .unwrap()
+            .interface();
         let outputs: Vec<&str> = (interface.outputs.iter())
             .map(|output| output.contract.id.as_str())
             .collect();
@@ -486,17 +544,19 @@ fn main() -> vec4f {
         {id: "thickness", type: {kind: "Number"}, default: 0.05},"#,
             )
             .replace("length(p) - radius()", "abs(shape(p)) - thickness()");
-        let brick = read_brick(&outline).unwrap();
+        let brick = read_brick(&outline, &SharedModuleResolver::none()).unwrap();
         assert_eq!(
             brick.inputs[0].default_function.as_deref(),
             Some("Shapes/Disk")
         );
         assert_eq!(brick.inputs[1].default_function, None);
         let not_a_path = outline.replace(r#"default: "Shapes/Disk""#, "default: 1");
-        assert!(read_brick(&not_a_path).is_err());
+        assert!(read_brick(&not_a_path, &SharedModuleResolver::none()).is_err());
         let its_own = outline.replace(r#"default: "Shapes/Disk""#, r#"default: "Shapes/Star""#);
         assert_eq!(
-            read_brick(&its_own).unwrap().inputs[0]
+            read_brick(&its_own, &SharedModuleResolver::none())
+                .unwrap()
+                .inputs[0]
                 .default_function
                 .as_deref(),
             Some("Shapes/Star")
@@ -515,7 +575,7 @@ fn main() -> vec4f {
             )
             .replace("fn main()", "fn main(p: vec2f)")
             .replace("vec4f(1.0)", "image(p)");
-        let brick = read_brick(&invert).unwrap();
+        let brick = read_brick(&invert, &SharedModuleResolver::none()).unwrap();
         assert_eq!(
             brick.inputs[0].default_function.as_deref(),
             Some("Patterns/Checkerboard")

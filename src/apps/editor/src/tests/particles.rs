@@ -21,6 +21,7 @@ use crate::placeable::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
+use compiler::SharedModuleResolver;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint, ParticleRole};
@@ -239,7 +240,8 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<LibraryEntryId> {
             continue;
         }
         let id = LibraryEntryId::from_path(file.path(), Library::Shipped, &root).unwrap();
-        let (entry, warnings) = LibraryEntry::read(&root, &id).unwrap();
+        let (entry, warnings) =
+            LibraryEntry::read(&root, &id, &SharedModuleResolver::none()).unwrap();
         changes.push(LibraryFileChange::Upsert {
             entry: Box::new(entry),
             warnings,

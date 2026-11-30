@@ -15,8 +15,32 @@ use utils::{Error, Result, user_error};
 pub struct ModulePath(Vec<String>);
 
 impl ModulePath {
+    /// The module of `segments`, its package then its folders and its file: at least two, each
+    /// snake_case, as an import names them. Errs naming the segment that is not.
+    pub fn new(segments: Vec<String>) -> Result<Self> {
+        if segments.len() < 2 {
+            return Err(user_error!(
+                "`{}` names a package, not a module of it",
+                segments.join("::")
+            )
+            .fix("put the module in a package's folder: `package/module`"));
+        }
+        if let Some(segment) = (segments.iter()).find(|segment| !is_module_segment(segment)) {
+            return Err(
+                user_error!("`{segment}` cannot name a package, a folder or a module")
+                    .fix("name it in snake_case, starting with a letter: `my_shapes`"),
+            );
+        }
+        Ok(Self(segments))
+    }
+
     pub fn segments(&self) -> &[String] {
         &self.0
+    }
+
+    /// Its package: its first segment.
+    pub fn package(&self) -> &str {
+        self.0.first().map_or("", String::as_str)
     }
 
     /// The module `self::name`, when `name` was imported from `self` but names a module.
@@ -31,6 +55,24 @@ impl fmt::Display for ModulePath {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0.join("::"))
     }
+}
+
+/// Whether `segment` may be a segment of a module's path: snake_case, starting with a letter.
+fn is_module_segment(segment: &str) -> bool {
+    segment.starts_with(|character: char| character.is_ascii_lowercase())
+        && utils::is_snake_case(segment)
+}
+
+/// The modules the imports at the top of `wgsl` name, each once, in order.
+pub fn imported_modules(wgsl: &str) -> Result<Vec<ModulePath>> {
+    let (_, imports) = read_imports(wgsl)?;
+    let mut modules: Vec<ModulePath> = Vec::new();
+    for import in imports {
+        if !modules.contains(&import.module) {
+            modules.push(import.module);
+        }
+    }
+    Ok(modules)
 }
 
 /// One item imported: `import user::shapes::ring as annulus;` imports `ring` of `user::shapes`

@@ -11,6 +11,7 @@ use crate::document::test_support::{
 use crate::document::{NodeId, Origin};
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
+use compiler::SharedModuleResolver;
 use coollab_scenes::LibraryEntry;
 use egui::Pos2;
 use scene_format::EntryMetadata;
@@ -99,9 +100,13 @@ fn library_files_sharing_a_name_get_names_of_their_own() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
     red_image(library.path(), "generator.png");
-    let entry = LibraryEntry::read(library.path(), &entry_id("generator.png"))
-        .unwrap()
-        .0;
+    let entry = LibraryEntry::read(
+        library.path(),
+        &entry_id("generator.png"),
+        &SharedModuleResolver::none(),
+    )
+    .unwrap()
+    .0;
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
             entry: Box::new(entry),
@@ -191,9 +196,13 @@ fn an_image_of_the_library_is_placed_as_a_node() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
     red_image(library.path(), "logo.png");
-    let entry = LibraryEntry::read(library.path(), &entry_id("logo.png"))
-        .unwrap()
-        .0;
+    let entry = LibraryEntry::read(
+        library.path(),
+        &entry_id("logo.png"),
+        &SharedModuleResolver::none(),
+    )
+    .unwrap()
+    .0;
     editor.apply_library_reload(
         vec![LibraryFileChange::Upsert {
             entry: Box::new(entry),
@@ -220,9 +229,13 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
     let load = |editor: &mut TestEditor| {
-        let entry = LibraryEntry::read(library.path(), &entry_id("logo.png"))
-            .unwrap()
-            .0;
+        let entry = LibraryEntry::read(
+            library.path(),
+            &entry_id("logo.png"),
+            &SharedModuleResolver::none(),
+        )
+        .unwrap()
+        .0;
         editor.apply_library_reload(
             vec![LibraryFileChange::Upsert {
                 entry: Box::new(entry),

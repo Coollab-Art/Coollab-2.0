@@ -2,6 +2,7 @@
 //! command tests.
 
 use super::*;
+use compiler::SharedModuleResolver;
 use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
 use egui::Pos2;
 use egui_noodle::Wire;
@@ -316,7 +317,9 @@ fn main(p: vec2f) -> f32 {
 
 /// The library entry of the Brick `text`, named `name`.
 pub fn brick_entry(name: &str, text: &str) -> LibraryEntry {
-    LibraryEntry::of_brick(&entry_id(name), text).unwrap().0
+    LibraryEntry::of_brick(&entry_id(name), text, &SharedModuleResolver::none())
+        .unwrap()
+        .0
 }
 
 /// The library entry of the particle rule `text`, named `name`.

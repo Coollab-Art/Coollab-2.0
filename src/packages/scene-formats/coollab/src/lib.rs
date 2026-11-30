@@ -7,7 +7,7 @@
 //! its function slots), the particle rule files (`particle_rule`: a json5
 //! and a wgsl block, read into what `compiler::particles` reflects), the
 //! Brick files (`brick`: a json5 and a wgsl block, a scene placed as the
-//! ValueFunction its code computes), the
+//! ValueFunction its code computes), the modules Bricks import (`module`), the
 //! particle scene (`particle_scene`: a UiGraph whose Rule UiNodes and
 //! population make one particle system, its renderers drawing it), one day
 //! the layer stack, the timeline, the mixer. The two scenes authored as a
@@ -24,6 +24,7 @@ mod declared_code;
 mod default_function;
 mod graph_scene;
 mod graph_template;
+mod module;
 mod particle_rule;
 mod particle_scene;
 pub mod ui_graph;
@@ -34,6 +35,7 @@ pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene
 pub use default_function::type_default_function;
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;
+pub use module::ModuleText;
 pub use particle_rule::{
     ParticleRuleFile, ParticleRuleText, RuleId, read_particle_rule, rule_pins,
 };

@@ -21,6 +21,7 @@ use coollab_formats::ui_graph::{
 };
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
+use coollab_scenes::LibraryModules;
 use runtime::DeviceLost;
 use runtime::debug_options::FAULT_CALL;
 use runtime::{
@@ -713,6 +714,16 @@ impl EditorState {
         // The project runs its own copies: a library file it copied shows an
         // update on the UiNodes using it, which the user accepts or not.
         apply_library_file_changes(&mut self.scene_library, changes);
+        self.errors.set_status_from(
+            StatusKey::LibraryPackages,
+            self.scene_library.verify_packages(),
+        );
+    }
+
+    /// What a reload reads the library's entries against: a snapshot of its
+    /// modules (`SceneLibrary::modules`).
+    pub fn library_modules(&self) -> Arc<LibraryModules> {
+        self.scene_library.modules().clone()
     }
 
     /// Everything the compiled executable depends on. Moving a UiNode is not in

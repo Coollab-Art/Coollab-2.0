@@ -213,7 +213,10 @@ pub(super) fn refresh_derived_entries(
                 }
                 continue;
             }
-            EntrySource::Graph(_) | EntrySource::Particles { .. } => continue,
+            // No scene: the code importing it compiles it.
+            EntrySource::Copy(CopySource::Module(_))
+            | EntrySource::Graph(_)
+            | EntrySource::Particles { .. } => continue,
         };
         let files = scene.files_by_name().map(|(_, asset)| *asset);
         let source_hash = source_hash(&entry.name, scene, files, assets);
@@ -232,8 +235,11 @@ pub(super) fn refresh_derived_entries(
 
 /// The copy each default function resolves to, by its library path
 /// (`slots::InputSlot::default_function`): a scene copied from a library, the
-/// user's library's where the project holds a copy from each, as the user's
-/// shadows a shipped one in the library. See `309-Default Functions.md`.
+/// user's library's where the project holds a copy from each. See
+/// `309-Default Functions.md`.
+// TODO(Compiler) step 3b item 5 of the functions plan: each copy stores the copies its defaults
+// and imports resolve to, and this map goes - the library no longer shadows a shipped entry with
+// the user's, and two UiNodes of one default path may resolve to two copies.
 fn default_functions(stored: &BTreeMap<SceneId, StoredScene>) -> BTreeMap<String, SceneId> {
     let mut found: BTreeMap<String, (Library, SceneId)> = BTreeMap::new();
     for (&id, entry) in stored {

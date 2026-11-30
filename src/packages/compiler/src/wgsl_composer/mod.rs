@@ -17,10 +17,10 @@ mod tests;
 
 use crate::parse_wgsl::parse_validated_wgsl;
 use copy::{Item, PreludeItems, copy_items};
-pub use imports::ModulePath;
 use imports::read_imports;
+pub use imports::{ModulePath, imported_modules};
 use modules::Modules;
-pub use modules::{ModuleResolver, NoModules, ResolvedModule};
+pub use modules::{ModuleResolver, NoModules, ResolvedModule, SharedModuleResolver};
 use naga::common::wgsl::TypeContext;
 use naga::compact::{KeepUnused, compact};
 use naga::front::wgsl::parse_str;

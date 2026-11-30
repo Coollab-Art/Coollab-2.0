@@ -2,13 +2,13 @@
 //! its source, which knows the files it reads, located as its holder locates
 //! them - what a library entry holds, what an import brings and what a
 //! project copies (`208-Project Assets.md`, `214-Scene Formats.md`). A
-//! built-in scene reads no file: its source is its id. An entry is a scene,
-//! or a particle rule, which no scene is: it compiles only inside a particle
-//! scene.
+//! built-in scene reads no file: its source is its id. An entry is a scene;
+//! a particle rule, which no scene is: it compiles only inside a particle
+//! scene; or a module, which entries import and nothing places.
 
-use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use coollab_formats::{BrickText, BuiltInSource, EntryKind, ParticleRuleText};
+use compiler::{BoundSlots, ModulePath, SharedModuleResolver};
+use coollab_formats::{BrickText, BuiltInSource, EntryKind, ModuleText, ParticleRuleText};
 use image_file::ImageSource;
 use isf::IsfSource;
 use scene_format::{
@@ -23,14 +23,15 @@ use table::TableSource;
 use tasks::TaskContext;
 use utils::{Error, Result, StableHasher, internal_error, user_error};
 
-/// An entry's source: a scene's, by its format, or a particle rule's. Each
-/// serializes tagged by what its entry is, `entry`, and a scene's also by
-/// its format, `kind`.
+/// An entry's source: a scene's, by its format, a particle rule's or a
+/// module's. Each serializes tagged by what its entry is, `entry`, and a
+/// scene's also by its format, `kind`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "entry", rename_all = "snake_case")]
 pub enum CopySource<Location> {
     Scene(SceneCopySource<Location>),
     ParticleRule(ParticleRuleText),
+    Module(ModuleText),
 }
 
 /// A scene's source, by format: the closed set of formats of scene Coollab
@@ -56,6 +57,7 @@ pub enum Format {
     Brick,
     BuiltIn,
     ParticleRule,
+    Module,
 }
 
 impl<Location> CopySource<Location> {
@@ -68,6 +70,7 @@ impl<Location> CopySource<Location> {
         Ok(match self {
             CopySource::Scene(scene) => CopySource::Scene(scene.try_map_files(locate)?),
             CopySource::ParticleRule(rule) => CopySource::ParticleRule(rule.clone()),
+            CopySource::Module(module) => CopySource::Module(module.clone()),
         })
     }
 
@@ -75,23 +78,42 @@ impl<Location> CopySource<Location> {
     pub fn files_by_name(&self) -> Box<dyn Iterator<Item = (&str, &Location)> + '_> {
         match self {
             CopySource::Scene(scene) => scene.files_by_name(),
-            CopySource::ParticleRule(_) => Box::new(std::iter::empty()),
+            CopySource::ParticleRule(_) | CopySource::Module(_) => Box::new(std::iter::empty()),
         }
     }
 
-    /// What it is placed as: a scene, or a particle rule.
-    pub fn entry_kind(&self) -> EntryKind {
+    /// What it is placed as: a scene, or a particle rule; `None` for a module, which nothing
+    /// places.
+    pub fn entry_kind(&self) -> Option<EntryKind> {
         match self {
-            CopySource::Scene(_) => EntryKind::Scene,
-            CopySource::ParticleRule(_) => EntryKind::Rule,
+            CopySource::Scene(_) => Some(EntryKind::Scene),
+            CopySource::ParticleRule(_) => Some(EntryKind::Rule),
+            CopySource::Module(_) => None,
         }
     }
 
-    /// Its scene's source; `None` for a particle rule.
+    /// Its scene's source; `None` for a particle rule or a module.
     pub fn scene(&self) -> Option<&SceneCopySource<Location>> {
         match self {
             CopySource::Scene(scene) => Some(scene),
-            CopySource::ParticleRule(_) => None,
+            CopySource::ParticleRule(_) | CopySource::Module(_) => None,
+        }
+    }
+
+    /// The modules its code imports, each once, without resolving them: a Brick's, a module's;
+    /// none for a format of no WGSL.
+    // TODO(Particles) a rule's imports, once rules are Bricks (step 4 of the functions plan).
+    pub fn imported_modules(&self) -> Result<Vec<ModulePath>> {
+        match self {
+            CopySource::Scene(SceneCopySource::Brick(brick)) => brick.imported_modules(),
+            CopySource::Module(module) => module.imported_modules(),
+            CopySource::Scene(
+                SceneCopySource::Isf(_)
+                | SceneCopySource::Image(_)
+                | SceneCopySource::Table(_)
+                | SceneCopySource::BuiltIn(_),
+            )
+            | CopySource::ParticleRule(_) => Ok(Vec::new()),
         }
     }
 }
@@ -127,7 +149,9 @@ impl CopySource<FileOnDisk> {
     /// bytes of a file it reads changes it, moving the files does not. Stored
     /// in projects: a change to how a source serializes changes every stored
     /// hash, and offers each library copy as an update, which is accepted
-    /// (`224-Scenes as Called Functions.md`).
+    /// (`224-Scenes as Called Functions.md`). Its own: the modules it imports
+    /// are entries of their own, whose versions its holder adds to it
+    /// (`SceneLibrary`).
     pub fn version_hash(&self) -> u64 {
         let Ok(hashes) = self.try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
         hash_serialized(&hashes)
@@ -140,12 +164,15 @@ impl CopySource<FileOnDisk> {
     }
 
     /// The pins of a UiNode placing it: its scene's interface, or its rule's
-    /// pins. Also what loaded differently from what the source asked for.
-    /// A rule is reflected: naga validates its WGSL in both dimensions.
-    pub fn interface(&self) -> Result<(Interface, Vec<Error>)> {
+    /// pins; none for a module. Also what loaded differently from what the
+    /// source asked for. A rule is reflected: naga validates its WGSL in both
+    /// dimensions. A Brick's imports resolve through `modules`, its holder's.
+    pub fn interface(&self, modules: &SharedModuleResolver) -> Result<(Interface, Vec<Error>)> {
         match self {
+            CopySource::Scene(SceneCopySource::Brick(brick)) => brick.interface_with(modules),
             CopySource::Scene(scene) => scene.interface(),
             CopySource::ParticleRule(rule) => Ok((rule.interface()?, Vec::new())),
+            CopySource::Module(_) => Ok((Interface::default(), Vec::new())),
         }
     }
 }
@@ -164,7 +191,7 @@ impl SceneCopySource<FileOnDisk> {
     clippy::unwrap_used,
     reason = "a source of strings and optional integers, whose maps are keyed by strings, always serializes"
 )]
-fn hash_serialized(source: &impl Serialize) -> u64 {
+pub(crate) fn hash_serialized(source: &impl Serialize) -> u64 {
     let mut hasher = StableHasher::new();
     serde_json::to_writer(&mut hasher, source).unwrap();
     hasher.finish()
@@ -180,6 +207,7 @@ impl Format {
             Format::Brick => BrickText::extensions(),
             Format::BuiltIn => Vec::new(),
             Format::ParticleRule => ParticleRuleText::extensions(),
+            Format::Module => ModuleText::extensions(),
         }
     }
 
@@ -192,6 +220,7 @@ impl Format {
             Format::Brick => BrickText::reads(),
             Format::BuiltIn => Vec::new(),
             Format::ParticleRule => ParticleRuleText::reads(),
+            Format::Module => ModuleText::reads(),
         }
     }
 
@@ -204,7 +233,7 @@ impl Format {
     fn is_of_scenes(self) -> bool {
         match self {
             Format::Isf | Format::Image | Format::Table | Format::Brick | Format::BuiltIn => true,
-            Format::ParticleRule => false,
+            Format::ParticleRule | Format::Module => false,
         }
     }
 
@@ -217,6 +246,7 @@ impl Format {
             Format::Brick => Some("a Brick (`.clbbrick`)"),
             Format::BuiltIn => None,
             Format::ParticleRule => Some("a particle rule (`.clbparticlerule`)"),
+            Format::Module => Some("a module (`.wgsl`)"),
         }
     }
 }
@@ -235,6 +265,8 @@ impl FileFormat for CopySource<FileOnDisk> {
     fn read(path: &Path) -> Result<Self> {
         if ParticleRuleText::recognizes(path) {
             Ok(CopySource::ParticleRule(ParticleRuleText::read(path)?))
+        } else if ModuleText::recognizes(path) {
+            Ok(CopySource::Module(ModuleText::read(path)?))
         } else {
             Ok(CopySource::Scene(read_scene(path, Format::iter())?))
         }
@@ -244,6 +276,7 @@ impl FileFormat for CopySource<FileOnDisk> {
         match self {
             CopySource::Scene(scene) => scene.declared_metadata(),
             CopySource::ParticleRule(rule) => rule.declared_metadata(),
+            CopySource::Module(module) => module.declared_metadata(),
         }
     }
 }
@@ -296,7 +329,7 @@ fn read_scene(
         Format::Image => SceneCopySource::Image(ImageSource::read(path)?),
         Format::Table => SceneCopySource::Table(TableSource::read(path)?),
         Format::Brick => SceneCopySource::Brick(BrickText::read(path)?),
-        Format::BuiltIn | Format::ParticleRule => {
+        Format::BuiltIn | Format::ParticleRule | Format::Module => {
             return Err(internal_error!(
                 "'{}' read as a scene of the format {format:?}, which no file of a scene holds",
                 path.display()

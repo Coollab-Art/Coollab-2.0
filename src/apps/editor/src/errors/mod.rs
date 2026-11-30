@@ -65,6 +65,8 @@ pub enum StatusKey {
     LibrarySidecar(LibraryEntryId),
     /// Some of the library folders cannot be watched.
     LibraryFolder,
+    /// Two libraries hold a package of modules of one name.
+    LibraryPackages,
     /// A value set on one of the UiNode's pins no longer fits it.
     PinValue(NodeId),
     /// The UiNode's scene loaded or compiled degraded: an ISF of an unsupported

@@ -223,10 +223,8 @@ fn add_part(
             let bound = (bound_functions.iter())
                 .map(|(id, index)| Ok((id.as_str(), part_of(parts, *index)?)))
                 .collect::<Result<Vec<_>>>()?;
-            // TODO(Compiler) a Brick's imports resolve through its holder, once a
-            // `HirValueFunction` carries its resolver.
             let main = composer
-                .add_part(function.wgsl(), &bound, &NoModules)?
+                .add_part(function.wgsl(), &bound, function.modules())?
                 .function(function.function_name())?;
             let computed = function.computed_type();
             // A constant one called as a function ignores its arguments.
@@ -349,6 +347,7 @@ mod tests {
     use super::*;
     use crate::ir::HirConstant;
     use crate::pin::{InputPinGroup, IntoOutputPin};
+    use crate::wgsl_composer::SharedModuleResolver;
     use slots::prelude::NumberValue;
     use slots::{FloatWidth, SlotId};
 
@@ -383,6 +382,7 @@ mod tests {
                 (SlotId::new("a").unwrap(), input_type.clone()),
                 (SlotId::new("b").unwrap(), input_type),
             ],
+            SharedModuleResolver::none(),
         )
         .unwrap();
         sum.input_pin("a").unwrap().connect(wired.clone()).unwrap();
@@ -408,8 +408,14 @@ mod tests {
     fn a_function_read_twice_is_resolved_once() {
         let mut graph = IrGraph::new();
         let half = graph.add_node(
-            HirValueFunction::new("fn main() -> f32 { return 0.5; }", "main", single(), vec![])
-                .unwrap(),
+            HirValueFunction::new(
+                "fn main() -> f32 { return 0.5; }",
+                "main",
+                single(),
+                vec![],
+                SharedModuleResolver::none(),
+            )
+            .unwrap(),
         );
         let sum = sum_of_twice(&mut graph, half, single());
         let shader = shader_of(&graph, sum);

@@ -5,6 +5,7 @@
 //! to 1 at the top.
 
 use crate::Result;
+use compiler::SharedModuleResolver;
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use slots::prelude::*;
@@ -44,6 +45,7 @@ fn radial_gradient() -> Result<HirValueFunction> {
                 form: Form::Value,
             },
         )],
+        SharedModuleResolver::none(),
     )
 }
 
@@ -62,5 +64,6 @@ fn color_map() -> Result<HirValueFunction> {
                 form: Form::IMAGE,
             },
         )],
+        SharedModuleResolver::none(),
     )
 }

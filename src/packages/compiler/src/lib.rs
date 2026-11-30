@@ -108,5 +108,6 @@ pub use glsl_uniform_block::{
 pub use plug_inputs::*;
 pub use roles::{RoleProducers, connect_role_inputs, role_input};
 pub use wgsl_composer::{
-    ModulePath, ModuleResolver, NoModules, PartNames, ResolvedModule, WgslComposer, WrittenNames,
+    ModulePath, ModuleResolver, NoModules, PartNames, ResolvedModule, SharedModuleResolver,
+    WgslComposer, WrittenNames, imported_modules,
 };

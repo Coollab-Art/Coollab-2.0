@@ -5,7 +5,8 @@ mod watch;
 
 pub use watch::{StartWatchingLibraryFiles, keep_watching_library_files};
 
-use coollab_scenes::{CopySource, Format};
+use compiler::SharedModuleResolver;
+use coollab_scenes::{CopySource, Format, LibraryModules, MODULES_FOLDER, USER_PACKAGE};
 use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
 use scene_format::{
     EntryMetadata, FileFormat, FileOnDisk, ReadBy, SIDECAR_EXTENSION, entry_of_sidecar,
@@ -13,6 +14,7 @@ use scene_format::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, foldwatch};
 use utils::{ResultExt, internal_error};
@@ -59,13 +61,13 @@ fn packaged_resources_folder() -> Result<PathBuf> {
 }
 
 /// Watches the libraries' folders for their files, and the sidecars beside
-/// them. Creates the user's folder, empty, when it is missing, so they can find where to put theirs;
-/// never the shipped one, which we never write to.
+/// them. Creates the user's folder, with its package of modules, `Modules/user/`, when they are
+/// missing, so they can find where to put theirs; never the shipped one, which we never write to.
 /// Its first batch of events is every file there, so taking it loads the
 /// whole library. Walks every folder: off the UI thread.
 pub fn watch_library_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldwatch::Watcher> {
     if let Some(root) = roots.get(&Library::User) {
-        utils::create_folder(root)
+        utils::create_folder(&root.join(MODULES_FOLDER).join(USER_PACKAGE))
             .context("could not create the library folder")
             .fix("check where it goes is writable")?;
     }
@@ -90,7 +92,8 @@ fn load_scene_library() -> SceneLibrary {
     let roots = BTreeMap::from([(Library::Shipped, library_root.clone())]);
     let watcher = watch_library_folders(&roots).unwrap();
     let mut scene_library = SceneLibrary::new(&library_root).unwrap();
-    let (changes, watch_failure) = read_library_file_changes(&watcher, &roots);
+    let (changes, watch_failure) =
+        read_library_file_changes(&watcher, &roots, scene_library.modules());
     assert!(watch_failure.is_none(), "{watch_failure:?}");
     apply_library_file_changes(&mut scene_library, changes);
     scene_library
@@ -122,13 +125,16 @@ pub enum LibraryFileChange {
 }
 
 /// Drains the watcher's pending events, reading and parsing each file - the
-/// slow half of a reload, which needs no library and so runs off the UI
-/// thread. A file that does not parse is an `Invalid` change: the library
-/// keeps its last good version, and the editor reports it. Also what kept
-/// the folder from being watched since the last drain, if anything did.
+/// slow half of a reload, which needs only `modules`, the library's
+/// ([`SceneLibrary::modules`]), and so runs off the UI thread. The modules
+/// changed are read first: the other entries' imports resolve through them.
+/// A file that does not parse is an `Invalid` change: the library keeps its
+/// last good version, and the editor reports it. Also what kept the folder
+/// from being watched since the last drain, if anything did.
 pub fn read_library_file_changes(
     watcher: &foldwatch::Watcher,
     roots: &BTreeMap<Library, PathBuf>,
+    modules: &LibraryModules,
 ) -> (Vec<LibraryFileChange>, Option<Error>) {
     let (events, watch_errors) = watcher.take_events();
     let watch_failure =
@@ -151,30 +157,43 @@ pub fn read_library_file_changes(
         .collect();
     // The entries whose sidecar to read again, by their file.
     let mut with_sidecar_to_read: BTreeMap<PathBuf, LibraryEntryId> = BTreeMap::new();
-    for (path, event) in library_file_events(events, roots) {
+    // The modules first, which the others import: a module imports nothing to be read.
+    let (module_events, other_events): (Vec<_>, Vec<_>) = library_file_events(events, roots)
+        .into_iter()
+        .partition(|(path, _)| Format::Module.recognizes(path));
+    let mut modules = modules.clone();
+    for (path, event) in module_events {
         let Some((id, root)) = entry_id_of(&path, roots) else {
             continue;
         };
-        match event {
-            foldwatch::Event::Added | foldwatch::Event::Changed => {
-                with_sidecar_to_read.insert(path.clone(), id.clone());
-                match LibraryEntry::read(root, &id) {
-                    Ok((entry, warnings)) => {
-                        changes.push(LibraryFileChange::Upsert {
-                            entry: Box::new(entry),
-                            warnings,
-                        });
-                    }
-                    Err(error) => changes.push(LibraryFileChange::Invalid {
-                        id,
-                        error: error
-                            .context(format!("the library file '{}' is invalid", path.display()))
-                            .fix("fix the file - the node keeps its last good version until then"),
-                    }),
+        if event != foldwatch::Event::Removed {
+            with_sidecar_to_read.insert(path.clone(), id.clone());
+        }
+        let change = read_change(&path, event, id, root, &SharedModuleResolver::none());
+        match &change {
+            LibraryFileChange::Upsert { entry, .. } => {
+                if let Some((library, module, text)) = entry.module() {
+                    modules.insert(library, module.clone(), Arc::from(text));
                 }
             }
-            foldwatch::Event::Removed => changes.push(LibraryFileChange::Remove(id)),
+            LibraryFileChange::Remove(id) => {
+                if let (Some(library), Ok(module)) = (id.library(), id.module_path()) {
+                    modules.remove(library, &module);
+                }
+            }
+            LibraryFileChange::Invalid { .. } | LibraryFileChange::Sidecar { .. } => {}
         }
+        changes.push(change);
+    }
+    let modules = SharedModuleResolver::new(modules);
+    for (path, event) in other_events {
+        let Some((id, root)) = entry_id_of(&path, roots) else {
+            continue;
+        };
+        if event != foldwatch::Event::Removed {
+            with_sidecar_to_read.insert(path.clone(), id.clone());
+        }
+        changes.push(read_change(&path, event, id, root, &modules));
     }
     for entry in sidecars_of {
         if CopySource::<FileOnDisk>::format_of(&entry).is_some()
@@ -191,6 +210,34 @@ pub fn read_library_file_changes(
         changes.push(LibraryFileChange::Sidecar { id, sidecar });
     }
     (changes, watch_failure)
+}
+
+/// The change `event` makes to the entry `id` of the library at `root`, its file at `path` read
+/// again unless it is removed, its imports resolved through `modules`.
+fn read_change(
+    path: &Path,
+    event: foldwatch::Event,
+    id: LibraryEntryId,
+    root: &Path,
+    modules: &SharedModuleResolver,
+) -> LibraryFileChange {
+    match event {
+        foldwatch::Event::Added | foldwatch::Event::Changed => {
+            match LibraryEntry::read(root, &id, modules) {
+                Ok((entry, warnings)) => LibraryFileChange::Upsert {
+                    entry: Box::new(entry),
+                    warnings,
+                },
+                Err(error) => LibraryFileChange::Invalid {
+                    id,
+                    error: error
+                        .context(format!("the library file '{}' is invalid", path.display()))
+                        .fix("fix the file - the node keeps its last good version until then"),
+                },
+            }
+        }
+        foldwatch::Event::Removed => LibraryFileChange::Remove(id),
+    }
 }
 
 /// The id of the library file at `path`, and its library's folder: in
@@ -249,6 +296,9 @@ fn library_file_events(
                         .filter(|root| path.starts_with(root))
                         .map(|root| (root, format)),
                 ),
+                ReadBy::AnyFileOfEveryLibrary => {
+                    read_in.extend(roots.values().map(|root| (root, format)));
+                }
             }
         }
     }
@@ -340,7 +390,8 @@ void main() { gl_FragColor = vec4(1.0); }
         let roots = BTreeMap::from([(Library::Shipped, shipped.path().to_owned())]);
         let watcher = watch_library_folders(&roots).unwrap();
         let mut scene_library = SceneLibrary::new(shipped.path()).unwrap();
-        let (changes, failure) = read_library_file_changes(&watcher, &roots);
+        let (changes, failure) =
+            read_library_file_changes(&watcher, &roots, scene_library.modules());
         assert!(failure.is_none(), "{failure:?}");
         assert!((changes.iter()).any(|change| matches!(change, LibraryFileChange::Sidecar { .. })));
         apply_library_file_changes(&mut scene_library, changes);
@@ -370,12 +421,12 @@ void main() { gl_FragColor = vec4(1.0); }
         ]);
         // Fails to watch the missing shipped folder: only what it made matters.
         let _ = watch_library_folders(&roots);
-        assert!(user.is_dir());
+        assert!(user.join("Modules").join("user").is_dir());
         assert!(!shipped.exists());
     }
 
     /// The user's library is read next to ours: its own scenes are listed, and
-    /// one at the place of a shipped one replaces it in the menus.
+    /// one at the place of a shipped one beside it - nothing shadows anything.
     #[test]
     fn the_users_library_is_read_next_to_the_shipped_one() {
         let shipped = tempfile::tempdir().unwrap();
@@ -398,7 +449,8 @@ void main() { gl_FragColor = vec4(1.0); }
         let mut scene_library = SceneLibrary::new(shipped.path())
             .unwrap()
             .with_user_root(&user_root);
-        let (changes, failure) = read_library_file_changes(&watcher, &roots);
+        let (changes, failure) =
+            read_library_file_changes(&watcher, &roots, scene_library.modules());
         assert!(failure.is_none(), "{failure:?}");
         apply_library_file_changes(&mut scene_library, changes);
 
@@ -412,6 +464,7 @@ void main() { gl_FragColor = vec4(1.0); }
             listed,
             [
                 (Library::User, "mine.fs".to_owned()),
+                (Library::Shipped, "shared.fs".to_owned()),
                 (Library::User, "shared.fs".to_owned()),
                 (Library::Shipped, "shipped.fs".to_owned()),
             ]
@@ -426,7 +479,10 @@ void main() { gl_FragColor = vec4(1.0); }
     fn placed_in_a_project(library: &SceneLibrary) -> (Document, Vec<(LibraryEntryId, SceneId)>) {
         let mut document = Document::new();
         let mut placed = Vec::new();
-        for entry in library.entries() {
+        // A module is imported, never placed.
+        for entry in
+            (library.entries().iter()).filter(|entry| entry.source().entry_kind().is_some())
+        {
             let version = NewVersion::of_entry(entry);
             let (id, edits) = document
                 .add_edits(entry.id.display_name(), version, library)
@@ -445,7 +501,8 @@ void main() { gl_FragColor = vec4(1.0); }
     /// instantiation is not covered - the snapshot suite is what does that.
     /// Not the built-in scenes only tests place, which do not ship
     /// (`Audience::Tests`): a stand-in among them does not compile. Nor the
-    /// particle rules, which compile only inside a particle scene.
+    /// particle rules, which compile only inside a particle scene, nor the
+    /// modules, which nothing places.
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
@@ -454,7 +511,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 CopySource::Scene(SceneCopySource::BuiltIn(source)) => {
                     source.scene().unwrap().audience == Audience::Tests
                 }
-                CopySource::ParticleRule(_) => true,
+                CopySource::ParticleRule(_) | CopySource::Module(_) => true,
                 CopySource::Scene(
                     SceneCopySource::Isf(_)
                     | SceneCopySource::Image(_)
@@ -697,6 +754,69 @@ void main() { gl_FragColor = vec4(1.0); }
             ..tasks::Config::default()
         })
         .unwrap()
+    }
+
+    /// A Brick of the user's library importing a module of the shipped one.
+    const TINTED: &str = r#"
+```json5
+{
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: {kind: "Color", with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
+}
+```
+
+```wgsl
+import coollab::colors::base;
+fn main(p: vec2f) -> vec4f { return base() * p.x; }
+```
+"#;
+
+    /// A Brick and the module it imports, read in one batch whichever comes first on disk: the
+    /// modules are read first. Editing the module, of another library than the Brick's, reads the
+    /// Brick again, and gives it a new version.
+    #[test]
+    fn a_brick_loads_with_the_module_it_imports_and_follows_its_edits() {
+        let shipped = tempfile::tempdir().unwrap();
+        let user = tempfile::tempdir().unwrap();
+        let module_folder = shipped.path().join("Modules").join("coollab");
+        utils::create_folder(&module_folder).unwrap();
+        let module = module_folder.join("colors.wgsl");
+        std::fs::write(&module, "fn base() -> vec4f { return vec4f(1.0); }").unwrap();
+        std::fs::write(user.path().join("Tinted.clbbrick"), TINTED).unwrap();
+        let roots = BTreeMap::from([
+            (Library::Shipped, shipped.path().to_owned()),
+            (Library::User, user.path().to_owned()),
+        ]);
+        let watcher = watch_library_folders(&roots).unwrap();
+        let mut scene_library = SceneLibrary::new(shipped.path())
+            .unwrap()
+            .with_user_root(user.path());
+        let (changes, failure) =
+            read_library_file_changes(&watcher, &roots, scene_library.modules());
+        assert!(failure.is_none(), "{failure:?}");
+        for change in &changes {
+            if let LibraryFileChange::Invalid { error, .. } = change {
+                panic!("{error}");
+            }
+        }
+        apply_library_file_changes(&mut scene_library, changes);
+        let brick = LibraryEntryId::File {
+            library: Library::User,
+            path: "Tinted.clbbrick".to_owned(),
+        };
+        let version = scene_library.find(&brick).unwrap().version_hash();
+
+        let events = vec![(module.clone(), foldwatch::Event::Changed)];
+        let reloaded: Vec<PathBuf> = library_file_events(events, &roots).into_keys().collect();
+        assert!(reloaded.contains(&user.path().join("Tinted.clbbrick")));
+        let edited = "fn base() -> vec4f { return vec4f(0.5); }";
+        let entry = LibraryEntry::of_module(
+            &LibraryEntryId::from_path(&module, Library::Shipped, shipped.path()).unwrap(),
+            edited,
+        )
+        .unwrap();
+        scene_library.add_or_replace_entry(entry);
+        assert_ne!(scene_library.find(&brick).unwrap().version_hash(), version);
     }
 
     /// A changed vertex shader reloads the scene beside it; a changed image

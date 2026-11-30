@@ -11,7 +11,7 @@ use super::{
     Asset, AssetFile, AssetId, Document, Edit, NewVersion, Origin, PortableScene, SceneId,
     new_scene_id,
 };
-use coollab_scenes::{LibraryEntry, SceneLibrary};
+use coollab_scenes::{Library, LibraryEntry, SceneLibrary};
 use scene_format::FileOnDisk;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result};
@@ -164,8 +164,12 @@ impl Document {
         library: &SceneLibrary,
     ) -> Result<(SceneId, Vec<Edit>)> {
         let name = self.unused_copy_name(name);
-        let defaults =
-            self.default_function_edits(&version.default_functions, library, &[&name])?;
+        let defaults = self.default_function_edits(
+            &version.default_functions,
+            version.origin.library(),
+            library,
+            &[&name],
+        )?;
         let (scene, mut edits) = self.scene_from(&name, version, None)?;
         let id = new_scene_id()?;
         edits.push(Edit::AddCopy { id, scene });
@@ -181,12 +185,13 @@ impl Document {
     fn default_function_edits(
         &self,
         paths: &[String],
+        declared_in: Library,
         library: &SceneLibrary,
         beside: &[&str],
     ) -> Result<Vec<Edit>> {
         let mut taken: Vec<String> = beside.iter().map(|name| (*name).to_owned()).collect();
         let mut edits = Vec::new();
-        for default in self.default_functions_to_copy(paths, library)? {
+        for default in self.default_functions_to_copy(paths, declared_in, library)? {
             let name = self.unused_copy_name_beside(default.id.display_name(), &taken);
             let (scene, files) = self.scene_from(&name, NewVersion::of_entry(default), None)?;
             edits.extend(files);
@@ -214,19 +219,26 @@ impl Document {
     fn default_functions_to_copy<'library>(
         &self,
         paths: &[String],
+        declared_in: Library,
         library: &'library SceneLibrary,
     ) -> Result<Vec<&'library LibraryEntry>> {
         let mut to_copy = Vec::new();
         let mut seen = BTreeSet::new();
-        let mut paths = paths.to_vec();
-        while let Some(path) = paths.pop() {
+        let mut paths: Vec<(String, Library)> = (paths.iter())
+            .map(|path| (path.clone(), declared_in))
+            .collect();
+        while let Some((path, declared_in)) = paths.pop() {
             if self.entries.scenes.default_function(&path).is_some() || !seen.insert(path.clone()) {
                 continue;
             }
-            let Some(entry) = library.find_by_library_path(&path)? else {
+            let Some(entry) = library.find_by_library_path(&path, declared_in)? else {
                 continue;
             };
-            paths.extend(default_functions_of(entry.interface()));
+            let its_library = entry.id.library().unwrap_or(Library::Shipped);
+            paths.extend(
+                (default_functions_of(entry.interface()).into_iter())
+                    .map(|path| (path, its_library)),
+            );
             to_copy.push(entry);
         }
         Ok(to_copy)
@@ -269,7 +281,12 @@ impl Document {
             .with_internal_context(|| format!("updating scene {scene}, which is not there"))?
             .name()
             .to_owned();
-        let defaults = self.default_function_edits(&version.default_functions, library, &[])?;
+        let defaults = self.default_function_edits(
+            &version.default_functions,
+            version.origin.library(),
+            library,
+            &[],
+        )?;
         let (updated, mut edits) = self.scene_from(&name, version, Some(scene))?;
         edits.push(Edit::UpdateCopy {
             id: scene,
