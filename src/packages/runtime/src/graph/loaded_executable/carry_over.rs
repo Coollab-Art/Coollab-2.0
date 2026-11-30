@@ -3,7 +3,7 @@
 
 use super::state::{CallLink, CallPath, CallingOp, SimulationState};
 use crate::graph::StateStore;
-use crate::operations::{CallRate, DataFunctionId, Module};
+use crate::operations::{CallRate, DataFunctionId, Executable};
 use crate::prelude::*;
 use std::mem::discriminant;
 use utils::ignore_poison;
@@ -17,8 +17,8 @@ impl SimulationState {
     pub(crate) fn carry_over(
         &mut self,
         previous: SimulationState,
-        previous_module: &Module,
-        module: &Module,
+        previous_module: &Executable,
+        module: &Executable,
     ) -> Result<()> {
         if self.step_count != 0 {
             return Err(internal_error!(
@@ -81,8 +81,8 @@ impl SimulationState {
 /// The function a call path runs in the previous module and in the new one,
 /// found by walking its route through both.
 struct CallPathResolver<'a> {
-    previous: &'a Module,
-    current: &'a Module,
+    previous: &'a Executable,
+    current: &'a Executable,
     resolved: HashMap<CallPath, Option<ResolvedCall<'a>>>,
 }
 
@@ -96,7 +96,7 @@ struct ResolvedCall<'a> {
 }
 
 impl<'a> CallPathResolver<'a> {
-    fn new(previous: &'a Module, current: &'a Module) -> Self {
+    fn new(previous: &'a Executable, current: &'a Executable) -> Self {
         Self {
             previous,
             current,

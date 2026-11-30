@@ -4,7 +4,7 @@ mod gpu_context;
 mod key;
 mod keying;
 mod lineage;
-mod loaded_module;
+mod loaded_executable;
 mod pin_resolver;
 mod plan;
 mod state_store;
@@ -15,7 +15,7 @@ pub use gpu_context::*;
 pub use key::*;
 pub(crate) use keying::{ExternalLeaf, KeyKind};
 pub(crate) use lineage::Lineage;
-pub use loaded_module::*;
+pub use loaded_executable::*;
 pub use pin_resolver::*;
 pub(crate) use plan::{
     CallHalf, CallPlan, PlanContext, PlanStateChange, Planned, PlannedArgument, PlannedCall,

@@ -19,13 +19,13 @@ pub struct DataFunctionId(Key);
 /// The code a simulation runs. Every function a function calls is in it: a
 /// call cannot dangle (`ModuleBuilder::add`).
 #[derive(Debug, Clone)]
-pub struct Module {
+pub struct Executable {
     functions: HashMap<DataFunctionId, Arc<DataFunction>>,
     /// In `functions`: `ModuleBuilder::finish`, the only constructor, adds it.
     entry: DataFunctionId,
 }
 
-impl Module {
+impl Executable {
     pub fn entry(&self) -> DataFunctionId {
         self.entry
     }
@@ -95,11 +95,11 @@ impl Module {
 /// The functions of a module being built: a function is added only once
 /// every function it calls is, so a module can never call a missing one.
 #[derive(Debug, Default)]
-pub struct ModuleBuilder {
+pub struct ExecutableBuilder {
     functions: HashMap<DataFunctionId, Arc<DataFunction>>,
 }
 
-impl ModuleBuilder {
+impl ExecutableBuilder {
     pub fn new() -> Self {
         Self::default()
     }
@@ -112,9 +112,9 @@ impl ModuleBuilder {
     }
 
     /// The module of `entry` and the functions added so far.
-    pub fn finish(mut self, entry: impl Into<DataFunction>) -> Result<Module> {
+    pub fn finish(mut self, entry: impl Into<DataFunction>) -> Result<Executable> {
         let entry = self.add(entry)?;
-        Ok(Module {
+        Ok(Executable {
             functions: self.functions,
             entry,
         })
@@ -124,7 +124,7 @@ impl ModuleBuilder {
     /// id: linking a unit compiled on its own - a scene, a gated body - into
     /// the module calling it.
     /// The same code is one function, whichever module it came from.
-    pub fn link(&mut self, module: &Module) -> DataFunctionId {
+    pub fn link(&mut self, module: &Executable) -> DataFunctionId {
         for (id, function) in module.functions() {
             self.functions.entry(id).or_insert_with(|| function.clone());
         }
@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn a_call_to_a_function_not_added_is_refused() {
         let missing = DataFunctionId(Key::of(&"missing"));
-        assert!(ModuleBuilder::new().add(calling(missing)).is_err());
+        assert!(ExecutableBuilder::new().add(calling(missing)).is_err());
     }
 
     /// A read of the number `speed` of one UiNode, labelled `label`.
@@ -202,8 +202,8 @@ mod tests {
 
     /// A module whose entry and one other function each read the value
     /// `speed` of one UiNode, the other labelling it `other_label`.
-    fn reading_speed_twice(other_label: &str) -> Module {
-        let mut module = ModuleBuilder::new();
+    fn reading_speed_twice(other_label: &str) -> Executable {
+        let mut module = ExecutableBuilder::new();
         module
             .add(DataFunctionCode {
                 stored_reads: vec![speed(other_label)],
@@ -237,14 +237,14 @@ mod tests {
             stored_reads: vec![speed(label)],
             ..DataFunctionCode::default()
         };
-        let mut module = ModuleBuilder::new();
+        let mut module = ExecutableBuilder::new();
         let first = module.add(reading("Speed")).unwrap();
         assert_ne!(module.add(reading("Other")).unwrap(), first);
     }
 
     #[test]
     fn the_same_code_added_twice_is_one_function() {
-        let mut module = ModuleBuilder::new();
+        let mut module = ExecutableBuilder::new();
         let callee = module.add(DataFunction::default()).unwrap();
         assert_eq!(module.add(DataFunction::default()).unwrap(), callee);
         let caller = module.add(calling(callee)).unwrap();
@@ -271,7 +271,7 @@ mod tests {
             })],
             ..DataFunctionCode::default()
         };
-        let mut module = ModuleBuilder::new();
+        let mut module = ExecutableBuilder::new();
         assert_ne!(
             module.add(flat_color_of(0)).unwrap(),
             module.add(flat_color_of(1)).unwrap()

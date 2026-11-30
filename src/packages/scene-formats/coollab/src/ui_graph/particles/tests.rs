@@ -182,7 +182,7 @@ fn a_scene_with_no_renderer_draws_its_particles_as_sprites() {
     compile(graph);
 }
 
-fn compile(graph: HirGraph) -> runtime::operations::Module {
+fn compile(graph: HirGraph) -> runtime::operations::Executable {
     let tasks = Tasks::new(Config {
         worker_stack_size: Some(NAGA_STACK_SIZE),
         ..Config::default()

@@ -1,6 +1,6 @@
 use crate::audio::AudioLease;
 use crate::gpu::wgpu_context::DeviceGeneration;
-use crate::graph::{LoadedModule, SimulationState};
+use crate::graph::{LoadedExecutable, SimulationState};
 use crate::jobs::HeldJobs;
 use crate::prelude::*;
 use crate::tables::AuthoredTables;
@@ -23,7 +23,7 @@ pub struct DeviceLost;
 #[derive(Debug)]
 pub struct Simulation {
     /// Shared by its forks, as nothing changes it once loaded.
-    pub(crate) loaded: Arc<LoadedModule>,
+    pub(crate) loaded: Arc<LoadedExecutable>,
     pub(crate) state: SimulationState,
     /// What degrades the last step without failing it: its output, and what
     /// it stepped that no output shows.
@@ -46,7 +46,7 @@ impl Simulation {
     /// `state` is the one `loaded`'s warm-up ran for; `values` has an entry
     /// for each value its module reads.
     pub(crate) fn new(
-        loaded: LoadedModule,
+        loaded: LoadedExecutable,
         state: SimulationState,
         values: ValueStore,
         generation: DeviceGeneration,
@@ -137,7 +137,7 @@ impl Simulation {
 
     /// What the simulation was instantiated from: what to instantiate again
     /// after a device loss.
-    pub fn module(&self) -> &Arc<Module> {
+    pub fn module(&self) -> &Arc<Executable> {
         self.loaded.module()
     }
 

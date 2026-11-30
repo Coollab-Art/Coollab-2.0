@@ -663,7 +663,7 @@ mod tests {
     /// calls' states under its own UiNodes.
     #[test]
     fn the_node_placing_a_call_enters_the_function_id_but_not_the_op_key() {
-        let mut functions = ModuleBuilder::new();
+        let mut functions = ExecutableBuilder::new();
         let scene = functions.add(DataFunction::default()).unwrap();
         let call_site = |node| {
             Operation::Call(OpCall {

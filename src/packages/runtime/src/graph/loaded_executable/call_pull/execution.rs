@@ -11,7 +11,7 @@ impl CallPull<'_> {
     /// outputs or makes its placeholder, and publishes what is to be.
     pub(super) fn run_ready_op(
         &mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         mut state: StateAccess<'_>,
         op: OpIndex,
         shared: &mut SharedContext<'_>,
@@ -90,7 +90,7 @@ impl CallPull<'_> {
     /// keeps nothing.
     fn execute_op(
         &mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         mut state: StateAccess<'_>,
         op: OpIndex,
         key: Key,
@@ -149,7 +149,7 @@ impl CallPull<'_> {
     /// of goes with its plan's (`warnings_of`).
     pub(super) fn run_while_deciding(
         &mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         op: OpIndex,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
@@ -226,7 +226,7 @@ impl CallPull<'_> {
     /// it pending too.
     fn execute_inline_or_job(
         &mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         mut state: StateAccess<'_>,
         op: OpIndex,
         key: Key,
@@ -269,7 +269,7 @@ impl CallPull<'_> {
     /// Runs `op` for its job, keyed `key`, and starts it.
     fn start_job(
         &mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         state: StateAccess<'_>,
         op: OpIndex,
         key: Key,
@@ -308,7 +308,7 @@ impl CallPull<'_> {
     /// not make are put back.
     fn run_in_context<T>(
         &mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         mut state: StateAccess<'_>,
         op: OpIndex,
         key: Key,

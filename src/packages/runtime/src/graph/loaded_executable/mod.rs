@@ -12,7 +12,7 @@ pub(crate) use state::{SimulationState, StateAccess};
 
 use crate::graph::pin_resolver::CallArgument;
 use crate::jobs::{InlineSpawn, JobTable, ModeKind, PullJobs};
-use crate::operations::{DataFunctionId, Module};
+use crate::operations::{DataFunctionId, Executable};
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
 use crate::tables::AuthoredTables;
@@ -26,8 +26,8 @@ use utils::ignore_poison;
 /// A `Module` ready to run: each function planned, its constant ops warmed.
 /// How a pull runs is on `CallPull`.
 #[derive(Debug)]
-pub struct LoadedModule {
-    module: Arc<Module>,
+pub struct LoadedExecutable {
+    module: Arc<Executable>,
     functions: HashMap<DataFunctionId, LoadedFunction>,
     /// The ops the warm-up ran, by function: what a test checks the warm-up
     /// against.
@@ -65,7 +65,7 @@ pub(crate) enum Pulled {
 /// to call into, and the state kept under its call path - to change in a
 /// step, to read in a render.
 pub struct CallScope<'a> {
-    pub(crate) module: &'a LoadedModule,
+    pub(crate) module: &'a LoadedExecutable,
     /// The function the call runs: what declares its states.
     pub(crate) function: &'a DataFunction,
     /// The identity of each of its states' seeds (`seed_stamp`).
@@ -75,13 +75,13 @@ pub struct CallScope<'a> {
     pub(crate) op: OpIndex,
 }
 
-impl LoadedModule {
+impl LoadedExecutable {
     /// `module`, loaded through `runtime` for the simulation of `state`,
     /// which the warm-up keys its ops for: a file read with no content hash
     /// is keyed by its simulation, which then finds it done.
     pub(crate) fn load(
         runtime: &RuntimeHandle,
-        module: Arc<Module>,
+        module: Arc<Executable>,
         state: &mut SimulationState,
     ) -> Result<Self> {
         let mut functions = HashMap::new();
@@ -97,7 +97,7 @@ impl LoadedModule {
         Ok(loaded)
     }
 
-    pub fn module(&self) -> &Arc<Module> {
+    pub fn module(&self) -> &Arc<Executable> {
         &self.module
     }
 
@@ -348,7 +348,7 @@ impl LoadedModule {
 /// Loads `id`, after every function it calls: a caller's plan folds in
 /// what its callees read.
 fn load_function(
-    module: &Module,
+    module: &Executable,
     id: DataFunctionId,
     loaded: &mut HashMap<DataFunctionId, LoadedFunction>,
 ) -> Result<()> {

@@ -1177,7 +1177,7 @@ fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyColorImage> {
 fn codegen_pass_over_layouts(
     layouts: &[(u32, Vec<wgpu::BindGroupLayoutEntry>)],
     bind: impl FnOnce(&mut IrGraph, &mut HirRenderPass),
-) -> Result<Module> {
+) -> Result<Executable> {
     use runtime::operations::prelude::ShaderStage;
 
     let mut graph = IrGraph::new();
@@ -1216,7 +1216,7 @@ fn location(group_index: u32, binding_index: u32) -> BindingLocation {
     }
 }
 
-fn render_pass_op(module: &Module) -> &OpRenderPass {
+fn render_pass_op(module: &Executable) -> &OpRenderPass {
     module
         .entry_function()
         .code
@@ -1308,7 +1308,7 @@ fn a_binding_whose_access_mismatches_its_layout_errors() {
 
 /// A compute pass writing, at group 0 binding 0 of a layout declaring it with
 /// `access`, a fresh image.
-fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Module> {
+fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Executable> {
     let mut graph = IrGraph::new();
     let layout = graph.add_node(HirBindGroupLayout {
         label: None,

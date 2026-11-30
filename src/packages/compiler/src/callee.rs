@@ -7,7 +7,7 @@
 use crate::compile::{BodySignature, compile_body, compile_unit, verify_signature};
 use crate::hir_graph::ErasedHirNode;
 use derivative::Derivative;
-use runtime::operations::Module;
+use runtime::operations::Executable;
 use slots::{InheritedRole, Role};
 use std::future::Future;
 use std::pin::Pin;
@@ -55,7 +55,7 @@ struct Body {
 /// What a callee compiled to.
 #[derive(Debug, Clone)]
 pub struct Compiled {
-    pub module: Arc<Module>,
+    pub module: Arc<Executable>,
     /// What built or compiled degraded (an ISF pass reading a buffer no pass wrote
     /// yet).
     pub warnings: Vec<Error>,
@@ -174,7 +174,7 @@ impl Callee {
 
     /// Its HirNode built, then compiled like every unit, and what both
     /// degraded.
-    async fn build_and_compile(&self, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+    async fn build_and_compile(&self, task: &TaskContext) -> Result<(Executable, Vec<Error>)> {
         let (node, mut warnings) = (self.build)(task).await?;
         let (module, compile_warnings) = match &self.body {
             Some(body) => {

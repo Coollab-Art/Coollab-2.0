@@ -89,8 +89,8 @@ const TRANSPARENT: [u8; 4] = [0, 0, 0, 0];
 
 /// The image at the path the `path` variable holds, decoded: neither the
 /// read nor the decode warms, so both are jobs at the first frame.
-fn decoded_file(content_hash: Option<u64>) -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn decoded_file(content_hash: Option<u64>) -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let mut pool = Pool::default();
     let path = stored(&mut pool, "path", DataType::PATH);
     let entry = DataFunctionCode {
@@ -194,8 +194,8 @@ fn no_file_picked_shows_a_transparent_image() {
 }
 
 /// The decoded image's size, drawn in the colour of the stored value `tint`.
-fn tinted_at_the_size_of_a_file() -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn tinted_at_the_size_of_a_file() -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let mut pool = Pool::default();
     let path = stored(&mut pool, "path", DataType::PATH);
     let tint = stored(&mut pool, "tint", DataType::COLOR);
@@ -272,8 +272,8 @@ fn live_serves_the_previous_file_under_its_old_key_while_the_next_one_loads() {
 /// The file the `path` variable names, matched: its bytes as they are, or
 /// none - then decoded by the entry, out of the match: a decode keyed by a
 /// call's output.
-fn decoding_a_matched_file() -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn decoding_a_matched_file() -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let as_they_are = functions
         .add(DataFunctionCode {
             parameters: BTreeMap::from([(0, Parameter::new(DataType::BYTES))]),
@@ -344,8 +344,8 @@ fn a_live_decode_of_a_matched_file_is_found_once_done() {
 
 /// A switcher of one scene loading the file the `path` variable names,
 /// selected through an op by the float variable `scene`.
-fn switching_to_a_loading_scene_by_an_op() -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn switching_to_a_loading_scene_by_an_op() -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let scene = {
         let mut pool = Pool::default();
         let path = stored(&mut pool, "path", DataType::PATH);
@@ -495,7 +495,7 @@ fn two_simulations_asking_for_one_file_share_one_job() {
 fn the_warm_up_runs_its_jobs_at_once() {
     let folder = tempfile::tempdir().unwrap();
     let red = image_file(folder.path(), "red.png", RED, 4);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let mut pool = Pool::default();
     let path = constant(&mut pool, Value::Path(PathValue::new(&red)));
     let entry = DataFunctionCode {
@@ -522,7 +522,7 @@ fn the_warm_up_runs_its_jobs_at_once() {
 fn a_call_showing_a_loading_scene_runs_again_once_it_is_loaded() {
     let folder = tempfile::tempdir().unwrap();
     let red = image_file(folder.path(), "red.png", RED, 4);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let scene = {
         let mut pool = Pool::default();
         let path = stored(&mut pool, "path", DataType::PATH);
@@ -618,8 +618,8 @@ fn a_new_simulation_finds_a_file_another_one_loaded_without_a_placeholder() {
 }
 
 /// The entry reads the size of what a scene loading a file outputs.
-fn sized_by_a_loading_scene() -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn sized_by_a_loading_scene() -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let scene = {
         let mut pool = Pool::default();
         let path = stored(&mut pool, "path", DataType::PATH);
@@ -693,7 +693,7 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
     let width = stored(&mut pool, "width", DataType::INTEGER);
     let height = constant(&mut pool, Value::Integer(IntegerValue(4)));
     let tint = stored(&mut pool, "tint", DataType::COLOR);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let [read, image] = load_image(&mut functions, path, None);
     let mut entry = DataFunctionCode {
         operations: vec![
@@ -812,10 +812,10 @@ fn a_lending_chain_waiting_on_a_job_keeps_its_state() {
 /// then plus one again by a call (op 3) also passed what the file at the
 /// stored `path` holds (op 2), written (op 4), and shown 0 steps ago (op 6).
 /// Another state, the witness, is written what op 1 gave (op 5).
-fn incremented_twice_through_a_file() -> Arc<Module> {
+fn incremented_twice_through_a_file() -> Arc<Executable> {
     const STATE: StateId = StateId(0);
     const WITNESS: StateId = StateId(1);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let zero = {
         let mut pool = Pool::default();
         let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));

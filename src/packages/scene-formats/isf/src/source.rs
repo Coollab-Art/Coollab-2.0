@@ -203,7 +203,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use runtime::operations::Module;
+    use runtime::operations::Executable;
     use runtime::operations::prelude::Operation;
     use shader_utils::NAGA_STACK_SIZE;
     use tasks::{Config, Tasks};
@@ -228,7 +228,7 @@ void main() { gl_FragColor = vec4(1.0); }"#
 
     /// Compiled as the app compiles it: its graph built in a task, on workers
     /// with the stack naga needs, then compiled by the compiler.
-    fn compile(isf: &IsfSource<FileOnDisk>) -> Result<(Module, Vec<Error>)> {
+    fn compile(isf: &IsfSource<FileOnDisk>) -> Result<(Executable, Vec<Error>)> {
         let tasks = Tasks::new(Config {
             worker_stack_size: Some(NAGA_STACK_SIZE),
             ..Config::default()

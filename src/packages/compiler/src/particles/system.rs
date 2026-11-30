@@ -2612,7 +2612,7 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
     }
 
     /// The key words of each sort `module` runs.
-    fn key_word_counts_of_sorts(module: &Module) -> Vec<usize> {
+    fn key_word_counts_of_sorts(module: &Executable) -> Vec<usize> {
         (module.functions())
             .flat_map(|(_, function)| function.code.operations.iter())
             .filter_map(|operation| match operation {

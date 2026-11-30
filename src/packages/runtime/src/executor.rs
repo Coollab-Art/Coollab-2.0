@@ -180,7 +180,7 @@ impl Runtime {
     /// Instantiates `module` into a simulation of its own, for the caller to
     /// step and render, on this thread. [`Self::handle`] does the same from
     /// a worker.
-    pub fn instantiate(&self, module: Arc<Module>) -> Result<Simulation> {
+    pub fn instantiate(&self, module: Arc<Executable>) -> Result<Simulation> {
         self.handle().instantiate(module)
     }
 

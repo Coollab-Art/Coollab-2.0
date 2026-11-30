@@ -8,7 +8,7 @@ use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirGraph, HirNode};
 use crate::ir::{HirConvertImage, IrGraph, codegen, verify_value_functions_stay_in_their_unit};
 use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction, connects};
 use runtime::operations::prelude::{
-    DataType, DtyImageEncoding, InterpolationFilter, Module, ResizeBehaviour, ResizePlacement,
+    DataType, DtyImageEncoding, InterpolationFilter, Executable, ResizeBehaviour, ResizePlacement,
 };
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
@@ -30,7 +30,7 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_err
 pub async fn compile_root(
     root: Box<dyn ErasedHirNode>,
     task: &TaskContext,
-) -> Result<(Module, Vec<Error>)> {
+) -> Result<(Executable, Vec<Error>)> {
     compile_unit(fitted_to_render_size(root)?, task).await
 }
 
@@ -47,7 +47,7 @@ pub async fn compile_root(
 pub async fn compile_unit(
     node: Box<dyn ErasedHirNode>,
     task: &TaskContext,
-) -> Result<(Module, Vec<Error>)> {
+) -> Result<(Executable, Vec<Error>)> {
     compile_expanded(expand(node)?, task).await
 }
 
@@ -92,7 +92,7 @@ pub(crate) async fn compile_body(
     node: Box<dyn ErasedHirNode>,
     outputs: &[BodyOutput],
     task: &TaskContext,
-) -> Result<(Module, Vec<Error>)> {
+) -> Result<(Executable, Vec<Error>)> {
     let mut graph = expand(node)?;
     for (output, read) in graph.outputs.iter_mut().zip(outputs) {
         if let Some(accepts) = &read.accepts {
@@ -110,7 +110,7 @@ pub(crate) async fn compile_body(
 pub(crate) async fn compile_expanded(
     mut graph: IrGraph,
     task: &TaskContext,
-) -> Result<(Module, Vec<Error>)> {
+) -> Result<(Executable, Vec<Error>)> {
     verify_value_functions_stay_in_their_unit(&graph)?;
     let mut warnings = insert_conversions(&mut graph)?;
     let (module, codegen_warnings) = codegen(graph, task).await?;
@@ -496,7 +496,7 @@ mod tests {
         graph
     }
 
-    fn reads_the_render_size(module: &Module) -> bool {
+    fn reads_the_render_size(module: &Executable) -> bool {
         module
             .entry_function()
             .code

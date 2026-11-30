@@ -1,4 +1,4 @@
-use crate::graph::loaded_module::OpDecision;
+use crate::graph::loaded_executable::OpDecision;
 use crate::prelude::*;
 use crate::value_store::{StoredRead, ValueStore};
 use slots::prelude::Value;

@@ -6,7 +6,7 @@ use crate::hir_graph::{ErasedHirNode, TypedHirNode};
 use crate::ir::{HirParameterDyn, IrGraph};
 use crate::pin::OutputPin;
 use crate::{RoleProducers, compile_root, compile_unit, connect_role_inputs};
-use runtime::operations::Module;
+use runtime::operations::Executable;
 use runtime::operations::prelude::{DataType, DtyImageSize};
 use slots::{InheritedRole, Role};
 use std::sync::LazyLock;
@@ -26,7 +26,7 @@ static TASKS: LazyLock<Tasks> = LazyLock::new(|| {
 /// An expanded graph compiled as `compile_unit` compiles it past its
 /// expansion - its conversions inserted, then codegen - its warnings
 /// dropped.
-pub(crate) fn codegen_blocking(graph: &IrGraph) -> Result<Module> {
+pub(crate) fn codegen_blocking(graph: &IrGraph) -> Result<Executable> {
     let graph = graph.clone();
     TASKS.run_and_wait("codegen", |task| async move {
         Ok(compile_expanded(graph, &task).await?.0)
@@ -42,14 +42,14 @@ pub(crate) fn codegen_with_warnings(graph: &IrGraph) -> Result<Vec<Error>> {
 }
 
 /// [`compile_unit`], its warnings dropped.
-pub(crate) fn compile_blocking(node: Box<dyn ErasedHirNode>) -> Result<Module> {
+pub(crate) fn compile_blocking(node: Box<dyn ErasedHirNode>) -> Result<Executable> {
     TASKS.run_and_wait("compile", |task| async move {
         Ok(compile_unit(node, &task).await?.0)
     })
 }
 
 /// [`compile_root`], its warnings dropped.
-pub(crate) fn compile_root_blocking(node: Box<dyn ErasedHirNode>) -> Result<Module> {
+pub(crate) fn compile_root_blocking(node: Box<dyn ErasedHirNode>) -> Result<Executable> {
     TASKS.run_and_wait("compile", |task| async move {
         Ok(compile_root(node, &task).await?.0)
     })

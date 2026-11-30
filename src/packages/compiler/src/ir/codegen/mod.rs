@@ -38,7 +38,7 @@ use utils::{Error, OptionExt, Result, internal_error};
 /// compiling, each in a child task of `task`, before any is awaited; the
 /// graph is lowered once they all have, linking each.
 #[tracing::instrument(skip_all)]
-pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Executable, Vec<Error>)> {
     let root = &root;
     let mut callees: Vec<&Callee> = Vec::new();
     for callee in root.callees() {
@@ -51,7 +51,7 @@ pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Module, Vec<E
     for compile in started {
         compile.await?;
     }
-    let mut builder = ModuleBuilder::new();
+    let mut builder = ExecutableBuilder::new();
     let (entry, warnings) = codegen_function(root, &mut builder)?;
     Ok((builder.finish(entry)?, warnings))
 }
@@ -61,7 +61,7 @@ pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Module, Vec<E
 /// into `builder`.
 fn codegen_function(
     graph: &IrGraph,
-    builder: &mut ModuleBuilder,
+    builder: &mut ExecutableBuilder,
 ) -> Result<(DataFunction, Vec<Error>)> {
     let mut codegen = Codegen {
         nodes: &graph.nodes,
@@ -177,7 +177,7 @@ pub(crate) struct Codegen<'a> {
     generated: HashMap<NodeIndex, Lowered>,
     out: DataFunction,
     /// Where the functions this unit calls are linked.
-    builder: &'a mut ModuleBuilder,
+    builder: &'a mut ExecutableBuilder,
     /// What the callees it links compiled degraded.
     warnings: Vec<Error>,
     /// The states a `StateWrite` of the unit writes: each has one writer.

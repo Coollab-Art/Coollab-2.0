@@ -6,7 +6,7 @@
 
 use crate::test_definition::TestClock;
 use compiler::hir_graph::ErasedHirNode;
-use runtime::operations::prelude::{DataType, Module};
+use runtime::operations::prelude::{DataType, Executable};
 use runtime::{Clock, EntryParameter};
 use slots::prelude::*;
 use slots::{AngleUnit, EditingSpec, Encoding, InheritedRole, Role, SlotType};
@@ -64,7 +64,7 @@ impl RootSignature {
     }
 
     /// With the inherited roles `module`, the root compiled, reads.
-    pub fn with_roles_read_by(self, module: &Module) -> Self {
+    pub fn with_roles_read_by(self, module: &Executable) -> Self {
         let roles = module
             .entry_function()
             .code

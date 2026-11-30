@@ -425,7 +425,7 @@ mod tests {
     use crate::Runtime;
     use crate::gpu::frame_encoder::RunningOp;
     use crate::graph::{CallPath, in_frame};
-    use crate::operations::prelude::{DataFunctionCode, ModuleBuilder, OperationKind};
+    use crate::operations::prelude::{DataFunctionCode, ExecutableBuilder, OperationKind};
 
     /// A pull opening more passes than a query set holds times every one:
     /// the last pass, past the first query set, has its GPU time.
@@ -434,7 +434,7 @@ mod tests {
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
         let last = OpCallId {
-            function: ModuleBuilder::new()
+            function: ExecutableBuilder::new()
                 .add(DataFunctionCode::default())
                 .unwrap(),
             op: OpIndex(0),

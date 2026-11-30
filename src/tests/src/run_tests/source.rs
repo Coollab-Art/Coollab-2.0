@@ -12,7 +12,7 @@ use compiler::hir_graph::ErasedHirNode;
 use compiler::pin::{OutputPinSpec, connects};
 use compiler::{compile_root, rendered_output_type};
 use indicatif::ProgressBar;
-use runtime::operations::prelude::{DataType, Module};
+use runtime::operations::prelude::{DataType, Executable};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::sync::Arc;
@@ -188,7 +188,7 @@ pub(super) struct SourceRun<'a> {
 
 /// A source's root, compiled, and what is known of it before it runs.
 pub(crate) struct CompiledSource {
-    pub(crate) module: Arc<Module>,
+    pub(crate) module: Arc<Executable>,
     /// What it produces, and therefore how it is compared.
     pub(crate) output: TestOutput,
     /// The CSV header of a Table output: its members' ids, or the name of

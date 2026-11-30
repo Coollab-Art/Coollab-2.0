@@ -1,7 +1,7 @@
 use crate::audio::AudioLeases;
 use crate::files::Files;
 use crate::gpu::wgpu_context::GpuDevice;
-use crate::graph::{LoadedModule, SimulationState};
+use crate::graph::{LoadedExecutable, SimulationState};
 use crate::prelude::*;
 use crate::simulation::Simulation;
 use crate::value_store::ValueStore;
@@ -38,13 +38,13 @@ impl RuntimeHandle {
     /// pipeline the module's constants determine, so the first render finds
     /// them ready. Leases the audio input if the module reads it.
     #[instrument(skip_all)]
-    pub fn instantiate(&self, module: Arc<Module>) -> Result<Simulation> {
+    pub fn instantiate(&self, module: Arc<Executable>) -> Result<Simulation> {
         let audio = module
             .max_audio_input_duration()
             .map(|duration| self.audio.lease(duration));
         let values = ValueStore::seeded(&module)?;
         let mut state = SimulationState::new();
-        let loaded = LoadedModule::load(self, module, &mut state)?;
+        let loaded = LoadedExecutable::load(self, module, &mut state)?;
         Ok(Simulation::new(
             loaded,
             state,

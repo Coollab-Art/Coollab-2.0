@@ -5,7 +5,7 @@ use super::*;
 
 /// A scene of two outputs, each a flat color of a stored value of its own:
 /// `first`, then `second`. Not warmed: it reads stored values.
-fn two_colors(functions: &mut ModuleBuilder) -> DataFunctionId {
+fn two_colors(functions: &mut ExecutableBuilder) -> DataFunctionId {
     let mut pool = Pool::default();
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let first = stored(&mut pool, "first", DataType::COLOR);
@@ -26,8 +26,8 @@ fn two_colors(functions: &mut ModuleBuilder) -> DataFunctionId {
 
 /// An entry calling `two_colors`, returning the outputs of the call at
 /// `read`.
-fn reading_outputs(read: &[usize]) -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn reading_outputs(read: &[usize]) -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let scene = two_colors(&mut functions);
     let entry = DataFunctionCode {
         operations: vec![Operation::Call(OpCall {

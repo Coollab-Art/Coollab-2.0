@@ -3,7 +3,7 @@ use crate::{PlacedScene, own_ui_node_value_key};
 use compiler::hir_graph::HirNode;
 use compiler::ir::{HirBundle, HirBundleMember};
 use isf::IsfSource;
-use runtime::operations::Module;
+use runtime::operations::Executable;
 use runtime::{UiNodePath, ValueKey};
 use scene_format::{Scene, SceneHashes};
 use shader_utils::NAGA_STACK_SIZE;
@@ -213,20 +213,20 @@ fn compile(previewed: &Previewed) -> Result<()> {
     Ok(())
 }
 
-fn compile_against(previewed: &Previewed, scenes: &Scenes) -> Result<Module> {
+fn compile_against(previewed: &Previewed, scenes: &Scenes) -> Result<Executable> {
     Ok(compile_with_warnings(previewed, scenes)?.0)
 }
 
 /// Built, then compiled as the app compiles it: in a task, on workers
 /// with the stack naga needs. Also the warnings of the build and of the
 /// compile.
-fn compile_with_warnings(previewed: &Previewed, scenes: &Scenes) -> Result<(Module, Vec<Error>)> {
+fn compile_with_warnings(previewed: &Previewed, scenes: &Scenes) -> Result<(Executable, Vec<Error>)> {
     let (graph, warnings) = build_preview(previewed, scenes)?;
     compile_graph(graph, warnings)
 }
 
 /// `graph` compiled as the app compiles it, `warnings` the build's.
-fn compile_graph(graph: HirGraph, mut warnings: Vec<Error>) -> Result<(Module, Vec<Error>)> {
+fn compile_graph(graph: HirGraph, mut warnings: Vec<Error>) -> Result<(Executable, Vec<Error>)> {
     let tasks = Tasks::new(Config {
         worker_stack_size: Some(NAGA_STACK_SIZE),
         ..Config::default()
@@ -281,7 +281,7 @@ fn two_placements_of_the_same_scene_compile() {
 }
 
 /// The UiNodes whose unwired inputs `module` reads, by input.
-fn unwired_inputs_read(module: &Module) -> Vec<(NodeId, String)> {
+fn unwired_inputs_read(module: &Executable) -> Vec<(NodeId, String)> {
     module
         .stored_reads()
         .unwrap()

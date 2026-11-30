@@ -45,7 +45,7 @@ fn changing_the_second_of_two_accumulating_dispatches_gives_what_a_cold_run_give
 /// (5), a pass adding 1 to every value (6), the same pass adding 1 to the
 /// first `count` values (7), and a pass drawing value N into the red of
 /// pixel (N, 0) (12).
-fn accumulating_module() -> Arc<Module> {
+fn accumulating_module() -> Arc<Executable> {
     let mut pool = Pool::default();
     let render_size = Operand::Parameter(0);
     let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
@@ -212,9 +212,9 @@ fn an_export_between_two_steps_does_not_disturb_a_buffer_state() {
 /// the count of values (4), one added to each value (5), written as its next
 /// value (6), and drawn as in `accumulating_module` (7 to 11). The state
 /// starts zeroed.
-fn buffer_state_module() -> Arc<Module> {
+fn buffer_state_module() -> Arc<Executable> {
     const STATE: StateId = StateId(0);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let zeroed = {
         let mut pool = Pool::default();
         let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
@@ -609,7 +609,7 @@ fn bounded_pass(pipeline: usize, count: Operand, zero: Operand) -> Operation {
 
 /// `appended` elements appended into a buffer of 8, their count dispatching
 /// `BOUNDED_WGSL`: what it ran and launched, read back.
-fn counted_dispatch_module(appended: i64) -> Arc<Module> {
+fn counted_dispatch_module(appended: i64) -> Arc<Executable> {
     let mut pool = Pool::default();
     let zero = constant(&mut pool, Value::Integer(IntegerValue(0)));
     let appended = constant(&mut pool, Value::Integer(IntegerValue(appended)));
@@ -876,7 +876,7 @@ fn an_empty_buffer_whose_length_is_read_is_refused_only_to_a_pass_that_runs() {
 
 /// An empty buffer written by `LENGTH_READING_WGSL`, dispatched by
 /// `invocations`, read back.
-fn length_reading_module(invocations: i64) -> Arc<Module> {
+fn length_reading_module(invocations: i64) -> Arc<Executable> {
     let mut pool = Pool::default();
     let zero = constant(&mut pool, Value::Integer(IntegerValue(0)));
     let invocations = constant(&mut pool, Value::Integer(IntegerValue(invocations)));
@@ -953,7 +953,7 @@ fn a_pass_dispatched_by_a_count_of_0_passes_its_written_input_on_uncopied() {
 /// `VALUE_COUNT` zeros (op 4), written by `ADD_ONE_WGSL` dispatched by a
 /// count of 0 (op 6), then both read back (ops 7 and 8): the zeros are still
 /// read when the pass takes them.
-fn dispatched_by_zero_module() -> Arc<Module> {
+fn dispatched_by_zero_module() -> Arc<Executable> {
     let mut pool = Pool::default();
     let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
     let zero = constant(&mut pool, Value::Integer(IntegerValue(0)));
@@ -1040,10 +1040,10 @@ fn a_lent_entry_grown_then_passed_through_two_passes_is_written_in_place() {
 /// stored `invocations` of them (op 11) and written (op 12), read back 0 steps
 /// ago (op 14). A number state, the witness, counts the steps (ops 0 to 2),
 /// written before the passes run, shown 0 steps ago (op 15).
-fn lending_chain_module() -> Arc<Module> {
+fn lending_chain_module() -> Arc<Executable> {
     const VALUES: StateId = StateId(0);
     const WITNESS: StateId = StateId(1);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let zeroed = {
         let mut pool = Pool::default();
         let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
@@ -1203,9 +1203,9 @@ fn a_pass_filling_a_fresh_buffer_hands_it_to_the_pass_writing_it() {
 /// A fresh buffer (op 7) filled with ones by `ONES_WGSL` (op 8), plus one by
 /// `ADD_ONE_WGSL` over the stored `invocations` of them (op 10), written to a
 /// state (op 11), read back 0 steps ago (op 13).
-fn filled_fresh_module() -> Arc<Module> {
+fn filled_fresh_module() -> Arc<Executable> {
     const VALUES: StateId = StateId(0);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let seed = {
         let mut pool = Pool::default();
         let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
@@ -1293,9 +1293,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 /// A buffer state of `VALUE_COUNT` zeros read 1 step ago (op 3), plus one by
 /// `PLUS_ONE_INTO_WGSL` into a fresh buffer (op 7) made like a constant one
 /// (op 5), written (op 8), read back 0 steps ago (op 10).
-fn fresh_copy_module() -> Arc<Module> {
+fn fresh_copy_module() -> Arc<Executable> {
     const VALUES: StateId = StateId(0);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let zeroed = {
         let mut pool = Pool::default();
         let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));

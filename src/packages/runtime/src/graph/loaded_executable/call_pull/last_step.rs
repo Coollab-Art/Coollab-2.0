@@ -8,7 +8,7 @@
 
 use super::{CallPull, PullScope, StoreAccess};
 use crate::counters::Counter;
-use crate::graph::loaded_module::state::{CallPath, SimulationState};
+use crate::graph::loaded_executable::state::{CallPath, SimulationState};
 use crate::prelude::*;
 
 impl CallPull<'_> {

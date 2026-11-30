@@ -8,7 +8,7 @@
 
 use crate::graph::Key;
 use crate::node_id::NodeId;
-use crate::operations::Module;
+use crate::operations::Executable;
 use crate::operations::prelude::DataType;
 use crate::scene_id::SceneId;
 use slots::SlotPath;
@@ -167,7 +167,7 @@ struct Write {
 impl ValueStore {
     /// An entry for each value `module` reads, at its default: what a
     /// simulation of `module` starts with.
-    pub fn seeded(module: &Module) -> Result<Self> {
+    pub fn seeded(module: &Executable) -> Result<Self> {
         let mut entries = BTreeMap::new();
         for read in module.stored_reads()? {
             if !read.declaration.accepts(&read.declaration.default) {
@@ -385,7 +385,7 @@ mod tests {
             }],
             ..DataFunctionCode::default()
         };
-        let module = ModuleBuilder::new().finish(entry).unwrap();
+        let module = ExecutableBuilder::new().finish(entry).unwrap();
         ValueStore::seeded(&module).unwrap()
     }
 

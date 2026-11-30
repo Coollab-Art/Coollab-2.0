@@ -92,7 +92,7 @@ mod tests {
     /// pins it has is.
     #[test]
     fn an_op_configuration_is_not_its_callee_but_holds_how_many_pins_it_has() {
-        let mut functions = ModuleBuilder::new();
+        let mut functions = ExecutableBuilder::new();
         let mut callee = |parameter: usize| {
             let size = Operation::ImageSize(OpImageSize {
                 image: InputPin::new(Operand::Parameter(parameter)),

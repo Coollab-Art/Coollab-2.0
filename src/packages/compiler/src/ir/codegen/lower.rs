@@ -747,7 +747,7 @@ impl HirCall {
     /// index is typed, and returns what the call outputs, part by part: the
     /// signature and the module its callee compiled to agree. A Bundle slot
     /// is one parameter or output per part (`SlotType::leaves`).
-    fn verify_module_matches(&self, module: &Module) -> Result<()> {
+    fn verify_module_matches(&self, module: &Executable) -> Result<()> {
         let entry = module.entry_function();
         let arguments: Vec<DataType> = self
             .arguments()

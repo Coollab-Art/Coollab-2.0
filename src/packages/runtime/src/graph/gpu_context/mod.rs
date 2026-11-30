@@ -8,7 +8,7 @@ use crate::audio::AudioCapture;
 use crate::files::Files;
 use crate::gpu::cache_store::KeyAsked;
 use crate::gpu::texture_blitter::TextureBlitter;
-use crate::graph::loaded_module::{DecidedCall, DecidedCalls, make_call};
+use crate::graph::loaded_executable::{DecidedCall, DecidedCalls, make_call};
 use crate::jobs::PullJobs;
 use crate::op_profiler::OpSamples;
 use crate::prelude::*;

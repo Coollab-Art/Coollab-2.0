@@ -56,14 +56,14 @@ fn rows_of(op: usize, wired_into: &str, with_ids: bool) -> (RowArgument, RowTabl
 /// Calls `body` per row, gathering `columns` columns of numbers, after the
 /// ops `before` it: the module outputs them.
 fn for_each_row(
-    functions: ModuleBuilder,
+    functions: ExecutableBuilder,
     body: DataFunctionId,
     before: Vec<Operation>,
     arguments: Vec<RowArgument>,
     tables: Vec<RowTable>,
     columns: usize,
     pool: Pool,
-) -> Arc<Module> {
+) -> Arc<Executable> {
     let at = before.len();
     let mut operations = before;
     operations.push(Operation::ForEachRow(OpForEachRow {
@@ -86,7 +86,7 @@ fn for_each_row(
 }
 
 /// A body returning its parameters as they are: what each row got.
-fn returning_its_parameters(functions: &mut ModuleBuilder, count: usize) -> DataFunctionId {
+fn returning_its_parameters(functions: &mut ExecutableBuilder, count: usize) -> DataFunctionId {
     functions
         .add(DataFunctionCode {
             parameters: (0..count)
@@ -146,7 +146,7 @@ fn numbers(runtime: &mut Runtime, simulation: &mut Simulation) -> Result<Vec<Vec
 
 /// A body outputting the number its row had the step before, -1 at first:
 /// it keeps it in a state.
-fn remembering_the_last_value(functions: &mut ModuleBuilder) -> DataFunctionId {
+fn remembering_the_last_value(functions: &mut ExecutableBuilder) -> DataFunctionId {
     let mut seed_pool = Pool::default();
     let minus_one = constant(&mut seed_pool, Value::Number(NumberValue(-1.0)));
     let seed = functions
@@ -196,7 +196,7 @@ fn remembering_the_last_value(functions: &mut ModuleBuilder) -> DataFunctionId {
 /// under its id, not under where it falls.
 #[test]
 fn a_row_s_state_follows_its_element_id_through_a_reorder() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let body = remembering_the_last_value(&mut functions);
     let (argument, table) = rows_of(0, "value", true);
     let module = for_each_row(
@@ -230,7 +230,7 @@ fn a_row_s_state_follows_its_element_id_through_a_reorder() {
 /// state of the row that was where it now is.
 #[test]
 fn without_element_ids_a_row_s_state_stays_at_its_index() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let body = remembering_the_last_value(&mut functions);
     let (argument, table) = rows_of(0, "value", false);
     let module = for_each_row(
@@ -258,7 +258,7 @@ fn without_element_ids_a_row_s_state_stays_at_its_index() {
 }
 
 /// A body doubling its row's number.
-fn doubling(functions: &mut ModuleBuilder) -> DataFunctionId {
+fn doubling(functions: &mut ExecutableBuilder) -> DataFunctionId {
     functions
         .add(DataFunctionCode {
             operations: vec![Operation::MathExpression(OpMathExpression {
@@ -276,7 +276,7 @@ fn doubling(functions: &mut ModuleBuilder) -> DataFunctionId {
 /// edited runs its body.
 #[test]
 fn only_the_rows_that_changed_run_their_body_again() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let body = doubling(&mut functions);
     let (argument, table) = rows_of(0, "value", true);
     let module = for_each_row(
@@ -316,7 +316,7 @@ fn only_the_rows_that_changed_run_their_body_again() {
 /// lacks is left out.
 #[test]
 fn two_tables_are_paired_by_their_element_ids() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let body = returning_its_parameters(&mut functions, 2);
     let (first, first_table) = rows_of(0, "a", true);
     let (RowArgument::Row { column, .. }, second_table) = rows_of(1, "b", true) else {
@@ -350,7 +350,7 @@ fn two_tables_are_paired_by_their_element_ids() {
 /// many rows.
 #[test]
 fn two_tables_without_element_ids_must_count_as_many_rows() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let body = returning_its_parameters(&mut functions, 2);
     let (first, first_table) = rows_of(0, "a", false);
     let (RowArgument::Row { column, .. }, second_table) = rows_of(1, "b", false) else {
@@ -386,7 +386,7 @@ fn two_tables_without_element_ids_must_count_as_many_rows() {
 /// A value wired whole is passed as it is to every row's call.
 #[test]
 fn a_shared_argument_is_passed_to_every_row() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let body = returning_its_parameters(&mut functions, 2);
     let (row, table) = rows_of(0, "a", false);
     let mut pool = Pool::default();
@@ -414,7 +414,7 @@ fn a_shared_argument_is_passed_to_every_row() {
 /// No row, no call: empty columns.
 #[test]
 fn an_empty_table_gives_empty_columns() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let body = doubling(&mut functions);
     let (argument, table) = rows_of(0, "value", false);
     let module = for_each_row(

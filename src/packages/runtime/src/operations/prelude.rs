@@ -26,7 +26,7 @@ pub use crate::operations::image::{
 };
 pub use crate::operations::input_pin::InputPins;
 pub use crate::operations::interpolation_filter::*;
-pub use crate::operations::module::{DataFunctionId, Module, ModuleBuilder};
+pub use crate::operations::executable::{DataFunctionId, Executable, ExecutableBuilder};
 pub use crate::operations::op_call::OpCall;
 pub use crate::operations::op_match_option::OpMatchOption;
 pub use crate::operations::op_switcher::{OpSwitcher, Transition};

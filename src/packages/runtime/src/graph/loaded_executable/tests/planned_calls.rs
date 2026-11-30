@@ -32,7 +32,7 @@ fn ignoring_its_argument() -> DataFunctionCode {
 /// not read moves neither the call nor what reads it.
 #[test]
 fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let callee = functions.add(ignoring_its_argument()).unwrap();
     let mut pool = Pool::default();
     let argument = stored(&mut pool, "x", DataType::INTEGER);
@@ -64,7 +64,7 @@ fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
 /// A switcher of two scenes selected by the value `scene`, through an op:
 /// the switcher is op 1.
 fn switcher_selected_by_an_op() -> (Runtime, Simulation) {
-    let mut scenes = ModuleBuilder::new();
+    let mut scenes = ExecutableBuilder::new();
     let red_scene = scenes.add(color_at_render_size(red())).unwrap();
     let green_scene = scenes.add(color_at_render_size(green())).unwrap();
     let mut pool = Pool::default();
@@ -133,7 +133,7 @@ fn a_live_switcher_selected_by_an_op_runs_nothing_when_nothing_moved() {
 
 /// The volume of the audio the entry is called with, computed by a body it
 /// calls, added to `functions`.
-fn volume_called_in(functions: &mut ModuleBuilder) -> DataFunctionCode {
+fn volume_called_in(functions: &mut ExecutableBuilder) -> DataFunctionCode {
     let body = functions
         .add(DataFunctionCode {
             operations: vec![Operation::AudioVolume(OpAudioVolume {
@@ -156,10 +156,10 @@ fn volume_called_in(functions: &mut ModuleBuilder) -> DataFunctionCode {
 /// the body computed.
 #[test]
 fn a_live_called_body_does_not_run_again_while_the_audio_is_unchanged() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let entry = volume_called_in(&mut functions);
     let runtime = Runtime::new_headless().unwrap();
-    let module = LoadedModule::load(
+    let module = LoadedExecutable::load(
         &runtime.handle(),
         Arc::new(functions.finish(entry).unwrap()),
         &mut SimulationState::new(),
@@ -201,9 +201,9 @@ fn a_live_called_body_does_not_run_again_while_the_audio_is_unchanged() {
 
 /// A state written the same red image every step, read the number of steps
 /// the variable `steps` holds, through an op.
-fn reading_a_state_steps_from_an_op() -> Arc<Module> {
+fn reading_a_state_steps_from_an_op() -> Arc<Executable> {
     const STATE: StateId = StateId(3);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
     let steps = int_from_an_op(&mut pool, "steps");
@@ -252,9 +252,9 @@ fn a_state_read_whose_steps_come_from_an_op_is_found_while_its_entry_holds() {
 
 /// A scene writing the `color` variable into its state, and showing what it
 /// wrote a step ago, placed by a call.
-fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
+fn calling_a_scene_delaying_a_variable() -> Arc<Executable> {
     const STATE: StateId = StateId(4);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let mut pool = Pool::default();
     let color = stored(&mut pool, "color", DataType::COLOR);
     let one_step = constant(&mut pool, Value::Integer(IntegerValue(1)));

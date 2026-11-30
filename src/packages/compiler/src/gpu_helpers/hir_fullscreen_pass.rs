@@ -279,7 +279,7 @@ mod tests {
     use crate::image::{HirLoadImage, flat_color_image};
     use crate::ir::HirFlatImage;
     use crate::test_utils::{codegen_blocking, compile_blocking};
-    use runtime::operations::prelude::Module;
+    use runtime::operations::prelude::Executable;
     use runtime::operations::prelude::{
         ConstantIndex, DtyImageSize, MipmapMode, Operand, Operation, SamplerAddressModes,
         SamplerFilter,
@@ -743,7 +743,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         image: fn(&mut HirGraph, OutputPin<DtyImageSize>) -> OutputPin<TypedAtConstruction>,
         accepts: Accepts,
         mipmap_mode: MipmapMode,
-    ) -> Result<Module> {
+    ) -> Result<Executable> {
         let mut graph = HirGraph::new();
         let render_size = graph.render_size();
         let image = image(&mut graph, render_size);
@@ -776,7 +776,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     }
 
     /// The encoding the constant `operand` holds.
-    fn constant_encoding(module: &Module, operand: Operand) -> Encoding {
+    fn constant_encoding(module: &Executable, operand: Operand) -> Encoding {
         let Operand::Constant(ConstantIndex(index)) = operand else {
             panic!("a constant, not {operand:?}");
         };

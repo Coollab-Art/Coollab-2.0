@@ -300,7 +300,7 @@ mod tests {
 
     /// Two scenes and a transition: which functions they are does not matter.
     fn switcher() -> OpSwitcher {
-        let function = ModuleBuilder::new().add(DataFunction::default()).unwrap();
+        let function = ExecutableBuilder::new().add(DataFunction::default()).unwrap();
         OpSwitcher {
             active_scene: pin(),
             scenes: vec![function, function],

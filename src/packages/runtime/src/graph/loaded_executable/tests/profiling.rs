@@ -177,7 +177,7 @@ fn each_placed_scene_costs_its_node() {
 /// at the entry as below it, rather than listing none of its ops.
 #[test]
 fn a_reused_call_is_named_by_the_profile() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let scene = functions.add(color_at_render_size(red())).unwrap();
     let mut pool = Pool::default();
     let tinted = stored(&mut pool, "tint", DataType::COLOR);

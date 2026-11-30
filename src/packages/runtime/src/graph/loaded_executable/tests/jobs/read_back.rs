@@ -6,7 +6,7 @@ use crate::operations::{CallRate, OpCountFromInteger, OpGrowBuffer, OpReadBack, 
 use std::num::NonZeroUsize;
 
 /// A zeroed buffer as long as the stored value `length`, read back.
-fn read_back_zeros() -> Arc<Module> {
+fn read_back_zeros() -> Arc<Executable> {
     let mut pool = Pool::default();
     let length = stored(&mut pool, "length", DataType::INTEGER);
     module_of(DataFunctionCode {
@@ -111,7 +111,7 @@ fn a_failed_live_readback_is_reported() {
 const SEEDED: StateId = StateId(5);
 
 /// Zeros as many as its integer argument: the seed of the `SEEDED` state.
-fn zeros_seed(functions: &mut ModuleBuilder) -> DataFunctionId {
+fn zeros_seed(functions: &mut ExecutableBuilder) -> DataFunctionId {
     functions
         .add(DataFunctionCode {
             operations: vec![
@@ -159,7 +159,7 @@ fn write_seeded(next: Operand) -> Operation {
 /// A scene of `operations`, reading `parameters`, keeping the `SEEDED`
 /// state, 1 step deep, seeded with zeros as many as its first parameter.
 fn seeded_scene(
-    functions: &mut ModuleBuilder,
+    functions: &mut ExecutableBuilder,
     operations: Vec<Operation>,
     pool: Pool,
     parameters: BTreeMap<usize, Parameter>,
@@ -187,7 +187,7 @@ fn seeded_scene(
 
 /// A scene keeping the `SEEDED` state as it is, seeded with zeros as many as
 /// its argument, and showing it.
-fn kept_seeded_state(functions: &mut ModuleBuilder) -> DataFunctionId {
+fn kept_seeded_state(functions: &mut ExecutableBuilder) -> DataFunctionId {
     let mut pool = Pool::default();
     let operations = vec![read_seeded(&mut pool, 1), write_seeded(output_of(0))];
     seeded_scene(
@@ -221,11 +221,11 @@ fn call(function: DataFunctionId, arguments: &[Operand]) -> Operation {
 /// An entry of `operations`, reading the stored values `pool` declares,
 /// returning `outputs`.
 fn entry_of(
-    functions: ModuleBuilder,
+    functions: ExecutableBuilder,
     operations: Vec<Operation>,
     pool: Pool,
     outputs: Vec<DataFunctionOutput>,
-) -> Arc<Module> {
+) -> Arc<Executable> {
     let entry = DataFunctionCode {
         operations,
         constants: pool.constants,
@@ -238,8 +238,8 @@ fn entry_of(
 
 /// The entry calls `kept_seeded_state` with the stored value `length`, and
 /// reads back what it shows.
-fn read_back_a_seeded_state() -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn read_back_a_seeded_state() -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let scene = kept_seeded_state(&mut functions);
     let mut pool = Pool::default();
     let length = stored(&mut pool, "length", DataType::INTEGER);
@@ -279,8 +279,8 @@ fn a_live_readback_of_a_state_seeded_again_never_shows_what_it_held_before() {
 
 /// The entry calls `kept_seeded_state` with the stored value `length`, and
 /// passes what it shows to a call reading it back.
-fn read_back_a_seeded_state_in_another_call() -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn read_back_a_seeded_state_in_another_call() -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let scene = kept_seeded_state(&mut functions);
     let reader = functions
         .add(DataFunctionCode {
@@ -327,8 +327,8 @@ fn a_live_readback_in_a_call_reading_a_state_seeded_again_never_shows_what_it_he
 /// zeros as many as the stored value `length` - which also loads the file at
 /// the stored `path`, and reads back the state the scene shows: the call
 /// waits on the file's job while the state is already seeded again.
-fn read_back_a_seeded_state_beside_a_file() -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn read_back_a_seeded_state_beside_a_file() -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let scene = {
         let mut pool = Pool::default();
         let operations = vec![
@@ -423,8 +423,8 @@ fn a_call_waiting_on_a_job_beside_a_state_seeded_again_never_shows_what_it_held_
 /// takes the entry it lent - then to the stored value `capacity` (op 4),
 /// failing when it is negative (op 3): the entry is lost, and the scene
 /// forgets its states. The entry reads back what it shows (op 6).
-fn read_back_a_state_losing_its_lent_entry() -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn read_back_a_state_losing_its_lent_entry() -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let scene = {
         let mut pool = Pool::default();
         let count = |integer| {

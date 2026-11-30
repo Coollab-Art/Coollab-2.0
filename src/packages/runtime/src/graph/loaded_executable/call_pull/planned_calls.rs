@@ -177,7 +177,7 @@ impl MadeCall<'_> {
 pub(crate) fn make_call<'c>(
     calls: &'c mut [DecidedCall<'_>],
     index: usize,
-    module: &LoadedModule,
+    module: &LoadedExecutable,
     mut state: StateAccess<'_>,
     shared: &mut SharedContext<'_>,
     resolve: &dyn Fn(Operand) -> Result<Data>,
@@ -297,7 +297,7 @@ impl<'a> CallPull<'a> {
     /// (`planned_key`).
     pub(super) fn plan_op(
         &mut self,
-        module: &'a LoadedModule,
+        module: &'a LoadedExecutable,
         op: OpIndex,
         operation: &'a Operation,
         mut state: StateAccess<'_>,
@@ -421,7 +421,7 @@ impl<'a> CallPull<'a> {
     )]
     fn decide_calls(
         &mut self,
-        module: &'a LoadedModule,
+        module: &'a LoadedExecutable,
         op: OpIndex,
         calls: Vec<PlannedCall>,
         output: Option<usize>,
@@ -533,7 +533,7 @@ impl<'a> CallPull<'a> {
     /// keys, given the data of those its callee reads while deciding.
     fn decide_call(
         &mut self,
-        module: &'a LoadedModule,
+        module: &'a LoadedExecutable,
         op: OpIndex,
         call: CallToDecide,
         earlier: &mut [DecidedCall<'a>],
@@ -631,7 +631,7 @@ impl<'a> CallPull<'a> {
     // step is finished (`Await`): its sinks skipped, it writes no state.
     fn run_callee_steps(
         &mut self,
-        module: &'a LoadedModule,
+        module: &'a LoadedExecutable,
         op: OpIndex,
         callee_steps: Vec<PlannedCall>,
         mut state: StateAccess<'_>,
@@ -657,7 +657,7 @@ impl<'a> CallPull<'a> {
     /// Decides `callee_step`, then runs it at once.
     fn run_callee_step(
         &mut self,
-        module: &'a LoadedModule,
+        module: &'a LoadedExecutable,
         op: OpIndex,
         callee_step: PlannedCall,
         mut state: StateAccess<'_>,
@@ -731,7 +731,7 @@ impl<'a> CallPull<'a> {
     )]
     fn with_data_of(
         &mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         op: OpIndex,
         arguments: &[Argument],
         slots: &[usize],
@@ -779,7 +779,7 @@ impl<'a> CallPull<'a> {
     /// at hand: what an op's plan reads.
     pub(super) fn materialize(
         &mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         producers: impl IntoIterator<Item = OpIndex>,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
@@ -894,7 +894,7 @@ impl<'a> CallPull<'a> {
     /// sinks run.
     pub(super) fn make_calls_with_work(
         &mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         mut state: StateAccess<'_>,
         op: OpIndex,
         shared: &mut SharedContext<'_>,

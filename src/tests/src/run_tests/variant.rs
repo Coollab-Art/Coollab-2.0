@@ -14,7 +14,7 @@ use crate::test_inputs::TestArguments;
 use crate::{PreviewSize, RunMode};
 use crate::{Result, describe_error};
 use indicatif::ProgressBar;
-use runtime::operations::prelude::Module;
+use runtime::operations::prelude::Executable;
 use runtime::{Counter, CounterSnapshot, Runtime, SetOutcome, Simulation, WriteOrigin};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
@@ -343,7 +343,7 @@ fn render_size(
 /// from the variant before.
 pub(crate) fn instantiate(
     runtime: &Runtime,
-    module: &Arc<Module>,
+    module: &Arc<Executable>,
     authored: &Authored,
 ) -> Result<Simulation> {
     let mut simulation = runtime

@@ -95,14 +95,14 @@ fn call_arguments(arguments: &[KeyedData]) -> Vec<CallArgument> {
 }
 
 /// A module of `entry` alone.
-fn module_of(entry: DataFunctionCode) -> Arc<Module> {
-    Arc::new(ModuleBuilder::new().finish(entry).unwrap())
+fn module_of(entry: DataFunctionCode) -> Arc<Executable> {
+    Arc::new(ExecutableBuilder::new().finish(entry).unwrap())
 }
 
 /// A module of `entry`, which declares the state `id`: one image, red at the
 /// render size until written.
-fn module_with_image_state(mut entry: DataFunctionCode, id: StateId) -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn module_with_image_state(mut entry: DataFunctionCode, id: StateId) -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     declare_image_state(&mut functions, &mut entry, id, red());
     Arc::new(functions.finish(entry).unwrap())
 }
@@ -111,7 +111,7 @@ fn module_with_image_state(mut entry: DataFunctionCode, id: StateId) -> Arc<Modu
 /// seed, `color` at the render size, is added to `functions`: a read of
 /// it forwards the render size (`forwarding_render_size`).
 fn declare_image_state(
-    functions: &mut ModuleBuilder,
+    functions: &mut ExecutableBuilder,
     function: &mut DataFunctionCode,
     id: StateId,
     color: Value,
@@ -142,15 +142,15 @@ fn color_at_render_size(color: Value) -> DataFunctionCode {
 }
 
 /// A module of `entry` alone, loaded through `runtime`.
-fn loaded_module_of(runtime: &Runtime, entry: DataFunctionCode) -> Result<LoadedModule> {
-    LoadedModule::load(
+fn loaded_module_of(runtime: &Runtime, entry: DataFunctionCode) -> Result<LoadedExecutable> {
+    LoadedExecutable::load(
         &runtime.handle(),
-        Arc::new(ModuleBuilder::new().finish(entry)?),
+        Arc::new(ExecutableBuilder::new().finish(entry)?),
         &mut SimulationState::new(),
     )
 }
 
-impl LoadedModule {
+impl LoadedExecutable {
     fn entry_analysis(&self) -> &FunctionAnalysis {
         &self.functions[&self.module.entry()].analysis
     }
@@ -181,7 +181,7 @@ fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
                 from: Operand::Parameter(0),
             })
             .collect();
-        let mut functions = ModuleBuilder::new();
+        let mut functions = ExecutableBuilder::new();
         let scene = functions.add(scene).unwrap();
         let entry = DataFunctionCode {
             operations: vec![Operation::Call(OpCall {
@@ -194,7 +194,7 @@ fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
             outputs: vec![DataFunctionOutput::untyped(output_of(0))],
             ..DataFunctionCode::default()
         };
-        LoadedModule::load(
+        LoadedExecutable::load(
             &runtime.handle(),
             Arc::new(functions.finish(entry).unwrap()),
             &mut SimulationState::new(),
@@ -373,7 +373,7 @@ fn flat_color(color: Operand, size: Operand) -> Operation {
 /// two ops: a file read, then a match decoding what it read, or with no file
 /// picked giving one transparent pixel - the image is op 1's output. The cases' functions are added to `functions`.
 fn load_image(
-    functions: &mut ModuleBuilder,
+    functions: &mut ExecutableBuilder,
     path: Operand,
     content_hash: Option<u64>,
 ) -> [Operation; 2] {
@@ -716,7 +716,7 @@ fn a_restart_keeps_the_values() {
 /// A switcher showing one of two scenes with the same code, a scene with a
 /// state, by the value `scene`, at 0.
 fn switching_between_two_states() -> (Runtime, Simulation) {
-    let mut scenes = ModuleBuilder::new();
+    let mut scenes = ExecutableBuilder::new();
     let scene = scene_with_a_state(&mut scenes);
     let scene = scenes.add(scene).unwrap();
     let again = scene_with_a_state(&mut scenes);
@@ -774,7 +774,7 @@ fn a_call_a_step_does_not_pull_is_forgotten_by_the_next_one() {
 
 /// A scene writing a red image into its state 7, its seed added to
 /// `functions`: built twice, the same code is the same function.
-fn scene_with_a_state(functions: &mut ModuleBuilder) -> DataFunctionCode {
+fn scene_with_a_state(functions: &mut ExecutableBuilder) -> DataFunctionCode {
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
@@ -800,7 +800,7 @@ fn scene_with_a_state(functions: &mut ModuleBuilder) -> DataFunctionCode {
 /// A switcher showing scene 0, a flat color; scene 1 loads a file that does
 /// not exist: were it pulled, the render would fail. Scene 1's id comes
 /// with it.
-fn switcher_hiding_a_missing_file() -> (Arc<Module>, DataFunctionId) {
+fn switcher_hiding_a_missing_file() -> (Arc<Executable>, DataFunctionId) {
     let scene_0 = {
         let mut pool = Pool::default();
         let color = constant(&mut pool, red());
@@ -814,7 +814,7 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, DataFunctionId) {
             states: BTreeMap::new(),
         }
     };
-    let mut scenes = ModuleBuilder::new();
+    let mut scenes = ExecutableBuilder::new();
     let scene_1 = {
         let mut pool = Pool::default();
         let path = constant(
@@ -861,7 +861,7 @@ fn an_unselected_switcher_scene_never_executes() {
 }
 
 /// This crate's manifest, read with `content_hash`.
-fn load_manifest(content_hash: Option<u64>) -> Arc<Module> {
+fn load_manifest(content_hash: Option<u64>) -> Arc<Executable> {
     let mut pool = Pool::default();
     let path = constant(&mut pool, Value::Path(PathValue::new(manifest_path())));
     module_of(DataFunctionCode {
@@ -920,9 +920,9 @@ fn a_running_simulation_reads_a_changed_file_again() {
 /// What `operations` output, the path the stored value `path` holds fed to
 /// them; their functions added to `functions`.
 fn reading_a_stored_path(
-    operations: impl FnOnce(&mut ModuleBuilder, Operand) -> Vec<Operation>,
-) -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+    operations: impl FnOnce(&mut ExecutableBuilder, Operand) -> Vec<Operation>,
+) -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let mut pool = Pool::default();
     let path = stored(&mut pool, "path", DataType::PATH);
     let operations = operations(&mut functions, path);
@@ -950,7 +950,7 @@ fn load_file(path: Operand) -> Operation {
 }
 
 /// A function of one path argument, which it `reads` or returns.
-fn of_a_path(functions: &mut ModuleBuilder, reads: bool) -> DataFunctionId {
+fn of_a_path(functions: &mut ExecutableBuilder, reads: bool) -> DataFunctionId {
     let argument = Operand::Parameter(0);
     let (operations, output) = if reads {
         (vec![load_file(argument)], output_of(0))
@@ -994,7 +994,7 @@ impl crate::Spawn for CountingSpawn {
 /// Steps `module`, its variable `path` naming `a.txt`: under a root, again,
 /// under another root, and after `a.txt` changed there. Whether each step
 /// read a file, and the files read in the end.
-fn reads_of_a_file(module: Arc<Module>) -> (Vec<bool>, Vec<PathBuf>) {
+fn reads_of_a_file(module: Arc<Executable>) -> (Vec<bool>, Vec<PathBuf>) {
     let roots = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
     for root in &roots {
         std::fs::write(root.path().join("a.txt"), b"a").unwrap();
@@ -1031,7 +1031,7 @@ fn reads_of_a_file(module: Arc<Module>) -> (Vec<bool>, Vec<PathBuf>) {
 
 /// The expected: read, found, read under the new root, read once changed;
 /// the files read are the last root's.
-fn assert_follows_its_file(module: Arc<Module>) {
+fn assert_follows_its_file(module: Arc<Executable>) {
     let (reads, read) = reads_of_a_file(module);
     assert_eq!(reads, [true, false, true, true]);
     assert_eq!(read.len(), 1);
@@ -1104,7 +1104,7 @@ fn a_forward_operand_reference_is_refused() {
 /// the value itself, an operand.
 #[test]
 fn a_call_reruns_when_what_its_callee_reads_moves() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let body = functions
         .add(DataFunctionCode {
             operations: vec![],
@@ -1128,7 +1128,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
     let runtime = Runtime::new_headless().unwrap();
     let handle = runtime.handle();
     let store = handle.store().clone();
-    let loaded = LoadedModule::load(
+    let loaded = LoadedExecutable::load(
         &handle,
         Arc::new(functions.finish(entry).unwrap()),
         &mut SimulationState::new(),
@@ -1241,8 +1241,8 @@ fn a_call_with_another_argument_recomputes() {
 
 /// A feedback graph whose state holds an image of the render size: each
 /// frame shows what the step before wrote.
-fn render_size_feedback() -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn render_size_feedback() -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
     let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(1)));
@@ -1429,9 +1429,9 @@ enum ReadNowFeeds {
 
 /// A module showing its state 3, seeded red and written green each step,
 /// read 0 steps ago (op 2), which also feeds what `fed` says.
-fn read_now_feeding(fed: ReadNowFeeds) -> Arc<Module> {
+fn read_now_feeding(fed: ReadNowFeeds) -> Arc<Executable> {
     const STATE: StateId = StateId(3);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let mut pool = Pool::default();
     let green = constant(&mut pool, green());
     let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(0)));
@@ -1547,7 +1547,7 @@ fn a_scene_showing_what_its_step_wrote_shows_it_through_a_caller_without_state()
 #[test]
 fn a_scene_stepped_as_halves_inside_a_call_reads_what_it_is_passed() {
     const STATE: StateId = StateId(7);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let mut scene = {
         let mut pool = Pool::default();
         let now = constant(&mut pool, Value::Integer(IntegerValue(0)));
@@ -1642,9 +1642,9 @@ fn only_number(outputs: Vec<Data>) -> f64 {
 
 /// An entry calling, every frame, a scene whose number state, seeded with 0,
 /// is written `1 - ` what it was a step ago, and shown 0 steps ago.
-fn placing_an_alternating_scene() -> Arc<Module> {
+fn placing_an_alternating_scene() -> Arc<Executable> {
     const STATE: StateId = StateId(0);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let seed = {
         let mut pool = Pool::default();
         let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
@@ -1718,7 +1718,7 @@ fn placing_an_alternating_scene() -> Arc<Module> {
 fn only_the_one_read_feeding_its_state_s_write_lends_its_entry() {
     let runtime = Runtime::new_headless().unwrap();
     let lends = |shape: LendingShape| {
-        let loaded = LoadedModule::load(
+        let loaded = LoadedExecutable::load(
             &runtime.handle(),
             incremented_state(shape),
             &mut SimulationState::new(),
@@ -1745,7 +1745,7 @@ fn a_step_failing_after_a_read_lent_its_entry_keeps_the_state() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(incremented_through_a_file()).unwrap();
     {
-        let loaded = LoadedModule::load(
+        let loaded = LoadedExecutable::load(
             &runtime.handle(),
             incremented_through_a_file(),
             &mut SimulationState::new(),
@@ -1773,9 +1773,9 @@ fn a_step_failing_after_a_read_lent_its_entry_keeps_the_state() {
 /// more (op 3) by a call (op 2) also passed what the file at the stored
 /// `path` holds (op 1) - failing when it is missing - and shown 0 steps ago
 /// (op 4).
-fn incremented_through_a_file() -> Arc<Module> {
+fn incremented_through_a_file() -> Arc<Executable> {
     const STATE: StateId = StateId(0);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let seed = {
         let mut pool = Pool::default();
         let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
@@ -1864,7 +1864,7 @@ enum LendingShape {
 
 /// A number state read 1 step ago (op 0), incremented (op 1) and written (op
 /// 2), shown 0 steps ago (op 3), seeded with 0.
-fn incremented_state(shape: LendingShape) -> Arc<Module> {
+fn incremented_state(shape: LendingShape) -> Arc<Executable> {
     const STATE: StateId = StateId(0);
     let mut pool = Pool::default();
     let read = |pool: &mut Pool, steps_ago: i64| {
@@ -1899,7 +1899,7 @@ fn incremented_state(shape: LendingShape) -> Arc<Module> {
             },
         ),
     ];
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let seed = {
         let mut pool = Pool::default();
         let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
@@ -1946,9 +1946,9 @@ enum WrittenFrom {
 /// A module showing its state 3, read `steps_ago` back: an image 1 step
 /// deep, seeded with the colour `seed` - a stored value, the argument of
 /// the seed - at the render size, and written each step from `written`.
-fn seeded_state(written: WrittenFrom, steps_ago: i64) -> Arc<Module> {
+fn seeded_state(written: WrittenFrom, steps_ago: i64) -> Arc<Executable> {
     const STATE: StateId = StateId(3);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let mut pool = Pool::default();
     let seed_color = stored(&mut pool, "seed", DataType::COLOR);
     let seed_arguments = vec![UntypedInputPin { from: seed_color }];
@@ -2077,9 +2077,9 @@ fn a_clamped_uniform_integer_warns_once_while_it_lasts() {
 /// A module showing its state 3 `steps_ago` back: an image 1 step deep,
 /// `seed` at the render size until written, and written `written` at the
 /// render size each step, if given.
-fn reading_a_state(seed: Value, written: Option<Value>, steps_ago: i64) -> Arc<Module> {
+fn reading_a_state(seed: Value, written: Option<Value>, steps_ago: i64) -> Arc<Executable> {
     const STATE: StateId = StateId(3);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let mut pool = Pool::default();
     let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(steps_ago)));
     let mut operations = Vec::new();
@@ -2141,8 +2141,8 @@ fn an_animated_output_leaves_nothing_in_the_store() {
 
 /// `scene_with_a_state` called twice, and a function passing its first
 /// argument through, calling both: each call keeps its own state.
-fn two_calls_of_one_scene() -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn two_calls_of_one_scene() -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     let first_of_two = functions
@@ -2199,7 +2199,7 @@ fn a_call_is_never_published() {
     let runtime = Runtime::new_headless().unwrap();
     let module = two_calls_of_one_scene();
     let loaded =
-        LoadedModule::load(&runtime.handle(), module, &mut SimulationState::new()).unwrap();
+        LoadedExecutable::load(&runtime.handle(), module, &mut SimulationState::new()).unwrap();
     let publishes = &loaded.entry_analysis().publishes;
     assert!(!publishes[0] && !publishes[1] && !publishes[2]);
 }

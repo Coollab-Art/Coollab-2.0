@@ -4,7 +4,7 @@
 //! chose and by its callees' outputs (`call_pull/`, `243-Planned Calls.md`).
 
 use crate::graph::PullKind;
-use crate::graph::loaded_module::{LoadedModule, StateAccess};
+use crate::graph::loaded_executable::{LoadedExecutable, StateAccess};
 use crate::jobs::ModeKind;
 use crate::operations::{DataFunctionId, OpCall, SwitcherState, TickSchedule};
 use crate::prelude::*;
@@ -163,7 +163,7 @@ pub(crate) struct PlanContext<'a> {
     /// (`FunctionAnalysis::lends_its_entry`).
     pub(crate) lends_its_entry: bool,
     /// What the op's calls run.
-    pub(crate) module: &'a LoadedModule,
+    pub(crate) module: &'a LoadedExecutable,
     pub(crate) mode: ModeKind,
     /// What degrades the op's outputs, found while planning.
     pub(crate) warnings: Vec<Error>,

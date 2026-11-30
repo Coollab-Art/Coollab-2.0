@@ -11,8 +11,8 @@ const STATE: StateId = StateId(7);
 /// places `scene_with_a_state` once per UiNode of `call_sites`, and outputs the
 /// first placement through a function reading them all, so every placement
 /// runs.
-pub(super) fn placing(call_sites: &[u64], unrelated_ops_before: usize) -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+pub(super) fn placing(call_sites: &[u64], unrelated_ops_before: usize) -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     let first_of_all = functions
@@ -61,7 +61,7 @@ fn call(function: DataFunctionId, arguments: Vec<Operand>, call_site: Option<Nod
 }
 
 /// The path of the scene `node` places in the entry of `module`.
-pub(super) fn path_of_call_site(module: &Module, node: u64) -> CallPath {
+pub(super) fn path_of_call_site(module: &Executable, node: u64) -> CallPath {
     let entry = module.function(module.entry()).unwrap();
     let op = entry
         .code.operations
@@ -75,7 +75,7 @@ pub(super) fn path_of_call_site(module: &Module, node: u64) -> CallPath {
 
 /// A simulation of `before`, stepped `steps` times, then one of `after`
 /// taking its state.
-fn recompiled(before: Arc<Module>, steps: usize, after: Arc<Module>) -> (Runtime, Simulation) {
+fn recompiled(before: Arc<Executable>, steps: usize, after: Arc<Executable>) -> (Runtime, Simulation) {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut previous = runtime.instantiate(before).unwrap();
     for _ in 0..steps {
@@ -126,8 +126,8 @@ fn two_placements_of_one_scene_keep_two_states() {
 
 /// The entry's own state 7, written red each step, declared to hold
 /// `data_type`.
-fn entry_state_of(data_type: DataType) -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn entry_state_of(data_type: DataType) -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let mut entry = scene_with_a_state(&mut functions);
     if let Some(declaration) = entry.states.get_mut(&STATE) {
         declaration.data_type = data_type;
@@ -146,8 +146,8 @@ fn a_state_now_declared_of_another_data_type_is_dropped() {
 
 /// The entry calls `scene_with_a_state` from its op 0, which no UiNode
 /// placed: a call, or a switcher showing it.
-fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn unauthored_caller(through_a_switcher: bool) -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     let mut pool = Pool::default();
@@ -194,8 +194,8 @@ fn another_kind_of_op_at_the_index_of_a_call_does_not_take_its_state() {
 
 /// A switcher between two scenes of `colors`, followed by
 /// `unrelated_ops_after` flat colors.
-pub(super) fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+pub(super) fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let scenes = colors
         .map(|color| functions.add(color_at_render_size(color)).unwrap())
         .to_vec();
@@ -261,8 +261,8 @@ fn a_recompile_keeps_the_values() {
 /// The entry's state 7, seeded with a red image `seed_label` names, then
 /// written green each step, and shown 1 step ago, after
 /// `unrelated_ops_before` flat colors nothing reads.
-fn seeded_by_a_labelled_op(seed_label: &str, unrelated_ops_before: usize) -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn seeded_by_a_labelled_op(seed_label: &str, unrelated_ops_before: usize) -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let mut pool = Pool::default();
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let [red, green] = [red(), green()].map(|color| constant(&mut pool, color));
@@ -357,8 +357,8 @@ fn a_recompile_moving_and_relabelling_what_feeds_a_seed_keeps_the_state() {
 
 /// The entry places a scene drawing a red image `label` names, after
 /// `unrelated_ops_before` flat colors nothing reads.
-fn placing_a_labelled_scene(label: &str, unrelated_ops_before: usize) -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+fn placing_a_labelled_scene(label: &str, unrelated_ops_before: usize) -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let mut pool = Pool::default();
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let red = constant(&mut pool, red());
@@ -432,9 +432,9 @@ struct Seeds {
 
 /// The entry's states 7 (shown 1 step ago) and 8, each seeded by its own
 /// seed taking no argument, written green each step.
-fn seeded_by_seeds(seeds: Seeds) -> Arc<Module> {
+fn seeded_by_seeds(seeds: Seeds) -> Arc<Executable> {
     const OTHER: StateId = StateId(8);
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let mut seed = |(color, label): (Value, &str)| {
         let mut seed_pool = Pool::default();
         let size = constant(&mut seed_pool, Value::ImageSize(ImageSizeValue(size())));

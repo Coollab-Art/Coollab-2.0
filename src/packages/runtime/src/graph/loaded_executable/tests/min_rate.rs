@@ -17,7 +17,7 @@ use std::time::Duration;
 fn calling_a_state_at_a_min_rate(
     min_rate_in_hertz: f64,
     unrelated_ops_before: usize,
-) -> Arc<Module> {
+) -> Arc<Executable> {
     calling_a_state_at_a_floored_min_rate(min_rate_in_hertz, None, None, unrelated_ops_before)
 }
 
@@ -29,8 +29,8 @@ fn calling_a_state_at_a_floored_min_rate(
     floor_in_hertz: Option<f64>,
     max_substeps_per_frame: Option<NonZeroU32>,
     unrelated_ops_before: usize,
-) -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
+) -> Arc<Executable> {
+    let mut functions = ExecutableBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     let mut pool = Pool::default();
@@ -293,7 +293,7 @@ fn a_capped_frame_warns_though_the_call_output_is_kept() {
 /// gives no output: located on both UiNodes, the outermost last.
 #[test]
 fn a_call_capped_inside_a_substep_warns_on_both_nodes() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     // 1000 Hz in a substep of 10 ms takes 10 substeps, capped to 1.
@@ -382,7 +382,7 @@ fn live_step_warnings(
 /// its reader.
 #[test]
 fn a_call_failing_while_decided_is_named_in_its_reader_s_error() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     let mut placing = DataFunction::from(calling_at_a_min_rate(
@@ -421,7 +421,7 @@ fn a_call_failing_while_decided_is_named_in_its_reader_s_error() {
 /// caller gives it the render size's data, not only its key.
 #[test]
 fn a_substepped_call_inside_a_call_reads_what_it_passes() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let mut scene = DataFunctionCode {
         operations: vec![Operation::StateWrite(OpStateWrite {
             seed_arguments: Vec::new(),

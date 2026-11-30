@@ -35,7 +35,7 @@ fn placed(function: DataFunctionId, path: Operand, node: u64) -> Operation {
 /// second placement is located on the second UiNode all the same.
 #[test]
 fn an_error_in_a_function_two_ui_nodes_share_is_located_on_the_one_it_was_raised_in() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let first = functions.add(reading_a_file("first")).unwrap();
     let second = functions.add(reading_a_file("second")).unwrap();
     assert_eq!(first, second);

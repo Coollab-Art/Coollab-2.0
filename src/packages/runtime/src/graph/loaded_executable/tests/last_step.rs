@@ -93,7 +93,7 @@ fn a_render_at_another_size_than_its_step_decides() {
 /// is decided again, its call to the scene is not.
 #[test]
 fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
-    let mut functions = ModuleBuilder::new();
+    let mut functions = ExecutableBuilder::new();
     let scene = functions.add(color_at_render_size(red())).unwrap();
     let mut pool = Pool::default();
     let tinted = stored(&mut pool, "tint", DataType::COLOR);

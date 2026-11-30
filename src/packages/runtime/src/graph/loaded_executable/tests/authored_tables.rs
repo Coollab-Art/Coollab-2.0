@@ -11,7 +11,7 @@ const X: ColumnId = ColumnId::from_raw(1);
 const WORD: ColumnId = ColumnId::from_raw(2);
 
 /// A module outputting the columns `columns` of `TABLE`.
-fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Module> {
+fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Executable> {
     let schema = columns
         .iter()
         .map(|(id, kind)| TableColumn {

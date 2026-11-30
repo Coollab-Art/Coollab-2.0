@@ -15,7 +15,7 @@ pub(crate) use planned_calls::{DecidedCall, DecidedCalls, make_call};
 
 use super::loaded_function::{CallsAtLoad, LoadedFunction, OutputReader, PullMasks, WantedOutputs};
 use super::state::{CallMemory, CallPath, KeyInLineage, SimulationState, StateAccess};
-use super::{CallScope, LoadedModule, Pulled, PulledOutput};
+use super::{CallScope, LoadedExecutable, Pulled, PulledOutput};
 use crate::counters::Counter;
 use crate::gpu::cache_store::KeyAsked;
 use crate::gpu::frame_encoder::RunningOp;
@@ -379,7 +379,7 @@ impl<'a> CallPull<'a> {
     /// Runs a decided pull, and puts its memory back: its output.
     pub(super) fn run_and_put_back(
         mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
@@ -433,7 +433,7 @@ impl<'a> CallPull<'a> {
     /// goes, its path not being its own.
     pub(super) fn warm_up(
         mut self,
-        module: &'a LoadedModule,
+        module: &'a LoadedExecutable,
         makes_calls: bool,
         state: &mut SimulationState,
         shared: &mut SharedContext<'_>,
@@ -489,7 +489,7 @@ impl<'a> CallPull<'a> {
     /// operand is decided before its consumer.
     pub(super) fn decide(
         &mut self,
-        module: &'a LoadedModule,
+        module: &'a LoadedExecutable,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
@@ -558,7 +558,7 @@ impl<'a> CallPull<'a> {
     /// (`reuse_if_settled`).
     pub(super) fn decided(
         mut self,
-        module: &'a LoadedModule,
+        module: &'a LoadedExecutable,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Self> {
@@ -590,7 +590,7 @@ impl<'a> CallPull<'a> {
     /// the pull is about to read it (`walk_needs`).
     fn decide_op(
         &mut self,
-        module: &'a LoadedModule,
+        module: &'a LoadedExecutable,
         op: OpIndex,
         operation: &'a Operation,
         mut state: StateAccess<'_>,
@@ -665,7 +665,7 @@ impl<'a> CallPull<'a> {
     /// and the status that gives it when that turned out pending.
     fn status_after_its_path(
         &mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         op: OpIndex,
         operation: &Operation,
         mut state: StateAccess<'_>,
@@ -687,7 +687,7 @@ impl<'a> CallPull<'a> {
     /// their own of an op that does not run.
     pub(super) fn run(
         &mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
@@ -742,7 +742,7 @@ impl<'a> CallPull<'a> {
     /// Runs `op` as its status says, and drops what only it read.
     fn run_op(
         &mut self,
-        module: &LoadedModule,
+        module: &LoadedExecutable,
         state: StateAccess<'_>,
         op: OpIndex,
         shared: &mut SharedContext<'_>,
