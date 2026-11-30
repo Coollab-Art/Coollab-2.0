@@ -51,11 +51,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         .expect("a pool outputs its deaths Table");
     let deaths = graph.add_node(system).output_pin_named("deaths")?;
     let table_type = deaths.pin_type().into_data_type()?;
-    let read_back = {
-        let mut read_back = HirReadBack::new(table_type.clone())?;
-        read_back.data.connect(deaths)?;
-        graph.add_node(read_back)
-    };
+    let read_back = graph.add_node(HirReadBack::of(deaths)?);
     let sorted = {
         let mut sorted = HirMatchOption::new(
             table_type.clone(),

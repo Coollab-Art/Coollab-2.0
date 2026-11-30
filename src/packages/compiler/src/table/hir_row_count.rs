@@ -46,9 +46,8 @@ impl TypedHirNode for HirRowCount {
         let first = (self.table_type.columns().next())
             .internal_context("a row count of a Table with no column")?;
         let column = member_of(graph, &self.table_type, &table, first)?;
-        let mut count = HirElementCount::new(column.pin_type().into_data_type()?)?;
+        let mut count = HirElementCount::of(column)?;
         count.label = self.label;
-        count.buffer.connect(column)?;
         Ok(graph.add_node(count))
     }
 }

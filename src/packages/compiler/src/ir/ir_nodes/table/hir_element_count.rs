@@ -1,6 +1,6 @@
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, IntoOutputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use utils::{Result, internal_error};
 
@@ -34,15 +34,17 @@ impl HirElementCount {
         })
     }
 
+    /// [`Self::new`] of the buffer `buffer` outputs, connected to it.
+    pub fn of(buffer: impl IntoOutputPin) -> Result<Self> {
+        let buffer = buffer.into_output_pin();
+        let mut count = Self::new(buffer.pin_type().into_data_type()?)?;
+        count.buffer.connect(buffer)?;
+        Ok(count)
+    }
+
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.pin_type())]
-    }
-}
-
-impl DynOutputNode for HirElementCount {
-    fn pin_type(&self) -> PinType {
-        DataType::COUNT.into()
+        vec![OutputPinSpec::new("output", DataType::COUNT)]
     }
 }
 
@@ -55,6 +57,6 @@ impl IntoIrNode for HirElementCount {
 impl TypedHirNode for HirElementCount {
     type Outputs = OutputPin<DtyCount>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        OutputPin::new(graph.add_atomic(self).address)
+        graph.add_atomic(self)
     }
 }

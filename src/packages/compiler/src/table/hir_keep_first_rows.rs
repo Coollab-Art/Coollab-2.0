@@ -1,7 +1,7 @@
 use super::{TABLE, column_made, member_label, member_of, same_table_spec, table_of};
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirKeepFirstElements, IrGraph};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyInteger};
 use slots::Table;
 use slots::prelude::{IntegerValue, Value};
@@ -40,9 +40,9 @@ impl HirKeepFirstRows {
     }
 }
 
-impl DynOutputNode for HirKeepFirstRows {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(self.table_type.slot_type()).into()
+impl DataOutputNode for HirKeepFirstRows {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(self.table_type.slot_type())
     }
 }
 
@@ -55,9 +55,8 @@ impl TypedHirNode for HirKeepFirstRows {
         table_of(graph, self.label.as_deref(), table_type, |graph, member| {
             let value = member_of(graph, table_type, &table, member)?;
             column_made(member, value, |column| {
-                let mut first = HirKeepFirstElements::new(column.pin_type().into_data_type()?)?;
+                let mut first = HirKeepFirstElements::of(column)?;
                 first.label = member_label(self.label.as_deref(), member);
-                first.buffer.connect(column)?;
                 first.count.connect(count);
                 Ok(graph.add_node(first))
             })

@@ -1,6 +1,6 @@
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::{ColumnId, TableId};
 use slots::Table;
@@ -70,7 +70,7 @@ impl HirReadTable {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         // Each column in the encoding it is stored in (`LeafType::column_encoding`).
         vec![
-            OutputPinSpec::new("output", self.pin_type()).with_part_produces(|column| {
+            OutputPinSpec::new("output", self.data_type()).with_part_produces(|column| {
                 column
                     .column_encoding()
                     .map_or(slots::Produces::AtRuntime, slots::Produces::Fixed)
@@ -79,9 +79,9 @@ impl HirReadTable {
     }
 }
 
-impl DynOutputNode for HirReadTable {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(self.table.slot_type()).into()
+impl DataOutputNode for HirReadTable {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(self.table.slot_type())
     }
 }
 

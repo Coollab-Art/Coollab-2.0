@@ -1,6 +1,6 @@
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::{Bundle, SlotType};
 
@@ -44,17 +44,16 @@ impl HirBundle {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.pin_type())]
+        vec![OutputPinSpec::new("output", self.data_type())]
     }
 }
 
-impl DynOutputNode for HirBundle {
-    fn pin_type(&self) -> PinType {
+impl DataOutputNode for HirBundle {
+    fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Bundle {
             bundle: self.bundle.clone(),
             optional: self.optional,
         })
-        .into()
     }
 }
 

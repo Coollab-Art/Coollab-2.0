@@ -279,9 +279,8 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<HirGraph> {
     let snapshot = {
         let counters = steps.output_pin_named(COUNTERS_OUTPUT)?;
         let read_back = {
-            let mut read_back = HirReadBack::new(counters.pin_type().into_data_type()?)?;
+            let mut read_back = HirReadBack::of(counters)?;
             read_back.label = Some("particle counters".to_owned());
-            read_back.data.connect(counters)?;
             graph.add_node(read_back)
         };
         let mut snapshot =

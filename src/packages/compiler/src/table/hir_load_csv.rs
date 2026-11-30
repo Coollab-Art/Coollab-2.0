@@ -1,9 +1,9 @@
-use crate::hir_graph::{DynOutputNode, HirGraph, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{HirEmbeddedFile, HirLoadFile, HirParseCsv, IrGraph};
 use crate::load_file::load_and_decode_dyn;
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::csv_header;
-use runtime::operations::prelude::DtyPath;
+use runtime::operations::prelude::{DataType, DtyPath};
 use slots::Table;
 use std::sync::Arc;
 use utils::Result;
@@ -35,13 +35,13 @@ impl HirLoadCsv {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.pin_type())]
+        vec![OutputPinSpec::new("output", self.data_type())]
     }
 }
 
-impl DynOutputNode for HirLoadCsv {
-    fn pin_type(&self) -> PinType {
-        self.parse.pin_type()
+impl DataOutputNode for HirLoadCsv {
+    fn data_type(&self) -> DataType {
+        self.parse.data_type()
     }
 }
 
@@ -64,7 +64,7 @@ impl TypedHirNode for HirLoadCsv {
             graph.set_output(table);
             graph
         };
-        let data_type = parse.pin_type().into_data_type()?;
+        let data_type = parse.data_type();
         load_and_decode_dyn(
             graph,
             file,

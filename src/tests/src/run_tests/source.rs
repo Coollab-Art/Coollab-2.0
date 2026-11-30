@@ -9,7 +9,7 @@ use crate::reference_files::remove_stale_references;
 use crate::test_definition::{Authored, Source, TestDef, TestOutput};
 use crate::test_inputs::RootSignature;
 use compiler::hir_graph::ErasedHirNode;
-use compiler::pin::{OutputPinSpec, connects};
+use compiler::pin::{OutputPinSpec, PinType};
 use compiler::{compile_root, rendered_output_type};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::{DataType, Executable};
@@ -232,7 +232,7 @@ fn test_output(node: &dyn ErasedHirNode) -> Result<(TestOutput, Vec<String>)> {
         .map(rendered_output_type)
         .collect::<Result<Vec<_>>>()?;
     match (data_types.as_slice(), specs.as_slice()) {
-        ([image], _) if connects(image, &DataType::ANY_IMAGE) => {
+        ([image], _) if PinType::from(image.clone()).connects_into(&DataType::ANY_IMAGE.into()) => {
             Ok((TestOutput::Image, Vec::new()))
         }
         // An Event is snapshotted as the word it reads as (`text_of`).

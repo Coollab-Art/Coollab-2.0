@@ -1,7 +1,7 @@
 use super::member_of;
-use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirNode, TypedHirNode};
 use crate::ir::{HirBundle, IrGraph};
-use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::{Bundle, Member, SlotType};
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -82,13 +82,13 @@ impl HirForEachColumn {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.pin_type())]
+        vec![OutputPinSpec::new("output", self.data_type())]
     }
 }
 
-impl DynOutputNode for HirForEachColumn {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(SlotType::bundle(self.gathered.clone())).into()
+impl DataOutputNode for HirForEachColumn {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::bundle(self.gathered.clone()))
     }
 }
 

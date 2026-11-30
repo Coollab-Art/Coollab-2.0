@@ -54,11 +54,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         graph.add_node(pixels)
     };
     let table_type = pixels.pin_type().into_data_type()?;
-    let read_back = {
-        let mut read_back = HirReadBack::new(table_type.clone())?;
-        read_back.data.connect(pixels)?;
-        graph.add_node(read_back)
-    };
+    let read_back = graph.add_node(HirReadBack::of(pixels)?);
     let read = {
         let mut read = HirMatchOption::new(
             table_type.clone(),

@@ -1,6 +1,8 @@
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction, same_as_pin};
+use crate::pin::{
+    InputPin, IntoOutputPin, OutputPin, OutputPinSpec, TypedAtConstruction, same_as_pin,
+};
 use runtime::operations::prelude::*;
 use slots::Form;
 use utils::{Result, internal_error};
@@ -18,6 +20,9 @@ use utils::{Result, internal_error};
 pub struct HirReadBack {
     pub label: Option<String>,
     pub data: InputPin<TypedAtConstruction>,
+    /// What it outputs: a buffer or a Table read back is the same type, a
+    /// count an integer, each optional.
+    output: DataType,
 }
 
 impl HirReadBack {
@@ -26,17 +31,31 @@ impl HirReadBack {
     /// otherwise.
     pub fn new(data_type: DataType) -> Result<Self> {
         verify_readable(&data_type)?;
+        let output = if data_type == DataType::COUNT {
+            DataType::INTEGER.optional()
+        } else {
+            data_type.clone().optional()
+        };
         Ok(Self {
             label: None,
             // Read back as it is.
             data: InputPin::new_typed("data", data_type).with_part_accepts(slots::Accepts::Any),
+            output,
         })
+    }
+
+    /// [`Self::new`] of what `data` outputs, connected to it.
+    pub fn of(data: impl IntoOutputPin) -> Result<Self> {
+        let data = data.into_output_pin();
+        let mut read_back = Self::new(data.pin_type().into_data_type()?)?;
+        read_back.data.connect(data)?;
+        Ok(read_back)
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
-            OutputPinSpec::new("output", self.pin_type())
+            OutputPinSpec::new("output", self.data_type())
                 .with_part_produces(|_| same_as_pin(&self.data.name)),
         ]
     }
@@ -61,18 +80,9 @@ fn verify_readable(data_type: &DataType) -> Result<()> {
     Ok(())
 }
 
-/// A buffer or a Table read back is the same type, a count an integer, each
-/// optional.
-impl DynOutputNode for HirReadBack {
-    fn pin_type(&self) -> PinType {
-        match self.data.pin_type() {
-            PinType::Data(data_type) if data_type == DataType::COUNT => {
-                DataType::INTEGER.optional().into()
-            }
-            PinType::Data(data_type) => data_type.optional().into(),
-            // `new` types it data.
-            function @ PinType::ValueFunction(_) => function,
-        }
+impl DataOutputNode for HirReadBack {
+    fn data_type(&self) -> DataType {
+        self.output.clone()
     }
 }
 

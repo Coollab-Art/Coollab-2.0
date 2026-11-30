@@ -1,6 +1,6 @@
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirOrbitCamera, IrGraph};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::renderer_3d::model_parsing::parse_model;
 use crate::renderer_3d::pbr_deferred::HirPbrDeferredRenderer;
 use runtime::operations::prelude::{
@@ -77,17 +77,16 @@ impl HirScene {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", self.pin_type())]
+        vec![OutputPinSpec::new("image", self.data_type())]
     }
 }
 
 /// What its renderer outputs (`HirPbrDeferredRenderer`): `Radiance`.
-impl DynOutputNode for HirScene {
-    fn pin_type(&self) -> PinType {
+impl DataOutputNode for HirScene {
+    fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(
             LeafType::image(ValueType::Radiance).with_alpha(),
         ))
-        .into()
     }
 }
 

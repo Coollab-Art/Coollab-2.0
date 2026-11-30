@@ -116,7 +116,7 @@ fn texture_read(
     let produced_value_type = pin_type
         .as_slot()
         .and_then(|slot_type| slot_type.as_leaf())
-        .with_internal_context(|| format!("the texture `{}` is bound a {pin_type:?}", slot.name))?
+        .with_internal_context(|| format!("the texture `{}` is bound a {pin_type}", slot.name))?
         .value_type();
     let produced = produced_encoding(graph, known, image)?;
     let read_as =

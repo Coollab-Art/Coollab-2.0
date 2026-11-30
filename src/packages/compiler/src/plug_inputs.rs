@@ -20,7 +20,7 @@ use crate::ir::HirConstantDyn;
 use crate::pin::{InputPinGroup, IntoOutputPin};
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, ValueKey};
-use utils::Result;
+use utils::{Result, ResultExt};
 
 /// Plug every still-unwired value input of `node` with a read of the entry
 /// `key_of` gives for the pin's name, `graph`'s ([`HirGraph::stored_read`]) -
@@ -43,7 +43,8 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
             continue;
         };
         let declaration = EntryDeclaration {
-            data_type: pin.pin_type().into_data_type()?,
+            data_type: (pin.pin_type().into_data_type())
+                .with_context(|| format!("storing the value of the input '{}'", pin.name()))?,
             label: pin.label().to_owned(),
             default: default.clone(),
         };

@@ -11,7 +11,7 @@ use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::ImageEncodingValue;
 use slots::{Encoding, LeafType, RadianceToColor, ResolvedConversion};
-use utils::{Result, internal_error};
+use utils::{Result, ResultExt, internal_error};
 
 /// Inserts a `HirConvertTo` converting `producer` to `to` the one way the
 /// compiler converts by itself - a subtype's, or into the ValueType a shader
@@ -22,7 +22,9 @@ pub fn convert_implicitly(
     to: DataType,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let producer = producer.into_output_pin();
-    let step = implicit_value_type_step(&producer.pin_type().into_data_type()?, &to);
+    let from = (producer.pin_type().into_data_type())
+        .with_context(|| format!("converting it to a {to}"))?;
+    let step = implicit_value_type_step(&from, &to);
     convert_with(
         graph,
         producer,
@@ -45,7 +47,8 @@ macro_rules! define_convert_with {
             conversion: ResolvedConversion,
         ) -> Result<OutputPin<TypedAtConstruction>> {
             let producer = producer.into_output_pin();
-            let from = producer.pin_type().into_data_type()?;
+            let from = (producer.pin_type().into_data_type())
+                .with_context(|| format!("converting it to a {to}"))?;
             $(
                 if to == pastey::paste! { DataType::[<$variant:snake:upper>] } {
                     let mut convert = pastey::paste! { HirConvertTo::<[<Dty $variant>]>::new_from(from) };

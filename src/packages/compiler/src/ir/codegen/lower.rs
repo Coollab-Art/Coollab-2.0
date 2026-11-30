@@ -2,7 +2,7 @@
 //! sources. The others derive it (`#[hir_node(op = OpX)]`).
 
 use super::*;
-use crate::hir_graph::DynOutputNode;
+use crate::hir_graph::DataOutputNode;
 use crate::pin::{InputPin as GraphInputPin, PinKind};
 use runtime::operations::wgpu;
 use runtime::operations::{CallRate, FixedRate, MinRate};
@@ -913,9 +913,7 @@ impl Lower for HirMatchOption {
                 .collect(),
             some,
             none,
-            placeholder_while_pending: Placeholder::of_data_type(
-                &self.pin_type().into_data_type()?,
-            ),
+            placeholder_while_pending: Placeholder::of_data_type(&self.data_type()),
             roles: codegen.forwarded_roles(&self.role_inputs, &[self.some(), self.none()])?,
         };
         Ok(codegen.add_operation(
@@ -951,7 +949,7 @@ impl Lower for HirBundleMember {
         let Some(SlotType::Bundle { bundle, .. }) = self.bundle.pin_type().as_slot().cloned()
         else {
             return Err(internal_error!(
-                "a Bundle member is read out of a {:?}",
+                "a Bundle member is read out of a {}",
                 self.bundle.pin_type()
             ));
         };
@@ -1023,7 +1021,7 @@ impl Lower for HirParameterDyn {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         codegen.lower_parameter(
             self.index,
-            &self.pin_type.clone().into_data_type()?,
+            self.pin_type.data()?,
             self.role.as_ref(),
             self.name.as_deref(),
         )

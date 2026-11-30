@@ -4,9 +4,9 @@
 
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::HirBake;
-use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirGraph, HirNode};
+use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode};
 use crate::ir::{HirConvertImage, IrGraph, codegen, verify_value_functions_stay_in_their_unit};
-use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction, connects};
+use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
 use runtime::operations::prelude::{
     DataType, DtyImageEncoding, Executable, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
@@ -161,10 +161,9 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
 /// render.
 pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
     match Rendered::of(&spec.name, &spec.pin_type)? {
-        Rendered::Baked(bake) => bake.pin_type(),
-        Rendered::Fitted | Rendered::AsIs => spec.pin_type.clone(),
+        Rendered::Baked(bake) => Ok(bake.data_type()),
+        Rendered::Fitted | Rendered::AsIs => spec.pin_type.data().cloned(),
     }
-    .into_data_type()
 }
 
 /// How the root renders one of its outputs.
@@ -189,7 +188,7 @@ impl Rendered {
             PinType::Data(data_type) if holds_an_image_in_a_bundle(data_type) => Err(
                 unsupported_error!("rendering the Bundle output `{name}`, which holds an image"),
             ),
-            PinType::Data(data_type) if connects(data_type, &DataType::ANY_IMAGE) => {
+            PinType::Data(_) if pin_type.connects_into(&DataType::ANY_IMAGE.into()) => {
                 Ok(Rendered::Fitted)
             }
             PinType::Data(_) => Ok(Rendered::AsIs),
@@ -223,7 +222,7 @@ fn fitted_and_encoded(
         .as_slot()
         .and_then(SlotType::as_leaf)
         .map(LeafType::value_type)
-        .with_internal_context(|| format!("the output `{name}` is a {pin_type:?}"))?;
+        .with_internal_context(|| format!("the output `{name}` is a {pin_type}"))?;
     // Its encoding is known only once expanded: the driver's is asked at
     // each render.
     let losses = image_conversion(declared_kind, &display_sink(), name, None)?

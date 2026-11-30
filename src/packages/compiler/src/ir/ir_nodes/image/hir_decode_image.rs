@@ -1,6 +1,6 @@
-use crate::hir_graph::{DynOutputNode, HirNode};
+use crate::hir_graph::{DataOutputNode, HirNode};
 use crate::ir::impl_ir_node;
-use crate::pin::{InputPin, PinType};
+use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 use slots::{Produces, SlotType};
 
@@ -24,9 +24,9 @@ impl HirDecodeImage {
 }
 
 /// An image of its pixels.
-impl DynOutputNode for HirDecodeImage {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(SlotType::Leaf(self.pixels.image_type())).into()
+impl DataOutputNode for HirDecodeImage {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Leaf(self.pixels.image_type()))
     }
 }
 

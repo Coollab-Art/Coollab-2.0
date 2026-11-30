@@ -84,11 +84,11 @@ fn codegen_function(
     // A Bundle output is one output per leaf part.
     for output in &graph.outputs {
         let parts = codegen.output_parts(output.from)?;
-        let data_type = output.pin_type.clone().into_data_type()?;
-        let data_types = leaf_data_types(&data_type);
+        let data_type = output.pin_type.data()?;
+        let data_types = leaf_data_types(data_type);
         if parts.len() != data_types.len() {
             return Err(internal_error!(
-                "the output '{}' is a {:?} of {} parts, but its producer gives {}",
+                "the output '{}' is a {} of {} parts, but its producer gives {}",
                 output.name,
                 data_type,
                 data_types.len(),
@@ -120,16 +120,16 @@ fn parameter_parts(nodes: &[IrNode]) -> Result<Vec<Range<usize>>> {
         if data_types.len() <= parameter.index {
             data_types.resize(parameter.index + 1, None);
         }
-        let data_type = parameter.pin_type.clone().into_data_type()?;
+        let data_type = parameter.pin_type.data()?;
         match &mut data_types[parameter.index] {
-            Some(declared) if *declared != data_type => {
+            Some(declared) if *declared != *data_type => {
                 return Err(internal_error!(
-                    "the parameter {} is read as {declared:?} and as {data_type:?}",
+                    "the parameter {} is read as {declared} and as {data_type}",
                     parameter.index,
                 ));
             }
             Some(_) => {}
-            declared @ None => *declared = Some(data_type),
+            declared @ None => *declared = Some(data_type.clone()),
         }
     }
     let part_counts = data_types

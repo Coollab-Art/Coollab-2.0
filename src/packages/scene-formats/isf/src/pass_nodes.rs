@@ -161,9 +161,7 @@ fn create_render_size_expressions(
                 // A number, or a subtype of the number the expression does
                 // maths on, which `insert_conversions` converts; a bool or
                 // an enum is read as the number its uniform stores.
-                let producer = if (producer.pin_type().as_data())
-                    .is_some_and(|produced| connects(produced, &DataType::NUMBER))
-                {
+                let producer = if producer.pin_type().connects_into(&DataType::NUMBER.into()) {
                     Ok(producer)
                 } else {
                     convert_implicitly(graph, producer, DataType::NUMBER)

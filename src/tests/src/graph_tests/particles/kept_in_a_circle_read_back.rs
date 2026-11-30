@@ -19,11 +19,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let (points, table) = points(&mut graph)?;
     let kept = kept_in_a_circle(&mut graph, points, &table)?;
     let table_type = kept.pin_type().into_data_type()?;
-    let read_back = {
-        let mut read_back = HirReadBack::new(kept.pin_type().into_data_type()?)?;
-        read_back.data.connect(kept)?;
-        graph.add_node(read_back)
-    };
+    let read_back = graph.add_node(HirReadBack::of(kept)?);
     let sorted = {
         let mut sorted = HirMatchOption::new(
             table_type.clone(),

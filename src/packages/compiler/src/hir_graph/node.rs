@@ -7,7 +7,7 @@ use crate::pin::{
     InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
     OutputPinSpec, OutputPins, PinKind, PinType, StaticPinKind, TypedAtConstruction,
 };
-use runtime::operations::prelude::WithDataType;
+use runtime::operations::prelude::{DataType, WithDataType};
 use utils::Result;
 
 /// Derives everything a HirNode needs beyond its own `expand_into`: this trait's
@@ -223,12 +223,25 @@ impl GraphBuilder for HirGraph {
     }
 }
 
-/// A HirNode with exactly one output whose data type is a runtime value rather
+/// A HirNode with exactly one output whose type is a runtime value rather
 /// than a `Dty*` marker, so its producer is `TypedAtConstruction` and the *HirNode*
-/// is the only thing that knows the type: e.g. the `Hir*Dyn` sources, a match
-/// on an option. See `139-Dynamically-Typed Source Nodes.md`.
+/// is the only thing that knows the type: e.g. a ValueFunction, a parameter of
+/// any type. One whose output is always data implements `DataOutputNode`
+/// instead. See `139-Dynamically-Typed Source Nodes.md`.
 pub trait DynOutputNode {
     fn pin_type(&self) -> PinType;
+}
+
+/// A `DynOutputNode` whose output is data, never a ValueFunction: e.g. a
+/// constant or a stored read of a runtime type, a match on an option.
+pub trait DataOutputNode {
+    fn data_type(&self) -> DataType;
+}
+
+impl<N: DataOutputNode> DynOutputNode for N {
+    fn pin_type(&self) -> PinType {
+        PinType::Data(self.data_type())
+    }
 }
 
 /// Rebuilds a HirNode's `Outputs` shape from the address it was stored at, *before*
@@ -254,7 +267,7 @@ impl<N, K: StaticPinKind + WithDataType> AddressedOutputs<N> for OutputPin<K> {
 }
 
 /// No overlap with the `StaticPinKind` impl above: `TypedAtConstruction`
-/// deliberately isn't one (its `Stored` is a `DataType`, not `()`), so the two
+/// deliberately isn't one (its `Stored` is a `PinType`, not `()`), so the two
 /// `Self` types are disjoint.
 impl<N: DynOutputNode> AddressedOutputs<N> for OutputPin<TypedAtConstruction> {
     type Handle = OutputPin<TypedAtConstruction>;

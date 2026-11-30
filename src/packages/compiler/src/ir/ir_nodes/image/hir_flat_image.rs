@@ -1,7 +1,7 @@
-use crate::hir_graph::{DynOutputNode, HirNode};
+use crate::hir_graph::{DataOutputNode, HirNode};
 use crate::image::image_type_of;
 use crate::ir::impl_ir_node;
-use crate::pin::{InputPin, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
 use slots::{Encoding, Form, LeafType, Produces, SlotType};
@@ -41,9 +41,9 @@ impl HirFlatImage {
 }
 
 /// An image of what its encoding stores.
-impl DynOutputNode for HirFlatImage {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(SlotType::Leaf(image_type_of(&self.encoding))).into()
+impl DataOutputNode for HirFlatImage {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Leaf(image_type_of(&self.encoding)))
     }
 }
 

@@ -1,10 +1,10 @@
-use crate::hir_graph::{DynOutputNode, HirGraph, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
     HirConstant, HirConstantDyn, HirDecodeImage, HirFlatColorImage, HirFlatImage, HirLoadFile,
     IrGraph,
 };
 use crate::load_file::load_and_decode_dyn;
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyPath, FileDepth, FilePixels};
 use slots::SlotType;
 use slots::prelude::{
@@ -37,14 +37,14 @@ impl HirLoadImage {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.pin_type())]
+        vec![OutputPinSpec::new("output", self.data_type())]
     }
 }
 
 /// An image of its pixels.
-impl DynOutputNode for HirLoadImage {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(SlotType::Leaf(self.pixels.image_type())).into()
+impl DataOutputNode for HirLoadImage {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Leaf(self.pixels.image_type()))
     }
 }
 
@@ -60,7 +60,7 @@ impl TypedHirNode for HirLoadImage {
             graph,
             file,
             self.label.clone(),
-            self.pin_type().into_data_type()?,
+            self.data_type(),
             |graph, bytes| {
                 let mut decode = HirDecodeImage::new();
                 decode.label = self.label;

@@ -1,8 +1,8 @@
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::codegen::Codegen;
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{
-    ConnectInto, InputPin, InputPinGroup, OutputPin, OutputPinSpec, PinType, TypedAtConstruction,
+    ConnectInto, InputPin, InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction,
 };
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::input_pin::InputPin as OpInputPin;
@@ -39,7 +39,7 @@ impl HirUninitializedBuffer {
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
-            OutputPinSpec::new("output", self.pin_type()).with_produces(vec![(
+            OutputPinSpec::new("output", self.data_type()).with_produces(vec![(
                 slots::MemberPath::root(),
                 slots::Produces::Fixed(self.element),
             )]),
@@ -99,9 +99,9 @@ impl BufferLengthSlot {
     }
 }
 
-impl DynOutputNode for HirUninitializedBuffer {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(SlotType::column_holding(&self.element)).into()
+impl DataOutputNode for HirUninitializedBuffer {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::column_holding(&self.element))
     }
 }
 

@@ -48,11 +48,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let particle_table = particles.output_table().clone();
     let particles = graph.add_node(particles).output_pin_named("particles")?;
     let particles_type = particles.pin_type().into_data_type()?;
-    let read_back = {
-        let mut read_back = HirReadBack::new(particles_type.clone())?;
-        read_back.data.connect(particles)?;
-        graph.add_node(read_back)
-    };
+    let read_back = graph.add_node(HirReadBack::of(particles)?);
     // `lifetime` says whether `random_in_ball()` is uniform, `rotation` `random_in_box()`,
     // `opacity` whether `random_direction()` is of length 1.
     let columns: Vec<Member> = [

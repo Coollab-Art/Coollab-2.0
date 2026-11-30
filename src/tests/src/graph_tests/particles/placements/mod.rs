@@ -82,11 +82,7 @@ fn placements() -> Result<Box<dyn ErasedHirNode>> {
         graph.add_node(table)
     };
     let both_type = DataType::Slot(both.slot_type());
-    let read_back = {
-        let mut read_back = HirReadBack::new(both_type.clone())?;
-        read_back.data.connect(side_by_side)?;
-        graph.add_node(read_back)
-    };
+    let read_back = graph.add_node(HirReadBack::of(side_by_side)?);
     let drawn = {
         let mut drawn = HirMatchOption::new(
             both_type.clone(),

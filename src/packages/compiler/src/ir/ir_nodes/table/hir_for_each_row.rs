@@ -1,6 +1,6 @@
-use crate::hir_graph::{DynOutputNode, GraphBuilder, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, GraphBuilder, HirNode, TypedHirNode};
 use crate::ir::{HirBundleMember, HirCall, IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::{Bundle, Encoding, Member, MemberPath, Produces, RowRead, RowSource, SlotId, Table};
 use std::collections::BTreeMap;
@@ -152,7 +152,7 @@ impl HirForEachRow {
                 )
             })
             .collect();
-        vec![OutputPinSpec::new("rows", self.pin_type()).with_produces(produces)]
+        vec![OutputPinSpec::new("rows", self.data_type()).with_produces(produces)]
     }
 }
 
@@ -178,9 +178,9 @@ fn gathered_column(output: &OutputPinSpec, role: Option<slots::Role>) -> Result<
     })
 }
 
-impl DynOutputNode for HirForEachRow {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(self.table.slot_type()).into()
+impl DataOutputNode for HirForEachRow {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(self.table.slot_type())
     }
 }
 

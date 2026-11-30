@@ -23,8 +23,8 @@ use crate::ir::ValueFunctionType;
 use derivative::Derivative;
 pub use runtime::operations::prelude::StaticPinKind;
 use runtime::operations::prelude::{
-    DataType, DeclaredAtConstruction, DeclaresEncoding, DtyAnyImage, DtyColorImage, DtyCount,
-    DtyInteger, DtyNumberImage, DtyRadianceImage, StaticValueType, WidthOnly, WithDataType,
+    DataType, DeclaresEncoding, DtyAnyImage, DtyColorImage, DtyCount, DtyInteger, DtyNumberImage,
+    DtyRadianceImage, StaticValueType, WidthOnly, WithDataType,
 };
 use slots::prelude::Value;
 use slots::{
@@ -45,40 +45,55 @@ pub enum PinType {
 }
 
 impl PinType {
-    /// Whether a producer of `self` feeds a pin of `expected` with nothing to convert on a wire:
-    /// data as `DataType::plugs_into` says; a ValueFunction into one of a supertype, an encoding
-    /// difference converted in the shader composing them; a single value into a ValueFunction of
-    /// its type, which its consumer calls as a constant function. A ValueFunction never into
-    /// data: where stored data is required of one, the compiler inserts its bake explicitly
-    /// (`compile_root`).
+    /// The connection rule: whether a producer of `self` may be wired into a pin of `expected`.
+    /// Data into data as it plugs in, or as the compiler converts it on the wire, the compiler's
+    /// half of `slots::plug` (an `Offer::is_implicit` choice): a single value of a subtype
+    /// (`is_subtype_conversion`), an image of `Radiance` into one reading a `Color`
+    /// (`is_radiance_image_into_color_image`), an integer into a count (`is_integer_into_count`).
+    /// A single value into a ValueFunction likewise, as a single value of its ValueType, which
+    /// its consumer calls as a constant function. A ValueFunction into one of a supertype, an encoding
+    /// difference converted in the shader composing them, and never into data: where stored data
+    /// is required of one, the compiler inserts its bake explicitly (`compile_root`).
+    pub fn connects_into(&self, expected: &PinType) -> bool {
+        match (self, expected) {
+            (PinType::Data(produced), PinType::Data(expected)) => {
+                data_connects_into(produced, expected)
+            }
+            (PinType::Data(produced), PinType::ValueFunction(expected)) => {
+                data_connects_into(produced, &value_called_as(expected))
+            }
+            (PinType::ValueFunction(_), _) => self.plugs_into(expected),
+        }
+    }
+
+    /// Whether a producer of `self` feeds a pin of `expected` as it is, with nothing to convert
+    /// on a wire: the part of [`Self::connects_into`] that inserts no conversion.
     pub fn plugs_into(&self, expected: &PinType) -> bool {
         match (self, expected) {
             (PinType::Data(produced), PinType::Data(expected)) => produced.plugs_into(expected),
+            (PinType::Data(produced), PinType::ValueFunction(expected)) => {
+                produced.plugs_into(&value_called_as(expected))
+            }
             (PinType::ValueFunction(produced), PinType::ValueFunction(expected)) => {
                 produced.leaf_type().is_subtype_of(&expected.leaf_type())
-            }
-            (PinType::Data(produced), PinType::ValueFunction(expected)) => {
-                match produced.as_slot().and_then(SlotType::as_leaf) {
-                    Some(produced) => {
-                        matches!(produced.form(), Form::Value)
-                            && produced.is_subtype_of(&expected.leaf_type())
-                    }
-                    None => false,
-                }
             }
             (PinType::ValueFunction(_), PinType::Data(_)) => false,
         }
     }
 
-    /// The one way to the runtime's type: a ValueFunction is our bug there, since none is left
-    /// once expanded.
+    /// Its data type; a ValueFunction is our bug where data is expected.
     pub fn into_data_type(self) -> Result<DataType> {
         match self {
             PinType::Data(data_type) => Ok(data_type),
-            PinType::ValueFunction(function) => Err(internal_error!(
-                "a {} reached the runtime, which holds only data",
-                PinType::ValueFunction(function)
-            )),
+            PinType::ValueFunction(function) => Err(not_data(&function)),
+        }
+    }
+
+    /// [`Self::into_data_type`], borrowed.
+    pub fn data(&self) -> Result<&DataType> {
+        match self {
+            PinType::Data(data_type) => Ok(data_type),
+            PinType::ValueFunction(function) => Err(not_data(function)),
         }
     }
 
@@ -103,6 +118,21 @@ impl PinType {
             PinType::ValueFunction(_) => Vec::new(),
         }
     }
+}
+
+fn not_data(function: &ValueFunctionType) -> Error {
+    internal_error!(
+        "a {} where data is expected",
+        PinType::ValueFunction(function.clone())
+    )
+}
+
+/// The single value a ValueFunction of `function` is called as a constant function of.
+fn value_called_as(function: &ValueFunctionType) -> DataType {
+    DataType::Slot(SlotType::Leaf(LeafType::holding(
+        &function.encoding,
+        Form::Value,
+    )))
 }
 
 impl From<DataType> for PinType {
@@ -132,21 +162,13 @@ impl fmt::Display for PinType {
 /// when the pin is created, and stored). `Stored` is the per-pin payload that yields the type.
 pub trait PinKind {
     type Stored: Clone + fmt::Debug + PartialEq + Eq + std::hash::Hash;
-    /// What a pin of this kind declares of its encoding (`StaticPinKind::Declaration`).
-    type Declaration: 'static;
     fn pin_type_of(stored: &Self::Stored) -> PinType;
-    /// `StaticPinKind::editable_default`, for a pin of this kind.
-    fn editable_default_of(stored: &Self::Stored) -> Option<(Value, EditingSpec)>;
 }
 
 impl<K: StaticPinKind> PinKind for K {
     type Stored = ();
-    type Declaration = <K as StaticPinKind>::Declaration;
     fn pin_type_of(_: &()) -> PinType {
         PinType::Data(K::pin_data_type())
-    }
-    fn editable_default_of(_: &()) -> Option<(Value, EditingSpec)> {
-        K::editable_default()
     }
 }
 
@@ -182,13 +204,8 @@ pub struct TypedAtConstruction;
 
 impl PinKind for TypedAtConstruction {
     type Stored = PinType;
-    type Declaration = DeclaredAtConstruction;
     fn pin_type_of(stored: &PinType) -> PinType {
         stored.clone()
-    }
-    /// None of a ValueFunction.
-    fn editable_default_of(stored: &PinType) -> Option<(Value, EditingSpec)> {
-        stored.as_data()?.editable_default()
     }
 }
 
@@ -219,10 +236,6 @@ impl<K: StaticPinKind + WithDataType> OutputPin<K> {
             stored: (),
         }
     }
-
-    pub fn data_type(&self) -> DataType {
-        K::data_type()
-    }
 }
 
 impl OutputPin<TypedAtConstruction> {
@@ -238,7 +251,7 @@ impl OutputPin<TypedAtConstruction> {
     pub fn try_typed<T: StaticPinKind + WithDataType>(&self) -> Result<OutputPin<T>> {
         if !self.pin_type().plugs_into(&T::data_type().into()) {
             return Err(internal_error!(
-                "cannot view a {:?} producer as {:?}",
+                "cannot view a {} producer as {}",
                 self.pin_type(),
                 T::data_type()
             ));
@@ -315,7 +328,7 @@ impl<K: PinKind> ConnectInto<TypedAtConstruction> for OutputPin<K> {
 }
 
 /// An image of one ValueType into a pin reading any: infallible, as each ValueType's
-/// image is one (`connects`).
+/// image is one (`PinType::connects_into`).
 macro_rules! connect_image_of_a_kind_into_any {
     ($($marker:ty),*) => { $(
         impl ConnectInto<DtyAnyImage> for OutputPin<$marker> {
@@ -373,9 +386,9 @@ fn connect_checked<K: PinKind>(
     address: OutputPinAddress,
     producer_type: PinType,
 ) -> Result<()> {
-    if !pin_connects(&producer_type, &pin.pin_type()) {
+    if !producer_type.connects_into(&pin.pin_type()) {
         return Err(user_error!(
-            "cannot connect a {:?} producer to the '{}' pin, which expects {:?}",
+            "cannot connect a {} producer to the '{}' pin, which expects {}",
             producer_type,
             pin.name,
             pin.pin_type()
@@ -385,25 +398,10 @@ fn connect_checked<K: PinKind>(
     Ok(())
 }
 
-/// Whether a producer of `produced` may be connected to a pin of `expected`: as it plugs in
-/// (`PinType::plugs_into`), or, both data, as they [`connects`].
-fn pin_connects(produced: &PinType, expected: &PinType) -> bool {
-    match (produced, expected) {
-        (PinType::Data(produced), PinType::Data(expected)) => connects(produced, expected),
-        (PinType::Data(_) | PinType::ValueFunction(_), _) => produced.plugs_into(expected),
-    }
-}
-
-/// Whether a producer of data `produced` may be connected to a pin of
-/// `expected`: one that plugs in as it is (`DataType::plugs_into`: an image
-/// of any ValueType but depth into a pin reading any), a single value of a
-/// subtype, which `insert_conversions` converts (`is_subtype_conversion`),
-/// an image of `Radiance` into one reading a `Color`
-/// (`is_radiance_image_into_color_image`), or an integer into a count
-/// (`is_integer_into_count`). The compiler's
-/// half of `slots::plug`: what it connects without a conversion HirNode
-/// spelled out, an `Offer::is_implicit` choice.
-pub fn connects(produced: &DataType, expected: &DataType) -> bool {
+/// `PinType::connects_into` for data: as it plugs in (`DataType::plugs_into`: an image of any
+/// ValueType but depth into a pin reading any), or through a conversion `insert_conversions`
+/// inserts.
+fn data_connects_into(produced: &DataType, expected: &DataType) -> bool {
     produced.plugs_into(expected)
         || is_subtype_conversion(produced, expected)
         || is_radiance_image_into_color_image(produced, expected)
@@ -592,7 +590,7 @@ impl<K: PinKind> InputPin<K> {
     }
 }
 
-impl<K: StaticPinKind + PinKind<Declaration = WidthOnly>> InputPin<K> {
+impl<K: StaticPinKind<Declaration = WidthOnly>> InputPin<K> {
     /// A fresh unplugged statically-typed pin, carrying its ValueType's default
     /// (`StaticPinKind::editable_default`); call `.connect()` to wire it.
     /// Codegen errors if it is left unplugged. Operations build their pins (and
@@ -610,7 +608,7 @@ impl<K: StaticPinKind + PinKind<Declaration = WidthOnly>> InputPin<K> {
     }
 }
 
-impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding>> InputPin<K> {
+impl<K: StaticPinKind<Declaration = DeclaresEncoding>> InputPin<K> {
     /// `new`, for a ValueType whose encoding has a choice beyond its width
     /// (`ValueType::has_encoding_choice`): a leaf pin accepting `accepts`.
     pub fn new_accepting(name: impl Into<String>, accepts: Accepts) -> Self {
@@ -618,7 +616,7 @@ impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding>> InputPin<K> {
     }
 }
 
-impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding> + StaticValueType> InputPin<K> {
+impl<K: StaticPinKind<Declaration = DeclaresEncoding> + StaticValueType> InputPin<K> {
     /// `new_accepting` what a CPU value of its ValueType holds
     /// (`Accepts::of_cpu_value`): a CPU op's pin.
     pub fn new_accepting_cpu_value(name: impl Into<String>) -> Self {
@@ -627,10 +625,6 @@ impl<K: StaticPinKind + PinKind<Declaration = DeclaresEncoding> + StaticValueTyp
 }
 
 impl<K: StaticPinKind> InputPin<K> {
-    pub fn data_type(&self) -> DataType {
-        K::pin_data_type()
-    }
-
     /// `new` for a pin generic over its ValueType, which may have an encoding
     /// choice: each of its parts of such a ValueType accepting `accepts`.
     pub fn new_accepting_parts(name: impl Into<String>, accepts: Accepts) -> Self {
@@ -693,7 +687,10 @@ impl InputPin<TypedAtConstruction> {
     /// (`verify_declared_encodings`).
     pub fn new_typed(name: impl Into<String>, pin_type: impl Into<PinType>) -> Self {
         let pin_type = pin_type.into();
-        let (default, editing_spec) = TypedAtConstruction::editable_default_of(&pin_type).unzip();
+        // None of a ValueFunction.
+        let (default, editing_spec) = (pin_type.as_data())
+            .and_then(DataType::editable_default)
+            .unzip();
         Self {
             from: None,
             name: name.into(),
@@ -745,7 +742,7 @@ fn unplugged(pin_name: &str) -> Error {
 /// runtime-typed one - see `ConnectInto`).
 pub fn connected_pin<K, P>(name: impl Into<String>, producer: P) -> (InputPin<K>, P::Output)
 where
-    K: StaticPinKind + PinKind<Declaration = WidthOnly>,
+    K: StaticPinKind<Declaration = WidthOnly>,
     P: ConnectInto<K>,
 {
     let mut pin = InputPin::new(name);
@@ -897,11 +894,11 @@ mod tests {
         assert!(mismatching.connect(producer).is_err());
     }
 
-    /// The one connection rule's four cases: data into data, a ValueFunction into one of a
-    /// supertype whatever its encoding, a single value into a ValueFunction of its type, and a
-    /// ValueFunction never into data.
+    /// The connection rule's four cases: data into data, a ValueFunction into one of a supertype
+    /// whatever its encoding, a single value into a ValueFunction of its ValueType - as it is, or
+    /// converted from a subtype - and a ValueFunction never into data.
     #[test]
-    fn plugs_into_takes_data_functions_and_single_values_as_functions() {
+    fn connects_into_takes_data_functions_and_single_values_as_functions() {
         use slots::{AlphaEncoding, Encoding, FloatWidth};
         let number = Encoding::Number(FloatWidth::F32);
         let color = |alpha| Encoding::linear_float_color(alpha);
@@ -910,26 +907,34 @@ mod tests {
         let number_image = function(number, Form::IMAGE);
         let data = |data_type: DataType| PinType::Data(data_type);
 
-        assert!(data(DataType::NUMBER).plugs_into(&data(DataType::NUMBER)));
-        assert!(!data(DataType::COLOR_IMAGE).plugs_into(&data(DataType::NUMBER)));
+        // A subtype of `Number`.
+        let integer = data(DataType::INTEGER);
 
-        assert!(number_image.plugs_into(&number_image));
-        assert!(function(number, Form::Value).plugs_into(&number_image));
-        assert!(!number_image.plugs_into(&function(number, Form::Value)));
+        assert!(data(DataType::NUMBER).connects_into(&data(DataType::NUMBER)));
+        assert!(integer.connects_into(&data(DataType::NUMBER)));
+        assert!(!integer.plugs_into(&data(DataType::NUMBER)));
+        assert!(!data(DataType::COLOR_IMAGE).connects_into(&data(DataType::NUMBER)));
+
+        assert!(number_image.connects_into(&number_image));
+        assert!(function(number, Form::Value).connects_into(&number_image));
+        assert!(!number_image.connects_into(&function(number, Form::Value)));
         assert!(
             function(color(AlphaEncoding::Straight), Form::IMAGE)
-                .plugs_into(&function(color(AlphaEncoding::Premultiplied), Form::IMAGE))
+                .connects_into(&function(color(AlphaEncoding::Premultiplied), Form::IMAGE))
         );
         assert!(
-            !function(color(AlphaEncoding::Premultiplied), Form::IMAGE).plugs_into(&number_image)
+            !function(color(AlphaEncoding::Premultiplied), Form::IMAGE)
+                .connects_into(&number_image)
         );
 
         assert!(data(DataType::NUMBER).plugs_into(&number_image));
-        assert!(!data(DataType::NUMBER_BUFFER).plugs_into(&number_image));
-        assert!(!data(DataType::NUMBER_IMAGE).plugs_into(&number_image));
+        assert!(integer.connects_into(&number_image));
+        assert!(!integer.plugs_into(&number_image));
+        assert!(!data(DataType::NUMBER_BUFFER).connects_into(&number_image));
+        assert!(!data(DataType::NUMBER_IMAGE).connects_into(&number_image));
 
-        assert!(!number_image.plugs_into(&data(DataType::NUMBER_IMAGE)));
-        assert!(!function(number, Form::Value).plugs_into(&data(DataType::NUMBER)));
+        assert!(!number_image.connects_into(&data(DataType::NUMBER_IMAGE)));
+        assert!(!function(number, Form::Value).connects_into(&data(DataType::NUMBER)));
     }
 
     /// A part that already declares what it accepts keeps it: a generic

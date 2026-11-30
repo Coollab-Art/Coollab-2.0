@@ -91,7 +91,8 @@ pub(super) fn pending_conversion_of(
     if *accepts == Accepts::Any {
         return Ok(None);
     }
-    // A ValueFunction's values convert in its consumer's code, never on a wire: it accepts nothing.
+    // A ValueFunction pin accepts nothing, so it returned above: its values convert in its
+    // consumer's code, never on a wire.
     let conversion = match pin.pin_type().into_data_type()? {
         // An image of the ValueType it declares: no pin reads any image but one
         // being fed one.

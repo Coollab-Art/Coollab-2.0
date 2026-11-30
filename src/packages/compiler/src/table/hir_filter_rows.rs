@@ -1,8 +1,8 @@
 use super::{HirCallOnEachRow, TABLE, member_of, rows_picked, same_table_spec, table_of};
 use crate::BoundFunction;
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirIndicesOfTrue, IrGraph};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::{BoundTypes, FunctionConstraint, LeafType, SlotId, Table, ValueType};
 use utils::{Result, ResultExt};
@@ -59,9 +59,9 @@ impl HirFilterRows {
     }
 }
 
-impl DynOutputNode for HirFilterRows {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(self.table_type.slot_type()).into()
+impl DataOutputNode for HirFilterRows {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(self.table_type.slot_type())
     }
 }
 

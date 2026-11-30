@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::ir::StorageContent;
-use crate::pin::connects;
+use crate::pin::PinType;
 use crate::shader_interface::data_type_of_binding;
 use runtime::operations::wgpu;
 use utils::ResultExt;
@@ -188,7 +188,8 @@ fn binding_resource(
     from: Operand,
 ) -> Result<BindingResource> {
     let access = slot.access;
-    let data_type = slot.resource.pin_type().into_data_type()?;
+    let pin_type = slot.resource.pin_type();
+    let data_type = pin_type.data()?;
     let declared_access = BindingAccess::of(ty);
     if access.is_write() != declared_access.is_write() {
         return Err(internal_error!(
@@ -204,11 +205,11 @@ fn binding_resource(
         DataType::Slot(slot_type) => slot_type.column_type().map(|column| *column.value_type()),
         DataType::Plumbing { .. } | DataType::AnyImage { .. } => None,
     };
-    let same_column = column_value_type(&data_type).is_some_and(|value_type| value_type.is_color())
-        && column_value_type(&data_type) == column_value_type(&declared_data_type);
-    if !same_column && !connects(&data_type, &declared_data_type) {
+    let same_column = column_value_type(data_type).is_some_and(|value_type| value_type.is_color())
+        && column_value_type(data_type) == column_value_type(&declared_data_type);
+    if !same_column && !pin_type.connects_into(&PinType::Data(declared_data_type.clone())) {
         return Err(internal_error!(
-            "kind mismatch: the layout wants {ty:?}, fed by a {declared_data_type:?} producer, got a {data_type:?} producer"
+            "kind mismatch: the layout wants {ty:?}, fed by a {declared_data_type} producer, got a {data_type} producer"
         ));
     }
     Ok(match ty {

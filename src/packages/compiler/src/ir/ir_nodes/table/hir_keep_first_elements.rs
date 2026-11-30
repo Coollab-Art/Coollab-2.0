@@ -1,6 +1,8 @@
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction, same_as_pin};
+use crate::pin::{
+    InputPin, IntoOutputPin, OutputPin, OutputPinSpec, TypedAtConstruction, same_as_pin,
+};
 use runtime::operations::prelude::*;
 use slots::MemberPath;
 use utils::{Result, internal_error};
@@ -14,6 +16,8 @@ pub struct HirKeepFirstElements {
     pub label: Option<String>,
     pub buffer: InputPin<TypedAtConstruction>,
     pub count: InputPin<DtyInteger>,
+    /// What `buffer` is typed, and what it outputs.
+    buffer_type: DataType,
 }
 
 impl HirKeepFirstElements {
@@ -31,24 +35,33 @@ impl HirKeepFirstElements {
         Ok(Self {
             label: None,
             // Kept as it is.
-            buffer: InputPin::new_typed("buffer", buffer_type)
+            buffer: InputPin::new_typed("buffer", buffer_type.clone())
                 .with_part_accepts(slots::Accepts::Any),
             count: InputPin::new("count"),
+            buffer_type,
         })
+    }
+
+    /// [`Self::new`] of the buffer `buffer` outputs, connected to it.
+    pub fn of(buffer: impl IntoOutputPin) -> Result<Self> {
+        let buffer = buffer.into_output_pin();
+        let mut first = Self::new(buffer.pin_type().into_data_type()?)?;
+        first.buffer.connect(buffer)?;
+        Ok(first)
     }
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
-            OutputPinSpec::new("output", self.pin_type())
+            OutputPinSpec::new("output", self.data_type())
                 .with_produces(vec![(MemberPath::root(), same_as_pin(&self.buffer.name))]),
         ]
     }
 }
 
-impl DynOutputNode for HirKeepFirstElements {
-    fn pin_type(&self) -> PinType {
-        self.buffer.pin_type()
+impl DataOutputNode for HirKeepFirstElements {
+    fn data_type(&self) -> DataType {
+        self.buffer_type.clone()
     }
 }
 

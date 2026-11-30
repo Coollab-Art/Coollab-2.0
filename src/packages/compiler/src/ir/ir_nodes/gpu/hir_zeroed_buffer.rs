@@ -1,7 +1,7 @@
 use super::BufferLengthSlot;
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
 use slots::{Encoding, MemberPath, Produces, SlotType};
@@ -34,15 +34,15 @@ impl HirZeroedBuffer {
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![
-            OutputPinSpec::new("output", self.pin_type())
+            OutputPinSpec::new("output", self.data_type())
                 .with_produces(vec![(MemberPath::root(), Produces::Fixed(self.element))]),
         ]
     }
 }
 
-impl DynOutputNode for HirZeroedBuffer {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(SlotType::column_holding(&self.element)).into()
+impl DataOutputNode for HirZeroedBuffer {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::column_holding(&self.element))
     }
 }
 

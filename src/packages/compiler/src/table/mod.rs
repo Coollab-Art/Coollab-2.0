@@ -87,9 +87,8 @@ fn rows_picked(
     rows: OutputPin<DtyBuffer<DtyInteger>>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     column_made(member, value, |column| {
-        let mut gathered = HirGatherElements::new(column.pin_type().into_data_type()?)?;
+        let mut gathered = HirGatherElements::of(column)?;
         gathered.label = member_label(label, member);
-        gathered.buffer.connect(column)?;
         gathered.indices.connect(rows);
         Ok(graph.add_node(gathered))
     })

@@ -1,6 +1,6 @@
 use super::function_shader::{FunctionShader, UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformValue};
 use super::{HirFullscreenPass, HirInitialColorAttachment, TextureReads, UniformFields};
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
 use crate::uniform_field::wgsl_type_of;
@@ -55,13 +55,13 @@ impl HirBake {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", self.pin_type())]
+        vec![OutputPinSpec::new("image", self.data_type())]
     }
 }
 
-impl DynOutputNode for HirBake {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(SlotType::Leaf(self.function_type.leaf_type())).into()
+impl DataOutputNode for HirBake {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Leaf(self.function_type.leaf_type()))
     }
 }
 
@@ -75,8 +75,9 @@ impl TypedHirNode for HirBake {
             size.size.connect(render_size);
             graph.add_node(size)
         };
+        let encoding = self.function_type.encoding;
         let color_attachment = {
-            let mut attachment = HirInitialColorAttachment::new(shader.encoding)?;
+            let mut attachment = HirInitialColorAttachment::new(encoding)?;
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -85,7 +86,6 @@ impl TypedHirNode for HirBake {
         };
         let BakeShader {
             composed,
-            encoding,
             uniform_values,
         } = shader;
         // The pass's pins are named after the fields as the shader writes them.
@@ -110,9 +110,8 @@ impl TypedHirNode for HirBake {
 
 /// The fragment shader of a bake.
 struct BakeShader {
+    /// Writing each pixel in its ValueFunction type's encoding.
     composed: ComposedShader,
-    /// What it writes, each pixel.
-    encoding: Encoding,
     /// Each by its field's prelude name.
     uniform_values: Vec<UniformValue>,
 }
@@ -125,7 +124,6 @@ impl BakeShader {
         function_type: &ValueFunctionType,
     ) -> Result<Self> {
         let function = FunctionShader::of(graph, function, function_type)?;
-        let encoding = function_type.encoding;
         let (composed, uniform_values) = function.compose(
             &[(WIDTH_FIELD, "f32"), (HEIGHT_FIELD, "f32")],
             |written, root| {
@@ -135,13 +133,12 @@ impl BakeShader {
                 fragment_wgsl(
                     &format!("vec2f({inputs}.{width}, {inputs}.{height})"),
                     root,
-                    &encoding,
+                    &function_type.encoding,
                 )
             },
         )?;
         Ok(Self {
             composed,
-            encoding,
             uniform_values,
         })
     }

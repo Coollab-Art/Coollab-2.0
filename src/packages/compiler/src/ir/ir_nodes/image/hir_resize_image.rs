@@ -1,6 +1,6 @@
-use crate::hir_graph::{DynOutputNode, HirNode};
+use crate::hir_graph::{DataOutputNode, HirNode};
 use crate::ir::impl_ir_node;
-use crate::pin::{InputPin, IntoOutputPin, PinType, image_type_of, same_as_pin};
+use crate::pin::{InputPin, IntoOutputPin, image_type_of, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
@@ -67,9 +67,9 @@ impl HirResizeImage {
     }
 }
 
-impl DynOutputNode for HirResizeImage {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(SlotType::Leaf(self.image_type.clone())).into()
+impl DataOutputNode for HirResizeImage {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Leaf(self.image_type.clone()))
     }
 }
 

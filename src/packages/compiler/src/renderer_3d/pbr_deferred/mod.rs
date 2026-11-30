@@ -2,14 +2,14 @@ use crate::gpu_helpers::{
     HirAllInOneComputePass, HirConstantSampler, HirFullscreenPass, HirInitialColorAttachment,
     HirInitialDepthStencilAttachment, HirMeshPass, NO_ANISOTROPY, TextureReads, UniformFields,
 };
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::image::HirLoadImage;
 use crate::ir::{
     HirColorAttachment, HirConstant, HirDecodeImage, HirDepthStencilAttachment, HirEmbeddedFile,
     HirFlatColorImage, HirFlatImage, HirUninitializedImage, IrGraph, default_depth_stencil_state,
 };
 use crate::pin::{
-    InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins, PinType,
+    InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins,
     TypedAtConstruction,
 };
 use crate::renderer_3d::model_parsing::{
@@ -119,17 +119,16 @@ impl HirPbrDeferredRenderer {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", self.pin_type())]
+        vec![OutputPinSpec::new("image", self.data_type())]
     }
 }
 
-impl DynOutputNode for HirPbrDeferredRenderer {
-    fn pin_type(&self) -> PinType {
+impl DataOutputNode for HirPbrDeferredRenderer {
+    fn data_type(&self) -> DataType {
         DataType::Slot(SlotType::Leaf(LeafType::holding(
             &COMPOSITE_ENCODING,
             Form::IMAGE,
         )))
-        .into()
     }
 }
 

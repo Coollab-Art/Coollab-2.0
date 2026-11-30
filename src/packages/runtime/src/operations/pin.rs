@@ -47,10 +47,11 @@ impl Operand {
 }
 
 /// A pin's typing known at Rust compile time: a `Dty*` marker, which stores
-/// nothing. The compiler's pins may instead be typed when they are built
-/// (its `TypedAtConstruction`, its `PinKind`).
+/// nothing.
 pub trait StaticPinKind {
-    /// What a pin of this kind reads.
+    /// What a pin of this kind reads, which is what an output of it holds
+    /// (`WithDataType::data_type`) but for `DtyAnyImage`, which no output
+    /// holds.
     fn pin_data_type() -> DataType;
     /// The default a fresh pin of this kind starts at, and how it is
     /// edited, before any explicit `with_default`: a registered Rust enum's
@@ -62,8 +63,7 @@ pub trait StaticPinKind {
     /// Whether a pin of this kind declares the encoding it accepts or
     /// produces: `DeclaresEncoding` for a ValueType whose encoding has a choice
     /// beyond its width (`ValueType::has_encoding_choice`), its image's
-    /// included, `WidthOnly` for the others, `DeclaredAtConstruction` when
-    /// the data type is a runtime fact. What lets a static pin of such a
+    /// included, `WidthOnly` for the others. What lets a static pin of such a
     /// ValueType not be built without its declaration.
     type Declaration: 'static;
 }
@@ -75,10 +75,6 @@ pub struct WidthOnly;
 /// A ValueType whose encoding has a choice beyond its width: a pin of it
 /// declares the encoding it accepts or produces (`StaticPinKind::Declaration`).
 pub struct DeclaresEncoding;
-
-/// A data type known only once the pin is built, whose declaration is
-/// checked when compiling (`StaticPinKind::Declaration`).
-pub struct DeclaredAtConstruction;
 
 /// `WithDataType` + `StaticPinKind` for one static `Dty*` marker, each naming
 /// its own `Declaration`.
@@ -638,7 +634,7 @@ impl<Inner: WithDataType> WithDataType for DtyOption<Inner> {
 impl<Inner: WithDataType + StaticPinKind> StaticPinKind for DtyOption<Inner> {
     type Declaration = Inner::Declaration;
     fn pin_data_type() -> DataType {
-        <Self as WithDataType>::data_type()
+        Self::data_type()
     }
     fn editable_default() -> Option<(Value, EditingSpec)> {
         None
@@ -681,7 +677,7 @@ impl<Element: StaticValueType> WithDataType for DtyBuffer<Element> {
 impl<Element: StaticValueType + StaticPinKind> StaticPinKind for DtyBuffer<Element> {
     type Declaration = Element::Declaration;
     fn pin_data_type() -> DataType {
-        <Self as WithDataType>::data_type()
+        Self::data_type()
     }
     fn editable_default() -> Option<(Value, EditingSpec)> {
         None

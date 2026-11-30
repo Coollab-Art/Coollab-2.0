@@ -1,6 +1,6 @@
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::{Bundle, Member, SlotId, SlotType};
 use utils::{OptionExt, Result};
@@ -50,18 +50,18 @@ impl HirBundleMember {
 
     // Feeds `HirNode::output_pin_specs`, which `#[derive(HirNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.pin_type())]
+        vec![OutputPinSpec::new("output", self.data_type())]
     }
 }
 
-impl DynOutputNode for HirBundleMember {
-    fn pin_type(&self) -> PinType {
+impl DataOutputNode for HirBundleMember {
+    fn data_type(&self) -> DataType {
         let in_optional = self
             .bundle
             .pin_type()
             .as_slot()
             .is_some_and(SlotType::is_optional);
-        DataType::Slot(self.member.slot_type.clone().optional_if(in_optional)).into()
+        DataType::Slot(self.member.slot_type.clone().optional_if(in_optional))
     }
 }
 

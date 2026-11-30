@@ -1,7 +1,7 @@
 use super::{TABLE, member_of, rows_picked, same_table_spec, table_of};
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{HirSortOrder, IrGraph};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBool, DtyText};
 use slots::Table;
 use utils::Result;
@@ -45,9 +45,9 @@ impl HirSortRows {
     }
 }
 
-impl DynOutputNode for HirSortRows {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(self.table_type.slot_type()).into()
+impl DataOutputNode for HirSortRows {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(self.table_type.slot_type())
     }
 }
 

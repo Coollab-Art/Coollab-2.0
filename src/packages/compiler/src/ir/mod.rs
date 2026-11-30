@@ -402,7 +402,7 @@ pub trait IntoIrNode {
 ///
 /// A single output typed when the HirNode is built - an image of its input's
 /// ValueType, of its encoding's - is `typed`, its type the HirNode's
-/// `DynOutputNode::pin_type`:
+/// `DataOutputNode::data_type`:
 /// `impl_ir_node!(HirFlatImage => typed, FlatImage, produces Self::produces);`
 ///
 /// The pin type must carry `WithDataType`, so no output is an image of no
@@ -435,7 +435,7 @@ macro_rules! impl_ir_node {
             pub(crate) fn output_pin_specs_impl(&self) -> Vec<$crate::pin::OutputPinSpec> {
                 let spec = $crate::pin::OutputPinSpec::new(
                     "output",
-                    $crate::hir_graph::DynOutputNode::pin_type(self),
+                    $crate::hir_graph::DataOutputNode::data_type(self),
                 );
                 $(
                     let spec = spec.with_produces(vec![(::slots::MemberPath::root(), $produces(self))]);

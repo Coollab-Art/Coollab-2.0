@@ -1,7 +1,7 @@
-use crate::hir_graph::{DynOutputNode, HirNode};
+use crate::hir_graph::{DataOutputNode, HirNode};
 use crate::image::image_type_of;
 use crate::ir::impl_ir_node;
-use crate::pin::{InputPin, PinType, named_by_pin};
+use crate::pin::{InputPin, named_by_pin};
 use runtime::operations::prelude::*;
 use slots::Accepts;
 use slots::{ColorLosses, Encoding, LeafType, Produces, SlotType};
@@ -62,9 +62,9 @@ impl HirMipmapped {
     }
 }
 
-impl DynOutputNode for HirMipmapped {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(SlotType::Leaf(self.image_type.clone())).into()
+impl DataOutputNode for HirMipmapped {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Leaf(self.image_type.clone()))
     }
 }
 

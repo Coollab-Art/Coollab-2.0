@@ -1,6 +1,7 @@
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
+use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, StoredRead, ValueKey};
 
 /// A read of the value `read.key` of the simulation's value store, of the type its declaration
@@ -44,8 +45,8 @@ impl IntoIrNode for HirStoredReadDyn {
     }
 }
 
-impl DynOutputNode for HirStoredReadDyn {
-    fn pin_type(&self) -> PinType {
-        self.read.declaration.data_type.clone().into()
+impl DataOutputNode for HirStoredReadDyn {
+    fn data_type(&self) -> DataType {
+        self.read.declaration.data_type.clone()
     }
 }

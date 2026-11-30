@@ -1,8 +1,8 @@
 use crate::Callee;
 use crate::compile::BodySignature;
-use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::roles::forwarded_role_inputs;
 use runtime::operations::prelude::*;
 
@@ -62,9 +62,9 @@ impl HirMatchOption {
     }
 }
 
-impl DynOutputNode for HirMatchOption {
-    fn pin_type(&self) -> PinType {
-        self.output.clone().into()
+impl DataOutputNode for HirMatchOption {
+    fn data_type(&self) -> DataType {
+        self.output.clone()
     }
 }
 

@@ -1,6 +1,6 @@
-use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::Table;
 use utils::{OptionExt, Result, ResultExt};
@@ -30,7 +30,7 @@ impl HirParseCsv {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         // Each column in the encoding it is parsed into (`LeafType::column_encoding`).
         vec![
-            OutputPinSpec::new("output", self.pin_type()).with_part_produces(|column| {
+            OutputPinSpec::new("output", self.data_type()).with_part_produces(|column| {
                 column
                     .column_encoding()
                     .map_or(slots::Produces::AtRuntime, slots::Produces::Fixed)
@@ -65,9 +65,9 @@ fn csv_schema(table: &Table) -> Result<Vec<CsvColumn>> {
         .collect()
 }
 
-impl DynOutputNode for HirParseCsv {
-    fn pin_type(&self) -> PinType {
-        DataType::Slot(self.table.slot_type()).into()
+impl DataOutputNode for HirParseCsv {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(self.table.slot_type())
     }
 }
 
