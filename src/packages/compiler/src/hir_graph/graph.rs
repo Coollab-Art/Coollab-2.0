@@ -1,8 +1,9 @@
+use crate::gpu_helpers::HirBake;
 use crate::hir_graph::{AddressedOutputs, ErasedHirNode, ErasedOutputs, HirNode, TypedHirNode};
 use crate::ir::{HirConstantDyn, HirParameterDyn, HirStoredReadDyn, IrGraph};
 use crate::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
-    OutputPinSpec, OutputPins, PinType, StaticPinKind, TypedAtConstruction,
+    OutputPinSpec, OutputPins, PinType, StaticPinKind, TypedAtConstruction, baked_value_type,
 };
 use crate::roles::{RoleProducers, connect_role_inputs, role_input};
 use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};
@@ -11,7 +12,7 @@ use slots::EditingSpec;
 use slots::prelude::Value;
 use slots::{BoundTypes, InheritedRole, InputSlot, Role};
 use std::collections::HashMap;
-use utils::{Error, OptionExt, Result, ResultExt, internal_error};
+use utils::{Error, OptionExt, Result, internal_error};
 
 /// A graph of **unexpanded** HirNodes - atomic and composite mixed - that expands
 /// into an `IrGraph`. The frontend's editable form: `HirGraph` is itself a HirNode
@@ -40,9 +41,10 @@ pub struct HirGraph {
     /// The read of each entry of the value store `stored_read` added, and its
     /// declaration.
     stored_reads: HashMap<ValueKey, (OutputPin<TypedAtConstruction>, EntryDeclaration)>,
-    /// Why a HirNode's role pin could not be forwarded when it was added
-    /// (`add_node` returns no `Result`): the expansion reports it.
-    forwarding_error: Option<Error>,
+    /// Why a HirNode could not be added as it was - a role pin it could not forward, a
+    /// ValueFunction it reads as data it could not bake - (`add_node` returns no `Result`): the
+    /// expansion reports it.
+    adding_error: Option<Error>,
     /// Named outputs, each reading one child's output (in this graph's own
     /// address space).
     outputs: Vec<(String, OutputPin<TypedAtConstruction>)>,
@@ -81,13 +83,15 @@ impl HirGraph {
     ///
     /// Its pins playing an inherited role, left unplugged, are forwarded: the
     /// graph's caller fills them. Plug one before adding the HirNode to override
-    /// it.
+    /// it. A ValueFunction wired into one of its pins of data is baked into the image the pin
+    /// reads ([`Self::bake_functions_read_as_data`]).
     pub fn add_node<N>(&mut self, mut node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
     where
         N: TypedHirNode + Clone + 'static,
         N::Outputs: ErasedOutputs + AddressedOutputs<N>,
     {
         self.forward_roles(&mut node);
+        self.bake_functions_read_as_data(&mut node);
         let index = NodeIndex(self.nodes.len());
         let outputs = N::Outputs::at_address(index, &node);
         self.nodes.push(Box::new(node));
@@ -101,6 +105,7 @@ impl HirGraph {
     /// of what.
     pub fn add_erased_node(&mut self, mut node: Box<dyn ErasedHirNode>) -> OutputPins {
         self.forward_roles(node.as_mut());
+        self.bake_functions_read_as_data(node.as_mut());
         let index = NodeIndex(self.nodes.len());
         let outputs = OutputPins::of_node(index, &node);
         self.nodes.push(node);
@@ -327,10 +332,60 @@ impl HirGraph {
         // should declare its own render size, for the outputs it plugs them
         // into.
         let forwarded = connect_role_inputs(node, |role| Some(self.role_parameter(role)));
-        if let Err(error) = forwarded
-            && self.forwarding_error.is_none()
-        {
-            self.forwarding_error = Some(error);
+        if let Err(error) = forwarded {
+            self.keep_adding_error(
+                error.context("forwarding a node's role pin to the graph's parameter"),
+            );
+        }
+    }
+
+    /// Plugs each pin of data of `node` wired to a ValueFunction with a bake of it: stored data
+    /// is required there - an ISF's image input fed a shape - so the function is evaluated at
+    /// each pixel of an image of the render size, read as the pin reads images
+    /// (`HirBake::reading`: a shape drawn where a colour is read). `PinType::connects_into` lets
+    /// a ValueFunction into an image for that.
+    fn bake_functions_read_as_data(&mut self, node: &mut dyn InputPinGroup) {
+        for pin in node.input_pins_mut() {
+            // Only an image is baked from a ValueFunction (`PinType::connects_into`).
+            let (Some(from), PinType::Data(read)) = (pin.from(), pin.pin_type()) else {
+                continue;
+            };
+            if !read.is_image() {
+                continue;
+            }
+            let Some(PinType::ValueFunction(function)) = (self.nodes.get(from.node.0))
+                .and_then(|producer| producer.output_pin_specs().into_iter().nth(from.output))
+                .map(|spec| spec.pin_type)
+            else {
+                continue;
+            };
+            let baked = (baked_value_type(&function, &read))
+                .with_internal_context(|| {
+                    format!(
+                        "'{}' reads a {}, which it reads no image of",
+                        pin.name(),
+                        function.pin_type()
+                    )
+                })
+                .and_then(|value_type| HirBake::reading(&function, value_type))
+                .and_then(|mut bake| {
+                    bake.function
+                        .connect(OutputPin::new_typed(from, function.pin_type()))?;
+                    let baked = self.add_node(bake);
+                    pin.connect(baked)
+                });
+            if let Err(error) = baked {
+                self.keep_adding_error(
+                    error.context(format!("baking what '{}' reads", pin.name())),
+                );
+            }
+        }
+    }
+
+    /// The first error adding a HirNode met, which the expansion reports.
+    fn keep_adding_error(&mut self, error: Error) {
+        if self.adding_error.is_none() {
+            self.adding_error = Some(error);
         }
     }
 
@@ -446,11 +501,11 @@ impl TypedHirNode for HirGraph {
             parameters,
             role_parameters,
             parameter_nodes,
-            forwarding_error,
+            adding_error,
             ..
         } = self;
-        if let Some(error) = forwarding_error {
-            return Err(error).context("forwarding a node's role pin to the graph's parameter");
+        if let Some(error) = adding_error {
+            return Err(error);
         }
         let expanded = Self::expand_children(
             nodes,
@@ -498,6 +553,62 @@ mod tests {
             "the children land in the target graph"
         );
         assert!(codegen_blocking(&graph).is_ok());
+    }
+
+    /// A ValueFunction wired into an input requiring stored data is baked there: a shape drawn
+    /// where a colour image is read, a colour as it is. Unbaked, the function would reach the
+    /// codegen, which refuses it (`verify_value_functions_stay_in_their_unit`).
+    #[test]
+    fn a_function_read_as_an_image_is_baked_into_one() {
+        use crate::image::HirAddedImages;
+        use crate::ir::{HirValueFunction, ValueFunctionType};
+        use slots::{AlphaEncoding, Encoding, FloatWidth, Form};
+        let function = |wgsl: &str, encoding| {
+            HirValueFunction::new(
+                wgsl,
+                "main",
+                ValueFunctionType {
+                    encoding,
+                    form: Form::IMAGE,
+                },
+                vec![],
+            )
+            .unwrap()
+        };
+        let mut graph = HirGraph::new();
+        let disk = graph.add_node(function(
+            "fn main(p: vec2f) -> f32 { return length(p) - 0.5; }",
+            Encoding::SignedDistance(FloatWidth::F32),
+        ));
+        let red = graph.add_node(function(
+            "fn main(p: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
+            Encoding::linear_float_color(AlphaEncoding::Premultiplied),
+        ));
+        let added = {
+            let mut added = HirAddedImages::new();
+            added.a.connect(disk).unwrap();
+            added.b.connect(red).unwrap();
+            graph.add_node(added)
+        };
+        graph.set_output(added);
+        let compiled = crate::test_utils::compile_root_blocking(Box::new(graph));
+        assert!(compiled.is_ok(), "{:?}", compiled.err());
+    }
+
+    /// A function of a number is no image of colours: refused where it is wired, as a stored
+    /// image of numbers would be.
+    #[test]
+    fn a_function_into_an_image_of_another_value_type_is_refused() {
+        use crate::ir::ValueFunctionType;
+        use slots::{Encoding, FloatWidth, Form};
+        let numbers = ValueFunctionType {
+            encoding: Encoding::Number(FloatWidth::F32),
+            form: Form::IMAGE,
+        };
+        let mut colors = InputPin::new_typed("colors", DataType::COLOR_IMAGE);
+        let producer =
+            OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), numbers.pin_type());
+        assert!(colors.connect(producer).is_err());
     }
 
     /// A role parameter follows the positional ones even when declared

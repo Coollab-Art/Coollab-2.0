@@ -8,7 +8,7 @@ use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownValueType, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use scene_format::{SceneFormat, Scenes};
+use scene_format::{Placing, SceneFormat, Scenes};
 use slots::{
     InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, SlotId, SlotPath,
     SlotType, ValueType,
@@ -44,6 +44,10 @@ impl GraphScene {
 impl SceneFormat for GraphScene {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         Ok((self.interface.clone()?, Vec::new()))
+    }
+
+    fn placing(&self, _: &str) -> Result<Placing> {
+        Ok(Placing::Called)
     }
 
     async fn build_graph(

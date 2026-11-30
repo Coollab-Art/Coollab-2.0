@@ -18,8 +18,8 @@ use crate::declared_code::{DeclaredCode, read_declared_code};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, ValueFunctionType};
-use compiler::pin::InputPinGroup;
-use scene_format::{EntryMetadata, FileFormat, ReadBy, SceneFormat};
+use compiler::pin::{InputPin, InputPinGroup};
+use scene_format::{EntryMetadata, FileFormat, Placing, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::{
     AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredInput, DeclaredSpace, Form, InputSlot,
@@ -108,27 +108,49 @@ impl SceneFormat for BrickText {
         Ok((read_brick(&self.text)?.interface(), Vec::new()))
     }
 
-    /// Its function, each of its inputs forwarded as a parameter of the graph, its output the
-    /// graph's.
+    /// Inlined: it is a ValueFunction, spliced into the shader of what reads it.
+    fn placing(&self, scene_name: &str) -> Result<Placing> {
+        Ok(Placing::Inlined(read_brick(&self.text)?.graph(scene_name)?))
+    }
+
+    /// Its graph, as it is inlined ([`Brick::graph`]).
     async fn build_graph(
         &self,
         scene_name: &str,
         _: &BoundSlots,
         _: &TaskContext,
     ) -> Result<(HirGraph, Vec<Error>)> {
+        Ok((read_brick(&self.text)?.graph(scene_name)?, Vec::new()))
+    }
+}
+
+impl Brick {
+    /// Its function labelled `scene_name`, each of its inputs a parameter of the graph - edited
+    /// from the default it declares - its output the graph's.
+    pub fn graph(self, scene_name: &str) -> Result<HirGraph> {
         let Brick {
+            inputs,
             output,
             mut function,
             ..
-        } = read_brick(&self.text)?;
+        } = self;
         let mut graph = HirGraph::new();
         function.label = Some(scene_name.to_owned());
-        for pin in function.input_pins_mut() {
-            graph.forward_input(pin)?;
+        for BrickInput { slot, .. } in &inputs {
+            let pin = function.input_pin(slot.contract.id.as_str())?;
+            let mut declared = InputPin::new_typed(slot.contract.id.as_str(), pin.pin_type());
+            declared.label = slot.label.clone();
+            declared.description = slot.description.clone();
+            if let Some(default) = &slot.default {
+                declared.default = Some(default.clone());
+                declared.editing_spec = slot.editing_spec.clone();
+            }
+            graph.forward_input(&mut declared)?;
+            pin.connect(declared.require_producer()?)?;
         }
         let computed = graph.add_node(function);
         graph.add_output(output.contract.id.as_str(), computed);
-        Ok((graph, Vec::new()))
+        Ok(graph)
     }
 }
 

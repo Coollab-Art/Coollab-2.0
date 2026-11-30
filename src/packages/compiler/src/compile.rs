@@ -13,7 +13,7 @@ use runtime::operations::prelude::{
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
     ColorParts, ColorSpace, InheritedRole, LeafType, NormalizedWidth, Part, RadianceToColor,
-    SlotType,
+    SlotType, ValueType, ValueTypeStep,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
@@ -180,10 +180,18 @@ impl Rendered {
     /// a Bundle holding an image.
     fn of(name: &str, pin_type: &PinType) -> Result<Self> {
         match pin_type {
-            PinType::ValueFunction(function_type) => Ok(Rendered::Baked(Box::new(
-                HirBake::new(function_type.clone())
-                    .with_context(|| format!("rendering the output `{name}`"))?,
-            ))),
+            PinType::ValueFunction(function_type) => {
+                // A shape is shown drawn, as a colour.
+                let computed = function_type.encoding.value_type();
+                let shown = match ValueTypeStep::between(&computed, &ValueType::Color) {
+                    Some(ValueTypeStep::Drawn) => ValueType::Color,
+                    _ => computed,
+                };
+                Ok(Rendered::Baked(Box::new(
+                    HirBake::reading(function_type, shown)
+                        .with_context(|| format!("rendering the output `{name}`"))?,
+                )))
+            }
             // TODO(Slots) split a Bundle output by member and fit each image.
             PinType::Data(data_type) if holds_an_image_in_a_bundle(data_type) => Err(
                 unsupported_error!("rendering the Bundle output `{name}`, which holds an image"),

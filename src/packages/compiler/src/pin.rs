@@ -28,8 +28,8 @@ use runtime::operations::prelude::{
 };
 use slots::prelude::Value;
 use slots::{
-    Accepts, EditingSpec, Form, InheritedRole, LeafType, MemberPath, Produces, Role, SlotId,
-    SlotType, ValueType,
+    Accepts, EditingSpec, Form, InheritedRole, LeafType, MemberPath, Plug, PlugEnd, PlugTo,
+    Produces, Role, SlotId, SlotType, ValueType, ValueTypeStep, plug,
 };
 use std::fmt;
 use utils::{Error, OptionExt, Result, internal_error, list_by_similarity, user_error};
@@ -51,9 +51,10 @@ impl PinType {
     /// (`is_subtype_conversion`), an image of `Radiance` into one reading a `Color`
     /// (`is_radiance_image_into_color_image`), an integer into a count (`is_integer_into_count`).
     /// A single value into a ValueFunction likewise, as a single value of its ValueType, which
-    /// its consumer calls as a constant function. A ValueFunction into one of a supertype, an encoding
-    /// difference converted in the shader composing them, and never into data: where stored data
-    /// is required of one, the compiler inserts its bake explicitly (`compile_root`).
+    /// its consumer calls as a constant function. A ValueFunction into one it reaches
+    /// (`function_reaches`: a supertype, or a shape drawn as a colour), converted in the shader
+    /// composing them; and into an image, which the graph holding the reader bakes it into
+    /// (`HirGraph::add_node`), never into other data.
     pub fn connects_into(&self, expected: &PinType) -> bool {
         match (self, expected) {
             (PinType::Data(produced), PinType::Data(expected)) => {
@@ -62,7 +63,12 @@ impl PinType {
             (PinType::Data(produced), PinType::ValueFunction(expected)) => {
                 data_connects_into(produced, &value_called_as(expected))
             }
-            (PinType::ValueFunction(_), _) => self.plugs_into(expected),
+            (PinType::ValueFunction(produced), PinType::ValueFunction(expected)) => {
+                function_reaches(&produced.leaf_type(), &expected.leaf_type())
+            }
+            (PinType::ValueFunction(produced), PinType::Data(expected)) => {
+                baked_value_type(produced, expected).is_some()
+            }
         }
     }
 
@@ -110,6 +116,27 @@ impl PinType {
         self.as_data().and_then(DataType::as_slot)
     }
 
+    /// What a slot of it holds: its data's slot type, or the leaf a ValueFunction computes - a
+    /// shape is a `SignedDistance` image, as a wire between two UiNodes types it. `None` for
+    /// plumbing and any image.
+    pub fn slot_type(&self) -> Option<SlotType> {
+        match self {
+            PinType::Data(data_type) => data_type.as_slot().cloned(),
+            PinType::ValueFunction(function) => Some(SlotType::Leaf(function.leaf_type())),
+        }
+    }
+
+    /// The data of a single value of it, which a pin of it is edited as: its data, or a
+    /// ValueFunction's single value, which a uniform holds. `None` for a function of anything.
+    pub fn single_value_data(&self) -> Option<DataType> {
+        match self {
+            PinType::Data(data_type) => Some(data_type.clone()),
+            PinType::ValueFunction(function) => {
+                (function.form == Form::Value).then(|| value_called_as(function))
+            }
+        }
+    }
+
     /// `DataType::parts_with_encoding_choice`; none of a ValueFunction, whose values convert in
     /// its consumer's code, not on a wire.
     pub fn parts_with_encoding_choice(&self) -> Vec<MemberPath> {
@@ -133,6 +160,52 @@ fn value_called_as(function: &ValueFunctionType) -> DataType {
         &function.encoding,
         Form::Value,
     )))
+}
+
+/// Whether a ValueFunction computing `produced` is read as one of `expected` by its consumer's
+/// shader: as it is, a subtype, or converted by the step `slots::plug` offers between them
+/// without asking - a shape drawn as a colour (`ValueTypeStep::Drawn`, for a function of a
+/// position only).
+fn function_reaches(produced: &LeafType, expected: &LeafType) -> bool {
+    produced.is_subtype_of(expected) || is_drawn(produced, expected)
+}
+
+/// Whether `produced` reaches `expected` drawn: a shape read as a colour.
+fn is_drawn(produced: &LeafType, expected: &LeafType) -> bool {
+    let (from, to) = (
+        SlotType::Leaf(produced.clone()),
+        SlotType::Leaf(expected.clone()),
+    );
+    matches!(
+        plug(PlugEnd::new(&from), PlugTo::new(&to)),
+        Plug::Allowed(offer) if offer.value_type_step() == Some(ValueTypeStep::Drawn)
+    )
+}
+
+/// The ValueType of the image a pin of `data_type` reads a ValueFunction of `function` baked
+/// into: the function's own, for a pin reading images of it or of any ValueType, or a colour for
+/// a shape drawn into a pin reading colours. `None` where it is baked into nothing: a function of
+/// anything but one position, a pin of images of another ValueType or of other data.
+pub(crate) fn baked_value_type(
+    function: &ValueFunctionType,
+    data_type: &DataType,
+) -> Option<ValueType> {
+    let computed = function.leaf_type();
+    if !computed.is_image() {
+        return None;
+    }
+    match data_type {
+        DataType::AnyImage { .. } => Some(*computed.value_type()),
+        DataType::Slot(_) | DataType::Plumbing { .. } => {
+            let image = image_leaf_type(data_type)?;
+            let baked = if computed.value_type() == image.value_type() {
+                computed.is_subtype_of(image)
+            } else {
+                is_drawn(&computed, image)
+            };
+            baked.then_some(*image.value_type())
+        }
+    }
 }
 
 impl From<DataType> for PinType {
@@ -434,9 +507,9 @@ fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) 
 
 /// The type of what `producer` outputs, which a placement binds a generic
 /// input wired to it to (`slots::Interface::placement`): its pin's type, an
-/// image of the ValueType its HirNode declares.
+/// image of the ValueType its HirNode declares, or what a ValueFunction computes.
 pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<SlotType> {
-    producer.pin_type().as_slot().cloned()
+    producer.pin_type().slot_type()
 }
 
 /// The type of the image `producer` outputs, which a HirNode passing it
@@ -687,8 +760,8 @@ impl InputPin<TypedAtConstruction> {
     /// (`verify_declared_encodings`).
     pub fn new_typed(name: impl Into<String>, pin_type: impl Into<PinType>) -> Self {
         let pin_type = pin_type.into();
-        // None of a ValueFunction.
-        let (default, editing_spec) = (pin_type.as_data())
+        // None of a ValueFunction of anything.
+        let (default, editing_spec) = (pin_type.single_value_data().as_ref())
             .and_then(DataType::editable_default)
             .unzip();
         Self {
@@ -896,7 +969,7 @@ mod tests {
 
     /// The connection rule's four cases: data into data, a ValueFunction into one of a supertype
     /// whatever its encoding, a single value into a ValueFunction of its ValueType - as it is, or
-    /// converted from a subtype - and a ValueFunction never into data.
+    /// converted from a subtype - and a ValueFunction into data only as an image it is baked into.
     #[test]
     fn connects_into_takes_data_functions_and_single_values_as_functions() {
         use slots::{AlphaEncoding, Encoding, FloatWidth};
@@ -933,8 +1006,51 @@ mod tests {
         assert!(!data(DataType::NUMBER_BUFFER).connects_into(&number_image));
         assert!(!data(DataType::NUMBER_IMAGE).connects_into(&number_image));
 
-        assert!(!number_image.connects_into(&data(DataType::NUMBER_IMAGE)));
+        assert!(number_image.connects_into(&data(DataType::NUMBER_IMAGE)));
+        assert!(!number_image.plugs_into(&data(DataType::NUMBER_IMAGE)));
+        assert!(!number_image.connects_into(&data(DataType::NUMBER)));
+        assert!(!number_image.connects_into(&data(DataType::NUMBER_BUFFER)));
         assert!(!function(number, Form::Value).connects_into(&data(DataType::NUMBER)));
+    }
+
+    /// A shape reaches a colour drawn, as a function or once baked into an image; a single
+    /// distance, which no pixel spreads, is drawn into nothing.
+    #[test]
+    fn a_shape_connects_into_a_colour_drawn() {
+        use slots::{AlphaEncoding, Encoding, FloatWidth};
+        let function =
+            |encoding, form| PinType::ValueFunction(ValueFunctionType { encoding, form });
+        let distance = Encoding::SignedDistance(FloatWidth::F32);
+        let color = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
+        let shape = function(distance, Form::IMAGE);
+
+        assert!(shape.connects_into(&function(color, Form::IMAGE)));
+        assert!(!shape.plugs_into(&function(color, Form::IMAGE)));
+        assert!(shape.connects_into(&PinType::Data(DataType::COLOR_IMAGE)));
+        assert!(shape.connects_into(&PinType::Data(DataType::ANY_IMAGE)));
+        assert!(!shape.connects_into(&function(Encoding::Number(FloatWidth::F32), Form::IMAGE)));
+        assert!(!function(distance, Form::Value).connects_into(&function(color, Form::Value)));
+    }
+
+    /// A ValueFunction input taking a single value is edited as one, from its leaf's default; one
+    /// taking a function of a position has nothing to edit.
+    #[test]
+    fn a_function_input_of_a_single_value_has_an_editable_default() {
+        use slots::{Encoding, FloatWidth};
+        let number = |form| {
+            InputPin::new_typed(
+                "radius",
+                PinType::ValueFunction(ValueFunctionType {
+                    encoding: Encoding::Number(FloatWidth::F32),
+                    form,
+                }),
+            )
+        };
+        assert!(matches!(
+            number(Form::Value).default,
+            Some(Value::Number(_))
+        ));
+        assert!(number(Form::IMAGE).default.is_none());
     }
 
     /// A part that already declares what it accepts keeps it: a generic

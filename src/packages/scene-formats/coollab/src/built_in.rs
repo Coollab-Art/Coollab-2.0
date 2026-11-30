@@ -23,7 +23,7 @@ use compiler::hir_graph::{ErasedHirNode, HirGraph, HirNode};
 use compiler::image::{HirImagePixels, KeepPixelsBy};
 use compiler::particles::{HirParticleSprites, SpriteShape};
 use compiler::table::{HirAddColumns, HirFilterRows, HirKeepFirstRows, HirSortRows};
-use scene_format::{EntryMetadata, SceneFormat};
+use scene_format::{EntryMetadata, Placing, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::EditingSpec;
 use slots::prelude::{BoolValue, TextValue, Value};
@@ -257,6 +257,10 @@ impl BuiltInSource {
 impl SceneFormat for BuiltInSource {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         Ok((self.scene()?.interface()?, Vec::new()))
+    }
+
+    fn placing(&self, _: &str) -> Result<Placing> {
+        Ok(Placing::Called)
     }
 
     /// One parameter per input, each wired into the HirNode's input pin
@@ -820,7 +824,8 @@ mod tests {
                 .bind(|_| table.pin_type().as_slot().cloned())
                 .unwrap(),
         );
-        let (mut call, _) = scene.place(id, &bound, UpdateRate::EveryFrame).unwrap();
+        let (placed, _) = scene.place(id, &bound, UpdateRate::EveryFrame).unwrap();
+        let mut call = placed.into_call().unwrap();
         for input in interface
             .inputs
             .iter()

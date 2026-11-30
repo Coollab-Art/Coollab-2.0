@@ -1,4 +1,6 @@
-use super::function_shader::{FunctionShader, UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformValue};
+use super::function_shader::{
+    FunctionShader, UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformValue, read_as,
+};
 use super::{HirFullscreenPass, HirInitialColorAttachment, TextureReads, UniformFields};
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
@@ -8,7 +10,7 @@ use crate::wgsl_composer::ComposedShader;
 use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::texture_format_of;
 use slots::prelude::ColorValue;
-use slots::{Encoding, InheritedRole, Role, SlotType};
+use slots::{Encoding, InheritedRole, Role, SlotType, ValueType};
 use utils::{Result, unsupported_error};
 
 /// The uniform fields holding the image's size, in pixels.
@@ -50,6 +52,17 @@ impl HirBake {
             render_size: InputPin::new("render_size")
                 .with_role(Role::Inherited(InheritedRole::render_size())),
             function_type,
+        })
+    }
+
+    /// A bake of what a ValueFunction of `function` gives read as images of `value_type`: in its
+    /// own encoding when it computes that ValueType, else as the step between the two gives it
+    /// (`function_shader::read_as`: a shape drawn as a colour). Errs as [`Self::new`] does, and
+    /// on a ValueType no shader reads it as.
+    pub fn reading(function: &ValueFunctionType, value_type: ValueType) -> Result<Self> {
+        Self::new(ValueFunctionType {
+            encoding: read_as(&function.encoding, value_type)?,
+            form: function.form.clone(),
         })
     }
 
@@ -310,6 +323,55 @@ mod tests {
         assert!(compiled.is_ok(), "{:?}", compiled.err());
     }
 
+    /// A disk of radius 0.5: negative inside.
+    fn disk() -> HirValueFunction {
+        HirValueFunction::new(
+            "fn main(p: vec2f) -> f32 { return length(p) - 0.5; }",
+            "main",
+            of_a_position(Encoding::SignedDistance(FloatWidth::F32)),
+            vec![],
+        )
+        .unwrap()
+    }
+
+    /// Wired into a function reading a colour, a shape is drawn where it is composed.
+    #[test]
+    fn a_shape_read_as_a_colour_is_drawn() {
+        let mut graph = HirGraph::new();
+        let disk = graph.add_node(disk());
+        let darkened = {
+            let mut darken = HirValueFunction::new(
+                "fn main(p: vec2f) -> vec4f { return color(p) * 0.5; }",
+                "main",
+                of_a_position(COLOR),
+                vec![(SlotId::new("color").unwrap(), of_a_position(COLOR))],
+            )
+            .unwrap();
+            darken.input_pin("color").unwrap().connect(disk).unwrap();
+            graph.add_node(darken)
+        };
+        graph.set_output(darkened);
+        compiles(graph);
+    }
+
+    /// A shape at the root is shown drawn, as a colour.
+    #[test]
+    fn a_shape_at_the_root_is_drawn() {
+        let mut graph = HirGraph::new();
+        let disk = graph.add_node(disk());
+        graph.set_output(disk);
+        let spec = &graph.output_pin_specs()[0];
+        let rendered = crate::rendered_output_type(spec).unwrap();
+        assert_eq!(
+            rendered
+                .as_slot()
+                .and_then(SlotType::as_leaf)
+                .map(|leaf| *leaf.value_type()),
+            Some(ValueType::Color)
+        );
+        compiles(graph);
+    }
+
     #[test]
     fn a_root_function_of_no_position_is_refused() {
         let mut graph = HirGraph::new();
@@ -371,12 +433,13 @@ mod tests {
         assert!(map.input_pin("gradient").unwrap().connect(gradient).is_ok());
     }
 
+    /// Only an image is baked from it (`HirGraph::add_node`).
     #[test]
-    fn a_function_reaches_no_pin_of_stored_data() {
+    fn a_function_reaches_no_single_value_of_stored_data() {
         let mut graph = HirGraph::new();
         let colors = graph.add_node(color_map());
-        let mut image = InputPin::new_typed("image", DataType::COLOR_IMAGE);
-        assert!(image.connect(colors).is_err());
+        let mut color = InputPin::new_typed("color", DataType::COLOR);
+        assert!(color.connect(colors).is_err());
     }
 
     #[test]

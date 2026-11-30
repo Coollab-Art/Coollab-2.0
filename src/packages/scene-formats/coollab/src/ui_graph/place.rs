@@ -9,16 +9,19 @@ use crate::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene,
     UiNodeKind, VALUE_INPUT, own_ui_node_value_key,
 };
+use compiler::gpu_helpers::HirBake;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirConstant, HirForEachRow};
-use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
+use compiler::pin::{
+    InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
+};
 use compiler::{BoundFunction, BoundSlots, convert_implicitly};
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
-use scene_format::{SceneId, Scenes};
+use scene_format::{Placed, SceneId, Scenes};
 use slots::{Accepts, BoundTypes, Interface, Placement, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use utils::{Error, OptionExt, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
 
 /// One scene's UiNodes being lowered: what placing any of them reads - the scene, where it is,
 /// what its Input UiNodes give - and the outputs of those placed so far. One per scene lowered,
@@ -236,6 +239,17 @@ impl<'a> SceneLowering<'a> {
             accepts,
         };
         let (mut producer, warning) = converted_producer(graph, wire, &target, &path)?;
+        // A graph's output crosses into its caller, which no ValueFunction does: one wired into
+        // an image Output is baked into it, as an input requiring stored data bakes it (a shape
+        // drawn).
+        if let (PinType::ValueFunction(function), Some(leaf)) =
+            (producer.pin_type(), output.slot_type.as_leaf())
+            && leaf.is_image()
+        {
+            let mut bake = HirBake::reading(&function, *leaf.value_type())?;
+            bake.function.connect(producer)?;
+            producer = graph.add_node(bake);
+        }
         // A value of a subtype plugs as it is, the compiler converting it where
         // an input reads it: none reads a graph's output, so it is converted
         // here, to the type the output declares. An image of a subtype is
@@ -283,20 +297,39 @@ impl<'a> SceneLowering<'a> {
         let update_rate = ui_node
             .update_rate
             .map(|rate| graph.add_node(HirConstant::new(rate.clone())));
-        let (mut node, mut warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
-        node.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
-        if let Some(implicit) = implicit {
-            node.input_pin(implicit.id.as_str())?
-                .connect(implicit.producer)?;
-        }
+        let (placed, mut warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
         let wiring = NodeWires::new(self, ui_node, interface, &wired);
-        let outputs = if placement.is_per_row() {
-            let mut node = HirForEachRow::new(node, &placement.rows_read)?;
-            warnings.extend(connect_and_plug(graph, &mut node, &wiring)?);
-            node.add_split(graph)?
-        } else {
-            warnings.extend(connect_and_plug(graph, &mut node, &wiring)?);
-            graph.add_node(node)
+        let outputs = match placed {
+            Placed::Call(mut call) => {
+                call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
+                if let Some(implicit) = implicit {
+                    call.input_pin(implicit.id.as_str())?
+                        .connect(implicit.producer)?;
+                }
+                if placement.is_per_row() {
+                    let mut call = HirForEachRow::new(call, &placement.rows_read)?;
+                    warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
+                    call.add_split(graph)?
+                } else {
+                    warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
+                    graph.add_node(call)
+                }
+            }
+            Placed::Inlined(mut inlined) => {
+                if placement.is_per_row() {
+                    return Err(unsupported_error!(
+                        "applying '{}' to each row of a Table",
+                        scene.name()
+                    ));
+                }
+                if let Some(implicit) = implicit {
+                    inlined
+                        .input_pin(implicit.id.as_str())?
+                        .connect(implicit.producer)?;
+                }
+                warnings.extend(connect_and_plug(graph, &mut inlined, &wiring)?);
+                graph.add_node(inlined)
+            }
         };
         Ok((outputs, warnings))
     }
@@ -316,7 +349,7 @@ impl<'a> SceneLowering<'a> {
         let implicit_type = match implicit {
             Some(implicit) => Some((
                 implicit.id,
-                (implicit.producer.pin_type().as_slot().cloned())
+                (implicit.producer.pin_type().slot_type())
                     .internal_context("an implicit input fed no slot type")?,
             )),
             None => None,
@@ -384,7 +417,9 @@ fn picked_functions(
             .fit(picked_interface, bound_types)
             .with_context(|| format!("{} does not fit it", picked_as()))
             .fix("pick another scene in its dropdown")?;
-        let callee = scene.callee_for(&BoundSlots::default());
+        let callee = (scene.callee_for(&BoundSlots::default()))
+            .with_context(picked_as)
+            .fix("pick another scene in its dropdown")?;
         let function = BoundFunction::new(picked_interface.clone(), callee)?;
         functions.insert(slot.id.clone(), function);
     }

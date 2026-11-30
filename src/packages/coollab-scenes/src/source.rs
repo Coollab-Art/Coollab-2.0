@@ -12,7 +12,7 @@ use coollab_formats::{BuiltInSource, EntryKind, ParticleRuleText};
 use image_file::ImageSource;
 use isf::IsfSource;
 use scene_format::{
-    EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat, has_one_of_extensions,
+    EntryMetadata, FileFormat, FileOnDisk, Placing, ReadBy, SceneFormat, has_one_of_extensions,
 };
 use serde::{Deserialize, Serialize};
 use slots::Interface;
@@ -304,6 +304,15 @@ impl SceneFormat for SceneCopySource<FileOnDisk> {
             SceneCopySource::Image(image) => image.interface(),
             SceneCopySource::Table(table) => table.interface(),
             SceneCopySource::BuiltIn(built_in) => built_in.interface(),
+        }
+    }
+
+    fn placing(&self, scene_name: &str) -> Result<Placing> {
+        match self {
+            SceneCopySource::Isf(isf) => isf.placing(scene_name),
+            SceneCopySource::Image(image) => image.placing(scene_name),
+            SceneCopySource::Table(table) => table.placing(scene_name),
+            SceneCopySource::BuiltIn(built_in) => built_in.placing(scene_name),
         }
     }
 

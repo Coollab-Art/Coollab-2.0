@@ -67,9 +67,10 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedHirNode>> {
         isf,
     );
     // Labelled after the file.
-    let (mut node, _) = scene
+    let (placed, _) = scene
         .place(isf_stem, &BoundSlots::default(), UpdateRate::EveryFrame)
         .context("Loading failed")?;
+    let mut node = placed.into_call()?;
 
     let interface = scene.interface()?;
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {

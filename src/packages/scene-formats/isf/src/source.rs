@@ -8,7 +8,7 @@ use crate::parse_isf;
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use runtime::operations::image_file_extensions;
-use scene_format::{EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
+use scene_format::{EntryMetadata, FileFormat, FileOnDisk, Placing, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
@@ -161,6 +161,10 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         let isf = parse_isf(&self.fragment)?;
         let stages = ParsedStages::parse(isf.code, self.vertex.as_deref())?;
         Ok((interface_of(&isf, &stages.variables_read)?.0, isf.warnings))
+    }
+
+    fn placing(&self, _: &str) -> Result<Placing> {
+        Ok(Placing::Called)
     }
 
     /// `scene_name` labels its passes. Its `PERSISTENT` buffers' states are

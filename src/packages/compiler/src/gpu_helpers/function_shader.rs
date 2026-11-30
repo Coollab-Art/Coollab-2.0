@@ -7,7 +7,7 @@ use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{ComposedShader, PartFunction, WgslComposer, WrittenNames};
 use runtime::gpu::encoding_conversion::EncodingConversion;
 use runtime::gpu::texel_conversion::encoding_conversion_wgsl;
-use slots::{Encoding, Form};
+use slots::{AlphaEncoding, Encoding, Form, ValueType, ValueTypeStep};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, unsupported_error};
 
@@ -55,8 +55,9 @@ enum Called<'a> {
 }
 
 impl<'a> FunctionShader<'a> {
-    /// What is wired into `pin`, called as `read`: a ValueFunction, converted to its encoding
-    /// where it computes another, or a single value, called as a constant function of it.
+    /// What is wired into `pin`, called as `read`: a ValueFunction, converted to its ValueType
+    /// and its encoding where it computes others (`read_as`: a shape drawn), or a single value,
+    /// called as a constant function of it.
     pub(crate) fn of(
         graph: &'a IrGraph,
         pin: &InputPin<TypedAtConstruction>,
@@ -239,11 +240,12 @@ fn add_part(
                     .add_part(&wrapper, &[("computed", main)])?
                     .function("constant")?
             };
-            if computed.encoding == read.encoding {
+            let (called, encoding) = read_as_value_type(composer, called, computed.encoding, read)?;
+            if encoding == read.encoding {
                 return Ok(called);
             }
             let converted = conversion_wgsl(
-                &computed.encoding,
+                &encoding,
                 &read.encoding,
                 &format!("computed({})", read.arguments()?),
             )?;
@@ -260,6 +262,57 @@ fn add_part(
             composer.add_part(&constant, &[])?.function("constant")
         }
     }
+}
+
+/// The encoding a shape drawn is computed in: white inside, transparent outside.
+const DRAWN: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
+
+/// The encoding a ValueFunction computing `computed` gives once read as a `value_type`, which is
+/// then converted to the encoding it is read in: its own when of that ValueType - or of a colour
+/// ValueType read as another, which its encoding conversion shows as one - else the one the step
+/// between the two ValueTypes gives (`ValueTypeStep::between`): [`DRAWN`] for a shape drawn. Errs
+/// on a step no shader takes.
+pub(crate) fn read_as(computed: &Encoding, value_type: ValueType) -> Result<Encoding> {
+    let from = computed.value_type();
+    if from == value_type || (from.is_color() && value_type.is_color()) {
+        return Ok(*computed);
+    }
+    match ValueTypeStep::between(&from, &value_type) {
+        Some(ValueTypeStep::Drawn) => Ok(DRAWN),
+        step => Err(unsupported_error!(
+            "reading a function computing a {} as one computing a {}, through {step:?}",
+            from.label(),
+            value_type.label()
+        )),
+    }
+}
+
+/// `called`, computing `computed`, read as a value of `read`'s ValueType ([`read_as`]): the part
+/// reading it so, a shape drawn antialiased over one pixel, and the encoding it gives.
+fn read_as_value_type(
+    composer: &mut WgslComposer,
+    called: PartFunction,
+    computed: Encoding,
+    read: &ValueFunctionType,
+) -> Result<(PartFunction, Encoding)> {
+    let encoding = read_as(&computed, read.encoding.value_type())?;
+    if encoding == computed {
+        return Ok((called, computed));
+    }
+    let drawn_type = ValueFunctionType {
+        encoding,
+        form: read.form.clone(),
+    };
+    // `fwidth`: how far the distance moves over one pixel, the width of its edge.
+    let coverage = "fn coverage(distance: f32) -> f32 { return clamp(0.5 - distance / max(fwidth(distance), 1e-6), 0.0, 1.0); }";
+    let drawn = drawn_type.wgsl_function_returning(
+        "drawn",
+        &format!("vec4f(coverage(computed({})))", read.arguments()?),
+    )?;
+    let drawn = composer
+        .add_part(&format!("{coverage}\n{drawn}"), &[("computed", called)])?
+        .function("drawn")?;
+    Ok((drawn, encoding))
 }
 
 /// `expression`, a value of `from`, as one of `to`: in the same WGSL type, a change of width

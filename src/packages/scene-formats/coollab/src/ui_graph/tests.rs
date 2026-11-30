@@ -443,6 +443,7 @@ fn a_scene_compiles_once_across_builds() {
         let scene = scenes.get(GENERATOR_ID).unwrap();
         scene
             .callee_for(&BoundSlots::default())
+            .unwrap()
             .compiled()
             .unwrap()
             .executable
@@ -583,7 +584,7 @@ mod scenes_of_numbers {
     use runtime::operations::prelude::DataType;
     use runtime::operations::prelude::{DataFunction, OpIndex, Operand, Operation};
     use runtime::operations::{OpCall, OpConvert, OpForEachRow, RowArgument};
-    use scene_format::SceneFormat;
+    use scene_format::{Placing, SceneFormat};
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
         Accepts, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot, InputSlotContract,
@@ -700,6 +701,10 @@ mod scenes_of_numbers {
                 },
             };
             Ok((interface, Vec::new()))
+        }
+
+        fn placing(&self, _: &str) -> Result<Placing> {
+            Ok(Placing::Called)
         }
 
         async fn build_graph(
@@ -909,7 +914,8 @@ mod scenes_of_numbers {
             let callee = scenes
                 .get(picked)
                 .unwrap()
-                .callee_for(&BoundSlots::default());
+                .callee_for(&BoundSlots::default())
+                .unwrap();
             assert!(callee.compiled().is_ok(), "{picked}");
         }
     }
@@ -1670,7 +1676,8 @@ mod scenes_of_numbers {
             let compiled = scenes
                 .get(CHILD_ID)
                 .unwrap()
-                .callee_for(&BoundSlots::default());
+                .callee_for(&BoundSlots::default())
+                .unwrap();
             let child_executable = &compiled.compiled().unwrap().executable;
             let (_, takes_number) =
                 call_labelled(child_executable.entry_function(), "takes number");
@@ -2218,5 +2225,134 @@ mod scenes_of_numbers {
             };
             compile_against(&filtered, &scenes).unwrap();
         }
+    }
+}
+
+/// Bricks, placed inlined: each a ValueFunction spliced into the shader of what reads it.
+mod bricks {
+    use super::*;
+    use crate::{BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration};
+    use runtime::operations::prelude::Operation;
+
+    const DISK_ID: SceneId = SceneId::from_raw(30);
+    const OUTLINE_ID: SceneId = SceneId::from_raw(31);
+
+    const DISK: &str = r#"
+```json5
+{
+    inputs: [{id: "radius", type: {kind: "Number"}, default: 0.5}],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: "SignedDistance"}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - radius();
+}
+```
+"#;
+
+    const OUTLINE: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "shape", type: {kind: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}},
+        {id: "thickness", type: {kind: "Number"}, default: 0.05},
+    ],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: "SignedDistance"}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return abs(shape(p)) - thickness();
+}
+```
+"#;
+
+    /// The ISFs, a Disk and an Outline.
+    fn brick_scenes() -> Scenes {
+        let mut scenes = scenes();
+        for (id, name, text) in [(DISK_ID, "Disk", DISK), (OUTLINE_ID, "Outline", OUTLINE)] {
+            scenes.insert_keeping_compiles(Scene::from_source(
+                id,
+                name,
+                SceneHashes::of_whole_source(0),
+                BrickText {
+                    text: text.to_owned(),
+                },
+            ));
+        }
+        scenes
+    }
+
+    /// Whether the entry function calls a scene.
+    fn calls_a_scene(executable: &Executable) -> bool {
+        (executable.entry_function().code.operations.iter())
+            .any(|operation| matches!(operation, Operation::Call(_)))
+    }
+
+    /// A shape wired into a Brick reading one is spliced into its code; each unwired value
+    /// input is read from the value store, a uniform: editing it never recompiles.
+    #[test]
+    fn a_shape_into_a_brick_reading_one_is_inlined() {
+        let (disk, outline) = (ui_node(DISK_ID, "disk"), ui_node(OUTLINE_ID, "outline"));
+        let previewed = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![disk.clone(), outline.clone()],
+                connections: vec![connection(0, "main", 1, "shape")],
+            },
+            shown: UiNodeIndex(1),
+        };
+        let executable = compile_against(&previewed, &brick_scenes()).unwrap();
+        assert!(!calls_a_scene(&executable));
+        let mut read = unwired_inputs_read(&executable);
+        read.sort();
+        let mut expected = vec![
+            (disk.id, "radius".to_owned()),
+            (outline.id, "thickness".to_owned()),
+        ];
+        expected.sort();
+        assert_eq!(read, expected);
+    }
+
+    /// An ISF reads a stored image: the shape is baked into one, drawn as a colour.
+    #[test]
+    fn a_shape_into_an_isf_image_input_is_baked() {
+        let previewed = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![ui_node(DISK_ID, "disk"), ui_node(POST_ID, "post")],
+                connections: vec![connection(0, "main", 1, "input_image")],
+            },
+            shown: UiNodeIndex(1),
+        };
+        compile_against(&previewed, &brick_scenes()).unwrap();
+    }
+
+    /// A graph's output crosses into its caller: a shape wired into an image Output is baked.
+    #[test]
+    fn a_shape_into_an_image_output_is_baked() {
+        let output = OutputDeclaration {
+            id: SlotId::new("image").unwrap(),
+            label: "image".to_owned(),
+            slot_type: SlotType::image(slots::ValueType::Color),
+            archetype_part: None,
+        };
+        let previewed = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![
+                    ui_node(DISK_ID, "disk"),
+                    ui_node_of(UiNodeKind::Output(output), "image output"),
+                ],
+                connections: vec![connection(0, "main", 1, GRAPH_UI_NODE_PIN)],
+            },
+            shown: UiNodeIndex(1),
+        };
+        compile_against(&previewed, &brick_scenes()).unwrap();
     }
 }

@@ -106,7 +106,7 @@ fn connect_inputs(
         let Some(slot_type) = node
             .input_pin(input.slot.as_str())
             .ok()
-            .and_then(|pin| pin.pin_type().as_slot().cloned())
+            .and_then(|pin| pin.pin_type().slot_type())
         else {
             if !wired.keys().any(|path| path.is_at_or_within(&input)) {
                 continue; // Only split: nothing to move.
@@ -230,10 +230,9 @@ pub(super) fn converted_producer(
     path: &SlotPath,
 ) -> Result<(OutputPin<TypedAtConstruction>, Option<Error>)> {
     let unchanged = Ok((wire.producer.clone(), None));
-    let (Some(from_type), SlotType::Leaf(to_leaf)) = (
-        wire.producer.pin_type().as_slot().cloned(),
-        target.slot_type,
-    ) else {
+    let (Some(from_type), SlotType::Leaf(to_leaf)) =
+        (wire.producer.pin_type().slot_type(), target.slot_type)
+    else {
         return unchanged;
     };
     // A column read row by row; or one plugged as it is, which is all

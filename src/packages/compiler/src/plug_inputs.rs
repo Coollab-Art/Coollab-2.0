@@ -20,7 +20,7 @@ use crate::ir::HirConstantDyn;
 use crate::pin::{InputPinGroup, IntoOutputPin};
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, ValueKey};
-use utils::{Result, ResultExt};
+use utils::{OptionExt, Result};
 
 /// Plug every still-unwired value input of `node` with a read of the entry
 /// `key_of` gives for the pin's name, `graph`'s ([`HirGraph::stored_read`]) -
@@ -42,9 +42,15 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
         let Some(default) = pin.default_value() else {
             continue;
         };
+        // A ValueFunction input of a single value reads it as a constant function of it: one
+        // uniform, so editing it never recompiles.
         let declaration = EntryDeclaration {
-            data_type: (pin.pin_type().into_data_type())
-                .with_context(|| format!("storing the value of the input '{}'", pin.name()))?,
+            data_type: (pin.pin_type().single_value_data()).with_internal_context(|| {
+                format!(
+                    "storing the value of the input '{}', a function of something",
+                    pin.name()
+                )
+            })?,
             label: pin.label().to_owned(),
             default: default.clone(),
         };
@@ -121,7 +127,7 @@ mod tests {
     use runtime::operations::prelude::{DataType, DtyColorImage};
     use runtime::{NodeId, SceneId, StoredRead};
     use slots::prelude::*;
-    use slots::{SlotId, SlotPath};
+    use slots::{Encoding, FloatWidth, Form, SlotId, SlotPath};
 
     /// Each pin's own entry, as a UiNode's unwired input is keyed.
     fn key_of(pin: &str) -> Result<ValueKey> {
@@ -189,6 +195,37 @@ mod tests {
         let read = &declared_reads(parent)[0];
         assert_eq!(read.declaration.label, "threshold"); // label falls back to the name
         assert!(matches!(read.declaration.default, Value::Number(..)));
+    }
+
+    /// A ValueFunction input of a single value reads its value from the store, as the single
+    /// value it is: a uniform, so editing it never recompiles. One of a function of a position
+    /// has no value to edit.
+    #[test]
+    fn a_function_input_of_a_single_value_gets_a_read_of_its_value() {
+        use crate::ir::ValueFunctionType;
+        let number = |form| {
+            ValueFunctionType {
+                encoding: Encoding::Number(FloatWidth::F32),
+                form,
+            }
+            .pin_type()
+        };
+        let mut node = node_with_ports([
+            InputPin::new_typed("radius", number(Form::Value)),
+            InputPin::new_typed("shape", number(Form::IMAGE)),
+        ]);
+
+        let mut parent = HirGraph::new();
+        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
+
+        let plugged: Vec<bool> = (node.input_pins().iter())
+            .map(|pin| pin.from().is_some())
+            .collect();
+        assert_eq!(plugged, [true, false]);
+        assert_eq!(
+            declared_reads(parent)[0].declaration.data_type,
+            DataType::NUMBER
+        );
     }
 
     /// A bare `DataType::ENUM` pin has no options (its domain is unknowable from

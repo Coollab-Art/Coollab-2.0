@@ -1,6 +1,7 @@
 //! Coollab's own scene formats, each test building a [`Project`] as the
 //! editor holds it (`268-Coollab-Format Snapshot Tests.md`).
 
+mod bricks;
 mod built_in;
 mod graph;
 mod particles;
@@ -15,6 +16,7 @@ use utils::ResultExt;
 
 pub fn tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
+    all.extend(bricks::tests());
     all.extend(built_in::tests());
     all.extend(graph::tests());
     all.extend(particles::tests());
