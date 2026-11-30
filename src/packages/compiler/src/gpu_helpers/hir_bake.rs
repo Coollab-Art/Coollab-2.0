@@ -272,9 +272,9 @@ mod tests {
         assert!(compiled.is_ok(), "{:?}", compiled.err());
     }
 
-    /// Plugged as a subtype, but what it computes is not converted yet.
+    /// A colour with straight alpha read by a function of premultiplied ones.
     #[test]
-    fn a_function_computing_another_encoding_than_its_caller_reads_is_refused() {
+    fn a_function_computing_another_encoding_than_its_caller_reads_is_converted() {
         let mut graph = HirGraph::new();
         let straight = graph.add_node(
             HirValueFunction::new(
@@ -299,7 +299,8 @@ mod tests {
             graph.add_node(darken)
         };
         graph.set_output(darkened);
-        assert!(compile_root_blocking(Box::new(graph)).is_err());
+        let compiled = compile_root_blocking(Box::new(graph));
+        assert!(compiled.is_ok(), "{:?}", compiled.err());
     }
 
     #[test]

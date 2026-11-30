@@ -58,6 +58,14 @@ impl ValueFunctionType {
         ))
     }
 
+    /// Its arguments, as a function of `wgsl_function_returning` names them, passed on.
+    pub(crate) fn arguments(&self) -> Result<String> {
+        Ok((0..self.parameter_wgsl_types()?.len())
+            .map(|index| format!("argument_{index}"))
+            .collect::<Vec<_>>()
+            .join(", "))
+    }
+
     fn parameter_wgsl_types(&self) -> Result<Vec<&'static str>> {
         match &self.form {
             Form::Value => Ok(Vec::new()),

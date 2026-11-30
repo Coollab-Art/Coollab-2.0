@@ -5,6 +5,8 @@ use crate::ir::{HirValueFunction, IrGraph, IrNode, ValueFunctionType, output_spe
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::{ComposedShader, PartFunction, WgslComposer, WrittenNames};
+use runtime::gpu::encoding_conversion::EncodingConversion;
+use runtime::gpu::texel_conversion::encoding_conversion_wgsl;
 use runtime::operations::prelude::DataType;
 use slots::{Encoding, Form};
 use std::collections::HashMap;
@@ -111,7 +113,7 @@ impl<'a> FunctionShader<'a> {
                 wgsl_type_of(&value.encoding)?
             ));
         }
-        let prelude = if members.is_empty() {
+        let mut prelude = if members.is_empty() {
             String::new()
         } else {
             format!(
@@ -119,6 +121,8 @@ impl<'a> FunctionShader<'a> {
                 members.join(", ")
             )
         };
+        // What converting a value between encodings calls; compacted away when nothing does.
+        prelude += &encoding_conversion_wgsl();
         let mut composer = WgslComposer::new(&prelude)?;
         // Each one's callees come before it, so their parts are already added.
         let mut parts = Vec::with_capacity(self.calls.len());
@@ -178,15 +182,6 @@ impl<'a> Calls<'a> {
         }
         let called = match wired_into(self.graph, pin)? {
             Wired::Code(function) => {
-                let computed = function.computed_type().encoding;
-                // TODO(Compiler) convert what a ValueFunction computes into what its caller reads.
-                if computed != read.encoding {
-                    return Err(unsupported_error!(
-                        "calling a ValueFunction computing a {computed:?} from `{}`, which reads a {:?}",
-                        pin.name,
-                        read.encoding
-                    ));
-                }
                 let bound_functions = (function.inputs.iter())
                     .map(|input| Ok((input.pin.name.clone(), self.call(&input.pin, &input.reads)?)))
                     .collect::<Result<_>>()?;
@@ -250,23 +245,49 @@ fn add_part(
                 .function("main")?;
             let computed = function.computed_type();
             // A constant one called as a function ignores its arguments.
-            if computed.form != Form::Value || read.form == Form::Value {
-                return Ok(main);
+            let called = if computed.form != Form::Value || read.form == Form::Value {
+                main
+            } else {
+                let wrapper = ValueFunctionType {
+                    encoding: computed.encoding,
+                    form: read.form.clone(),
+                }
+                .wgsl_function_returning("constant", "computed()")?;
+                composer
+                    .add_part(&wrapper, &[("computed", main)])?
+                    .function("constant")?
+            };
+            if computed.encoding == read.encoding {
+                return Ok(called);
             }
-            let wrapper = ValueFunctionType {
-                encoding: computed.encoding,
-                form: read.form.clone(),
-            }
-            .wgsl_function_returning("constant", "computed()")?;
+            let converted = conversion_wgsl(
+                &computed.encoding,
+                &read.encoding,
+                &format!("computed({})", read.arguments()?),
+            )?;
             composer
-                .add_part(&wrapper, &[("computed", main)])?
-                .function("constant")
+                .add_part(
+                    &read.wgsl_function_returning("converted", &converted)?,
+                    &[("computed", called)],
+                )?
+                .function("converted")
         }
         Called::Constant { field, read } => {
             let constant =
                 read.wgsl_function_returning("constant", &format!("{UNIFORM_VARIABLE}.{field}"))?;
             composer.add_part(&constant, &[])?.function("constant")
         }
+    }
+}
+
+/// `expression`, a value of `from`, as one of `to`: in the same WGSL type, a change of width
+/// alone is none in a shader.
+fn conversion_wgsl(from: &Encoding, to: &Encoding, expression: &str) -> Result<String> {
+    match EncodingConversion::between(from, to)? {
+        EncodingConversion::Components if wgsl_type_of(from)? == wgsl_type_of(to)? => {
+            Ok(expression.to_owned())
+        }
+        conversion => conversion.wgsl(expression),
     }
 }
 
