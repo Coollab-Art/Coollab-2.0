@@ -29,16 +29,6 @@ impl Storage {
             )),
         }
     }
-
-    /// The form whose values this stores.
-    pub fn form(self) -> Form {
-        match self {
-            Storage::Value => Form::Value,
-            Storage::Image => Form::IMAGE,
-            Storage::Volume => Form::VOLUME,
-            Storage::Buffer => Form::List,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -48,13 +38,13 @@ mod tests {
 
     #[test]
     fn only_a_function_of_one_position_is_stored() {
-        for storage in [
-            Storage::Value,
-            Storage::Image,
-            Storage::Volume,
-            Storage::Buffer,
+        for (form, storage) in [
+            (Form::Value, Storage::Value),
+            (Form::IMAGE, Storage::Image),
+            (Form::VOLUME, Storage::Volume),
+            (Form::List, Storage::Buffer),
         ] {
-            let leaf = LeafType::of(ValueType::Number, storage.form());
+            let leaf = LeafType::of(ValueType::Number, form);
             assert_eq!(Storage::of(&leaf).unwrap(), storage);
         }
         let function_of = |parameters: &[ValueType]| {

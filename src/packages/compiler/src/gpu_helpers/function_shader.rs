@@ -18,13 +18,18 @@ pub(crate) const UNIFORM_VARIABLE: &str = "inputs";
 /// A ValueFunction wired into a consumer's pin, and every one it calls, resolved in the graph
 /// they expanded into.
 pub(crate) struct FunctionShader<'a> {
-    root: Called<'a>,
+    /// Each one called, after those it calls: once per producer and type it is read as, however
+    /// many call it.
+    calls: Vec<Called<'a>>,
+    /// The root's index in `calls`.
+    root: usize,
+    /// What the root computes.
+    encoding: Encoding,
     uniform_values: Vec<UniformValue>,
 }
 
 /// A single value wired where a function is called: a constant function of it, its value a field
 /// of the uniform block.
-#[derive(Clone)]
 pub(crate) struct UniformValue {
     /// Its field, as the prelude declares it.
     pub(crate) field: String,
@@ -36,8 +41,8 @@ pub(crate) struct UniformValue {
 enum Called<'a> {
     Code {
         function: &'a HirValueFunction,
-        /// Each input's id, and what is wired into it.
-        bound_functions: Vec<(String, Called<'a>)>,
+        /// Each input's id, and the index of what is wired into it in `FunctionShader::calls`.
+        bound_functions: Vec<(String, usize)>,
         /// The type its caller reads it as, which differs from what it computes only when a
         /// single value is called as a function, whose arguments it then ignores.
         read: ValueFunctionType,
@@ -50,14 +55,6 @@ enum Called<'a> {
     },
 }
 
-impl Called<'_> {
-    fn read(&self) -> &ValueFunctionType {
-        match self {
-            Called::Code { read, .. } | Called::Constant { read, .. } => read,
-        }
-    }
-}
-
 impl<'a> FunctionShader<'a> {
     /// What is wired into `pin`, called as a function of `form`: a ValueFunction, or a single
     /// value, called as a constant function of it, read in the encoding `constant_encoding` gives.
@@ -67,46 +64,43 @@ impl<'a> FunctionShader<'a> {
         form: &Form,
         constant_encoding: impl FnOnce() -> Result<Encoding>,
     ) -> Result<Self> {
-        let mut uniforms = Uniforms::default();
-        let root = match wired_into(graph, pin)? {
-            Wired::Code(function) => {
-                let read = ValueFunctionType {
-                    encoding: function.computed_type().encoding,
-                    form: form.clone(),
-                };
-                code_tree(graph, function, read, &mut uniforms)?
-            }
-            Wired::Value(producer) => {
-                let read = ValueFunctionType {
-                    encoding: constant_encoding()?,
-                    form: form.clone(),
-                };
-                uniforms.constant(producer, read)
-            }
+        let encoding = match wired_into(graph, pin)? {
+            Wired::Code(function) => function.computed_type().encoding,
+            Wired::Value(_) => constant_encoding()?,
         };
+        let read = ValueFunctionType {
+            encoding,
+            form: form.clone(),
+        };
+        let mut calls = Calls {
+            graph,
+            calls: Vec::new(),
+            resolved: HashMap::new(),
+            uniform_values: Vec::new(),
+        };
+        let root = calls.call(pin, &read)?;
         Ok(Self {
+            calls: calls.calls,
             root,
-            uniform_values: uniforms.values,
+            encoding,
+            uniform_values: calls.uniform_values,
         })
     }
 
     /// The encoding its root computes.
     pub(crate) fn encoding(&self) -> Encoding {
-        self.root.read().encoding
-    }
-
-    pub(crate) fn uniform_values(&self) -> &[UniformValue] {
-        &self.uniform_values
+        self.encoding
     }
 
     /// The shader: each function a part of it, the uniform block holding `consumer_fields` (each
     /// a name and a WGSL type) and the single values, and the entry point `entry` writes, given
-    /// the written name of the root function.
+    /// the written name of the root function. Returns it with the single values its uniform block
+    /// holds, each by its prelude name.
     pub(crate) fn compose(
-        &self,
+        self,
         consumer_fields: &[(&str, &str)],
         entry: impl FnOnce(&WrittenNames, &str) -> Result<String>,
-    ) -> Result<ComposedShader> {
+    ) -> Result<(ComposedShader, Vec<UniformValue>)> {
         let mut members = (consumer_fields.iter())
             .map(|(name, ty)| format!("{name}: {ty}"))
             .collect::<Vec<_>>();
@@ -126,8 +120,14 @@ impl<'a> FunctionShader<'a> {
             )
         };
         let mut composer = WgslComposer::new(&prelude)?;
-        let root = add_parts(&mut composer, &self.root)?;
-        composer.finish(|written| entry(written, written.function(root)?))
+        // Each one's callees come before it, so their parts are already added.
+        let mut parts = Vec::with_capacity(self.calls.len());
+        for called in &self.calls {
+            parts.push(add_part(&mut composer, called, &parts)?);
+        }
+        let root = part_of(&parts, self.root)?;
+        let composed = composer.finish(|written| entry(written, written.function(root)?))?;
+        Ok((composed, self.uniform_values))
     }
 }
 
@@ -155,87 +155,87 @@ fn wired_into<'a>(graph: &'a IrGraph, pin: &InputPin<TypedAtConstruction>) -> Re
     Ok(Wired::Value(OutputPin::new_typed(address, data_type)))
 }
 
-/// `function` read as `read`, and what is wired into each of its inputs, its single values held
-/// by `uniforms`.
-fn code_tree<'a>(
+/// The ValueFunctions and single values called, resolved as the wiring is walked.
+struct Calls<'a> {
     graph: &'a IrGraph,
-    function: &'a HirValueFunction,
-    read: ValueFunctionType,
-    uniforms: &mut Uniforms,
-) -> Result<Called<'a>> {
-    let bound_functions = (function.inputs.iter())
-        .map(|input| {
-            let called = call_tree(graph, &input.pin, &input.reads, uniforms)?;
-            Ok((input.pin.name.clone(), called))
-        })
-        .collect::<Result<_>>()?;
-    Ok(Called::Code {
-        function,
-        bound_functions,
-        read,
-    })
+    calls: Vec<Called<'a>>,
+    /// The index in `calls` of each producer, by the type it is read as: a ValueFunction read
+    /// along several paths (a diamond) is resolved once.
+    resolved: HashMap<(OutputPinAddress, ValueFunctionType), usize>,
+    uniform_values: Vec<UniformValue>,
 }
 
-/// What is wired into `pin`, read as `read`.
-fn call_tree<'a>(
-    graph: &'a IrGraph,
-    pin: &InputPin<TypedAtConstruction>,
-    read: &ValueFunctionType,
-    uniforms: &mut Uniforms,
-) -> Result<Called<'a>> {
-    match wired_into(graph, pin)? {
-        Wired::Code(function) => {
-            let computed = function.computed_type().encoding;
-            // TODO(Compiler) convert what a ValueFunction computes into what its caller reads.
-            if computed != read.encoding {
-                return Err(unsupported_error!(
-                    "calling a ValueFunction computing a {computed:?} from `{}`, which reads a {:?}",
-                    pin.name,
-                    read.encoding
-                ));
-            }
-            code_tree(graph, function, read.clone(), uniforms)
+impl<'a> Calls<'a> {
+    /// What is wired into `pin`, read as `read`: its index in `calls`, those it calls before it.
+    fn call(
+        &mut self,
+        pin: &InputPin<TypedAtConstruction>,
+        read: &ValueFunctionType,
+    ) -> Result<usize> {
+        let key = (pin.require_producer()?.address, read.clone());
+        if let Some(&index) = self.resolved.get(&key) {
+            return Ok(index);
         }
-        Wired::Value(producer) => Ok(uniforms.constant(producer, read.clone())),
+        let called = match wired_into(self.graph, pin)? {
+            Wired::Code(function) => {
+                let computed = function.computed_type().encoding;
+                // TODO(Compiler) convert what a ValueFunction computes into what its caller reads.
+                if computed != read.encoding {
+                    return Err(unsupported_error!(
+                        "calling a ValueFunction computing a {computed:?} from `{}`, which reads a {:?}",
+                        pin.name,
+                        read.encoding
+                    ));
+                }
+                let bound_functions = (function.inputs.iter())
+                    .map(|input| Ok((input.pin.name.clone(), self.call(&input.pin, &input.reads)?)))
+                    .collect::<Result<_>>()?;
+                Called::Code {
+                    function,
+                    bound_functions,
+                    read: read.clone(),
+                }
+            }
+            Wired::Value(producer) => Called::Constant {
+                field: self.uniform_field(producer, read.encoding),
+                read: read.clone(),
+            },
+        };
+        self.calls.push(called);
+        let index = self.calls.len() - 1;
+        self.resolved.insert(key, index);
+        Ok(index)
     }
-}
 
-/// The single values a shader reads from its uniform block.
-#[derive(Default)]
-struct Uniforms {
-    values: Vec<UniformValue>,
-    /// By producer and the encoding it is read in: one producer wired into several inputs is one
-    /// field.
-    fields: HashMap<(OutputPinAddress, Encoding), String>,
-}
-
-impl Uniforms {
-    /// A constant function of `producer`, read as `read`.
-    fn constant(
+    /// The field of the uniform block holding `producer` read in `encoding`: one producer wired
+    /// into several inputs is one field.
+    fn uniform_field(
         &mut self,
         producer: OutputPin<TypedAtConstruction>,
-        read: ValueFunctionType,
-    ) -> Called<'static> {
-        let key = (producer.address, read.encoding);
-        let field = match self.fields.get(&key) {
-            Some(field) => field.clone(),
-            None => {
-                let field = format!("value_{}", self.values.len());
-                self.values.push(UniformValue {
-                    field: field.clone(),
-                    producer,
-                    encoding: read.encoding,
-                });
-                self.fields.insert(key, field.clone());
-                field
-            }
-        };
-        Called::Constant { field, read }
+        encoding: Encoding,
+    ) -> String {
+        let existing = (self.uniform_values.iter())
+            .find(|value| value.producer.address == producer.address && value.encoding == encoding);
+        if let Some(value) = existing {
+            return value.field.clone();
+        }
+        let field = format!("value_{}", self.uniform_values.len());
+        self.uniform_values.push(UniformValue {
+            field: field.clone(),
+            producer,
+            encoding,
+        });
+        field
     }
 }
 
-/// The parts of `called` and of those it calls, and its function.
-fn add_parts(composer: &mut WgslComposer, called: &Called) -> Result<PartFunction> {
+/// The part of `called` and its function, `parts` holding the function of each one before it in
+/// `FunctionShader::calls`.
+fn add_part(
+    composer: &mut WgslComposer,
+    called: &Called,
+    parts: &[PartFunction],
+) -> Result<PartFunction> {
     match called {
         Called::Code {
             function,
@@ -243,7 +243,7 @@ fn add_parts(composer: &mut WgslComposer, called: &Called) -> Result<PartFunctio
             read,
         } => {
             let bound = (bound_functions.iter())
-                .map(|(id, called)| Ok((id.as_str(), add_parts(composer, called)?)))
+                .map(|(id, index)| Ok((id.as_str(), part_of(parts, *index)?)))
                 .collect::<Result<Vec<_>>>()?;
             let main = composer
                 .add_part(function.wgsl(), &bound)?
@@ -257,61 +257,101 @@ fn add_parts(composer: &mut WgslComposer, called: &Called) -> Result<PartFunctio
                 encoding: computed.encoding,
                 form: read.form.clone(),
             }
-            .wgsl_function_returning("constant", |_| "computed()".to_owned())?;
+            .wgsl_function_returning("constant", "computed()")?;
             composer
                 .add_part(&wrapper, &[("computed", main)])?
                 .function("constant")
         }
         Called::Constant { field, read } => {
-            let constant = read
-                .wgsl_function_returning("constant", |_| format!("{UNIFORM_VARIABLE}.{field}"))?;
+            let constant =
+                read.wgsl_function_returning("constant", &format!("{UNIFORM_VARIABLE}.{field}"))?;
             composer.add_part(&constant, &[])?.function("constant")
         }
     }
+}
+
+fn part_of(parts: &[PartFunction], index: usize) -> Result<PartFunction> {
+    (parts.get(index).copied())
+        .with_internal_context(|| format!("the function {index} calls one added after it"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ir::HirConstant;
-    use crate::pin::InputPinGroup;
+    use crate::pin::{InputPinGroup, IntoOutputPin};
     use slots::prelude::NumberValue;
     use slots::{FloatWidth, SlotId};
     use utils::internal_error;
 
     const NUMBER: Encoding = Encoding::Number(FloatWidth::F32);
 
+    fn single() -> ValueFunctionType {
+        ValueFunctionType {
+            encoding: NUMBER,
+            form: Form::Value,
+        }
+    }
+
+    fn of_a_position() -> ValueFunctionType {
+        ValueFunctionType {
+            encoding: NUMBER,
+            form: Form::IMAGE,
+        }
+    }
+
+    /// `a() + b()`, each wired to `wired`.
+    fn sum_of_twice(
+        graph: &mut IrGraph,
+        wired: impl IntoOutputPin,
+        input_type: ValueFunctionType,
+    ) -> OutputPin<TypedAtConstruction> {
+        let wired = wired.into_output_pin();
+        let mut sum = HirValueFunction::new(
+            "fn main(p: vec2f) -> f32 { return a() + b(); }",
+            of_a_position(),
+            vec![
+                (SlotId::new("a").unwrap(), input_type.clone()),
+                (SlotId::new("b").unwrap(), input_type),
+            ],
+        )
+        .unwrap();
+        sum.input_pin("a").unwrap().connect(wired.clone()).unwrap();
+        sum.input_pin("b").unwrap().connect(wired).unwrap();
+        graph.add_node(sum)
+    }
+
+    fn shader_of(graph: &IrGraph, root: OutputPin<TypedAtConstruction>) -> FunctionShader<'_> {
+        let mut pin = InputPin::new_typed("function", root.data_type());
+        pin.connect(root).unwrap();
+        FunctionShader::of(graph, &pin, &Form::IMAGE, || {
+            Err(internal_error!("the root is a ValueFunction"))
+        })
+        .unwrap()
+    }
+
     #[test]
     fn a_value_wired_into_two_inputs_is_one_field() {
         let mut graph = IrGraph::new();
         let value = graph.add_node(HirConstant::new(NumberValue(0.5)));
-        let single = ValueFunctionType {
-            encoding: NUMBER,
-            form: Form::Value,
-        };
-        let sum = {
-            let mut sum = HirValueFunction::new(
-                "fn main(p: vec2f) -> f32 { return a() + b(); }",
-                ValueFunctionType {
-                    encoding: NUMBER,
-                    form: Form::IMAGE,
-                },
-                vec![
-                    (SlotId::new("a").unwrap(), single.clone()),
-                    (SlotId::new("b").unwrap(), single),
-                ],
-            )
-            .unwrap();
-            sum.input_pin("a").unwrap().connect(value).unwrap();
-            sum.input_pin("b").unwrap().connect(value).unwrap();
-            graph.add_node(sum)
-        };
-        let mut pin = InputPin::new_typed("function", sum.data_type());
-        pin.connect(sum).unwrap();
-        let shader = FunctionShader::of(&graph, &pin, &Form::IMAGE, || {
-            Err(internal_error!("the root is a ValueFunction"))
-        })
-        .unwrap();
-        assert_eq!(shader.uniform_values().len(), 1);
+        let sum = sum_of_twice(&mut graph, value, single());
+        assert_eq!(shader_of(&graph, sum).uniform_values.len(), 1);
+    }
+
+    #[test]
+    fn a_function_read_twice_is_resolved_once() {
+        let mut graph = IrGraph::new();
+        let half = graph.add_node(
+            HirValueFunction::new("fn main() -> f32 { return 0.5; }", single(), vec![]).unwrap(),
+        );
+        let sum = sum_of_twice(&mut graph, half, single());
+        let shader = shader_of(&graph, sum);
+        assert_eq!(shader.calls.len(), 2);
+        let composed = shader.compose(&[], |_, root| {
+            Ok(format!(
+                "@fragment fn main() -> @location(0) vec4f {{ return vec4f({root}(vec2f())); }}"
+            ))
+        });
+        assert!(composed.is_ok(), "{:?}", composed.err());
     }
 }

@@ -964,14 +964,18 @@ impl Lower for HirBundleMember {
     }
 }
 
-/// Lowers to nothing: its consumer spliced it into its own shader when it expanded. A pin of an
-/// op reading it finds no part, an internal error.
+/// Lowers to nothing: its consumer spliced it into its own shader when it expanded. An operand,
+/// lowered only once referenced, and only another `HirValueFunction` reads one
+/// (`verify_value_functions_stay_in_their_unit`), so it is never lowered. It stays in the graph,
+/// whose IrNodes are addressed by their index.
 impl Lower for HirValueFunction {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operand
     }
     fn lower(&self, _codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        Ok(GeneratedNode::Parts(Rc::from([])))
+        Err(internal_error!(
+            "a ValueFunction read once expanded, by another IrNode than a ValueFunction"
+        ))
     }
 }
 

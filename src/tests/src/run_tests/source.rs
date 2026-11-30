@@ -8,9 +8,9 @@ use crate::graph_dump::dump_graph;
 use crate::reference_files::remove_stale_references;
 use crate::test_definition::{Authored, Source, TestDef, TestOutput};
 use crate::test_inputs::RootSignature;
-use compiler::compile_root;
 use compiler::hir_graph::ErasedHirNode;
 use compiler::pin::{OutputPinSpec, connects};
+use compiler::{compile_root, rendered_output_type};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::{DataType, Module};
 use std::collections::HashSet;
@@ -224,14 +224,15 @@ pub(crate) fn compile_source(
 }
 
 /// What a test's graph produces, from the data type of its root node's output
-/// pin, and the CSV header of a Table. Read before expanding, so nothing is
+/// pin as `compile_root` renders it, and the CSV header of a Table. Read before expanding, so nothing is
 /// compiled to find out.
 fn test_output(node: &dyn ErasedHirNode) -> Result<(TestOutput, Vec<String>)> {
     let specs = node.output_pin_specs();
-    let data_types: Vec<DataType> = specs.iter().map(|spec| spec.data_type.clone()).collect();
+    let data_types = (specs.iter())
+        .map(rendered_output_type)
+        .collect::<Result<Vec<_>>>()?;
     match (data_types.as_slice(), specs.as_slice()) {
-        // A ValueFunction image is baked by `compile_root`.
-        ([image], _) if connects(image, &DataType::ANY_IMAGE) || image.is_function_image() => {
+        ([image], _) if connects(image, &DataType::ANY_IMAGE) => {
             Ok((TestOutput::Image, Vec::new()))
         }
         // An Event is snapshotted as the word it reads as (`text_of`).

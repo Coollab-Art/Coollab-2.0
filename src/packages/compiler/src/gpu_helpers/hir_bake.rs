@@ -4,11 +4,12 @@ use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
 use crate::uniform_field::wgsl_type_of;
+use crate::wgsl_composer::ComposedShader;
 use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::texture_format_of;
 use slots::prelude::ColorValue;
 use slots::{AlphaEncoding, Encoding, InheritedRole, LeafType, Role, SlotType, ValueType};
-use utils::{Result, internal_error, unsupported_error};
+use utils::{Result, unsupported_error};
 
 /// The uniform fields holding the image's size, in pixels.
 const WIDTH_FIELD: &str = "width_in_pixels";
@@ -34,7 +35,7 @@ impl HirBake {
     /// Errors unless `function_type` is a function of one `Position2D`.
     pub fn new(function_type: LeafType) -> Result<Self> {
         if !function_type.is_image() {
-            return Err(internal_error!(
+            return Err(unsupported_error!(
                 "baking a {}, a function of no single position",
                 SlotType::Leaf(function_type)
             ));
@@ -81,31 +82,37 @@ impl TypedHirNode for HirBake {
                 .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
+        let BakeShader {
+            composed,
+            encoding,
+            uniform_values,
+        } = shader;
+        // The pass's pins are named after the fields as the shader writes them.
+        let field = |prelude_name: &str| composed.member(UNIFORM_STRUCT, prelude_name);
         let mut pass = HirFullscreenPass::new(
-            &shader.wgsl,
-            texture_format_of(&shader.encoding)?,
+            &composed.wgsl,
+            texture_format_of(&encoding)?,
             TextureReads::NONE,
         )?;
         pass.label = self.label.or(Some("Bake".to_owned()));
         pass.color_attachment.connect(color_attachment);
-        pass.input_pin(&shader.width_field)?.connect(size.width)?;
-        pass.input_pin(&shader.height_field)?.connect(size.height)?;
-        for value in shader.uniform_values {
-            pass.declare_uniform_field(&value.field, value.encoding, None)?;
-            pass.input_pin(&value.field)?.connect(value.producer)?;
+        pass.input_pin(field(WIDTH_FIELD)?)?.connect(size.width)?;
+        pass.input_pin(field(HEIGHT_FIELD)?)?.connect(size.height)?;
+        for value in uniform_values {
+            let field = field(&value.field)?;
+            pass.declare_uniform_field(field, value.encoding, None)?;
+            pass.input_pin(field)?.connect(value.producer)?;
         }
         graph.add_node(pass)
     }
 }
 
-/// The fragment shader of a bake, and the names its pass's pins are found by.
+/// The fragment shader of a bake.
 struct BakeShader {
-    wgsl: String,
+    composed: ComposedShader,
     /// What it writes, each pixel.
     encoding: Encoding,
-    width_field: String,
-    height_field: String,
-    /// Each named after its field in `wgsl`.
+    /// Each by its field's prelude name.
     uniform_values: Vec<UniformValue>,
 }
 
@@ -120,7 +127,7 @@ impl BakeShader {
             constant_read_encoding(*function_type.value_type())
         })?;
         let encoding = function.encoding();
-        let composed = function.compose(
+        let (composed, uniform_values) = function.compose(
             &[(WIDTH_FIELD, "f32"), (HEIGHT_FIELD, "f32")],
             |written, root| {
                 let inputs = written.prelude_item(UNIFORM_VARIABLE)?;
@@ -133,18 +140,8 @@ impl BakeShader {
                 )
             },
         )?;
-        let uniform_values = (function.uniform_values().iter())
-            .map(|value| {
-                Ok(UniformValue {
-                    field: composed.member(UNIFORM_STRUCT, &value.field)?.to_owned(),
-                    ..value.clone()
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
-            width_field: composed.member(UNIFORM_STRUCT, WIDTH_FIELD)?.to_owned(),
-            height_field: composed.member(UNIFORM_STRUCT, HEIGHT_FIELD)?.to_owned(),
-            wgsl: composed.wgsl,
+            composed,
             encoding,
             uniform_values,
         })

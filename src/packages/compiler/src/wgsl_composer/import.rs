@@ -6,6 +6,7 @@
 //! pointing into the part's module. Statements are matched by variant only: their handles are
 //! their function's expressions, but for a call's function.
 
+use super::PartFunction;
 use naga::diagnostic_filter::DiagnosticFilterNode;
 use naga::proc::NameKey;
 use naga::{
@@ -81,14 +82,14 @@ impl PreludeItems {
 
 /// Imports every item `part` declares beyond the prelude, named `<prefix><name>`, its functions'
 /// arguments and locals too (naga's writer names them before the globals, so one named like a
-/// binding would rename it). A function whose name is a key of `bound_functions` is a stub, its
-/// calls imported as calls to the function it maps to. Returns the part's own named items, by the
-/// name the part wrote.
+/// binding would rename it). A function named as one of `bound_functions` is a stub, its calls
+/// imported as calls to the function bound to its name. Returns the part's own named items, by
+/// the name the part wrote.
 pub(super) fn import_part(
     part: &Module,
     composed: &mut Module,
     prelude: &PreludeItems,
-    bound_functions: &HashMap<String, Handle<Function>>,
+    bound_functions: &[(String, PartFunction)],
     prefix: &str,
 ) -> Result<HashMap<String, Item>> {
     let mut importer = Importer {
@@ -117,7 +118,7 @@ pub(super) fn import_part(
     let mut own_items = HashMap::new();
     let own = |name: &Option<String>| {
         name.as_ref()
-            .filter(|name| prelude.item(name).is_none() && !bound_functions.contains_key(*name))
+            .filter(|name| prelude.item(name).is_none() && bound(bound_functions, name).is_none())
             .cloned()
     };
     for (handle, ty) in part.types.iter() {
@@ -150,12 +151,18 @@ pub(super) fn import_part(
     Ok(own_items)
 }
 
+fn bound(bound_functions: &[(String, PartFunction)], name: &str) -> Option<Handle<Function>> {
+    (bound_functions.iter())
+        .find(|(bound, _)| bound == name)
+        .map(|(_, PartFunction(function))| *function)
+}
+
 /// Imports a part's items into the composed module, each once, and returns its handle there.
 struct Importer<'a> {
     part: &'a Module,
     composed: &'a mut Module,
     prelude: &'a PreludeItems,
-    bound_functions: &'a HashMap<String, Handle<Function>>,
+    bound_functions: &'a [(String, PartFunction)],
     prefix: &'a str,
     types: HashMap<Handle<Type>, Handle<Type>>,
     constants: HashMap<Handle<Constant>, Handle<Constant>>,
@@ -419,10 +426,7 @@ impl<'a> Importer<'a> {
             self.functions.insert(handle, prelude);
             return Ok(prelude);
         }
-        if let Some(&called) = name
-            .as_ref()
-            .and_then(|name| self.bound_functions.get(name))
-        {
+        if let Some(called) = (name.as_deref()).and_then(|name| bound(self.bound_functions, name)) {
             self.functions.insert(handle, called);
             return Ok(called);
         }

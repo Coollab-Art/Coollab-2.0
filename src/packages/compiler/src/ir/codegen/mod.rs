@@ -29,7 +29,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
+use utils::{Error, OptionExt, Result, internal_error};
 
 /// Codegens an expanded root graph into a module whose entry it is - its
 /// outputs are the entry's, in order - and what compiled degraded. Its
@@ -83,13 +83,6 @@ fn codegen_function(
     }
     // A Bundle output is one output per leaf part.
     for output in &graph.outputs {
-        if let DataType::ValueFunction(_) = &output.data_type {
-            return Err(unsupported_error!(
-                "the output '{}' is a {}, which a function returns only once baked",
-                output.name,
-                output.data_type
-            ));
-        }
         let parts = codegen.output_parts(output.from)?;
         let data_types = leaf_data_types(&output.data_type);
         if parts.len() != data_types.len() {
@@ -123,13 +116,6 @@ fn parameter_parts(nodes: &[IrNode]) -> Result<Vec<Range<usize>>> {
         let IrNode::Parameter(parameter) = node else {
             continue;
         };
-        if let DataType::ValueFunction(_) = &parameter.data_type {
-            return Err(unsupported_error!(
-                "the parameter {} is a {}, which a function takes from no call",
-                parameter.index,
-                parameter.data_type
-            ));
-        }
         if data_types.len() <= parameter.index {
             data_types.resize(parameter.index + 1, None);
         }

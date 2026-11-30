@@ -4,9 +4,9 @@
 
 use crate::encodings::{image_conversion, insert_conversions};
 use crate::gpu_helpers::HirBake;
-use crate::hir_graph::{ErasedHirNode, HirGraph, HirNode};
-use crate::ir::{HirConvertImage, IrGraph, codegen};
-use crate::pin::{InputPinGroup, OutputPin, TypedAtConstruction, connects};
+use crate::hir_graph::{DynOutputNode, ErasedHirNode, HirGraph, HirNode};
+use crate::ir::{HirConvertImage, IrGraph, codegen, verify_value_functions_stay_in_their_unit};
+use crate::pin::{InputPinGroup, OutputPin, OutputPinSpec, TypedAtConstruction, connects};
 use runtime::operations::prelude::{
     DataType, DtyImageEncoding, InterpolationFilter, Module, ResizeBehaviour, ResizePlacement,
 };
@@ -16,7 +16,7 @@ use slots::{
     SlotType,
 };
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// What a driver renders, compiled: `root` through [`compile_unit`], each of
 /// its leaf image outputs fitted, letterboxed, to the render size the
@@ -111,6 +111,7 @@ pub(crate) async fn compile_expanded(
     mut graph: IrGraph,
     task: &TaskContext,
 ) -> Result<(Module, Vec<Error>)> {
+    verify_value_functions_stay_in_their_unit(&graph)?;
     let mut warnings = insert_conversions(&mut graph)?;
     let (module, codegen_warnings) = codegen(graph, task).await?;
     warnings.extend(codegen_warnings);
@@ -139,11 +140,10 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
     let outputs = graph.add_erased_node(root);
     for ((name, output), rendered) in outputs.iter().zip(rendered) {
         let rendered = match rendered {
-            Rendered::Baked(function_type) => {
+            Rendered::Baked(mut bake) => {
                 let baked = {
-                    let mut bake = HirBake::new(function_type)?;
                     bake.function.connect(output.clone())?;
-                    graph.add_node(bake)
+                    graph.add_node(*bake)
                 };
                 fitted_and_encoded(&mut graph, baked, name)?
             }
@@ -155,10 +155,20 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
     Ok(Box::new(graph))
 }
 
+/// The data type the root's output `spec` has once rendered, before it is fitted to the render
+/// size: a ValueFunction image baked. Errors as [`compile_root`] does on what the root cannot
+/// render.
+pub fn rendered_output_type(spec: &OutputPinSpec) -> Result<DataType> {
+    Ok(match Rendered::of(&spec.name, &spec.data_type)? {
+        Rendered::Baked(bake) => bake.data_type(),
+        Rendered::Fitted | Rendered::AsIs => spec.data_type.clone(),
+    })
+}
+
 /// How the root renders one of its outputs.
 enum Rendered {
-    /// A ValueFunction image, baked of this type, then fitted.
-    Baked(LeafType),
+    /// A ValueFunction image, baked, then fitted.
+    Baked(Box<HirBake>),
     /// An image, fitted.
     Fitted,
     AsIs,
@@ -169,12 +179,10 @@ impl Rendered {
     /// a Bundle holding an image.
     fn of(name: &str, data_type: &DataType) -> Result<Self> {
         match data_type {
-            DataType::ValueFunction(function_type) if function_type.is_image() => {
-                Ok(Rendered::Baked(function_type.clone()))
-            }
-            DataType::ValueFunction(_) => Err(unsupported_error!(
-                "rendering the output `{name}`, a {data_type}, which is no function of one position"
-            )),
+            DataType::ValueFunction(function_type) => Ok(Rendered::Baked(Box::new(
+                HirBake::new(function_type.clone())
+                    .with_context(|| format!("rendering the output `{name}`"))?,
+            ))),
             // TODO(Slots) split a Bundle output by member and fit each image.
             data_type if holds_an_image_in_a_bundle(data_type) => Err(unsupported_error!(
                 "rendering the Bundle output `{name}`, which holds an image"

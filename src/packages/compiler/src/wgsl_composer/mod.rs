@@ -96,14 +96,11 @@ impl WgslComposer {
 
         let prefix = format!("p{}_", self.part_count);
         self.part_count += 1;
-        let bound_functions = (bound_functions.iter())
-            .map(|(name, PartFunction(function))| ((*name).to_owned(), *function))
-            .collect();
         let items = import_part(
             &part,
             &mut self.composed,
             &self.prelude_items,
-            &bound_functions,
+            &key.1,
             &prefix,
         )?;
         let names = PartNames { items };
@@ -139,6 +136,10 @@ impl WgslComposer {
             }
             None => format!("fn {name}({arguments}) {{}}"),
         })
+    }
+
+    pub fn argument_count(&self, PartFunction(function): PartFunction) -> usize {
+        self.composed.functions[function].arguments.len()
     }
 
     /// Whether `ty` is written alike in the composed module and in a part: no struct of a part's
@@ -296,6 +297,14 @@ impl PartNames {
             Item::Type(_) | Item::Constant(_) | Item::Override(_) | Item::Global(_) => {
                 Err(internal_error!("the part's `{name}` is not a function"))
             }
+        }
+    }
+
+    /// `None` when the part declares no function `name`.
+    pub fn find_function(&self, name: &str) -> Option<PartFunction> {
+        match self.items.get(name)? {
+            Item::Function(function) => Some(PartFunction(*function)),
+            Item::Type(_) | Item::Constant(_) | Item::Override(_) | Item::Global(_) => None,
         }
     }
 

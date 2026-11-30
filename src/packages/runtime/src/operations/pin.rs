@@ -473,11 +473,6 @@ macro_rules! define_pin_data_types {
                 }
             }
 
-            /// A ValueFunction of one `Position2D`: an image once baked.
-            pub fn is_function_image(&self) -> bool {
-                matches!(self, DataType::ValueFunction(function_type) if function_type.is_image())
-            }
-
             /// `None` for plumbing, and for any image.
             pub fn as_slot(&self) -> Option<&SlotType> {
                 match self {

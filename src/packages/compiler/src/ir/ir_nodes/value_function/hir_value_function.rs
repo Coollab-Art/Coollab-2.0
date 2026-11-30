@@ -1,11 +1,11 @@
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::parse_wgsl::parse_validated_wgsl;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::uniform_field::wgsl_type_of;
+use crate::wgsl_composer::WgslComposer;
 use runtime::operations::prelude::DataType;
 use slots::{Encoding, Form, LeafType, SlotId, ValueType};
-use utils::{Result, first_duplicate, internal_error, unsupported_error, user_error};
+use utils::{Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error};
 
 /// A ValueFunction: WGSL defining a `fn main` that takes one argument per parameter of its type's
 /// form and returns what it computes. Its code reads each input by calling it by its id -
@@ -29,7 +29,7 @@ pub(crate) struct ValueFunctionInput {
 }
 
 /// What a ValueFunction computes, or what one of its inputs gives it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ValueFunctionType {
     /// The encoding its code holds the value in, which decides its WGSL type.
     pub encoding: Encoding,
@@ -46,21 +46,15 @@ impl ValueFunctionType {
         DataType::ValueFunction(self.leaf_type())
     }
 
-    /// A WGSL function `name` of this type, which ignores its arguments and returns `value`, given
-    /// the WGSL type of its result.
-    pub(crate) fn wgsl_function_returning(
-        &self,
-        name: &str,
-        value: impl FnOnce(&str) -> String,
-    ) -> Result<String> {
+    /// A WGSL function `name` of this type, which ignores its arguments and returns `value`.
+    pub(crate) fn wgsl_function_returning(&self, name: &str, value: &str) -> Result<String> {
         let arguments = (self.parameter_wgsl_types()?.iter().enumerate())
             .map(|(index, ty)| format!("argument_{index}: {ty}"))
             .collect::<Vec<_>>()
             .join(", ");
         let result = wgsl_type_of(&self.encoding)?;
         Ok(format!(
-            "fn {name}({arguments}) -> {result} {{ return {}; }}",
-            value(result)
+            "fn {name}({arguments}) -> {result} {{ return {value}; }}"
         ))
     }
 
@@ -118,34 +112,34 @@ impl HirValueFunction {
     }
 }
 
-/// Parses `wgsl` with a stub for each input, as a shader composing it calls them, and verifies
-/// its `fn main` takes one argument per parameter of `computed_type`.
+/// Composes `wgsl` as a shader composing it does, each input bound to a stub of its type, and
+/// verifies its `fn main` takes one argument per parameter of `computed_type`.
 fn verify_main(
     wgsl: &str,
     computed_type: &ValueFunctionType,
     inputs: &[ValueFunctionInput],
 ) -> Result<()> {
+    let mut composer = WgslComposer::new("")?;
     let stubs = (inputs.iter())
         .map(|input| {
-            (input.reads).wgsl_function_returning(&input.pin.name, |result| format!("{result}()"))
+            let zero = format!("{}()", wgsl_type_of(&input.reads.encoding)?);
+            let stub = input.reads.wgsl_function_returning("stub", &zero)?;
+            let stub = composer.add_part(&stub, &[])?.function("stub")?;
+            Ok((input.pin.name.as_str(), stub))
         })
         .collect::<Result<Vec<_>>>()?;
-    let (module, _) = parse_validated_wgsl(
-        &format!("{wgsl}\n{}", stubs.join("\n")),
-        "the ValueFunction",
-    )?;
-    let main = (module.functions.iter())
-        .find(|(_, function)| function.name.as_deref() == Some("main"))
-        .map(|(_, function)| function)
-        .ok_or_else(|| {
-            user_error!("the ValueFunction declares no `fn main`")
-                .fix("declare the function it computes as `fn main`")
-        })?;
+    let part = composer
+        .add_part(wgsl, &stubs)
+        .context("checking the ValueFunction")?;
+    let main = part.find_function("main").ok_or_else(|| {
+        user_error!("the ValueFunction declares no `fn main`")
+            .fix("declare the function it computes as `fn main`")
+    })?;
+    let argument_count = composer.argument_count(main);
     let parameter_count = computed_type.parameter_wgsl_types()?.len();
-    if main.arguments.len() != parameter_count {
+    if argument_count != parameter_count {
         return Err(user_error!(
-            "the ValueFunction's `fn main` takes {} arguments, but it is a function of {parameter_count}",
-            main.arguments.len()
+            "the ValueFunction's `fn main` takes {argument_count} arguments, but it is a function of {parameter_count}"
         ));
     }
     Ok(())

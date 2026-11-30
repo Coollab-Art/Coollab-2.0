@@ -1,6 +1,8 @@
 //! A ValueFunction, code its consumer splices into its own shader. Like `bundle`, it mirrors no
-//! `runtime` operation: it exists only until its consumer expands, and lowers to nothing.
+//! `runtime` operation: it exists only until its consumer expands, and nothing lowers it.
 
 mod hir_value_function;
+mod unit_boundary;
 
 pub use hir_value_function::*;
+pub(crate) use unit_boundary::verify_value_functions_stay_in_their_unit;
