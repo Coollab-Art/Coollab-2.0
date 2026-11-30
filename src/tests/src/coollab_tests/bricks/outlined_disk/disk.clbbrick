@@ -4,7 +4,7 @@ A disk.
 
 ```json5
 {
-    inputs: [{id: "radius", type: {kind: "Number"}, default: 0.5}],
+    inputs: [{id: "radius", type: {kind: "Length"}, default: 0.5}],
     parameter: {id: "p", type: "Position2D"},
     outputs: [{id: "main", type: "SignedDistance"}],
 }

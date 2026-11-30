@@ -642,6 +642,28 @@ impl Document {
             .collect()
     }
 
+    /// The project's copies of the default functions the unwired inputs of the UiNode `node`
+    /// place, theirs included: what it runs besides its own scene, which no list shows, so a
+    /// newer version of one is offered on it.
+    pub fn default_functions_used_by(&self, node: NodeId) -> BTreeSet<SceneId> {
+        let Some(interface) = self
+            .node(node)
+            .and_then(|placed| placed.payload.interface.as_ref())
+        else {
+            return BTreeSet::new();
+        };
+        // Asked of every UiNode each frame: most have no function input to scan the wires for.
+        if (interface.inputs.iter()).all(|input| input.default_function.is_none()) {
+            return BTreeSet::new();
+        }
+        let wired = self.wired_inputs(node);
+        let scenes = &self.entries.scenes;
+        let placed = (interface.inputs.iter())
+            .filter(|input| !wired.contains(&input_id(input.contract.id.as_str())))
+            .filter_map(|input| scenes.default_function(input.default_function.as_deref()?));
+        scenes.with_default_functions(placed)
+    }
+
     /// Whether the input `slot` of the UiNode `node` is used, as its
     /// `used_when` says from the values of the inputs it reads: a wired
     /// one's is unknown, which counts as holding.

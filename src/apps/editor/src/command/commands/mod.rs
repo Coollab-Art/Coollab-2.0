@@ -328,17 +328,49 @@ fn ensure_copy(ctx: &mut CommandContext, entry_id: &LibraryEntryId) -> Result<Sc
         .find(entry_id)
         .with_internal_context(|| format!("copying {entry_id}, which the library lacks"))?;
     let version = NewVersion::of_entry(entry);
-    if let Some(existing) = ctx.document.existing_copy(&version.origin) {
-        if let Some(edit) = ctx.document.reuse_edit(existing, version) {
+    let id = match ctx.document.existing_copy(&version.origin) {
+        Some(existing) => {
+            if let Some(edit) = ctx.document.reuse_edit(existing, version) {
+                ctx.apply(edit)?;
+            }
+            existing
+        }
+        None => {
+            let (id, edits) = ctx.document.add_edits(entry.id.display_name(), version)?;
+            for edit in edits {
+                ctx.apply(edit)?;
+            }
+            id
+        }
+    };
+    copy_default_functions(ctx, id)?;
+    Ok(id)
+}
+
+/// Copies into the project the default functions the unwired inputs of its entry `entry` may
+/// place, theirs included, that it holds no copy of yet ([`Document::default_functions_to_copy`]):
+/// hidden, as every library copy is, once per project.
+fn copy_default_functions(ctx: &mut CommandContext, entry: SceneId) -> Result<()> {
+    let Some(interface) = ctx.document.placed_interface(entry).cloned() else {
+        return Ok(());
+    };
+    let versions: Vec<(String, NewVersion)> = (ctx.document)
+        .default_functions_to_copy(&interface, ctx.library)
+        .into_iter()
+        .map(|default| {
+            (
+                default.id.display_name().to_owned(),
+                NewVersion::of_entry(default),
+            )
+        })
+        .collect();
+    for (name, version) in versions {
+        let (_, edits) = ctx.document.add_edits(&name, version)?;
+        for edit in edits {
             ctx.apply(edit)?;
         }
-        return Ok(existing);
     }
-    let (id, edits) = ctx.document.add_edits(entry.id.display_name(), version)?;
-    for edit in edits {
-        ctx.apply(edit)?;
-    }
-    Ok(id)
+    Ok(())
 }
 
 /// Adds `scene`, renamed when a scene of the project already has its name

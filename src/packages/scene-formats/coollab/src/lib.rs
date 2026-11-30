@@ -21,6 +21,7 @@
 mod brick;
 mod built_in;
 mod declared_code;
+mod default_function;
 mod graph_scene;
 mod graph_template;
 mod particle_rule;
@@ -28,8 +29,9 @@ mod particle_scene;
 pub mod ui_graph;
 mod ui_node_kind;
 
-pub use brick::{Brick, BrickInput, BrickText, read_brick};
+pub use brick::{Brick, BrickText, read_brick};
 pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
+pub use default_function::type_default_function;
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;
 pub use particle_rule::{

@@ -5,8 +5,8 @@
 use super::{place, reload_library_file, undo};
 use crate::command::commands::{render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
-use crate::document::NodeId;
 use crate::document::test_support::{POST_PROCESS_REORDERED, entry_id};
+use crate::document::{NodeId, Origin};
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use coollab_scenes::LibraryEntry;
@@ -282,4 +282,39 @@ fn an_imported_image_is_copied_into_the_project() {
         render(&mut editor, node)[(2, 2)],
         image::Rgba([255, 0, 0, 255])
     );
+}
+
+/// The copies the project holds of the library entry `name`.
+fn copies_of(editor: &TestEditor, name: &str) -> usize {
+    (editor.document().copies_and_tables())
+        .filter(|(_, copy)| copy.origin().and_then(Origin::entry) == Some(&entry_id(name)))
+        .count()
+}
+
+/// Placing a Brick whose unwired shape input places a Disk copies the Disk into the project,
+/// hidden as every library copy is, once: placing it again copies nothing more. Its default
+/// renders.
+#[test]
+fn placing_outline_copies_its_default_disk_once() {
+    let mut editor = TestEditor::new();
+    let outline = place(&mut editor, "Shapes/Outline.clbbrick", Pos2::ZERO);
+    assert_eq!(copies_of(&editor, "Shapes/Disk.clbbrick"), 1);
+    let document = editor.document();
+    let disk = (document.compilable_scenes())
+        .default_function("Shapes/Disk")
+        .unwrap();
+    assert!(!document.scene(disk).unwrap().is_listed_in_project());
+    assert_eq!(
+        document.default_functions_used_by(outline),
+        BTreeSet::from([disk])
+    );
+
+    place(
+        &mut editor,
+        "Shapes/Outline.clbbrick",
+        Pos2::new(300.0, 0.0),
+    );
+    assert_eq!(copies_of(&editor, "Shapes/Disk.clbbrick"), 1);
+    assert_eq!(copies_of(&editor, "Shapes/Outline.clbbrick"), 1);
+    render(&mut editor, outline);
 }

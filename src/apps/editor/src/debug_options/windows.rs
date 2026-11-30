@@ -1,5 +1,6 @@
 #[cfg(debug_assertions)]
 use super::EGUI_DEBUG_ON_HOVER;
+use super::hidden_entries::show_hidden_entries;
 use super::profiler_frame_times::show_profiler_frame_times;
 use super::profiler_op_profile::show_profiler_op_profile;
 use super::profiler_scope_timings::show_profiler_scope_timings;
@@ -8,7 +9,7 @@ use super::tasks_monitor::show_tasks_monitor;
 use super::value_changes::show_value_changes;
 use super::{
     EGUI_INSPECTION, PROFILER_FRAME_TIMES, PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS,
-    RUNTIME_RESOURCES, TASKS_MONITOR, VALUE_CHANGES, label,
+    PROJECT_HIDDEN_ENTRIES, RUNTIME_RESOURCES, TASKS_MONITOR, VALUE_CHANGES, label,
 };
 use crate::command::CommandQueue;
 use crate::command::commands::debug_options::Set;
@@ -61,6 +62,9 @@ pub fn show_debug_views(
     });
     show_window(&VALUE_CHANGES, ctx, commands, |ui, _| {
         show_value_changes(ui, preview_values, document);
+    });
+    show_window(&PROJECT_HIDDEN_ENTRIES, ctx, commands, |ui, _| {
+        egui::ScrollArea::both().show(ui, |ui| show_hidden_entries(ui, document));
     });
     show_window(&EGUI_INSPECTION, ctx, commands, |ui, _| {
         egui::ScrollArea::vertical().show(ui, |ui| {

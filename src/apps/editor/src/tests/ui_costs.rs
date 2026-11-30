@@ -10,7 +10,7 @@ use crate::test_harness::TestEditor;
 use egui::{Modifiers, PointerButton, Pos2, Vec2};
 use egui_noodle::testing;
 use slots::SlotId;
-use slots::prelude::{NumberValue, Value};
+use slots::prelude::{LengthValue, NumberValue, Value};
 use std::collections::BTreeSet;
 
 #[test]
@@ -50,6 +50,27 @@ fn moving_a_slider_recompiles_nothing() {
                 node,
                 pin: SlotId::new("amount").unwrap(),
                 value: Some(Value::Number(NumberValue(f64::from(step) / 100.0))),
+            })
+            .unwrap();
+    }
+    editor.settle();
+    assert_eq!(editor.compiles_ended(), compiles);
+}
+
+/// A Brick's value input is a uniform of the shader it is spliced into: its slider recompiles
+/// nothing either.
+#[test]
+fn moving_a_bricks_slider_recompiles_nothing() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "Shapes/Disk.clbbrick", Pos2::ZERO);
+    editor.settle();
+    let compiles = editor.compiles_ended();
+    for step in 0..10 {
+        editor
+            .run_command(graph::SetPinValue {
+                node,
+                pin: SlotId::new("radius").unwrap(),
+                value: Some(Value::Length(LengthValue(f64::from(step) / 10.0))),
             })
             .unwrap();
     }

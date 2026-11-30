@@ -188,11 +188,17 @@ impl AngleUnit {
     }
 }
 
-// TODO(Slots) the length units the HirNodes need (a fraction of the render size's height, as shaders measure?) are settled when the HirNodes' pins carry slot contracts.
+// TODO(Slots) the length units the HirNodes need are settled by step 5b's unit design (`Length Unit.md`), which replaces `SceneUnits`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum LengthUnit {
     Pixels,
     Meters,
+    /// Provisional: the one frame every 2D length and position is in until step 5b designs the
+    /// units. The frame a ValueFunction of a `Position2D` is evaluated in where it is baked
+    /// (`compiler::gpu_helpers::HirBake`), and the particle sprites are drawn in: `y` from -1 at
+    /// the bottom of the image to 1 at its top, `x` as far as the aspect takes it. A length of 1
+    /// is half the image's height, and a disk is round at any aspect.
+    SceneUnits,
 }
 
 /// How a direction's components, each in [-1, 1], are stored.
@@ -417,8 +423,8 @@ impl Encoding {
 impl Encoding {
     /// The form a CPU `Value` of `value_type` holds its value in, 64-bit where it
     /// is a number: there is one per ValueType, a `Value` carrying no encoding at
-    /// runtime. `None` for a length, whose unit is not designed yet, and for
-    /// a depth, whose `f64` no `DepthWidth` names.
+    /// runtime. A 2D length or position is in `LengthUnit::SceneUnits`; `None` for a 3D position,
+    /// whose unit is not designed yet, and for a depth, whose `f64` no `DepthWidth` names.
     pub fn of_cpu_value(value_type: ValueType) -> Option<Encoding> {
         use crate::prelude::{ColorValue, RadianceValue};
         Some(match value_type {
@@ -442,13 +448,25 @@ impl Encoding {
                 width: FloatWidth::F64,
                 unit: AngleUnit::Radians,
             },
-            // TODO(Slots) the unit a length value holds, once the length
-            // units are designed (`LengthUnit`).
-            ValueType::Length
-            | ValueType::Position2D
-            | ValueType::Position3D
-            | ValueType::Displacement2D
-            | ValueType::Size2D => return None,
+            ValueType::Length => Encoding::Length {
+                width: FloatWidth::F64,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueType::Position2D => Encoding::Position2D {
+                width: FloatWidth::F64,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueType::Displacement2D => Encoding::Displacement2D {
+                width: FloatWidth::F64,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueType::Size2D => Encoding::Size2D {
+                width: FloatWidth::F64,
+                unit: LengthUnit::SceneUnits,
+            },
+            // TODO(Slots) the unit a 3D position holds, once step 5b designs the length units
+            // (`LengthUnit`).
+            ValueType::Position3D => return None,
             ValueType::SignedDistance => Encoding::SignedDistance(FloatWidth::F64),
             ValueType::Direction2D => Encoding::Direction2D(FloatWidth::F64),
             // A value set on an input is in the scene's frame.
@@ -479,8 +497,8 @@ impl Encoding {
 impl Encoding {
     /// The 32-bit encoding a shader holds a value of `value_type` in, for a ValueType whose
     /// encoding is only its width (`ValueType::has_encoding_choice`): a ValueType with a choice
-    /// declares it (`DeclaredEncoding`). `None` for one with a choice, for a length, whose unit is
-    /// not designed yet, and for a ValueType no shader holds.
+    /// declares it (`DeclaredEncoding`). A 2D length or position is in `LengthUnit::SceneUnits`.
+    /// `None` for one with a choice and for a ValueType no shader holds.
     pub fn of_shader_value(value_type: ValueType) -> Option<Encoding> {
         use FloatWidth::F32;
         Some(match value_type {
@@ -511,12 +529,24 @@ impl Encoding {
             | ValueType::Duration
             | ValueType::Direction3D
             | ValueType::Position3D => return None,
-            // TODO(Slots) the unit a shader holds a length in, once the length units are designed
-            // (`LengthUnit`).
-            ValueType::Length
-            | ValueType::Position2D
-            | ValueType::Displacement2D
-            | ValueType::Size2D => return None,
+            // TODO(Slots) in the unit each declares, once step 5b designs the length units
+            // (`LengthUnit`): all in `LengthUnit::SceneUnits` until then, as their values are.
+            ValueType::Length => Encoding::Length {
+                width: F32,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueType::Position2D => Encoding::Position2D {
+                width: F32,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueType::Displacement2D => Encoding::Displacement2D {
+                width: F32,
+                unit: LengthUnit::SceneUnits,
+            },
+            ValueType::Size2D => Encoding::Size2D {
+                width: F32,
+                unit: LengthUnit::SceneUnits,
+            },
             ValueType::Text
             | ValueType::RichText
             | ValueType::Path

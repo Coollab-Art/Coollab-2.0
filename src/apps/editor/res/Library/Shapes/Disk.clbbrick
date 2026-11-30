@@ -1,0 +1,25 @@
+```md
+A disk: a shape, drawn white on transparent wherever an image is read.
+
+- **Centre**: where it is, `(0, 0)` the middle of the image.
+- **Radius**: how big, 1 being half the image's height.
+```
+
+```json5
+{
+    inputs: [
+        {id: "centre", type: {kind: "Position2D"}, default: [0, 0]},
+        {id: "radius", type: {kind: "Length"}, default: 0.5},
+    ],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: "SignedDistance"}],
+    categories: ["Shapes"],
+    keywords: ["circle", "dot"],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p - centre()) - radius();
+}
+```

@@ -420,20 +420,28 @@ void main() { gl_FragColor = vec4(1.0); }
 
     /// Every entry of `library` placed in a fresh project, the way a command
     /// places it: a project runs its own copies, never the library's files
-    /// (`211-Scenes and Library Copies.md`). Each entry's copy in the project,
-    /// with the project to compile against.
+    /// (`211-Scenes and Library Copies.md`), with the default functions their
+    /// unwired inputs place. Each entry's copy in the project, with the
+    /// project to compile against.
     fn placed_in_a_project(library: &SceneLibrary) -> (Document, Vec<(LibraryEntryId, SceneId)>) {
         let mut document = Document::new();
         let mut placed = Vec::new();
-        for entry in library.entries() {
+        let copy = |document: &mut Document, entry: &LibraryEntry| {
             let version = NewVersion::of_entry(entry);
             let (id, edits) = document
                 .add_edits(entry.id.display_name(), version)
                 .unwrap();
             for edit in edits {
-                edit.apply(&mut document).unwrap();
+                edit.apply(document).unwrap();
             }
-            placed.push((entry.id.clone(), id));
+            id
+        };
+        for entry in library.entries() {
+            placed.push((entry.id.clone(), copy(&mut document, entry)));
+            let interface = entry.interface().clone();
+            for default in document.default_functions_to_copy(&interface, library) {
+                copy(&mut document, default);
+            }
         }
         (document, placed)
     }
@@ -455,7 +463,10 @@ void main() { gl_FragColor = vec4(1.0); }
                 }
                 CopySource::ParticleRule(_) => true,
                 CopySource::Scene(
-                    SceneCopySource::Isf(_) | SceneCopySource::Image(_) | SceneCopySource::Table(_),
+                    SceneCopySource::Isf(_)
+                    | SceneCopySource::Image(_)
+                    | SceneCopySource::Table(_)
+                    | SceneCopySource::Brick(_),
                 ) => false,
             })
             .map(|entry| entry.id.clone())

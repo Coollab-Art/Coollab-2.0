@@ -1,0 +1,25 @@
+```md
+The outline of a shape: a band centred on its edge.
+
+- **Shape**: the shape to outline, a disk while nothing is wired into it.
+- **Thickness**: how wide the band is, 1 being half the image's height.
+```
+
+```json5
+{
+    inputs: [
+        {id: "shape", type: {kind: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}, default: "Shapes/Disk"},
+        {id: "thickness", type: {kind: "Length"}, default: 0.05},
+    ],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: "SignedDistance"}],
+    categories: ["Shapes"],
+    keywords: ["stroke", "border", "contour"],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return abs(shape(p)) - thickness() / 2.0;
+}
+```

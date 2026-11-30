@@ -2319,6 +2319,47 @@ fn main(p: vec2f) -> f32 {
         assert_eq!(read, expected);
     }
 
+    /// An unwired shape input places its type's default, the project's copy of the Disk, which
+    /// no UiNode shows: its radius is no value the user edits, only the Outline's thickness is.
+    /// A project holding no copy of it is told so.
+    #[test]
+    fn an_unwired_shape_input_places_the_projects_copy_of_its_default() {
+        let outline = ui_node(OUTLINE_ID, "outline");
+        let previewed = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![outline.clone()],
+                connections: vec![],
+            },
+            shown: UiNodeIndex(0),
+        };
+        assert!(compile_against(&previewed, &brick_scenes()).is_err());
+        let mut scenes = brick_scenes();
+        scenes.set_default_function("Shapes/Disk", DISK_ID);
+        let executable = compile_against(&previewed, &scenes).unwrap();
+        assert!(!calls_a_scene(&executable));
+        assert_eq!(
+            unwired_inputs_read(&executable),
+            [(outline.id, "thickness".to_owned())]
+        );
+    }
+
+    /// A default whose own default is itself is refused, rather than placed forever.
+    #[test]
+    fn a_default_function_placing_itself_is_refused() {
+        let mut scenes = brick_scenes();
+        scenes.set_default_function("Shapes/Disk", OUTLINE_ID);
+        let previewed = Previewed {
+            graph: UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![ui_node(OUTLINE_ID, "outline")],
+                connections: vec![],
+            },
+            shown: UiNodeIndex(0),
+        };
+        assert!(compile_against(&previewed, &scenes).is_err());
+    }
+
     /// An ISF reads a stored image: the shape is baked into one, drawn as a colour.
     #[test]
     fn a_shape_into_an_isf_image_input_is_baked() {

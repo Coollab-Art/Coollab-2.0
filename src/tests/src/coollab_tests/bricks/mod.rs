@@ -3,4 +3,10 @@
 
 use crate::coollab_tests;
 
-coollab_tests!(disk_into_isf, outlined_disk);
+coollab_tests!(
+    disk_into_isf,
+    outlined_disk {
+        test_wired,
+        test_unwired
+    }
+);

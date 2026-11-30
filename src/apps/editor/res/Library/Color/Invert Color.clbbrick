@@ -1,0 +1,24 @@
+```md
+Turns each colour of an image into its opposite, as a photographic negative: black becomes white, red becomes cyan. Its transparency is kept.
+
+- **Image**: the image to invert, a checkerboard while nothing is wired into it.
+```
+
+```json5
+{
+    inputs: [
+        {id: "image", type: {kind: "Color", parameters: [{id: "position", type: "Position2D"}], with_alpha: true}, space: "Srgb", alpha: "Straight"},
+    ],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: "Color", space: "Srgb", alpha: "Straight"}],
+    categories: ["Color Adjustment"],
+    keywords: ["negative"],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    let color = image(p);
+    return vec4f(1.0 - color.rgb, color.a);
+}
+```

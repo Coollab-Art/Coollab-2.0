@@ -5,7 +5,7 @@ use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee};
 use derivative::Derivative;
 use slots::Interface;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result, session_hash, unsupported_error};
 
@@ -343,6 +343,9 @@ fn compile_key(id: SceneId, compile_hash: u64, bound: &BoundSlots) -> String {
 #[derive(Debug, Clone, Default)]
 pub struct Scenes {
     scenes: BTreeMap<SceneId, Scene>,
+    /// The scene of the project each function an unwired input places is, by its library path
+    /// (`slots::InputSlot::default_function`): the copy the project made of it, hidden.
+    default_functions: BTreeMap<String, SceneId>,
 }
 
 impl Scenes {
@@ -377,13 +380,60 @@ impl Scenes {
             .with_internal_context(|| format!("a node places scene {id}, which the project lacks"))
     }
 
-    /// Only the scenes of `ids` it holds.
+    /// Only the scenes of `ids` it holds, and the default functions among them.
     pub fn subset(&self, ids: impl IntoIterator<Item = SceneId>) -> Self {
-        let scenes = ids
+        let scenes: BTreeMap<SceneId, Scene> = ids
             .into_iter()
             .filter_map(|id| Some((id, self.scenes.get(&id)?.clone())))
             .collect();
-        Self { scenes }
+        let default_functions = (self.default_functions.iter())
+            .filter(|(_, id)| scenes.contains_key(id))
+            .map(|(path, id)| (path.clone(), *id))
+            .collect();
+        Self {
+            scenes,
+            default_functions,
+        }
+    }
+
+    /// Makes `scene` what an unwired input naming the function at the library path `path`
+    /// places.
+    pub fn set_default_function(&mut self, path: impl Into<String>, scene: SceneId) {
+        self.default_functions.insert(path.into(), scene);
+    }
+
+    /// Replaces every default function with `default_functions`, by library path.
+    pub fn set_default_functions(&mut self, default_functions: BTreeMap<String, SceneId>) {
+        self.default_functions = default_functions;
+    }
+
+    /// The scene an unwired input naming the function at the library path `path` places; `None`
+    /// when the project holds no copy of it.
+    pub fn default_function(&self, path: &str) -> Option<SceneId> {
+        self.default_functions.get(path).copied()
+    }
+
+    /// `ids`, and every default function their inputs may place, theirs included: what placing
+    /// them may run.
+    pub fn with_default_functions(
+        &self,
+        ids: impl IntoIterator<Item = SceneId>,
+    ) -> BTreeSet<SceneId> {
+        let mut found = BTreeSet::new();
+        let mut to_visit: Vec<SceneId> = ids.into_iter().collect();
+        while let Some(id) = to_visit.pop() {
+            if !found.insert(id) {
+                continue;
+            }
+            let Some(interface) = self.interface(id) else {
+                continue;
+            };
+            to_visit.extend(
+                (interface.inputs.iter())
+                    .filter_map(|input| self.default_function(input.default_function.as_deref()?)),
+            );
+        }
+        found
     }
 
     pub fn ids(&self) -> impl Iterator<Item = SceneId> + '_ {

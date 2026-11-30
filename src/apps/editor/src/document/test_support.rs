@@ -274,6 +274,49 @@ fn init(p: InitIn) -> InitOut { var at = Vec(); at.x = 2.0 * radius(); return In
 ```
 "#;
 
+/// A disk, the library's `Shapes/Disk.clbbrick`.
+pub const DISK_BRICK: &str = r#"
+```json5
+{
+    inputs: [{id: "radius", type: {kind: "Length"}, default: 0.5}],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: "SignedDistance"}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - radius();
+}
+```
+"#;
+
+/// The library's `Shapes/Outline.clbbrick`. Its shape input declares no default: it takes its
+/// type's, `Shapes/Disk`.
+pub const OUTLINE_BRICK: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "shape", type: {kind: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}},
+        {id: "thickness", type: {kind: "Length"}, default: 0.05},
+    ],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: "SignedDistance"}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return abs(shape(p)) - thickness();
+}
+```
+"#;
+
+/// The library entry of the Brick `text`, named `name`.
+pub fn brick_entry(name: &str, text: &str) -> LibraryEntry {
+    LibraryEntry::of_brick(&entry_id(name), text).unwrap().0
+}
+
 /// The library entry of the particle rule `text`, named `name`.
 pub fn rule_entry(name: &str, text: &str) -> (LibraryEntry, Vec<Error>) {
     LibraryEntry::of_particle_rule(&entry_id(name), text).unwrap()
@@ -317,6 +360,8 @@ pub fn library() -> SceneLibrary {
     library.add_or_replace_entry(rule_entry("kill_old.clbparticlerule", KILL_OLD).0);
     library.add_or_replace_entry(rule_entry("never_die.clbparticlerule", NEVER_DIE).0);
     library.add_or_replace_entry(rule_entry("gravity.clbparticlerule", GRAVITY).0);
+    library.add_or_replace_entry(brick_entry("Shapes/Disk.clbbrick", DISK_BRICK));
+    library.add_or_replace_entry(brick_entry("Shapes/Outline.clbbrick", OUTLINE_BRICK));
     library
 }
 

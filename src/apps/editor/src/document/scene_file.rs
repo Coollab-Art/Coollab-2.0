@@ -140,10 +140,10 @@ impl PortableNodes {
         // TODO(Editor) an authored scene a UiNode places travels with nothing of
         // it: pasted into another project, the UiNode places a scene that
         // project lacks.
-        let scenes: BTreeSet<SceneId> = portable
-            .iter()
-            .flat_map(|node| node.kind.entries())
-            .collect();
+        // The default functions their unwired inputs place travel with them, hidden copies too.
+        let scenes: BTreeSet<SceneId> = document
+            .compilable_scenes()
+            .with_default_functions(portable.iter().flat_map(|node| node.kind.entries()));
         let copies = scenes
             .iter()
             .filter_map(|id| {

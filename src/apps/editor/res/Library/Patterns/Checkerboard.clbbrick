@@ -1,0 +1,27 @@
+```md
+A checkerboard: squares of a colour alternating with transparent ones.
+
+- **Size**: how wide a square is, 1 being half the image's height.
+- **Color**: the colour of the filled squares.
+```
+
+```json5
+{
+    inputs: [
+        {id: "size", type: {kind: "Length"}, default: 0.25},
+        {id: "color", type: {kind: "Color", with_alpha: true}, default: {r: 1, g: 1, b: 1, a: 1}, space: "LinearSrgb", alpha: "Premultiplied"},
+    ],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}],
+    categories: ["Patterns"],
+    keywords: ["checker", "chessboard"],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    let cell = vec2i(floor(p / size()));
+    let is_filled = (cell.x + cell.y) % 2 == 0;
+    return select(vec4f(0.0), color(), is_filled);
+}
+```

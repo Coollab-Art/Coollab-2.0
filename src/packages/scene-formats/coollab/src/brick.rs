@@ -15,6 +15,7 @@
 //! file's own helper. Its code reads an input by calling it by its id: `radius()`, `shape(p)`.
 
 use crate::declared_code::{DeclaredCode, read_declared_code};
+use crate::default_function::type_default_function;
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, ValueFunctionType};
@@ -41,18 +42,12 @@ pub struct BrickText {
 #[derive(Debug, Clone)]
 pub struct Brick {
     pub metadata: EntryMetadata,
-    pub inputs: Vec<BrickInput>,
+    /// A function input's `default_function` is the one it declares, else its type's
+    /// ([`type_default_function`]).
+    pub inputs: Vec<InputSlot>,
     pub output: OutputSlot,
     /// What computes its output, each input a pin of it.
     pub function: HirValueFunction,
-}
-
-#[derive(Debug, Clone)]
-pub struct BrickInput {
-    pub slot: InputSlot,
-    /// The library path of the function a function input places while unwired, when it declares
-    /// one: its type's default otherwise.
-    pub default_function: Option<String>,
 }
 
 impl Brick {
@@ -63,9 +58,7 @@ impl Brick {
 
     pub fn interface(&self) -> Interface {
         Interface {
-            inputs: (self.inputs.iter())
-                .map(|input| input.slot.clone())
-                .collect(),
+            inputs: self.inputs.clone(),
             outputs: vec![self.output.clone()],
             functions: Vec::new(),
         }
@@ -136,7 +129,7 @@ impl Brick {
         } = self;
         let mut graph = HirGraph::new();
         function.label = Some(scene_name.to_owned());
-        for BrickInput { slot, .. } in &inputs {
+        for slot in &inputs {
             let pin = function.input_pin(slot.contract.id.as_str())?;
             let mut declared = InputPin::new_typed(slot.contract.id.as_str(), pin.pin_type());
             declared.label = slot.label.clone();
@@ -205,9 +198,12 @@ pub fn read_brick(text: &str) -> Result<Brick> {
         metadata,
         inputs: (slots.into_iter())
             .zip(default_functions)
-            .map(|(slot, default_function)| BrickInput {
-                slot,
-                default_function,
+            .map(|(mut slot, declared)| {
+                slot.default_function = declared.or_else(|| {
+                    let leaf = slot.contract.leaf()?;
+                    Some(type_default_function(&leaf.slot_type)?.to_owned())
+                });
+                slot
             })
             .collect(),
         output: output_slot,
@@ -449,6 +445,32 @@ fn main() -> vec4f {
         assert_eq!(brick.inputs[1].default_function, None);
         let not_a_path = outline.replace(r#"default: "Shapes/Disk""#, "default: 1");
         assert!(read(&not_a_path).is_err());
+        let its_own = outline.replace(r#"default: "Shapes/Disk""#, r#"default: "Shapes/Star""#);
+        assert_eq!(
+            read(&its_own).unwrap().inputs[0]
+                .default_function
+                .as_deref(),
+            Some("Shapes/Star")
+        );
+    }
+
+    /// A function input declaring no default places its type's.
+    #[test]
+    fn a_function_input_declaring_no_default_takes_its_types() {
+        let invert = WHITE
+            .replace(
+                "outputs:",
+                r#"inputs: [{id: "image", type: {kind: "Color", parameters: [{id: "uv", type: "Position2D"}], with_alpha: true}, space: "LinearSrgb", alpha: "Premultiplied"}],
+    parameter: {id: "p", type: "Position2D"},
+    outputs:"#,
+            )
+            .replace("fn main()", "fn main(p: vec2f)")
+            .replace("vec4f(1.0)", "image(p)");
+        let brick = read(&invert).unwrap();
+        assert_eq!(
+            brick.inputs[0].default_function.as_deref(),
+            Some("Patterns/Checkerboard")
+        );
     }
 
     /// Its graph compiles as the app compiles a scene's: its function baked at the root.

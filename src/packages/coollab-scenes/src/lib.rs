@@ -25,7 +25,7 @@ pub use spots::{
 };
 
 use compiler::particles::ReflectedRule;
-use coollab_formats::{BuiltInScene, ParticleRuleText, built_in_scenes};
+use coollab_formats::{BrickText, BuiltInScene, ParticleRuleText, built_in_scenes};
 use isf::IsfSource;
 use scene_format::{EntryMetadata, FileFormat, FileOnDisk};
 use slots::Interface;
@@ -112,6 +112,15 @@ impl LibraryEntry {
         let source = CopySource::ParticleRule(ParticleRuleText {
             text: text.to_owned(),
         });
+        Self::from_source(id, source)
+    }
+
+    /// The Brick `text` at `id`, as reading its file gives it, for a caller
+    /// holding the text; an error if it does not load.
+    pub fn of_brick(id: &LibraryEntryId, text: &str) -> Result<(Self, Vec<Error>)> {
+        let source = CopySource::Scene(SceneCopySource::Brick(BrickText {
+            text: text.to_owned(),
+        }));
         Self::from_source(id, source)
     }
 
@@ -284,6 +293,23 @@ impl LibraryEntryId {
                 .file_stem()
                 .and_then(|stem| stem.to_str())
                 .unwrap_or(path),
+        }
+    }
+
+    /// What a scene names it by as the function an unwired input places
+    /// (`slots::InputSlot::default_function`): its path without its
+    /// extension, `Shapes/Disk`, whichever library it is in; `None` for a
+    /// built-in scene.
+    pub fn library_path(&self) -> Option<&str> {
+        match self {
+            Self::File { path, .. } => Some(
+                Path::new(path)
+                    .extension()
+                    .and_then(|extension| path.strip_suffix(extension.to_str()?))
+                    .and_then(|stem| stem.strip_suffix('.'))
+                    .unwrap_or(path),
+            ),
+            Self::BuiltIn { .. } => None,
         }
     }
 
@@ -508,6 +534,12 @@ impl SceneLibrary {
     /// The entries shown, sorted by place: a shadowed one is not among them.
     pub fn entries(&self) -> &[LibraryEntry] {
         &self.entries
+    }
+
+    /// The entry shown at the library path `path` ([`LibraryEntryId::library_path`]): the
+    /// user's, where it shadows a shipped one. `None` when none is there.
+    pub fn find_by_library_path(&self, path: &str) -> Option<&LibraryEntry> {
+        (self.entries.iter()).find(|entry| entry.id.library_path() == Some(path))
     }
 }
 

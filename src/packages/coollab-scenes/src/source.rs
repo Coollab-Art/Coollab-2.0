@@ -8,7 +8,7 @@
 
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use coollab_formats::{BuiltInSource, EntryKind, ParticleRuleText};
+use coollab_formats::{BrickText, BuiltInSource, EntryKind, ParticleRuleText};
 use image_file::ImageSource;
 use isf::IsfSource;
 use scene_format::{
@@ -42,6 +42,7 @@ pub enum SceneCopySource<Location> {
     Isf(IsfSource<Location>),
     Image(ImageSource<Location>),
     Table(TableSource<Location>),
+    Brick(BrickText),
     BuiltIn(BuiltInSource),
 }
 
@@ -52,6 +53,7 @@ pub enum Format {
     Isf,
     Image,
     Table,
+    Brick,
     BuiltIn,
     ParticleRule,
 }
@@ -104,6 +106,7 @@ impl<Location> SceneCopySource<Location> {
             SceneCopySource::Isf(isf) => SceneCopySource::Isf(isf.try_map_files(locate)?),
             SceneCopySource::Image(image) => SceneCopySource::Image(image.try_map_files(locate)?),
             SceneCopySource::Table(table) => SceneCopySource::Table(table.try_map_files(locate)?),
+            SceneCopySource::Brick(brick) => SceneCopySource::Brick(brick.clone()),
             SceneCopySource::BuiltIn(built_in) => SceneCopySource::BuiltIn(built_in.clone()),
         })
     }
@@ -114,7 +117,7 @@ impl<Location> SceneCopySource<Location> {
             SceneCopySource::Isf(isf) => Box::new(isf.files_by_name()),
             SceneCopySource::Image(image) => Box::new(image.files_by_name()),
             SceneCopySource::Table(table) => Box::new(table.files_by_name()),
-            SceneCopySource::BuiltIn(_) => Box::new(std::iter::empty()),
+            SceneCopySource::Brick(_) | SceneCopySource::BuiltIn(_) => Box::new(std::iter::empty()),
         }
     }
 }
@@ -174,6 +177,7 @@ impl Format {
             Format::Isf => IsfSource::<FileOnDisk>::extensions(),
             Format::Image => ImageSource::<FileOnDisk>::extensions(),
             Format::Table => TableSource::<FileOnDisk>::extensions(),
+            Format::Brick => BrickText::extensions(),
             Format::BuiltIn => Vec::new(),
             Format::ParticleRule => ParticleRuleText::extensions(),
         }
@@ -185,6 +189,7 @@ impl Format {
             Format::Isf => IsfSource::<FileOnDisk>::reads(),
             Format::Image => ImageSource::<FileOnDisk>::reads(),
             Format::Table => TableSource::<FileOnDisk>::reads(),
+            Format::Brick => BrickText::reads(),
             Format::BuiltIn => Vec::new(),
             Format::ParticleRule => ParticleRuleText::reads(),
         }
@@ -198,7 +203,7 @@ impl Format {
     /// Whether it is a format of scenes: all but the particle rules'.
     fn is_of_scenes(self) -> bool {
         match self {
-            Format::Isf | Format::Image | Format::Table | Format::BuiltIn => true,
+            Format::Isf | Format::Image | Format::Table | Format::Brick | Format::BuiltIn => true,
             Format::ParticleRule => false,
         }
     }
@@ -209,6 +214,7 @@ impl Format {
             Format::Isf => Some("an ISF (`.fs`)"),
             Format::Image => Some("an image"),
             Format::Table => Some("a table (`.csv`)"),
+            Format::Brick => Some("a Brick (`.clbbrick`)"),
             Format::BuiltIn => None,
             Format::ParticleRule => Some("a particle rule (`.clbparticlerule`)"),
         }
@@ -266,6 +272,7 @@ impl FileFormat for SceneCopySource<FileOnDisk> {
             SceneCopySource::Isf(isf) => isf.declared_metadata(),
             SceneCopySource::Image(image) => image.declared_metadata(),
             SceneCopySource::Table(table) => table.declared_metadata(),
+            SceneCopySource::Brick(brick) => brick.declared_metadata(),
             SceneCopySource::BuiltIn(built_in) => Ok(built_in.scene()?.metadata()),
         }
     }
@@ -288,6 +295,7 @@ fn read_scene(
         Format::Isf => SceneCopySource::Isf(IsfSource::read(path)?),
         Format::Image => SceneCopySource::Image(ImageSource::read(path)?),
         Format::Table => SceneCopySource::Table(TableSource::read(path)?),
+        Format::Brick => SceneCopySource::Brick(BrickText::read(path)?),
         Format::BuiltIn | Format::ParticleRule => {
             return Err(internal_error!(
                 "'{}' read as a scene of the format {format:?}, which no file of a scene holds",
@@ -303,6 +311,7 @@ impl SceneFormat for SceneCopySource<FileOnDisk> {
             SceneCopySource::Isf(isf) => isf.interface(),
             SceneCopySource::Image(image) => image.interface(),
             SceneCopySource::Table(table) => table.interface(),
+            SceneCopySource::Brick(brick) => brick.interface(),
             SceneCopySource::BuiltIn(built_in) => built_in.interface(),
         }
     }
@@ -312,6 +321,7 @@ impl SceneFormat for SceneCopySource<FileOnDisk> {
             SceneCopySource::Isf(isf) => isf.placing(scene_name),
             SceneCopySource::Image(image) => image.placing(scene_name),
             SceneCopySource::Table(table) => table.placing(scene_name),
+            SceneCopySource::Brick(brick) => brick.placing(scene_name),
             SceneCopySource::BuiltIn(built_in) => built_in.placing(scene_name),
         }
     }
@@ -326,6 +336,7 @@ impl SceneFormat for SceneCopySource<FileOnDisk> {
             SceneCopySource::Isf(isf) => isf.build_graph(scene_name, bound, task).await,
             SceneCopySource::Image(image) => image.build_graph(scene_name, bound, task).await,
             SceneCopySource::Table(table) => table.build_graph(scene_name, bound, task).await,
+            SceneCopySource::Brick(brick) => brick.build_graph(scene_name, bound, task).await,
             SceneCopySource::BuiltIn(built_in) => {
                 built_in.build_graph(scene_name, bound, task).await
             }

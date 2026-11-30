@@ -178,9 +178,9 @@ impl ValueType {
             | ValueType::Duration
             | ValueType::Direction3D
             | ValueType::Position3D => true,
-            // TODO(Slots) a length's unit is a choice too, declared once the
-            // length units are designed: `LengthUnit` is only
-            // `Pixels | Meters`, which a particle's position is in neither.
+            // TODO(Slots) a length's unit is a choice too, declared once step 5b
+            // designs the length units: until then every 2D one is in the
+            // provisional `LengthUnit::SceneUnits`.
             ValueType::Length
             | ValueType::SignedDistance
             | ValueType::Position2D

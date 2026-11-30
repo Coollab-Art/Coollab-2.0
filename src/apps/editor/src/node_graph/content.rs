@@ -130,10 +130,9 @@ impl NodeContent for GraphContent<'_> {
     /// an error toast points at it.
     fn header(&mut self, ui: &mut Ui, id: NodeId, node: &UiNode) {
         let title = self.title(node);
-        let scenes = node.entries();
-        let outdated: Vec<SceneId> = scenes
-            .iter()
-            .copied()
+        // The default functions it places too: the one place their copies show.
+        let outdated: Vec<SceneId> = (node.entries().into_iter())
+            .chain(self.document.default_functions_used_by(id))
             .filter(|scene| self.outdated.contains_key(scene))
             .collect();
         // egui-noodle sets the header's text to what reads on its fill.

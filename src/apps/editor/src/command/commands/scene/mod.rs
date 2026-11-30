@@ -47,5 +47,6 @@ fn update_from_origin(ctx: &mut CommandContext, scene: SceneId) -> Result<()> {
     for edit in ctx.document.update_edits(scene, version)? {
         ctx.apply(edit)?;
     }
-    Ok(())
+    // Its new version may place others.
+    super::copy_default_functions(ctx, scene)
 }

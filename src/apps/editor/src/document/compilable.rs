@@ -17,7 +17,9 @@ use coollab_formats::{
     GraphScene, ParticleRuleText, ParticleRules, ParticleScene, ParticleScenes, RuleId, UiNodeKind,
     rule_pins,
 };
-use coollab_scenes::{CopySource, EntrySpot, SceneCopySource, entry_spots};
+use coollab_scenes::{
+    CopySource, EntrySpot, Library, LibraryEntryId, SceneCopySource, entry_spots,
+};
 use runtime::TableId;
 use scene_format::{FileOnDisk, Scene, SceneHashes, Scenes};
 use slots::Interface;
@@ -222,7 +224,39 @@ pub(super) fn refresh_derived_entries(
         derived.scenes.insert_keeping_compiles(derived_scene);
         changed.insert(id);
     }
+    derived
+        .scenes
+        .set_default_functions(default_functions(stored));
     changed
+}
+
+/// The copy each default function resolves to, by its library path
+/// (`slots::InputSlot::default_function`): a scene copied from a library, the
+/// user's library's where the project holds a copy from each, as the user's
+/// shadows a shipped one in the library.
+fn default_functions(stored: &BTreeMap<SceneId, StoredScene>) -> BTreeMap<String, SceneId> {
+    let mut found: BTreeMap<String, (Library, SceneId)> = BTreeMap::new();
+    for (&id, entry) in stored {
+        let (EntrySource::Copy(CopySource::Scene(_)), Some(origin)) =
+            (&entry.source, &entry.origin)
+        else {
+            continue;
+        };
+        let Some(entry_id @ LibraryEntryId::File { library, .. }) = origin.entry() else {
+            continue;
+        };
+        let Some(path) = entry_id.library_path() else {
+            continue;
+        };
+        let shadows =
+            |known: &(Library, SceneId)| known.0 != Library::User && *library == Library::User;
+        if found.get(path).is_none_or(shadows) {
+            found.insert(path.to_owned(), (*library, id));
+        }
+    }
+    (found.into_iter())
+        .map(|(path, (_, id))| (path, id))
+        .collect()
 }
 
 /// Reflects the rule `rule` named `name` into `derived` as `id`, unless it
@@ -449,9 +483,12 @@ impl Document {
             return Ok(Some((unloadable, None)));
         }
         let ui_graph = self.to_ui_graph(id)?;
-        let runs: BTreeSet<SceneId> = (ui_graph.nodes.iter())
-            .flat_map(|node| node.kind.scenes())
-            .collect();
+        // The default functions their unwired inputs may place too: a copy of one derived again
+        // derives it again.
+        let runs: BTreeSet<SceneId> = self
+            .entries
+            .scenes
+            .with_default_functions((ui_graph.nodes.iter()).flat_map(|node| node.kind.scenes()));
         // The rules its UiNodes place too: a changed rule derives it again.
         let places: BTreeSet<RuleId> = (ui_graph.nodes.iter())
             .filter_map(|node| node.kind.rule())

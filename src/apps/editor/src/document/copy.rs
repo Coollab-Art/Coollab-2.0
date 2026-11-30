@@ -10,8 +10,9 @@ use super::{
     Asset, AssetFile, AssetId, Document, Edit, NewVersion, Origin, PortableScene, SceneId,
     new_scene_id,
 };
-use coollab_scenes::SceneLibrary;
+use coollab_scenes::{LibraryEntry, SceneLibrary};
 use scene_format::FileOnDisk;
+use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result};
 
@@ -108,6 +109,11 @@ impl AssetPlan {
     }
 }
 
+/// The library paths of the default functions the inputs of `interface` place.
+fn default_functions_of(interface: &Interface) -> impl Iterator<Item = &str> {
+    (interface.inputs.iter()).filter_map(|input| input.default_function.as_deref())
+}
+
 /// An asset stored in the project, copied in from `file`.
 fn stored_asset(document: &Document, file: &FileOnDisk, revision: u64) -> Asset {
     Asset {
@@ -168,6 +174,31 @@ impl Document {
         self.copies_and_tables()
             .find(|(_, scene)| scene.origin() == Some(origin))
             .map(|(id, _)| id)
+    }
+
+    /// The library entries a UiNode of `interface` may run as the default functions its unwired
+    /// inputs place, theirs included, of which the project holds no copy yet: what placing it
+    /// copies with it, at the library's version, once per project. Each is a library copy, so no
+    /// list shows it; a path the library has no entry at is left out, for the compile to name.
+    pub fn default_functions_to_copy<'library>(
+        &self,
+        interface: &Interface,
+        library: &'library SceneLibrary,
+    ) -> Vec<&'library LibraryEntry> {
+        let mut to_copy = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut paths: Vec<&str> = default_functions_of(interface).collect();
+        while let Some(path) = paths.pop() {
+            if !seen.insert(path) || self.entries.scenes.default_function(path).is_some() {
+                continue;
+            }
+            let Some(entry) = library.find_by_library_path(path) else {
+                continue;
+            };
+            paths.extend(default_functions_of(entry.interface()));
+            to_copy.push(entry);
+        }
+        to_copy
     }
 
     /// The edit that brings the copy `existing` of `version`'s origin

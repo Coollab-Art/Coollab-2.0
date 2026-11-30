@@ -4,6 +4,10 @@
 //! white ring on transparent, centred, half the image's height across (the Disk's default radius,
 //! 0.5, in a frame 2 high), a tenth of it thick (the Outline's default thickness), each of its
 //! edges one partly covered pixel wide.
+//!
+//! Its sources: the Disk wired into the Outline, and the Outline alone, whose unwired shape input
+//! places its type's default function, the project's copy of `Shapes/Disk` - this Disk, at its
+//! default radius - so both render the same ring.
 
 use crate::Result;
 use crate::coollab_tests::Project;
@@ -21,7 +25,7 @@ const ROOT: SceneId = SceneId::from_raw(0);
 const DISK: SceneId = SceneId::from_raw(1);
 const OUTLINE: SceneId = SceneId::from_raw(2);
 
-pub fn test() -> Result<Project> {
+pub fn test_wired() -> Result<Project> {
     let disk = ui_node("disk", UiNodeKind::Scene(PlacedScene::new(DISK)));
     let outline = ui_node("outline", UiNodeKind::Scene(PlacedScene::new(OUTLINE)));
     let image = ui_node("image", UiNodeKind::Output(image_output()?));
@@ -37,6 +41,25 @@ pub fn test() -> Result<Project> {
         graph,
         shown: UiNodeIndex(2),
         scenes: scenes()?,
+        authored: Authored::default(),
+    })
+}
+
+pub fn test_unwired() -> Result<Project> {
+    let outline = ui_node("outline", UiNodeKind::Scene(PlacedScene::new(OUTLINE)));
+    let image = ui_node("image", UiNodeKind::Output(image_output()?));
+    let graph = UiGraph {
+        scene: ROOT,
+        nodes: vec![outline, image],
+        connections: vec![wire(0, "main", 1, GRAPH_UI_NODE_PIN)?],
+    };
+    let mut scenes = scenes()?;
+    // As the editor resolves it, the Disk copied into the project when the Outline was placed.
+    scenes.set_default_function("Shapes/Disk", DISK);
+    Ok(Project {
+        graph,
+        shown: UiNodeIndex(1),
+        scenes,
         authored: Authored::default(),
     })
 }

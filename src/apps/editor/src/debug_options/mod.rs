@@ -7,6 +7,7 @@
 //! `185-Debug Options.md`.
 
 mod dummy_task;
+mod hidden_entries;
 mod menu;
 mod profiler_frame_times;
 mod profiler_op_profile;
@@ -64,6 +65,10 @@ utils::debug_options! {
     /// The last values the preview's steps changed, newest first: which
     /// value, what to, and who wrote it.
     pub VALUE_CHANGES: Window = "values.changes";
+    /// The project's entries no list shows - the copies of library entries
+    /// its UiNodes run, the default functions their unwired inputs place
+    /// among them - each with where it comes from.
+    pub PROJECT_HIDDEN_ENTRIES: Window = "project.hidden_entries";
     /// Fail every compile with a pretend user error at the previewed UiNode:
     /// the error over the preview, the UiNode's badge, "Show me where".
     pub FAULT_COMPILE: Toggle = "fault.compile_error";
