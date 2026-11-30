@@ -205,7 +205,7 @@ fn path(text: &str) -> SlotPath {
     SlotPath::parse(text).unwrap()
 }
 
-/// The graph is only worth anything if it reaches an executable module, so
+/// The graph is only worth anything if it reaches an executable, so
 /// every case goes all the way through the compiler rather than inspecting
 /// the `HirGraph` (whose shape nobody depends on).
 fn compile(previewed: &Previewed) -> Result<()> {
@@ -235,9 +235,9 @@ fn compile_graph(graph: HirGraph, mut warnings: Vec<Error>) -> Result<(Executabl
         compiler::compile_root(Box::new(graph), &task).await
     });
     tasks.shutdown();
-    let (module, compile_warnings) = compiled?;
+    let (executable, compile_warnings) = compiled?;
     warnings.extend(compile_warnings);
-    Ok((module, warnings))
+    Ok((executable, warnings))
 }
 
 #[test]
@@ -280,9 +280,9 @@ fn two_placements_of_the_same_scene_compile() {
     compile(&both_upstream).unwrap();
 }
 
-/// The UiNodes whose unwired inputs `module` reads, by input.
-fn unwired_inputs_read(module: &Executable) -> Vec<(NodeId, String)> {
-    module
+/// The UiNodes whose unwired inputs `executable` reads, by input.
+fn unwired_inputs_read(executable: &Executable) -> Vec<(NodeId, String)> {
+    executable
         .stored_reads()
         .unwrap()
         .into_iter()
@@ -312,8 +312,8 @@ fn two_placements_sharing_a_label_keep_separate_unwired_values() {
         },
         shown: UiNodeIndex(1),
     };
-    let module = compile_against(&previewed, &scenes()).unwrap();
-    let mut read = unwired_inputs_read(&module);
+    let executable = compile_against(&previewed, &scenes()).unwrap();
+    let mut read = unwired_inputs_read(&executable);
     read.sort();
     let mut expected = vec![
         (first.id, "amount".to_owned()),
@@ -412,8 +412,8 @@ fn renaming_a_scene_keeps_its_state_ids() {
             },
             shown: UiNodeIndex(0),
         };
-        let module = compile_against(&previewed, &scenes).unwrap();
-        module
+        let executable = compile_against(&previewed, &scenes).unwrap();
+        executable
             .functions()
             .flat_map(|(_, function)| function.code.states.keys().copied().collect::<Vec<_>>())
             .collect::<BTreeSet<_>>()
@@ -436,19 +436,19 @@ fn a_scene_compiles_once_across_builds() {
         },
         shown: UiNodeIndex(0),
     };
-    let module = || {
+    let executable = || {
         let scene = scenes.get(GENERATOR_ID).unwrap();
         scene
             .callee_for(&BoundSlots::default())
             .compiled()
             .unwrap()
-            .module
+            .executable
             .clone()
     };
     compile_against(&previewed, &scenes).unwrap();
-    let first = module();
+    let first = executable();
     compile_against(&previewed, &scenes.clone()).unwrap();
-    let second = module();
+    let second = executable();
     assert!(Arc::ptr_eq(&first, &second));
 }
 
@@ -933,8 +933,8 @@ mod scenes_of_numbers {
     /// `graph` compiled: its entry function, and each call in it, by
     /// the label of the UiNode placing it.
     fn calls(previewed: &Previewed) -> Result<(Arc<DataFunction>, CallsByLabel)> {
-        let module = compile_against(previewed, &number_scenes())?;
-        let function = module.entry_function().clone();
+        let executable = compile_against(previewed, &number_scenes())?;
+        let function = executable.entry_function().clone();
         let calls = function
             .code
             .operations
@@ -997,8 +997,8 @@ mod scenes_of_numbers {
 
     /// The calls per row of a compiled graph's entry function, in order.
     fn per_row_ops(previewed: &Previewed) -> Result<Vec<OpForEachRow>> {
-        let module = compile_against(previewed, &number_scenes())?;
-        Ok(module
+        let executable = compile_against(previewed, &number_scenes())?;
+        Ok(executable
             .entry_function()
             .code
             .operations
@@ -1083,14 +1083,14 @@ mod scenes_of_numbers {
             },
             shown: UiNodeIndex(1),
         };
-        let module = compile_against(&previewed, &number_scenes()).unwrap();
+        let executable = compile_against(&previewed, &number_scenes()).unwrap();
         let factor = ValueKey::UnwiredNodeInput {
             scene: GRAPH_ID,
             node: previewed.graph.nodes[1].id,
             slot: path("factor"),
         };
         assert!(
-            module
+            executable
                 .stored_reads()
                 .unwrap()
                 .iter()
@@ -1644,8 +1644,8 @@ mod scenes_of_numbers {
                 },
                 shown: UiNodeIndex(1),
             };
-            let module = compile_against(&parent, &scenes).unwrap();
-            let function = module.entry_function();
+            let executable = compile_against(&parent, &scenes).unwrap();
+            let function = executable.entry_function();
             let call_labelled = |function: &DataFunction, label: &str| {
                 function
                     .code
@@ -1668,8 +1668,8 @@ mod scenes_of_numbers {
                 .get(CHILD_ID)
                 .unwrap()
                 .callee_for(&BoundSlots::default());
-            let child_module = &compiled.compiled().unwrap().module;
-            let (_, takes_number) = call_labelled(child_module.entry_function(), "takes number");
+            let child_executable = &compiled.compiled().unwrap().executable;
+            let (_, takes_number) = call_labelled(child_executable.entry_function(), "takes number");
             assert_eq!(arguments(&takes_number), [Operand::Parameter(0)]);
         }
 
@@ -1856,8 +1856,8 @@ mod scenes_of_numbers {
             previewed: &Previewed,
             scenes: &Scenes,
         ) -> Option<slots::RadianceToColor> {
-            let module = compile_against(previewed, scenes).unwrap();
-            let entry = module.entry_function();
+            let executable = compile_against(previewed, scenes).unwrap();
+            let entry = executable.entry_function();
             (entry.code.operations.iter().enumerate())
                 .find_map(|(index, operation)| match operation {
                     Operation::ConvertImage(convert)
@@ -1930,7 +1930,7 @@ mod scenes_of_numbers {
                 },
                 shown: UiNodeIndex(1),
             };
-            let module = compile_against(&previewed, &number_scenes()).unwrap();
+            let executable = compile_against(&previewed, &number_scenes()).unwrap();
             let key = own_ui_node_value_key(GRAPH_ID, previewed.graph.nodes[0].id);
             assert_eq!(
                 key,
@@ -1940,7 +1940,7 @@ mod scenes_of_numbers {
                     slot: SlotPath::of_slot(crate::value_input_id()),
                 }
             );
-            let reads = module.stored_reads().unwrap();
+            let reads = executable.stored_reads().unwrap();
             let read = reads.iter().find(|read| read.key == key).unwrap();
             assert_eq!(read.declaration.default, Value::Number(NumberValue(0.0)));
         }
@@ -1998,8 +1998,8 @@ mod scenes_of_numbers {
                 },
                 shown: UiNodeIndex(0),
             };
-            let module = compile_against(&parent, &scenes).unwrap();
-            let parameters = &module.entry_function().code.parameters;
+            let executable = compile_against(&parent, &scenes).unwrap();
+            let parameters = &executable.entry_function().code.parameters;
             assert!(parameters.values().any(|parameter| {
                 parameter.role == Some(slots::Role::Inherited(current_time.clone()))
             }));

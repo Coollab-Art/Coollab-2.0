@@ -440,7 +440,7 @@ void main() { gl_FragColor = vec4(1.0); }
 
     /// Every scene we ship must survive the whole path the editor puts it
     /// through when it is placed on the canvas. Compilation ends at the
-    /// module, so this needs no GPU. A shader that only breaks at
+    /// executable, so this needs no GPU. A shader that only breaks at
     /// instantiation is not covered - the snapshot suite is what does that.
     /// Not the built-in scenes only tests place, which do not ship
     /// (`Audience::Tests`): a stand-in among them does not compile. Nor the

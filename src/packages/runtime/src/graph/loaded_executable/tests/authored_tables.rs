@@ -10,7 +10,7 @@ const TABLE: TableId = TableId::from_raw(7);
 const X: ColumnId = ColumnId::from_raw(1);
 const WORD: ColumnId = ColumnId::from_raw(2);
 
-/// A module outputting the columns `columns` of `TABLE`.
+/// An executable outputting the columns `columns` of `TABLE`.
 fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Executable> {
     let schema = columns
         .iter()
@@ -35,7 +35,7 @@ fn reading(columns: &[(ColumnId, ValueType)]) -> Arc<Executable> {
             .collect(),
         ..DataFunctionCode::default()
     };
-    module_of(entry)
+    executable_of(entry)
 }
 
 /// Its cells, of a column `X` of numbers and a column `WORD` of text.
@@ -96,10 +96,10 @@ fn an_edit_re_keys_the_table_and_no_edit_reads_nothing_again() {
     assert_eq!(edited[0].elements::<f64>().unwrap(), [3.0, 2.0]);
 }
 
-/// A module compiled before a column was removed: it reads cells nobody
+/// An executable compiled before a column was removed: it reads cells nobody
 /// wrote, with no error, until the recompile lands.
 #[test]
-fn a_module_asking_a_column_the_table_lacks_reads_it_as_cells_nobody_wrote() {
+fn an_executable_asking_a_column_the_table_lacks_reads_it_as_cells_nobody_wrote() {
     let mut runtime = Runtime::new_headless().unwrap();
     let gone = ColumnId::from_raw(99);
     let mut simulation = runtime
@@ -119,10 +119,10 @@ fn a_module_asking_a_column_the_table_lacks_reads_it_as_cells_nobody_wrote() {
 #[test]
 fn a_simulation_takes_the_tables_of_the_one_it_replaces() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let module = reading(&[(X, ValueType::Number)]);
-    let mut previous = runtime.instantiate(module.clone()).unwrap();
+    let executable = reading(&[(X, ValueType::Number)]);
+    let mut previous = runtime.instantiate(executable.clone()).unwrap();
     previous.tables_mut().set(TABLE, cells(&["5"], &["star"]));
-    let mut next = runtime.instantiate(module).unwrap();
+    let mut next = runtime.instantiate(executable).unwrap();
     next.take_state_from(previous).unwrap();
     assert_eq!(
         columns(&mut runtime, &mut next)[0]

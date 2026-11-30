@@ -34,8 +34,8 @@ pub async fn compile_root(
     compile_unit(fitted_to_render_size(root)?, task).await
 }
 
-/// **The whole compiler**, and the only way to a module: expand `node`, insert
-/// the conversions its inputs need, then codegen it into the module the
+/// **The whole compiler**, and the only way to an executable: expand `node`,
+/// insert the conversions its inputs need, then codegen it into the executable the
 /// runtime runs, `node` its entry function, and what compiled degraded. What
 /// the unit calls - a scene, a gated container's body - is a [`Callee`]
 /// compiled through here too, in a task of its own, a child of `task`, and
@@ -113,9 +113,9 @@ pub(crate) async fn compile_expanded(
 ) -> Result<(Executable, Vec<Error>)> {
     verify_value_functions_stay_in_their_unit(&graph)?;
     let mut warnings = insert_conversions(&mut graph)?;
-    let (module, codegen_warnings) = codegen(graph, task).await?;
+    let (executable, codegen_warnings) = codegen(graph, task).await?;
     warnings.extend(codegen_warnings);
-    Ok((module, warnings))
+    Ok((executable, warnings))
 }
 
 /// `root`, each image it outputs fitted to the render size - baked first
@@ -351,10 +351,10 @@ mod tests {
         let unfitted = compile_blocking(Box::new(fixed_size_image())).unwrap();
         assert!(!reads_the_render_size(&unfitted));
         let fitted = fitted_to_render_size(Box::new(fixed_size_image())).unwrap();
-        let module = compile_blocking(fitted).unwrap();
-        assert!(reads_the_render_size(&module));
+        let executable = compile_blocking(fitted).unwrap();
+        assert!(reads_the_render_size(&executable));
         assert!(
-            module
+            executable
                 .entry_function()
                 .code.operations
                 .iter()
@@ -375,8 +375,8 @@ mod tests {
         graph.add_output("red", red);
         graph.add_output("number", number);
         graph.add_output("green", green);
-        let module = compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
-        let function = module.entry_function();
+        let executable = compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
+        let function = executable.entry_function();
         assert_eq!(function.code.outputs.len(), 3);
         let fits = function
             .code.operations
@@ -403,8 +403,8 @@ mod tests {
         };
         graph.set_output(image);
         let root = fitted_to_render_size(Box::new(graph)).unwrap();
-        let module = compile_blocking(root).unwrap();
-        let own: Vec<Option<&str>> = module
+        let executable = compile_blocking(root).unwrap();
+        let own: Vec<Option<&str>> = executable
             .entry_function()
             .code
             .parameters
@@ -462,8 +462,8 @@ mod tests {
                 graph.add_node(image)
             };
             graph.set_output(image);
-            let module = compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
-            module
+            let executable = compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
+            executable
                 .entry_function()
                 .code
                 .operations
@@ -496,8 +496,8 @@ mod tests {
         graph
     }
 
-    fn reads_the_render_size(module: &Executable) -> bool {
-        module
+    fn reads_the_render_size(executable: &Executable) -> bool {
+        executable
             .entry_function()
             .code
             .parameters

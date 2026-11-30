@@ -254,7 +254,7 @@ fn compile_key(id: SceneId, compile_hash: u64, bound: &BoundSlots) -> String {
 /// to whatever builds a graph. A graph names only the scenes of its own
 /// project - placing a library scene copies it
 /// (`211-Scenes and Library Copies.md`) - so there is one holder, and no lookup to abstract over.
-/// Cheap to clone, and a clone shares each scene's compiled module: what a
+/// Cheap to clone, and a clone shares each scene's compiled executable: what a
 /// compile task is handed. See `214-Scene Formats.md`.
 #[derive(Debug, Clone, Default)]
 pub struct Scenes {

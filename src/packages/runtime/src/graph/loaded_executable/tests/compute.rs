@@ -22,13 +22,13 @@ const VALUE_COUNT: i64 = 4;
 #[test]
 fn changing_the_second_of_two_accumulating_dispatches_gives_what_a_cold_run_gives() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(accumulating_module()).unwrap();
+    let mut simulation = runtime.instantiate(accumulating_executable()).unwrap();
     set_int(&mut simulation, "count", 1);
     let first = pixels_of_a_frame(&mut runtime, &mut simulation);
     set_int(&mut simulation, "count", 2);
     let second = pixels_of_a_frame(&mut runtime, &mut simulation);
 
-    let mut cold_simulation = runtime.instantiate(accumulating_module()).unwrap();
+    let mut cold_simulation = runtime.instantiate(accumulating_executable()).unwrap();
     set_int(&mut cold_simulation, "count", 2);
     let cold = pixels_of_a_frame(&mut runtime, &mut cold_simulation);
 
@@ -45,7 +45,7 @@ fn changing_the_second_of_two_accumulating_dispatches_gives_what_a_cold_run_give
 /// (5), a pass adding 1 to every value (6), the same pass adding 1 to the
 /// first `count` values (7), and a pass drawing value N into the red of
 /// pixel (N, 0) (12).
-fn accumulating_module() -> Arc<Executable> {
+fn accumulating_executable() -> Arc<Executable> {
     let mut pool = Pool::default();
     let render_size = Operand::Parameter(0);
     let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
@@ -64,7 +64,7 @@ fn accumulating_module() -> Arc<Executable> {
         add_one(output_of(6), output_of(5)), // 7
     ];
     operations.extend(draw(8, output_of(7), render_size, output_of(3))); // 8 to 12
-    module_of(DataFunctionCode {
+    executable_of(DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -151,7 +151,7 @@ fn draw(
 #[test]
 fn a_buffer_state_accumulates_across_steps() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
+    let mut simulation = runtime.instantiate(buffer_state_executable()).unwrap();
     let reds: Vec<u8> = (0..3)
         .map(|_| pixels_of_a_frame(&mut runtime, &mut simulation)[0])
         .collect();
@@ -174,7 +174,7 @@ fn a_profiled_dispatch_gets_its_gpu_time() {
     {
         return; // Profiles have CPU times only on such a device.
     }
-    let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
+    let mut simulation = runtime.instantiate(buffer_state_executable()).unwrap();
     let mut profiler = OpProfiler::new();
     profiled_step(&mut runtime, &mut simulation, &mut profiler);
     runtime.wait_until_idle().unwrap();
@@ -198,7 +198,7 @@ fn a_profiled_dispatch_gets_its_gpu_time() {
 fn an_export_between_two_steps_does_not_disturb_a_buffer_state() {
     let mut runtime = Runtime::new_headless().unwrap();
     let shown = |runtime: &mut Runtime, export_size: Option<ImageSize>| {
-        let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
+        let mut simulation = runtime.instantiate(buffer_state_executable()).unwrap();
         (0..3)
             .map(|_| pixels_of_a_frame_exported_at(runtime, &mut simulation, export_size))
             .collect::<Vec<_>>()
@@ -210,9 +210,9 @@ fn an_export_between_two_steps_does_not_disturb_a_buffer_state() {
 
 /// Ops: `ADD_ONE_WGSL`'s pipeline (0 to 2), the state's value a step ago (3),
 /// the count of values (4), one added to each value (5), written as its next
-/// value (6), and drawn as in `accumulating_module` (7 to 11). The state
+/// value (6), and drawn as in `accumulating_executable` (7 to 11). The state
 /// starts zeroed.
-fn buffer_state_module() -> Arc<Executable> {
+fn buffer_state_executable() -> Arc<Executable> {
     const STATE: StateId = StateId(0);
     let mut functions = ExecutableBuilder::new();
     let zeroed = {
@@ -446,7 +446,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
     ];
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_with_image_state(
+        .instantiate(executable_with_image_state(
             DataFunctionCode {
                 operations,
                 constants: pool.constants,
@@ -503,7 +503,7 @@ fn a_dispatch_counted_on_the_gpu_runs_its_counted_invocations() {
     for (appended, launched) in [(5, 8), (8, 8), (0, 0)] {
         let mut runtime = Runtime::new_headless().unwrap();
         let mut simulation = runtime
-            .instantiate(counted_dispatch_module(appended))
+            .instantiate(counted_dispatch_executable(appended))
             .unwrap();
         step(&mut runtime, &mut simulation);
         let outputs = runtime
@@ -558,7 +558,7 @@ fn a_dispatch_by_a_count_bounding_no_buffer_is_refused() {
         bounded_pass(8, output_of(5), output_of(3)), // 9
         read_back(output_of(9)),      // 10
     ];
-    let module = module_of(DataFunctionCode {
+    let executable = executable_of(DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -568,7 +568,7 @@ fn a_dispatch_by_a_count_bounding_no_buffer_is_refused() {
     });
     let mut runtime = Runtime::new_headless().unwrap();
     // Refused by the warm-up already, or else by the first step.
-    let refused = runtime.instantiate(module).and_then(|mut simulation| {
+    let refused = runtime.instantiate(executable).and_then(|mut simulation| {
         runtime
             .step::<Await>(&mut simulation, &roles_at(size()), None)
             .map(|_| ())
@@ -609,7 +609,7 @@ fn bounded_pass(pipeline: usize, count: Operand, zero: Operand) -> Operation {
 
 /// `appended` elements appended into a buffer of 8, their count dispatching
 /// `BOUNDED_WGSL`: what it ran and launched, read back.
-fn counted_dispatch_module(appended: i64) -> Arc<Executable> {
+fn counted_dispatch_executable(appended: i64) -> Arc<Executable> {
     let mut pool = Pool::default();
     let zero = constant(&mut pool, Value::Integer(IntegerValue(0)));
     let appended = constant(&mut pool, Value::Integer(IntegerValue(appended)));
@@ -659,7 +659,7 @@ fn counted_dispatch_module(appended: i64) -> Arc<Executable> {
             output: 1,
         }), // 13
     ];
-    module_of(DataFunctionCode {
+    executable_of(DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -771,7 +771,7 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
             }],
         }), // 12
     ];
-    let module = module_of(DataFunctionCode {
+    let executable = executable_of(DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -780,7 +780,7 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
         states: BTreeMap::new(),
     });
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut simulation = runtime.instantiate(executable).unwrap();
     step(&mut runtime, &mut simulation);
     let outputs = runtime
         .render::<Await>(&simulation, &roles_at(size()), None)
@@ -848,7 +848,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 #[test]
 fn an_empty_buffer_whose_length_is_read_is_refused_only_to_a_pass_that_runs() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(length_reading_module(0)).unwrap();
+    let mut simulation = runtime.instantiate(length_reading_executable(0)).unwrap();
     step(&mut runtime, &mut simulation);
     let outputs = runtime
         .render::<Await>(&simulation, &roles_at(size()), None)
@@ -865,7 +865,7 @@ fn an_empty_buffer_whose_length_is_read_is_refused_only_to_a_pass_that_runs() {
 
     // Refused by the warm-up already, or else by the first step.
     let refused = runtime
-        .instantiate(length_reading_module(1))
+        .instantiate(length_reading_executable(1))
         .and_then(|mut simulation| {
             runtime
                 .step::<Await>(&mut simulation, &roles_at(size()), None)
@@ -876,7 +876,7 @@ fn an_empty_buffer_whose_length_is_read_is_refused_only_to_a_pass_that_runs() {
 
 /// An empty buffer written by `LENGTH_READING_WGSL`, dispatched by
 /// `invocations`, read back.
-fn length_reading_module(invocations: i64) -> Arc<Executable> {
+fn length_reading_executable(invocations: i64) -> Arc<Executable> {
     let mut pool = Pool::default();
     let zero = constant(&mut pool, Value::Integer(IntegerValue(0)));
     let invocations = constant(&mut pool, Value::Integer(IntegerValue(invocations)));
@@ -902,7 +902,7 @@ fn length_reading_module(invocations: i64) -> Arc<Executable> {
             data: vec![UntypedInputPin { from: output_of(6) }],
         }), // 7
     ];
-    module_of(DataFunctionCode {
+    executable_of(DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -931,7 +931,7 @@ fn a_pass_dispatched_by_a_count_of_0_passes_its_written_input_on_uncopied() {
     let mut runtime = Runtime::new_headless().unwrap();
     // A constant graph: it may run as soon as it is instantiated.
     let (counted, outputs) = counted(&mut runtime, |runtime| {
-        let mut simulation = runtime.instantiate(dispatched_by_zero_module()).unwrap();
+        let mut simulation = runtime.instantiate(dispatched_by_zero_executable()).unwrap();
         step(runtime, &mut simulation);
         runtime
             .render::<Await>(&simulation, &roles_at(size()), None)
@@ -953,7 +953,7 @@ fn a_pass_dispatched_by_a_count_of_0_passes_its_written_input_on_uncopied() {
 /// `VALUE_COUNT` zeros (op 4), written by `ADD_ONE_WGSL` dispatched by a
 /// count of 0 (op 6), then both read back (ops 7 and 8): the zeros are still
 /// read when the pass takes them.
-fn dispatched_by_zero_module() -> Arc<Executable> {
+fn dispatched_by_zero_executable() -> Arc<Executable> {
     let mut pool = Pool::default();
     let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
     let zero = constant(&mut pool, Value::Integer(IntegerValue(0)));
@@ -978,7 +978,7 @@ fn dispatched_by_zero_module() -> Arc<Executable> {
         read_back(4),                        // 7
         read_back(6),                        // 8
     ];
-    module_of(DataFunctionCode {
+    executable_of(DataFunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -999,7 +999,7 @@ fn dispatched_by_zero_module() -> Arc<Executable> {
 #[test]
 fn a_lent_entry_grown_then_passed_through_two_passes_is_written_in_place() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(lending_chain_module()).unwrap();
+    let mut simulation = runtime.instantiate(lending_chain_executable()).unwrap();
     let mut frame = |runtime: &mut Runtime, invocations: i64| {
         set_int(&mut simulation, "invocations", invocations);
         let (counted, stepped) = counted(runtime, |runtime| {
@@ -1040,7 +1040,7 @@ fn a_lent_entry_grown_then_passed_through_two_passes_is_written_in_place() {
 /// stored `invocations` of them (op 11) and written (op 12), read back 0 steps
 /// ago (op 14). A number state, the witness, counts the steps (ops 0 to 2),
 /// written before the passes run, shown 0 steps ago (op 15).
-fn lending_chain_module() -> Arc<Executable> {
+fn lending_chain_executable() -> Arc<Executable> {
     const VALUES: StateId = StateId(0);
     const WITNESS: StateId = StateId(1);
     let mut functions = ExecutableBuilder::new();
@@ -1156,7 +1156,7 @@ fn lending_chain_module() -> Arc<Executable> {
 #[test]
 fn a_fresh_buffer_like_an_unchanging_one_is_written_in_place_every_step() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(fresh_copy_module()).unwrap();
+    let mut simulation = runtime.instantiate(fresh_copy_executable()).unwrap();
     let (values, _) = stepped_buffer(&mut runtime, &mut simulation);
     assert_eq!(values, [1.0; 4]);
     let (values, counted) = stepped_buffer(&mut runtime, &mut simulation);
@@ -1191,7 +1191,7 @@ fn stepped_buffer(
 #[test]
 fn a_pass_filling_a_fresh_buffer_hands_it_to_the_pass_writing_it() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(filled_fresh_module()).unwrap();
+    let mut simulation = runtime.instantiate(filled_fresh_executable()).unwrap();
     set_int(&mut simulation, "invocations", VALUE_COUNT);
     let (values, _) = stepped_buffer(&mut runtime, &mut simulation);
     assert_eq!(values, [2.0; 4]);
@@ -1203,7 +1203,7 @@ fn a_pass_filling_a_fresh_buffer_hands_it_to_the_pass_writing_it() {
 /// A fresh buffer (op 7) filled with ones by `ONES_WGSL` (op 8), plus one by
 /// `ADD_ONE_WGSL` over the stored `invocations` of them (op 10), written to a
 /// state (op 11), read back 0 steps ago (op 13).
-fn filled_fresh_module() -> Arc<Executable> {
+fn filled_fresh_executable() -> Arc<Executable> {
     const VALUES: StateId = StateId(0);
     let mut functions = ExecutableBuilder::new();
     let seed = {
@@ -1293,7 +1293,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 /// A buffer state of `VALUE_COUNT` zeros read 1 step ago (op 3), plus one by
 /// `PLUS_ONE_INTO_WGSL` into a fresh buffer (op 7) made like a constant one
 /// (op 5), written (op 8), read back 0 steps ago (op 10).
-fn fresh_copy_module() -> Arc<Executable> {
+fn fresh_copy_executable() -> Arc<Executable> {
     const VALUES: StateId = StateId(0);
     let mut functions = ExecutableBuilder::new();
     let zeroed = {

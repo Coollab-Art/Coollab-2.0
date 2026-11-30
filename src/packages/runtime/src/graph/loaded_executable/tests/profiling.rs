@@ -20,7 +20,7 @@ fn outcome_of(samples: &[OpSample], op: usize) -> OpOutcome {
 fn a_frame_that_changed_nothing_runs_nothing_and_serves_its_output() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_of(constant_size_variable_color()))
+        .instantiate(executable_of(constant_size_variable_color()))
         .unwrap();
     set(
         &mut simulation,
@@ -52,7 +52,7 @@ fn a_frame_that_changed_nothing_runs_nothing_and_serves_its_output() {
         "{second:?}"
     );
     let output = OpCallId {
-        function: simulation.loaded.module().entry(),
+        function: simulation.loaded.executable().entry(),
         op: OpIndex(2),
         call_path: CallPath::entry(),
     };
@@ -61,9 +61,9 @@ fn a_frame_that_changed_nothing_runs_nothing_and_serves_its_output() {
 
 #[test]
 fn a_scene_the_switcher_does_not_show_has_no_sample() {
-    let (module, hidden) = switcher_hiding_a_missing_file();
+    let (executable, hidden) = switcher_hiding_a_missing_file();
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut simulation = runtime.instantiate(executable).unwrap();
     let mut profiler = OpProfiler::new();
     let samples = profiled_step(&mut runtime, &mut simulation, &mut profiler);
     assert!(
@@ -94,7 +94,7 @@ fn two_calls_of_one_function_give_two_samples() {
 fn the_resource_report_counts_what_a_frame_holds() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_of(color_at_render_size(red())))
+        .instantiate(executable_of(color_at_render_size(red())))
         .unwrap();
     let image = step_and_render(&mut runtime, &mut simulation);
     runtime.to_gpu_texture(&image).unwrap();
@@ -107,10 +107,10 @@ fn the_resource_report_counts_what_a_frame_holds() {
 #[test]
 fn keeping_only_device_objects_keeps_the_shader_and_drops_the_image() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let shader = module_of(shader_module_function(
+    let shader = executable_of(shader_module_function(
         "@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }",
     ));
-    let image = module_of(constant_size_variable_color());
+    let image = executable_of(constant_size_variable_color());
     let _caches_the_shader = runtime.instantiate(shader.clone()).unwrap();
     let mut with_image = runtime.instantiate(image.clone()).unwrap();
     set(&mut with_image, "tint", red());
@@ -132,9 +132,9 @@ fn keeping_only_device_objects_keeps_the_shader_and_drops_the_image() {
 /// UiNode that placed it; the flat colors no UiNode placed are nobody's.
 #[test]
 fn each_placed_scene_costs_its_node() {
-    let module = super::carry_over::placing(&[11, 22], 2);
+    let executable = super::carry_over::placing(&[11, 22], 2);
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut simulation = runtime.instantiate(executable).unwrap();
     let mut profiler = OpProfiler::new();
     let samples = profiled_step(&mut runtime, &mut simulation, &mut profiler).to_vec();
     let profile = PullProfile {

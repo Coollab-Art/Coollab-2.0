@@ -688,7 +688,7 @@ impl Lower for HirCall {
         }
         self.note_placement(codegen)?;
         let operation = OpCall {
-            function: codegen.builder.link(&compiled.module),
+            function: codegen.builder.link(&compiled.executable),
             arguments,
             call_site: self.call_site.clone(),
             rate: self.rate_pins().lower(codegen)?,
@@ -711,7 +711,7 @@ impl HirCall {
             .callee()
             .compiled()
             .map_err(|error| self.at_node(error))?;
-        self.verify_module_matches(&compiled.module)?;
+        self.verify_executable_matches(&compiled.executable)?;
         codegen.warnings.extend(
             compiled
                 .warnings
@@ -743,12 +743,12 @@ impl HirCall {
         )
     }
 
-    /// `module`'s entry reads each parameter as the argument part at its
+    /// `executable`'s entry reads each parameter as the argument part at its
     /// index is typed, and returns what the call outputs, part by part: the
-    /// signature and the module its callee compiled to agree. A Bundle slot
+    /// signature and the executable its callee compiled to agree. A Bundle slot
     /// is one parameter or output per part (`SlotType::leaves`).
-    fn verify_module_matches(&self, module: &Executable) -> Result<()> {
-        let entry = module.entry_function();
+    fn verify_executable_matches(&self, executable: &Executable) -> Result<()> {
+        let entry = executable.entry_function();
         let arguments: Vec<DataType> = self
             .arguments()
             .iter()
@@ -825,7 +825,7 @@ impl Lower for HirForEachRow {
         let mut call = self.call.clone();
         call.label = self.label.clone();
         let compiled = call.compiled_callee(codegen)?;
-        if compiled.module.functions().any(|(_, function)| {
+        if compiled.executable.functions().any(|(_, function)| {
             function
                 .code
                 .operations
@@ -878,7 +878,7 @@ impl Lower for HirForEachRow {
         }
         call.note_placement(codegen)?;
         let operation = OpForEachRow {
-            body: codegen.builder.link(&compiled.module),
+            body: codegen.builder.link(&compiled.executable),
             arguments,
             tables: tables.into_iter().map(|(_, table)| table).collect(),
             columns: self

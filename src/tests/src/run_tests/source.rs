@@ -116,7 +116,7 @@ fn run_single_source(
         }]
     };
 
-    // The source's node is built and compiled once, and the module reused for every
+    // The source's node is built and compiled once, and the executable reused for every
     // variant; variants differ only by the arguments the driver gives its
     // root. The phases are run separately so `--graph` can
     // dump the pre-expansion HirGraph before compilation proceeds.
@@ -188,7 +188,7 @@ pub(super) struct SourceRun<'a> {
 
 /// A source's root, compiled, and what is known of it before it runs.
 pub(crate) struct CompiledSource {
-    pub(crate) module: Arc<Executable>,
+    pub(crate) executable: Arc<Executable>,
     /// What it produces, and therefore how it is compared.
     pub(crate) output: TestOutput,
     /// The CSV header of a Table output: its members' ids, or the name of
@@ -211,12 +211,12 @@ pub(crate) fn compile_source(
     let (output, table_header) = test_output(hir_node.as_ref())?;
     verify_variants_suit_the_output(test, output)?;
     let signature = RootSignature::of_root(hir_node.as_ref())?;
-    let module = tasks.run_and_wait(format!("Compile {label}"), |task| async move {
+    let executable = tasks.run_and_wait(format!("Compile {label}"), |task| async move {
         Ok(compile_root(hir_node, &task).await?.0)
     })?;
-    let signature = signature.with_roles_read_by(&module);
+    let signature = signature.with_roles_read_by(&executable);
     Ok(CompiledSource {
-        module: Arc::new(module),
+        executable: Arc::new(executable),
         output,
         table_header,
         signature,

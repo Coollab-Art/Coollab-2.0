@@ -179,7 +179,7 @@ fn rows_are_added_and_removed() {
 }
 
 /// A column added, renamed and removed is the schema's, while the preview
-/// renders: the module compiled before reads the columns it was compiled
+/// renders: the executable compiled before reads the columns it was compiled
 /// for, so no frame between an edit and its recompile fails.
 #[test]
 fn a_column_added_changes_the_schema() {

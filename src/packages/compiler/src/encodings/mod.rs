@@ -460,8 +460,8 @@ mod tests {
         call.input_pin("images").unwrap().connect(produced).unwrap();
         let call = graph.add_node(call);
         graph.set_output(call.output_pin().unwrap());
-        let module = codegen_blocking(&graph).unwrap();
-        let conversions = module
+        let executable = codegen_blocking(&graph).unwrap();
+        let conversions = executable
             .entry_function()
             .code
             .operations
@@ -969,8 +969,8 @@ mod tests {
         }
         let call = graph.add_node(call).output_pin().unwrap();
         graph.set_output(call);
-        let module = codegen_blocking(&graph).unwrap();
-        let conversion = module
+        let executable = codegen_blocking(&graph).unwrap();
+        let conversion = executable
             .entry_function()
             .code
             .operations
@@ -1044,8 +1044,8 @@ mod tests {
             graph.nodes.len(),
             "nothing is rebuilt"
         );
-        let module = codegen_blocking(&graph).unwrap();
-        let call = module
+        let executable = codegen_blocking(&graph).unwrap();
+        let call = executable
             .entry_function()
             .code
             .operations

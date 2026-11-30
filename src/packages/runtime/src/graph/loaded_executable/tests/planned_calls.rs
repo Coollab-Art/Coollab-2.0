@@ -159,7 +159,7 @@ fn a_live_called_body_does_not_run_again_while_the_audio_is_unchanged() {
     let mut functions = ExecutableBuilder::new();
     let entry = volume_called_in(&mut functions);
     let runtime = Runtime::new_headless().unwrap();
-    let module = LoadedExecutable::load(
+    let executable = LoadedExecutable::load(
         &runtime.handle(),
         Arc::new(functions.finish(entry).unwrap()),
         &mut SimulationState::new(),
@@ -188,7 +188,7 @@ fn a_live_called_body_does_not_run_again_while_the_audio_is_unchanged() {
             op_samples: None,
         };
         state.begin_step();
-        output_of_pull(module.pull(
+        output_of_pull(executable.pull(
             StateAccess::Step(state),
             call_arguments(std::slice::from_ref(&audio)),
             &mut shared,

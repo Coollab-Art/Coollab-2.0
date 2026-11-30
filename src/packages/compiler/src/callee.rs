@@ -21,7 +21,7 @@ use utils::{Error, OptionExt, Result};
 
 /// A unit compiled on its own: how its HirNode is built, and the cell its
 /// first [`Self::start`] fills with what it compiles to, which every clone
-/// shares. The compile's error is cached with it like its module, and read
+/// shares. The compile's error is cached with it like its executable, and read
 /// by whoever links it.
 #[derive(Clone, Derivative)]
 #[derivative(Debug)]
@@ -55,7 +55,7 @@ struct Body {
 /// What a callee compiled to.
 #[derive(Debug, Clone)]
 pub struct Compiled {
-    pub module: Arc<Executable>,
+    pub executable: Arc<Executable>,
     /// What built or compiled degraded (an ISF pass reading a buffer no pass wrote
     /// yet).
     pub warnings: Vec<Error>,
@@ -176,7 +176,7 @@ impl Callee {
     /// degraded.
     async fn build_and_compile(&self, task: &TaskContext) -> Result<(Executable, Vec<Error>)> {
         let (node, mut warnings) = (self.build)(task).await?;
-        let (module, compile_warnings) = match &self.body {
+        let (executable, compile_warnings) = match &self.body {
             Some(body) => {
                 verify_signature(node.as_ref(), &body.signature)?;
                 compile_body(node, &body.signature.outputs, task).await?
@@ -184,7 +184,7 @@ impl Callee {
             None => compile_unit(node, task).await?,
         };
         warnings.extend(compile_warnings);
-        Ok((module, warnings))
+        Ok((executable, warnings))
     }
 }
 
@@ -266,8 +266,8 @@ impl Task for CompileCallee {
 
     async fn run(self, task: TaskContext) -> Result<Result<Compiled>> {
         let compiled = match self.callee.build_and_compile(&task).await {
-            Ok((module, warnings)) => Ok(Compiled {
-                module: Arc::new(module),
+            Ok((executable, warnings)) => Ok(Compiled {
+                executable: Arc::new(executable),
                 warnings,
             }),
             // Not the callee's: a later build compiles it again.

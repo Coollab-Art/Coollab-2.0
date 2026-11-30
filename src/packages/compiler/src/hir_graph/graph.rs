@@ -512,8 +512,8 @@ mod tests {
         let names: Vec<&str> = graph.input_pins().iter().map(|pin| pin.name()).collect();
         assert_eq!(names, ["amount", "render_size"]);
 
-        let module = compile_blocking(Box::new(graph)).unwrap();
-        let read = module
+        let executable = compile_blocking(Box::new(graph)).unwrap();
+        let read = executable
             .entry_function()
             .code
             .parameters

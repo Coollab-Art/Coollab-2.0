@@ -60,12 +60,12 @@ pub(crate) struct Traits<Op> {
     /// too would keep one output twice.
     pub callee_output: bool,
     /// Instantiation may run it early, when all its inputs are constants
-    /// and every function it calls can run then too (`LoadedModule::load`'s
+    /// and every function it calls can run then too (`LoadedExecutable::load`'s
     /// warm-up, on the instantiating thread): it reads nothing a frame
     /// provides and has no effect beyond its outputs.
     pub warmable: bool,
-    /// It reads a file, which may be missing or unreadable when the module
-    /// loads: a warm-up failing on it leaves it cold, for the frame that
+    /// It reads a file, which may be missing or unreadable when the
+    /// executable loads: a warm-up failing on it leaves it cold, for the frame that
     /// needs it to report.
     pub reads_files: bool,
     /// What a `Live` pull shows for its outputs while they are pending and
@@ -78,10 +78,10 @@ pub(crate) struct Traits<Op> {
     pub keying: Keying<Op>,
     /// How much audio it reads itself, if it reads the audio input. The
     /// functions it calls answer for themselves
-    /// (`Module::max_audio_input_duration`).
+    /// (`Executable::max_audio_input_duration`).
     pub audio_input_duration: fn(&Op) -> Option<Duration>,
     /// Why this build cannot run it, if it cannot (a feature left out, a
-    /// browser): checked when a module loads, so it fails at instantiation
+    /// browser): checked when an executable loads, so it fails at instantiation
     /// rather than mid-show.
     pub unsupported: fn() -> Option<Error>,
 }

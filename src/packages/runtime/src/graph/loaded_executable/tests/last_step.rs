@@ -20,7 +20,7 @@ fn settled_tinted() -> (Runtime, Simulation) {
 /// settled.
 fn settled(function: DataFunctionCode) -> (Runtime, Simulation) {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module_of(function)).unwrap();
+    let mut simulation = runtime.instantiate(executable_of(function)).unwrap();
     set(&mut simulation, "tint", tint(0.0));
     for _ in 0..2 {
         step_and_render(&mut runtime, &mut simulation);
@@ -77,7 +77,7 @@ fn a_value_the_call_does_not_read_keeps_it_still() {
 fn a_render_at_another_size_than_its_step_decides() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_of(color_at_render_size(red())))
+        .instantiate(executable_of(color_at_render_size(red())))
         .unwrap();
     for _ in 0..3 {
         step_and_render(&mut runtime, &mut simulation);

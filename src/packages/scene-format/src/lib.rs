@@ -2,7 +2,7 @@
 //! [`FileFormat`] for one whose scenes are files), and what the
 //! formats, the library and a project share: a scene's id, a file a scene
 //! reads ([`FileOnDisk`]), and a scene ready to be placed in a graph
-//! ([`Scene`]), compiled once to a `Module` of its own that every
+//! ([`Scene`]), compiled once to an `Executable` of its own that every
 //! placement calls - once per [`BoundSlots`]: the types its generic inputs
 //! are bound to, the scenes picked for its function slots. A format - an
 //! ISF, an image file, a HirNode built in, Coollab's own graph - is
@@ -48,8 +48,8 @@ pub trait SceneFormat: Sized + std::fmt::Debug {
     /// to show.
     fn interface(&self) -> Result<(Interface, Vec<Error>)>;
 
-    /// `self` as a graph of its own, which the compiler compiles to a module
-    /// whose entry takes and returns what [`Self::interface`] says, its
+    /// `self` as a graph of its own, which the compiler compiles to an
+    /// executable whose entry takes and returns what [`Self::interface`] says, its
     /// generic slots bound as `bound` says (empty for a scene with none): one
     /// parameter per input, in order (`HirGraph::declare_parameters`), and
     /// a call of each function picked. It

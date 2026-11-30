@@ -1,4 +1,4 @@
-//! The values a simulation's module reads that are not in its code: each the
+//! The values a simulation's executable reads that are not in its code: each the
 //! entry of a key, its declaration and its current value, which compiled
 //! code reads through `Operand::Stored` and its owner changes through
 //! [`ValueStore::set`], the one write path. An entry's key in the cache is
@@ -102,7 +102,7 @@ impl EntryDeclaration {
 
 /// A value a function reads from its simulation's store, through
 /// `Operand::Stored`, and what it declares of it: what seeds the store at
-/// instantiation (`Module::stored_reads`).
+/// instantiation (`Executable::stored_reads`).
 #[derive(Debug, Clone, PartialEq, Hash)]
 pub struct StoredRead {
     pub key: ValueKey,
@@ -165,11 +165,11 @@ struct Write {
 }
 
 impl ValueStore {
-    /// An entry for each value `module` reads, at its default: what a
-    /// simulation of `module` starts with.
-    pub fn seeded(module: &Executable) -> Result<Self> {
+    /// An entry for each value `executable` reads, at its default: what a
+    /// simulation of `executable` starts with.
+    pub fn seeded(executable: &Executable) -> Result<Self> {
         let mut entries = BTreeMap::new();
-        for read in module.stored_reads()? {
+        for read in executable.stored_reads()? {
             if !read.declaration.accepts(&read.declaration.default) {
                 return Err(internal_error!(
                     "the value {} is declared at a default of another type than it takes: {:?}",
@@ -198,7 +198,7 @@ impl ValueStore {
     /// replaces it, so a step and the renders after it read the same values.
     /// An Event holds a trigger for that one step; an untriggered one writes
     /// nothing, so it never cancels a trigger queued before it. An internal
-    /// error when no read of the module declares `key`: the writer's
+    /// error when no read of the executable declares `key`: the writer's
     /// mistake, refused before anything changes.
     pub fn set(&mut self, key: ValueKey, value: Value, origin: WriteOrigin) -> Result<SetOutcome> {
         let Some(entry) = self.entries.get(&key) else {
@@ -385,8 +385,8 @@ mod tests {
             }],
             ..DataFunctionCode::default()
         };
-        let module = ExecutableBuilder::new().finish(entry).unwrap();
-        ValueStore::seeded(&module).unwrap()
+        let executable = ExecutableBuilder::new().finish(entry).unwrap();
+        ValueStore::seeded(&executable).unwrap()
     }
 
     fn set(store: &mut ValueStore, value: Value, origin: WriteOrigin) {

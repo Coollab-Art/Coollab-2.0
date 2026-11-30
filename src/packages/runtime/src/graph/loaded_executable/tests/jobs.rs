@@ -506,9 +506,9 @@ fn the_warm_up_runs_its_jobs_at_once() {
         outputs: vec![DataFunctionOutput::untyped(output_of(1))],
         ..DataFunctionCode::default()
     };
-    let module = Arc::new(functions.finish(entry).unwrap());
+    let executable = Arc::new(functions.finish(entry).unwrap());
     let (mut runtime, spawner) = runtime_holding_jobs();
-    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut simulation = runtime.instantiate(executable).unwrap();
     assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0), OpIndex(1)]);
     let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation);
     assert_eq!((pixel, loading), (RED, false));

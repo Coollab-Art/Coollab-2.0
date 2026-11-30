@@ -1,5 +1,5 @@
-//! The app-agnostic compiler: it turns a graph of HirNodes into the `Module` the
-//! `runtime` crate runs. A pure backend: it
+//! The app-agnostic compiler: it turns a graph of HirNodes into the `Executable`
+//! the `runtime` crate runs. A pure backend: it
 //! takes a `HirGraph` and knows no scene format - the ISF and Shadertoy
 //! importers are the `isf` and `shadertoy` crates, built on the HirNode
 //! vocabulary this crate exports. Nothing in this crate knows about Coollab;
@@ -9,15 +9,15 @@
 //! The phases have exact names:
 //!
 //! ```text
-//!                     compiler                      |            runtime
-//! HirGraph --expand--> IrGraph --codegen--> Module --instantiate--> Simulation
+//!                       compiler                        |            runtime
+//! HirGraph --expand--> IrGraph --codegen--> Executable --instantiate--> Simulation
 //! ```
 //!
 //! **expand** turns a HirNode into IrNodes in an `IrGraph` (a composite becomes
 //! atomics) - that is what `graph.add_node(node)` does, for every HirNode;
-//! **codegen** turns one built graph into a `DataFunction` of the `Module`;
+//! **codegen** turns one built graph into a `DataFunction` of the `Executable`;
 //! **`compile_unit`** is the composition, run once per unit, and the only way
-//! to a module (codegen is not exported): it runs the passes between the two
+//! to an executable (codegen is not exported): it runs the passes between the two
 //! (`insert_conversions`, converting what reaches an input in another
 //! encoding or ValueType than it declares, a subtype's included, and following
 //! along the wires the encoding each producer declares). It compiles the
@@ -28,7 +28,7 @@
 //! own, and linked in as a function the caller calls. Expansion is
 //! synchronous, so any HirNode can be added anywhere; the asynchrony is
 //! codegen's, which starts every callee before awaiting any. **Compilation
-//! ends at the module** - instantiation is the runtime's side, not a compiler
+//! ends at the executable** - instantiation is the runtime's side, not a compiler
 //! phase.
 //!
 //! HirNodes come in four families:
@@ -49,10 +49,10 @@
 //!   gathers each column at them (`HirGatherElements`).
 //!
 //! A scene - an ISF, an image file - is not a composite: its format builds
-//! its graph, a `HirGraph`, which compiles to a `Module` of its own, once -
+//! its graph, a `HirGraph`, which compiles to an `Executable` of its own, once -
 //! once per [`BoundSlots`]: the types its generic inputs are bound to, the
 //! scenes picked for its function slots - and a `HirCall`
-//! placing it links that module in, each call keeping its own state; a
+//! placing it links that executable in, each call keeping its own state; a
 //! `HirForEachRow` calls it once per row of a Table, each row keeping its
 //! own. A HirNode generating code it must compile (`HirShadertoy`'s GLSL,
 //! `HirSideBySide`'s ISF) is a call too, of a [`Callee`] of its own, so that

@@ -210,7 +210,7 @@ impl UiGraph {
 }
 
 impl UiGraph {
-    /// What of it its compiled module depends on, for one session: a change
+    /// What of it its compiled executable depends on, for one session: a change
     /// recompiles it. All of it but what [`Self::interface_only_hash`]
     /// covers.
     pub fn compile_hash(&self) -> u64 {

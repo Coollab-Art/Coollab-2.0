@@ -7,13 +7,13 @@ use crate::tables::AuthoredTables;
 use crate::value_store::ValueStore;
 use utils::{ignore_poison, lock};
 
-/// The GPU device a simulation was built for was lost since: the module
-/// has to be instantiated again, against the recreated device.
+/// The GPU device a simulation was built for was lost since: the
+/// executable has to be instantiated again, against the recreated device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceLost;
 
-/// A module the `Runtime` runs, with everything that is its own and not the
-/// runtime's: the module loaded, its state (its states' past values, each call's
+/// An executable the `Runtime` runs, with everything that is its own and not the
+/// runtime's: the executable loaded, its state (its states' past values, each call's
 /// last outputs), the values it reads, the audio it leases, and which GPU
 /// device it was built for. Owned by whoever renders it - the preview, an export, a test -
 /// which steps it and renders it through the `Runtime`, on its driver's
@@ -29,13 +29,13 @@ pub struct Simulation {
     /// it stepped that no output shows.
     pub(crate) warnings: Vec<Error>,
     pub(crate) generation: DeviceGeneration,
-    /// The authored tables its module reads, which its owner fills and
+    /// The authored tables its executable reads, which its owner fills and
     /// updates (`OpReadTable`).
     pub(crate) tables: AuthoredTables,
-    /// The values its module reads (`Operand::Stored`), which its owner
+    /// The values its executable reads (`Operand::Stored`), which its owner
     /// writes, and its steps apply.
     pub(crate) values: ValueStore,
-    /// Held for as long as the module reads audio.
+    /// Held for as long as the executable reads audio.
     _audio: Option<AudioLease>,
     /// The last step was pending (`AwaitedEvaluation::Pending`): the next one finishes it, with
     /// the simulation's step not begun again.
@@ -44,7 +44,7 @@ pub struct Simulation {
 
 impl Simulation {
     /// `state` is the one `loaded`'s warm-up ran for; `values` has an entry
-    /// for each value its module reads.
+    /// for each value its executable reads.
     pub(crate) fn new(
         loaded: LoadedExecutable,
         state: SimulationState,
@@ -99,13 +99,13 @@ impl Simulation {
             return Ok(());
         }
         self.state
-            .carry_over(state, loaded.module(), self.loaded.module())
+            .carry_over(state, loaded.executable(), self.loaded.executable())
     }
 
     /// A copy of this simulation as its last step left it, which steps and
     /// renders apart from it: what an export renders, so that the frame it
     /// awaits stays the one asked for while the original steps on. Cheap: the
-    /// module and the states' data are shared, copied on a write
+    /// executable and the states' data are shared, copied on a write
     /// (`225-Ownership and In-Place Writes.md`). Starts fresh what cannot be
     /// shared: what its ops keep between frames (a video decoder's cursor,
     /// found again from its time) and its audio lease, the original's keeping
@@ -123,7 +123,7 @@ impl Simulation {
         }
     }
 
-    /// Starts over on the same module: its states and its step count as at
+    /// Starts over on the same executable: its states and its step count as at
     /// instantiation. The jobs it holds go on, for a step still wanting them,
     /// and so do its tables and its values. Its clock is the caller's to
     /// restart.
@@ -137,8 +137,8 @@ impl Simulation {
 
     /// What the simulation was instantiated from: what to instantiate again
     /// after a device loss.
-    pub fn module(&self) -> &Arc<Executable> {
-        self.loaded.module()
+    pub fn executable(&self) -> &Arc<Executable> {
+        self.loaded.executable()
     }
 
     /// What degrades the last step without failing it - its output, and
@@ -156,23 +156,23 @@ impl Simulation {
         self.state.states.runs()
     }
 
-    /// The authored tables its module reads.
+    /// The authored tables its executable reads.
     pub fn tables(&self) -> &AuthoredTables {
         &self.tables
     }
 
-    /// The authored tables its module reads: what its owner updates when
+    /// The authored tables its executable reads: what its owner updates when
     /// one changes, never every frame.
     pub fn tables_mut(&mut self) -> &mut AuthoredTables {
         &mut self.tables
     }
 
-    /// The values its module reads, as its last step read them.
+    /// The values its executable reads, as its last step read them.
     pub fn values(&self) -> &ValueStore {
         &self.values
     }
 
-    /// Where its owner writes the values its module reads
+    /// Where its owner writes the values its executable reads
     /// (`ValueStore::set`), which its next step applies.
     pub fn values_mut(&mut self) -> &mut ValueStore {
         &mut self.values

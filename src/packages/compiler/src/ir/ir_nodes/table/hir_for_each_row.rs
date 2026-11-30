@@ -293,8 +293,8 @@ mod tests {
 
     /// The op calling the body per row, of the graph's one output.
     fn for_each_row_op(graph: HirGraph) -> Result<OpForEachRow> {
-        let module = compile_blocking(Box::new(graph))?;
-        module
+        let executable = compile_blocking(Box::new(graph))?;
+        executable
             .entry_function()
             .code
             .operations

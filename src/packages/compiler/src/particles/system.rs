@@ -1778,9 +1778,9 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
             .output_pin_named("particles")
             .unwrap();
         graph.set_output(particles);
-        let module = compile_blocking(Box::new(graph)).unwrap();
+        let executable = compile_blocking(Box::new(graph)).unwrap();
         assert!(
-            (module.entry_function().code.operations.iter())
+            (executable.entry_function().code.operations.iter())
                 .any(|operation| matches!(operation, Operation::Call(_)))
         );
     }
@@ -1900,14 +1900,14 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(sample_image(uv_in_image(
             .output_pin_named("particles")
             .unwrap();
         graph.set_output(particles);
-        let module = compile_blocking(Box::new(graph)).unwrap();
+        let executable = compile_blocking(Box::new(graph)).unwrap();
         let binds_a_texture = |operation: &Operation| match operation {
             Operation::ComputePass(pass) => (pass.bindings.iter())
                 .any(|binding| matches!(binding.resource, BindingResource::Texture(_))),
             _ => false,
         };
         assert!(
-            (module.functions()).any(|(_, function)| function
+            (executable.functions()).any(|(_, function)| function
                 .code
                 .operations
                 .iter()
@@ -1971,8 +1971,8 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
             placed.push(graph.add_node(call).output_pin().unwrap());
         }
         graph.set_output(placed[0].clone());
-        let module = compile_blocking(Box::new(graph)).unwrap();
-        let callees: Vec<_> = (module.entry_function().code.operations.iter())
+        let executable = compile_blocking(Box::new(graph)).unwrap();
+        let callees: Vec<_> = (executable.entry_function().code.operations.iter())
             .filter_map(|operation| match operation {
                 Operation::Call(call) => Some(call.function),
                 _ => None,
@@ -2273,8 +2273,8 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
             .output_pin_named("particles")
             .unwrap();
         graph.set_output(particles);
-        let module = compile_blocking(Box::new(graph)).unwrap();
-        let states = (module.functions())
+        let executable = compile_blocking(Box::new(graph)).unwrap();
+        let states = (executable.functions())
             .find(|(_, function)| function.code.states.len() >= 2)
             .map(|(_, function)| function.code.states.clone())
             .expect("a function holds the attributes' states");
@@ -2611,9 +2611,9 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
         }
     }
 
-    /// The key words of each sort `module` runs.
-    fn key_word_counts_of_sorts(module: &Executable) -> Vec<usize> {
-        (module.functions())
+    /// The key words of each sort `executable` runs.
+    fn key_word_counts_of_sorts(executable: &Executable) -> Vec<usize> {
+        (executable.functions())
             .flat_map(|(_, function)| function.code.operations.iter())
             .filter_map(|operation| match operation {
                 Operation::SortByKeys(sort) => Some(sort.keys.len()),
@@ -2670,10 +2670,10 @@ fn force(p: InteractIn, neighbors: Neighborhood) -> ForceOut {
                 .output_pin_named("particles")
                 .unwrap();
             graph.set_output(particles);
-            let module = compile_blocking(Box::new(graph)).unwrap();
+            let executable = compile_blocking(Box::new(graph)).unwrap();
             let expected = if pool { 2 } else { 1 };
             assert_eq!(
-                key_word_counts_of_sorts(&module),
+                key_word_counts_of_sorts(&executable),
                 [expected],
                 "pool: {pool}"
             );
@@ -2774,9 +2774,9 @@ fn constrain(p: ConstrainIn, neighbors: Push) -> ConstrainOut {
                     .output_pin_named("particles")
                     .unwrap();
                 graph.set_output(particles);
-                let module = compile_blocking(Box::new(graph)).unwrap();
+                let executable = compile_blocking(Box::new(graph)).unwrap();
                 assert_eq!(
-                    key_word_counts_of_sorts(&module).len(),
+                    key_word_counts_of_sorts(&executable).len(),
                     sorts,
                     "pool: {pool}, forces: {forces}, constraints: {constraints}"
                 );

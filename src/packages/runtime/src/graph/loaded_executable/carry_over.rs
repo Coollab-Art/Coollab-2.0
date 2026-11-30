@@ -9,23 +9,23 @@ use std::mem::discriminant;
 use utils::ignore_poison;
 
 impl SimulationState {
-    /// Takes from `previous`, the state of a simulation of `previous_module`,
-    /// what this one, of `module` and not stepped yet, still has a place
-    /// for. A state's call is found again by walking its path through
-    /// `module`, so the state of a removed UiNode finds no call, and is
+    /// Takes from `previous`, the state of a simulation of
+    /// `previous_executable`, what this one, of `executable` and not stepped
+    /// yet, still has a place for. A state's call is found again by walking
+    /// its path through `executable`, so the state of a removed UiNode finds no call, and is
     /// dropped.
     pub(crate) fn carry_over(
         &mut self,
         previous: SimulationState,
-        previous_module: &Executable,
-        module: &Executable,
+        previous_executable: &Executable,
+        executable: &Executable,
     ) -> Result<()> {
         if self.step_count != 0 {
             return Err(internal_error!(
                 "a simulation already stepped took the state of another"
             ));
         }
-        let mut resolver = CallPathResolver::new(previous_module, module);
+        let mut resolver = CallPathResolver::new(previous_executable, executable);
         // A call's steps, where the call still is: its states' pasts are
         // counted in them, and the ticks of one still at a fixed rate
         // scheduled with them.
@@ -44,12 +44,12 @@ impl SimulationState {
                 return Ok(None);
             };
             let (Some(previous_declaration), Some(declaration)) = (
-                previous_module
+                previous_executable
                     .function(resolved.previous)?
                     .code
                     .states
                     .get(&id),
-                module.function(resolved.current)?.code.states.get(&id),
+                executable.function(resolved.current)?.code.states.get(&id),
             ) else {
                 return Ok(None);
             };
@@ -62,7 +62,7 @@ impl SimulationState {
                 continue;
             };
             if let Some(Operation::Switcher(_)) =
-                module.function(resolved.current)?.code.operations.get(op.0)
+                executable.function(resolved.current)?.code.operations.get(op.0)
             {
                 self.switchers.insert((path, op), switcher.carried_over());
             }
@@ -78,7 +78,7 @@ impl SimulationState {
     }
 }
 
-/// The function a call path runs in the previous module and in the new one,
+/// The function a call path runs in the previous executable and in the new one,
 /// found by walking its route through both.
 struct CallPathResolver<'a> {
     previous: &'a Executable,
@@ -90,7 +90,7 @@ struct CallPathResolver<'a> {
 struct ResolvedCall<'a> {
     previous: DataFunctionId,
     current: DataFunctionId,
-    /// The rate it is made at in the new module: `None` for the entry, and
+    /// The rate it is made at in the new executable: `None` for the entry, and
     /// for a call no `OpCall` makes.
     rate: Option<&'a CallRate>,
 }
@@ -104,7 +104,7 @@ impl<'a> CallPathResolver<'a> {
         }
     }
 
-    /// `None` when the new module makes no such call.
+    /// `None` when the new executable makes no such call.
     fn resolve(&mut self, path: &CallPath) -> Result<Option<ResolvedCall<'a>>> {
         let Some(link) = path.last_link() else {
             return Ok(Some(ResolvedCall {

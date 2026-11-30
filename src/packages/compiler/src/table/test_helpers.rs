@@ -65,8 +65,8 @@ pub(super) fn x_and_y(graph: &mut HirGraph) -> (Table, OutputPin<TypedAtConstruc
 
 /// How many of `graph`'s ops, compiled, are of `kind`.
 pub(super) fn count_of(graph: HirGraph, kind: OperationKind) -> usize {
-    let module = crate::test_utils::compile_blocking(Box::new(graph)).unwrap();
-    module
+    let executable = crate::test_utils::compile_blocking(Box::new(graph)).unwrap();
+    executable
         .entry_function()
         .code
         .operations

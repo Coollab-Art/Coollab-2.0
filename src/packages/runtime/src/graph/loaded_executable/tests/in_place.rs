@@ -189,7 +189,7 @@ fn the_last_reader_that_runs_writes_in_place() {
     ]);
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_with_image_state(
+        .instantiate(executable_with_image_state(
             function_of(operations, pool, 7),
             STATE,
         ))
@@ -448,7 +448,7 @@ struct ChainTextures {
 fn textures_after_one_frame(function: DataFunctionCode, seeds: &[TextureSpec]) -> ChainTextures {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_with_image_state(function, STATE))
+        .instantiate(executable_with_image_state(function, STATE))
         .unwrap();
     let seeded = {
         let pooled: Vec<PooledTexture> = seeds

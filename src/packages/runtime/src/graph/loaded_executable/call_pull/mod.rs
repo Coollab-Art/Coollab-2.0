@@ -152,8 +152,8 @@ pub(super) enum StoreAccess {
     /// Only looks: what it asks for is its step's, or an export's that nobody
     /// asks for again.
     Render,
-    /// Only looks, and publishes every output that may be kept: a module's
-    /// warm-up, whose ops' inputs are constants.
+    /// Only looks, and publishes every output that may be kept: an
+    /// executable's warm-up, whose ops' inputs are constants.
     WarmUp,
 }
 
@@ -379,11 +379,11 @@ impl<'a> CallPull<'a> {
     /// Runs a decided pull, and puts its memory back: its output.
     pub(super) fn run_and_put_back(
         mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
-        let ran = self.run(module, state.reborrow(), shared);
+        let ran = self.run(executable, state.reborrow(), shared);
         // What stands in for a pending op, here or in a call it made, moves
         // once the job is done.
         // TODO(Runtime) the loading flag is the whole pull's: a call put back
@@ -427,13 +427,13 @@ impl<'a> CallPull<'a> {
         }
     }
 
-    /// Runs the function's ops of constant inputs, into the module's warm-up
-    /// frame (`LoadedModule::warm_up`), and its calls when it `makes_calls`.
+    /// Runs the function's ops of constant inputs, into the executable's
+    /// warm-up frame (`LoadedExecutable::warm_up`), and its calls when it `makes_calls`.
     /// The calls' memories go to `state`, where a frame finds them; its own
     /// goes, its path not being its own.
     pub(super) fn warm_up(
         mut self,
-        module: &'a LoadedExecutable,
+        executable: &'a LoadedExecutable,
         makes_calls: bool,
         state: &mut SimulationState,
         shared: &mut SharedContext<'_>,
@@ -454,7 +454,7 @@ impl<'a> CallPull<'a> {
             wanted_roots: self.masks.wanted_roots.clone(),
         });
         let warmed = (|| {
-            self.decide(module, StateAccess::Step(&mut *state), shared)?;
+            self.decide(executable, StateAccess::Step(&mut *state), shared)?;
             let wanted = |op: OpIndex| analysis.publishes[op.0] || analysis.is_root[op.0];
             let needs = self.walk_needs(wanted, true, self.ops.len(), state, shared);
             self.start_run(&needs, shared);
@@ -468,7 +468,7 @@ impl<'a> CallPull<'a> {
                     self.ops[index].status = OpStatus::Failed(error);
                     continue;
                 }
-                match self.run_op(module, StateAccess::Step(&mut *state), op, shared) {
+                match self.run_op(executable, StateAccess::Step(&mut *state), op, shared) {
                     Ok(()) => {}
                     // Left cold: the frame that needs it runs it, and reports it.
                     Err(error) if analysis.reads_files[index] => {
@@ -489,7 +489,7 @@ impl<'a> CallPull<'a> {
     /// operand is decided before its consumer.
     pub(super) fn decide(
         &mut self,
-        module: &'a LoadedExecutable,
+        executable: &'a LoadedExecutable,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
@@ -503,7 +503,7 @@ impl<'a> CallPull<'a> {
         for (index, operation) in operations.iter().enumerate() {
             if self.masks.decided[index] {
                 let kept = self
-                    .decide_op(module, OpIndex(index), operation, state.reborrow(), shared)
+                    .decide_op(executable, OpIndex(index), operation, state.reborrow(), shared)
                     .map_err(|error| {
                         op_failure(
                             function,
@@ -558,7 +558,7 @@ impl<'a> CallPull<'a> {
     /// (`reuse_if_settled`).
     pub(super) fn decided(
         mut self,
-        module: &'a LoadedExecutable,
+        executable: &'a LoadedExecutable,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Self> {
@@ -573,7 +573,7 @@ impl<'a> CallPull<'a> {
             return Ok(self);
         }
         self.moved_leaves = self.find_moved_leaves();
-        match self.decide(module, state.reborrow(), shared) {
+        match self.decide(executable, state.reborrow(), shared) {
             Ok(()) => Ok(self),
             Err(error) => {
                 self.put_back(state);
@@ -590,7 +590,7 @@ impl<'a> CallPull<'a> {
     /// the pull is about to read it (`walk_needs`).
     fn decide_op(
         &mut self,
-        module: &'a LoadedExecutable,
+        executable: &'a LoadedExecutable,
         op: OpIndex,
         operation: &'a Operation,
         mut state: StateAccess<'_>,
@@ -607,10 +607,10 @@ impl<'a> CallPull<'a> {
         let (status, outputs) = match self.status_from_operands(op, state.read(), shared) {
             Some(status) => (status, None),
             None if operation.makes_calls() => {
-                self.plan_op(module, op, operation, state.reborrow(), shared)?
+                self.plan_op(executable, op, operation, state.reborrow(), shared)?
             }
             None => {
-                match self.status_after_its_path(module, op, operation, state.reborrow(), shared)? {
+                match self.status_after_its_path(executable, op, operation, state.reborrow(), shared)? {
                     Some(status) => (status, None),
                     None => match self.kept_key(op, operation) {
                         Some(key) => {
@@ -621,7 +621,7 @@ impl<'a> CallPull<'a> {
                             )
                         }
                         None if matches!(operation.key_kind(), Some(KeyKind::Output)) => {
-                            self.run_while_deciding(module, op, state.reborrow(), shared)?
+                            self.run_while_deciding(executable, op, state.reborrow(), shared)?
                         }
                         None => {
                             let key = op_key(op, operation, &self.key_context(shared))?;
@@ -665,7 +665,7 @@ impl<'a> CallPull<'a> {
     /// and the status that gives it when that turned out pending.
     fn status_after_its_path(
         &mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         op: OpIndex,
         operation: &Operation,
         mut state: StateAccess<'_>,
@@ -677,7 +677,7 @@ impl<'a> CallPull<'a> {
         let Some(producer) = path.op() else {
             return Ok(None);
         };
-        self.materialize(module, [producer], state.reborrow(), shared)?;
+        self.materialize(executable, [producer], state.reborrow(), shared)?;
         Ok(self.status_from_operands(op, state.read(), shared))
     }
 
@@ -687,7 +687,7 @@ impl<'a> CallPull<'a> {
     /// their own of an op that does not run.
     pub(super) fn run(
         &mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
@@ -718,9 +718,9 @@ impl<'a> CallPull<'a> {
             for index in 0..self.ops.len() {
                 let op = OpIndex(index);
                 if self.ops[index].need == Need::Runs {
-                    self.run_op(module, state.reborrow(), op, shared)?;
+                    self.run_op(executable, state.reborrow(), op, shared)?;
                 } else if self.reading(op) == Reading::MakesItsCallsAlone {
-                    self.make_calls_with_work(module, state.reborrow(), op, shared)?;
+                    self.make_calls_with_work(executable, state.reborrow(), op, shared)?;
                 }
             }
             Ok(())
@@ -742,7 +742,7 @@ impl<'a> CallPull<'a> {
     /// Runs `op` as its status says, and drops what only it read.
     fn run_op(
         &mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         state: StateAccess<'_>,
         op: OpIndex,
         shared: &mut SharedContext<'_>,
@@ -753,7 +753,7 @@ impl<'a> CallPull<'a> {
         if self.reads_pending_operand(op) && !is_placeholder {
             self.ops[op.0].status = OpStatus::Pending;
         } else {
-            self.run_ready_op(module, state, op, shared)?;
+            self.run_ready_op(executable, state, op, shared)?;
         }
         for operand in &self.function.analysis.operands[op.0] {
             if self.is_last_reader(op, *operand) {

@@ -1,7 +1,7 @@
-//! Runs compiled modules, for any app (editor, MapGyver, future tools). A
-//! `Runtime` holds what every module shares: the GPU device and the caches
-//! on it, the audio input. A `Simulation` is a `crate::operations::Module`
-//! instantiated - the module loaded, its state and clock - which its owner
+//! Runs compiled executables, for any app (editor, MapGyver, future tools). A
+//! `Runtime` holds what every executable shares: the GPU device and the
+//! caches on it, the audio input. A `Simulation` is an `Executable`
+//! instantiated - the executable loaded, its state and clock - which its owner
 //! (the preview, an export, a test) steps and renders through the
 //! `Runtime`. See `216-Shared Runtime and Simulation.md`.
 

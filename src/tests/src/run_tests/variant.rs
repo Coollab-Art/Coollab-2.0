@@ -42,7 +42,7 @@ pub(super) fn run_single_variant(
         role,
     } = *source_run;
     let CompiledSource {
-        module,
+        executable,
         output,
         table_header,
         signature,
@@ -80,7 +80,7 @@ pub(super) fn run_single_variant(
     }
     // Each variant instantiates its own simulation, so no state - a feedback
     // ring, a switcher's scene - carries over from the variant before.
-    let mut simulation = match instantiate(runtime, module, authored) {
+    let mut simulation = match instantiate(runtime, executable, authored) {
         Ok(simulation) => simulation,
         Err(error) => {
             results.push(frame_result(None, outcome_of_error(&error)));
@@ -338,16 +338,16 @@ fn render_size(
     })
 }
 
-/// A simulation of `module`, `authored` written into it: each variant runs
+/// A simulation of `executable`, `authored` written into it: each variant runs
 /// its own, so no state - a feedback ring, a switcher's scene - carries over
 /// from the variant before.
 pub(crate) fn instantiate(
     runtime: &Runtime,
-    module: &Arc<Executable>,
+    executable: &Arc<Executable>,
     authored: &Authored,
 ) -> Result<Simulation> {
     let mut simulation = runtime
-        .instantiate(module.clone())
+        .instantiate(executable.clone())
         .context("Failed to instantiate")?;
     *simulation.tables_mut() = authored.tables.clone();
     for (key, value) in &authored.values {

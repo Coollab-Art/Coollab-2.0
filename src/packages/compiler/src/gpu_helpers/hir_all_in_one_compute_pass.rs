@@ -740,8 +740,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         );
         let pass = graph.add_node(pass).unwrap();
         graph.set_output(pass.output_pin_named("kept").unwrap());
-        let module = codegen_blocking(&graph).unwrap();
-        let counted_by = module
+        let executable = codegen_blocking(&graph).unwrap();
+        let counted_by = executable
             .entry_function()
             .code
             .operations

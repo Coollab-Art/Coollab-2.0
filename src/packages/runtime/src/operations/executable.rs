@@ -1,4 +1,4 @@
-//! `Module`: what the compiler emits and the runtime runs - a set of
+//! `Executable`: what the compiler emits and the runtime runs - a set of
 //! functions addressed by their content, one of them the entry. A function
 //! never nests another: an op that runs one (a switcher's scene, a state's
 //! seed, a `HirMatchOption` case) calls it by id through the
@@ -17,11 +17,11 @@ use utils::{OptionExt, Result, internal_error};
 pub struct DataFunctionId(Key);
 
 /// The code a simulation runs. Every function a function calls is in it: a
-/// call cannot dangle (`ModuleBuilder::add`).
+/// call cannot dangle (`ExecutableBuilder::add`).
 #[derive(Debug, Clone)]
 pub struct Executable {
     functions: HashMap<DataFunctionId, Arc<DataFunction>>,
-    /// In `functions`: `ModuleBuilder::finish`, the only constructor, adds it.
+    /// In `functions`: `ExecutableBuilder::finish`, the only constructor, adds it.
     entry: DataFunctionId,
 }
 
@@ -33,7 +33,7 @@ impl Executable {
     pub fn entry_function(&self) -> &Arc<DataFunction> {
         #[expect(
             clippy::unwrap_used,
-            reason = "`ModuleBuilder::finish`, the only constructor, adds the entry to `functions`"
+            reason = "`ExecutableBuilder::finish`, the only constructor, adds the entry to `functions`"
         )]
         self.functions.get(&self.entry).unwrap()
     }
@@ -41,7 +41,7 @@ impl Executable {
     pub fn function(&self, id: DataFunctionId) -> Result<&Arc<DataFunction>> {
         self.functions
             .get(&id)
-            .with_internal_context(|| format!("the module has no function {id:?}"))
+            .with_internal_context(|| format!("the executable has no function {id:?}"))
     }
 
     pub fn functions(&self) -> impl Iterator<Item = (DataFunctionId, &Arc<DataFunction>)> {
@@ -57,7 +57,7 @@ impl Executable {
             .max()
     }
 
-    /// Every value the module's functions read from its simulation's store,
+    /// Every value the executable's functions read from its simulation's store,
     /// each key once, in an order that does not change between runs: two
     /// functions may read the same one - two units compiled on their own,
     /// each reading an unwired input of one UiNode. An internal error when
@@ -81,7 +81,7 @@ impl Executable {
             };
             if first.declaration != read.declaration {
                 return Err(internal_error!(
-                    "two functions of the module declare the value {} differently: {:?} and {:?}",
+                    "two functions of the executable declare the value {} differently: {:?} and {:?}",
                     read.key,
                     first.declaration,
                     read.declaration
@@ -92,8 +92,8 @@ impl Executable {
     }
 }
 
-/// The functions of a module being built: a function is added only once
-/// every function it calls is, so a module can never call a missing one.
+/// The functions of an executable being built: a function is added only once
+/// every function it calls is, so an executable can never call a missing one.
 #[derive(Debug, Default)]
 pub struct ExecutableBuilder {
     functions: HashMap<DataFunctionId, Arc<DataFunction>>,
@@ -111,7 +111,7 @@ impl ExecutableBuilder {
             .with_internal_context(|| format!("no function {id:?} was added"))
     }
 
-    /// The module of `entry` and the functions added so far.
+    /// The executable of `entry` and the functions added so far.
     pub fn finish(mut self, entry: impl Into<DataFunction>) -> Result<Executable> {
         let entry = self.add(entry)?;
         Ok(Executable {
@@ -120,15 +120,15 @@ impl ExecutableBuilder {
         })
     }
 
-    /// Adds every function of `module`, a closed set, and returns its entry's
-    /// id: linking a unit compiled on its own - a scene, a gated body - into
-    /// the module calling it.
-    /// The same code is one function, whichever module it came from.
-    pub fn link(&mut self, module: &Executable) -> DataFunctionId {
-        for (id, function) in module.functions() {
+    /// Adds every function of `executable`, a closed set, and returns its
+    /// entry's id: linking a unit compiled on its own - a scene, a gated body -
+    /// into the executable calling it.
+    /// The same code is one function, whichever executable it came from.
+    pub fn link(&mut self, executable: &Executable) -> DataFunctionId {
+        for (id, function) in executable.functions() {
             self.functions.entry(id).or_insert_with(|| function.clone());
         }
-        module.entry()
+        executable.entry()
     }
 
     /// Adds `function`, by its code: adding the same code twice adds it
@@ -200,11 +200,11 @@ mod tests {
         }
     }
 
-    /// A module whose entry and one other function each read the value
+    /// An executable whose entry and one other function each read the value
     /// `speed` of one UiNode, the other labelling it `other_label`.
     fn reading_speed_twice(other_label: &str) -> Executable {
-        let mut module = ExecutableBuilder::new();
-        module
+        let mut executable = ExecutableBuilder::new();
+        executable
             .add(DataFunctionCode {
                 stored_reads: vec![speed(other_label)],
                 ..DataFunctionCode::default()
@@ -215,14 +215,14 @@ mod tests {
             stored_reads: vec![speed("Speed")],
             ..DataFunctionCode::default()
         };
-        module.finish(entry).unwrap()
+        executable.finish(entry).unwrap()
     }
 
     /// A value two functions read is one entry of the store.
     #[test]
     fn a_value_two_functions_read_is_one_value() {
-        let module = reading_speed_twice("Speed");
-        assert_eq!(module.stored_reads().unwrap().len(), 1);
+        let executable = reading_speed_twice("Speed");
+        assert_eq!(executable.stored_reads().unwrap().len(), 1);
     }
 
     #[test]
@@ -237,19 +237,19 @@ mod tests {
             stored_reads: vec![speed(label)],
             ..DataFunctionCode::default()
         };
-        let mut module = ExecutableBuilder::new();
-        let first = module.add(reading("Speed")).unwrap();
-        assert_ne!(module.add(reading("Other")).unwrap(), first);
+        let mut executable = ExecutableBuilder::new();
+        let first = executable.add(reading("Speed")).unwrap();
+        assert_ne!(executable.add(reading("Other")).unwrap(), first);
     }
 
     #[test]
     fn the_same_code_added_twice_is_one_function() {
-        let mut module = ExecutableBuilder::new();
-        let callee = module.add(DataFunction::default()).unwrap();
-        assert_eq!(module.add(DataFunction::default()).unwrap(), callee);
-        let caller = module.add(calling(callee)).unwrap();
+        let mut executable = ExecutableBuilder::new();
+        let callee = executable.add(DataFunction::default()).unwrap();
+        assert_eq!(executable.add(DataFunction::default()).unwrap(), callee);
+        let caller = executable.add(calling(callee)).unwrap();
         assert_ne!(caller, callee);
-        assert_eq!(module.functions.len(), 2);
+        assert_eq!(executable.functions.len(), 2);
     }
 
     #[test]
@@ -271,10 +271,10 @@ mod tests {
             })],
             ..DataFunctionCode::default()
         };
-        let mut module = ExecutableBuilder::new();
+        let mut executable = ExecutableBuilder::new();
         assert_ne!(
-            module.add(flat_color_of(0)).unwrap(),
-            module.add(flat_color_of(1)).unwrap()
+            executable.add(flat_color_of(0)).unwrap(),
+            executable.add(flat_color_of(1)).unwrap()
         );
     }
 }

@@ -1101,8 +1101,8 @@ fn main() -> GBuffer {
         let pass = graph.add_node(pass).unwrap();
         graph.set_output(pass.output_pin_named("out").unwrap());
 
-        let module = codegen_blocking(&graph).unwrap();
-        let function = module.entry_function();
+        let executable = codegen_blocking(&graph).unwrap();
+        let function = executable.entry_function();
         let counts: Vec<u32> = function
             .code
             .operations

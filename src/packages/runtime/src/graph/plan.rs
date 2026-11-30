@@ -163,7 +163,7 @@ pub(crate) struct PlanContext<'a> {
     /// (`FunctionAnalysis::lends_its_entry`).
     pub(crate) lends_its_entry: bool,
     /// What the op's calls run.
-    pub(crate) module: &'a LoadedExecutable,
+    pub(crate) executable: &'a LoadedExecutable,
     pub(crate) mode: ModeKind,
     /// What degrades the op's outputs, found while planning.
     pub(crate) warnings: Vec<Error>,
@@ -223,7 +223,7 @@ impl<'a> PlanContext<'a> {
         callee: CallIndex,
     ) -> Result<&BTreeMap<usize, Parameter>> {
         let (function, _) = self.callee_path(callee)?;
-        self.module.parameters_of(function)
+        self.executable.parameters_of(function)
     }
 
     /// The identity of the seed of the state `id` (`seed_stamp`).

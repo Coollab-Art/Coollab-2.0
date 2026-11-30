@@ -23,11 +23,11 @@ use loaded_function::LoadedFunction;
 use std::collections::BTreeMap;
 use utils::ignore_poison;
 
-/// A `Module` ready to run: each function planned, its constant ops warmed.
+/// An `Executable` ready to run: each function planned, its constant ops warmed.
 /// How a pull runs is on `CallPull`.
 #[derive(Debug)]
 pub struct LoadedExecutable {
-    module: Arc<Executable>,
+    executable: Arc<Executable>,
     functions: HashMap<DataFunctionId, LoadedFunction>,
     /// The ops the warm-up ran, by function: what a test checks the warm-up
     /// against.
@@ -61,11 +61,11 @@ pub(crate) enum Pulled {
     Pending,
 }
 
-/// What an op running inside a call reaches of its simulation: the module
-/// to call into, and the state kept under its call path - to change in a
+/// What an op running inside a call reaches of its simulation: the
+/// executable to call into, and the state kept under its call path - to change in a
 /// step, to read in a render.
 pub struct CallScope<'a> {
-    pub(crate) module: &'a LoadedExecutable,
+    pub(crate) executable: &'a LoadedExecutable,
     /// The function the call runs: what declares its states.
     pub(crate) function: &'a DataFunction,
     /// The identity of each of its states' seeds (`seed_stamp`).
@@ -76,20 +76,20 @@ pub struct CallScope<'a> {
 }
 
 impl LoadedExecutable {
-    /// `module`, loaded through `runtime` for the simulation of `state`,
+    /// `executable`, loaded through `runtime` for the simulation of `state`,
     /// which the warm-up keys its ops for: a file read with no content hash
     /// is keyed by its simulation, which then finds it done.
     pub(crate) fn load(
         runtime: &RuntimeHandle,
-        module: Arc<Executable>,
+        executable: Arc<Executable>,
         state: &mut SimulationState,
     ) -> Result<Self> {
         let mut functions = HashMap::new();
-        for (id, _) in module.functions() {
-            load_function(&module, id, &mut functions)?;
+        for (id, _) in executable.functions() {
+            load_function(&executable, id, &mut functions)?;
         }
         let mut loaded = Self {
-            module,
+            executable,
             functions,
             warmed: Vec::new(),
         };
@@ -97,8 +97,8 @@ impl LoadedExecutable {
         Ok(loaded)
     }
 
-    pub fn module(&self) -> &Arc<Executable> {
-        &self.module
+    pub fn executable(&self) -> &Arc<Executable> {
+        &self.executable
     }
 
     /// The ops of the entry function the warm-up ran.
@@ -106,7 +106,7 @@ impl LoadedExecutable {
     pub(crate) fn warmed_ops(&self) -> Vec<OpIndex> {
         self.warmed
             .iter()
-            .filter(|(function, _)| *function == self.module.entry())
+            .filter(|(function, _)| *function == self.executable.entry())
             .map(|(_, op)| *op)
             .collect()
     }
@@ -114,7 +114,7 @@ impl LoadedExecutable {
     fn function(&self, id: DataFunctionId) -> Result<&LoadedFunction> {
         self.functions
             .get(&id)
-            .with_internal_context(|| format!("the module has no function {id:?}"))
+            .with_internal_context(|| format!("the executable has no function {id:?}"))
     }
 
     pub(crate) fn parameters_of(&self, id: DataFunctionId) -> Result<&BTreeMap<usize, Parameter>> {
@@ -129,7 +129,7 @@ impl LoadedExecutable {
     /// calls them at. The first render
     /// finds them done, and the slow ones (a shader compile, 100 ms+ for a
     /// big graph and seconds through DX12's compiler, a file read, an image
-    /// decode) happen where the module is loaded. What another simulation
+    /// decode) happen where the executable is loaded. What another simulation
     /// already published is not run again. See the vault's
     /// `Graph Warm-Up.md`, `217-Instantiation Off the UI Thread.md` and
     /// `219-Cache Store.md`.
@@ -165,7 +165,7 @@ impl LoadedExecutable {
                 let executed = {
                     // Warmed at the entry's path: only the entry's calls are
                     // made where a frame makes them.
-                    let makes_calls = id == self.module.entry();
+                    let makes_calls = id == self.executable.entry();
                     CallPull::new(
                         function,
                         CallPath::entry(),
@@ -222,7 +222,7 @@ impl LoadedExecutable {
     /// `arguments` gives for it - by its role for one playing an inherited
     /// role, by its index for another - keyed by its value.
     fn entry_arguments(&self, arguments: ArgumentProvider<'_>) -> Result<Vec<CallArgument>> {
-        let function = &self.function(self.module.entry())?.function;
+        let function = &self.function(self.executable.entry())?.function;
         let count = function
             .code
             .parameters
@@ -281,7 +281,7 @@ impl LoadedExecutable {
         arguments: Vec<CallArgument>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
-        let function = self.function(self.module.entry())?;
+        let function = self.function(self.executable.entry())?;
         let (scope, step_half) = match PullScope::at_entry(state.pull_kind()) {
             PullScope::Step if function.analysis.steps_as_halves => {
                 let step_half = self.pull_entry_in(
@@ -324,7 +324,7 @@ impl LoadedExecutable {
         arguments: Vec<CallArgument>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
-        let function = self.function(self.module.entry())?;
+        let function = self.function(self.executable.entry())?;
         let path = CallPath::entry();
         let memory = state.call_memory(&path, function);
         let store_access = match state.pull_kind() {
@@ -348,16 +348,16 @@ impl LoadedExecutable {
 /// Loads `id`, after every function it calls: a caller's plan folds in
 /// what its callees read.
 fn load_function(
-    module: &Executable,
+    executable: &Executable,
     id: DataFunctionId,
     loaded: &mut HashMap<DataFunctionId, LoadedFunction>,
 ) -> Result<()> {
     if loaded.contains_key(&id) {
         return Ok(());
     }
-    let function = module.function(id)?.clone();
+    let function = executable.function(id)?.clone();
     for callee in function.code.callees()? {
-        load_function(module, callee, loaded)?;
+        load_function(executable, callee, loaded)?;
     }
     let function = LoadedFunction::new(id, function, |callee| {
         loaded

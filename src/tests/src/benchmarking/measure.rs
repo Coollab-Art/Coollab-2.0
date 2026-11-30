@@ -167,7 +167,7 @@ impl Bench {
         variant: &Variant,
         compile: Duration,
     ) -> Result<TestMeasurements> {
-        let module = &compiled.module;
+        let executable = &compiled.executable;
         let render_size = match compiled.output {
             TestOutput::Image => Some(variant.render_size()?),
             TestOutput::Text | TestOutput::Table => None,
@@ -184,7 +184,7 @@ impl Bench {
         };
         if !self.driver_warmed_up {
             self.machine.runtime.clear_caches();
-            let mut simulation = instantiate(&self.machine.runtime, module, authored)?;
+            let mut simulation = instantiate(&self.machine.runtime, executable, authored)?;
             self.timed_frame(&mut simulation, &mut frames)?;
             self.driver_warmed_up = true;
         }
@@ -192,7 +192,7 @@ impl Bench {
         self.machine.runtime.clear_caches();
         let heap_at_start = self.allocator.reset_peak();
         let started = Instant::now();
-        let mut simulation = instantiate(&self.machine.runtime, module, authored)?;
+        let mut simulation = instantiate(&self.machine.runtime, executable, authored)?;
         let instantiated = started.elapsed();
         let cold = self.timed_frame(&mut simulation, &mut frames)?;
         let mut tracked_vram_peak_bytes = cold.tracked_vram_bytes;
@@ -207,7 +207,7 @@ impl Bench {
             warm_simulation = None;
             bench.machine.runtime.keep_only_device_objects_in_cache();
             let started = Instant::now();
-            let mut simulation = instantiate(&bench.machine.runtime, module, authored)?;
+            let mut simulation = instantiate(&bench.machine.runtime, executable, authored)?;
             let instantiated = started.elapsed();
             let frame = bench.timed_frame(&mut simulation, &mut frames)?;
             warm_simulation = Some(simulation);

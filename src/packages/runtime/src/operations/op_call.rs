@@ -11,7 +11,7 @@ use std::time::Duration;
 use utils::Clamped;
 
 /// Calls `function` with its arguments, each read from a pin: a scene placed
-/// in a graph, whose code is a function of the module rather than pasted into
+/// in a graph, whose code is a function of the executable rather than pasted into
 /// its caller. Its outputs are the callee's, which the callee keeps: a call
 /// is never published itself (`FunctionAnalysis`).
 #[derive(Debug, Clone, Hash, InputPins)]

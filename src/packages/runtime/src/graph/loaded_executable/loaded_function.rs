@@ -47,7 +47,7 @@ pub(super) struct LoadedFunction {
     /// decided (`pins_read_while_deciding`). Its caller gives it their data
     /// along with their keys.
     pub(super) parameters_read_while_deciding: Vec<usize>,
-    /// A call of it can run in a module's warm-up: every op a step of it
+    /// A call of it can run in an executable's warm-up: every op a step of it
     /// may run is warmable, and it reads nothing a frame provides.
     pub(super) runs_at_load: bool,
     /// By op, how long the store keeps its outputs: `WhileBudgetAllows` for
@@ -195,7 +195,7 @@ pub(super) enum OutputReader {
     DataFunctionOutput(usize),
 }
 
-/// Whether the functions an op calls can run in a module's warm-up.
+/// Whether the functions an op calls can run in an executable's warm-up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallsAtLoad {
     NoCall,
@@ -203,9 +203,9 @@ pub(super) enum CallsAtLoad {
     NeedAFrame,
 }
 
-/// What `LoadedModule::load` derives from a function, so a pull only reads
-/// it: which ops a pull may run, which outputs may outlive it, what its ops
-/// read. The runtime computes it rather than trusting the module.
+/// What `LoadedExecutable::load` derives from a function, so a pull only
+/// reads it: which ops a pull may run, which outputs may outlive it, what its
+/// ops read. The runtime computes it rather than trusting the executable.
 #[derive(Debug)]
 pub(super) struct FunctionAnalysis {
     /// The step half or the output half: what a whole step may run.

@@ -238,9 +238,9 @@ void main() { gl_FragColor = vec4(1.0); }"#
             let (graph, mut warnings) = isf
                 .build_graph("a.fs", &BoundSlots::default(), &task)
                 .await?;
-            let (module, compile_warnings) = compiler::compile_unit(Box::new(graph), &task).await?;
+            let (executable, compile_warnings) = compiler::compile_unit(Box::new(graph), &task).await?;
             warnings.extend(compile_warnings);
-            Ok((module, warnings))
+            Ok((executable, warnings))
         });
         tasks.shutdown();
         compiled
@@ -335,9 +335,9 @@ void main() {
 }"#;
         let folder = tempfile::tempdir().unwrap();
         let isf = IsfSource::read_beside(folder.path(), "a.fs", CHAIN).unwrap();
-        let (module, _) = compile(&isf).unwrap();
+        let (executable, _) = compile(&isf).unwrap();
         assert!(
-            !module
+            !executable
                 .entry_function()
                 .code
                 .operations
@@ -356,9 +356,9 @@ void main() {
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(root.path().join("noise.png"), "png").unwrap();
         let isf = IsfSource::read_beside(&folder, "a.fs", IMPORTING).unwrap();
-        let (module, _) = compile(&isf).unwrap();
+        let (executable, _) = compile(&isf).unwrap();
         assert!(
-            module
+            executable
                 .entry_function()
                 .code
                 .operations

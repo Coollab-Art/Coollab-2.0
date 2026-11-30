@@ -1,5 +1,5 @@
-//! Generates the `Module` the runtime runs from one unit's `IrGraph`: the
-//! unit's flat, executable `DataFunction`, and the functions it calls. Each
+//! Generates the `Executable` the runtime runs from one unit's `IrGraph`: the
+//! unit's flat, runnable `DataFunction`, and the functions it calls. Each
 //! IrNode lowers to a `GeneratedNode` (`Lower`) - an operation appended to the
 //! ordered execution list, or an `Operand` read on reference: a constant, a
 //! value of the simulation's store, or one of the function's *parameters* (`HirParameterDyn`,
@@ -8,7 +8,7 @@
 //! parameter, output or call argument to one per part. What the unit calls -
 //! a scene a `HirCall` places, a gated container's body (a switcher scene, a
 //! state's seed, a `HirMatchOption` case) - is a `Callee`, a unit
-//! compiled on its own, in a task of its own, and linked into the module. An
+//! compiled on its own, in a task of its own, and linked into the executable. An
 //! unplugged pin is a codegen error. See `85-IrGraph and OpList.md` and
 //! `222-Flat Module.md`.
 
@@ -31,7 +31,7 @@ use std::rc::Rc;
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, internal_error};
 
-/// Codegens an expanded root graph into a module whose entry it is - its
+/// Codegens an expanded root graph into an executable whose entry it is - its
 /// outputs are the entry's, in order - and what compiled degraded. Its
 /// conversions and mip chains are already in (`insert_conversions`, which
 /// `compile_unit` runs first). Every callee the graph holds starts
@@ -56,7 +56,7 @@ pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Executable, V
     Ok((builder.finish(entry)?, warnings))
 }
 
-/// The function of one unit of a module being built, not added yet, and
+/// The function of one unit of an executable being built, not added yet, and
 /// what its callees compiled degraded: the functions it calls are linked
 /// into `builder`.
 fn codegen_function(
@@ -535,7 +535,7 @@ impl Codegen<'_> {
     }
 
     /// Declares `state` on the function, its seed linked as a function of
-    /// the module - like a Switcher scene - and lowers `seed_arguments`, a
+    /// the executable - like a Switcher scene - and lowers `seed_arguments`, a
     /// Bundle passing one argument per part. Every IrNode reaching a state
     /// declares it, so they must agree: on its type and depth, on its seed
     /// by sharing it (one `StateSpec`, cloned), and on what feeds its seed's
@@ -646,6 +646,6 @@ impl Codegen<'_> {
     fn link_body(&mut self, callee: &Callee) -> Result<DataFunctionId> {
         let compiled = callee.compiled()?;
         self.warnings.extend(compiled.warnings.iter().cloned());
-        Ok(self.builder.link(&compiled.module))
+        Ok(self.builder.link(&compiled.executable))
     }
 }

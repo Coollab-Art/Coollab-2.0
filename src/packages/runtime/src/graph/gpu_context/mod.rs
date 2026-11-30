@@ -282,7 +282,7 @@ impl<'a> GpuContext<'a> {
         let made = make_call(
             &mut self.calls.calls,
             index,
-            self.scope.module,
+            self.scope.executable,
             self.scope.state.reborrow(),
             &mut self.shared.reborrow(),
             &|from| resolve::resolve_data(inputs, handed_over, from),

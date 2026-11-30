@@ -9,7 +9,7 @@ use crate::tables::{ColumnId, TableCells, TableId};
 /// by the table's version (`KeyKind::TableVersion`), so an edit to the cells
 /// is read again with no recompile.
 ///
-/// The schema is the module's and the cells the store's, which may be newer:
+/// The schema is the executable's and the cells the store's, which may be newer:
 /// a schema edit is read before the recompile it starts lands. A column the
 /// store lacks - removed since - or holds for another encoding - retyped
 /// since - is read as cells nobody wrote, and a table it lacks as no row,
@@ -78,7 +78,7 @@ impl OpTraits for OpReadTable {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: false,
-        // A module's warm-up has no tables store: only a frame has one.
+        // An executable's warm-up has no tables store: only a frame has one.
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
@@ -191,7 +191,7 @@ mod tests {
         assert_eq!(words, ["star", "moon"]);
     }
 
-    /// A module compiled before the column was removed still reads it:
+    /// An executable compiled before the column was removed still reads it:
     /// cells nobody wrote, as many as the table has rows.
     #[test]
     fn a_column_the_cells_lack_reads_as_cells_nobody_wrote() {
@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(columns[0].elements::<i64>().unwrap(), [0, 0]);
     }
 
-    /// A module compiled before the column was retyped reads its cells,
+    /// An executable compiled before the column was retyped reads its cells,
     /// written for the new type, as cells nobody wrote, rather than failing
     /// until the recompile lands.
     #[test]

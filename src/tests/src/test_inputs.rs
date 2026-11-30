@@ -63,9 +63,9 @@ impl RootSignature {
         })
     }
 
-    /// With the inherited roles `module`, the root compiled, reads.
-    pub fn with_roles_read_by(self, module: &Executable) -> Self {
-        let roles = module
+    /// With the inherited roles `executable`, the root compiled, reads.
+    pub fn with_roles_read_by(self, executable: &Executable) -> Self {
+        let roles = executable
             .entry_function()
             .code
             .parameters

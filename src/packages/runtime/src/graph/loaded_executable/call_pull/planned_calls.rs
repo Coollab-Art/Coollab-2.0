@@ -177,7 +177,7 @@ impl MadeCall<'_> {
 pub(crate) fn make_call<'c>(
     calls: &'c mut [DecidedCall<'_>],
     index: usize,
-    module: &LoadedExecutable,
+    executable: &LoadedExecutable,
     mut state: StateAccess<'_>,
     shared: &mut SharedContext<'_>,
     resolve: &dyn Fn(Operand) -> Result<Data>,
@@ -201,7 +201,7 @@ pub(crate) fn make_call<'c>(
             Argument::Pin(from) => resolve(*from)?,
             Argument::Data(argument) => argument.data.clone(),
             Argument::OutputOf { call, output } => {
-                let made = make_call(calls, *call, module, state.reborrow(), shared, resolve)?;
+                let made = make_call(calls, *call, executable, state.reborrow(), shared, resolve)?;
                 let read = made.output(*call, *output)?;
                 warnings.extend(made.warnings);
                 let Some(output) = read else {
@@ -223,7 +223,7 @@ pub(crate) fn make_call<'c>(
     for (argument, data) in pull.arguments.iter_mut().zip(data) {
         argument.data = Some(data);
     }
-    let outputs = match pull.run_and_put_back(module, state, shared)? {
+    let outputs = match pull.run_and_put_back(executable, state, shared)? {
         // What the callee raised covers its outputs' warnings, but for those
         // of an output it kept from an earlier pull.
         Pulled::Ready {
@@ -297,7 +297,7 @@ impl<'a> CallPull<'a> {
     /// (`planned_key`).
     pub(super) fn plan_op(
         &mut self,
-        module: &'a LoadedExecutable,
+        executable: &'a LoadedExecutable,
         op: OpIndex,
         operation: &'a Operation,
         mut state: StateAccess<'_>,
@@ -306,7 +306,7 @@ impl<'a> CallPull<'a> {
         let producers = self.function.analysis.plan_inputs[op.0]
             .iter()
             .filter_map(Operand::op);
-        if let Err(error) = self.materialize(module, producers, state.reborrow(), shared) {
+        if let Err(error) = self.materialize(executable, producers, state.reborrow(), shared) {
             return Ok((OpStatus::Failed(error), None));
         }
         // A plan input turned out pending as it ran: a call it made waits on
@@ -332,7 +332,7 @@ impl<'a> CallPull<'a> {
                 half: self.function.analysis.half_of(op),
                 // A step half pulled as a render changes nothing.
                 lends_its_entry,
-                module,
+                executable,
                 mode: shared.jobs.mode,
                 warnings: Vec::new(),
                 lineage: Lineage::default(),
@@ -353,7 +353,7 @@ impl<'a> CallPull<'a> {
             self.forget_reads_of_state(read.id);
         }
         if let Err(error) =
-            self.run_callee_steps(module, op, callee_steps, state.reborrow(), shared)
+            self.run_callee_steps(executable, op, callee_steps, state.reborrow(), shared)
         {
             return Ok((OpStatus::Failed(located(operation, error)), None));
         }
@@ -367,7 +367,7 @@ impl<'a> CallPull<'a> {
         };
         verify_plan(&calls, output)?;
         let output_keys = match self.decide_calls(
-            module,
+            executable,
             op,
             calls,
             output,
@@ -421,7 +421,7 @@ impl<'a> CallPull<'a> {
     )]
     fn decide_calls(
         &mut self,
-        module: &'a LoadedExecutable,
+        executable: &'a LoadedExecutable,
         op: OpIndex,
         calls: Vec<PlannedCall>,
         output: Option<usize>,
@@ -449,7 +449,7 @@ impl<'a> CallPull<'a> {
                 CallOutputsRead::Every
             };
             let call = self.to_decide(op, call, outputs_read).and_then(|call| {
-                self.decide_call(module, op, call, &mut decided, state.reborrow(), shared)
+                self.decide_call(executable, op, call, &mut decided, state.reborrow(), shared)
             });
             match call {
                 Ok(call) => {
@@ -533,7 +533,7 @@ impl<'a> CallPull<'a> {
     /// keys, given the data of those its callee reads while deciding.
     fn decide_call(
         &mut self,
-        module: &'a LoadedExecutable,
+        executable: &'a LoadedExecutable,
         op: OpIndex,
         call: CallToDecide,
         earlier: &mut [DecidedCall<'a>],
@@ -552,7 +552,7 @@ impl<'a> CallPull<'a> {
             outputs_read,
         } = call;
         let (function_id, path) = self.path.call_at(&self.function.function, op, callee)?;
-        let callee = module.function(function_id)?;
+        let callee = executable.function(function_id)?;
         let mut arguments = arguments;
         give_placement(&mut arguments, &callee.function.code.parameters, &path)?;
         let wanted_outputs =
@@ -573,7 +573,7 @@ impl<'a> CallPull<'a> {
             callee.parameters_read_while_deciding.clone()
         };
         let Some(keyed) = self.with_data_of(
-            module,
+            executable,
             op,
             &arguments,
             &slots_read,
@@ -596,8 +596,8 @@ impl<'a> CallPull<'a> {
                 PullScope::StepHalf,
                 WantedOutputs::none(),
             )
-            .decided(module, state.reborrow(), shared)?
-            .run_and_put_back(module, state.reborrow(), shared)?;
+            .decided(executable, state.reborrow(), shared)?
+            .run_and_put_back(executable, state.reborrow(), shared)?;
             if let Pulled::Ready { warnings, .. } = step_half {
                 self.ops[op.0].plan_warnings.extend(warnings);
             }
@@ -615,7 +615,7 @@ impl<'a> CallPull<'a> {
             scope,
             wanted_outputs,
         )
-        .decided(module, state, shared)?;
+        .decided(executable, state, shared)?;
         Ok(DecidedCall {
             arguments,
             lineage: Some(pull.lineage_of_outputs()),
@@ -631,7 +631,7 @@ impl<'a> CallPull<'a> {
     // step is finished (`Await`): its sinks skipped, it writes no state.
     fn run_callee_steps(
         &mut self,
-        module: &'a LoadedExecutable,
+        executable: &'a LoadedExecutable,
         op: OpIndex,
         callee_steps: Vec<PlannedCall>,
         mut state: StateAccess<'_>,
@@ -644,10 +644,10 @@ impl<'a> CallPull<'a> {
         let producers = self.function.analysis.argument_pins[op.0]
             .iter()
             .filter_map(Operand::op);
-        self.materialize(module, producers, state.reborrow(), shared)?;
+        self.materialize(executable, producers, state.reborrow(), shared)?;
         for callee_step in callee_steps {
             let outer = state.changeable()?.enter_callee_step();
-            let ran = self.run_callee_step(module, op, callee_step, state.reborrow(), shared);
+            let ran = self.run_callee_step(executable, op, callee_step, state.reborrow(), shared);
             state.changeable()?.exit_callee_step(outer);
             ran?;
         }
@@ -657,7 +657,7 @@ impl<'a> CallPull<'a> {
     /// Decides `callee_step`, then runs it at once.
     fn run_callee_step(
         &mut self,
-        module: &'a LoadedExecutable,
+        executable: &'a LoadedExecutable,
         op: OpIndex,
         callee_step: PlannedCall,
         mut state: StateAccess<'_>,
@@ -666,10 +666,10 @@ impl<'a> CallPull<'a> {
         // A step half returns nothing: what it computes is its sinks..
         let call = self.to_decide(op, callee_step, CallOutputsRead::Every)?;
         let mut decided =
-            [self.decide_call(module, op, call, &mut [], state.reborrow(), shared)?];
+            [self.decide_call(executable, op, call, &mut [], state.reborrow(), shared)?];
         let made = {
             let inputs = self.inputs(shared);
-            make_call(&mut decided, 0, module, state, shared, &|from| {
+            make_call(&mut decided, 0, executable, state, shared, &|from| {
                 inputs.resolve_data(from)
             })?
         };
@@ -731,7 +731,7 @@ impl<'a> CallPull<'a> {
     )]
     fn with_data_of(
         &mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         op: OpIndex,
         arguments: &[Argument],
         slots: &[usize],
@@ -747,7 +747,7 @@ impl<'a> CallPull<'a> {
             let data = match argument {
                 Argument::Pin(from) => {
                     if let Some(producer) = from.op() {
-                        self.materialize(module, [producer], state.reborrow(), shared)?;
+                        self.materialize(executable, [producer], state.reborrow(), shared)?;
                         if self.ops[producer.0].status.key().is_none() {
                             return Ok(None);
                         }
@@ -758,7 +758,7 @@ impl<'a> CallPull<'a> {
                 Argument::OutputOf { call, output } => {
                     let made = {
                         let inputs = self.inputs(shared);
-                        make_call(earlier, *call, module, state.reborrow(), shared, &|from| {
+                        make_call(earlier, *call, executable, state.reborrow(), shared, &|from| {
                             inputs.resolve_data(from)
                         })?
                     };
@@ -779,7 +779,7 @@ impl<'a> CallPull<'a> {
     /// at hand: what an op's plan reads.
     pub(super) fn materialize(
         &mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         producers: impl IntoIterator<Item = OpIndex>,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
@@ -804,7 +804,7 @@ impl<'a> CallPull<'a> {
         );
         for (index, need) in needs.into_iter().enumerate() {
             if need == Need::Runs {
-                self.run_op(module, state.reborrow(), OpIndex(index), shared)?;
+                self.run_op(executable, state.reborrow(), OpIndex(index), shared)?;
             }
         }
         Ok(())
@@ -894,7 +894,7 @@ impl<'a> CallPull<'a> {
     /// sinks run.
     pub(super) fn make_calls_with_work(
         &mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         mut state: StateAccess<'_>,
         op: OpIndex,
         shared: &mut SharedContext<'_>,
@@ -907,7 +907,7 @@ impl<'a> CallPull<'a> {
                     make_call(
                         &mut calls,
                         index,
-                        module,
+                        executable,
                         state.reborrow(),
                         shared,
                         &|from| inputs.resolve_data(from),

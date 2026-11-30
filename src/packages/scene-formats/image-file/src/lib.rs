@@ -74,7 +74,7 @@ impl SceneFormat for ImageSource<FileOnDisk> {
     }
 
     /// `scene_name` labels the load: an image declares no ids. Quick: the
-    /// image is read when the module runs.
+    /// image is read when the executable runs.
     async fn build_graph(
         &self,
         scene_name: &str,

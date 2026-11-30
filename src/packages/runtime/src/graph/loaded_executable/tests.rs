@@ -94,14 +94,14 @@ fn call_arguments(arguments: &[KeyedData]) -> Vec<CallArgument> {
         .collect()
 }
 
-/// A module of `entry` alone.
-fn module_of(entry: DataFunctionCode) -> Arc<Executable> {
+/// An executable of `entry` alone.
+fn executable_of(entry: DataFunctionCode) -> Arc<Executable> {
     Arc::new(ExecutableBuilder::new().finish(entry).unwrap())
 }
 
-/// A module of `entry`, which declares the state `id`: one image, red at the
-/// render size until written.
-fn module_with_image_state(mut entry: DataFunctionCode, id: StateId) -> Arc<Executable> {
+/// An executable of `entry`, which declares the state `id`: one image, red at
+/// the render size until written.
+fn executable_with_image_state(mut entry: DataFunctionCode, id: StateId) -> Arc<Executable> {
     let mut functions = ExecutableBuilder::new();
     declare_image_state(&mut functions, &mut entry, id, red());
     Arc::new(functions.finish(entry).unwrap())
@@ -141,8 +141,8 @@ fn color_at_render_size(color: Value) -> DataFunctionCode {
     }
 }
 
-/// A module of `entry` alone, loaded through `runtime`.
-fn loaded_module_of(runtime: &Runtime, entry: DataFunctionCode) -> Result<LoadedExecutable> {
+/// An executable of `entry` alone, loaded through `runtime`.
+fn loaded_executable_of(runtime: &Runtime, entry: DataFunctionCode) -> Result<LoadedExecutable> {
     LoadedExecutable::load(
         &runtime.handle(),
         Arc::new(ExecutableBuilder::new().finish(entry)?),
@@ -152,14 +152,14 @@ fn loaded_module_of(runtime: &Runtime, entry: DataFunctionCode) -> Result<Loaded
 
 impl LoadedExecutable {
     fn entry_analysis(&self) -> &FunctionAnalysis {
-        &self.functions[&self.module.entry()].analysis
+        &self.functions[&self.executable.entry()].analysis
     }
 }
 
 #[test]
 fn a_constant_shader_module_is_warmed_at_load() {
     let runtime = Runtime::new_headless().unwrap();
-    let loaded = loaded_module_of(
+    let loaded = loaded_executable_of(
         &runtime,
         shader_module_function("@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }"),
     )
@@ -226,7 +226,7 @@ fn a_shader_the_gpu_rejects_fails_instantiate_on_a_worker_thread() {
     let function = shader_module_function("this is not WGSL");
     let instantiated = std::thread::Builder::new()
         .name("worker".into())
-        .spawn(move || handle.instantiate(module_of(function)))
+        .spawn(move || handle.instantiate(executable_of(function)))
         .unwrap()
         .join()
         .unwrap();
@@ -504,7 +504,7 @@ fn a_constant_graph_runs_at_instantiation_and_never_again() {
         states: BTreeMap::new(),
     };
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module_of(function)).unwrap();
+    let mut simulation = runtime.instantiate(executable_of(function)).unwrap();
     assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0)]);
     assert_eq!(frame(&mut runtime, &mut simulation), []);
     assert_eq!(frame(&mut runtime, &mut simulation), []);
@@ -538,7 +538,7 @@ fn constant_size_variable_color() -> DataFunctionCode {
 #[test]
 fn an_output_is_published_when_a_reader_depends_on_more_than_it() {
     let runtime = Runtime::new_headless().unwrap();
-    let loaded = loaded_module_of(&runtime, constant_size_variable_color()).unwrap();
+    let loaded = loaded_executable_of(&runtime, constant_size_variable_color()).unwrap();
     assert_eq!(loaded.entry_analysis().publishes, [false, true, true]);
 }
 
@@ -563,7 +563,7 @@ fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
         states: BTreeMap::new(),
     };
     let runtime = Runtime::new_headless().unwrap();
-    let loaded = loaded_module_of(&runtime, function).unwrap();
+    let loaded = loaded_executable_of(&runtime, function).unwrap();
     assert_eq!(loaded.entry_analysis().publishes, [false, false, true]);
 }
 
@@ -608,7 +608,7 @@ fn two_outputs_of_one_op_key_their_readers_apart() {
     };
     let mut runtime = Runtime::new_headless().unwrap();
     for _ in 0..3 {
-        let mut simulation = runtime.instantiate(module_of(function.clone())).unwrap();
+        let mut simulation = runtime.instantiate(executable_of(function.clone())).unwrap();
         step(&mut runtime, &mut simulation);
         let outputs = runtime
             .render::<Await>(&simulation, &roles_at(size()), None)
@@ -626,17 +626,17 @@ fn two_outputs_of_one_op_key_their_readers_apart() {
     }
 }
 
-/// The store is the runtime's: a second simulation of the same module finds
+/// The store is the runtime's: a second simulation of the same executable finds
 /// what the first warmed.
 #[test]
-fn a_second_simulation_of_a_module_warms_nothing() {
+fn a_second_simulation_of_an_executable_warms_nothing() {
     let runtime = Runtime::new_headless().unwrap();
     let first = runtime
-        .instantiate(module_of(constant_size_variable_color()))
+        .instantiate(executable_of(constant_size_variable_color()))
         .unwrap();
     assert_eq!(first.loaded.warmed_ops(), [OpIndex(0), OpIndex(1)]);
     let second = runtime
-        .instantiate(module_of(constant_size_variable_color()))
+        .instantiate(executable_of(constant_size_variable_color()))
         .unwrap();
     assert_eq!(second.loaded.warmed_ops(), []);
 }
@@ -648,13 +648,13 @@ fn a_second_simulation_of_a_module_warms_nothing() {
 fn a_recompiled_function_runs_nothing_once_its_key_is_asked_for_again() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut first = runtime
-        .instantiate(module_of(constant_size_variable_color()))
+        .instantiate(executable_of(constant_size_variable_color()))
         .unwrap();
     set(&mut first, "tint", green());
     assert_eq!(frame(&mut runtime, &mut first), [OpIndex(2)]);
     assert_eq!(frame(&mut runtime, &mut first), []);
     let mut recompiled = runtime
-        .instantiate(module_of(constant_size_variable_color()))
+        .instantiate(executable_of(constant_size_variable_color()))
         .unwrap();
     set(&mut recompiled, "tint", green());
     assert_eq!(frame(&mut runtime, &mut recompiled), []);
@@ -664,7 +664,7 @@ fn a_recompiled_function_runs_nothing_once_its_key_is_asked_for_again() {
 fn a_stored_value_change_reruns_only_its_consumers() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_of(constant_size_variable_color()))
+        .instantiate(executable_of(constant_size_variable_color()))
         .unwrap();
     set(&mut simulation, "tint", green());
     assert_eq!(frame(&mut runtime, &mut simulation), [OpIndex(2)]);
@@ -688,7 +688,7 @@ fn a_stored_value_change_reruns_only_its_consumers() {
 fn a_render_reads_the_values_its_step_ran_with() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_of(constant_size_variable_color()))
+        .instantiate(executable_of(constant_size_variable_color()))
         .unwrap();
     set(&mut simulation, "tint", green());
     step(&mut runtime, &mut simulation);
@@ -704,7 +704,7 @@ fn a_render_reads_the_values_its_step_ran_with() {
 fn a_restart_keeps_the_values() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_of(constant_size_variable_color()))
+        .instantiate(executable_of(constant_size_variable_color()))
         .unwrap();
     set(&mut simulation, "tint", green());
     step(&mut runtime, &mut simulation);
@@ -764,7 +764,7 @@ fn a_call_a_step_does_not_pull_is_forgotten_by_the_next_one() {
     assert_eq!(simulation.state.calls.len(), 3);
     frame(&mut runtime, &mut simulation);
     let scene_0 = {
-        let entry = simulation.module().entry_function();
+        let entry = simulation.executable().entry_function();
         CallPath::entry().child(entry, OpIndex(0), CallIndex::Fixed(0))
     };
     assert!(!simulation.state.calls.contains_key(&scene_0));
@@ -864,7 +864,7 @@ fn an_unselected_switcher_scene_never_executes() {
 fn load_manifest(content_hash: Option<u64>) -> Arc<Executable> {
     let mut pool = Pool::default();
     let path = constant(&mut pool, Value::Path(PathValue::new(manifest_path())));
-    module_of(DataFunctionCode {
+    executable_of(DataFunctionCode {
         operations: vec![Operation::LoadFile(OpLoadFile {
             path: InputPin::new(path),
             is_hot_reloaded: false,
@@ -881,7 +881,7 @@ fn load_manifest(content_hash: Option<u64>) -> Arc<Executable> {
 #[test]
 fn a_hashed_file_is_read_once_for_every_instance_and_again_when_its_hash_changes() {
     let runtime = Runtime::new_headless().unwrap();
-    let warmed = |module| runtime.instantiate(module).unwrap().loaded.warmed_ops();
+    let warmed = |executable| runtime.instantiate(executable).unwrap().loaded.warmed_ops();
     assert_eq!(warmed(load_manifest(Some(1))), [OpIndex(0)]);
     assert_eq!(warmed(load_manifest(Some(1))), []);
     assert_eq!(warmed(load_manifest(Some(2))), [OpIndex(0)]);
@@ -892,7 +892,7 @@ fn a_hashed_file_is_read_once_for_every_instance_and_again_when_its_hash_changes
 #[test]
 fn an_unhashed_file_is_read_once_for_every_instance_and_again_once_it_changed() {
     let runtime = Runtime::new_headless().unwrap();
-    let warmed = |module| runtime.instantiate(module).unwrap().loaded.warmed_ops();
+    let warmed = |executable| runtime.instantiate(executable).unwrap().loaded.warmed_ops();
     assert_eq!(warmed(load_manifest(None)), [OpIndex(0)]);
     assert_eq!(warmed(load_manifest(None)), []);
     runtime.files_changed([manifest_path()]);
@@ -991,10 +991,10 @@ impl crate::Spawn for CountingSpawn {
     }
 }
 
-/// Steps `module`, its variable `path` naming `a.txt`: under a root, again,
+/// Steps `executable`, its variable `path` naming `a.txt`: under a root, again,
 /// under another root, and after `a.txt` changed there. Whether each step
 /// read a file, and the files read in the end.
-fn reads_of_a_file(module: Arc<Executable>) -> (Vec<bool>, Vec<PathBuf>) {
+fn reads_of_a_file(executable: Arc<Executable>) -> (Vec<bool>, Vec<PathBuf>) {
     let roots = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
     for root in &roots {
         std::fs::write(root.path().join("a.txt"), b"a").unwrap();
@@ -1003,7 +1003,7 @@ fn reads_of_a_file(module: Arc<Executable>) -> (Vec<bool>, Vec<PathBuf>) {
     let spawner = Arc::new(CountingSpawn::default());
     runtime.set_spawner(spawner.clone());
     runtime.set_files_root(roots[0].path());
-    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut simulation = runtime.instantiate(executable).unwrap();
     set(
         &mut simulation,
         "path",
@@ -1031,8 +1031,8 @@ fn reads_of_a_file(module: Arc<Executable>) -> (Vec<bool>, Vec<PathBuf>) {
 
 /// The expected: read, found, read under the new root, read once changed;
 /// the files read are the last root's.
-fn assert_follows_its_file(module: Arc<Executable>) {
-    let (reads, read) = reads_of_a_file(module);
+fn assert_follows_its_file(executable: Arc<Executable>) {
+    let (reads, read) = reads_of_a_file(executable);
     assert_eq!(reads, [true, false, true, true]);
     assert_eq!(read.len(), 1);
     assert!(read[0].ends_with("a.txt"));
@@ -1096,7 +1096,7 @@ fn a_forward_operand_reference_is_refused() {
         states: BTreeMap::new(),
     };
     let runtime = Runtime::new_headless().unwrap();
-    assert!(loaded_module_of(&runtime, function).is_err());
+    assert!(loaded_executable_of(&runtime, function).is_err());
 }
 
 /// A body reading a stored value, which the op calling it does not see
@@ -1135,7 +1135,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
     )
     .unwrap();
     let mut state = SimulationState::new();
-    let mut values = ValueStore::seeded(loaded.module()).unwrap();
+    let mut values = ValueStore::seeded(loaded.executable()).unwrap();
     let set_gain = |values: &mut ValueStore, gain: f64| {
         let outcome = values
             .set(
@@ -1198,7 +1198,7 @@ fn a_call_with_another_argument_recomputes() {
     };
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
-    let module = loaded_module_of(&runtime, function).unwrap();
+    let executable = loaded_executable_of(&runtime, function).unwrap();
     let mut state = SimulationState::new();
     let no_values = ValueStore::default();
     let table = JobTable::default();
@@ -1221,7 +1221,7 @@ fn a_call_with_another_argument_recomputes() {
     };
     let mut call = |argument: KeyedData, state: &mut SimulationState| {
         state.begin_step();
-        output_of_pull(module.pull(
+        output_of_pull(executable.pull(
             StateAccess::Step(state),
             call_arguments(&[argument]),
             &mut shared,
@@ -1427,7 +1427,7 @@ enum ReadNowFeeds {
     AStatefulCall,
 }
 
-/// A module showing its state 3, seeded red and written green each step,
+/// An executable showing its state 3, seeded red and written green each step,
 /// read 0 steps ago (op 2), which also feeds what `fed` says.
 fn read_now_feeding(fed: ReadNowFeeds) -> Arc<Executable> {
     const STATE: StateId = StateId(3);
@@ -1943,8 +1943,8 @@ enum WrittenFrom {
     TheRead,
 }
 
-/// A module showing its state 3, read `steps_ago` back: an image 1 step
-/// deep, seeded with the colour `seed` - a stored value, the argument of
+/// An executable showing its state 3, read `steps_ago` back: an image 1
+/// step deep, seeded with the colour `seed` - a stored value, the argument of
 /// the seed - at the render size, and written each step from `written`.
 fn seeded_state(written: WrittenFrom, steps_ago: i64) -> Arc<Executable> {
     const STATE: StateId = StateId(3);
@@ -2018,7 +2018,7 @@ fn argument_at_render_size() -> DataFunctionCode {
 }
 
 /// How many ops ran in calls since the last step began: in a seed, for a
-/// module whose only calls are its state's seed.
+/// executable whose only calls are its state's seed.
 fn seed_ops_run(simulation: &Simulation) -> usize {
     lock(&simulation.state.executed)
         .iter()
@@ -2051,7 +2051,7 @@ fn a_clamped_uniform_integer_warns_once_while_it_lasts() {
         states: BTreeMap::new(),
     };
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module_of(function)).unwrap();
+    let mut simulation = runtime.instantiate(executable_of(function)).unwrap();
     let mut warnings_at = |count: i64| {
         set_int(&mut simulation, "count", count);
         step(&mut runtime, &mut simulation);
@@ -2074,7 +2074,7 @@ fn a_clamped_uniform_integer_warns_once_while_it_lasts() {
     );
 }
 
-/// A module showing its state 3 `steps_ago` back: an image 1 step deep,
+/// An executable showing its state 3 `steps_ago` back: an image 1 step deep,
 /// `seed` at the render size until written, and written `written` at the
 /// render size each step, if given.
 fn reading_a_state(seed: Value, written: Option<Value>, steps_ago: i64) -> Arc<Executable> {
@@ -2122,7 +2122,7 @@ fn pixel_of_a_frame(runtime: &mut Runtime, simulation: &mut Simulation) -> [u8; 
 fn an_animated_output_leaves_nothing_in_the_store() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_of(constant_size_variable_color()))
+        .instantiate(executable_of(constant_size_variable_color()))
         .unwrap();
     let mut ram_after_each_frame = Vec::new();
     for frame_index in 0..4 {
@@ -2197,9 +2197,9 @@ fn two_calls_of_one_function_keep_two_states() {
 #[test]
 fn a_call_is_never_published() {
     let runtime = Runtime::new_headless().unwrap();
-    let module = two_calls_of_one_scene();
+    let executable = two_calls_of_one_scene();
     let loaded =
-        LoadedExecutable::load(&runtime.handle(), module, &mut SimulationState::new()).unwrap();
+        LoadedExecutable::load(&runtime.handle(), executable, &mut SimulationState::new()).unwrap();
     let publishes = &loaded.entry_analysis().publishes;
     assert!(!publishes[0] && !publishes[1] && !publishes[2]);
 }
@@ -2209,7 +2209,7 @@ fn a_call_is_never_published() {
 fn a_step_whose_driver_gives_no_render_size_errors() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_of(color_at_render_size(red())))
+        .instantiate(executable_of(color_at_render_size(red())))
         .unwrap();
     let stepped = runtime.step::<Await>(
         &mut simulation,
@@ -2233,7 +2233,7 @@ fn the_driver_gives_the_root_s_own_inputs_by_name() {
         ..DataFunctionCode::default()
     };
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module_of(entry)).unwrap();
+    let mut simulation = runtime.instantiate(executable_of(entry)).unwrap();
     let at_size = roles_at(size());
     let arguments = |parameter: EntryParameter<'_>| match parameter {
         EntryParameter::Input("color") => Ok(green()),
@@ -2260,7 +2260,7 @@ fn the_driver_gives_the_root_s_own_inputs_by_name() {
 fn a_lost_device_is_recovered_by_the_next_pull() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_of(color_at_render_size(red())))
+        .instantiate(executable_of(color_at_render_size(red())))
         .unwrap();
     runtime.gpu().device.destroy();
     // The loss is told on the device's next poll.
@@ -2268,7 +2268,7 @@ fn a_lost_device_is_recovered_by_the_next_pull() {
     let lost = runtime.step::<Await>(&mut simulation, &roles_at(size()), None);
     assert!(lost.unwrap_err().find::<crate::DeviceLost>().is_some());
     let mut simulation = runtime
-        .instantiate(module_of(color_at_render_size(red())))
+        .instantiate(executable_of(color_at_render_size(red())))
         .unwrap();
     let image = step_and_render(&mut runtime, &mut simulation);
     assert_eq!(first_pixel(&mut runtime, &image), [255, 0, 0, 255]);
@@ -2290,7 +2290,7 @@ fn a_render_gives_the_output_as_it_is_and_asks_only_what_the_entry_reads() {
         ..DataFunctionCode::default()
     };
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module_of(entry)).unwrap();
+    let mut simulation = runtime.instantiate(executable_of(entry)).unwrap();
     let no_role = roles_only(|role: &InheritedRole| Err(internal_error!("asked for the {role}")));
     runtime
         .step::<Await>(&mut simulation, &no_role, None)

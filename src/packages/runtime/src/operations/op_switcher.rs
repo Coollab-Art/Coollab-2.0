@@ -69,7 +69,7 @@ pub(crate) struct SwitcherState {
 }
 
 impl SwitcherState {
-    /// What a recompiled module's switcher at the same place keeps: the
+    /// What a recompiled executable's switcher at the same place keeps: the
     /// selection and the crossfade. Destructured, so a new field says whether
     /// it is carried over.
     pub(crate) fn carried_over(self) -> Self {

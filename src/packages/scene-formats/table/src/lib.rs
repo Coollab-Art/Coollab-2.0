@@ -275,7 +275,7 @@ impl SceneFormat for TableSource<FileOnDisk> {
     }
 
     /// `scene_name` labels the read. Quick: the rows are read when the
-    /// module runs.
+    /// executable runs.
     async fn build_graph(
         &self,
         scene_name: &str,

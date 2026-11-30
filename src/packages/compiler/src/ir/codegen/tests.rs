@@ -137,8 +137,8 @@ fn a_pass_rendering_into_the_runtime_join_of_its_images_codegens() {
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
 
-    let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
+    let executable = codegen_blocking(&graph).unwrap();
+    let function = executable.entry_function();
     let join = Operand::Op {
         op: OpIndex(op_index_where(function, |op| {
             matches!(op, Operation::JoinImageEncodings(_))
@@ -185,8 +185,8 @@ fn consuming_a_second_output_addresses_output_index_1() {
     let pass = add_render_pass(&mut graph, vec![image_a, image_b]);
     graph.set_output(pass.output_pin_named("attachment_1").unwrap());
 
-    let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
+    let executable = codegen_blocking(&graph).unwrap();
+    let function = executable.entry_function();
 
     let pass_op = op_index_where(function, |op| matches!(op, Operation::RenderPass(_)));
     assert_eq!(
@@ -212,8 +212,8 @@ fn shared_producer_feeds_all_consumers_directly() {
     graph.add_node(HirImageSize::new(image));
     graph.set_output(pass.output_pin_named("attachment_0").unwrap());
 
-    let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
+    let executable = codegen_blocking(&graph).unwrap();
+    let function = executable.entry_function();
 
     let uninit = op_index_where(function, |op| {
         matches!(op, Operation::UninitializedImage(_))
@@ -244,8 +244,8 @@ fn convert_node_codegens_with_its_target_type() {
     convert.input.connect(producer).unwrap();
     let converted: OutputPin<DtyVector2> = graph.add_node(convert);
     graph.set_output(converted);
-    let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
+    let executable = codegen_blocking(&graph).unwrap();
+    let function = executable.entry_function();
     let convert = function
         .code
         .operations
@@ -402,8 +402,8 @@ fn a_scene_reading_the_render_size_makes_its_caller_declare_it() {
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
-    let module = compile_blocking(Box::new(graph)).unwrap();
-    let entry = module.entry_function();
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    let entry = executable.entry_function();
     let render_size = entry
         .code
         .parameters
@@ -444,8 +444,8 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
-    let module = compile_blocking(Box::new(graph)).unwrap();
-    let function = module.entry_function();
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    let function = executable.entry_function();
     let Some(Operand::Op { op, .. }) = function.code.output_pins().next() else {
         panic!("the output is an op's");
     };
@@ -488,8 +488,8 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
-    let module = compile_blocking(Box::new(graph)).unwrap();
-    let scenes = module
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    let scenes = executable
         .entry_function()
         .code
         .operations
@@ -500,7 +500,7 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
         })
         .expect("the switcher is an operation of the root");
     let shown = |scene: DataFunctionId| {
-        let function = module.function(scene).unwrap();
+        let function = executable.function(scene).unwrap();
         let returned = function.code.outputs[0].data_type.clone();
         let tonemaps = function.code.operations.iter().any(|operation| {
             matches!(operation, Operation::ConvertImage(convert)
@@ -540,8 +540,8 @@ fn a_graph_reads_a_value_once() {
     let second = graph.stored_read(read.key.clone(), relabelled).unwrap();
     graph.add_output("first", first);
     graph.add_output("second", second);
-    let module = compile_blocking(Box::new(graph)).unwrap();
-    assert_eq!(module.entry_function().code.stored_reads.len(), 1);
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    assert_eq!(executable.entry_function().code.stored_reads.len(), 1);
 
     let mut graph = HirGraph::new();
     (graph.stored_read(read.key.clone(), read.declaration)).unwrap();
@@ -560,8 +560,8 @@ fn a_gated_units_stored_reads_land_on_its_own_function() {
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
-    let module = compile_blocking(Box::new(graph)).unwrap();
-    let function = module.entry_function();
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    let function = executable.entry_function();
 
     assert!(
         !function
@@ -572,7 +572,7 @@ fn a_gated_units_stored_reads_land_on_its_own_function() {
         "the scene's read belongs to the scene's unit, not the parent's"
     );
     assert!(
-        module
+        executable
             .stored_reads()
             .unwrap()
             .iter()
@@ -595,8 +595,8 @@ fn a_transition_compiles_to_its_own_unit() {
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
-    let module = compile_blocking(Box::new(graph)).unwrap();
-    let function = module.entry_function();
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    let function = executable.entry_function();
 
     let switcher_op = function
         .code
@@ -702,8 +702,8 @@ fn codegens_a_state_read_and_write() {
 
     graph.set_output(read);
 
-    let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
+    let executable = codegen_blocking(&graph).unwrap();
+    let function = executable.entry_function();
 
     let state_write = function
         .code
@@ -727,7 +727,7 @@ fn codegens_a_state_read_and_write() {
     let declaration = function.code.state(state_read.id).unwrap();
     assert_eq!(declaration.data_type, DataType::COLOR_IMAGE);
     assert_eq!(declaration.history_depth.get(), 2);
-    let seed = module.function(declaration.seed).unwrap();
+    let seed = executable.function(declaration.seed).unwrap();
     assert!(
         seed.code
             .operations
@@ -767,8 +767,8 @@ fn a_state_s_read_and_write_carry_its_seed_arguments() {
     graph.add_node(write);
     graph.set_output(read);
 
-    let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
+    let executable = codegen_blocking(&graph).unwrap();
+    let function = executable.entry_function();
     let (read, write) = (
         function.code.operations.iter().find_map(|op| match op {
             Operation::StateRead(read) => Some(read),
@@ -783,7 +783,7 @@ fn a_state_s_read_and_write_carry_its_seed_arguments() {
     let fed_by = |pins: &[UntypedInputPin]| pins.iter().map(|pin| pin.from).collect::<Vec<_>>();
     assert_eq!(fed_by(&read.seed_arguments).len(), 1);
     assert_eq!(fed_by(&read.seed_arguments), fed_by(&write.seed_arguments));
-    let seed = module
+    let seed = executable
         .function(function.code.state(read.id).unwrap().seed)
         .unwrap();
     assert!(
@@ -830,8 +830,8 @@ fn state_ids_stay_distinct_across_a_nested_hir_graph() {
     let subgraph = parent.add_node(inner).unwrap();
     parent.set_output(subgraph.output_pin().unwrap());
 
-    let module = codegen_blocking(&parent).unwrap();
-    assert_eq!(module.entry_function().code.states.len(), 2);
+    let executable = codegen_blocking(&parent).unwrap();
+    assert_eq!(executable.entry_function().code.states.len(), 2);
 }
 
 /// So a composite holding a state can be placed once per function: placed
@@ -952,8 +952,8 @@ fn codegens_a_constant_fed_load_file() {
     };
     graph.set_output(file);
 
-    let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
+    let executable = codegen_blocking(&graph).unwrap();
+    let function = executable.entry_function();
 
     let load_op = op_index_where(function, |op| matches!(op, Operation::LoadFile(_)));
     assert_eq!(
@@ -980,9 +980,9 @@ fn a_load_image_codegens_both_its_cases() {
         graph.add_node(image)
     };
     graph.set_output(image);
-    let module = compile_blocking(Box::new(graph)).unwrap();
+    let executable = compile_blocking(Box::new(graph)).unwrap();
     assert!(
-        module
+        executable
             .entry_function()
             .code
             .operations
@@ -1089,8 +1089,8 @@ fn codegens_shader_pipeline_render_pass_chain() {
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
 
-    let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
+    let executable = codegen_blocking(&graph).unwrap();
+    let function = executable.entry_function();
 
     // The render pass's pipeline pin -> a RenderPipeline op.
     let render_pass_op = function
@@ -1216,8 +1216,8 @@ fn location(group_index: u32, binding_index: u32) -> BindingLocation {
     }
 }
 
-fn render_pass_op(module: &Executable) -> &OpRenderPass {
-    module
+fn render_pass_op(executable: &Executable) -> &OpRenderPass {
+    executable
         .entry_function()
         .code
         .operations
@@ -1234,7 +1234,7 @@ fn render_pass_op(module: &Executable) -> &OpRenderPass {
 /// the right resource kind.
 #[test]
 fn codegens_bindings_in_the_pass_order() {
-    let module = codegen_pass_over_layouts(
+    let executable = codegen_pass_over_layouts(
         &[(
             0,
             vec![
@@ -1251,7 +1251,7 @@ fn codegens_bindings_in_the_pass_order() {
     )
     .unwrap();
     assert!(matches!(
-        &render_pass_op(&module).bindings[..],
+        &render_pass_op(&executable).bindings[..],
         [
             Binding {
                 location: BindingLocation {
@@ -1352,8 +1352,8 @@ fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Ex
 /// it, or the runtime would silently copy it into one that has it.
 #[test]
 fn an_image_a_storage_texture_writes_gets_the_storage_usage() {
-    let module = codegen_compute_pass_writing(wgpu::StorageTextureAccess::WriteOnly).unwrap();
-    let usage = module
+    let executable = codegen_compute_pass_writing(wgpu::StorageTextureAccess::WriteOnly).unwrap();
+    let usage = executable
         .entry_function()
         .code
         .operations
@@ -1416,8 +1416,8 @@ fn bindings_skip_an_empty_group_hole() {
             },
         )
     };
-    let module = build(false).unwrap();
-    let group_indices: Vec<u32> = render_pass_op(&module)
+    let executable = build(false).unwrap();
+    let group_indices: Vec<u32> = render_pass_op(&executable)
         .bindings
         .iter()
         .map(|binding| binding.location.group_index)
@@ -1480,9 +1480,9 @@ fn binding_depth_vs_color_texture_kind_is_checked() {
     assert!(build(float, Producer::Depth).is_err());
 
     // The matched pairs land on distinct resource variants.
-    let module = build(depth, Producer::Depth).unwrap();
+    let executable = build(depth, Producer::Depth).unwrap();
     assert!(matches!(
-        render_pass_op(&module).bindings[0].resource,
+        render_pass_op(&executable).bindings[0].resource,
         BindingResource::DepthTexture(_)
     ));
 }
@@ -1524,8 +1524,8 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
     };
     graph.set_output(ubo);
 
-    let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
+    let executable = codegen_blocking(&graph).unwrap();
+    let function = executable.entry_function();
     let uniform_buffer = function
         .code
         .operations
@@ -1587,8 +1587,8 @@ fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
     };
     graph.set_output(ubo);
 
-    let module = codegen_blocking(&graph).unwrap();
-    let operations = &module.entry_function().code.operations;
+    let executable = codegen_blocking(&graph).unwrap();
+    let operations = &executable.entry_function().code.operations;
     let convert_index = operations
         .iter()
         .position(|op| matches!(op, Operation::Convert(convert) if convert.to == DataType::VECTOR4))
@@ -1643,8 +1643,8 @@ fn codegens_math_expression_to_source_fed_pins() {
     };
     graph.set_output(expression);
 
-    let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
+    let executable = codegen_blocking(&graph).unwrap();
+    let function = executable.entry_function();
     let math_expression = function
         .code
         .operations
@@ -1701,8 +1701,8 @@ fn codegens_an_image_size_split_and_rebuilt() {
     };
     graph.set_output(size);
 
-    let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
+    let executable = codegen_blocking(&graph).unwrap();
+    let function = executable.entry_function();
 
     let from_components = function
         .code
@@ -1740,8 +1740,8 @@ fn a_subtype_connects_and_is_converted_explicitly() {
     };
     graph.set_output(halved);
 
-    let module = codegen_blocking(&graph).unwrap();
-    let widened = module
+    let executable = codegen_blocking(&graph).unwrap();
+    let widened = executable
         .entry_function()
         .code
         .operations
@@ -1803,10 +1803,10 @@ fn input_slot(id: &str, data_type: DataType, accepts: Encoding) -> InputSlot {
     ))
 }
 
-/// A call whose argument or output types disagree with its module's entry
-/// fails to codegen: the interface and the module come apart.
+/// A call whose argument or output types disagree with its executable's entry
+/// fails to codegen: the interface and the executable come apart.
 #[test]
-fn a_call_disagreeing_with_its_module_is_refused() {
+fn a_call_disagreeing_with_its_executable_is_refused() {
     let (scene, interface) = red_scene();
     let codegen_call = |interface: &Interface| {
         let mut graph = IrGraph::new();
@@ -1882,8 +1882,8 @@ fn a_call_at_a_rate_of_its_own_reads_its_rate_from_its_pin() {
         .unwrap();
         let call = graph.add_node(call);
         graph.set_output(call.output_pin().unwrap());
-        let module = compile_blocking(Box::new(graph))?;
-        let rate = module
+        let executable = compile_blocking(Box::new(graph))?;
+        let rate = executable
             .entry_function()
             .code
             .operations
@@ -1977,10 +1977,10 @@ fn a_callee_returning_an_image_fits_a_call_declaring_its_colour_kind() {
     assert!(codegen_call(optional).is_err());
 }
 
-/// A scene called from two places is one function of the module, linked
-/// once: the module holds the entry and the scene.
+/// A scene called from two places is one function of the executable, linked
+/// once: the executable holds the entry and the scene.
 #[test]
-fn two_calls_of_one_module_link_it_once() {
+fn two_calls_of_one_executable_link_it_once() {
     let (scene, interface) = red_scene();
     let mut graph = HirGraph::new();
     let first = graph.add_node(
@@ -2004,8 +2004,8 @@ fn two_calls_of_one_module_link_it_once() {
         .unwrap(),
     );
     graph.set_output(first.output_pin().unwrap());
-    let module = compile_blocking(Box::new(graph)).expect("the calls compile");
-    assert_eq!(module.functions().count(), 2);
+    let executable = compile_blocking(Box::new(graph)).expect("the calls compile");
+    assert_eq!(executable.functions().count(), 2);
 }
 
 /// A number and an integer, as two outputs.
@@ -2021,8 +2021,8 @@ fn two_outputs() -> HirGraph {
 /// A unit of two outputs is a function returning both, in order.
 #[test]
 fn a_graph_of_two_outputs_codegens_to_a_function_returning_both() {
-    let module = compile_blocking(Box::new(two_outputs())).unwrap();
-    let returned: Vec<DataType> = module
+    let executable = compile_blocking(Box::new(two_outputs())).unwrap();
+    let returned: Vec<DataType> = executable
         .entry_function()
         .code
         .outputs
@@ -2055,8 +2055,8 @@ fn a_call_outputs_each_output_of_its_callee() {
         .unwrap(),
     );
     graph.add_output("integer", call.at(1).unwrap());
-    let module = compile_blocking(Box::new(graph)).unwrap();
-    let function = module.entry_function();
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    let function = executable.entry_function();
     let call = op_index_where(function, |op| matches!(op, Operation::Call(_)));
     assert_eq!(
         function.code.output_pins().collect::<Vec<_>>(),
@@ -2163,9 +2163,9 @@ fn a_body_nested_in_a_body_compiles() {
     let outer = graph.add_node(outer);
     graph.set_output(outer);
 
-    let module = compile_blocking(Box::new(graph)).unwrap();
+    let executable = compile_blocking(Box::new(graph)).unwrap();
     assert!(
-        module
+        executable
             .stored_reads()
             .unwrap()
             .iter()
@@ -2202,9 +2202,9 @@ fn a_gated_body_gets_its_conversions() {
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
-    let module = compile_blocking(Box::new(graph)).unwrap();
-    let entry = module.entry_function();
-    let converting_callees = module
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    let entry = executable.entry_function();
+    let converting_callees = executable
         .functions()
         .filter(|(_, function)| !Arc::ptr_eq(function, entry))
         .filter(|(_, function)| {
@@ -2295,9 +2295,9 @@ fn a_bundle_output_codegens_to_one_output_per_member() {
     let mut graph = HirGraph::new();
     let pair = add_pair(&mut graph);
     graph.set_output(pair);
-    let module = compile_blocking(Box::new(graph)).unwrap();
+    let executable = compile_blocking(Box::new(graph)).unwrap();
     assert_eq!(
-        constant_outputs(module.entry_function()),
+        constant_outputs(executable.entry_function()),
         [NumberValue(1.0).into_value(), IntegerValue(2).into_value()]
     );
 }
@@ -2324,8 +2324,8 @@ fn reading_one_member_of_a_call_reads_its_output_alone() {
         graph.add_node(b)
     };
     graph.set_output(b);
-    let module = compile_blocking(Box::new(graph)).unwrap();
-    let function = module.entry_function();
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    let function = executable.entry_function();
     let call = op_index_where(function, |op| matches!(op, Operation::Call(_)));
     assert_eq!(
         function.code.output_pins().collect::<Vec<_>>(),
@@ -2391,8 +2391,8 @@ fn a_bundle_with_an_extra_member_plugs_into_a_slot_asking_fewer() {
     let fewer = OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), only_b);
     assert!(asks_more.bundle.connect(fewer).is_err());
 
-    let module = compile_blocking(Box::new(graph)).unwrap();
-    let function = module.entry_function();
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    let function = executable.entry_function();
     let call = function
         .code
         .operations
@@ -2443,9 +2443,9 @@ fn a_nested_bundle_flattens_by_member_path() {
         graph.add_node(outer)
     };
     graph.set_output(outer);
-    let module = compile_blocking(Box::new(graph)).unwrap();
+    let executable = compile_blocking(Box::new(graph)).unwrap();
     assert_eq!(
-        constant_outputs(module.entry_function()),
+        constant_outputs(executable.entry_function()),
         [
             NumberValue(1.0).into_value(),
             IntegerValue(2).into_value(),
@@ -2484,8 +2484,8 @@ fn a_bundle_parameters_parts_play_their_members_roles() {
     let size = graph.render_size();
     graph.add_output("other", other);
     graph.add_output("size", size);
-    let module = compile_blocking(Box::new(graph)).unwrap();
-    let parameters = &module.entry_function().code.parameters;
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    let parameters = &executable.entry_function().code.parameters;
     assert_eq!(parameters[&0].role, Some(time));
     assert_eq!(parameters[&1].role, None);
     assert_eq!(

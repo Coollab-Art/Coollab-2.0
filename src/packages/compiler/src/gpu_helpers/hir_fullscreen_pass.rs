@@ -452,7 +452,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         assert!(codegen_blocking(&graph).is_ok());
     }
 
-    /// How many mip chains the module makes for a chain of passes sampling
+    /// How many mip chains the executable makes for a chain of passes sampling
     /// one image, each with its sample call and its sampler's mode.
     fn mip_chain_count(passes: &[(&str, MipmapMode)]) -> usize {
         let mut graph = HirGraph::new();
@@ -513,8 +513,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             previous = Some(graph.add_node(pass));
         }
         graph.set_output(previous.expect("at least one pass"));
-        let module = compile_blocking(Box::new(graph)).unwrap();
-        module
+        let executable = compile_blocking(Box::new(graph)).unwrap();
+        executable
             .entry_function()
             .code
             .operations
@@ -603,9 +603,9 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             linear(AlphaEncoding::Opaque),
             Encoding::SRGB_U8_STRAIGHT,
         ] {
-            let module =
+            let executable =
                 compile_reading(red_image, Accepts::only(accepted), MipmapMode::Linear).unwrap();
-            let operations = &module.entry_function().code.operations;
+            let operations = &executable.entry_function().code.operations;
             let mipmapped: Vec<_> = operations
                 .iter()
                 .filter_map(|operation| match operation {
@@ -615,7 +615,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 .collect();
             assert_eq!(mipmapped.len(), 1);
             assert_eq!(
-                constant_encoding(&module, mipmapped[0].target.from),
+                constant_encoding(&executable, mipmapped[0].target.from),
                 accepted
             );
             assert!(
@@ -686,9 +686,9 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             storage: DirectionStorage::Float(FloatWidth::F16),
             space: CoordinateSpace::Tangent,
         };
-        let module =
+        let executable =
             compile_reading(mapped_normal_map, Accepts::only(floats), MipmapMode::Off).unwrap();
-        let conversion = module
+        let conversion = executable
             .entry_function()
             .code
             .operations
@@ -698,7 +698,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 _ => None,
             })
             .unwrap();
-        assert_eq!(constant_encoding(&module, conversion.target.from), floats);
+        assert_eq!(constant_encoding(&executable, conversion.target.from), floats);
     }
 
     /// An image of one ValueType bound where a pass reads another is our wiring
@@ -776,11 +776,11 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     }
 
     /// The encoding the constant `operand` holds.
-    fn constant_encoding(module: &Executable, operand: Operand) -> Encoding {
+    fn constant_encoding(executable: &Executable, operand: Operand) -> Encoding {
         let Operand::Constant(ConstantIndex(index)) = operand else {
             panic!("a constant, not {operand:?}");
         };
-        match module.entry_function().code.constants.get(index) {
+        match executable.entry_function().code.constants.get(index) {
             Some(Value::ImageEncoding(ImageEncodingValue(encoding))) => *encoding,
             other => panic!("an image encoding, not {other:?}"),
         }

@@ -6,10 +6,10 @@ use super::*;
 
 #[test]
 fn a_fork_holds_the_state_and_steps_apart_from_its_original() {
-    let module = placing(&[1], 0);
-    let path = path_of_call_site(&module, 1);
+    let executable = placing(&[1], 0);
+    let path = path_of_call_site(&executable, 1);
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut original = runtime.instantiate(module).unwrap();
+    let mut original = runtime.instantiate(executable).unwrap();
     for _ in 0..3 {
         step(&mut runtime, &mut original);
     }

@@ -33,18 +33,19 @@ impl RuntimeHandle {
         }
     }
 
-    /// Instantiates `module` into a simulation of its own, for its owner to
-    /// step and render: plans every function, and builds every shader module and
-    /// pipeline the module's constants determine, so the first render finds
-    /// them ready. Leases the audio input if the module reads it.
+    /// Instantiates `executable` into a simulation of its own, for its owner
+    /// to step and render: plans every function, and builds every shader
+    /// module and pipeline the executable's constants determine, so the first
+    /// render finds them ready. Leases the audio input if the executable
+    /// reads it.
     #[instrument(skip_all)]
-    pub fn instantiate(&self, module: Arc<Executable>) -> Result<Simulation> {
-        let audio = module
+    pub fn instantiate(&self, executable: Arc<Executable>) -> Result<Simulation> {
+        let audio = executable
             .max_audio_input_duration()
             .map(|duration| self.audio.lease(duration));
-        let values = ValueStore::seeded(&module)?;
+        let values = ValueStore::seeded(&executable)?;
         let mut state = SimulationState::new();
-        let loaded = LoadedExecutable::load(self, module, &mut state)?;
+        let loaded = LoadedExecutable::load(self, executable, &mut state)?;
         Ok(Simulation::new(
             loaded,
             state,

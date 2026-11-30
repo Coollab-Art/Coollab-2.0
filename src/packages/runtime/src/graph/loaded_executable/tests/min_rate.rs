@@ -11,7 +11,7 @@ use slots::{ClockRole, SlotType};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-/// A module whose entry runs `unrelated_ops_before` flat colors, then calls
+/// An executable whose entry runs `unrelated_ops_before` flat colors, then calls
 /// `scene_with_a_state`, which writes its state each step, every frame in
 /// substeps at a minimum rate of `min_rate_in_hertz`, placed by UiNode 1.
 fn calling_a_state_at_a_min_rate(

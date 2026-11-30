@@ -101,7 +101,7 @@ pub(crate) enum ExternalLeaf {
 }
 
 impl ExternalLeaf {
-    /// Whether only a frame provides it: a module's warm-up, which has no
+    /// Whether only a frame provides it: an executable's warm-up, which has no
     /// stored values, state, audio or tables, cannot.
     pub(crate) fn is_provided_by_a_frame(&self) -> bool {
         match self {

@@ -7,7 +7,7 @@ use crate::UiNodePath;
 
 const STATE: StateId = StateId(7);
 
-/// A module whose entry runs `unrelated_ops_before` flat colors, then
+/// An executable whose entry runs `unrelated_ops_before` flat colors, then
 /// places `scene_with_a_state` once per UiNode of `call_sites`, and outputs the
 /// first placement through a function reading them all, so every placement
 /// runs.
@@ -60,9 +60,9 @@ fn call(function: DataFunctionId, arguments: Vec<Operand>, call_site: Option<Nod
     })
 }
 
-/// The path of the scene `node` places in the entry of `module`.
-pub(super) fn path_of_call_site(module: &Executable, node: u64) -> CallPath {
-    let entry = module.function(module.entry()).unwrap();
+/// The path of the scene `node` places in the entry of `executable`.
+pub(super) fn path_of_call_site(executable: &Executable, node: u64) -> CallPath {
+    let entry = executable.function(executable.entry()).unwrap();
     let op = entry
         .code.operations
         .iter()

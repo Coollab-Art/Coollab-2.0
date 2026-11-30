@@ -64,7 +64,7 @@ pub struct TestDef {
     pub sources: Vec<Source>,
     /// Variants to render (the inputs given, the clock, the frames). A
     /// variant's inputs are its root's arguments, not a rebuilt graph - so each
-    /// source is compiled once and its module reused for every variant.
+    /// source is compiled once and its executable reused for every variant.
     ///
     /// Every input a variant names must exist in *every* source, which
     /// `TestArguments::resolve` enforces by erroring on an unknown name: a source

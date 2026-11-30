@@ -1,9 +1,9 @@
-//! `DataFunction`: one function of a `Module`, wgpu-free, flat and
+//! `DataFunction`: one function of an `Executable`, wgpu-free, flat and
 //! topologically ordered. Operations are the executed/cached
 //! sequence; what enters from elsewhere (constants, parameters, the values
 //! of its simulation's store) is read through an `Operand`, resolved on reference. A *gated*
-//! container's body is its own compilation unit, a function of the module
-//! the container calls by id. See `85-IrGraph and OpList.md` and
+//! container's body is its own compilation unit, a function of the
+//! executable the container calls by id. See `85-IrGraph and OpList.md` and
 //! `222-Flat Module.md`.
 
 use crate::operations::prelude::*;
@@ -36,7 +36,7 @@ pub struct DataFunctionCode {
     pub parameters: BTreeMap<usize, Parameter>,
     /// The values it reads from its simulation's store, through
     /// `Operand::Stored`, each with what it declares of it: what seeds the
-    /// store (`Module::stored_reads`).
+    /// store (`Executable::stored_reads`).
     pub stored_reads: Vec<StoredRead>,
     /// What it returns, in order: a caller reads each by its index.
     pub outputs: Vec<DataFunctionOutput>,
@@ -114,9 +114,10 @@ impl DataFunctionOutput {
 /// what it declares of each, outputs and states, and how each op's pins are
 /// wired - which an op's hash leaves out but which tells two functions
 /// apart. A read's whole declaration, though only its type shapes the code:
-/// two functions declaring one value differently stay two, so the module
-/// sees the conflict (`Module::stored_reads`) rather than keeping either. A
-/// stored value enters a cache key when an `Operand::Stored` is read.
+/// two functions declaring one value differently stay two, so the
+/// executable sees the conflict (`Executable::stored_reads`) rather than
+/// keeping either. A stored value enters a cache key when an
+/// `Operand::Stored` is read.
 impl std::hash::Hash for DataFunctionCode {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         let DataFunctionCode {
@@ -173,7 +174,7 @@ impl DataFunction {
     }
 }
 
-/// A function no origin names, as a module built by hand makes: each op named
+/// A function no origin names, as an executable built by hand makes: each op named
 /// by its kind.
 impl From<DataFunctionCode> for DataFunction {
     fn from(code: DataFunctionCode) -> Self {

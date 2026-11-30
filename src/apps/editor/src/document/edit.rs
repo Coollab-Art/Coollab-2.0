@@ -108,7 +108,7 @@ pub enum Edit {
         row: RowId,
     },
     /// One cell, as text; `None` puts it back to its column's start.
-    /// Recompiles nothing: the module reads the cells by the table's
+    /// Recompiles nothing: the executable reads the cells by the table's
     /// version.
     SetCell {
         scene: SceneId,

@@ -110,8 +110,8 @@ mod tests {
         let twice = graph.add_node(called).output_pin().unwrap();
         graph.set_output(twice);
 
-        let module = crate::test_utils::compile_blocking(Box::new(graph)).unwrap();
-        let calls_per_row = module
+        let executable = crate::test_utils::compile_blocking(Box::new(graph)).unwrap();
+        let calls_per_row = executable
             .entry_function()
             .code
             .operations

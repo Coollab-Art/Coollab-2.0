@@ -12,7 +12,7 @@ use utils::{ignore_poison, lock, stable_hash};
 /// Where a call is: the route of calls from the entry function that led to
 /// it. What a call's state is kept under, so the same function called from
 /// two places keeps two states, and what a recompile finds the call again
-/// by, walking its route through the new module. Compared and hashed by the
+/// by, walking its route through the new executable. Compared and hashed by the
 /// whole route's hash, computed once (`229-State Across Recompiles.md`).
 #[derive(Clone)]
 pub struct CallPath {

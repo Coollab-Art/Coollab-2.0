@@ -442,7 +442,7 @@ impl Placeholder {
     }
 
     /// Builds what is slow to build of it, so that no frame does: where a
-    /// module that may need it is loaded.
+    /// executable that may need it is loaded.
     pub(crate) fn build_ahead(&self) {
         match self {
             Placeholder::TransparentImage

@@ -124,7 +124,7 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 fn a_pipeline_whose_target_is_resolved_at_runtime_is_linked_again_only_when_its_encoding_changes() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_of(rendering_into_a_join()))
+        .instantiate(executable_of(rendering_into_a_join()))
         .unwrap();
     let mut step_at = |runtime: &mut Runtime, width: u32| {
         runtime
@@ -224,7 +224,7 @@ fn a_clamp_known_only_at_runtime_warns_at_runtime() {
     for operation in [converting as fn(_, _) -> _, mipmapping] {
         let mut runtime = Runtime::new_headless().unwrap();
         let mut simulation = runtime
-            .instantiate(module_of(clamping_conversion(operation)))
+            .instantiate(executable_of(clamping_conversion(operation)))
             .unwrap();
         let mut warnings_with = |encoding: Encoding| {
             set(

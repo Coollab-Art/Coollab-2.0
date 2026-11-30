@@ -54,7 +54,7 @@ fn rows_of(op: usize, wired_into: &str, with_ids: bool) -> (RowArgument, RowTabl
 }
 
 /// Calls `body` per row, gathering `columns` columns of numbers, after the
-/// ops `before` it: the module outputs them.
+/// ops `before` it: the executable outputs them.
 fn for_each_row(
     functions: ExecutableBuilder,
     body: DataFunctionId,
@@ -199,7 +199,7 @@ fn a_row_s_state_follows_its_element_id_through_a_reorder() {
     let mut functions = ExecutableBuilder::new();
     let body = remembering_the_last_value(&mut functions);
     let (argument, table) = rows_of(0, "value", true);
-    let module = for_each_row(
+    let executable = for_each_row(
         functions,
         body,
         vec![read_table(FIRST, true)],
@@ -209,7 +209,7 @@ fn a_row_s_state_follows_its_element_id_through_a_reorder() {
         Pool::default(),
     );
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut simulation = runtime.instantiate(executable).unwrap();
     simulation
         .tables_mut()
         .set(FIRST, cells(&[10.0, 20.0, 30.0], Some(&[1, 2, 3])));
@@ -233,7 +233,7 @@ fn without_element_ids_a_row_s_state_stays_at_its_index() {
     let mut functions = ExecutableBuilder::new();
     let body = remembering_the_last_value(&mut functions);
     let (argument, table) = rows_of(0, "value", false);
-    let module = for_each_row(
+    let executable = for_each_row(
         functions,
         body,
         vec![read_table(FIRST, false)],
@@ -243,7 +243,7 @@ fn without_element_ids_a_row_s_state_stays_at_its_index() {
         Pool::default(),
     );
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut simulation = runtime.instantiate(executable).unwrap();
     simulation
         .tables_mut()
         .set(FIRST, cells(&[10.0, 20.0], None));
@@ -279,7 +279,7 @@ fn only_the_rows_that_changed_run_their_body_again() {
     let mut functions = ExecutableBuilder::new();
     let body = doubling(&mut functions);
     let (argument, table) = rows_of(0, "value", true);
-    let module = for_each_row(
+    let executable = for_each_row(
         functions,
         body,
         vec![read_table(FIRST, true)],
@@ -289,7 +289,7 @@ fn only_the_rows_that_changed_run_their_body_again() {
         Pool::default(),
     );
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut simulation = runtime.instantiate(executable).unwrap();
     simulation
         .tables_mut()
         .set(FIRST, cells(&[1.0, 2.0, 3.0], Some(&[1, 2, 3])));
@@ -323,7 +323,7 @@ fn two_tables_are_paired_by_their_element_ids() {
         unreachable!("rows_of reads a row");
     };
     let second = RowArgument::Row { table: 1, column };
-    let module = for_each_row(
+    let executable = for_each_row(
         functions,
         body,
         vec![read_table(FIRST, true), read_table(SECOND, true)],
@@ -333,7 +333,7 @@ fn two_tables_are_paired_by_their_element_ids() {
         Pool::default(),
     );
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut simulation = runtime.instantiate(executable).unwrap();
     simulation
         .tables_mut()
         .set(FIRST, cells(&[1.0, 2.0, 3.0], Some(&[1, 2, 3])));
@@ -357,7 +357,7 @@ fn two_tables_without_element_ids_must_count_as_many_rows() {
         unreachable!("rows_of reads a row");
     };
     let second = RowArgument::Row { table: 1, column };
-    let module = for_each_row(
+    let executable = for_each_row(
         functions,
         body,
         vec![read_table(FIRST, false), read_table(SECOND, false)],
@@ -367,7 +367,7 @@ fn two_tables_without_element_ids_must_count_as_many_rows() {
         Pool::default(),
     );
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut simulation = runtime.instantiate(executable).unwrap();
     simulation.tables_mut().set(FIRST, cells(&[1.0, 2.0], None));
     simulation
         .tables_mut()
@@ -391,7 +391,7 @@ fn a_shared_argument_is_passed_to_every_row() {
     let (row, table) = rows_of(0, "a", false);
     let mut pool = Pool::default();
     let shared = constant(&mut pool, Value::Number(NumberValue(7.0)));
-    let module = for_each_row(
+    let executable = for_each_row(
         functions,
         body,
         vec![read_table(FIRST, false)],
@@ -401,7 +401,7 @@ fn a_shared_argument_is_passed_to_every_row() {
         pool,
     );
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut simulation = runtime.instantiate(executable).unwrap();
     simulation
         .tables_mut()
         .set(FIRST, cells(&[1.0, 2.0, 3.0], None));
@@ -417,7 +417,7 @@ fn an_empty_table_gives_empty_columns() {
     let mut functions = ExecutableBuilder::new();
     let body = doubling(&mut functions);
     let (argument, table) = rows_of(0, "value", false);
-    let module = for_each_row(
+    let executable = for_each_row(
         functions,
         body,
         vec![read_table(FIRST, false)],
@@ -427,7 +427,7 @@ fn an_empty_table_gives_empty_columns() {
         Pool::default(),
     );
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut simulation = runtime.instantiate(executable).unwrap();
     simulation.tables_mut().set(FIRST, cells(&[], None));
     assert_eq!(
         numbers(&mut runtime, &mut simulation).unwrap(),

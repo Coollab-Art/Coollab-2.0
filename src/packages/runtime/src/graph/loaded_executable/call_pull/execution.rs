@@ -11,18 +11,18 @@ impl CallPull<'_> {
     /// outputs or makes its placeholder, and publishes what is to be.
     pub(super) fn run_ready_op(
         &mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         mut state: StateAccess<'_>,
         op: OpIndex,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
         if let Some(job_key) = self.ops[op.0].job_to_start.take() {
-            self.start_job(module, state.reborrow(), op, job_key, shared)?;
+            self.start_job(executable, state.reborrow(), op, job_key, shared)?;
         }
         match &self.ops[op.0].status {
             OpStatus::Current(key) => {
                 let key = *key;
-                self.execute_op(module, state, op, key, shared)
+                self.execute_op(executable, state, op, key, shared)
             }
             OpStatus::Placeholder(placeholder) => {
                 let outputs = KeyedOutputs {
@@ -90,7 +90,7 @@ impl CallPull<'_> {
     /// keeps nothing.
     fn execute_op(
         &mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         mut state: StateAccess<'_>,
         op: OpIndex,
         key: Key,
@@ -112,7 +112,7 @@ impl CallPull<'_> {
             .op_samples
             .as_deref_mut()
             .map(|samples| (samples.start_op(), Instant::now()));
-        let ran = self.execute_inline_or_job(module, state.reborrow(), op, key, shared);
+        let ran = self.execute_inline_or_job(executable, state.reborrow(), op, key, shared);
         let self_cpu_time = match (timing, shared.op_samples.as_deref_mut()) {
             (Some((calls_before, started)), Some(samples)) => {
                 samples.finish_op(calls_before, started.elapsed())
@@ -149,14 +149,14 @@ impl CallPull<'_> {
     /// of goes with its plan's (`warnings_of`).
     pub(super) fn run_while_deciding(
         &mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         op: OpIndex,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<(OpStatus, Option<Vec<Data>>)> {
         let function = self.function;
         let operands = function.analysis.operands[op.0].iter().copied();
-        if let Err(error) = self.materialize(module, operands, state.reborrow(), shared) {
+        if let Err(error) = self.materialize(executable, operands, state.reborrow(), shared) {
             return Ok((OpStatus::Failed(error), None));
         }
         // An operand turned out pending as it ran: a call it made waits on a
@@ -172,7 +172,7 @@ impl CallPull<'_> {
         };
         // Its outputs are values, which take no key of their own from it.
         let runs_under = op_key(op, operation, &self.key_context(shared))?;
-        let ran = self.run_in_context(module, state.reborrow(), op, runs_under, shared, |ctx| {
+        let ran = self.run_in_context(executable, state.reborrow(), op, runs_under, shared, |ctx| {
             inline.execute(ctx)
         });
         let (outputs, warnings) = match ran {
@@ -226,7 +226,7 @@ impl CallPull<'_> {
     /// it pending too.
     fn execute_inline_or_job(
         &mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         mut state: StateAccess<'_>,
         op: OpIndex,
         key: Key,
@@ -238,7 +238,7 @@ impl CallPull<'_> {
         match operation.runs_as() {
             RunsAs::Inline(inline) => {
                 let (output, warnings) =
-                    self.run_in_context(module, state.reborrow(), op, key, shared, |ctx| {
+                    self.run_in_context(executable, state.reborrow(), op, key, shared, |ctx| {
                         inline.execute(ctx).map_err(failure)
                     })?;
                 match output {
@@ -269,7 +269,7 @@ impl CallPull<'_> {
     /// Runs `op` for its job, keyed `key`, and starts it.
     fn start_job(
         &mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         state: StateAccess<'_>,
         op: OpIndex,
         key: Key,
@@ -281,7 +281,7 @@ impl CallPull<'_> {
                 "operation {op:?} starts a job but is not one"
             ));
         };
-        let (job, _) = self.run_in_context(module, state, op, key, shared, |ctx| {
+        let (job, _) = self.run_in_context(executable, state, op, key, shared, |ctx| {
             job_op.job(ctx).map_err(|error| {
                 op_failure(
                     &self.function.function,
@@ -308,7 +308,7 @@ impl CallPull<'_> {
     /// not make are put back.
     fn run_in_context<T>(
         &mut self,
-        module: &LoadedExecutable,
+        executable: &LoadedExecutable,
         mut state: StateAccess<'_>,
         op: OpIndex,
         key: Key,
@@ -328,7 +328,7 @@ impl CallPull<'_> {
         let calls = std::mem::take(&mut self.ops[op.0].calls);
         let inputs = self.inputs(shared);
         let scope = CallScope {
-            module,
+            executable,
             function: &self.function.function,
             seed_identities: &self.function.seed_identities,
             state,

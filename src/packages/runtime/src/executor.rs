@@ -177,11 +177,11 @@ impl Runtime {
         self.files.read_revision()
     }
 
-    /// Instantiates `module` into a simulation of its own, for the caller to
+    /// Instantiates `executable` into a simulation of its own, for the caller to
     /// step and render, on this thread. [`Self::handle`] does the same from
     /// a worker.
-    pub fn instantiate(&self, module: Arc<Executable>) -> Result<Simulation> {
-        self.handle().instantiate(module)
+    pub fn instantiate(&self, executable: Arc<Executable>) -> Result<Simulation> {
+        self.handle().instantiate(executable)
     }
 
     /// What instantiating a simulation needs, clonable to any thread. It

@@ -174,7 +174,7 @@ pub struct EditorState {
     /// The theme egui and the canvas were last set to: `None` before the
     /// first frame.
     applied_theme: Option<Theme>,
-    /// What the preview's module was last compiled from. Recompiling when
+    /// What the preview's executable was last compiled from. Recompiling when
     /// the current key differs is what keeps the preview in step with the
     /// graph, without any code path having to remember to set a flag.
     last_compiled: Option<CompileKey>,

@@ -9,7 +9,7 @@ use std::num::NonZeroUsize;
 fn read_back_zeros() -> Arc<Executable> {
     let mut pool = Pool::default();
     let length = stored(&mut pool, "length", DataType::INTEGER);
-    module_of(DataFunctionCode {
+    executable_of(DataFunctionCode {
         operations: vec![
             Operation::CountFromInteger(OpCountFromInteger {
                 integer: InputPin::new(length),

@@ -215,8 +215,8 @@ fn a_renderer_draws_the_particles_unwired_and_gives_its_image() {
     ))
     .unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
-    let module = compile(graph);
-    let read_from_the_rule = (module.stored_reads().unwrap().iter()).any(|read| {
+    let executable = compile(graph);
+    let read_from_the_rule = (executable.stored_reads().unwrap().iter()).any(|read| {
         matches!(&read.key, ValueKey::UnwiredNodeInput { node, slot, .. }
                 if *node == NodeId::new(0, 1) && slot.to_string() == "speed")
     });

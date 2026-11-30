@@ -1,4 +1,4 @@
-//! The tables an app authors, which a module reads by id (`OpReadTable`):
+//! The tables an app authors, which an executable reads by id (`OpReadTable`):
 //! a store a simulation holds, which its owner fills from what it authored
 //! and updates when a table changes. Each entry is at a version, which keys what reads
 //! it, so an edit re-keys only that table's readers and nothing is hashed
@@ -31,7 +31,7 @@ pub struct TableCells {
 }
 
 /// A column's cells as text, and the encoding they are written for: a
-/// module compiled for another one of the column - retyped since - reads
+/// executable compiled for another one of the column - retyped since - reads
 /// them as cells nobody wrote (`OpReadTable`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColumnCells {
@@ -40,7 +40,7 @@ pub struct ColumnCells {
     pub texts: Vec<String>,
 }
 
-/// The tables a simulation's module reads, each at a version.
+/// The tables a simulation's executable reads, each at a version.
 #[derive(Debug, Clone, Default)]
 pub struct AuthoredTables {
     /// Each version is unique for the whole process (`Key::unique`), so two

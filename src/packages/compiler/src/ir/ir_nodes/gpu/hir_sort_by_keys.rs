@@ -126,8 +126,8 @@ mod tests {
         let sort = two_word_sort(&mut graph);
         let sorted = graph.add_node(sort);
         graph.set_output(sorted.output_pin_named("values").unwrap());
-        let module = compile_blocking(Box::new(graph)).unwrap();
-        let sort = module
+        let executable = compile_blocking(Box::new(graph)).unwrap();
+        let sort = executable
             .entry_function()
             .code
             .operations

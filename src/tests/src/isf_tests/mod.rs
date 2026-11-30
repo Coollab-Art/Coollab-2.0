@@ -40,7 +40,7 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
     })
 }
 
-/// The ISF placed as the editor places a scene, a call of its own module,
+/// The ISF placed as the editor places a scene, a call of its own executable,
 /// compiled as the editor compiles it. Every image input pin is wired to its
 /// own `HirLoadImage` (see `test_image_for` for which picture); every value
 /// input pin is an input of the test's root, which its driver gives: a

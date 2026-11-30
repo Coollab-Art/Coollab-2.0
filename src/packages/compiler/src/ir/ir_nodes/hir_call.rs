@@ -202,7 +202,7 @@ fn own_pin_name(field: &str) -> String {
 /// one input pin per input slot of its callee and one output per output
 /// slot, wired like any HirNode's, a Bundle slot included. Its callee compiles
 /// when the graph holding the call does, in a task of its own; codegen then
-/// links the callee's module into the one being built: its functions are
+/// links the callee's executable into the one being built: its functions are
 /// added once whatever calls them, and each call keeps its own state. See
 /// `224-Scenes as Called Functions.md`.
 #[derive(Debug, Clone, HirNode)]

@@ -1,5 +1,5 @@
 //! Keeping the preview in step with the document: recompiling when what the
-//! compiled module depends on changes, and rendering one frame of it.
+//! compiled executable depends on changes, and rendering one frame of it.
 //!
 //! The compile runs as a task on the Cpu lane, so an edit never stalls the UI
 //! thread: the frame that sees the change starts it, and the frame that sees
@@ -181,11 +181,11 @@ impl Task for PreviewCompile {
             }
         };
         task.checkpoint()?;
-        let (module, compile_warnings) = compiler::compile_root(Box::new(graph), &task).await?;
+        let (executable, compile_warnings) = compiler::compile_root(Box::new(graph), &task).await?;
         warnings.extend(compile_warnings);
-        let module = Arc::new(module);
+        let executable = Arc::new(executable);
         task.checkpoint()?;
-        Ok((self.runtime.instantiate(module)?, warnings))
+        Ok((self.runtime.instantiate(executable)?, warnings))
     }
 }
 
@@ -509,8 +509,8 @@ impl EditorState {
     /// each authored table whose cells or columns changed since it was last
     /// filled in, and none the document no longer holds. Asked every frame,
     /// it does something only when the document's revision moved or a
-    /// simulation with no tables landed. A compile in flight is no matter: a
-    /// module reads the columns it was compiled for by id, newer cells
+    /// simulation with no tables landed. A compile in flight is no matter: an
+    /// executable reads the columns it was compiled for by id, newer cells
     /// included (`OpReadTable`).
     fn project_authored_tables(&mut self) {
         let GpuLane {
@@ -715,7 +715,7 @@ impl EditorState {
         apply_library_file_changes(&mut self.scene_library, changes);
     }
 
-    /// Everything the compiled module depends on. Moving a UiNode is not in
+    /// Everything the compiled executable depends on. Moving a UiNode is not in
     /// it, so a drag does not recompile.
     pub(super) fn compile_key(&self) -> CompileKey {
         let previewed_ui_node = self.node_graph.previewed_ui_node(&self.document);
@@ -741,7 +741,7 @@ impl EditorState {
 }
 
 impl GpuLane {
-    /// Starts the preview over on the module it runs, its values kept.
+    /// Starts the preview over on the executable it runs, its values kept.
     pub(super) fn restart_preview(&mut self) {
         let Some(simulation) = &mut self.simulation else {
             return; // Nothing compiled yet.
@@ -839,7 +839,7 @@ impl PreviewSource for RuntimePreview<'_> {
     }
 }
 
-/// What the preview's module was compiled from - see `EditorState::compile_key`.
+/// What the preview's executable was compiled from - see `EditorState::compile_key`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct CompileKey {
     /// The shown scene's (`Document::compiled_scene_key`).
