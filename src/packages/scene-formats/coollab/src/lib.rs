@@ -6,6 +6,8 @@
 //! its placement binds - its generic inputs' types, the scenes picked for
 //! its function slots), the particle rule files (`particle_rule`: a json5
 //! and a wgsl block, read into what `compiler::particles` reflects), the
+//! Brick files (`brick`: a json5 and a wgsl block, a scene placed as the
+//! ValueFunction its code computes), the
 //! particle scene (`particle_scene`: a UiGraph whose Rule UiNodes and
 //! population make one particle system, its renderers drawing it), one day
 //! the layer stack, the timeline, the mixer. The two scenes authored as a
@@ -16,7 +18,9 @@
 //! here is Coollab-specific by definition; what any app would want belongs
 //! in `compiler` or `scene-format`. See `214-Scene Formats.md`.
 
+mod brick;
 mod built_in;
+mod declared_code;
 mod graph_scene;
 mod graph_template;
 mod particle_rule;
@@ -24,6 +28,7 @@ mod particle_scene;
 pub mod ui_graph;
 mod ui_node_kind;
 
+pub use brick::{Brick, BrickInput, BrickText, read_brick};
 pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;

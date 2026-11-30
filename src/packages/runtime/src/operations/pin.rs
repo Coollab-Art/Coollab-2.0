@@ -199,6 +199,9 @@ macro_rules! declaration_of {
     (Length) => {
         WidthOnly
     };
+    (SignedDistance) => {
+        WidthOnly
+    };
     (Normalized) => {
         WidthOnly
     };

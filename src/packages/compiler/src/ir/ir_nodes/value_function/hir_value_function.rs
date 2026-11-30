@@ -4,17 +4,22 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstructio
 use crate::uniform_field::wgsl_type_of;
 use crate::wgsl_composer::WgslComposer;
 use slots::{Encoding, Form, LeafType, SlotId, ValueType};
-use utils::{Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error};
+use utils::{
+    Error, Result, ResultExt, first_duplicate, internal_error, unsupported_error, user_error,
+};
 
-/// A ValueFunction: WGSL defining a `fn main` that takes one argument per parameter of its type's
-/// form and returns what it computes. Its code reads each input by calling it by its id -
-/// `radius()` for a single value, `shape(p)` for a function of `p` - and a single value wired into
-/// an input is called as a constant function of it. See `307-ValueFunctions in the Compiler.md`.
+/// A ValueFunction: WGSL defining a function, `fn main` by convention, that takes one argument per
+/// parameter of its type's form and returns what it computes. Its code reads each input by calling
+/// it by its id - `radius()` for a single value, `shape(p)` for a function of `p` - and a single
+/// value wired into an input is called as a constant function of it. See
+/// `307-ValueFunctions in the Compiler.md`.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(no_default)]
 pub struct HirValueFunction {
     pub label: Option<String>,
     wgsl: String,
+    /// The name of the function of `wgsl` computing it: its other functions are its own helpers.
+    function: String,
     computed_type: ValueFunctionType,
     #[hir_node(pin_in = "pin")]
     pub(crate) inputs: Vec<ValueFunctionInput>,
@@ -65,6 +70,16 @@ impl ValueFunctionType {
             .join(", "))
     }
 
+    /// Each parameter's id and ValueType, in order: none for a single value.
+    fn parameters(&self) -> Vec<(&str, ValueType)> {
+        match &self.form {
+            Form::Function { parameters } => (parameters.as_slice().iter())
+                .map(|parameter| (parameter.id.as_ref(), parameter.value_type))
+                .collect(),
+            Form::Value | Form::List => Vec::new(),
+        }
+    }
+
     fn parameter_wgsl_types(&self) -> Result<Vec<&'static str>> {
         match &self.form {
             Form::Value => Ok(Vec::new()),
@@ -77,11 +92,12 @@ impl ValueFunctionType {
 }
 
 impl HirValueFunction {
-    /// `wgsl` defines `fn main`, computing `computed_type`, and calls each of `inputs` by its id.
-    /// Errs on two inputs of one id, and on code that does not compile or declares no `fn main`
-    /// of `computed_type`'s parameters.
+    /// `wgsl` defines `fn <function>`, computing `computed_type`, and calls each of `inputs` by its
+    /// id. Errs on two inputs of one id, and on code that does not compile or declares no
+    /// `fn <function>` of `computed_type`'s parameters and result, naming its line in `wgsl`.
     pub fn new(
         wgsl: &str,
+        function: &str,
         computed_type: ValueFunctionType,
         inputs: Vec<(SlotId, ValueFunctionType)>,
     ) -> Result<Self> {
@@ -96,10 +112,11 @@ impl HirValueFunction {
                 reads,
             })
             .collect::<Vec<_>>();
-        verify_main(wgsl, &computed_type, &inputs)?;
+        verify_function(wgsl, function, &computed_type, &inputs)?;
         Ok(Self {
             label: None,
             wgsl: wgsl.to_owned(),
+            function: function.to_owned(),
             computed_type,
             inputs,
         })
@@ -107,6 +124,11 @@ impl HirValueFunction {
 
     pub fn wgsl(&self) -> &str {
         &self.wgsl
+    }
+
+    /// The name of the function of [`Self::wgsl`] computing it.
+    pub fn function(&self) -> &str {
+        &self.function
     }
 
     pub fn computed_type(&self) -> &ValueFunctionType {
@@ -120,9 +142,11 @@ impl HirValueFunction {
 }
 
 /// Composes `wgsl` as a shader composing it does, each input bound to a stub of its type, and
-/// verifies its `fn main` takes one argument per parameter of `computed_type`.
-fn verify_main(
+/// verifies its `fn <function>` takes one argument of each parameter of `computed_type`, in order,
+/// and returns a value of its encoding.
+fn verify_function(
     wgsl: &str,
+    function: &str,
     computed_type: &ValueFunctionType,
     inputs: &[ValueFunctionInput],
 ) -> Result<()> {
@@ -138,15 +162,56 @@ fn verify_main(
     let part = composer
         .add_part(wgsl, &stubs)
         .context("checking the ValueFunction")?;
-    let main = part.find_function("main").ok_or_else(|| {
-        user_error!("the ValueFunction declares no `fn main`")
-            .fix("declare the function it computes as `fn main`")
+    let found = part.find_function(function).ok_or_else(|| {
+        user_error!("the code declares no `fn {function}`").fix(format!(
+            "declare the function it computes as `fn {function}`"
+        ))
     })?;
-    let argument_count = composer.argument_count(main);
-    let parameter_count = computed_type.parameter_wgsl_types()?.len();
-    if argument_count != parameter_count {
-        return Err(user_error!(
-            "the ValueFunction's `fn main` takes {argument_count} arguments, but it is a function of {parameter_count}"
+    let signature = composer.signature(found, wgsl);
+    let on_its_line = |error: Error| match signature.line {
+        Some(line) => error.context(format!("line {line}: in `fn {function}`")),
+        None => error.context(format!("in `fn {function}`")),
+    };
+    let parameters = computed_type.parameters();
+    if signature.arguments.len() != parameters.len() {
+        let expected = match parameters.as_slice() {
+            [] => "none: it computes a single value".to_owned(),
+            parameters => (parameters.iter())
+                .map(|(id, value_type)| format!("`{id}`, a {}", value_type.label()))
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        return Err(on_its_line(
+            user_error!(
+                "it takes {} arguments, but its parameters are {expected}",
+                signature.arguments.len()
+            )
+            .fix("take one argument per parameter, in order"),
+        ));
+    }
+    for (argument, (id, value_type)) in signature.arguments.iter().zip(&parameters) {
+        let expected = parameter_wgsl_type(*value_type)?;
+        if argument != expected {
+            return Err(on_its_line(
+                user_error!(
+                    "it takes a `{argument}` for its parameter `{id}`, a {}",
+                    value_type.label()
+                )
+                .fix(format!("take it as a `{expected}`")),
+            ));
+        }
+    }
+    let expected = wgsl_type_of(&computed_type.encoding)?;
+    if signature.result.as_deref() != Some(expected) {
+        let computed = computed_type.encoding.value_type().label();
+        return Err(on_its_line(
+            match &signature.result {
+                Some(result) => {
+                    user_error!("it returns a `{result}`, but it computes a {computed}")
+                }
+                None => user_error!("it returns nothing, but it computes a {computed}"),
+            }
+            .fix(format!("return a `{expected}`")),
         ));
     }
     Ok(())
@@ -160,6 +225,7 @@ fn parameter_wgsl_type(value_type: ValueType) -> Result<&'static str> {
         | ValueType::Normalized
         | ValueType::SignedNormalized
         | ValueType::Length
+        | ValueType::SignedDistance
         | ValueType::Frequency => Ok("f32"),
         ValueType::Position2D
         | ValueType::Displacement2D

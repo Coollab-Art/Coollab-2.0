@@ -260,6 +260,7 @@ fn apply_json_to_value(
         | Value::SignedNormalized(_)
         | Value::Angle(_)
         | Value::Length(_)
+        | Value::SignedDistance(_)
         | Value::Rotation2D(_)
         | Value::Frequency(_)
         | Value::Depth(_)

@@ -136,6 +136,7 @@ impl Domain {
             | ValueType::Integer
             | ValueType::Angle
             | ValueType::Length
+            | ValueType::SignedDistance
             | ValueType::Frequency
             | ValueType::TimePoint
             | ValueType::Duration

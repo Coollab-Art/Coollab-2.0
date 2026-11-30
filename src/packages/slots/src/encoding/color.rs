@@ -453,6 +453,7 @@ impl Encoding {
             | Encoding::Event(_)
             | Encoding::Angle { .. }
             | Encoding::Length { .. }
+            | Encoding::SignedDistance(_)
             | Encoding::Position2D { .. }
             | Encoding::Position3D { .. }
             | Encoding::Displacement2D { .. }

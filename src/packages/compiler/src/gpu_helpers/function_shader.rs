@@ -224,7 +224,7 @@ fn add_part(
                 .collect::<Result<Vec<_>>>()?;
             let main = composer
                 .add_part(function.wgsl(), &bound)?
-                .function("main")?;
+                .function(function.function())?;
             let computed = function.computed_type();
             // A constant one called as a function ignores its arguments.
             let called = if computed.form != Form::Value || read.form == Form::Value {
@@ -311,6 +311,7 @@ mod tests {
         let wired = wired.into_output_pin();
         let mut sum = HirValueFunction::new(
             "fn main(p: vec2f) -> f32 { return a() + b(); }",
+            "main",
             of_a_position(),
             vec![
                 (SlotId::new("a").unwrap(), input_type.clone()),
@@ -341,7 +342,8 @@ mod tests {
     fn a_function_read_twice_is_resolved_once() {
         let mut graph = IrGraph::new();
         let half = graph.add_node(
-            HirValueFunction::new("fn main() -> f32 { return 0.5; }", single(), vec![]).unwrap(),
+            HirValueFunction::new("fn main() -> f32 { return 0.5; }", "main", single(), vec![])
+                .unwrap(),
         );
         let sum = sum_of_twice(&mut graph, half, single());
         let shader = shader_of(&graph, sum);

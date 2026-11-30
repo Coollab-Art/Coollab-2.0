@@ -127,6 +127,7 @@ impl MainTab {
             | ValueType::SignedNormalized
             | ValueType::Angle
             | ValueType::Length
+            | ValueType::SignedDistance
             | ValueType::Position2D
             | ValueType::Position3D
             | ValueType::Displacement2D

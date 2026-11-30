@@ -46,6 +46,8 @@ pub enum Encoding {
         width: FloatWidth,
         unit: LengthUnit,
     },
+    // TODO(Slots) in its position's unit, once the length units are designed (`LengthUnit`).
+    SignedDistance(FloatWidth),
     Position2D {
         width: FloatWidth,
         unit: LengthUnit,
@@ -235,6 +237,7 @@ impl Encoding {
             | Encoding::Path
             | Encoding::Enum
             | Encoding::Event(_)
+            | Encoding::SignedDistance(_)
             | Encoding::Direction2D(_)
             | Encoding::Frequency(_)
             | Encoding::ImageSize(_)
@@ -331,6 +334,7 @@ impl Encoding {
             | Encoding::Radiance { .. }
             | Encoding::Angle { .. }
             | Encoding::Length { .. }
+            | Encoding::SignedDistance(_)
             | Encoding::Position2D { .. }
             | Encoding::Position3D { .. }
             | Encoding::Displacement2D { .. }
@@ -382,6 +386,7 @@ impl Encoding {
             Encoding::Radiance { .. } => ValueType::Radiance,
             Encoding::Angle { .. } => ValueType::Angle,
             Encoding::Length { .. } => ValueType::Length,
+            Encoding::SignedDistance(_) => ValueType::SignedDistance,
             Encoding::Position2D { .. } => ValueType::Position2D,
             Encoding::Position3D { .. } => ValueType::Position3D,
             Encoding::Displacement2D { .. } => ValueType::Displacement2D,
@@ -444,6 +449,7 @@ impl Encoding {
             | ValueType::Position3D
             | ValueType::Displacement2D
             | ValueType::Size2D => return None,
+            ValueType::SignedDistance => Encoding::SignedDistance(FloatWidth::F64),
             ValueType::Direction2D => Encoding::Direction2D(FloatWidth::F64),
             // A value set on an input is in the scene's frame.
             ValueType::Direction3D => Encoding::Direction3D {
@@ -466,6 +472,59 @@ impl Encoding {
             ValueType::IntVector4 => Encoding::IntVector4(IntWidth::I64),
             ValueType::Matrix3 => Encoding::Matrix3(FloatWidth::F64),
             ValueType::Matrix4 => Encoding::Matrix4(FloatWidth::F64),
+        })
+    }
+}
+
+impl Encoding {
+    /// The 32-bit encoding a shader holds a value of `value_type` in, for a ValueType whose
+    /// encoding is only its width (`ValueType::has_encoding_choice`): a ValueType with a choice
+    /// declares it (`DeclaredEncoding`). `None` for one with a choice, for a length, whose unit is
+    /// not designed yet, and for a ValueType no shader holds.
+    pub fn of_shader_value(value_type: ValueType) -> Option<Encoding> {
+        use FloatWidth::F32;
+        Some(match value_type {
+            ValueType::Number => Encoding::Number(F32),
+            ValueType::Integer | ValueType::Index => Encoding::Integer(IntWidth::I32),
+            ValueType::Normalized => Encoding::Normalized(NormalizedWidth::F32),
+            ValueType::SignedNormalized => Encoding::SignedNormalized(SignedNormalizedWidth::F32),
+            // A uniform block forbids `bool`.
+            ValueType::Bool => Encoding::Bool(BoolWidth::U32),
+            ValueType::Event => Encoding::Event(BoolWidth::U32),
+            ValueType::SignedDistance => Encoding::SignedDistance(F32),
+            ValueType::Direction2D => Encoding::Direction2D(F32),
+            ValueType::Frequency => Encoding::Frequency(F32),
+            ValueType::RelativeDepth => Encoding::RelativeDepth(F32),
+            ValueType::Vector2 => Encoding::Vector2(F32),
+            ValueType::Vector3 => Encoding::Vector3(F32),
+            ValueType::Vector4 => Encoding::Vector4(F32),
+            ValueType::IntVector2 => Encoding::IntVector2(IntWidth::I32),
+            ValueType::IntVector3 => Encoding::IntVector3(IntWidth::I32),
+            ValueType::IntVector4 => Encoding::IntVector4(IntWidth::I32),
+            ValueType::Matrix3 => Encoding::Matrix3(F32),
+            ValueType::Matrix4 => Encoding::Matrix4(F32),
+            ValueType::Color
+            | ValueType::Radiance
+            | ValueType::Angle
+            | ValueType::Rotation2D
+            | ValueType::TimePoint
+            | ValueType::Duration
+            | ValueType::Direction3D
+            | ValueType::Position3D => return None,
+            // TODO(Slots) the unit a shader holds a length in, once the length units are designed
+            // (`LengthUnit`).
+            ValueType::Length
+            | ValueType::Position2D
+            | ValueType::Displacement2D
+            | ValueType::Size2D => return None,
+            ValueType::Text
+            | ValueType::RichText
+            | ValueType::Path
+            | ValueType::Enum
+            | ValueType::ImageSize
+            | ValueType::ImageEncoding
+            | ValueType::Date
+            | ValueType::Depth => return None,
         })
     }
 }
@@ -509,6 +568,22 @@ mod tests {
                     encoding.stores(&value_type),
                     "{value_type:?} held as {encoding:?}"
                 );
+            }
+        }
+    }
+
+    /// A ValueType a shader holds without declaring how is held in 32 bits, in an encoding of its
+    /// own ValueType.
+    #[test]
+    fn a_shader_value_is_held_in_32_bits_of_its_own_kind() {
+        use strum::IntoEnumIterator;
+        for value_type in ValueType::iter() {
+            if let Some(encoding) = Encoding::of_shader_value(value_type) {
+                assert!(
+                    encoding.stores(&value_type),
+                    "{value_type:?} as {encoding:?}"
+                );
+                assert!(!value_type.has_encoding_choice(), "{value_type:?}");
             }
         }
     }

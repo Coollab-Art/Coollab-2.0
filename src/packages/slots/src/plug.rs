@@ -293,6 +293,8 @@ fn type_conversion(
                 ValueTypeStep::Reading(WireReading::RadianceToColor(_)) => {
                     ValueTypeStep::Reading(WireReading::RadianceToColor(reader.radiance_to_color))
                 }
+                // A pixel gives its antialiasing a width: a single distance has none.
+                ValueTypeStep::Drawn if !from.form().is_image() => return None,
                 step => step,
             },
         )
@@ -532,6 +534,27 @@ mod tests {
             reading(WireReading::NumberToBool(TruthThreshold::SIGNED)),
             "true when positive"
         );
+    }
+
+    /// A shape into an image input is drawn, without asking; a single distance, which no pixel
+    /// spreads, is not.
+    #[test]
+    fn a_shape_plugs_into_an_image_drawn() {
+        let shape = SlotType::Leaf(LeafType::of(ValueType::SignedDistance, Form::IMAGE));
+        let image = SlotType::image(ValueType::Color);
+        let offer = allowed(plug(PlugEnd::new(&shape), PlugTo::new(&image)));
+        assert_eq!(offer.value_type_step(), Some(ValueTypeStep::Drawn));
+        assert!(offer.is_implicit(&offer.default_choice()));
+        assert!(!offer.has_choice());
+        for into in [image, single(ValueType::Color)] {
+            assert_eq!(
+                plug(
+                    PlugEnd::new(&single(ValueType::SignedDistance)),
+                    PlugTo::new(&into)
+                ),
+                Plug::Refused(Refusal::Types(vec![]))
+            );
+        }
     }
 
     #[test]

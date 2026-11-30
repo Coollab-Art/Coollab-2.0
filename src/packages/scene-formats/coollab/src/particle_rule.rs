@@ -1,7 +1,6 @@
 //! A particle rule file (`.clbparticlerule`): a ```json5 block declaring the rule (its inputs,
-//! custom attributes, categories and keywords), a ```wgsl block of its stage functions, and optionally a ```md block
-//! documenting it (`utils::DOC_BLOCK_LANGUAGE`), nothing outside them. Each block is parsed on
-//! its file's lines, so the errors of json5 and naga name the file's.
+//! custom attributes, categories and keywords), a ```wgsl block of its stage functions, and
+//! optionally a ```md block documenting it, read as `declared_code` reads them.
 //!
 //! An input's type may name a ValueType without its dimension - `"Direction"`, `"Vector"` - which
 //! each dimension reads as its own ValueType ([`value_type_in_dimension`]), its default written as
@@ -17,6 +16,7 @@
 //! (`compiler::particles::role_encoding_in_rule`). Either is required: an undeclared one is refused, naming
 //! it.
 
+use crate::declared_code::{DeclaredCode, read_declared_code};
 use compiler::particles::{
     DeclaredAttribute, Dimension, Need, ParticleRuleSource, PerDimension, ReflectedRule,
     reflect_rule,
@@ -24,12 +24,12 @@ use compiler::particles::{
 use scene_format::{EntryMetadata, FileFormat, ReadBy, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
-use slots::{DeclaredInput, InputSlot, Interface, SlotId, ValueType, declared_input_slots};
+use slots::{
+    DeclaredInput, Form, InputSlot, Interface, SlotId, SlotType, ValueType, declared_input_slots,
+};
 use std::num::NonZeroU32;
 use std::path::Path;
-use utils::{
-    OptionExt, Result, ResultExt, parse_code_file, unsupported_error, user_error, without_bom,
-};
+use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error, without_bom};
 
 utils::hex_id!(
     /// Identifies a particle rule of a project: the id of the entry holding
@@ -130,22 +130,19 @@ impl FileFormat for ParticleRuleText {
 }
 
 pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
-    let file = parse_code_file(text, ["json5", "wgsl"])?;
-    let [json5_block, wgsl_block] = file.blocks;
-    let declaration: RuleDeclaration = json5::from_str(&json5_block.code_on_its_file_lines())
-        .context("reading the json5 block")?;
+    let code = read_declared_code::<RuleDeclaration>(text)?;
+    let metadata = code.metadata(&code.declaration.categories, &code.declaration.keywords);
+    let DeclaredCode {
+        declaration, wgsl, ..
+    } = code;
     let inputs = PerDimension {
         two: inputs_in(&declaration.inputs, Dimension::Two).context("in the json5 block")?,
         three: inputs_in(&declaration.inputs, Dimension::Three).context("in the json5 block")?,
     };
     Ok(ParticleRuleFile {
-        metadata: EntryMetadata {
-            categories: declaration.categories.into_iter().collect(),
-            keywords: declaration.keywords.into_iter().collect(),
-            description: file.doc.map(|block| block.code.to_owned()),
-        },
+        metadata,
         source: ParticleRuleSource {
-            wgsl: wgsl_block.code_on_its_file_lines(),
+            wgsl,
             inputs,
             attributes: declaration.attributes,
             multiply: declaration.multiply,
@@ -173,7 +170,25 @@ fn inputs_in(declared: &[serde_json::Value], dimension: Dimension) -> Result<Vec
         let input: DeclaredInput = serde_json::from_value(input).with_context(named)?;
         inputs.push(input);
     }
-    declared_input_slots(&inputs)
+    let inputs = declared_input_slots(&inputs)?;
+    for input in &inputs {
+        let slot_type = input.contract.slot_type();
+        let is_read = match &slot_type {
+            SlotType::Leaf(leaf) => {
+                *leaf.form() == Form::Value
+                    || (leaf.is_image() && *leaf.value_type() == ValueType::Color)
+            }
+            SlotType::Bundle { .. } => false,
+        };
+        if !is_read {
+            return Err(unsupported_error!(
+                "a particle rule's input `{}` of type {slot_type}",
+                input.contract.id
+            )
+            .fix("declare it a single value, or an image of colours"));
+        }
+    }
+    Ok(inputs)
 }
 
 /// `input` with its type's ValueType, if it names one without its dimension, the ValueType of
@@ -415,6 +430,16 @@ fn init() -> InitOut { return InitOut(tint()); }
         ParticleRuleText {
             text: text.to_owned(),
         }
+    }
+
+    /// A rule samples an image of colours, and reads no other function.
+    #[test]
+    fn a_shape_input_is_refused() {
+        let shape = serde_json::json!({"id": "shape", "type": {
+            "kind": "SignedDistance",
+            "parameters": [{"id": "position", "type": "Position2D"}]
+        }});
+        assert!(inputs_in(&[shape], Dimension::Two).is_err());
     }
 
     #[test]

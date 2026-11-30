@@ -58,7 +58,8 @@ impl ShaderType {
             | Encoding::RelativeDepth(width)
             | Encoding::Angle { width, .. }
             | Encoding::Rotation2D { width, .. }
-            | Encoding::Length { width, .. } => float(width, ShaderType::F32),
+            | Encoding::Length { width, .. }
+            | Encoding::SignedDistance(width) => float(width, ShaderType::F32),
             Encoding::Normalized(width) => match width {
                 NormalizedWidth::F32 => Some(ShaderType::F32),
                 NormalizedWidth::U8

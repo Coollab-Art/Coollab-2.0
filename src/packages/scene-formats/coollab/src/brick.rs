@@ -1,0 +1,456 @@
+//! A Brick file (`.clbbrick`): a scene whose content is WGSL code, placed as the ValueFunction it
+//! computes - a shape, an image, a colour. A ```json5 block declares it, a ```wgsl block holds its
+//! code, an optional ```md block documents it, read as `declared_code` reads them.
+//!
+//! The json5 block declares its `inputs` (`slots::DeclaredInput`s: a function input may name the
+//! function an unwired one places by its library path, `default: "Shapes/Disk"`), its optional
+//! main `parameter` (`{id: "p", type: "Position2D"}`: the point its outputs are computed at),
+//! every one of its `outputs`, and its `categories` and `keywords`. An output is declared since
+//! WGSL cannot say its ValueType (an `f32`: a `SignedDistance` or a `Number`?) nor its encoding
+//! (a colour's `space` and `alpha`, an angle's `unit`, as `slots::DeclaredEncoding` reads them):
+//! `outputs: [{id: "main", type: "SignedDistance"}]`. Its id names the WGSL function computing it
+//! (`main` by convention, never reserved), which takes the main parameter if there is one and
+//! returns the output: `fn main(p: vec2f) -> f32`, of type `Position2D -> SignedDistance`;
+//! without a parameter, `fn main() -> vec4f`, a single `Color`. Every other function is the
+//! file's own helper. Its code reads an input by calling it by its id: `radius()`, `shape(p)`.
+
+use crate::declared_code::{DeclaredCode, read_declared_code};
+use compiler::BoundSlots;
+use compiler::hir_graph::HirGraph;
+use compiler::ir::{HirValueFunction, ValueFunctionType};
+use compiler::pin::InputPinGroup;
+use scene_format::{EntryMetadata, FileFormat, ReadBy, SceneFormat};
+use serde::{Deserialize, Serialize};
+use slots::{
+    AlphaEncoding, AngleUnit, DeclaredEncoding, DeclaredInput, DeclaredSpace, Form, InputSlot,
+    Interface, LeafType, OutputSlot, OutputSlotContract, Parameter, Parameters, Produces, SlotId,
+    ValueType, declared_input_slots,
+};
+use std::path::Path;
+use tasks::TaskContext;
+use utils::{Error, Result, ResultExt, unsupported_error, user_error, without_bom};
+
+/// A Brick file as a library entry holds it and a project copies it: its text, reading no other
+/// file.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct BrickText {
+    pub text: String,
+}
+
+/// A Brick file read, its code verified against what it declares.
+#[derive(Debug, Clone)]
+pub struct Brick {
+    pub metadata: EntryMetadata,
+    pub inputs: Vec<BrickInput>,
+    pub output: OutputSlot,
+    /// What computes its output, each input a pin of it.
+    pub function: HirValueFunction,
+}
+
+#[derive(Debug, Clone)]
+pub struct BrickInput {
+    pub slot: InputSlot,
+    /// The library path of the function a function input places while unwired, when it declares
+    /// one: its type's default otherwise.
+    pub default_function: Option<String>,
+}
+
+impl Brick {
+    /// What its output computes: `Position2D -> SignedDistance` for a shape.
+    pub fn computed_type(&self) -> &ValueFunctionType {
+        self.function.computed_type()
+    }
+
+    pub fn interface(&self) -> Interface {
+        Interface {
+            inputs: (self.inputs.iter())
+                .map(|input| input.slot.clone())
+                .collect(),
+            outputs: vec![self.output.clone()],
+            functions: Vec::new(),
+        }
+    }
+}
+
+impl FileFormat for BrickText {
+    fn extensions() -> Vec<&'static str> {
+        vec!["clbbrick"]
+    }
+
+    fn reads() -> Vec<(&'static str, ReadBy)> {
+        Vec::new()
+    }
+
+    // TODO(Web) a file the user picked reaches a browser build as bytes, not a path.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(
+            clippy::disallowed_methods,
+            reason = "reading from a path is the TODO(Web) above"
+        )
+    )]
+    fn read(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("could not read '{}'", path.display()))?;
+        Ok(Self {
+            text: without_bom(&text).to_owned(),
+        })
+    }
+
+    fn declared_metadata(&self) -> Result<EntryMetadata> {
+        Ok(read_brick(&self.text)?.metadata)
+    }
+}
+
+impl SceneFormat for BrickText {
+    /// Reads it, verifying its code: a naga parse.
+    fn interface(&self) -> Result<(Interface, Vec<Error>)> {
+        Ok((read_brick(&self.text)?.interface(), Vec::new()))
+    }
+
+    /// Its function, each of its inputs forwarded as a parameter of the graph, its output the
+    /// graph's.
+    async fn build_graph(
+        &self,
+        scene_name: &str,
+        _: &BoundSlots,
+        _: &TaskContext,
+    ) -> Result<(HirGraph, Vec<Error>)> {
+        let Brick {
+            output,
+            mut function,
+            ..
+        } = read_brick(&self.text)?;
+        let mut graph = HirGraph::new();
+        function.label = Some(scene_name.to_owned());
+        for pin in function.input_pins_mut() {
+            graph.forward_input(pin)?;
+        }
+        let computed = graph.add_node(function);
+        graph.add_output(output.contract.id.as_str(), computed);
+        Ok((graph, Vec::new()))
+    }
+}
+
+pub fn read_brick(text: &str) -> Result<Brick> {
+    let code = read_declared_code::<BrickDeclaration>(text)?;
+    let metadata = code.metadata(&code.declaration.categories, &code.declaration.keywords);
+    let DeclaredCode {
+        declaration, wgsl, ..
+    } = code;
+    let (declared, default_functions) =
+        declared_inputs(&declaration.inputs).context("in the json5 block")?;
+    let slots = declared_input_slots(&declared).context("in the json5 block")?;
+    let form = match declaration.parameter {
+        Some(parameter) => Form::Function {
+            parameters: Parameters::new(vec![parameter]).context("in the json5 block")?,
+        },
+        None => Form::Value,
+    };
+    let output = match declaration.outputs.as_slice() {
+        [output] => output,
+        [] => {
+            return Err(user_error!("the Brick declares no output").fix(
+                r#"declare the one its code computes, in the json5 block: `outputs: [{id: "main", type: "SignedDistance"}]`"#,
+            ));
+        }
+        outputs => {
+            return Err(unsupported_error!("a Brick of {} outputs", outputs.len())
+                .fix("declare a single output"));
+        }
+    };
+    let computed_type = (output.computed_type(form))
+        .with_context(|| format!("in the output `{}`", output.id))
+        .context("in the json5 block")?;
+    let reads = (declared.iter())
+        .map(|input| {
+            let encoding =
+                (input.shader_encoding()).with_context(|| format!("in input `{}`", input.id))?;
+            let form = input.slot_type.form().clone();
+            Ok((input.id.clone(), ValueFunctionType { encoding, form }))
+        })
+        .collect::<Result<Vec<_>>>()
+        .context("in the json5 block")?;
+    let function = HirValueFunction::new(&wgsl, output.id.as_str(), computed_type.clone(), reads)
+        .context("in the wgsl block")?;
+    let mut output_slot = OutputSlot::new(OutputSlotContract::new(
+        output.id.clone(),
+        computed_type.leaf_type(),
+        Produces::Fixed(computed_type.encoding),
+    ));
+    output_slot.label = output.label.clone();
+    let brick = Brick {
+        metadata,
+        inputs: (slots.into_iter())
+            .zip(default_functions)
+            .map(|(slot, default_function)| BrickInput {
+                slot,
+                default_function,
+            })
+            .collect(),
+        output: output_slot,
+        function,
+    };
+    brick.interface().verify()?;
+    Ok(brick)
+}
+
+/// The inputs `declared` declares, each with the library path of its default function, which a
+/// function input declares as its `default`. Its errors name the input, not its line, as a
+/// particle rule's do.
+fn declared_inputs(
+    declared: &[serde_json::Value],
+) -> Result<(Vec<DeclaredInput>, Vec<Option<String>>)> {
+    let mut inputs = Vec::new();
+    let mut default_functions = Vec::new();
+    for (index, input) in declared.iter().enumerate() {
+        let named = || match input.get("id").and_then(serde_json::Value::as_str) {
+            Some(id) => format!("in input `{id}`"),
+            None => format!("in input number {}", index + 1),
+        };
+        let mut input = input.clone();
+        let is_function = input.pointer("/type/parameters").is_some();
+        let default_function = match input.as_object_mut() {
+            Some(declaration) if is_function => match declaration.remove("default") {
+                Some(serde_json::Value::String(path)) => Some(path),
+                Some(_) => {
+                    return Err(user_error!("its default is no library path")
+                        .fix(r#"name the function it places, `default: "Shapes/Disk"`"#))
+                    .with_context(named);
+                }
+                None => None,
+            },
+            Some(_) | None => None,
+        };
+        inputs.push(serde_json::from_value(input).with_context(named)?);
+        default_functions.push(default_function);
+    }
+    Ok((inputs, default_functions))
+}
+
+/// The json5 block. Unknown keys are refused, so a misspelt key errors rather than being ignored.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrickDeclaration {
+    /// Its [`EntryMetadata::categories`].
+    #[serde(default)]
+    categories: Vec<String>,
+    /// Its [`EntryMetadata::keywords`].
+    #[serde(default)]
+    keywords: Vec<String>,
+    /// Each a [`DeclaredInput`] once its default function is taken out ([`declared_inputs`]).
+    #[serde(default)]
+    inputs: Vec<serde_json::Value>,
+    /// What each output's function takes: none for a single value.
+    #[serde(default)]
+    parameter: Option<Parameter>,
+    outputs: Vec<DeclaredOutput>,
+}
+
+/// An output as the json5 block declares it: what its WGSL function's return type cannot say.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeclaredOutput {
+    /// The name of the WGSL function computing it.
+    id: SlotId,
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(rename = "type")]
+    value_type: ValueType,
+    #[serde(default)]
+    space: Option<DeclaredSpace>,
+    /// A colour's: with alpha unless `"Opaque"` or absent.
+    #[serde(default)]
+    alpha: Option<AlphaEncoding>,
+    #[serde(default)]
+    unit: Option<AngleUnit>,
+}
+
+impl DeclaredOutput {
+    /// What its function computes, a function of `form`: the 32-bit encoding its code returns it
+    /// in, as declared ([`DeclaredEncoding::shader_encoding`]).
+    fn computed_type(&self, form: Form) -> Result<ValueFunctionType> {
+        let alpha = self.alpha.filter(|alpha| *alpha != AlphaEncoding::Opaque);
+        let single = LeafType::single(self.value_type);
+        let leaf = if alpha.is_some() {
+            single.with_alpha()
+        } else {
+            single
+        };
+        let declared = DeclaredEncoding {
+            space: self.space,
+            alpha,
+            unit: self.unit,
+        };
+        Ok(ValueFunctionType {
+            encoding: declared.shader_encoding(&leaf)?,
+            form,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+    use tasks::{Config, Tasks};
+
+    const DISK: &str = r#"
+```md
+A disk.
+```
+
+```json5
+{
+    inputs: [
+        {id: "radius", type: {kind: "Number"}, default: 0.5},
+    ],
+    parameter: {id: "p", type: "Position2D"},
+    outputs: [{id: "main", type: "SignedDistance"}],
+    categories: ["Shapes"],
+    keywords: ["circle"],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> f32 {
+    return length(p) - radius();
+}
+```
+"#;
+
+    const WHITE: &str = r#"
+```json5
+{
+    outputs: [{id: "main", type: "Color", space: "LinearSrgb", alpha: "Premultiplied"}],
+}
+```
+
+```wgsl
+fn main() -> vec4f {
+    return vec4f(1.0);
+}
+```
+"#;
+
+    fn read(text: &str) -> Result<Brick> {
+        read_brick(text)
+    }
+
+    #[test]
+    fn a_brick_with_a_main_parameter_is_a_function_of_it() {
+        let brick = read(DISK).unwrap();
+        let computed = brick.computed_type();
+        assert!(computed.form.is_function_of(ValueType::Position2D));
+        assert_eq!(computed.encoding.value_type(), ValueType::SignedDistance);
+        assert!(brick.metadata.keywords.contains("circle"));
+        assert_eq!(
+            brick.metadata.categories,
+            BTreeSet::from(["Shapes".to_owned()])
+        );
+        assert!(brick.metadata.description.unwrap().contains("A disk"));
+    }
+
+    #[test]
+    fn a_brick_without_a_main_parameter_is_a_single_value() {
+        let computed = read(WHITE).unwrap().computed_type().clone();
+        assert_eq!(computed.form, Form::Value);
+        assert_eq!(computed.encoding.value_type(), ValueType::Color);
+    }
+
+    #[test]
+    fn a_declared_output_with_no_function_of_its_id_is_refused() {
+        let text = DISK.replace(r#"{id: "main", type"#, r#"{id: "distance", type"#);
+        assert!(read(&text).is_err());
+        let renamed = text.replace("fn main(", "fn distance(");
+        assert_eq!(read(&renamed).unwrap().function.function(), "distance");
+    }
+
+    /// Refused on the line of the function, in the file.
+    #[test]
+    fn a_function_taking_another_parameter_than_declared_is_refused() {
+        let error = read(&DISK.replace("p: vec2f", "p: vec3f"))
+            .unwrap_err()
+            .to_string();
+        let line = DISK
+            .lines()
+            .position(|line| line.starts_with("fn main"))
+            .unwrap()
+            + 1;
+        assert!(error.contains(&format!("line {line}")), "{error}");
+        assert!(read(&DISK.replace("p: vec2f", "")).is_err(), "no argument");
+    }
+
+    #[test]
+    fn a_function_returning_another_type_than_declared_is_refused() {
+        let text = DISK
+            .replace("-> f32", "-> vec4f")
+            .replace("length(p) - radius()", "vec4f(1.0)");
+        assert!(read(&text).is_err());
+    }
+
+    #[test]
+    fn a_colour_output_declaring_no_encoding_is_refused() {
+        assert!(read(&WHITE.replace(r#", space: "LinearSrgb""#, "")).is_err());
+    }
+
+    #[test]
+    fn a_helper_function_is_no_output() {
+        let text = DISK
+            .replace("fn main", "fn edge(d: f32) -> f32 { return d; }\nfn main")
+            .replace(
+                "return length(p) - radius();",
+                "return edge(length(p) - radius());",
+            );
+        let interface = read(&text).unwrap().interface();
+        let outputs: Vec<&str> = (interface.outputs.iter())
+            .map(|output| output.contract.id.as_str())
+            .collect();
+        assert_eq!(outputs, ["main"]);
+    }
+
+    /// A function input reads a function, calling it at a point; its default is a library path.
+    #[test]
+    fn a_function_input_keeps_its_default_function() {
+        let outline = DISK
+            .replace(
+                r#"{id: "radius", type: {kind: "Number"}, default: 0.5},"#,
+                r#"{id: "shape", type: {kind: "SignedDistance", parameters: [{id: "position", type: "Position2D"}]}, default: "Shapes/Disk"},
+        {id: "thickness", type: {kind: "Number"}, default: 0.05},"#,
+            )
+            .replace("length(p) - radius()", "abs(shape(p)) - thickness()");
+        let brick = read(&outline).unwrap();
+        assert_eq!(
+            brick.inputs[0].default_function.as_deref(),
+            Some("Shapes/Disk")
+        );
+        assert_eq!(brick.inputs[1].default_function, None);
+        let not_a_path = outline.replace(r#"default: "Shapes/Disk""#, "default: 1");
+        assert!(read(&not_a_path).is_err());
+    }
+
+    /// Its graph compiles as the app compiles a scene's: its function baked at the root.
+    #[test]
+    fn its_graph_compiles() {
+        let image = WHITE
+            .replace(
+                "outputs:",
+                r#"parameter: {id: "p", type: "Position2D"}, outputs:"#,
+            )
+            .replace("fn main()", "fn main(p: vec2f)");
+        let brick = BrickText { text: image };
+        let tasks = Tasks::new(Config {
+            worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
+            ..Config::default()
+        })
+        .unwrap();
+        let compiled = tasks.run_and_wait("compile", |task| async move {
+            let (graph, _) = brick
+                .build_graph("white", &BoundSlots::default(), &task)
+                .await?;
+            compiler::compile_root(Box::new(graph), &task).await
+        });
+        tasks.shutdown();
+        compiled.unwrap();
+    }
+}

@@ -957,6 +957,7 @@ fn copied_encoding(value_type: ValueType) -> std::result::Result<Encoding, NotCo
         | ValueType::Radiance
         | ValueType::Angle
         | ValueType::Length
+        | ValueType::SignedDistance
         | ValueType::Position2D
         | ValueType::Displacement2D
         | ValueType::Direction2D

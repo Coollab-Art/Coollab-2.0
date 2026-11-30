@@ -138,8 +138,25 @@ impl WgslComposer {
         })
     }
 
-    pub fn argument_count(&self, PartFunction(function): PartFunction) -> usize {
-        self.composed.functions[function].arguments.len()
+    /// The WGSL types of `function`'s arguments and of its result, as a part would write them,
+    /// and the 1-based line it is declared on in its part's WGSL, `part_wgsl`, when known.
+    pub fn signature(
+        &self,
+        PartFunction(function): PartFunction,
+        part_wgsl: &str,
+    ) -> FunctionSignature {
+        let types = &self.composed.types;
+        let declared = &self.composed.functions[function];
+        let line = (self.composed.functions.get_span(function).to_range())
+            .and_then(|range| part_wgsl.get(..range.start))
+            .map(|before| before.matches('\n').count() + 1);
+        FunctionSignature {
+            arguments: (declared.arguments.iter())
+                .map(|argument| types.type_to_string(argument.ty))
+                .collect(),
+            result: (declared.result.as_ref()).map(|result| types.type_to_string(result.ty)),
+            line,
+        }
     }
 
     /// Whether `ty` is written alike in the composed module and in a part: no struct of a part's
@@ -283,6 +300,14 @@ impl ComposedShader {
 #[derive(Clone)]
 pub struct PartNames {
     items: HashMap<String, Item>,
+}
+
+/// What [`WgslComposer::signature`] reads of a function.
+pub struct FunctionSignature {
+    /// `vec2<f32>`, as naga writes it.
+    pub arguments: Vec<String>,
+    pub result: Option<String>,
+    pub line: Option<usize>,
 }
 
 /// A function of a part already added, which a later part may call

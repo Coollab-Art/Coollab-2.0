@@ -75,7 +75,7 @@ impl DeclaredEncoding {
     /// `unit`; a 3D direction in its `space`; a time or a duration in seconds, its one encoding in
     /// a shader. `None` for a ValueType with no choice, which its WGSL type says. A user error
     /// naming the key missing, or one its ValueType has no use for.
-    pub fn shader_encoding(&self, slot_type: &LeafType) -> Result<Option<Encoding>> {
+    pub fn chosen_shader_encoding(&self, slot_type: &LeafType) -> Result<Option<Encoding>> {
         let value_type = *slot_type.value_type();
         let DeclaredEncoding { space, alpha, unit } = *self;
         let refuse = |key: &str, present: bool| -> Result<()> {
@@ -172,6 +172,20 @@ impl DeclaredEncoding {
             }
         }))
     }
+
+    /// The 32-bit encoding a shader reads a value of `slot_type` in: as declared where its
+    /// ValueType has a choice ([`Self::chosen_shader_encoding`]), its ValueType's own otherwise
+    /// (`Encoding::of_shader_value`).
+    pub fn shader_encoding(&self, slot_type: &LeafType) -> Result<Encoding> {
+        match self.chosen_shader_encoding(slot_type)? {
+            Some(declared) => Ok(declared),
+            None => {
+                let value_type = *slot_type.value_type();
+                Encoding::of_shader_value(value_type)
+                    .ok_or_else(|| unsupported_error!("a {value_type:?} read by a shader"))
+            }
+        }
+    }
 }
 
 /// The inputs `declared` declares, in order, verified as an interface's are (unique ids, options
@@ -203,11 +217,16 @@ pub fn declared_input_slots(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>
 }
 
 impl DeclaredInput {
+    /// The 32-bit encoding its code reads it in ([`DeclaredEncoding::shader_encoding`]).
+    pub fn shader_encoding(&self) -> Result<Encoding> {
+        self.declared_encoding().shader_encoding(&self.slot_type)
+    }
+
     fn slot(&self) -> Result<InputSlot> {
         match self.slot_type.form() {
             Form::Value => {}
-            form if form.is_image() => return self.image_slot(),
-            Form::Function { .. } | Form::List => {
+            Form::Function { .. } => return self.function_slot(),
+            Form::List => {
                 return Err(unsupported_error!(
                     "a declared input of type {}",
                     SlotType::Leaf(self.slot_type.clone())
@@ -216,7 +235,10 @@ impl DeclaredInput {
         }
         // What its code reads it as, where its ValueType has a choice, which the uniform write
         // converts a value into (`write_ubo_bytes`); else what a value holds.
-        let accepted = match self.declared_encoding().shader_encoding(&self.slot_type)? {
+        let accepted = match self
+            .declared_encoding()
+            .chosen_shader_encoding(&self.slot_type)?
+        {
             Some(declared) => declared,
             None => {
                 let value_type = *self.slot_type.value_type();
@@ -274,14 +296,9 @@ impl DeclaredInput {
         }))
     }
 
-    /// An image: no default, domain, options nor editing, which only a value has.
-    fn image_slot(&self) -> Result<InputSlot> {
-        if self.slot_type.value_type() != &ValueType::Color {
-            return Err(unsupported_error!(
-                "a declared image of {:?}",
-                self.slot_type.value_type()
-            ));
-        }
+    /// A function, an image or a shape: no default, domain, options nor editing, which only a
+    /// value has. A file kind reading a default function takes it out of the declaration first.
+    fn function_slot(&self) -> Result<InputSlot> {
         if self.default.is_some()
             || self.identity.is_some()
             || self.domain.is_some()
@@ -289,18 +306,16 @@ impl DeclaredInput {
             || !is_default_editing(&self.editing)
         {
             return Err(user_error!(
-                "an image declares a default, an identity, a domain, options or how it is edited"
+                "a function declares a default, an identity, a domain, options or how it is edited"
             )
-            .fix("remove them: an image is wired in, never typed"));
+            .fix("remove them: a function is wired in, never typed"));
         }
-        // TODO(Particles) accepted in every storage a sampled texture holds in its declared space
-        // and alpha, rather than converted into 32-bit floats.
-        let declared = (self.declared_encoding().shader_encoding(&self.slot_type)?)
-            .internal_context("a colour declares no encoding")?;
+        // TODO(Particles) an image accepted in every storage a sampled texture holds in its
+        // declared space and alpha, rather than converted into 32-bit floats.
         let mut contract = InputSlotContract::new(
             self.id.clone(),
             self.slot_type.clone(),
-            Accepts::only(declared),
+            Accepts::only(self.shader_encoding()?),
         );
         contract.used_when = self.used_when.clone();
         let mut slot = InputSlot::new(contract);
@@ -607,6 +622,19 @@ mod tests {
             r#"[{"id": "picture", "type": {"kind": "Color", "parameters": [{"id": "position", "type": "Position2D"}]}, "space": "Srgb", "default": 1}]"#,
         );
         assert!(declared_input_slots(&declared).is_err());
+    }
+
+    /// A function of any ValueType a shader holds is declared as an image is.
+    #[test]
+    fn a_shape_is_read_as_a_32_bit_distance() {
+        let declared = read(
+            r#"[{"id": "shape", "type": {"kind": "SignedDistance", "parameters": [{"id": "position", "type": "Position2D"}]}}]"#,
+        );
+        let slots = declared_input_slots(&declared).unwrap();
+        assert_eq!(
+            accepted(&slots[0]),
+            Encoding::SignedDistance(FloatWidth::F32)
+        );
     }
 
     fn accepted(slot: &InputSlot) -> Encoding {

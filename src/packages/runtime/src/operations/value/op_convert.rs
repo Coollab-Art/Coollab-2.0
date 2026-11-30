@@ -189,6 +189,11 @@ fn converted_by_step(
             _ => None,
         },
         ValueTypeStep::Reading(reading) => read_as(value, reading, to_value_type)?,
+        ValueTypeStep::Drawn => {
+            return Err(internal_error!(
+                "a single signed distance drawn, which no pixel spreads (`slots::plug` refuses it)"
+            ));
+        }
     };
     converted.with_internal_context(|| {
         format!(

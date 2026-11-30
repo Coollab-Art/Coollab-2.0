@@ -29,6 +29,9 @@ pub enum ValueType {
     Radiance,
     Angle,
     Length,
+    /// The distance to a shape's edge, negative inside: so no `Length`, which a negative one
+    /// would surprise. Drawn when read as a `Color` (`ValueTypeStep::Drawn`).
+    SignedDistance,
     Position2D,
     Position3D,
     Displacement2D,
@@ -78,6 +81,7 @@ impl ValueType {
             ValueType::Radiance => "Radiance",
             ValueType::Angle => "Angle",
             ValueType::Length => "Length",
+            ValueType::SignedDistance => "Signed Distance",
             ValueType::Position2D => "Position 2D",
             ValueType::Position3D => "Position 3D",
             ValueType::Displacement2D => "Displacement 2D",
@@ -123,6 +127,7 @@ impl ValueType {
             ValueType::Radiance => "radiance",
             ValueType::Angle => "angle",
             ValueType::Length => "length",
+            ValueType::SignedDistance => "signed_distance",
             ValueType::Position2D => "position_2d",
             ValueType::Position3D => "position_3d",
             ValueType::Displacement2D => "displacement_2d",
@@ -177,6 +182,7 @@ impl ValueType {
             // length units are designed: `LengthUnit` is only
             // `Pixels | Meters`, which a particle's position is in neither.
             ValueType::Length
+            | ValueType::SignedDistance
             | ValueType::Position2D
             | ValueType::Displacement2D
             | ValueType::Size2D => false,
@@ -253,6 +259,7 @@ impl ValueType {
             | ValueType::Bool
             | ValueType::Angle
             | ValueType::Length
+            | ValueType::SignedDistance
             | ValueType::Rotation2D
             | ValueType::Frequency
             | ValueType::TimePoint
@@ -325,6 +332,7 @@ fn supertypes(value_type: ValueType) -> &'static [ValueType] {
         | ValueType::Radiance
         | ValueType::Angle
         | ValueType::Length
+        | ValueType::SignedDistance
         | ValueType::Rotation2D
         | ValueType::Frequency
         | ValueType::TimePoint

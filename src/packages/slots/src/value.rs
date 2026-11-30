@@ -37,6 +37,7 @@ use crate::val_radiance::*;
 use crate::val_relative_depth::*;
 use crate::val_rich_text::*;
 use crate::val_rotation2d::*;
+use crate::val_signed_distance::*;
 use crate::val_signed_normalized::*;
 use crate::val_size2d::*;
 use crate::val_text::*;
@@ -83,6 +84,7 @@ macro_rules! for_each_value_variant {
             Duration => DurationValue;
             Frequency => FrequencyValue;
             Length => LengthValue;
+            SignedDistance => SignedDistanceValue;
             Normalized => NormalizedValue;
             Position2D => Position2DValue;
             Position3D => Position3DValue;
@@ -189,6 +191,7 @@ impl Value {
             | Value::SignedNormalized(SignedNormalizedValue(scalar))
             | Value::Angle(AngleValue(scalar))
             | Value::Length(LengthValue(scalar))
+            | Value::SignedDistance(SignedDistanceValue(scalar))
             | Value::Rotation2D(Rotation2DValue(scalar))
             | Value::Frequency(FrequencyValue(scalar))
             | Value::Depth(DepthValue(scalar))
@@ -232,6 +235,7 @@ impl Value {
             | Value::SignedNormalized(SignedNormalizedValue(scalar))
             | Value::Angle(AngleValue(scalar))
             | Value::Length(LengthValue(scalar))
+            | Value::SignedDistance(SignedDistanceValue(scalar))
             | Value::Rotation2D(Rotation2DValue(scalar))
             | Value::Frequency(FrequencyValue(scalar))
             | Value::Depth(DepthValue(scalar))
@@ -378,6 +382,7 @@ impl Value {
             ValueType::Duration => Value::Duration(DurationValue(0)),
             ValueType::Frequency => Value::Frequency(FrequencyValue(0.0)),
             ValueType::Length => Value::Length(LengthValue(0.0)),
+            ValueType::SignedDistance => Value::SignedDistance(SignedDistanceValue(0.0)),
             ValueType::Normalized => Value::Normalized(NormalizedValue(0.0)),
             ValueType::Position2D => Value::Position2D(Position2DValue(glam::DVec2::ZERO)),
             ValueType::Position3D => Value::Position3D(Position3DValue(glam::DVec3::ZERO)),
@@ -445,6 +450,7 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         | ValueRef::SignedNormalized(SignedNormalizedValue(scalar))
         | ValueRef::Angle(AngleValue(scalar))
         | ValueRef::Length(LengthValue(scalar))
+        | ValueRef::SignedDistance(SignedDistanceValue(scalar))
         | ValueRef::Rotation2D(Rotation2DValue(scalar))
         | ValueRef::Frequency(FrequencyValue(scalar))
         | ValueRef::Depth(DepthValue(scalar))
@@ -487,6 +493,7 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         | ValueRef::SignedNormalized(SignedNormalizedValue(scalar))
         | ValueRef::Angle(AngleValue(scalar))
         | ValueRef::Length(LengthValue(scalar))
+        | ValueRef::SignedDistance(SignedDistanceValue(scalar))
         | ValueRef::Rotation2D(Rotation2DValue(scalar))
         | ValueRef::Frequency(FrequencyValue(scalar))
         | ValueRef::Depth(DepthValue(scalar))

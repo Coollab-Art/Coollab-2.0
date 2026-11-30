@@ -187,6 +187,7 @@ mod tests {
     fn radial_gradient() -> HirValueFunction {
         HirValueFunction::new(
             "fn main(p: vec2f) -> f32 { return length(p) / radius(); }",
+            "main",
             of_a_position(Encoding::Number(FloatWidth::F32)),
             vec![(SlotId::new("radius").unwrap(), number())],
         )
@@ -194,14 +195,10 @@ mod tests {
     }
 
     fn color_map() -> HirValueFunction {
-        HirValueFunction::new(
-            "fn main(p: vec2f) -> vec4f { let t = clamp(gradient(p), 0.0, 1.0); return vec4f(t, 1.0 - t, 0.5, 1.0); }",
-            of_a_position(COLOR),
-            vec![(
-                SlotId::new("gradient").unwrap(),
-                of_a_position(Encoding::Number(FloatWidth::F32)),
-            )],
-        )
+        HirValueFunction::new("fn main(p: vec2f) -> vec4f { let t = clamp(gradient(p), 0.0, 1.0); return vec4f(t, 1.0 - t, 0.5, 1.0); }", "main", of_a_position(COLOR), vec![(
+            SlotId::new("gradient").unwrap(),
+            of_a_position(Encoding::Number(FloatWidth::F32)),
+        )])
         .unwrap()
     }
 
@@ -287,6 +284,7 @@ mod tests {
         let straight = graph.add_node(
             HirValueFunction::new(
                 "fn main(p: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 0.5); }",
+                "main",
                 of_a_position(Encoding::linear_float_color(AlphaEncoding::Straight)),
                 vec![],
             )
@@ -295,6 +293,7 @@ mod tests {
         let darkened = {
             let mut darken = HirValueFunction::new(
                 "fn main(p: vec2f) -> vec4f { return color(p) * 0.5; }",
+                "main",
                 of_a_position(COLOR),
                 vec![(SlotId::new("color").unwrap(), of_a_position(COLOR))],
             )
@@ -315,7 +314,8 @@ mod tests {
     fn a_root_function_of_no_position_is_refused() {
         let mut graph = HirGraph::new();
         let half = graph.add_node(
-            HirValueFunction::new("fn main() -> f32 { return 0.5; }", number(), vec![]).unwrap(),
+            HirValueFunction::new("fn main() -> f32 { return 0.5; }", "main", number(), vec![])
+                .unwrap(),
         );
         graph.set_output(half);
         assert!(compile_root_blocking(Box::new(graph)).is_err());
@@ -325,6 +325,25 @@ mod tests {
     fn a_function_whose_main_takes_other_arguments_than_its_type_is_refused() {
         let function = HirValueFunction::new(
             "fn main(p: vec2f, q: vec2f) -> f32 { return 0.5; }",
+            "main",
+            of_a_position(Encoding::Number(FloatWidth::F32)),
+            vec![],
+        );
+        assert!(function.is_err());
+        let of_a_point_in_3d = HirValueFunction::new(
+            "fn main(p: vec3f) -> f32 { return 0.5; }",
+            "main",
+            of_a_position(Encoding::Number(FloatWidth::F32)),
+            vec![],
+        );
+        assert!(of_a_point_in_3d.is_err());
+    }
+
+    #[test]
+    fn a_function_returning_another_type_than_it_computes_is_refused() {
+        let function = HirValueFunction::new(
+            "fn main(p: vec2f) -> vec4f { return vec4f(0.5); }",
+            "main",
             of_a_position(Encoding::Number(FloatWidth::F32)),
             vec![],
         );
@@ -335,6 +354,7 @@ mod tests {
     fn a_function_calling_an_input_it_does_not_declare_is_refused() {
         let function = HirValueFunction::new(
             "fn main(p: vec2f) -> f32 { return radius(); }",
+            "main",
             of_a_position(Encoding::Number(FloatWidth::F32)),
             vec![],
         );
@@ -378,6 +398,7 @@ mod tests {
         let red = graph.add_node(
             HirValueFunction::new(
                 "fn main() -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
+                "main",
                 ValueFunctionType {
                     encoding: COLOR,
                     form: Form::Value,

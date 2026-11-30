@@ -286,6 +286,12 @@ fn pixel_value_type_step(
             return Err(internal_error!("no image holds enums"));
         }
         ValueTypeStep::Narrowed => None,
+        // TODO(Functions) a stored shape drawn per texel, its antialiasing as wide as a texel.
+        ValueTypeStep::Drawn => {
+            return Err(unsupported_error!(
+                "drawing a shape stored in an image: draw it where it is computed"
+            ));
+        }
         ValueTypeStep::Reading(reading) => match reading {
             WireReading::NumberToInteger(rounding) => Some(PixelValueTypeStep::Round(*rounding)),
             WireReading::NormalizedToNumber(NormalizedToNumber::AsIs) => None,

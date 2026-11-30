@@ -71,6 +71,10 @@ pub enum ValueTypeStep {
     EnumPosition(&'static [&'static str]),
     /// As a wire reads it.
     Reading(WireReading),
+    /// A `SignedDistance` shown as a `Color`: its shape drawn, white inside, transparent outside,
+    /// antialiased over one pixel (`fwidth`). Never asked about, as a subtype; only from a
+    /// function of a position, a pixel giving the antialiasing its width.
+    Drawn,
 }
 
 #[derive(
@@ -331,7 +335,8 @@ impl Offer {
                     ValueTypeStep::Subtype
                     | ValueTypeStep::ShaderStorage
                     | ValueTypeStep::Narrowed
-                    | ValueTypeStep::EnumPosition(_),
+                    | ValueTypeStep::EnumPosition(_)
+                    | ValueTypeStep::Drawn,
                 )
                 | None => None,
             },
@@ -415,7 +420,7 @@ impl Offer {
     }
 
     /// Whether `choice` converts nothing the compiler does not insert by
-    /// itself: a subtype's, and into an image the input's own alpha removal
+    /// itself: a subtype's, a shape's drawing, and into an image the input's own alpha removal
     /// and its own way of showing `Radiance` as a `Color` (the default
     /// reading), which its encoding conversion applies.
     pub fn is_implicit(&self, choice: &Conversion) -> bool {
@@ -426,7 +431,7 @@ impl Offer {
             self.alpha_removal.is_none()
         };
         let kind_is_implicit = match self.kind {
-            None | Some(ValueTypeStep::Subtype) => true,
+            None | Some(ValueTypeStep::Subtype | ValueTypeStep::Drawn) => true,
             Some(ValueTypeStep::Reading(reading @ WireReading::RadianceToColor(_))) => {
                 into_image && choice.kind == Some(reading)
             }
@@ -486,10 +491,14 @@ impl ValueTypeStep {
     /// reading at its default; `None` when no step makes sense. A ValueType
     /// reaching an entry through a subtype (`Integer` into `Normalized`,
     /// through `Number`) takes that entry. Never `ShaderStorage`, which only
-    /// the runtime knows.
+    /// the runtime knows. `Drawn` whatever the forms, which only a function of a position
+    /// may take (`plug`).
     pub fn between(from: &ValueType, to: &ValueType) -> Option<ValueTypeStep> {
         if from.is_subtype_of(to) {
             return Some(ValueTypeStep::Subtype);
+        }
+        if (*from, *to) == (ValueType::SignedDistance, ValueType::Color) {
+            return Some(ValueTypeStep::Drawn);
         }
         let reaches = |value_type: ValueType| from.is_subtype_of(&value_type);
         let reading = match to {
@@ -956,6 +965,21 @@ mod tests {
         assert!(!number_as_bool(0.4, TruthThreshold::DEFAULT));
         assert!(number_as_bool(0.1, TruthThreshold(FloatBits(0.))));
         assert!(!number_as_bool(-1., TruthThreshold(FloatBits(0.))));
+    }
+
+    /// A signed distance is drawn as a colour, and read as no number: negative inside, it is no
+    /// `Length` either.
+    #[test]
+    fn a_signed_distance_is_drawn_as_a_colour_and_is_no_length() {
+        assert!(!ValueType::SignedDistance.is_subtype_of(&ValueType::Length));
+        assert_eq!(
+            ValueTypeStep::between(&ValueType::SignedDistance, &ValueType::Length),
+            None
+        );
+        assert_eq!(
+            ValueTypeStep::between(&ValueType::SignedDistance, &ValueType::Color),
+            Some(ValueTypeStep::Drawn)
+        );
     }
 
     /// `Number < Color < Radiance`; `Radiance` reaches a `Color` only

@@ -136,7 +136,7 @@ pub fn role_encoding_in_rule(
     let parts = declaration
         .map(DeclaredAttribute::declared_encoding)
         .unwrap_or_default();
-    match (parts.shader_encoding(&slot_type), declaration) {
+    match (parts.chosen_shader_encoding(&slot_type), declaration) {
         (Ok(view), _) => Ok(view.unwrap_or(stored)),
         (Err(_), None) => {
             let example = match role {
