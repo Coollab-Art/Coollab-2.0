@@ -2,8 +2,8 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    ColorToNumber, FrequencyUnit, ValueTypeStep, NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS,
-    RadianceToColor, ResolvedConversion, Rounding, SlotType, TimeUnit, ValueType, WireReading,
+    ColorToNumber, FrequencyUnit, NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS, RadianceToColor,
+    ResolvedConversion, Rounding, SlotType, TimeUnit, ValueType, ValueTypeStep, WireReading,
     bool_as_number, number_as_bool,
 };
 use utils::Clamped;
@@ -62,7 +62,10 @@ impl OpConvert {
         };
         let fitted = match reading.fit {
             Some(fit) => converted.fitted(fit).with_internal_context(|| {
-                format!("a {:?} value has no domain to fit into", converted.value_type())
+                format!(
+                    "a {:?} value has no domain to fit into",
+                    converted.value_type()
+                )
             }),
             None => Ok(converted),
         }
@@ -113,7 +116,11 @@ pub fn implicit_value_type_step(from: &DataType, to: &DataType) -> ValueTypeStep
 /// codegen checks of every value conversion, so a wrong one fails when
 /// compiled rather than at frame time. No step converts between two values
 /// of one ValueType only.
-pub fn verify_value_type_step(from: &DataType, to: &DataType, step: Option<&ValueTypeStep>) -> Result<()> {
+pub fn verify_value_type_step(
+    from: &DataType,
+    to: &DataType,
+    step: Option<&ValueTypeStep>,
+) -> Result<()> {
     let (from_kind, to_kind) = (single_kind_of(from)?, single_kind_of(to)?);
     let converts = match step {
         None => from_kind == to_kind,
@@ -164,7 +171,9 @@ fn converted_kind(value: &Value, step: &ValueTypeStep, to_kind: ValueType) -> Re
         ValueTypeStep::ShaderStorage => {
             shader_storage(value.value_type(), to_kind).and_then(|convert| convert(value))
         }
-        ValueTypeStep::Narrowed => number_of(value).and_then(|number| value_of_kind(to_kind, number)),
+        ValueTypeStep::Narrowed => {
+            number_of(value).and_then(|number| value_of_kind(to_kind, number))
+        }
         ValueTypeStep::EnumPosition(labels) => match value {
             Value::Enum(value) => Some(Value::Integer(IntegerValue(enum_position(value, labels)?))),
             _ => None,
@@ -606,7 +615,11 @@ mod tests {
     const KEEP_BY: &[&str] = &["Alpha", "Brightness", "All"];
 
     fn enum_position_of(value: EnumValue) -> Result<Value> {
-        op(DataType::INTEGER, Some(ValueTypeStep::EnumPosition(KEEP_BY))).converted(&Value::Enum(value))
+        op(
+            DataType::INTEGER,
+            Some(ValueTypeStep::EnumPosition(KEEP_BY)),
+        )
+        .converted(&Value::Enum(value))
     }
 
     #[test]
@@ -703,7 +716,9 @@ mod tests {
 
     #[test]
     fn a_value_type_step_is_verified_against_both_kinds() {
-        let verify = |from, to, step: Option<ValueTypeStep>| verify_value_type_step(&from, &to, step.as_ref());
+        let verify = |from, to, step: Option<ValueTypeStep>| {
+            verify_value_type_step(&from, &to, step.as_ref())
+        };
         assert!(
             verify(
                 DataType::NUMBER,

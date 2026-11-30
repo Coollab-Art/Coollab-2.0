@@ -4,8 +4,8 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_
 use runtime::operations::prelude::*;
 use slots::Accepts;
 use slots::{
-    ColorLosses, Encoding, ValueTypeStep, LeafType, MemberPath, Produces, ResolvedConversion,
-    ResolvedReading, SlotType, WireReading,
+    ColorLosses, Encoding, LeafType, MemberPath, Produces, ResolvedConversion, ResolvedReading,
+    SlotType, ValueTypeStep, WireReading,
 };
 
 /// `image` in the `target` encoding, passed through when it already is: what

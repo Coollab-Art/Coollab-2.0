@@ -16,7 +16,7 @@ use runtime::{NodeId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
-    Accepts, Bundle, Conversion, Form, InputSlotContract, Interface, LeafType, Member,
+    Accepts, Bundle, Conversion, ConvertedInto, InputSlotContract, Interface, LeafType, Member,
     OutputSlotContract, Plug, PlugEnd, PlugTo, ResolvedConversion, SlotId, SlotPath, SlotType,
     plug, refusal_error,
 };
@@ -238,7 +238,7 @@ pub(super) fn converted_producer(
     };
     // A column read row by row; or one plugged as it is, which is all
     // `plug` allows of a column.
-    if !(matches!(to_leaf.form(), Form::Value) || to_leaf.is_image()) {
+    if ConvertedInto::of(to_leaf.form()).is_none() {
         return unchanged;
     }
     let from = PlugEnd::of_output(&from_type, wire.from_contract.as_ref());

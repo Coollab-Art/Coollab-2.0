@@ -1,14 +1,18 @@
-use super::function_shader::{FunctionShader, UNIFORM_BLOCK, UNIFORM_STRUCT};
+use super::function_shader::{FunctionShader, UNIFORM_STRUCT, UNIFORM_VARIABLE, UniformValue};
 use super::{HirFullscreenPass, HirInitialColorAttachment, TextureReads, UniformFields};
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::*;
 use crate::pin::*;
-use runtime::gpu::shader_type::ShaderType;
-use runtime::texture_format_of;
+use crate::uniform_field::wgsl_type_of;
 use runtime::operations::prelude::{DataType, DtyImageSize};
+use runtime::texture_format_of;
 use slots::prelude::ColorValue;
-use slots::{AlphaEncoding, Encoding, Form, InheritedRole, LeafType, Role, SlotType, ValueType};
-use utils::{OptionExt, Result, internal_error, unsupported_error};
+use slots::{AlphaEncoding, Encoding, InheritedRole, LeafType, Role, SlotType, ValueType};
+use utils::{Result, internal_error, unsupported_error};
+
+/// The uniform fields holding the image's size, in pixels.
+const WIDTH_FIELD: &str = "width_in_pixels";
+const HEIGHT_FIELD: &str = "height_in_pixels";
 
 /// A ValueFunction of a `Position2D` made data: evaluated at the centre of each pixel of an image
 /// of the render size, in the frame `HirParticleSprites` draws in - `y` from -1 at the bottom to
@@ -27,7 +31,7 @@ pub struct HirBake {
 }
 
 impl HirBake {
-    /// Of a ValueFunction of `function_type`, a function of one `Position2D`.
+    /// Errors unless `function_type` is a function of one `Position2D`.
     pub fn new(function_type: LeafType) -> Result<Self> {
         if !function_type.is_image() {
             return Err(internal_error!(
@@ -63,76 +67,101 @@ impl TypedHirNode for HirBake {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
         let render_size = self.render_size.require_producer()?;
-        let constant = FunctionValue {
-            encoding: constant_encoding(*self.function_type.value_type())?,
-            form: Form::IMAGE,
-        };
-        let (shader, values) = {
-            let function = FunctionShader::of(graph, &self.function, &constant)?;
-            let encoding = function.computes().encoding;
-            let composed = function.compose(
-                &[("width_in_pixels", "f32"), ("height_in_pixels", "f32")],
-                |written, root| {
-                    let inputs = written.prelude_item(UNIFORM_BLOCK)?;
-                    let width = written.prelude_member(UNIFORM_STRUCT, "width_in_pixels")?;
-                    let height = written.prelude_member(UNIFORM_STRUCT, "height_in_pixels")?;
-                    fragment_wgsl(
-                        &format!("vec2f({inputs}.{width}, {inputs}.{height})"),
-                        root,
-                        &encoding,
-                    )
-                },
-            )?;
-            let values = (function.values().iter())
-                .map(|value| {
-                    let field = composed.member(UNIFORM_STRUCT, &value.field)?.to_owned();
-                    Ok((field, value.producer.clone(), value.encoding))
-                })
-                .collect::<Result<Vec<_>>>()?;
-            let fields = ["width_in_pixels", "height_in_pixels"]
-                .map(|field| composed.member(UNIFORM_STRUCT, field).map(str::to_owned));
-            ((composed.wgsl, encoding, fields), values)
-        };
-        let (wgsl, encoding, [width_field, height_field]) = shader;
+        let shader = BakeShader::of(graph, &self.function, &self.function_type)?;
         let size = {
-            let mut split = HirSplitImageSize::new();
-            split.size.connect(render_size);
-            graph.add_node(split)
+            let mut size = HirSplitImageSize::new();
+            size.size.connect(render_size);
+            graph.add_node(size)
         };
         let color_attachment = {
-            let mut attachment = HirInitialColorAttachment::new(encoding)?;
+            let mut attachment = HirInitialColorAttachment::new(shader.encoding)?;
             attachment.size.connect(render_size);
             attachment
                 .clear_color
                 .connect(graph.add_node(HirConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
-        let mut pass =
-            HirFullscreenPass::new(&wgsl, texture_format_of(&encoding)?, TextureReads::NONE)?;
+        let mut pass = HirFullscreenPass::new(
+            &shader.wgsl,
+            texture_format_of(&shader.encoding)?,
+            TextureReads::NONE,
+        )?;
         pass.label = self.label.or(Some("Bake".to_owned()));
         pass.color_attachment.connect(color_attachment);
-        pass.input_pin(&width_field?)?.connect(size.width)?;
-        pass.input_pin(&height_field?)?.connect(size.height)?;
-        for (field, producer, encoding) in values {
-            pass.declare_uniform_field(&field, encoding, None)?;
-            pass.input_pin(&field)?.connect(producer)?;
+        pass.input_pin(&shader.width_field)?.connect(size.width)?;
+        pass.input_pin(&shader.height_field)?.connect(size.height)?;
+        for value in shader.uniform_values {
+            pass.declare_uniform_field(&value.field, value.encoding, None)?;
+            pass.input_pin(&value.field)?.connect(value.producer)?;
         }
         graph.add_node(pass)
     }
 }
 
-/// The encoding a single value baked as an image of `kind` is read in.
-fn constant_encoding(kind: ValueType) -> Result<Encoding> {
-    match kind {
+/// The fragment shader of a bake, and the names its pass's pins are found by.
+struct BakeShader {
+    wgsl: String,
+    /// What it writes, each pixel.
+    encoding: Encoding,
+    width_field: String,
+    height_field: String,
+    /// Each named after its field in `wgsl`.
+    uniform_values: Vec<UniformValue>,
+}
+
+impl BakeShader {
+    /// Evaluating what is wired into `function`, a ValueFunction of `function_type`.
+    fn of(
+        graph: &IrGraph,
+        function: &InputPin<TypedAtConstruction>,
+        function_type: &LeafType,
+    ) -> Result<Self> {
+        let function = FunctionShader::of(graph, function, function_type.form(), || {
+            constant_read_encoding(*function_type.value_type())
+        })?;
+        let encoding = function.encoding();
+        let composed = function.compose(
+            &[(WIDTH_FIELD, "f32"), (HEIGHT_FIELD, "f32")],
+            |written, root| {
+                let inputs = written.prelude_item(UNIFORM_VARIABLE)?;
+                let width = written.prelude_member(UNIFORM_STRUCT, WIDTH_FIELD)?;
+                let height = written.prelude_member(UNIFORM_STRUCT, HEIGHT_FIELD)?;
+                fragment_wgsl(
+                    &format!("vec2f({inputs}.{width}, {inputs}.{height})"),
+                    root,
+                    &encoding,
+                )
+            },
+        )?;
+        let uniform_values = (function.uniform_values().iter())
+            .map(|value| {
+                Ok(UniformValue {
+                    field: composed.member(UNIFORM_STRUCT, &value.field)?.to_owned(),
+                    ..value.clone()
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self {
+            width_field: composed.member(UNIFORM_STRUCT, WIDTH_FIELD)?.to_owned(),
+            height_field: composed.member(UNIFORM_STRUCT, HEIGHT_FIELD)?.to_owned(),
+            wgsl: composed.wgsl,
+            encoding,
+            uniform_values,
+        })
+    }
+}
+
+/// The encoding a single value baked as an image of `value_type` is read in.
+fn constant_read_encoding(value_type: ValueType) -> Result<Encoding> {
+    match value_type {
         ValueType::Color => Ok(Encoding::linear_float_color(AlphaEncoding::Premultiplied)),
-        kind => Err(unsupported_error!("baking a {kind:?}")),
+        value_type => Err(unsupported_error!("baking a single {value_type:?}")),
     }
 }
 
 /// The fragment stage: `root` evaluated at the pixel's position, the image `size` in pixels.
 fn fragment_wgsl(size: &str, root: &str, encoding: &Encoding) -> Result<String> {
-    let output = (ShaderType::of(encoding).map(ShaderType::wgsl))
-        .with_internal_context(|| format!("no WGSL type holds a {encoding:?}"))?;
+    let output = wgsl_type_of(encoding)?;
     Ok(format!(
         r"
 @fragment
@@ -149,21 +178,21 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) {output} {{
 mod tests {
     use super::*;
     use crate::hir_graph::HirGraph;
-    use crate::test_utils::compile_root_blocking;
+    use crate::test_utils::{compile_blocking, compile_root_blocking};
     use slots::prelude::NumberValue;
-    use slots::{FloatWidth, SlotId};
+    use slots::{FloatWidth, Form, SlotId};
 
     const COLOR: Encoding = Encoding::linear_float_color(AlphaEncoding::Premultiplied);
 
-    fn of_a_position(encoding: Encoding) -> FunctionValue {
-        FunctionValue {
+    fn of_a_position(encoding: Encoding) -> ValueFunctionType {
+        ValueFunctionType {
             encoding,
             form: Form::IMAGE,
         }
     }
 
-    fn number() -> FunctionValue {
-        FunctionValue {
+    fn number() -> ValueFunctionType {
+        ValueFunctionType {
             encoding: Encoding::Number(FloatWidth::F32),
             form: Form::Value,
         }
@@ -203,16 +232,107 @@ mod tests {
         let radius = graph.add_node(HirConstant::new(NumberValue(0.5)));
         let gradient = {
             let mut gradient = radial_gradient();
-            gradient.input_pin("radius").unwrap().connect(radius).unwrap();
+            gradient
+                .input_pin("radius")
+                .unwrap()
+                .connect(radius)
+                .unwrap();
             graph.add_node(gradient)
         };
         let color_map = {
             let mut map = color_map();
-            map.input_pin("gradient").unwrap().connect(gradient).unwrap();
+            map.input_pin("gradient")
+                .unwrap()
+                .connect(gradient)
+                .unwrap();
             graph.add_node(map)
         };
         graph.set_output(color_map);
         compiles(graph);
+    }
+
+    /// Which the root does not fit yet: a driver asks for a colour.
+    #[test]
+    fn a_function_computing_a_number_is_baked() {
+        let mut graph = HirGraph::new();
+        let radius = graph.add_node(HirConstant::new(NumberValue(0.5)));
+        let gradient = {
+            let mut gradient = radial_gradient();
+            gradient
+                .input_pin("radius")
+                .unwrap()
+                .connect(radius)
+                .unwrap();
+            graph.add_node(gradient)
+        };
+        let baked = {
+            let mut bake = HirBake::new(radial_gradient().computed_type().leaf_type()).unwrap();
+            bake.function.connect(gradient).unwrap();
+            graph.add_node(bake)
+        };
+        graph.set_output(baked);
+        let compiled = compile_blocking(Box::new(graph));
+        assert!(compiled.is_ok(), "{:?}", compiled.err());
+    }
+
+    /// Plugged as a subtype, but what it computes is not converted yet.
+    #[test]
+    fn a_function_computing_another_encoding_than_its_caller_reads_is_refused() {
+        let mut graph = HirGraph::new();
+        let straight = graph.add_node(
+            HirValueFunction::new(
+                "fn main(p: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 0.5); }",
+                of_a_position(Encoding::linear_float_color(AlphaEncoding::Straight)),
+                vec![],
+            )
+            .unwrap(),
+        );
+        let darkened = {
+            let mut darken = HirValueFunction::new(
+                "fn main(p: vec2f) -> vec4f { return color(p) * 0.5; }",
+                of_a_position(COLOR),
+                vec![(SlotId::new("color").unwrap(), of_a_position(COLOR))],
+            )
+            .unwrap();
+            darken
+                .input_pin("color")
+                .unwrap()
+                .connect(straight)
+                .unwrap();
+            graph.add_node(darken)
+        };
+        graph.set_output(darkened);
+        assert!(compile_root_blocking(Box::new(graph)).is_err());
+    }
+
+    #[test]
+    fn a_root_function_of_no_position_is_refused() {
+        let mut graph = HirGraph::new();
+        let half = graph.add_node(
+            HirValueFunction::new("fn main() -> f32 { return 0.5; }", number(), vec![]).unwrap(),
+        );
+        graph.set_output(half);
+        assert!(compile_root_blocking(Box::new(graph)).is_err());
+    }
+
+    #[test]
+    fn a_function_whose_main_takes_other_arguments_than_its_type_is_refused() {
+        let function = HirValueFunction::new(
+            "fn main(p: vec2f, q: vec2f) -> f32 { return 0.5; }",
+            of_a_position(Encoding::Number(FloatWidth::F32)),
+            vec![],
+        );
+        assert!(function.is_err());
+    }
+
+    #[test]
+    fn a_function_calling_an_input_it_does_not_declare_is_refused() {
+        let function = HirValueFunction::new(
+            "fn main(p: vec2f) -> f32 { return radius(); }",
+            of_a_position(Encoding::Number(FloatWidth::F32)),
+            vec![],
+        );
+        assert!(function.is_err());
     }
 
     #[test]
@@ -238,7 +358,7 @@ mod tests {
         let mut graph = HirGraph::new();
         let transparent = graph.add_node(HirConstant::new(ColorValue::TRANSPARENT));
         let baked = {
-            let mut bake = HirBake::new(of_a_position(COLOR).value_type()).unwrap();
+            let mut bake = HirBake::new(of_a_position(COLOR).leaf_type()).unwrap();
             bake.function.connect(transparent).unwrap();
             graph.add_node(bake)
         };
@@ -252,7 +372,7 @@ mod tests {
         let red = graph.add_node(
             HirValueFunction::new(
                 "fn main() -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
-                FunctionValue {
+                ValueFunctionType {
                     encoding: COLOR,
                     form: Form::Value,
                 },
@@ -261,7 +381,7 @@ mod tests {
             .unwrap(),
         );
         let baked = {
-            let mut bake = HirBake::new(of_a_position(COLOR).value_type()).unwrap();
+            let mut bake = HirBake::new(of_a_position(COLOR).leaf_type()).unwrap();
             bake.function.connect(red).unwrap();
             graph.add_node(bake)
         };

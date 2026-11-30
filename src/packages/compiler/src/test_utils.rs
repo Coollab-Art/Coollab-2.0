@@ -5,7 +5,7 @@ use crate::compile::compile_expanded;
 use crate::hir_graph::{ErasedHirNode, TypedHirNode};
 use crate::ir::{HirParameterDyn, IrGraph};
 use crate::pin::OutputPin;
-use crate::{RoleProducers, connect_role_inputs};
+use crate::{RoleProducers, compile_root, compile_unit, connect_role_inputs};
 use runtime::operations::Module;
 use runtime::operations::prelude::{DataType, DtyImageSize};
 use slots::{InheritedRole, Role};
@@ -41,17 +41,17 @@ pub(crate) fn codegen_with_warnings(graph: &IrGraph) -> Result<Vec<Error>> {
     })
 }
 
-/// `crate::compile_unit`, its warnings dropped.
+/// [`compile_unit`], its warnings dropped.
 pub(crate) fn compile_blocking(node: Box<dyn ErasedHirNode>) -> Result<Module> {
     TASKS.run_and_wait("compile", |task| async move {
-        Ok(crate::compile_unit(node, &task).await?.0)
+        Ok(compile_unit(node, &task).await?.0)
     })
 }
 
-/// `crate::compile_root`, its warnings dropped.
+/// [`compile_root`], its warnings dropped.
 pub(crate) fn compile_root_blocking(node: Box<dyn ErasedHirNode>) -> Result<Module> {
     TASKS.run_and_wait("compile", |task| async move {
-        Ok(crate::compile_root(node, &task).await?.0)
+        Ok(compile_root(node, &task).await?.0)
     })
 }
 

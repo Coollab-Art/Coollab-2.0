@@ -1,5 +1,5 @@
 //! What a shader's uniform field is declared as, from the `Encoding` it
-//! stores: its GLSL type, and the authoring data type of that ValueType. The
+//! stores: its GLSL or WGSL type, and the authoring data type of that ValueType. The
 //! field stores a 32-bit width, the user wires a 64-bit value; narrowing
 //! between them happens in one place, the runtime's `write_ubo_bytes`. A
 //! value of a ValueType no GLSL type holds (a date, an enum) is converted to one
@@ -19,10 +19,17 @@ pub(crate) fn glsl_type_of(encoding: Encoding) -> Result<&'static str> {
         .ok_or_else(|| unsupported_error!("a uniform field cannot hold {encoding:?}"))
 }
 
+/// Errors for an encoding no WGSL value holds (a 64-bit width, a text).
+pub(crate) fn wgsl_type_of(encoding: &Encoding) -> Result<&'static str> {
+    ShaderType::of(encoding)
+        .map(ShaderType::wgsl)
+        .ok_or_else(|| unsupported_error!("no WGSL type holds {encoding:?}"))
+}
+
 /// One value of the encoding's ValueType, a colour's with alpha where it stores
 /// one.
 pub(crate) fn authoring_data_type_of(encoding: Encoding) -> DataType {
-    DataType::Slot(SlotType::Leaf(LeafType::storing(&encoding, Form::Value)))
+    DataType::Slot(SlotType::Leaf(LeafType::holding(&encoding, Form::Value)))
 }
 
 /// The type of the value a field storing `encoding` takes, of `value_kind`

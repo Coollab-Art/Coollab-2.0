@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
     Accepts, ArchetypePart, BundleContract, ClockRole, ColorAccepts, EditingSpec, Encoding,
-    FloatWidth, Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, NormalizedWidth,
-    OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, SlotId, SlotPath,
-    SlotType, ValueType,
+    FloatWidth, Form, InheritedRole, InputSlot, InputSlotContract, Interface, LeafType,
+    NormalizedWidth, OutputSlot, OutputSlotContract, Part, Produces, RadianceParts, Role, SlotId,
+    SlotPath, SlotType, ValueType,
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};

@@ -42,7 +42,7 @@ use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
 use slots::prelude::{BoolValue, EventValue, FrequencyValue, IntegerValue, Value};
 use slots::{
-    Accepts, BoolWidth, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
+    Accepts, BoolWidth, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, Form,
     InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType, Member, OutputSlot,
     OutputSlotContract, Produces, Role, SlotId, SlotType, Table, ValueType,
 };
@@ -126,7 +126,7 @@ fn particles_output(table: &Table, plan: &ParticleSystemPlan) -> Result<OutputSl
     for (id, encoding) in plan.copied_columns() {
         members.push(OutputSlotContract::column(
             id,
-            LeafType::storing(&encoding, slots::Form::List),
+            LeafType::holding(&encoding, Form::List),
             Produces::Fixed(encoding),
         ));
     }

@@ -70,7 +70,12 @@ fn the_prelude_is_declared_once() {
 #[test]
 fn a_part_redefining_a_prelude_name_is_refused() {
     let part = "fn scaled(value: vec2f, factor: f32) -> vec2f { return value; }";
-    assert!(WgslComposer::new(PRELUDE).unwrap().add_part(part, &[]).is_err());
+    assert!(
+        WgslComposer::new(PRELUDE)
+            .unwrap()
+            .add_part(part, &[])
+            .is_err()
+    );
 }
 
 #[test]
@@ -81,7 +86,10 @@ fn a_part_declaring_shader_interface_is_refused() {
         "override gain: f32 = 1.;\nfn force() -> f32 { return gain; }",
     ] {
         assert!(
-            WgslComposer::new(PRELUDE).unwrap().add_part(part, &[]).is_err(),
+            WgslComposer::new(PRELUDE)
+                .unwrap()
+                .add_part(part, &[])
+                .is_err(),
             "{part}"
         );
     }
@@ -239,16 +247,20 @@ fn a_part_calls_the_function_bound_to_a_name() {
     let outline = composer
         .add_part(OUTLINE, &[("shape", disk.function("distance").unwrap())])
         .unwrap();
+    let mut distance = String::new();
     let wgsl = composer
-        .finish(|written| entry_calling(written, &[outline]))
+        .finish(|written| {
+            distance = written.part_item(&disk, "distance")?.to_owned();
+            entry_calling(written, &[outline])
+        })
         .unwrap()
         .wgsl;
-    assert!(wgsl.contains("p0_distance("), "{wgsl}");
+    assert!(wgsl.contains(&format!("{distance}(")), "{wgsl}");
     assert!(!wgsl.contains("shape"), "{wgsl}");
 }
 
 #[test]
-fn a_part_bound_alike_is_added_once_and_bound_otherwise_twice() {
+fn a_part_with_the_same_bindings_is_shared_and_with_others_copied() {
     let mut composer = WgslComposer::new(PRELUDE).unwrap();
     let disk = composer.add_part(DISK, &[]).unwrap();
     let square = composer.add_part(SQUARE, &[]).unwrap();

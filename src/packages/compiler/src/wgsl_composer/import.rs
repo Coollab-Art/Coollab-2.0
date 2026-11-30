@@ -81,21 +81,21 @@ impl PreludeItems {
 
 /// Imports every item `part` declares beyond the prelude, named `<prefix><name>`, its functions'
 /// arguments and locals too (naga's writer names them before the globals, so one named like a
-/// binding would rename it). A function named in `calls` is a declaration of the composed
-/// module's function it names, which the part's calls are imported as calling. Returns the part's
-/// own named items, by the name the part wrote.
+/// binding would rename it). A function whose name is a key of `bound_functions` is a stub, its
+/// calls imported as calls to the function it maps to. Returns the part's own named items, by the
+/// name the part wrote.
 pub(super) fn import_part(
     part: &Module,
     composed: &mut Module,
     prelude: &PreludeItems,
-    calls: &HashMap<String, Handle<Function>>,
+    bound_functions: &HashMap<String, Handle<Function>>,
     prefix: &str,
 ) -> Result<HashMap<String, Item>> {
     let mut importer = Importer {
         part,
         composed,
         prelude,
-        calls,
+        bound_functions,
         prefix,
         types: HashMap::new(),
         constants: HashMap::new(),
@@ -117,7 +117,7 @@ pub(super) fn import_part(
     let mut own_items = HashMap::new();
     let own = |name: &Option<String>| {
         name.as_ref()
-            .filter(|name| prelude.item(name).is_none() && !calls.contains_key(*name))
+            .filter(|name| prelude.item(name).is_none() && !bound_functions.contains_key(*name))
             .cloned()
     };
     for (handle, ty) in part.types.iter() {
@@ -155,7 +155,7 @@ struct Importer<'a> {
     part: &'a Module,
     composed: &'a mut Module,
     prelude: &'a PreludeItems,
-    calls: &'a HashMap<String, Handle<Function>>,
+    bound_functions: &'a HashMap<String, Handle<Function>>,
     prefix: &'a str,
     types: HashMap<Handle<Type>, Handle<Type>>,
     constants: HashMap<Handle<Constant>, Handle<Constant>>,
@@ -419,7 +419,10 @@ impl<'a> Importer<'a> {
             self.functions.insert(handle, prelude);
             return Ok(prelude);
         }
-        if let Some(&called) = name.as_ref().and_then(|name| self.calls.get(name)) {
+        if let Some(&called) = name
+            .as_ref()
+            .and_then(|name| self.bound_functions.get(name))
+        {
             self.functions.insert(handle, called);
             return Ok(called);
         }

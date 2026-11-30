@@ -594,9 +594,9 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
         ColorValue, IntegerValue, NormalizedValue, NumberValue, RadianceValue, Value,
     };
     use slots::{
-        Bound, ColorToNumber, Domain, DomainFit, ValueTypeStep, NormalizedToNumber, RadianceToColor,
+        Bound, ColorToNumber, Domain, DomainFit, NormalizedToNumber, RadianceToColor,
         ResolvedConversion, ResolvedDomainFit, ResolvedReading, Rounding, ValueRange, ValueType,
-        WireReading,
+        ValueTypeStep, WireReading,
     };
     let fit = |fit, domain: Domain, kind| Some(ResolvedDomainFit::new(fit, &domain, kind).unwrap());
     let half_open = Domain::new(Bound::inclusive(0.2), Bound::exclusive(0.6)).unwrap();

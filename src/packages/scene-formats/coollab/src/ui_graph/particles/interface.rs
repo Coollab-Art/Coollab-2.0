@@ -17,9 +17,9 @@ use runtime::NodeId;
 use runtime::operations::MAX_RATE_IN_HERTZ;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{
-    Accepts, ArchetypePart, Bound, Domain, EditingSpec, ElementRole, Encoding, FloatWidth,
+    Accepts, ArchetypePart, Bound, Domain, EditingSpec, ElementRole, Encoding, FloatWidth, Form,
     InheritedRole, InputSlot, InputSlotContract, Interface, LeafType, OutputContent, OutputSlot,
-    Form, Produces, Role, SlotId, SlotType, Table, ValueType,
+    Produces, Role, SlotId, SlotType, Table, ValueType,
 };
 use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -219,7 +219,7 @@ pub(crate) fn particle_scene_interface(system_nodes: &ParticleSystemUiNodes) -> 
             let OutputContent::Leaf(leaf) = &mut image.contract.content else {
                 return Err(internal_error!("a renderer's image is no leaf output"));
             };
-            leaf.slot_type = LeafType::storing(&ADDED_LIGHT_ENCODING, Form::IMAGE);
+            leaf.slot_type = LeafType::holding(&ADDED_LIGHT_ENCODING, Form::IMAGE);
             leaf.produces = Produces::Fixed(ADDED_LIGHT_ENCODING);
         }
         outputs.insert(0, image);

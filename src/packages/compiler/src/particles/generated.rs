@@ -448,8 +448,9 @@ fn typed_literal(value: &Value, read_as: Option<Encoding>) -> Result<(&'static s
         | Value::Position3D(_)
         | Value::Direction3D(_)
         | Value::Vector4(_) => {
-            let components = (value.float_components())
-                .with_internal_context(|| format!("a {:?} has no components", value.value_type()))?;
+            let components = (value.float_components()).with_internal_context(|| {
+                format!("a {:?} has no components", value.value_type())
+            })?;
             let ty = match components.len() {
                 2 => "vec2<f32>",
                 3 => "vec3<f32>",

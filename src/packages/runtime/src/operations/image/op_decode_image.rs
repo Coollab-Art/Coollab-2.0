@@ -78,7 +78,7 @@ impl FilePixels {
     /// The type of an image of these pixels: what a file's decoder
     /// outputs, of whatever depth.
     pub fn image_type(self) -> LeafType {
-        LeafType::storing(&self.encoding(FileDepth::Bits8), Form::IMAGE)
+        LeafType::holding(&self.encoding(FileDepth::Bits8), Form::IMAGE)
     }
 
     /// What stands in for these pixels while the file is decoded.

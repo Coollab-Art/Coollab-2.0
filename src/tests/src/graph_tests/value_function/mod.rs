@@ -3,4 +3,4 @@
 
 use crate::graph_tests;
 
-graph_tests!(gradient_through_a_color_map);
+graph_tests!(gradient_through_a_color_map, soft_disk);

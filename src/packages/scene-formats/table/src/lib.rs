@@ -26,8 +26,8 @@ use scene_format::{EntryMetadata, FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
-    ArchetypePart, BundleContract, Interface, LeafType, Member, OutputSlot, OutputSlotContract, Produces,
-    Role, SlotId, ValueType,
+    ArchetypePart, BundleContract, Interface, LeafType, Member, OutputSlot, OutputSlotContract,
+    Produces, Role, SlotId, ValueType,
 };
 use std::path::Path;
 use tasks::TaskContext;
@@ -186,7 +186,7 @@ impl<Location> TableSource<Location> {
 }
 
 impl ColumnDeclaration {
-    /// Playing the role its id names (`Member::role_named_by`: a `position`
+    /// A column of `kind` playing the role its id names (`Member::role_named_by`: a `position`
     /// column plays Position), labelled by its id.
     pub fn new(id: SlotId, kind: ValueType) -> Self {
         Self {

@@ -38,8 +38,8 @@ use runtime::operations::prelude::*;
 use slots::prelude::FrequencyValue;
 use slots::{
     Accepts, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding, FloatWidth,
-    InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType, Member, OutputSlot,
-    OutputSlotContract, Produces, Role, SlotId, SlotType, Table, ValueType,
+    Form, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, LeafType, Member,
+    OutputSlot, OutputSlotContract, Produces, Role, SlotId, SlotType, Table, ValueType,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -1713,15 +1713,10 @@ pub(super) fn buffer_state(
     let arguments = arguments.iter().map(|(_, pin)| pin.clone()).collect();
     // One step back is all the update reads.
     let depth = NonZeroUsize::MIN;
-    Ok(StateSpecOfEncoding::with_seed_arguments(
-        id,
-        depth,
-        encoding,
-        slots::Form::List,
-        seed,
-        arguments,
+    Ok(
+        StateSpecOfEncoding::with_seed_arguments(id, depth, encoding, Form::List, seed, arguments)
+            .seeded_together_with(seeded_together_with),
     )
-    .seeded_together_with(seeded_together_with))
 }
 
 #[cfg(test)]

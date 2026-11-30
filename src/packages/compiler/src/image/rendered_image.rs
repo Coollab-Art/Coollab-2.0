@@ -15,5 +15,5 @@ pub fn rendered_image_slot(format: TextureFormat) -> Result<(LeafType, Encoding)
 /// The type of an image stored in `encoding`: an image of its ValueType, a
 /// colour's with alpha where it stores one.
 pub fn image_type_of(encoding: &Encoding) -> LeafType {
-    LeafType::storing(encoding, Form::IMAGE)
+    LeafType::holding(encoding, Form::IMAGE)
 }

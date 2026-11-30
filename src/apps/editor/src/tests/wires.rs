@@ -20,7 +20,7 @@ use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin, Wire};
-use slots::{Conversion, ValueTypeStep, QuickFix, Rounding, TruthThreshold, WireReading};
+use slots::{Conversion, QuickFix, Rounding, TruthThreshold, ValueTypeStep, WireReading};
 use utils::ErrorKind;
 use utils::FloatBits;
 

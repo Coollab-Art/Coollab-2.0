@@ -31,8 +31,8 @@ use slots::prelude::{
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, AngleUnit, Backdrop, BoolWidth,
     ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
-    DirectionStorage, Encoding, FloatWidth, InheritedRole, LeafType, NormalizedWidth, Part,
-    Form, RadianceParts, RadianceToColor, RadianceUnit, SlotType, ValueType,
+    DirectionStorage, Encoding, FloatWidth, Form, InheritedRole, LeafType, NormalizedWidth, Part,
+    RadianceParts, RadianceToColor, RadianceUnit, SlotType, ValueType,
 };
 use utils::OptionExt;
 use utils::Result;
@@ -125,7 +125,7 @@ impl HirPbrDeferredRenderer {
 
 impl DynOutputNode for HirPbrDeferredRenderer {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Leaf(LeafType::storing(
+        DataType::Slot(SlotType::Leaf(LeafType::holding(
             &COMPOSITE_ENCODING,
             Form::IMAGE,
         )))

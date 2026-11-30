@@ -16,7 +16,7 @@ use crate::{
 };
 use slots::prelude::*;
 use slots::{InheritedRole, Role};
-use slots::{ValueTypeStep, ResolvedConversion, Rounding, WireReading};
+use slots::{ResolvedConversion, Rounding, ValueTypeStep, WireReading};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};

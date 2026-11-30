@@ -230,11 +230,8 @@ fn test_output(node: &dyn ErasedHirNode) -> Result<(TestOutput, Vec<String>)> {
     let specs = node.output_pin_specs();
     let data_types: Vec<DataType> = specs.iter().map(|spec| spec.data_type.clone()).collect();
     match (data_types.as_slice(), specs.as_slice()) {
-        ([image], _) if connects(image, &DataType::ANY_IMAGE) => {
-            Ok((TestOutput::Image, Vec::new()))
-        }
-        // Baked by `compile_root`.
-        ([DataType::ValueFunction(function_type)], _) if function_type.is_image() => {
+        // A ValueFunction image is baked by `compile_root`.
+        ([image], _) if connects(image, &DataType::ANY_IMAGE) || image.is_function_image() => {
             Ok((TestOutput::Image, Vec::new()))
         }
         // An Event is snapshotted as the word it reads as (`text_of`).

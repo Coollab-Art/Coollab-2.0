@@ -3,9 +3,8 @@
 use crate::prelude::{EnumOption, EnumValue, Value};
 use crate::{
     Accepts, AlphaEncoding, AngleUnit, ColorRange, ColorSpace, ColorStorage, Condition,
-    CoordinateSpace, DirectionStorage, Domain, EditingSpec, Encoding, FloatWidth, InputSlot,
-    Form, InputSlotContract, Interface, LeafType, OptionId, SlotId, SlotType, TimeEncoding,
-    ValueType,
+    CoordinateSpace, DirectionStorage, Domain, EditingSpec, Encoding, FloatWidth, Form, InputSlot,
+    InputSlotContract, Interface, LeafType, OptionId, SlotId, SlotType, TimeEncoding, ValueType,
 };
 use serde::{Deserialize, Serialize};
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};

@@ -27,7 +27,7 @@ impl HirFlatImage {
             label: None,
             value: InputPin::new_typed(
                 "value",
-                DataType::Slot(SlotType::Leaf(LeafType::storing(&encoding, Form::Value))),
+                DataType::Slot(SlotType::Leaf(LeafType::holding(&encoding, Form::Value))),
             )
             .with_part_accepts(slots::Accepts::of_cpu_value(encoding.value_type())),
             size: InputPin::new("size"),

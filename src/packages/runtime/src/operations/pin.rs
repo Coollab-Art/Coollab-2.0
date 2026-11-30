@@ -357,8 +357,8 @@ macro_rules! define_pin_data_types {
         /// Runtime (non-phantom) view of a pin's data type, for the editor/UI
         /// and connection validation: a slot type, plumbing that never meets
         /// a user (a shader, a pipeline) and so has no role, encoding or editing
-        /// hint, or what a pin reading an image of any ValueType takes. See
-        /// `248-Scenes Declare Slots.md`.
+        /// hint, what a pin reading an image of any ValueType takes, or code
+        /// computing a value (a ValueFunction). See `248-Scenes Declare Slots.md`.
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub enum DataType {
             Slot(SlotType),
@@ -441,7 +441,9 @@ macro_rules! define_pin_data_types {
             /// Whether a producer of `self` feeds a pin of `target` with
             /// nothing to convert (`SlotType::plugs_as_is`): into a pin
             /// reading any image, an image of any ValueType but depth, missing
-            /// only where the pin takes a missing one.
+            /// only where the pin takes a missing one; into a ValueFunction
+            /// pin, a ValueFunction of a subtype, or a single value of one,
+            /// which its consumer calls as a constant function.
             pub fn plugs_into(&self, target: &DataType) -> bool {
                 match (self, target) {
                     (DataType::Slot(produced), DataType::Slot(expected)) => {
@@ -469,6 +471,11 @@ macro_rules! define_pin_data_types {
                     DataType::AnyImage { .. } => true,
                     DataType::Plumbing { .. } | DataType::ValueFunction(_) => false,
                 }
+            }
+
+            /// A ValueFunction of one `Position2D`: an image once baked.
+            pub fn is_function_image(&self) -> bool {
+                matches!(self, DataType::ValueFunction(function_type) if function_type.is_image())
             }
 
             /// `None` for plumbing, and for any image.
@@ -694,7 +701,7 @@ impl<Element: StaticValueType> WithDataType for DtyBuffer<Element> {
     fn data_type() -> DataType {
         DataType::Slot(SlotType::Leaf(
             match Encoding::of_cpu_value(Element::KIND) {
-                Some(held) => LeafType::storing(&held, Form::List),
+                Some(held) => LeafType::holding(&held, Form::List),
                 // A length's, whose value holds no encoding yet.
                 None => LeafType::list(Element::KIND),
             },
@@ -777,7 +784,9 @@ impl fmt::Display for DataType {
             }
             DataType::AnyImage { optional: false } => write!(formatter, "any image"),
             DataType::AnyImage { optional: true } => write!(formatter, "optional any image"),
-            DataType::ValueFunction(leaf) => write!(formatter, "function {}", SlotType::Leaf(leaf.clone())),
+            DataType::ValueFunction(leaf) => {
+                write!(formatter, "function {}", SlotType::Leaf(leaf.clone()))
+            }
         }
     }
 }

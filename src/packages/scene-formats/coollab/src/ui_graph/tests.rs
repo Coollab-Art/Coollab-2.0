@@ -584,8 +584,9 @@ mod scenes_of_numbers {
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
         Accepts, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot, InputSlotContract,
-        IntWidth, Interface, ValueTypeStep, LeafType, NormalizedToNumber, NormalizedWidth, OutputSlot,
-        OutputSlotContract, Produces, ResolvedDomainFit, SlotId, ValueType, WireReading,
+        IntWidth, Interface, LeafType, NormalizedToNumber, NormalizedWidth, OutputSlot,
+        OutputSlotContract, Produces, ResolvedDomainFit, SlotId, ValueType, ValueTypeStep,
+        WireReading,
     };
     use tasks::TaskContext;
 
@@ -1216,7 +1217,10 @@ mod scenes_of_numbers {
             shown: UiNodeIndex(1),
         };
         let widened = conversion_into(&previewed, "takes number");
-        assert_eq!(widened.conversion.reading.kind, Some(ValueTypeStep::Subtype));
+        assert_eq!(
+            widened.conversion.reading.kind,
+            Some(ValueTypeStep::Subtype)
+        );
         assert_eq!(widened.to, DataType::NUMBER);
     }
 
@@ -1241,7 +1245,10 @@ mod scenes_of_numbers {
     #[test]
     fn a_wire_s_choice_is_the_conversion_inserted() {
         let clamped = conversion_into(&number_into_level(None), "takes level");
-        assert_eq!(clamped.conversion.reading.kind, Some(ValueTypeStep::Narrowed));
+        assert_eq!(
+            clamped.conversion.reading.kind,
+            Some(ValueTypeStep::Narrowed)
+        );
         assert!(matches!(
             clamped.conversion.reading.fit,
             Some(ResolvedDomainFit::Clamp { .. })

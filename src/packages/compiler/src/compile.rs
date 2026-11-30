@@ -22,9 +22,11 @@ use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
 /// its leaf image outputs fitted, letterboxed, to the render size the
 /// driver gives and converted to the encoding it asks
 /// (`InheritedRole::OutputEncoding`), in one op (`HirConvertImage::fitted`).
-/// Only the root is sized: a scene placed
+/// A ValueFunction image it outputs is baked first, at the render size
+/// (`HirBake`). Only the root is sized: a scene placed
 /// in it keeps its own size (`253-Root Fitted to the Render Size.md`).
-/// Errors on a Bundle output holding an image, which is not fitted yet.
+/// Errors on a Bundle output holding an image, which is not fitted yet, and
+/// on a ValueFunction output of anything but one position.
 pub async fn compile_root(
     root: Box<dyn ErasedHirNode>,
     task: &TaskContext,
@@ -119,24 +121,13 @@ pub(crate) async fn compile_expanded(
 /// where it is a ValueFunction - its own inputs still the first parameters,
 /// in order.
 fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn ErasedHirNode>> {
-    let is_function_image = |data_type: &DataType| {
-        matches!(data_type, DataType::ValueFunction(function_type) if function_type.is_image())
-    };
-    let is_image = |data_type: &DataType| {
-        connects(data_type, &DataType::ANY_IMAGE) || is_function_image(data_type)
-    };
-    let specs = root.output_pin_specs();
-    // TODO(Slots) split a Bundle output by member and fit each image.
-    if let Some(bundle) = specs
+    let rendered = (root.output_pin_specs().iter())
+        .map(|spec| Rendered::of(&spec.name, &spec.data_type))
+        .collect::<Result<Vec<_>>>()?;
+    if rendered
         .iter()
-        .find(|output| holds_an_image_in_a_bundle(&output.data_type))
+        .all(|output| matches!(output, Rendered::AsIs))
     {
-        return Err(unsupported_error!(
-            "rendering the Bundle output `{}`, which holds an image",
-            bundle.name
-        ));
-    }
-    if !specs.iter().any(|output| is_image(&output.data_type)) {
         return Ok(root);
     }
     let mut graph = HirGraph::new();
@@ -146,25 +137,52 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Era
         }
     }
     let outputs = graph.add_erased_node(root);
-    for (name, output) in outputs.iter() {
-        if let DataType::ValueFunction(function_type) = output.data_type()
-            && function_type.is_image()
-        {
-            let baked = {
-                let mut bake = HirBake::new(function_type)?;
-                bake.function.connect(output.clone())?;
-                graph.add_node(bake)
-            };
-            let fitted = fitted_and_encoded(&mut graph, baked, name)?;
-            graph.add_output(name, fitted);
-        } else if is_image(&output.data_type()) {
-            let fitted = fitted_and_encoded(&mut graph, output.clone(), name)?;
-            graph.add_output(name, fitted);
-        } else {
-            graph.add_output(name, output.clone());
-        }
+    for ((name, output), rendered) in outputs.iter().zip(rendered) {
+        let rendered = match rendered {
+            Rendered::Baked(function_type) => {
+                let baked = {
+                    let mut bake = HirBake::new(function_type)?;
+                    bake.function.connect(output.clone())?;
+                    graph.add_node(bake)
+                };
+                fitted_and_encoded(&mut graph, baked, name)?
+            }
+            Rendered::Fitted => fitted_and_encoded(&mut graph, output.clone(), name)?,
+            Rendered::AsIs => output.clone(),
+        };
+        graph.add_output(name, rendered);
     }
     Ok(Box::new(graph))
+}
+
+/// How the root renders one of its outputs.
+enum Rendered {
+    /// A ValueFunction image, baked of this type, then fitted.
+    Baked(LeafType),
+    /// An image, fitted.
+    Fitted,
+    AsIs,
+}
+
+impl Rendered {
+    /// Errors on what the root cannot render: a ValueFunction of anything but one position, and
+    /// a Bundle holding an image.
+    fn of(name: &str, data_type: &DataType) -> Result<Self> {
+        match data_type {
+            DataType::ValueFunction(function_type) if function_type.is_image() => {
+                Ok(Rendered::Baked(function_type.clone()))
+            }
+            DataType::ValueFunction(_) => Err(unsupported_error!(
+                "rendering the output `{name}`, a {data_type}, which is no function of one position"
+            )),
+            // TODO(Slots) split a Bundle output by member and fit each image.
+            data_type if holds_an_image_in_a_bundle(data_type) => Err(unsupported_error!(
+                "rendering the Bundle output `{name}`, which holds an image"
+            )),
+            data_type if connects(data_type, &DataType::ANY_IMAGE) => Ok(Rendered::Fitted),
+            _ => Ok(Rendered::AsIs),
+        }
+    }
 }
 
 /// A Bundle with an image among its leaves.

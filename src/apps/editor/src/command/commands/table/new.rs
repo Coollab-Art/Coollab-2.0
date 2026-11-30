@@ -34,14 +34,13 @@ impl Command for New {
             .into_iter()
             .zip(0..)
             .map(|(name, creation_rank)| {
-                Ok(Column {
-                    id: ColumnId::from_raw(new_id()?),
-                    name: name.to_owned(),
-                    kind: ValueType::Number,
-                    alpha: None,
-                    role: None,
+                Ok(Column::new(
+                    ColumnId::from_raw(new_id()?),
+                    name.to_owned(),
+                    ValueType::Number,
+                    None,
                     creation_rank,
-                })
+                ))
             })
             .collect::<Result<Vec<_>>>()?;
         let rows = NEW_TABLE_ROWS

@@ -10,7 +10,8 @@ use runtime::operations::{
 use runtime::{ColumnCells, ColumnId, TableCells, TableId};
 use serde::{Deserialize, Serialize};
 use slots::{
-    Encoding, LeafType, Member, Role, SlotId, TruthThreshold, ValueType, bool_as_number, number_as_bool,
+    Encoding, LeafType, Member, Role, SlotId, TruthThreshold, ValueType, bool_as_number,
+    number_as_bool,
 };
 use std::collections::BTreeMap;
 use std::iter;
@@ -62,8 +63,9 @@ pub struct Row {
 }
 
 impl Column {
-    /// Named `name` by the user, playing the role its name names, as an
-    /// import's column does ([`ColumnDeclaration::new`]).
+    /// A column named `name` by the user, playing the role its name names, as an import's
+    /// column does ([`ColumnDeclaration::new`]), its alpha normalized to its ValueType
+    /// ([`ColumnAlpha::for_kind`]).
     pub fn new(
         id: ColumnId,
         name: String,

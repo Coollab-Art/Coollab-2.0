@@ -2,9 +2,9 @@ use crate::gpu::shader_module::create_shader_module;
 use crate::operations::aces_fitted;
 use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, ColorLosses, ColorRange, ColorSpace,
-    ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, ValueTypeStep,
-    NormalizedToNumber, REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor,
-    RadianceUnit, ResolvedDomainFit, ResolvedReading, Rounding, ValueType, WireReading,
+    ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, NormalizedToNumber,
+    REC_709_LUMINANCE_WEIGHTS, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit,
+    ResolvedDomainFit, ResolvedReading, Rounding, ValueType, ValueTypeStep, WireReading,
 };
 use utils::Clamped;
 use utils::{Result, internal_error, unsupported_error};
@@ -271,9 +271,14 @@ fn affine_params(affine: Affine) -> [f32; 4] {
 /// its encoding conversion). Errs on a step no image is converted by, and
 /// on `Radiance` shown as a `Color`, which a conversion's `ColorLosses`
 /// carry.
-fn pixel_value_type_step(step: &ValueTypeStep, from: &Encoding) -> Result<Option<PixelValueTypeStep>> {
+fn pixel_value_type_step(
+    step: &ValueTypeStep,
+    from: &Encoding,
+) -> Result<Option<PixelValueTypeStep>> {
     Ok(match step {
-        ValueTypeStep::Subtype => (!from.value_type().is_color()).then_some(PixelValueTypeStep::Grey),
+        ValueTypeStep::Subtype => {
+            (!from.value_type().is_color()).then_some(PixelValueTypeStep::Grey)
+        }
         ValueTypeStep::ShaderStorage => {
             return Err(internal_error!("an image is never stored as another kind"));
         }
@@ -510,8 +515,8 @@ impl TexelSteps {
                 "an image declared `Radiance`, to show as a `Color`, holds {from:?}"
             ));
         }
-        let tonemaps =
-            losses.radiance == Some(RadianceToColor::Tonemap) && to.value_type() == ValueType::Color;
+        let tonemaps = losses.radiance == Some(RadianceToColor::Tonemap)
+            && to.value_type() == ValueType::Color;
         let is_nits = |encoding: &Encoding| encoding.radiance_unit() == Some(RadianceUnit::Nits);
         // Premultiplied colours are multiplied in their own space: one
         // changing space, clamped or tonemapped, is unpremultiplied first,

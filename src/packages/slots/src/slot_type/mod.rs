@@ -123,7 +123,7 @@ impl SlotType {
 
     /// A column of values stored as `element`: of its ValueType, with alpha where it has one.
     pub fn column_holding(element: &Encoding) -> Self {
-        SlotType::Leaf(LeafType::storing(element, Form::List))
+        SlotType::Leaf(LeafType::holding(element, Form::List))
     }
 
     pub fn bundle(bundle: impl Into<Bundle>) -> Self {
@@ -474,8 +474,7 @@ impl LeafType {
     /// `Radiance` with alpha, the widest colour ValueType, which every colour
     /// image is a subtype of: what an image of any colour is declared until
     /// a placement binds it.
-    pub const RADIANCE_IMAGE: LeafType =
-        LeafType::of_with_alpha(ValueType::Radiance, Form::IMAGE);
+    pub const RADIANCE_IMAGE: LeafType = LeafType::of_with_alpha(ValueType::Radiance, Form::IMAGE);
     /// `Color`s with alpha: what an ISF reads and shows.
     pub const COLOR_IMAGE: LeafType = LeafType::of_with_alpha(ValueType::Color, Form::IMAGE);
 
@@ -530,7 +529,7 @@ impl LeafType {
 
     /// Values of the ValueType `encoding` stores, in `form`, with alpha where it
     /// stores one: the type whose values it holds exactly.
-    pub fn storing(encoding: &Encoding, form: Form) -> Self {
+    pub fn holding(encoding: &Encoding, form: Form) -> Self {
         let leaf = Self::of(encoding.value_type(), form);
         if encoding.has_alpha() {
             leaf.with_alpha()

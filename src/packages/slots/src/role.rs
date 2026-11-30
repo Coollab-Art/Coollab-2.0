@@ -239,12 +239,15 @@ impl Role {
             Role::RequestExit | Role::Finished => single(ValueType::Event),
             Role::Intensity => single(ValueType::Normalized),
             Role::Mask => {
-                leaf.is_image() && *leaf.value_type() == ValueType::Normalized && leaf.wrappers().optional
+                leaf.is_image()
+                    && *leaf.value_type() == ValueType::Normalized
+                    && leaf.wrappers().optional
             }
             Role::SurfaceNormal => *leaf.value_type() == ValueType::Direction3D,
             Role::MotionVectors => *leaf.value_type() == ValueType::Displacement2D,
             Role::Channel(_) => {
-                matches!(leaf.form(), Form::List | Form::Value) && *leaf.value_type() == ValueType::Number
+                matches!(leaf.form(), Form::List | Form::Value)
+                    && *leaf.value_type() == ValueType::Number
             }
             Role::Archetype(_) | Role::Element(_) => true,
         }

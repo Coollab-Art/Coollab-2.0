@@ -11,8 +11,8 @@ use runtime::operations::prelude::*;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use slots::{
     Accepts, AlphaEncoding, Bundle, BundleContract, ElementRole, Encoding, EnumValueBridge,
-    FloatWidth, IntWidth, LeafType, Member, OutputSlotContract, Produces, ResolvedConversion, Role,
-    Form, Rounding, SlotId, SlotType, Table, WireReading,
+    FloatWidth, Form, IntWidth, LeafType, Member, OutputSlotContract, Produces, ResolvedConversion,
+    Role, Rounding, SlotId, SlotType, Table, WireReading,
 };
 use utils::{OptionExt, Result};
 
@@ -103,7 +103,7 @@ impl HirImagePixels {
             .map(|(role, encoding, _)| {
                 OutputSlotContract::column(
                     role.slot_id(),
-                    LeafType::storing(encoding, Form::List),
+                    LeafType::holding(encoding, Form::List),
                     Produces::Fixed(*encoding),
                 )
                 .with_role(Role::Element(*role))

@@ -1,4 +1,4 @@
-use crate::{AlphaRemoval, Bound, Domain, EnumValueBridge, ValueType};
+use crate::{AlphaRemoval, Bound, Domain, EnumValueBridge, Form, ValueType};
 use serde::{Deserialize, Serialize};
 use std::mem::discriminant;
 use utils::{FloatBits, Result, internal_error, user_error};
@@ -264,17 +264,29 @@ pub struct Offer {
     alpha_removal: Option<AlphaRemoval>,
     /// The target's domain, where what arrives can leave it.
     fit_into: Option<Domain>,
-    /// The target's ValueType and what it converts into; `None` for a Bundle,
-    /// which converts nothing.
+    /// What the wire converts into: the target's ValueType, as a single value or an image;
+    /// `None` for a Bundle, which converts nothing.
     target: Option<(ValueType, ConvertedInto)>,
 }
 
 /// What a wire converts into, which decides who removes alpha: an image's
 /// input removes it itself.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum ConvertedInto {
+pub enum ConvertedInto {
     Value,
     Image,
+}
+
+impl ConvertedInto {
+    /// What a wire into a slot of `form` converts into: `None` for any other form than a single
+    /// value or an image, which a wire takes only as it is.
+    pub fn of(form: &Form) -> Option<Self> {
+        match form {
+            Form::Value => Some(ConvertedInto::Value),
+            form if form.is_image() => Some(ConvertedInto::Image),
+            Form::Function { .. } | Form::List => None,
+        }
+    }
 }
 
 /// The conversion a wire applies, from what is stored on it.
@@ -382,7 +394,9 @@ impl Offer {
     /// holding no value of the target's ValueType.
     pub fn resolved(&self, choice: &Conversion) -> Result<ResolvedConversion> {
         let kind = match (self.kind, choice.kind) {
-            (Some(ValueTypeStep::Reading(_)), Some(reading)) => Some(ValueTypeStep::Reading(reading)),
+            (Some(ValueTypeStep::Reading(_)), Some(reading)) => {
+                Some(ValueTypeStep::Reading(reading))
+            }
             (kind, _) => kind,
         };
         let fit = match (choice.domain, &self.fit_into, self.target) {
@@ -498,7 +512,9 @@ impl ValueTypeStep {
             {
                 WireReading::ColorToNumber(ColorToNumber::default())
             }
-            ValueType::Normalized if reaches(ValueType::Number) => return Some(ValueTypeStep::Narrowed),
+            ValueType::Normalized if reaches(ValueType::Number) => {
+                return Some(ValueTypeStep::Narrowed);
+            }
             ValueType::Integer if reaches(ValueType::Number) => {
                 WireReading::NumberToInteger(Rounding::default())
             }
@@ -852,7 +868,10 @@ mod tests {
         };
         let default = Conversion::default();
         assert_eq!(
-            offer(ConvertedInto::Value).resolved(&default).unwrap().alpha,
+            offer(ConvertedInto::Value)
+                .resolved(&default)
+                .unwrap()
+                .alpha,
             Some(AlphaRemoval::Drop)
         );
         assert!(!offer(ConvertedInto::Value).is_implicit(&default));

@@ -66,7 +66,7 @@ pub(crate) fn radiance_image_type_of_format(format: wgpu::TextureFormat) -> Resu
             storage: ColorStorage::Float { width, .. },
             alpha,
             ..
-        } => Ok(LeafType::storing(
+        } => Ok(LeafType::holding(
             &Encoding::radiance(width, RadianceUnit::Relative, alpha),
             Form::IMAGE,
         )),

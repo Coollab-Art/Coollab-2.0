@@ -964,8 +964,8 @@ impl Lower for HirBundleMember {
     }
 }
 
-/// Nothing: its consumer spliced it into its own shader when it expanded. A pin of an op reading
-/// it finds no part, an internal error.
+/// Lowers to nothing: its consumer spliced it into its own shader when it expanded. A pin of an
+/// op reading it finds no part, an internal error.
 impl Lower for HirValueFunction {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operand

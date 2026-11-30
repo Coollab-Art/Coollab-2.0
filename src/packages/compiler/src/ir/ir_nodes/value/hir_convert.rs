@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::{Accepts, ValueTypeStep, ResolvedConversion, SlotType};
+use slots::{Accepts, ResolvedConversion, SlotType, ValueTypeStep};
 use std::marker::PhantomData;
 use utils::{OptionExt, Result};
 

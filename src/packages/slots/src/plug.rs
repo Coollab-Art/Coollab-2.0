@@ -1,6 +1,6 @@
 use crate::{
-    AlphaRemoval, ConvertedInto, Domain, Feeding, Form, InputSlotContract, ValueTypeStep, LeafType, Offer, OptionId,
-    OutputSlotContract, RadianceToColor, SlotType, ValueType, WireReading,
+    AlphaRemoval, ConvertedInto, Domain, Feeding, Form, InputSlotContract, LeafType, Offer,
+    OptionId, OutputSlotContract, RadianceToColor, SlotType, ValueType, ValueTypeStep, WireReading,
     refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
@@ -196,12 +196,8 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     }
     // TODO(Slots) a column, a volume or another function whose values need
     // a conversion, value by value.
-    let converted_into = match to_type.form() {
-        Form::Value => ConvertedInto::Value,
-        form if form.is_image() => ConvertedInto::Image,
-        Form::Function { .. } | Form::List => {
-            return plug_as_is(from.slot_type, to.end.slot_type);
-        }
+    let Some(converted_into) = ConvertedInto::of(to_type.form()) else {
+        return plug_as_is(from.slot_type, to.end.slot_type);
     };
     let Some((kind, alpha_removal)) = type_conversion(from_type, to_type, &to) else {
         return Plug::Refused(Refusal::Types(vec![]));
@@ -292,12 +288,14 @@ fn type_conversion(
     let kind = if from.value_type() == to.value_type() {
         None
     } else {
-        Some(match ValueTypeStep::between(from.value_type(), to.value_type())? {
-            ValueTypeStep::Reading(WireReading::RadianceToColor(_)) => {
-                ValueTypeStep::Reading(WireReading::RadianceToColor(reader.radiance_to_color))
-            }
-            step => step,
-        })
+        Some(
+            match ValueTypeStep::between(from.value_type(), to.value_type())? {
+                ValueTypeStep::Reading(WireReading::RadianceToColor(_)) => {
+                    ValueTypeStep::Reading(WireReading::RadianceToColor(reader.radiance_to_color))
+                }
+                step => step,
+            },
+        )
     };
     Some((kind, alpha_step(from, to, reader.alpha_removal)))
 }
